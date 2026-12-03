@@ -507,7 +507,7 @@ fun BarraProgreso(
             animar = estado.reproduciendo && arrastre == null,
             suavizar = arrastre == null,
             colorActivo = MaterialTheme.colorScheme.primary,
-            colorFondo = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+            colorFondo = colorTramoRestante(),
             grosor = grosor,
             amplitudMax = amplitud,
             modifier = Modifier
