@@ -147,7 +147,7 @@ fun ListaCanciones(
     onMantener: (Cancion) -> Unit
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -167,7 +167,7 @@ fun ListaCanciones(
 @Composable
 fun ListaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
     LazyColumn(
-        contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
         items(albumes, key = { it.first }) { (album, pistas) ->
@@ -181,7 +181,7 @@ fun ListaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesR
 @Composable
 fun ListaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
     LazyColumn(
-        contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
         items(artistas, key = { it.first }) { (nombre, pistas) ->
@@ -322,7 +322,7 @@ internal fun esquinasAlPresionar(interaccion: MutableInteractionSource, normal: 
 fun CuadriculaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
@@ -389,7 +389,7 @@ fun CuadriculaCanciones(
 ) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
@@ -429,7 +429,7 @@ fun CuadriculaCanciones(
 fun CuadriculaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()

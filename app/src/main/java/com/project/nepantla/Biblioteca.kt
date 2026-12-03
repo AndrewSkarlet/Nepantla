@@ -100,6 +100,14 @@ enum class SeccionBiblioteca(val titulo: String) {
 // Espacio al final de las listas para que nada quede debajo del mini reproductor
 internal val EspacioFinal = 120.dp
 
+// Alto de la fila flotante [vista] [Álbumes · Canciones · Artistas] [mezclar]
+// (46 dp de las píldoras + 8 dp arriba y abajo)
+internal val AltoFilaFlotante = 62.dp
+
+// Espacio extra arriba que deben dejar las listas para que su primer elemento
+// no quede tapado por algo que flota encima (como las píldoras de sección)
+internal val LocalEspacioSuperior = compositionLocalOf { 0.dp }
+
 internal const val VISTA_FAVORITOS = "fav"
 internal const val VISTA_LISTAS = "listas"
 internal const val PREFIJO_LISTA = "lista:"
@@ -361,67 +369,76 @@ fun VistaPrincipalBiblioteca(
 
             canciones.isEmpty() -> MensajeVacio()
 
-            else -> {
-                // ----- Fila fija: [vista] [Álbumes · Canciones · Artistas] [mezclar] -----
+            else -> Box(Modifier.weight(1f).fillMaxWidth()) {
+                // El contenido ocupa todo el espacio y se desliza POR DEBAJO de las
+                // píldoras; solo deja un hueco arriba para que el primer elemento se vea.
+                CompositionLocalProvider(LocalEspacioSuperior provides AltoFilaFlotante) {
+                    // ----- Contenido con animación al cambiar de sección o de vista -----
+                    AnimatedContent(
+                        targetState = seccion to enCuadricula,
+                        transitionSpec = {
+                            val dir = targetState.first.ordinal.compareTo(initialState.first.ordinal)
+                            if (dir != 0) {
+                                // Cambio de sección: se desliza hacia el lado elegido
+                                (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it * dir / 6 } +
+                                    fadeIn(tween(220))) togetherWith
+                                    (slideOutHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it * dir / 6 } +
+                                        fadeOut(tween(150)))
+                            } else {
+                                // Lista <-> cuadrícula: aparece creciendo con un pequeño rebote
+                                (fadeIn(tween(220)) +
+                                    scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f)) togetherWith
+                                    fadeOut(tween(120))
+                            }
+                        },
+                        label = "vistaBiblioteca",
+                        modifier = Modifier.fillMaxSize()
+                    ) { (s, cuadricula) ->
+                        when (s) {
+                            SeccionBiblioteca.ALBUMES ->
+                                if (cuadricula) CuadriculaAlbumes(albumes, acciones)
+                                else ListaAlbumes(albumes, acciones)
+
+                            SeccionBiblioteca.CANCIONES ->
+                                if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener)
+                                else ListaCanciones(canciones, acciones, colecciones, onMantener)
+
+                            SeccionBiblioteca.ARTISTAS ->
+                                if (cuadricula) CuadriculaArtistas(artistas, acciones)
+                                else ListaArtistas(artistas, acciones)
+                        }
+                    }
+                }
+
+                // ----- Fila flotante: [vista] [Álbumes · Canciones · Artistas] [mezclar] -----
+                // Sin fondo propio: entre y detrás de las píldoras se ve el contenido.
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     BotonBurbuja(
                         icono = if (enCuadricula) R.drawable.ic_view_list else R.drawable.ic_grid,
                         descripcion = if (enCuadricula) "Ver como lista" else "Ver como cuadrícula",
-                        onClick = onAlternarVista
+                        onClick = onAlternarVista,
+                        flotante = true
                     )
                     GrupoConectado(
                         opciones = SeccionBiblioteca.entries.map { it.titulo },
                         seleccion = seccion.ordinal,
                         onSeleccion = { onSeccion(SeccionBiblioteca.entries[it]) },
+                        flotante = true,
                         modifier = Modifier.weight(1f)
                     )
                     BotonBurbuja(
                         icono = R.drawable.ic_shuffle,
                         descripcion = "Reproducción mixta",
-                        onClick = { acciones.mezclar(canciones) }
+                        onClick = { acciones.mezclar(canciones) },
+                        flotante = true
                     )
-                }
-
-                // ----- Contenido con animación al cambiar de sección o de vista -----
-                AnimatedContent(
-                    targetState = seccion to enCuadricula,
-                    transitionSpec = {
-                        val dir = targetState.first.ordinal.compareTo(initialState.first.ordinal)
-                        if (dir != 0) {
-                            // Cambio de sección: se desliza hacia el lado elegido
-                            (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it * dir / 6 } +
-                                fadeIn(tween(220))) togetherWith
-                                (slideOutHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it * dir / 6 } +
-                                    fadeOut(tween(150)))
-                        } else {
-                            // Lista <-> cuadrícula: aparece creciendo con un pequeño rebote
-                            (fadeIn(tween(220)) +
-                                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f)) togetherWith
-                                fadeOut(tween(120))
-                        }
-                    },
-                    label = "vistaBiblioteca",
-                    modifier = Modifier.fillMaxSize()
-                ) { (s, cuadricula) ->
-                    when (s) {
-                        SeccionBiblioteca.ALBUMES ->
-                            if (cuadricula) CuadriculaAlbumes(albumes, acciones)
-                            else ListaAlbumes(albumes, acciones)
-
-                        SeccionBiblioteca.CANCIONES ->
-                            if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener)
-                            else ListaCanciones(canciones, acciones, colecciones, onMantener)
-
-                        SeccionBiblioteca.ARTISTAS ->
-                            if (cuadricula) CuadriculaArtistas(artistas, acciones)
-                            else ListaArtistas(artistas, acciones)
-                    }
                 }
             }
         }
