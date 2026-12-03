@@ -92,7 +92,8 @@ fun PantallaAjustes() {
     Column(
         Modifier
             .fillMaxSize()
-            .padding(vertical = 24.dp)
+            .statusBarsPadding()
+            .padding(top = 24.dp, bottom = EspacioFinal)
     ) {
         Text(
             "Ajustes",
