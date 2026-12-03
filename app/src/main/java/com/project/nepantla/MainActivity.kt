@@ -40,7 +40,20 @@ class MainActivity : ComponentActivity() {
         alternar = {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         },
-        siguiente = { controller?.seekToNextMediaItem() }
+        siguiente = { controller?.seekToNextMediaItem() },
+        reproducirSiguiente = { lista -> encolar(lista, despuesDeLaActual = true) },
+        agregarAFila = { lista -> encolar(lista, despuesDeLaActual = false) },
+        cerrar = {
+            controller?.let {
+                it.stop()
+                it.clearMediaItems()
+            }
+            estado.titulo = null
+            estado.artista = null
+            estado.idActual = null
+            estado.reproduciendo = false
+            estado.progreso = 0f
+        }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,6 +141,23 @@ class MainActivity : ComponentActivity() {
         c.setMediaItems(aMediaItems(lista), indice, 0L)
         c.prepare()
         c.play()
+    }
+
+    // Agrega canciones a la cola sin cortar lo que suena.
+    // Si no hay nada en la cola, simplemente empieza a reproducirlas.
+    private fun encolar(lista: List<Cancion>, despuesDeLaActual: Boolean) {
+        val c = controller ?: return
+        if (lista.isEmpty()) return
+        if (c.mediaItemCount == 0) {
+            reproducir(lista, 0)
+            return
+        }
+        val items = aMediaItems(lista)
+        if (despuesDeLaActual) {
+            c.addMediaItems(c.currentMediaItemIndex + 1, items)
+        } else {
+            c.addMediaItems(items)
+        }
     }
 
     private fun mezclar(lista: List<Cancion>) {

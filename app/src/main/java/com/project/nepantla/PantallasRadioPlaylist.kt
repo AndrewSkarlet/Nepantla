@@ -145,6 +145,7 @@ fun PantallaPlaylist(
             cancion = cancion,
             colecciones = colecciones,
             listaActual = abierta,
+            acciones = acciones,
             onCerrar = { menuCancion = null },
             onNuevaLista = {
                 creandoListaPara = cancion

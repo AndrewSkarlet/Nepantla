@@ -91,6 +91,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Álbumes va primero porque es la vista principal
 enum class SeccionBiblioteca(val titulo: String) {
@@ -113,6 +116,8 @@ internal val LocalEspacioSuperior = compositionLocalOf { 0.dp }
 internal const val VISTA_FAVORITOS = "fav"
 internal const val VISTA_LISTAS = "listas"
 internal const val PREFIJO_LISTA = "lista:"
+internal const val PREFIJO_ALBUM = "album:"
+internal const val VISTA_AUDIOLIBROS = "audiolibros"
 
 @Composable
 fun PantallaBiblioteca(
@@ -129,14 +134,19 @@ fun PantallaBiblioteca(
     // Canción a la que se le hizo pulsación larga (abre el menú de abajo)
     var menuCancion by remember { mutableStateOf<Cancion?>(null) }
     var listaDelMenu by remember { mutableStateOf<String?>(null) }
-    // Canción que se agregará a la lista nueva que se está creando
-    var creandoListaPara by remember { mutableStateOf<Cancion?>(null) }
+    // Canciones que se agregarán a la lista nueva que se está creando
+    var creandoListaPara by remember { mutableStateOf<List<Cancion>?>(null) }
+    // Canciones (por ejemplo, un álbum completo) que se van a mandar a una lista
+    var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var creandoListaVacia by remember { mutableStateOf(false) }
 
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
 
     val porId = remember(canciones) { canciones.associateBy { it.id } }
+    val audiolibros by produceState(initialValue = emptyList<Cancion>(), canciones) {
+        value = withContext(Dispatchers.IO) { escanearAudiolibros(context) }
+    }
     val albumes = remember(canciones) {
         canciones.groupBy { it.album }.toList().sortedBy { it.first.lowercase() }
     }
@@ -181,6 +191,28 @@ fun PantallaBiblioteca(
             onMantener = { abrirMenu(it, null) }
         )
 
+        vista == VISTA_AUDIOLIBROS -> VistaCanciones(
+            titulo = "Audiolibros",
+            lista = audiolibros,
+            vacio = "No encontré audiolibros. Android reconoce como audiolibro los archivos marcados así (por ejemplo, .m4b).",
+            acciones = acciones,
+            onAtras = { subVista = null },
+            onMantener = { abrirMenu(it, null) }
+        )
+
+        vista != null && vista.startsWith(PREFIJO_ALBUM) -> {
+            val nombre = vista.removePrefix(PREFIJO_ALBUM)
+            val pistas = albumes.firstOrNull { it.first == nombre }?.second ?: emptyList()
+            PantallaAlbum(
+                album = nombre,
+                pistas = pistas,
+                acciones = acciones,
+                onAtras = { subVista = null },
+                onMantener = { abrirMenu(it, null) },
+                onAnadirALista = { anadiendoALista = it }
+            )
+        }
+
         vista == VISTA_LISTAS -> VistaListas(
             colecciones = colecciones,
             porId = porId,
@@ -217,7 +249,9 @@ fun PantallaBiblioteca(
             onActivarBusqueda = { buscando = true },
             onCancelarBusqueda = cancelarBusqueda,
             onFavoritos = { subVista = VISTA_FAVORITOS },
-            onListas = { subVista = VISTA_LISTAS },
+            onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
+            numAudiolibros = audiolibros.size,
+            onAbrirAlbum = { subVista = PREFIJO_ALBUM + it },
             onMantener = { abrirMenu(it, null) }
         )
     }
@@ -229,14 +263,31 @@ fun PantallaBiblioteca(
             cancion = cancion,
             colecciones = colecciones,
             listaActual = listaDelMenu,
+            acciones = acciones,
             onCerrar = { menuCancion = null },
             onNuevaLista = {
-                creandoListaPara = cancion
+                creandoListaPara = listOf(cancion)
                 menuCancion = null
             },
             onAgregado = { lista ->
                 Toast.makeText(context, "Agregada a \"$lista\"", Toast.LENGTH_SHORT).show()
             }
+        )
+    }
+
+    anadiendoALista?.let { grupo ->
+        DialogoAnadirALista(
+            colecciones = colecciones,
+            onElegir = { nombre ->
+                grupo.forEach { colecciones.agregarALista(nombre, it.id) }
+                Toast.makeText(context, "Agregado a \"$nombre\"", Toast.LENGTH_SHORT).show()
+                anadiendoALista = null
+            },
+            onNueva = {
+                creandoListaPara = grupo
+                anadiendoALista = null
+            },
+            onCerrar = { anadiendoALista = null }
         )
     }
 
@@ -248,7 +299,7 @@ fun PantallaBiblioteca(
             },
             onCrear = { nombre ->
                 if (colecciones.crearLista(nombre)) {
-                    creandoListaPara?.let { colecciones.agregarALista(nombre.trim(), it.id) }
+                    creandoListaPara?.forEach { colecciones.agregarALista(nombre.trim(), it.id) }
                 } else {
                     Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
                 }
@@ -280,7 +331,9 @@ fun VistaPrincipalBiblioteca(
     onActivarBusqueda: () -> Unit,
     onCancelarBusqueda: () -> Unit,
     onFavoritos: () -> Unit,
-    onListas: () -> Unit,
+    onAudiolibros: () -> Unit,
+    numAudiolibros: Int,
+    onAbrirAlbum: (String) -> Unit,
     onMantener: (Cancion) -> Unit
 ) {
     // Cuánto del encabezado está escondido: 0 = completo, -alto = escondido
@@ -354,10 +407,10 @@ fun VistaPrincipalBiblioteca(
                         modifier = Modifier.weight(1f)
                     )
                     BurbujaColeccion(
-                        titulo = "Listas",
-                        detalle = "${colecciones.listas.size}",
-                        icono = R.drawable.ic_playlist,
-                        onClick = onListas,
+                        titulo = "Audiolibros",
+                        detalle = "$numAudiolibros",
+                        icono = R.drawable.ic_audiobook,
+                        onClick = onAudiolibros,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -398,8 +451,8 @@ fun VistaPrincipalBiblioteca(
                     ) { (s, cuadricula) ->
                         when (s) {
                             SeccionBiblioteca.ALBUMES ->
-                                if (cuadricula) CuadriculaAlbumes(albumes, acciones)
-                                else ListaAlbumes(albumes, acciones)
+                                if (cuadricula) CuadriculaAlbumes(albumes, acciones, onAbrirAlbum)
+                                else ListaAlbumes(albumes, acciones, onAbrirAlbum)
 
                             SeccionBiblioteca.CANCIONES ->
                                 if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener)

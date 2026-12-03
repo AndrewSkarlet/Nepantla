@@ -1,5 +1,10 @@
 package com.project.nepantla
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.HorizontalDivider
 import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -298,9 +303,20 @@ fun MenuCancion(
     listaActual: String?,
     onCerrar: () -> Unit,
     onNuevaLista: () -> Unit,
-    onAgregado: (String) -> Unit
+    onAgregado: (String) -> Unit,
+    acciones: AccionesReproductor? = null
 ) {
+    val context = LocalContext.current
     val esFav = colecciones.esFavorito(cancion.id)
+
+    // Los íconos del menú se pintan con el color de la portada de la canción
+    val base = MaterialTheme.colorScheme
+    val oscuro = base.onSurface.luminance() > 0.5f
+    val semilla = rememberSemillaPortada(cancion.id)
+    val tinte = remember(semilla, base, oscuro) {
+        semilla?.let { esquemaDesdeSemilla(it, base, oscuro).primary } ?: base.primary
+    }
+
     ModalBottomSheet(onDismissRequest = onCerrar) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -320,46 +336,75 @@ fun MenuCancion(
             }
         }
 
+        if (acciones != null) {
+            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            OpcionMenu("Reproducir siguiente", R.drawable.ic_play_next, tinte) {
+                acciones.reproducirSiguiente(listOf(cancion))
+                Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
+                onCerrar()
+            }
+            OpcionMenu("Agregar a la fila", R.drawable.ic_queue_add, tinte) {
+                acciones.agregarAFila(listOf(cancion))
+                Toast.makeText(context, "Agregada a la fila", Toast.LENGTH_SHORT).show()
+                onCerrar()
+            }
+        }
+
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         OpcionMenu(
             texto = if (esFav) "Quitar de favoritos" else "Agregar a favoritos",
-            icono = if (esFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border
+            icono = if (esFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+            tinte = tinte
         ) {
             colecciones.alternarFavorito(cancion.id)
             onCerrar()
         }
 
         if (listaActual != null) {
-            OpcionMenu("Quitar de \"$listaActual\"", R.drawable.ic_playlist) {
+            OpcionMenu("Quitar de \"$listaActual\"", R.drawable.ic_playlist, tinte) {
                 colecciones.quitarDeLista(listaActual, cancion.id)
                 onCerrar()
             }
         }
 
+        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         Text(
-            "Agregar a una lista",
+            "Añadir a la lista",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp)
+            modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp)
         )
         colecciones.listas.keys.sortedBy { it.lowercase() }
             .filter { it != listaActual }
             .forEach { nombre ->
-                OpcionMenu(nombre, R.drawable.ic_playlist) {
+                OpcionMenu(nombre, R.drawable.ic_playlist_add, tinte) {
                     colecciones.agregarALista(nombre, cancion.id)
                     onAgregado(nombre)
                     onCerrar()
                 }
             }
-        OpcionMenu("Nueva lista…", R.drawable.ic_add, onClick = onNuevaLista)
+        OpcionMenu("Nueva lista…", R.drawable.ic_add, tinte, onClick = onNuevaLista)
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-internal fun OpcionMenu(texto: String, @DrawableRes icono: Int, onClick: () -> Unit) {
+internal fun OpcionMenu(
+    texto: String,
+    @DrawableRes icono: Int,
+    tinte: Color = Color.Unspecified,
+    onClick: () -> Unit
+) {
     ListItem(
         headlineContent = { Text(texto) },
-        leadingContent = { Icon(painterResource(icono), contentDescription = null) },
+        leadingContent = {
+            Icon(
+                painterResource(icono),
+                contentDescription = null,
+                tint = if (tinte == Color.Unspecified) LocalContentColor.current else tinte
+            )
+        },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick)
     )
 }

@@ -24,7 +24,9 @@ data class Cancion(
     val artista: String,
     val album: String,
     val fechaAgregada: Long, // Segundos desde 1970; sirve para "Agregadas recientemente"
-    val uri: Uri
+    val uri: Uri,
+    val duracionMs: Long = 0L,
+    val pista: Int = 0        // Número de pista dentro del álbum (0 = sin número)
 )
 
 // Lo que la interfaz necesita saber del reproductor.
@@ -76,14 +78,24 @@ class AccionesReproductor(
     val reproducir: (lista: List<Cancion>, indice: Int) -> Unit,
     val mezclar: (lista: List<Cancion>) -> Unit,
     val alternar: () -> Unit,   // Play / pausa
-    val siguiente: () -> Unit
+    val siguiente: () -> Unit,
+    val reproducirSiguiente: (lista: List<Cancion>) -> Unit, // Justo después de la actual
+    val agregarAFila: (lista: List<Cancion>) -> Unit,        // Al final de la cola
+    val cerrar: () -> Unit                                   // Detiene y vacía la cola
 )
 
 private fun limpiar(texto: String?, porDefecto: String): String =
     texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
 
 // Pide a Android la lista de canciones del teléfono (MediaStore)
-fun escanearMusica(context: Context): List<Cancion> {
+fun escanearMusica(context: Context): List<Cancion> =
+    escanear(context, "${MediaStore.Audio.Media.IS_MUSIC} != 0") // Solo música, no tonos ni notas de voz
+
+// Audiolibros marcados como tales por Android (solo existe desde Android 10)
+fun escanearAudiolibros(context: Context): List<Cancion> =
+    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") else emptyList()
+
+private fun escanear(context: Context, filtro: String): List<Cancion> {
     val lista = mutableListOf<Cancion>()
     val coleccion = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
     val columnas = arrayOf(
@@ -91,33 +103,44 @@ fun escanearMusica(context: Context): List<Cancion> {
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.ALBUM,
-        MediaStore.Audio.Media.DATE_ADDED
+        MediaStore.Audio.Media.DATE_ADDED,
+        MediaStore.Audio.Media.DURATION,
+        MediaStore.Audio.Media.TRACK
     )
 
-    context.contentResolver.query(
-        coleccion,
-        columnas,
-        "${MediaStore.Audio.Media.IS_MUSIC} != 0", // Solo música, no tonos ni notas de voz
-        null,
-        "${MediaStore.Audio.Media.TITLE} ASC"
-    )?.use { cursor ->
-        val colId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-        val colTitulo = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-        val colArtista = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-        val colAlbum = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-        val colFecha = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+    try {
+        context.contentResolver.query(
+            coleccion,
+            columnas,
+            filtro,
+            null,
+            "${MediaStore.Audio.Media.TITLE} ASC"
+        )?.use { cursor ->
+            val colId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val colTitulo = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val colArtista = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            val colAlbum = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+            val colFecha = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+            val colDuracion = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+            val colPista = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
 
-        while (cursor.moveToNext()) {
-            val id = cursor.getLong(colId)
-            lista += Cancion(
-                id = id,
-                titulo = limpiar(cursor.getString(colTitulo), "Sin título"),
-                artista = limpiar(cursor.getString(colArtista), "Artista desconocido"),
-                album = limpiar(cursor.getString(colAlbum), "Álbum desconocido"),
-                fechaAgregada = cursor.getLong(colFecha),
-                uri = ContentUris.withAppendedId(coleccion, id)
-            )
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(colId)
+                lista += Cancion(
+                    id = id,
+                    titulo = limpiar(cursor.getString(colTitulo), "Sin título"),
+                    artista = limpiar(cursor.getString(colArtista), "Artista desconocido"),
+                    album = limpiar(cursor.getString(colAlbum), "Álbum desconocido"),
+                    fechaAgregada = cursor.getLong(colFecha),
+                    uri = ContentUris.withAppendedId(coleccion, id),
+                    duracionMs = cursor.getLong(colDuracion),
+                    // Android guarda disco*1000 + pista (ej. 1003 = disco 1, pista 3)
+                    pista = cursor.getInt(colPista) % 1000
+                )
+            }
         }
+    } catch (e: Exception) {
+        // Sin permiso o columna no disponible: lista vacía
     }
     return lista
 }
