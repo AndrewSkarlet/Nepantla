@@ -1,5 +1,9 @@
 package com.project.nepantla
 
+import androidx.compose.ui.graphics.lerp
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.HazeState
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -112,7 +116,8 @@ import kotlin.math.sin
 fun MiniReproductor(
     estado: EstadoReproductor,
     acciones: AccionesReproductor,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    estadoDesenfoque: HazeState? = null
 ) {
     val titulo = estado.titulo ?: return
 
@@ -222,7 +227,7 @@ fun MiniReproductor(
             }
         ) {
             Box {
-                FondoEsmerilado(estado.idActual, Modifier.matchParentSize())
+                VidrioEsmerilado(estadoDesenfoque, Modifier.matchParentSize())
 
                 Column {
                     // ----- Barra para moverse en la canción -----
@@ -343,43 +348,32 @@ fun MiniReproductor(
     }
 }
 
-// Fondo del mini reproductor: color sólido + la portada muy borrosa encima.
-// Es opaco, así que las letras de la lista de atrás ya no se mezclan con él.
+// Fondo del mini reproductor: vidrio esmerilado. No usa la carátula: desenfoca
+// lo que está DETRÁS en la pantalla (listas, portadas, fondo) y le pone encima un
+// tinte muy oscuro con un toque del color de la canción, nunca negro puro.
 @Composable
-private fun FondoEsmerilado(idCancion: Long?, modifier: Modifier) {
-    val context = LocalContext.current
+private fun VidrioEsmerilado(estado: HazeState?, modifier: Modifier) {
     val colores = MaterialTheme.colorScheme
     val oscuro = colores.onSurface.luminance() > 0.5f
-    val solido = if (oscuro) Color(0xFF141416) else Color(0xFFF3F2F5)
-    var portada by remember { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(idCancion) {
-        portada = idCancion?.let { Caratulas.cargar(context, it) }
-    }
-    val puedeDifuminar = Build.VERSION.SDK_INT >= 31
+    val base = if (oscuro) lerp(Color(0xFF121215), colores.primary, 0.10f)
+    else lerp(Color(0xFFF4F3F6), colores.primary, 0.06f)
 
     Box(
-        modifier
-            .background(solido)
-            .background(colores.surfaceContainerHighest)
-    ) {
-        portada?.let {
-            Image(
-                bitmap = it,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .matchParentSize()
-                    .then(if (puedeDifuminar) Modifier.blur(40.dp) else Modifier)
-                    .graphicsLayer { alpha = if (puedeDifuminar) 0.55f else 0.18f }
-            )
-        }
-        // Velo para que el texto siempre se lea bien sobre la portada
-        Box(
-            Modifier
-                .matchParentSize()
-                .background(solido.copy(alpha = if (oscuro) 0.45f else 0.55f))
+        modifier.then(
+            if (estado != null) {
+                Modifier.hazeEffect(state = estado) {
+                    blurRadius = 26.dp
+                    backgroundColor = base
+                    tints = listOf(HazeTint(base.copy(alpha = if (oscuro) 0.55f else 0.6f)))
+                    noiseFactor = 0.04f
+                    // Android 11 o menos no tiene blur por GPU: tinte casi sólido
+                    fallbackTint = HazeTint(base.copy(alpha = 0.94f))
+                }
+            } else {
+                Modifier.background(base.copy(alpha = 0.94f))
+            }
         )
-    }
+    )
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.activity.SystemBarStyle
 import android.content.ComponentName
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -72,7 +73,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
         setContent {
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
