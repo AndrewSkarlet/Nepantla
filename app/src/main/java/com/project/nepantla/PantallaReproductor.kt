@@ -60,6 +60,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
 
 // ---------- Reproductor principal ("Ahora en pantalla") ----------
 //
@@ -336,12 +347,32 @@ fun PantallaReproductor(
 
 // ---------- Piezas del reproductor ----------
 
+// Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
+// construida con RoundedPolygon de graphics-shapes
+private val FormaGalleta7: Shape by lazy {
+    FormaPoligono(
+        RoundedPolygon.star(
+            numVerticesPerRadius = 7,
+            innerRadius = 0.75f,
+            rounding = CornerRounding(0.5f),
+            innerRounding = CornerRounding(0.5f)
+        ).normalized()
+    )
+}
+
+private class FormaPoligono(private val poligono: RoundedPolygon) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = poligono.toPath().asComposePath()
+        path.transform(Matrix().apply { scale(size.width, size.height) })
+        return Outline.Generic(path)
+    }
+}
+
 // Insignia de calidad con forma de galleta festoneada (Material 3 Expressive).
 // Se tiñe con el color de la portada (primary) y gira muy despacio.
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) {
-    val forma = remember { MaterialShapes.Cookie7Sided.toShape() }
+    val forma = FormaGalleta7
     val giro = rememberInfiniteTransition(label = "giroInsignia")
     val angulo by giro.animateFloat(
         initialValue = 0f,
@@ -436,7 +467,7 @@ private fun BotonCuadro(
     @DrawableRes icono: Int,
     descripcion: String,
     activo: Boolean,
-    forma: androidx.compose.ui.graphics.Shape = RoundedCornerShape(26.dp),
+    forma: Shape = RoundedCornerShape(26.dp),
     onClick: () -> Unit
 ) {
     val colores = MaterialTheme.colorScheme
