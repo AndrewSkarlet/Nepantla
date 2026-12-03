@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
@@ -109,8 +111,17 @@ fun Caratula(
     id: Long? = null      // Id de la canción para cargar su portada real
 ) {
     val context = LocalContext.current
-    val portada by produceState<ImageBitmap?>(initialValue = null, id) {
-        value = id?.let { Caratulas.cargar(context, it) }
+    // Tamaño real en pantalla (px): con él se pide la portada a la resolución justa
+    val densidad = LocalDensity.current
+    var px by remember { mutableIntStateOf(if (rellenar) 0 else with(densidad) { tamano.roundToPx() }) }
+    val cubeta = if (px > 0) Caratulas.cubeta(px) else 0
+    val portada by produceState(
+        initialValue = if (id != null && px > 0) Caratulas.enMemoria(id, px) else null,
+        id, cubeta
+    ) {
+        if (id != null && cubeta > 0) {
+            Caratulas.cargar(context, id, cubeta)?.let { value = it }
+        }
     }
     val colores = MaterialTheme.colorScheme
     val (fondo, frente) = when (abs(texto.hashCode()) % 3) {
@@ -120,6 +131,7 @@ fun Caratula(
     }
     Box(
         modifier = (if (rellenar) Modifier.fillMaxSize() else Modifier.size(tamano))
+            .onSizeChanged { px = maxOf(it.width, it.height) }
             .clip(forma ?: RoundedCornerShape(esquinas))
             .background(fondo),
         contentAlignment = Alignment.Center

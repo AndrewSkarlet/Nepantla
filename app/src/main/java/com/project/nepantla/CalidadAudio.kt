@@ -93,12 +93,19 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
         }
     }
 
+    // Primero la extensión: en algunos Android el lector de FLAC entrega el audio ya
+    // decodificado ("audio/raw") y por el códec parecería WAV
     val formato = when {
         extension == "wv" -> "WavPack"
         extension == "dsf" || extension == "dff" -> "DSD"
-        mime == "audio/flac" -> "FLAC"
+        extension == "flac" || mime == "audio/flac" -> "FLAC"
+        extension == "ape" -> "APE"
+        extension == "aif" || extension == "aiff" -> "AIFF"
+        extension == "mp3" -> "MP3"
+        extension == "opus" -> "Opus"
+        extension == "ogg" || extension == "oga" -> if (mime == "audio/opus") "Opus" else "OGG"
         mime == "audio/alac" -> "ALAC"
-        mime == "audio/raw" || extension == "wav" -> "WAV"
+        extension == "wav" || mime == "audio/raw" -> "WAV"
         mime == "audio/mpeg" -> "MP3"
         mime == "audio/mp4a-latm" -> "AAC"
         mime == "audio/vorbis" -> "OGG"

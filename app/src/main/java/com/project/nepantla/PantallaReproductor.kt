@@ -99,6 +99,15 @@ fun PantallaReproductor(
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
 
+    // El fondo del reproductor siempre es oscuro: aunque la app esté en modo día,
+    // aquí se usa la versión oscura del color de la portada (textos y controles claros)
+    val semilla = rememberSemillaPortada(id)
+    val primarioTema = MaterialTheme.colorScheme.primary
+    val esquemaOscuro = remember(semilla, primarioTema) {
+        esquemaDesdeSemilla(semilla ?: primarioTema, darkColorScheme(), oscuro = true)
+    }
+    MaterialTheme(colorScheme = esquemaOscuro) {
+
     // Deslizar hacia abajo para cerrar. El gesto vive en la caja de afuera
     // (no se mueve) y lo que baja es la de adentro.
     val bajada = remember { Animatable(0f) }
@@ -342,6 +351,7 @@ fun PantallaReproductor(
                 Toast.makeText(context, "Agregada a \"$lista\"", Toast.LENGTH_SHORT).show()
             }
         )
+    }
     }
 }
 
