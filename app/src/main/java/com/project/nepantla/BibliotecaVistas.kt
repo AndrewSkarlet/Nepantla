@@ -1,0 +1,474 @@
+package com.project.nepantla
+
+import android.widget.Toast
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.background
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import kotlin.math.roundToInt
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+// ---------- Filas (vista de lista) ----------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FilaCancion(
+    cancion: Cancion,
+    onClick: () -> Unit,
+    onMantener: () -> Unit,
+    favorito: Boolean = false
+) {
+    ListItem(
+        headlineContent = { Text(cancion.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(cancion.artista, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id) },
+        trailingContent = if (favorito) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_favorite),
+                    contentDescription = "Favorita",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else null,
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onMantener)
+    )
+}
+
+@Composable
+internal fun FilaGrupo(
+    titulo: String,
+    detalle: String,
+    idPortada: Long,
+    forma: androidx.compose.ui.graphics.Shape?,
+    onClick: () -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        supportingContent = { Text(detalle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = {
+            Caratula(titulo, tamano = 50.dp, esquinas = 12.dp, forma = forma, id = idPortada)
+        },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
+@Composable
+fun ListaCanciones(
+    canciones: List<Cancion>,
+    acciones: AccionesReproductor,
+    colecciones: Colecciones,
+    onMantener: (Cancion) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        itemsIndexed(canciones, key = { _, c -> c.id }) { i, c ->
+            FilaCancionAgrupada(
+                c,
+                posicion = i,
+                total = canciones.size,
+                favorito = colecciones.esFavorito(c.id),
+                onClick = { acciones.reproducir(canciones, i) },
+                onMantener = { onMantener(c) }
+            )
+        }
+    }
+}
+
+@Composable
+fun ListaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+    LazyColumn(
+        contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(albumes, key = { it.first }) { (album, pistas) ->
+            FilaGrupo(album, pistas.first().artista, pistas.first().id, null) {
+                acciones.reproducir(pistas, 0)
+            }
+        }
+    }
+}
+
+@Composable
+fun ListaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+    LazyColumn(
+        contentPadding = PaddingValues(top = 4.dp, bottom = EspacioFinal),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(artistas, key = { it.first }) { (nombre, pistas) ->
+            FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, formaParaTexto(nombre)) {
+                acciones.reproducir(pistas, 0)
+            }
+        }
+    }
+}
+
+// ---------- Filas agrupadas (vista de lista de canciones) ----------
+
+// Tarjetas pegadas entre sí: la primera con esquinas grandes arriba, la última abajo.
+// La canción que suena se separa del grupo y se transforma en píldora con colores
+// destacados, portada circular y barras que bailan.
+@Composable
+fun FilaCancionAgrupada(
+    cancion: Cancion,
+    posicion: Int,
+    total: Int,
+    favorito: Boolean,
+    onClick: () -> Unit,
+    onMantener: () -> Unit
+) {
+    val estado = LocalEstadoReproductor.current
+    val sonando = estado?.idActual == cancion.id
+    val reproduciendo = sonando && estado?.reproduciendo == true
+    val colores = MaterialTheme.colorScheme
+
+    val resorte = spring<Dp>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
+    val grande = 26.dp
+    val chica = 6.dp
+    val arriba by animateDpAsState(
+        if (sonando) 44.dp else if (posicion == 0) grande else chica, resorte, label = "arriba"
+    )
+    val abajo by animateDpAsState(
+        if (sonando) 44.dp else if (posicion == total - 1) grande else chica, resorte, label = "abajo"
+    )
+    val separacion by animateDpAsState(if (sonando) 10.dp else 0.dp, resorte, label = "separacion")
+    // La píldora se encoge hacia adentro para que respire y destaque del grupo
+    val margenLateral by animateDpAsState(if (sonando) 26.dp else 12.dp, resorte, label = "margenLateral")
+    val rellenoVertical by animateDpAsState(if (sonando) 8.dp else 12.dp, resorte, label = "rellenoVertical")
+    val tamanoPortada by animateDpAsState(if (sonando) 44.dp else 52.dp, resorte, label = "tamanoPortada")
+    val esquinaPortada by animateDpAsState(if (sonando) 22.dp else 12.dp, resorte, label = "portada")
+    val fondo by animateColorAsState(
+        if (sonando) colores.primaryContainer else colores.surfaceContainer, label = "fondoFila"
+    )
+    val textoPrincipal by animateColorAsState(
+        if (sonando) colores.onPrimaryContainer else colores.onSurface, label = "textoFila"
+    )
+    val textoSecundario by animateColorAsState(
+        if (sonando) colores.onPrimaryContainer.copy(alpha = 0.8f) else colores.onSurfaceVariant,
+        label = "texto2Fila"
+    )
+    val forma = RoundedCornerShape(topStart = arriba, topEnd = arriba, bottomStart = abajo, bottomEnd = abajo)
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = margenLateral, vertical = separacion)
+            .presionable(
+                onClick = onClick,
+                escalaPresion = 0.97f,
+                forma = forma,
+                onLongClick = onMantener
+            )
+            .background(fondo)
+            .padding(horizontal = 14.dp, vertical = rellenoVertical)
+    ) {
+        Caratula(cancion.titulo, tamano = tamanoPortada, esquinas = esquinaPortada, id = cancion.id)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            // En la píldora (más pequeña) la letra también se hace más compacta
+            Text(
+                cancion.titulo,
+                color = textoPrincipal,
+                style = if (sonando) MaterialTheme.typography.labelLarge
+                else MaterialTheme.typography.bodyLarge,
+                fontWeight = if (sonando) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                cancion.artista,
+                color = textoSecundario,
+                style = if (sonando) MaterialTheme.typography.labelSmall
+                else MaterialTheme.typography.bodyMedium,
+                maxLines = if (sonando) 1 else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        AnimatedVisibility(visible = sonando) {
+            BarrasEcualizador(
+                animando = reproduciendo,
+                color = colores.onPrimaryContainer,
+                modifier = Modifier
+                    .padding(start = 8.dp, end = 12.dp)
+                    .size(width = 18.dp, height = 18.dp)
+            )
+        }
+        if (favorito && !sonando) {
+            Icon(
+                painterResource(R.drawable.ic_favorite),
+                contentDescription = "Favorita",
+                tint = colores.primary,
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .size(16.dp)
+            )
+        }
+        Icon(
+            painterResource(R.drawable.ic_play),
+            contentDescription = null,
+            tint = textoSecundario,
+            modifier = Modifier.size(24.dp)
+        )
+    }
+}
+
+// ---------- Cuadrículas ----------
+
+// Al tocar un elemento: todo se encoge con resorte, las esquinas de la portada se
+// redondean más y la onda (ripple) se dibuja SOLO dentro de la portada.
+@Composable
+internal fun esquinasAlPresionar(interaccion: MutableInteractionSource, normal: Dp, presionado: Dp): Dp {
+    val presion by interaccion.collectIsPressedAsState()
+    val valor by animateDpAsState(
+        targetValue = if (presion) presionado else normal,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "esquinasPortada"
+    )
+    return valor
+}
+
+// Álbumes en 2 columnas: portada cuadrada, nombre y artista abajo
+@Composable
+fun CuadriculaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = EspacioFinal),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(albumes, key = { it.first }) { (album, pistas) ->
+            val interaccion = remember { MutableInteractionSource() }
+            val esquinas = esquinasAlPresionar(interaccion, normal = 18.dp, presionado = 36.dp)
+            Column(Modifier.tocable(interaccion, onClick = { acciones.reproducir(pistas, 0) })) {
+                Box(
+                    Modifier
+                        .aspectRatio(1f)
+                        .ondaEn(interaccion, RoundedCornerShape(esquinas))
+                ) {
+                    Caratula(album, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = pistas.first().id)
+
+                    // Círculo con barras si este álbum es el que está sonando
+                    val estado = LocalEstadoReproductor.current
+                    val idActual = estado?.idActual
+                    val esteSuena = remember(idActual, pistas) { pistas.any { it.id == idActual } }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = esteSuena,
+                        enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                        exit = scaleOut() + fadeOut(),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(10.dp)
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primary,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                BarrasEcualizador(
+                                    animando = estado?.reproduciendo == true,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(album, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(
+                    pistas.first().artista,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+// Canciones en 3 columnas, como mosaicos
+@Composable
+fun CuadriculaCanciones(
+    canciones: List<Cancion>,
+    acciones: AccionesReproductor,
+    onMantener: (Cancion) -> Unit
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = EspacioFinal),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        itemsIndexed(canciones, key = { _, c -> c.id }) { i, c ->
+            val interaccion = remember { MutableInteractionSource() }
+            val esquinas = esquinasAlPresionar(interaccion, normal = 16.dp, presionado = 30.dp)
+            Column(
+                Modifier.tocable(
+                    interaccion,
+                    onClick = { acciones.reproducir(canciones, i) },
+                    onLongClick = { onMantener(c) }
+                )
+            ) {
+                Box(
+                    Modifier
+                        .aspectRatio(1f)
+                        .ondaEn(interaccion, RoundedCornerShape(esquinas))
+                ) {
+                    Caratula(c.titulo, tamano = 120.dp, esquinas = esquinas, rellenar = true, id = c.id)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    c.titulo,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+// Artistas en 3 columnas, cada uno con su forma Expressive
+@Composable
+fun CuadriculaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = EspacioFinal),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(artistas, key = { it.first }) { (nombre, pistas) ->
+            val forma = remember(nombre) { formaParaTexto(nombre) }
+            val interaccion = remember { MutableInteractionSource() }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.tocable(
+                    interaccion,
+                    onClick = { acciones.reproducir(pistas, 0) },
+                    escalaPresion = 0.9f
+                )
+            ) {
+                Box(
+                    Modifier
+                        .aspectRatio(1f)
+                        .ondaEn(interaccion, forma)
+                ) {
+                    Caratula(
+                        nombre,
+                        tamano = 120.dp,
+                        esquinas = 0.dp,
+                        rellenar = true,
+                        forma = forma,
+                        id = pistas.first().id
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    nombre,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+            }
+        }
+    }
+}

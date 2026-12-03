@@ -1,0 +1,429 @@
+package com.project.nepantla
+
+import android.widget.Toast
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
+import kotlin.math.roundToInt
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+// Álbumes va primero porque es la vista principal
+enum class SeccionBiblioteca(val titulo: String) {
+    ALBUMES("Álbumes"),
+    CANCIONES("Canciones"),
+    ARTISTAS("Artistas")
+}
+
+// Espacio al final de las listas para que nada quede debajo del mini reproductor
+internal val EspacioFinal = 120.dp
+
+internal const val VISTA_FAVORITOS = "fav"
+internal const val VISTA_LISTAS = "listas"
+internal const val PREFIJO_LISTA = "lista:"
+
+@Composable
+fun PantallaBiblioteca(
+    canciones: List<Cancion>,
+    acciones: AccionesReproductor,
+    colecciones: Colecciones
+) {
+    var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
+    var enCuadricula by rememberSaveable { mutableStateOf(true) }
+    var buscando by rememberSaveable { mutableStateOf(false) }
+    var consulta by rememberSaveable { mutableStateOf("") }
+    // null = vista principal; si no: favoritos, listas o una lista concreta
+    var subVista by rememberSaveable { mutableStateOf<String?>(null) }
+    // Canción a la que se le hizo pulsación larga (abre el menú de abajo)
+    var menuCancion by remember { mutableStateOf<Cancion?>(null) }
+    var listaDelMenu by remember { mutableStateOf<String?>(null) }
+    // Canción que se agregará a la lista nueva que se está creando
+    var creandoListaPara by remember { mutableStateOf<Cancion?>(null) }
+    var creandoListaVacia by remember { mutableStateOf(false) }
+
+    val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+
+    val porId = remember(canciones) { canciones.associateBy { it.id } }
+    val albumes = remember(canciones) {
+        canciones.groupBy { it.album }.toList().sortedBy { it.first.lowercase() }
+    }
+    val artistas = remember(canciones) {
+        canciones.groupBy { it.artista }.toList().sortedBy { it.first.lowercase() }
+    }
+
+    val cancelarBusqueda = {
+        buscando = false
+        consulta = ""
+        focusManager.clearFocus()
+    }
+
+    // Atrás: primero cierra la búsqueda, luego regresa de una sub-vista
+    BackHandler(enabled = buscando) { cancelarBusqueda() }
+    BackHandler(enabled = !buscando && subVista != null) {
+        subVista = if (subVista?.startsWith(PREFIJO_LISTA) == true) VISTA_LISTAS else null
+    }
+
+    val abrirMenu: (Cancion, String?) -> Unit = { cancion, lista ->
+        menuCancion = cancion
+        listaDelMenu = lista
+    }
+
+    // Transición suave al entrar o salir de Favoritos / Listas
+    AnimatedContent(
+        targetState = subVista,
+        transitionSpec = {
+            (fadeIn(tween(220)) +
+                scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.96f)) togetherWith
+                fadeOut(tween(120))
+        },
+        label = "subVistaBiblioteca"
+    ) { vista ->
+    when {
+        vista == VISTA_FAVORITOS -> VistaCanciones(
+            titulo = "Favoritos",
+            lista = canciones.filter { colecciones.esFavorito(it.id) },
+            vacio = "Mantén presionada una canción para agregarla a favoritos",
+            acciones = acciones,
+            onAtras = { subVista = null },
+            onMantener = { abrirMenu(it, null) }
+        )
+
+        vista == VISTA_LISTAS -> VistaListas(
+            colecciones = colecciones,
+            porId = porId,
+            onAbrir = { subVista = PREFIJO_LISTA + it },
+            onNueva = { creandoListaVacia = true },
+            onAtras = { subVista = null }
+        )
+
+        vista != null && vista.startsWith(PREFIJO_LISTA) -> {
+            val nombre = vista.removePrefix(PREFIJO_LISTA)
+            VistaCanciones(
+                titulo = nombre,
+                lista = (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] },
+                vacio = "Mantén presionada cualquier canción para agregarla a esta lista",
+                acciones = acciones,
+                onAtras = { subVista = VISTA_LISTAS },
+                onMantener = { abrirMenu(it, nombre) }
+            )
+        }
+
+        else -> VistaPrincipalBiblioteca(
+            canciones = canciones,
+            albumes = albumes,
+            artistas = artistas,
+            colecciones = colecciones,
+            acciones = acciones,
+            seccion = seccion,
+            onSeccion = { seccion = it },
+            enCuadricula = enCuadricula,
+            onAlternarVista = { enCuadricula = !enCuadricula },
+            buscando = buscando,
+            consulta = consulta,
+            onConsulta = { consulta = it },
+            onActivarBusqueda = { buscando = true },
+            onCancelarBusqueda = cancelarBusqueda,
+            onFavoritos = { subVista = VISTA_FAVORITOS },
+            onListas = { subVista = VISTA_LISTAS },
+            onMantener = { abrirMenu(it, null) }
+        )
+    }
+    }
+
+    // ---------- Menú de una canción (pulsación larga) ----------
+    menuCancion?.let { cancion ->
+        MenuCancion(
+            cancion = cancion,
+            colecciones = colecciones,
+            listaActual = listaDelMenu,
+            onCerrar = { menuCancion = null },
+            onNuevaLista = {
+                creandoListaPara = cancion
+                menuCancion = null
+            },
+            onAgregado = { lista ->
+                Toast.makeText(context, "Agregada a \"$lista\"", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+
+    if (creandoListaPara != null || creandoListaVacia) {
+        DialogoNuevaLista(
+            onCerrar = {
+                creandoListaPara = null
+                creandoListaVacia = false
+            },
+            onCrear = { nombre ->
+                if (colecciones.crearLista(nombre)) {
+                    creandoListaPara?.let { colecciones.agregarALista(nombre.trim(), it.id) }
+                } else {
+                    Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
+                }
+                creandoListaPara = null
+                creandoListaVacia = false
+            }
+        )
+    }
+}
+
+// ---------- Vista principal de la Biblioteca ----------
+
+// Encabezado que se pliega: al bajar se esconde poco a poco (título, búsqueda y
+// burbujas) y al subir reaparece gradualmente. Los botones de sección se quedan fijos.
+@Composable
+fun VistaPrincipalBiblioteca(
+    canciones: List<Cancion>,
+    albumes: List<Pair<String, List<Cancion>>>,
+    artistas: List<Pair<String, List<Cancion>>>,
+    colecciones: Colecciones,
+    acciones: AccionesReproductor,
+    seccion: SeccionBiblioteca,
+    onSeccion: (SeccionBiblioteca) -> Unit,
+    enCuadricula: Boolean,
+    onAlternarVista: () -> Unit,
+    buscando: Boolean,
+    consulta: String,
+    onConsulta: (String) -> Unit,
+    onActivarBusqueda: () -> Unit,
+    onCancelarBusqueda: () -> Unit,
+    onFavoritos: () -> Unit,
+    onListas: () -> Unit,
+    onMantener: (Cancion) -> Unit
+) {
+    // Cuánto del encabezado está escondido: 0 = completo, -alto = escondido
+    var alturaEncabezado by remember { mutableIntStateOf(0) }
+    var plegado by remember { mutableFloatStateOf(0f) }
+    val buscandoActual by rememberUpdatedState(buscando)
+
+    // Al buscar, el encabezado siempre se muestra completo
+    LaunchedEffect(buscando) { if (buscando) plegado = 0f }
+
+    val conexion = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (buscandoActual) return Offset.Zero
+                val anterior = plegado
+                plegado = (plegado + available.y).coerceIn(-alturaEncabezado.toFloat(), 0f)
+                // Consumimos lo que usó el encabezado; el resto lo desplaza la lista
+                return Offset(0f, plegado - anterior)
+            }
+        }
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .nestedScroll(conexion)
+    ) {
+        // ----- Encabezado plegable -----
+        Column(
+            Modifier
+                .clipToBounds()
+                .layout { medible, restricciones ->
+                    val p = medible.measure(restricciones)
+                    alturaEncabezado = p.height
+                    val desplazamiento = plegado.roundToInt()
+                    val visible = (p.height + desplazamiento).coerceAtLeast(0)
+                    layout(p.width, visible) { p.placeRelative(0, desplazamiento) }
+                }
+                .graphicsLayer {
+                    alpha = if (alturaEncabezado > 0) 1f + plegado / alturaEncabezado else 1f
+                }
+        ) {
+            // El título grande se oculta al buscar, como en Apple Music
+            AnimatedVisibility(visible = !buscando) {
+                Text(
+                    "Biblioteca",
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 4.dp)
+                )
+            }
+
+            BarraBusqueda(
+                consulta = consulta,
+                onConsulta = onConsulta,
+                buscando = buscando,
+                onActivar = onActivarBusqueda,
+                onCancelar = onCancelarBusqueda
+            )
+
+            AnimatedVisibility(visible = !buscando && canciones.isNotEmpty()) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                ) {
+                    BurbujaColeccion(
+                        titulo = "Favoritos",
+                        detalle = "${colecciones.favoritos.size}",
+                        icono = R.drawable.ic_favorite,
+                        onClick = onFavoritos,
+                        modifier = Modifier.weight(1f)
+                    )
+                    BurbujaColeccion(
+                        titulo = "Listas",
+                        detalle = "${colecciones.listas.size}",
+                        icono = R.drawable.ic_playlist,
+                        onClick = onListas,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        when {
+            buscando -> ResultadosBusqueda(
+                canciones, albumes, artistas, consulta, acciones, onMantener = onMantener
+            )
+
+            canciones.isEmpty() -> MensajeVacio()
+
+            else -> {
+                // ----- Fila fija: [vista] [Álbumes · Canciones · Artistas] [mezclar] -----
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                ) {
+                    BotonBurbuja(
+                        icono = if (enCuadricula) R.drawable.ic_view_list else R.drawable.ic_grid,
+                        descripcion = if (enCuadricula) "Ver como lista" else "Ver como cuadrícula",
+                        onClick = onAlternarVista
+                    )
+                    GrupoConectado(
+                        opciones = SeccionBiblioteca.entries.map { it.titulo },
+                        seleccion = seccion.ordinal,
+                        onSeleccion = { onSeccion(SeccionBiblioteca.entries[it]) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    BotonBurbuja(
+                        icono = R.drawable.ic_shuffle,
+                        descripcion = "Reproducción mixta",
+                        onClick = { acciones.mezclar(canciones) }
+                    )
+                }
+
+                // ----- Contenido con animación al cambiar de sección o de vista -----
+                AnimatedContent(
+                    targetState = seccion to enCuadricula,
+                    transitionSpec = {
+                        val dir = targetState.first.ordinal.compareTo(initialState.first.ordinal)
+                        if (dir != 0) {
+                            // Cambio de sección: se desliza hacia el lado elegido
+                            (slideInHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it * dir / 6 } +
+                                fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { -it * dir / 6 } +
+                                    fadeOut(tween(150)))
+                        } else {
+                            // Lista <-> cuadrícula: aparece creciendo con un pequeño rebote
+                            (fadeIn(tween(220)) +
+                                scaleIn(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.94f)) togetherWith
+                                fadeOut(tween(120))
+                        }
+                    },
+                    label = "vistaBiblioteca",
+                    modifier = Modifier.fillMaxSize()
+                ) { (s, cuadricula) ->
+                    when (s) {
+                        SeccionBiblioteca.ALBUMES ->
+                            if (cuadricula) CuadriculaAlbumes(albumes, acciones)
+                            else ListaAlbumes(albumes, acciones)
+
+                        SeccionBiblioteca.CANCIONES ->
+                            if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener)
+                            else ListaCanciones(canciones, acciones, colecciones, onMantener)
+
+                        SeccionBiblioteca.ARTISTAS ->
+                            if (cuadricula) CuadriculaArtistas(artistas, acciones)
+                            else ListaArtistas(artistas, acciones)
+                    }
+                }
+            }
+        }
+    }
+}

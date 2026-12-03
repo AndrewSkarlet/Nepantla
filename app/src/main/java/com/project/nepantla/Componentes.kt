@@ -1,0 +1,419 @@
+package com.project.nepantla
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.staticCompositionLocalOf
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+
+// ---------- Componentes compartidos ----------
+
+@Composable
+fun Caratula(
+    texto: String,
+    tamano: Dp,
+    esquinas: Dp,
+    rellenar: Boolean = false,
+    forma: Shape? = null, // Si se da, reemplaza las esquinas redondeadas (p. ej. formas Expressive)
+    id: Long? = null      // Id de la canción para cargar su portada real
+) {
+    val context = LocalContext.current
+    val portada by produceState<ImageBitmap?>(initialValue = null, id) {
+        value = id?.let { Caratulas.cargar(context, it) }
+    }
+    val colores = MaterialTheme.colorScheme
+    val (fondo, frente) = when (abs(texto.hashCode()) % 3) {
+        0 -> colores.primaryContainer to colores.onPrimaryContainer
+        1 -> colores.secondaryContainer to colores.onSecondaryContainer
+        else -> colores.tertiaryContainer to colores.onTertiaryContainer
+    }
+    Box(
+        modifier = (if (rellenar) Modifier.fillMaxSize() else Modifier.size(tamano))
+            .clip(forma ?: RoundedCornerShape(esquinas))
+            .background(fondo),
+        contentAlignment = Alignment.Center
+    ) {
+        val imagen = portada
+        if (imagen != null) {
+            Image(
+                bitmap = imagen,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            // Sin portada: la inicial sobre un color del tema
+            Text(
+                texto.firstOrNull()?.uppercase() ?: "♪",
+                color = frente,
+                style = if (tamano > 80.dp) MaterialTheme.typography.displayMedium
+                else MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+    }
+}
+
+
+@Composable
+fun MensajeVacio() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "No encontré música, o falta el permiso para leerla.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+// ---------- Material Expressive: formas, grupo conectado y presión ----------
+
+// Convierte un polígono de graphics-shapes en una forma que Compose puede usar
+// para recortar (clip) o como fondo de un Surface.
+class FormaPoligono(private val poligono: RoundedPolygon) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val camino = poligono.toPath() // Coordenadas de 0 a 1 (polígono normalizado)
+        val escala = android.graphics.Matrix().apply { setScale(size.width, size.height) }
+        camino.transform(escala)
+        return Outline.Generic(camino.asComposePath())
+    }
+}
+
+// Formas al estilo Material 3 Expressive
+val FormasExpresivas: List<Shape> by lazy {
+    listOf(
+        // Galleta de 9 lados
+        RoundedPolygon.star(
+            numVerticesPerRadius = 9,
+            innerRadius = 0.8f,
+            rounding = CornerRounding(0.2f)
+        ),
+        // Trébol de 4 hojas
+        RoundedPolygon.star(
+            numVerticesPerRadius = 4,
+            innerRadius = 0.45f,
+            rounding = CornerRounding(0.42f)
+        ),
+        // Flor de 8 pétalos
+        RoundedPolygon.star(
+            numVerticesPerRadius = 8,
+            innerRadius = 0.72f,
+            rounding = CornerRounding(0.16f)
+        ),
+        // Sol de 12 puntas suaves
+        RoundedPolygon.star(
+            numVerticesPerRadius = 12,
+            innerRadius = 0.86f,
+            rounding = CornerRounding(0.1f)
+        ),
+        // Pentágono redondeado
+        RoundedPolygon(
+            numVertices = 5,
+            rounding = CornerRounding(0.3f)
+        )
+    ).map { FormaPoligono(it.normalized()) }
+}
+
+fun formaParaTexto(texto: String): Shape =
+    FormasExpresivas[abs(texto.hashCode()) % FormasExpresivas.size]
+
+// "Apachurrón" Expressive: al presionar, el elemento se encoge con resorte
+// y regresa con un pequeño rebote. Conserva el efecto de onda (ripple).
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.presionable(
+    onClick: () -> Unit,
+    escalaPresion: Float = 0.94f,
+    interaccion: MutableInteractionSource = remember { MutableInteractionSource() },
+    forma: Shape? = null,
+    onLongClick: (() -> Unit)? = null
+): Modifier {
+    val presionado by interaccion.collectIsPressedAsState()
+    val escala by animateFloatAsState(
+        targetValue = if (presionado) escalaPresion else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "escalaPresion"
+    )
+    return this
+        // Escala y recorte en una sola capa: algunos GPU con Android 12 (como el LG G8)
+        // dibujan mal cuando se combinan dos capas separadas.
+        .graphicsLayer {
+            scaleX = escala
+            scaleY = escala
+            if (forma != null) {
+                shape = forma
+                clip = true
+            }
+        }
+        .combinedClickable(
+            interactionSource = interaccion,
+            indication = ripple(),
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+}
+
+// Botones conectados (Expressive): el seleccionado se vuelve píldora y se ensancha;
+// los demás quedan más cuadrados en los lados donde se tocan.
+@Composable
+fun GrupoConectado(
+    opciones: List<String>,
+    seleccion: Int,
+    onSeleccion: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colores = MaterialTheme.colorScheme
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(46.dp)
+    ) {
+        opciones.forEachIndexed { i, texto ->
+            val seleccionado = i == seleccion
+            val resorte = spring<Dp>(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow)
+
+            val izquierda by animateDpAsState(
+                targetValue = if (seleccionado || i == 0) 23.dp else 7.dp,
+                animationSpec = resorte,
+                label = "izq$i"
+            )
+            val derecha by animateDpAsState(
+                targetValue = if (seleccionado || i == opciones.lastIndex) 23.dp else 7.dp,
+                animationSpec = resorte,
+                label = "der$i"
+            )
+            val ancho by animateFloatAsState(
+                targetValue = if (seleccionado) 1.3f else 1f,
+                animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+                label = "ancho$i"
+            )
+            val fondo by animateColorAsState(
+                if (seleccionado) colores.primary else colores.surfaceContainerHigh,
+                label = "fondo$i"
+            )
+            val colorTexto by animateColorAsState(
+                if (seleccionado) colores.onPrimary else colores.onSurfaceVariant,
+                label = "texto$i"
+            )
+            val forma = RoundedCornerShape(
+                topStart = izquierda, bottomStart = izquierda,
+                topEnd = derecha, bottomEnd = derecha
+            )
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(ancho)
+                    .fillMaxHeight()
+                    .presionable(onClick = { onSeleccion(i) }, escalaPresion = 0.92f, forma = forma)
+                    .background(fondo, forma)
+            ) {
+                Text(
+                    texto,
+                    color = colorTexto,
+                    fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+
+// ---------- Botones e interacción ----------
+
+@Composable
+fun BotonBurbuja(@DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        shape = CircleShape,
+        modifier = Modifier.size(44.dp)
+    ) {
+        // El ícono cambia con un pequeño giro de escala al alternar
+        AnimatedContent(
+            targetState = icono,
+            transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
+            label = "iconoBurbuja"
+        ) { id ->
+            Icon(painterResource(id), contentDescription = descripcion, modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+
+// Elemento tocable con "apachurrón": escala todo el elemento, pero la onda (ripple)
+// solo aparece donde se use Modifier.ondaEn(...) con la misma interacción.
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun Modifier.tocable(
+    interaccion: MutableInteractionSource,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    escalaPresion: Float = 0.95f
+): Modifier {
+    val presionado by interaccion.collectIsPressedAsState()
+    val escala by animateFloatAsState(
+        targetValue = if (presionado) escalaPresion else 1f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
+        label = "escalaTocable"
+    )
+    return this
+        .graphicsLayer {
+            scaleX = escala
+            scaleY = escala
+        }
+        .combinedClickable(
+            interactionSource = interaccion,
+            indication = null,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+}
+
+// Dibuja la onda del toque recortada a una forma (p. ej. solo la portada)
+@Composable
+fun Modifier.ondaEn(interaccion: MutableInteractionSource, forma: Shape): Modifier =
+    this
+        .clip(forma)
+        .indication(interaccion, ripple())
+
+// ---------- Estado del reproductor disponible en toda la interfaz ----------
+
+// Así cualquier pantalla sabe qué canción suena sin pasarlo de función en función
+val LocalEstadoReproductor = staticCompositionLocalOf<EstadoReproductor?> { null }
+
+// ---------- Barras que "bailan" (indicador de reproducción) ----------
+
+// Mientras suena, las barras suben y bajan; en pausa se quedan quietas
+// como indicador de que esa es la canción o álbum actual.
+@Composable
+fun BarrasEcualizador(
+    animando: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    val transicion = rememberInfiniteTransition(label = "barras")
+    val b1 by transicion.animateFloat(
+        0.25f, 1f, infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b1"
+    )
+    val b2 by transicion.animateFloat(
+        1f, 0.3f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b2"
+    )
+    val b3 by transicion.animateFloat(
+        0.4f, 0.95f, infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b3"
+    )
+    // Pasa suave de quietas a bailando y al revés
+    val activo by animateFloatAsState(if (animando) 1f else 0f, tween(300), label = "barrasActivas")
+    val quietas = floatArrayOf(0.55f, 0.9f, 0.4f)
+    val moviendo = floatArrayOf(b1, b2, b3)
+
+    Canvas(modifier) {
+        val ancho = size.width / 5f
+        for (i in 0 until 3) {
+            val proporcion = quietas[i] + (moviendo[i] - quietas[i]) * activo
+            val alto = size.height * proporcion
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * 2f * ancho, size.height - alto),
+                size = Size(ancho, alto),
+                cornerRadius = CornerRadius(ancho / 2f, ancho / 2f)
+            )
+        }
+    }
+}

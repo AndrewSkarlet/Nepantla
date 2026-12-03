@@ -1,0 +1,259 @@
+package com.project.nepantla
+
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Fill
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import androidx.graphics.shapes.toPath
+import kotlinx.coroutines.launch
+import java.util.Calendar
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+
+
+// Estructura de la app: pestañas (Inicio, Biblioteca, Ajustes) con deslizamiento,
+// barra de navegación con íconos animados y el mini reproductor flotante.
+
+enum class Pestana(val titulo: String) {
+    INICIO("Inicio"),
+    BIBLIOTECA("Biblioteca"),
+    AJUSTES("Ajustes")
+}
+
+@Composable
+fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
+    val context = LocalContext.current
+    var canciones by remember { mutableStateOf(emptyList<Cancion>()) }
+    val colecciones = remember { Colecciones(context) } // Favoritos y listas
+
+    val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
+    val scope = rememberCoroutineScope()
+
+    val permiso = if (Build.VERSION.SDK_INT >= 33) {
+        Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    val pedirPermiso = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) canciones = escanearMusica(context)
+    }
+    LaunchedEffect(Unit) { pedirPermiso.launch(permiso) }
+
+    // Los colores de toda la interfaz se toman de la portada de la canción actual,
+    // y el estado del reproductor queda disponible para cualquier pantalla.
+    TemaDesdePortada(estado.idActual) {
+    CompositionLocalProvider(LocalEstadoReproductor provides estado) {
+    Scaffold(
+        containerColor = Color.Transparent, // El fondo lo pinta TemaDesdePortada (animado)
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 4.dp
+            ) {
+                Pestana.entries.forEachIndexed { index, p ->
+                    val seleccionado = pagerState.targetPage == index
+
+                    val escalaTexto by animateFloatAsState(
+                        targetValue = if (seleccionado) 1.08f else 1.0f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "escalaTexto"
+                    )
+
+                    val colorTexto by animateColorAsState(
+                        targetValue = if (seleccionado) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 220),
+                        label = "colorTexto"
+                    )
+
+                    val colorIcono by animateColorAsState(
+                        targetValue = if (seleccionado) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 220),
+                        label = "colorIcono"
+                    )
+
+                    NavigationBarItem(
+                        selected = seleccionado,
+                        onClick = {
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    page = index,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.88f,
+                                        stiffness = Spring.StiffnessMedium
+                                    )
+                                )
+                            }
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                        ),
+                        icon = {
+                            when (p) {
+                                Pestana.INICIO -> IconoInicioAnimado(
+                                    seleccionado = seleccionado,
+                                    color = colorIcono,
+                                    colorPuerta = MaterialTheme.colorScheme.secondaryContainer
+                                )
+                                Pestana.BIBLIOTECA -> IconoBibliotecaAnimado(
+                                    seleccionado = seleccionado,
+                                    color = colorIcono
+                                )
+                                Pestana.AJUSTES -> IconoAjustesAnimado(
+                                    seleccionado = seleccionado,
+                                    color = colorIcono
+                                )
+                            }
+                        },
+                        label = {
+                            Text(
+                                text = p.titulo,
+                                color = colorTexto,
+                                fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                modifier = Modifier.graphicsLayer(
+                                    scaleX = escalaTexto,
+                                    scaleY = escalaTexto
+                                )
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    ) { padding ->
+        Box(
+            Modifier
+                .padding(padding)
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .fillMaxSize()
+        ) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 3,
+                modifier = Modifier.fillMaxSize()
+            ) { pagina ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val desplazamiento = abs(pagerState.getOffsetDistanceInPages(pagina)).coerceIn(0f, 1f)
+                            val escalaPagina = 1f - (0.03f * desplazamiento)
+                            scaleX = escalaPagina
+                            scaleY = escalaPagina
+                            alpha = 1f - (0.20f * desplazamiento)
+                        }
+                ) {
+                    when (Pestana.entries[pagina]) {
+                        Pestana.INICIO -> PantallaInicio(
+                            canciones = canciones,
+                            acciones = acciones,
+                            onIrABiblioteca = {
+                                scope.launch { pagerState.animateScrollToPage(Pestana.BIBLIOTECA.ordinal) }
+                            },
+                            onIrAAjustes = {
+                                scope.launch { pagerState.animateScrollToPage(Pestana.AJUSTES.ordinal) }
+                            }
+                        )
+                        Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
+                        Pestana.AJUSTES -> PantallaAjustes()
+                    }
+                }
+            }
+
+            MiniReproductor(
+                estado = estado,
+                acciones = acciones,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
+        }
+    }
+    }
+    }
+}

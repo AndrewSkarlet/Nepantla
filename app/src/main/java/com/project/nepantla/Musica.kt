@@ -1,0 +1,123 @@
+package com.project.nepantla
+
+import android.content.ContentUris
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.util.LruCache
+import android.util.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
+// Una canción de la biblioteca
+data class Cancion(
+    val id: Long,
+    val titulo: String,
+    val artista: String,
+    val album: String,
+    val fechaAgregada: Long, // Segundos desde 1970; sirve para "Agregadas recientemente"
+    val uri: Uri
+)
+
+// Lo que la interfaz necesita saber del reproductor.
+// MainActivity lo mantiene actualizado escuchando al servicio.
+class EstadoReproductor {
+    var titulo by mutableStateOf<String?>(null)
+    var artista by mutableStateOf<String?>(null)
+    var reproduciendo by mutableStateOf(false)
+    var idActual by mutableStateOf<Long?>(null) // Para mostrar su carátula
+    var progreso by mutableStateOf(0f)          // De 0 a 1
+}
+
+// Carga las portadas incrustadas en los archivos, con memoria temporal
+// para no leerlas otra vez cada que aparecen en pantalla.
+object Caratulas {
+    private val cache = LruCache<Long, ImageBitmap>(120)
+    private val sinCaratula = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    suspend fun cargar(context: Context, id: Long, tamano: Int = 320): ImageBitmap? =
+        withContext(Dispatchers.IO) {
+            cache.get(id)?.let { return@withContext it }
+            if (id in sinCaratula) return@withContext null
+
+            val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+            val bitmap = try {
+                if (Build.VERSION.SDK_INT >= 29) {
+                    context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null)
+                } else {
+                    val mmr = MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(context, uri)
+                        mmr.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    } finally {
+                        mmr.release()
+                    }
+                }
+            } catch (e: Exception) {
+                null
+            }
+
+            val imagen = bitmap?.asImageBitmap()
+            if (imagen != null) cache.put(id, imagen) else sinCaratula.add(id)
+            imagen
+        }
+}
+
+// Las órdenes que la interfaz le puede dar al reproductor
+class AccionesReproductor(
+    val reproducir: (lista: List<Cancion>, indice: Int) -> Unit,
+    val mezclar: (lista: List<Cancion>) -> Unit,
+    val alternar: () -> Unit,   // Play / pausa
+    val siguiente: () -> Unit
+)
+
+private fun limpiar(texto: String?, porDefecto: String): String =
+    texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
+
+// Pide a Android la lista de canciones del teléfono (MediaStore)
+fun escanearMusica(context: Context): List<Cancion> {
+    val lista = mutableListOf<Cancion>()
+    val coleccion = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+    val columnas = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM,
+        MediaStore.Audio.Media.DATE_ADDED
+    )
+
+    context.contentResolver.query(
+        coleccion,
+        columnas,
+        "${MediaStore.Audio.Media.IS_MUSIC} != 0", // Solo música, no tonos ni notas de voz
+        null,
+        "${MediaStore.Audio.Media.TITLE} ASC"
+    )?.use { cursor ->
+        val colId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val colTitulo = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val colArtista = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val colAlbum = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+        val colFecha = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
+
+        while (cursor.moveToNext()) {
+            val id = cursor.getLong(colId)
+            lista += Cancion(
+                id = id,
+                titulo = limpiar(cursor.getString(colTitulo), "Sin título"),
+                artista = limpiar(cursor.getString(colArtista), "Artista desconocido"),
+                album = limpiar(cursor.getString(colAlbum), "Álbum desconocido"),
+                fechaAgregada = cursor.getLong(colFecha),
+                uri = ContentUris.withAppendedId(coleccion, id)
+            )
+        }
+    }
+    return lista
+}
