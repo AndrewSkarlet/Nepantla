@@ -66,11 +66,24 @@ class MainActivity : ComponentActivity() {
             estado.reproduciendo = false
             estado.progreso = 0f
             estado.duracionMs = 0L
+        },
+        alternarAleatorio = {
+            controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+        },
+        cambiarRepeticion = {
+            controller?.let {
+                it.repeatMode = when (it.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }
         }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AjustesAudio.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(
@@ -130,6 +143,12 @@ class MainActivity : ComponentActivity() {
         estado.artista = player.mediaMetadata.artist?.toString()
         estado.reproduciendo = player.isPlaying
         estado.idActual = player.currentMediaItem?.mediaId?.toLongOrNull()
+        estado.aleatorio = player.shuffleModeEnabled
+        estado.repeticion = when (player.repeatMode) {
+            Player.REPEAT_MODE_ALL -> 1
+            Player.REPEAT_MODE_ONE -> 2
+            else -> 0
+        }
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = if (duracion > 0L) {

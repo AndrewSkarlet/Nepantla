@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.statusBarsPadding
 import android.widget.Toast
 import androidx.compose.animation.core.Spring
@@ -364,10 +367,14 @@ fun VistaPrincipalBiblioteca(
         }
     }
 
+    // Borde a borde: la barra de estado la reserva el encabezado; al plegarlo, la
+    // reservan las píldoras y la lista pasa por detrás de la barra transparente.
+    val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val fraccionPlegado = if (alturaEncabezado > 0) (-plegado / alturaEncabezado).coerceIn(0f, 1f) else 0f
+    val reservaArriba = altoBarraEstado * fraccionPlegado
     Column(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
             .nestedScroll(conexion)
     ) {
         // ----- Encabezado plegable -----
@@ -385,6 +392,7 @@ fun VistaPrincipalBiblioteca(
                     alpha = if (alturaEncabezado > 0) 1f + plegado / alturaEncabezado else 1f
                 }
         ) {
+            Spacer(Modifier.statusBarsPadding())
             // El título grande se oculta al buscar, como en Apple Music
             AnimatedVisibility(visible = !buscando) {
                 Text(
@@ -436,7 +444,7 @@ fun VistaPrincipalBiblioteca(
             else -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 // El contenido ocupa todo el espacio y se desliza POR DEBAJO de las
                 // píldoras; solo deja un hueco arriba para que el primer elemento se vea.
-                CompositionLocalProvider(LocalEspacioSuperior provides AltoFilaFlotante) {
+                CompositionLocalProvider(LocalEspacioSuperior provides AltoFilaFlotante + reservaArriba) {
                     // ----- Contenido con animación al cambiar de sección o de vista -----
                     AnimatedContent(
                         targetState = seccion to enCuadricula,
@@ -482,6 +490,7 @@ fun VistaPrincipalBiblioteca(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
+                        .padding(top = reservaArriba)
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     BotonBurbuja(

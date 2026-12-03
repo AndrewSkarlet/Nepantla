@@ -171,7 +171,7 @@ private fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean)
     // Se conserva la portada anterior hasta que cargue la nueva (evita parpadeos)
     var portada by remember { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(idCancion) {
-        portada = idCancion?.let { Caratulas.cargar(context, it) }
+        portada = idCancion?.let { Caratulas.cargarMiniatura(context, it) }
     }
 
     Box(

@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.animation.SizeTransform
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
@@ -117,9 +119,26 @@ fun PantallaAlbum(
         Box(Modifier.fillMaxSize()) {
             FondoAlbumDesenfocado(idPortada = primera?.id, superficie = fondo)
 
+            // El panel de pistas se pinta de forma continua hasta abajo (aunque el
+            // álbum tenga una sola pista no queda hueco antes de la barra inferior)
+            val estadoLista = rememberLazyListState()
             LazyColumn(
+                state = estadoLista,
                 contentPadding = PaddingValues(bottom = EspacioFinal),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val info = estadoLista.layoutInfo
+                        val panel = info.visibleItemsInfo.firstOrNull { it.key == "panelArriba" }
+                        val desde = when {
+                            panel != null -> (panel.offset + panel.size).toFloat()
+                            estadoLista.firstVisibleItemIndex > 1 -> 0f
+                            else -> null
+                        }
+                        if (desde != null && desde < size.height) {
+                            drawRect(fondo, topLeft = Offset(0f, desde), size = androidx.compose.ui.geometry.Size(size.width, size.height - desde))
+                        }
+                    }
             ) {
                 // ----- Encabezado -----
                 item(key = "encabezado") {
@@ -470,10 +489,12 @@ private fun FilaPistaAlbum(
         // Tocarlo pausa / reanuda.
         val colorBoton by animateColorAsState(
             if (suena) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
+            animationSpec = tween(380),
             label = "colorBotonPista"
         )
         val colorIcono by animateColorAsState(
             if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
+            animationSpec = tween(380),
             label = "colorIconoPista"
         )
         FilledTonalIconButton(
@@ -487,8 +508,13 @@ private fun FilaPistaAlbum(
         ) {
             AnimatedContent(
                 targetState = suena,
+                // Cambio suave: lo que sale se encoge y desvanece; lo que entra crece
+                // un poco después, sin rebote brusco
                 transitionSpec = {
-                    (scaleIn(spring(dampingRatio = 0.55f)) + fadeIn()) togetherWith (scaleOut() + fadeOut())
+                    (fadeIn(tween(260, delayMillis = 90)) +
+                        scaleIn(tween(320, delayMillis = 90), initialScale = 0.55f)) togetherWith
+                        (fadeOut(tween(160)) + scaleOut(tween(200), targetScale = 0.55f)) using
+                        SizeTransform(clip = false)
                 },
                 label = "iconoPista"
             ) { sonando ->
@@ -511,50 +537,19 @@ private fun FilaPistaAlbum(
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
 private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
-    val context = LocalContext.current
-    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
-    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
-        val original = idPortada?.let { Caratulas.cargar(context, it) }
-        value = if (original == null || desenfoqueNativo) original else {
-            // Android 11 o menos: sin blur por GPU; un bitmap diminuto estirado se ve borroso
-            withContext(Dispatchers.Default) {
-                try {
-                    var bmp = original.asAndroidBitmap()
-                    if (bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
-                        bmp = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                    }
-                    android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
-                } catch (e: Exception) {
-                    original
-                }
-            }
-        }
-    }
-
     Box(
         Modifier
             .fillMaxSize()
             .clipToBounds()
             .background(superficie)
     ) {
-        Crossfade(targetState = imagen, animationSpec = tween(400), label = "fondoAlbum") { img ->
-            if (img != null) {
-                Image(
-                    bitmap = img,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    filterQuality = FilterQuality.High,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.75f)
-                        .graphicsLayer {
-                            scaleX = 1.25f
-                            scaleY = 1.25f
-                        }
-                        .then(if (desenfoqueNativo) Modifier.blur(80.dp) else Modifier)
-                )
-            }
-        }
+        // Portada en baja resolución (80 px) desenfocada: ligera para la GPU
+        PortadaDesenfocada(
+            idPortada,
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.75f)
+        )
         Box(
             Modifier
                 .matchParentSize()

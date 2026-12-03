@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.lerp
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.HazeTint
@@ -106,7 +107,8 @@ import kotlin.math.sin
 //
 // Gestos:
 //  · Carátula: arrástrala a un lado y la tarjeta se va volando y se cierra.
-//  · Texto: desliza a la izquierda = pista anterior, a la derecha = siguiente.
+//  · Texto: desliza a la izquierda = siguiente pista, a la derecha = anterior.
+//  · Tocar la tarjeta: abre el reproductor principal.
 //  · Barra ondulada: arrástrala (o tócala) para moverte en la canción.
 //
 // Los gestos se detectan en una caja que NO se mueve (la de afuera) y lo que se
@@ -117,8 +119,10 @@ fun MiniReproductor(
     estado: EstadoReproductor,
     acciones: AccionesReproductor,
     modifier: Modifier = Modifier,
-    estadoDesenfoque: HazeState? = null
+    estadoDesenfoque: HazeState? = null,
+    onAbrir: () -> Unit = {}
 ) {
+    val onAbrirActual by rememberUpdatedState(onAbrir)
     val titulo = estado.titulo ?: return
 
     val scope = rememberCoroutineScope()
@@ -205,9 +209,10 @@ fun MiniReproductor(
                                 desplazamiento.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
                             }
                         } else {
+                            // Izquierda = siguiente, derecha = anterior
                             when {
-                                total < -umbralTexto || velocidad < -1500f -> accionesActual.anterior()
-                                total > umbralTexto || velocidad > 1500f -> accionesActual.siguiente()
+                                total < -umbralTexto || velocidad < -1500f -> accionesActual.siguiente()
+                                total > umbralTexto || velocidad > 1500f -> accionesActual.anterior()
                             }
                             arrastreTexto.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
                         }
@@ -219,7 +224,9 @@ fun MiniReproductor(
             color = Color.Transparent,
             shadowElevation = 12.dp,
             shape = RoundedCornerShape(28.dp),
-            modifier = Modifier.graphicsLayer {
+            modifier = Modifier
+                .pointerInput(Unit) { detectTapGestures { onAbrirActual() } }
+                .graphicsLayer {
                 val fraccion = (kotlin.math.abs(desplazamiento.value) / ancho).coerceIn(0f, 1f)
                 translationX = desplazamiento.value
                 rotationZ = desplazamiento.value / ancho * 4f
@@ -230,46 +237,16 @@ fun MiniReproductor(
                 VidrioEsmerilado(estadoDesenfoque, Modifier.matchParentSize())
 
                 Column {
-                    // ----- Barra para moverse en la canción -----
-                    val progresoVisible = progresoArrastre ?: estado.progreso
-                    Box(
-                        Modifier
+                    // ----- Barra para moverse en la canción (componente compartido) -----
+                    BarraProgreso(
+                        estado = estado,
+                        acciones = acciones,
+                        onArrastre = { progresoArrastre = it },
+                        modifier = Modifier
                             .fillMaxWidth()
                             .padding(start = 10.dp, end = 10.dp, top = 6.dp)
                             .height(30.dp)
-                            .pointerInput(Unit) {
-                                detectTapGestures { o ->
-                                    val f = (o.x / size.width).coerceIn(0f, 1f)
-                                    accionesActual.buscar(f)
-                                }
-                            }
-                            .pointerInput(Unit) {
-                                detectHorizontalDragGestures(
-                                    onDragStart = { o -> progresoArrastre = (o.x / size.width).coerceIn(0f, 1f) },
-                                    onHorizontalDrag = { cambio, _ ->
-                                        cambio.consume()
-                                        progresoArrastre = (cambio.position.x / size.width).coerceIn(0f, 1f)
-                                    },
-                                    onDragEnd = {
-                                        progresoArrastre?.let { accionesActual.buscar(it) }
-                                        progresoArrastre = null
-                                    },
-                                    onDragCancel = { progresoArrastre = null }
-                                )
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        BarraOndulada(
-                            progreso = progresoVisible,
-                            animar = estado.reproduciendo && progresoArrastre == null,
-                            colorActivo = MaterialTheme.colorScheme.primary,
-                            colorFondo = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp)
-                                .height(if (progresoArrastre != null) 14.dp else 10.dp)
-                        )
-                    }
+                    )
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -380,13 +357,23 @@ fun Modifier.vidrioEsmerilado(estado: HazeState?): Modifier {
     )
 }
 
+// ---------- Barra ondulada (un solo componente para todo) ----------
+//
+// [ tramo avanzado ondulado ]  hueco  |  hueco  [ tramo restante en sombra ]
+//
+// Se usa en el mini reproductor, en el reproductor principal y, sin onda
+// (animar = false), como barra de volumen. Termina limpia: sin punto al final.
 @Composable
 fun BarraOndulada(
     progreso: Float,
     animar: Boolean,
     colorActivo: Color,
     colorFondo: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    suavizar: Boolean = true,     // false mientras se arrastra: sigue al dedo sin retraso
+    grosor: Dp = 2.8.dp,
+    amplitudMax: Dp = 2.8.dp,
+    longitudOnda: Dp = 34.dp
 ) {
     val transicion = rememberInfiniteTransition(label = "flujoOnda")
     val fase by transicion.animateFloat(
@@ -407,7 +394,7 @@ fun BarraOndulada(
 
     val progresoSuave by animateFloatAsState(
         targetValue = progreso.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 250, easing = LinearEasing),
+        animationSpec = if (suavizar) tween(durationMillis = 250, easing = LinearEasing) else snap(),
         label = "progresoSuave"
     )
 
@@ -416,90 +403,117 @@ fun BarraOndulada(
         val alto = size.height
         val centroY = alto / 2f
 
-        val longitudOnda = 34.dp.toPx()
-        val amplitud = 2.8.dp.toPx() * factorAmplitud
-        val grosorTrazo = 2.8.dp.toPx()
-        val espacioMuerto = 5.dp.toPx()
-        val radioPunto = 2.6.dp.toPx()
-        val radioBrillo = 7.5.dp.toPx()
+        val onda = longitudOnda.toPx()
+        val amplitud = amplitudMax.toPx() * factorAmplitud
+        val trazo = grosor.toPx()
+        val trazoIndicador = trazo * 1.4f
+        val hueco = 5.dp.toPx()
         val zonaSuavizado = 14.dp.toPx()
-        val zonaDesvanecimiento = 14.dp.toPx()
 
-        val inicioX = grosorTrazo / 2f
-        val finTotal = (ancho - radioBrillo).coerceAtLeast(inicioX)
-        val recorridoTotal = (finTotal - inicioX).coerceAtLeast(0f)
-        val distanciaAvance = recorridoTotal * progresoSuave
-        val limiteX = inicioX + distanciaAvance
+        val inicioX = trazo / 2f
+        val finX = (ancho - trazo / 2f).coerceAtLeast(inicioX)
+        val indicadorX = inicioX + (finX - inicioX) * progresoSuave
 
+        // ----- Tramo avanzado (ondulado) -----
+        val finAvance = indicadorX - hueco
+        val distanciaAvance = finAvance - inicioX
         if (distanciaAvance > 0.5f) {
             val path = Path()
             path.moveTo(inicioX, centroY)
-
             val taper = minOf(zonaSuavizado, distanciaAvance * 0.45f)
             val paso = 1.5f
             var x = inicioX + paso
-
-            while (x < limiteX) {
+            while (x < finAvance) {
                 val distInicio = x - inicioX
-                val distFin = limiteX - x
-
+                val distFin = finAvance - x
                 val tInicio = if (taper > 0f) (distInicio / taper).coerceIn(0f, 1f) else 1f
                 val tFin = if (taper > 0f) (distFin / taper).coerceIn(0f, 1f) else 1f
-
-                val suaveInicio = tInicio * tInicio * (3f - 2f * tInicio)
-                val suaveFin = tFin * tFin * (3f - 2f * tFin)
-                val envolvente = suaveInicio * suaveFin
-
-                val angulo = (distInicio / longitudOnda) * 2f * Math.PI.toFloat() - fase
-                val y = centroY + (amplitud * envolvente) * sin(angulo)
-                path.lineTo(x, y)
+                val envolvente = (tInicio * tInicio * (3f - 2f * tInicio)) * (tFin * tFin * (3f - 2f * tFin))
+                val angulo = (distInicio / onda) * 2f * Math.PI.toFloat() - fase
+                path.lineTo(x, centroY + (amplitud * envolvente) * sin(angulo))
                 x += paso
             }
-
-            path.lineTo(limiteX, centroY)
-
-            drawPath(
-                path = path,
-                color = colorActivo,
-                style = Stroke(width = grosorTrazo, cap = StrokeCap.Round)
-            )
+            path.lineTo(finAvance, centroY)
+            drawPath(path, color = colorActivo, style = Stroke(width = trazo, cap = StrokeCap.Round))
         }
 
-        val huecoActual = if (distanciaAvance > 0.5f) espacioMuerto else 0f
-        val inicioRestante = limiteX + huecoActual
-        val finRestante = finTotal - (radioPunto * 2.5f)
-        val longitudRestante = finRestante - inicioRestante
+        // ----- Indicador vertical | -----
+        val medioAlto = ((alto - trazoIndicador) / 2f).coerceAtLeast(trazo)
+        drawLine(
+            color = colorActivo,
+            start = Offset(indicadorX, centroY - medioAlto),
+            end = Offset(indicadorX, centroY + medioAlto),
+            strokeWidth = trazoIndicador,
+            cap = StrokeCap.Round
+        )
 
-        if (longitudRestante > 0f) {
-            val alphaRestante = (longitudRestante / zonaDesvanecimiento).coerceIn(0f, 1f)
+        // ----- Tramo restante (sombra translúcida, termina redondeado) -----
+        val inicioRestante = indicadorX + hueco
+        if (finX - inicioRestante > 0.5f) {
             drawLine(
-                color = colorFondo.copy(alpha = colorFondo.alpha * alphaRestante),
+                color = colorFondo,
                 start = Offset(inicioRestante, centroY),
-                end = Offset(finRestante, centroY),
-                strokeWidth = grosorTrazo,
+                end = Offset(finX, centroY),
+                strokeWidth = trazo,
                 cap = StrokeCap.Round
             )
         }
+    }
+}
 
-        val centroPunto = Offset(finTotal, centroY)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colorActivo.copy(alpha = 0.6f), Color.Transparent),
-                center = centroPunto,
-                radius = radioBrillo
-            ),
-            radius = radioBrillo,
-            center = centroPunto
-        )
-        drawCircle(
-            color = colorActivo,
-            radius = radioPunto,
-            center = centroPunto
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.85f),
-            radius = radioPunto * 0.45f,
-            center = centroPunto
+// Barra de progreso interactiva (tocar o arrastrar para moverse en la canción).
+// La comparten el mini reproductor y el reproductor principal.
+@Composable
+fun BarraProgreso(
+    estado: EstadoReproductor,
+    acciones: AccionesReproductor,
+    modifier: Modifier = Modifier,
+    altoBarra: Dp = 10.dp,
+    altoArrastrando: Dp = 14.dp,
+    grosor: Dp = 2.8.dp,
+    amplitud: Dp = 2.8.dp,
+    onArrastre: (Float?) -> Unit = {}
+) {
+    val accionesActual by rememberUpdatedState(acciones)
+    val onArrastreActual by rememberUpdatedState(onArrastre)
+    var arrastre by remember { mutableStateOf<Float?>(null) }
+    fun fijar(valor: Float?) {
+        arrastre = valor
+        onArrastreActual(valor)
+    }
+    Box(
+        modifier
+            .pointerInput(Unit) {
+                detectTapGestures { o -> accionesActual.buscar((o.x / size.width).coerceIn(0f, 1f)) }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o -> fijar((o.x / size.width).coerceIn(0f, 1f)) },
+                    onHorizontalDrag = { cambio, _ ->
+                        cambio.consume()
+                        fijar((cambio.position.x / size.width).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = {
+                        arrastre?.let { accionesActual.buscar(it) }
+                        fijar(null)
+                    },
+                    onDragCancel = { fijar(null) }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        BarraOndulada(
+            progreso = arrastre ?: estado.progreso,
+            animar = estado.reproduciendo && arrastre == null,
+            suavizar = arrastre == null,
+            colorActivo = MaterialTheme.colorScheme.primary,
+            colorFondo = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+            grosor = grosor,
+            amplitudMax = amplitud,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .height(if (arrastre != null) altoArrastrando else altoBarra)
         )
     }
 }

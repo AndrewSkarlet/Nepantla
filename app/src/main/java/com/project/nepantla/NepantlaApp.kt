@@ -1,5 +1,9 @@
 package com.project.nepantla
 
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import dev.chrisbanes.haze.hazeSource
@@ -112,6 +116,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // Alturas medidas (px) de la barra de pestañas y del mini reproductor
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
+    var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val permiso = if (Build.VERSION.SDK_INT >= 33) {
@@ -193,7 +198,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = with(densidad) { altoBarra.toDp() })
-                    .onSizeChanged { altoMini = it.height }
+                    .onSizeChanged { altoMini = it.height },
+                onAbrir = { reproductorAbierto = true }
             )
 
             // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por
@@ -254,7 +260,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             }
                         },
                         colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer
+                            // Tono neutro translúcido: no choca con el color de ningún álbum
+                            indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
                         ),
                         icon = {
                             when (p) {
@@ -295,6 +302,21 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         }
                     )
                 }
+            }
+
+            // ----- Reproductor principal: sube desde abajo sobre toda la app -----
+            AnimatedVisibility(
+                visible = reproductorAbierto && estado.titulo != null,
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(260))
+            ) {
+                PantallaReproductor(
+                    estado = estado,
+                    acciones = acciones,
+                    cancionActual = canciones.firstOrNull { it.id == estado.idActual },
+                    colecciones = colecciones,
+                    onCerrar = { reproductorAbierto = false }
+                )
             }
         }
     }

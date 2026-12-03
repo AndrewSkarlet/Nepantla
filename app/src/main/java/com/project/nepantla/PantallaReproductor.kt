@@ -1,0 +1,615 @@
+package com.project.nepantla
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioManager
+import android.media.MediaRouter2
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+// ---------- Reproductor principal ("Ahora en pantalla") ----------
+//
+// Portada de borde a borde arriba (se difumina hacia abajo), fondo con la misma
+// portada muy borrosa, título + insignia de calidad, barra ondulada compartida,
+// píldora de formato / ruta de salida, controles, volumen y fila inferior.
+// Se abre al tocar el mini reproductor; se cierra con la flecha, con "atrás"
+// o deslizando hacia abajo.
+
+@Composable
+fun PantallaReproductor(
+    estado: EstadoReproductor,
+    acciones: AccionesReproductor,
+    cancionActual: Cancion?,
+    colecciones: Colecciones,
+    onCerrar: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val id = estado.idActual
+    BackHandler(onBack = onCerrar)
+
+    val info by produceState<InfoAudio?>(initialValue = null, id) {
+        value = id?.let { infoDeAudio(context, it) }
+    }
+    var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
+    var menuAbierto by remember { mutableStateOf(false) }
+
+    // Deslizar hacia abajo para cerrar. El gesto vive en la caja de afuera
+    // (no se mueve) y lo que baja es la de adentro.
+    val bajada = remember { Animatable(0f) }
+    val onCerrarActual by rememberUpdatedState(onCerrar)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onVerticalDrag = { cambio, dy ->
+                        total = (total + dy).coerceAtLeast(0f)
+                        cambio.consume()
+                        scope.launch { bajada.snapTo(total) }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            if (total > 160.dp.toPx()) {
+                                onCerrarActual()
+                            } else {
+                                bajada.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { bajada.animateTo(0f) } }
+                )
+            }
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationY = bajada.value }
+                .clipToBounds()
+        ) {
+            // ----- Fondo: portada diminuta muy borrosa + velo oscuro -----
+            PortadaDesenfocada(id, Modifier.fillMaxSize(), radioBlur = 70.dp)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.25f),
+                            0.6f to Color.Black.copy(alpha = 0.45f),
+                            1f to Color.Black.copy(alpha = 0.65f)
+                        )
+                    )
+            )
+
+            // ----- Portada de borde a borde que se desvanece hacia abajo -----
+            PortadaBordeABorde(
+                id,
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.84f)
+                    .align(Alignment.TopCenter)
+            )
+
+            // ----- Velo superior: hora, batería y "Ahora en pantalla" siempre legibles -----
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(110.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.55f),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
+
+            // ----- Barra superior -----
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
+            ) {
+                IconButton(onClick = onCerrar) {
+                    Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = Color.White, modifier = Modifier.size(30.dp))
+                }
+                Text(
+                    "Ahora en pantalla",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                )
+                IconButton(onClick = {
+                    Toast.makeText(context, "La fila de reproducción llegará pronto", Toast.LENGTH_SHORT).show()
+                }) {
+                    Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = Color.White)
+                }
+                IconButton(onClick = { menuAbierto = true }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = Color.White)
+                }
+            }
+
+            // ----- Contenido de abajo -----
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+            ) {
+                // Título + artista a la izquierda, insignia de calidad a la derecha
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            estado.titulo ?: "",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            estado.artista ?: "",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    info?.let {
+                        Spacer(Modifier.width(12.dp))
+                        InsigniaCalidad(it.categoria)
+                    }
+                }
+
+                Spacer(Modifier.height(20.dp))
+
+                // Barra ondulada (el mismo componente del mini reproductor)
+                BarraProgreso(
+                    estado = estado,
+                    acciones = acciones,
+                    altoBarra = 20.dp,
+                    altoArrastrando = 26.dp,
+                    grosor = 4.dp,
+                    amplitud = 3.6.dp,
+                    onArrastre = { arrastreProgreso = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp)
+                )
+
+                // Tiempo · píldora central · duración
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 6.dp)
+                ) {
+                    val fraccion = arrastreProgreso ?: estado.progreso
+                    Text(
+                        textoDuracion((estado.duracionMs * fraccion).toLong()),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(52.dp)
+                    )
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        info?.let { PildoraFormato(AjustesAudio.textoPildora(it)) }
+                    }
+                    Text(
+                        textoDuracion(estado.duracionMs),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                        modifier = Modifier.width(52.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(22.dp))
+
+                // Controles: anterior · play/pausa · siguiente
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(92.dp)
+                ) {
+                    BotonControl(R.drawable.ic_previous, "Anterior", primario = false, onClick = acciones.anterior, modifier = Modifier.weight(1f))
+                    BotonControl(
+                        icono = if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play,
+                        descripcion = if (estado.reproduciendo) "Pausa" else "Reproducir",
+                        primario = true,
+                        pildora = estado.reproduciendo,
+                        onClick = acciones.alternar,
+                        modifier = Modifier.weight(1.55f)
+                    )
+                    BotonControl(R.drawable.ic_next, "Siguiente", primario = false, onClick = acciones.siguiente, modifier = Modifier.weight(1f))
+                }
+
+                Spacer(Modifier.height(20.dp))
+                ControlVolumen()
+                Spacer(Modifier.height(18.dp))
+
+                // Fila inferior: letras · [mezclar | repetir] · salida de audio
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    BotonCuadro(R.drawable.ic_lyrics, "Letras", activo = false) {
+                        Toast.makeText(context, "Las letras llegarán con LrcToolkit", Toast.LENGTH_SHORT).show()
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        BotonCuadro(
+                            R.drawable.ic_shuffle, "Reproducción mixta",
+                            activo = estado.aleatorio,
+                            forma = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp, topEnd = 8.dp, bottomEnd = 8.dp),
+                            onClick = acciones.alternarAleatorio
+                        )
+                        BotonCuadro(
+                            if (estado.repeticion == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
+                            "Repetir",
+                            activo = estado.repeticion != 0,
+                            forma = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 26.dp, bottomEnd = 26.dp),
+                            onClick = acciones.cambiarRepeticion
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    BotonCuadro(R.drawable.ic_speaker, "Salida de audio", activo = false) {
+                        abrirSalidaDeAudio(context)
+                    }
+                }
+            }
+        }
+    }
+
+    if (menuAbierto && cancionActual != null) {
+        MenuCancion(
+            cancion = cancionActual,
+            colecciones = colecciones,
+            listaActual = null,
+            acciones = acciones,
+            onCerrar = { menuAbierto = false },
+            onNuevaLista = { menuAbierto = false },
+            onAgregado = { lista ->
+                Toast.makeText(context, "Agregada a \"$lista\"", Toast.LENGTH_SHORT).show()
+            }
+        )
+    }
+}
+
+// ---------- Piezas del reproductor ----------
+
+// Insignia de calidad con forma de galleta festoneada (Material 3 Expressive).
+// Se tiñe con el color de la portada (primary) y gira muy despacio.
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) {
+    val forma = remember { MaterialShapes.Cookie7Sided.toShape() }
+    val giro = rememberInfiniteTransition(label = "giroInsignia")
+    val angulo by giro.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "anguloInsignia"
+    )
+    Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { rotationZ = angulo }
+                .background(MaterialTheme.colorScheme.primary, forma)
+        )
+        Text(
+            categoria.insignia,
+            color = MaterialTheme.colorScheme.onPrimary,
+            fontWeight = FontWeight.Black,
+            style = if (categoria.insignia.length >= 4) {
+                MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp)
+            } else {
+                MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp)
+            }
+        )
+    }
+}
+
+@Composable
+private fun PildoraFormato(texto: String) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), CircleShape)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+    ) {
+        Icon(
+            painterResource(R.drawable.ic_waveform),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            texto,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+// Botón grande de control. Al presionarlo sus esquinas se aprietan (Expressive);
+// el de play/pausa se vuelve píldora mientras suena.
+@Composable
+private fun BotonControl(
+    @DrawableRes icono: Int,
+    descripcion: String,
+    primario: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    pildora: Boolean = false
+) {
+    val interaccion = remember { MutableInteractionSource() }
+    val presionado by interaccion.collectIsPressedAsState()
+    val esquina by animateDpAsState(
+        targetValue = when {
+            presionado -> 18.dp
+            pildora -> 46.dp
+            else -> 32.dp
+        },
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+        label = "esquinaControl"
+    )
+    val colores = MaterialTheme.colorScheme
+    Button(
+        onClick = onClick,
+        interactionSource = interaccion,
+        shape = RoundedCornerShape(esquina),
+        contentPadding = PaddingValues(0.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = if (primario) colores.primary else colores.onSurface.copy(alpha = 0.12f),
+            contentColor = if (primario) colores.onPrimary else colores.onSurface
+        ),
+        modifier = modifier.fillMaxHeight()
+    ) {
+        Icon(painterResource(icono), contentDescription = descripcion, modifier = Modifier.size(if (primario) 38.dp else 30.dp))
+    }
+}
+
+@Composable
+private fun BotonCuadro(
+    @DrawableRes icono: Int,
+    descripcion: String,
+    activo: Boolean,
+    forma: androidx.compose.ui.graphics.Shape = RoundedCornerShape(26.dp),
+    onClick: () -> Unit
+) {
+    val colores = MaterialTheme.colorScheme
+    val fondo by animateColorAsState(
+        if (activo) colores.primary else colores.onSurface.copy(alpha = 0.10f),
+        label = "fondoBotonCuadro"
+    )
+    val tinta by animateColorAsState(
+        if (activo) colores.onPrimary else colores.onSurface,
+        label = "tintaBotonCuadro"
+    )
+    FilledTonalIconButton(
+        onClick = onClick,
+        shape = forma,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = fondo, contentColor = tinta),
+        modifier = Modifier.size(width = 72.dp, height = 60.dp)
+    ) {
+        Icon(painterResource(icono), contentDescription = descripcion, modifier = Modifier.size(26.dp))
+    }
+}
+
+// Volumen de música del teléfono, con la misma barra (sin onda) que el progreso
+@Composable
+private fun ControlVolumen() {
+    val context = LocalContext.current
+    val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+    val maximo = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    var volumen by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC) / maximo.toFloat()) }
+    var arrastrando by remember { mutableStateOf(false) }
+
+    // Si cambias el volumen con los botones físicos, la barra lo refleja
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(400)
+            if (!arrastrando) volumen = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / maximo.toFloat()
+        }
+    }
+    fun fijar(f: Float) {
+        volumen = f.coerceIn(0f, 1f)
+        audio.setStreamVolume(AudioManager.STREAM_MUSIC, (volumen * maximo).roundToInt(), 0)
+    }
+
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Icon(
+            painterResource(R.drawable.ic_volume_down), null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp).size(22.dp)
+        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(36.dp)
+                .padding(horizontal = 10.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { o -> fijar(o.x / size.width) }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { o -> arrastrando = true; fijar(o.x / size.width) },
+                        onHorizontalDrag = { cambio, _ -> cambio.consume(); fijar(cambio.position.x / size.width) },
+                        onDragEnd = { arrastrando = false },
+                        onDragCancel = { arrastrando = false }
+                    )
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            BarraOndulada(
+                progreso = volumen,
+                animar = false,
+                suavizar = !arrastrando,
+                colorActivo = MaterialTheme.colorScheme.primary,
+                colorFondo = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                grosor = 4.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+            )
+        }
+        Icon(
+            painterResource(R.drawable.ic_volume_up), null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(end = 6.dp).size(22.dp)
+        )
+    }
+}
+
+// Portada grande arriba, con fundido hacia abajo (máscara DstIn)
+@Composable
+private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
+    val context = LocalContext.current
+    val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
+        value = id?.let { Caratulas.cargarMiniatura(context, it) }        // rápida mientras tanto
+        value = id?.let { Caratulas.cargarGrande(context, it) } ?: value  // nítida
+    }
+    Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
+        if (img != null) {
+            Image(
+                bitmap = img,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(
+                                0f to Color.Black,
+                                0.62f to Color.Black,
+                                1f to Color.Transparent
+                            ),
+                            blendMode = BlendMode.DstIn
+                        )
+                    }
+            )
+        }
+    }
+}
+
+// Portada en baja resolución (80 px) muy desenfocada, para fondos. Agrandada
+// 1.25× para que el blur no deje bordes oscuros en las esquinas. En Android 11
+// o menos (sin blur por GPU) se reduce aún más y se estira: se ve borrosa igual.
+@Composable
+fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp) {
+    val context = LocalContext.current
+    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
+    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
+        val mini = idPortada?.let { Caratulas.cargarMiniatura(context, it) }
+        value = if (mini == null || desenfoqueNativo) mini else withContext(Dispatchers.Default) {
+            try {
+                var bmp = mini.asAndroidBitmap()
+                if (bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
+                    bmp = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                }
+                android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
+            } catch (e: Exception) {
+                mini
+            }
+        }
+    }
+    Box(modifier.clipToBounds()) {
+        Crossfade(targetState = imagen, animationSpec = tween(400), label = "portadaDesenfocada") { img ->
+            if (img != null) {
+                Image(
+                    bitmap = img,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            scaleX = 1.25f
+                            scaleY = 1.25f
+                        }
+                        .then(if (desenfoqueNativo) Modifier.blur(radioBlur) else Modifier)
+                )
+            }
+        }
+    }
+}
+
+// Selector de salida del sistema (Android 14+); si no, ajustes de Bluetooth
+private fun abrirSalidaDeAudio(context: Context) {
+    val abierto = if (Build.VERSION.SDK_INT >= 34) {
+        try {
+            MediaRouter2.getInstance(context).showSystemOutputSwitcher()
+        } catch (e: Exception) {
+            false
+        }
+    } else false
+    if (!abierto) {
+        try {
+            context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+        }
+    }
+}
