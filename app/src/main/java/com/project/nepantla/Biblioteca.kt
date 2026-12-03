@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -181,6 +182,10 @@ fun PantallaBiblioteca(
         },
         label = "subVistaBiblioteca"
     ) { vista ->
+    // Todas las vistas respetan la barra de notificaciones, menos la del álbum,
+    // que dibuja su fondo detrás de ella (de borde a borde)
+    val esAlbum = vista?.startsWith(PREFIJO_ALBUM) == true
+    Box(if (esAlbum) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding()) {
     when {
         vista == VISTA_FAVORITOS -> VistaCanciones(
             titulo = "Favoritos",
@@ -254,6 +259,7 @@ fun PantallaBiblioteca(
             onAbrirAlbum = { subVista = PREFIJO_ALBUM + it },
             onMantener = { abrirMenu(it, null) }
         )
+    }
     }
     }
 

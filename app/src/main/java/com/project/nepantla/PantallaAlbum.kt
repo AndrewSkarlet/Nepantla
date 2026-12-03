@@ -1,5 +1,16 @@
 package com.project.nepantla
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.blur
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.lerp
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.os.Build
@@ -86,11 +97,14 @@ fun PantallaAlbum(
     val esquema = remember(semilla, base, oscuro) {
         semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base
     }
-    val fondo = if (oscuro) Color(0xFF0B0B0D) else Color(0xFFF6F5F7)
-    // Color de la portada un poco más vivo, para que la zona de arriba se distinga
-    // claramente del panel oscuro donde empieza la lista de canciones
-    val vivo = remember(semilla, esquema) { semilla?.let { esquema.primaryContainer } ?: base.primaryContainer }
-    val brillo = (semilla ?: base.primary).copy(alpha = if (oscuro) 0.85f else 0.5f)
+    // Superficie de la lista: muy oscura (nunca negro puro) y teñida apenas
+    // con el color dominante de la portada, para que la transición sea orgánica
+    val fondo = remember(semilla, oscuro) {
+        val tinte = semilla ?: base.primary
+        if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
+    }
+    // Las filas, un pelito más claras que la superficie
+    val colorFila = lerp(fondo, if (oscuro) Color.White else Color.Black, 0.05f)
 
     // ----- Calidad del audio (de la primera pista) -----
     val calidad by produceState<String?>(initialValue = null, primera?.id) {
@@ -98,29 +112,10 @@ fun PantallaAlbum(
     }
 
     MaterialTheme(colorScheme = esquema) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    drawRect(fondo)
-                    // Base teñida con el color de la portada en toda la parte de arriba
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to vivo,
-                            0.62f to vivo.copy(alpha = 0.75f),
-                            1f to fondo
-                        )
-                    )
-                    // Resplandor más vivo detrás de la portada
-                    drawRect(
-                        Brush.radialGradient(
-                            colors = listOf(brillo, Color.Transparent),
-                            center = Offset(size.width * 0.5f, size.height * 0.22f),
-                            radius = size.width * 0.95f
-                        )
-                    )
-                }
-        ) {
+        // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
+        Box(Modifier.fillMaxSize()) {
+            FondoAlbumDesenfocado(idPortada = primera?.id, superficie = fondo)
+
             LazyColumn(
                 contentPadding = PaddingValues(bottom = EspacioFinal),
                 modifier = Modifier.fillMaxSize()
@@ -131,6 +126,7 @@ fun PantallaAlbum(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .statusBarsPadding()
                             .padding(top = 76.dp, start = 24.dp, end = 24.dp)
                     ) {
                         Box(
@@ -227,6 +223,7 @@ fun PantallaAlbum(
                     ) {
                         FilaPistaAlbum(
                             numero = if (orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
+                            colorFila = colorFila,
                             cancion = c,
                             posicion = i,
                             total = ordenadas.size,
@@ -238,12 +235,29 @@ fun PantallaAlbum(
                 }
             }
 
-            // ----- Barra superior flotante -----
+            // ----- Velo superior: garantiza que la hora/batería (íconos blancos)
+            // siempre se lean, aunque la portada sea muy clara -----
+            val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(altoBarraEstado + 48.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.30f),
+                            0.6f to Color.Black.copy(alpha = 0.12f),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
+
+            // ----- Barra superior flotante (solo ella se separa de la barra de estado) -----
             var menuAbierto by remember { mutableStateOf(false) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 BotonCirculoAlbum(R.drawable.ic_back, "Atrás", onAtras)
@@ -372,6 +386,7 @@ private fun ItemMenuAlbum(texto: String, @DrawableRes icono: Int?, onClick: () -
 @Composable
 private fun FilaPistaAlbum(
     numero: Int,
+    colorFila: Color,
     cancion: Cancion,
     posicion: Int,
     total: Int,
@@ -397,7 +412,11 @@ private fun FilaPistaAlbum(
             .fillMaxWidth()
             .tocable(interaccion, onClick = onClick, onLongClick = onMantener, escalaPresion = 0.97f)
             .ondaEn(interaccion, forma)
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 1f), forma)
+            .background(
+                // Fila activa: contenedor tonal sutil con el color de la portada
+                if (suena) lerp(colorFila, MaterialTheme.colorScheme.primary, 0.14f) else colorFila,
+                forma
+            )
             .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)
     ) {
         Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
@@ -437,19 +456,15 @@ private fun FilaPistaAlbum(
             )
         }
         Spacer(Modifier.width(8.dp))
-        // El botón de play se convierte en píldora con barritas que bailan
-        // cuando esta pista es la que suena (tocarla pausa / reanuda)
-        val anchoBoton by animateDpAsState(
-            targetValue = if (suena) 78.dp else 52.dp,
-            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
-            label = "anchoBotonPista"
-        )
+        // Pista que suena: el botón pierde su fondo y quedan solo las barritas
+        // del ecualizador en color primary (no compiten con el botón de Pausa).
+        // Tocarlo pausa / reanuda.
         val colorBoton by animateColorAsState(
-            if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+            if (suena) Color.Transparent else MaterialTheme.colorScheme.secondaryContainer,
             label = "colorBotonPista"
         )
         val colorIcono by animateColorAsState(
-            if (suena) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+            if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSecondaryContainer,
             label = "colorIconoPista"
         )
         FilledTonalIconButton(
@@ -459,9 +474,7 @@ private fun FilaPistaAlbum(
                 containerColor = colorBoton,
                 contentColor = colorIcono
             ),
-            modifier = Modifier
-                .width(anchoBoton)
-                .height(52.dp)
+            modifier = Modifier.size(52.dp)
         ) {
             AnimatedContent(
                 targetState = suena,
@@ -474,13 +487,78 @@ private fun FilaPistaAlbum(
                     BarrasEcualizador(
                         animando = estado?.reproduciendo == true,
                         color = colorIcono,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(24.dp)
                     )
                 } else {
                     Icon(painterResource(R.drawable.ic_play), contentDescription = "Reproducir", modifier = Modifier.size(22.dp))
                 }
             }
         }
+    }
+}
+
+// Fondo del álbum: la misma portada, agrandada 1.25× (para que no se vean bordes
+// oscuros en las esquinas) y muy desenfocada, con un degradado encima que pasa de
+// ~30 % de oscuridad arriba a la superficie de la lista abajo.
+@Composable
+private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
+    val context = LocalContext.current
+    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
+    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
+        val original = idPortada?.let { Caratulas.cargar(context, it) }
+        value = if (original == null || desenfoqueNativo) original else {
+            // Android 11 o menos: sin blur por GPU; un bitmap diminuto estirado se ve borroso
+            withContext(Dispatchers.Default) {
+                try {
+                    var bmp = original.asAndroidBitmap()
+                    if (bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
+                        bmp = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+                    }
+                    android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
+                } catch (e: Exception) {
+                    original
+                }
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .background(superficie)
+    ) {
+        Crossfade(targetState = imagen, animationSpec = tween(400), label = "fondoAlbum") { img ->
+            if (img != null) {
+                Image(
+                    bitmap = img,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.High,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.75f)
+                        .graphicsLayer {
+                            scaleX = 1.25f
+                            scaleY = 1.25f
+                        }
+                        .then(if (desenfoqueNativo) Modifier.blur(80.dp) else Modifier)
+                )
+            }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.28f),
+                        0.30f to superficie.copy(alpha = 0.35f),
+                        0.55f to superficie.copy(alpha = 0.80f),
+                        0.72f to superficie.copy(alpha = 0.97f),
+                        1f to superficie
+                    )
+                )
+        )
     }
 }
 

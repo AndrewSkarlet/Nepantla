@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -103,6 +105,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val colecciones = remember { Colecciones(context) } // Favoritos y listas
 
     val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
+    // Lo que se ve detrás del mini reproductor (se desenfoca en él)
+    val estadoDesenfoque = rememberHazeState()
     val scope = rememberCoroutineScope()
 
     val permiso = if (Build.VERSION.SDK_INT >= 33) {
@@ -218,16 +222,20 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             }
         }
     ) { padding ->
+        // Solo se respeta el espacio de abajo (barra de pestañas); arriba cada pantalla
+        // decide: la de álbum se dibuja detrás de la barra de notificaciones.
         Box(
             Modifier
-                .padding(padding)
+                .padding(bottom = padding.calculateBottomPadding())
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .fillMaxSize()
         ) {
             HorizontalPager(
                 state = pagerState,
                 beyondViewportPageCount = 4,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(estadoDesenfoque)
             ) { pagina ->
                 Box(
                     modifier = Modifier
@@ -240,8 +248,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             alpha = 1f - (0.20f * desplazamiento)
                         }
                 ) {
+                    val conBarra = Modifier.fillMaxSize().statusBarsPadding()
                     when (Pestana.entries[pagina]) {
-                        Pestana.INICIO -> PantallaInicio(
+                        Pestana.INICIO -> Box(conBarra) { PantallaInicio(
                             canciones = canciones,
                             acciones = acciones,
                             onIrABiblioteca = {
@@ -250,11 +259,11 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             onIrAAjustes = {
                                 scope.launch { pagerState.animateScrollToPage(Pestana.AJUSTES.ordinal) }
                             }
-                        )
+                        ) }
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
-                        Pestana.RADIO -> PantallaRadio()
-                        Pestana.PLAYLIST -> PantallaPlaylist(canciones, acciones, colecciones)
-                        Pestana.AJUSTES -> PantallaAjustes()
+                        Pestana.RADIO -> Box(conBarra) { PantallaRadio() }
+                        Pestana.PLAYLIST -> Box(conBarra) { PantallaPlaylist(canciones, acciones, colecciones) }
+                        Pestana.AJUSTES -> Box(conBarra) { PantallaAjustes() }
                     }
                 }
             }
@@ -262,6 +271,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             MiniReproductor(
                 estado = estado,
                 acciones = acciones,
+                estadoDesenfoque = estadoDesenfoque,
                 modifier = Modifier.align(Alignment.BottomCenter)
             )
         }

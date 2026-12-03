@@ -51,6 +51,8 @@ dependencies {
     implementation("androidx.graphics:graphics-shapes:1.0.1")
     // Extrae los colores de las portadas para pintar la interfaz
     implementation("androidx.palette:palette-ktx:1.0.0")
+    // Desenfoque real de lo que hay detrás (mini reproductor de vidrio esmerilado)
+    implementation("dev.chrisbanes.haze:haze:1.7.2")
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
