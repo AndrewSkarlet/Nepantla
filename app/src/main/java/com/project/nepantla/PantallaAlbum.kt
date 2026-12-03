@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -127,7 +128,8 @@ fun PantallaAlbum(
                         modifier = Modifier
                             .fillMaxWidth()
                             .statusBarsPadding()
-                            .padding(top = 76.dp, start = 24.dp, end = 24.dp)
+                            // Deja libre la fila de botones (Atrás / Compartir / ⋯)
+                            .padding(top = 84.dp, start = 24.dp, end = 24.dp)
                     ) {
                         Box(
                             Modifier
@@ -394,16 +396,24 @@ private fun FilaPistaAlbum(
     onMantener: () -> Unit,
     onAlternar: () -> Unit
 ) {
-    val grande = 28.dp
-    val chica = 6.dp
-    val forma = RoundedCornerShape(
-        topStart = if (posicion == 0) grande else chica,
-        topEnd = if (posicion == 0) grande else chica,
-        bottomStart = if (posicion == total - 1) grande else chica,
-        bottomEnd = if (posicion == total - 1) grande else chica
-    )
     val estado = LocalEstadoReproductor.current
     val suena = estado?.idActual == cancion.id
+
+    // Esquinas del grupo conectado; la pista que suena se vuelve píldora completa
+    // (50 dp basta: Compose limita el radio a la mitad del alto)
+    val grande = 28.dp
+    val chica = 6.dp
+    val resorte = spring<Dp>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
+    val arribaIzq by animateDpAsState(if (suena) 50.dp else if (posicion == 0) grande else chica, resorte, label = "esqAI")
+    val arribaDer by animateDpAsState(if (suena) 50.dp else if (posicion == 0) grande else chica, resorte, label = "esqAD")
+    val abajoIzq by animateDpAsState(if (suena) 50.dp else if (posicion == total - 1) grande else chica, resorte, label = "esqBI")
+    val abajoDer by animateDpAsState(if (suena) 50.dp else if (posicion == total - 1) grande else chica, resorte, label = "esqBD")
+    val forma = RoundedCornerShape(
+        topStart = arribaIzq,
+        topEnd = arribaDer,
+        bottomStart = abajoIzq,
+        bottomEnd = abajoDer
+    )
     val interaccion = remember { MutableInteractionSource() }
 
     Row(
@@ -428,25 +438,14 @@ private fun FilaPistaAlbum(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    cancion.titulo,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                if (cancion.duracionMs > 0) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        textoDuracion(cancion.duracionMs),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+            Text(
+                cancion.titulo,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text(
                 cancion.artista,
                 style = MaterialTheme.typography.bodyMedium,
@@ -455,7 +454,17 @@ private fun FilaPistaAlbum(
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.width(8.dp))
+        // Duración centrada verticalmente, justo antes del botón. Números tabulares
+        // ("tnum") para que todas queden alineadas en una columna exacta.
+        if (cancion.duracionMs > 0) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                textoDuracion(cancion.duracionMs),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.width(12.dp))
         // Pista que suena: el botón pierde su fondo y quedan solo las barritas
         // del ecualizador en color primary (no compiten con el botón de Pausa).
         // Tocarlo pausa / reanuda.

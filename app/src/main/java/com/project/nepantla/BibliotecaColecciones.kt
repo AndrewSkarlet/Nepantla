@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.material3.ListItemDefaults
@@ -148,6 +149,7 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(
                 start = if (onAtras != null) 8.dp else 20.dp,
                 end = 16.dp,

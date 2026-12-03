@@ -353,26 +353,30 @@ fun MiniReproductor(
 // tinte muy oscuro con un toque del color de la canción, nunca negro puro.
 @Composable
 private fun VidrioEsmerilado(estado: HazeState?, modifier: Modifier) {
+    Box(modifier.vidrioEsmerilado(estado))
+}
+
+// Efecto cristal reutilizable (mini reproductor y barra de pestañas): blur en tiempo
+// real de lo que pasa por detrás + tinte oscuro translúcido para buen contraste.
+@Composable
+fun Modifier.vidrioEsmerilado(estado: HazeState?): Modifier {
     val colores = MaterialTheme.colorScheme
     val oscuro = colores.onSurface.luminance() > 0.5f
     val base = if (oscuro) lerp(Color(0xFF121215), colores.primary, 0.10f)
     else lerp(Color(0xFFF4F3F6), colores.primary, 0.06f)
-
-    Box(
-        modifier.then(
-            if (estado != null) {
-                Modifier.hazeEffect(state = estado) {
-                    blurRadius = 26.dp
-                    backgroundColor = base
-                    tints = listOf(HazeTint(base.copy(alpha = if (oscuro) 0.55f else 0.6f)))
-                    noiseFactor = 0.04f
-                    // Android 11 o menos no tiene blur por GPU: tinte casi sólido
-                    fallbackTint = HazeTint(base.copy(alpha = 0.94f))
-                }
-            } else {
-                Modifier.background(base.copy(alpha = 0.94f))
+    return this.then(
+        if (estado != null) {
+            Modifier.hazeEffect(state = estado) {
+                blurRadius = 26.dp
+                backgroundColor = base
+                tints = listOf(HazeTint(base.copy(alpha = if (oscuro) 0.55f else 0.6f)))
+                noiseFactor = 0.04f
+                // Android 11 o menos no tiene blur por GPU: tinte casi sólido
+                fallbackTint = HazeTint(base.copy(alpha = 0.94f))
             }
-        )
+        } else {
+            Modifier.background(base.copy(alpha = 0.94f))
+        }
     )
 }
 

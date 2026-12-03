@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.statusBarsPadding
 import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -182,7 +183,7 @@ fun PantallaPlaylist(
 // y aquí se construirá la función de radio.
 @Composable
 fun PantallaRadio() {
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Text(
             "Radio",
             style = MaterialTheme.typography.displaySmall,

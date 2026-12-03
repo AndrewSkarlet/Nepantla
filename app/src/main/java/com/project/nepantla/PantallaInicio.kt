@@ -122,7 +122,14 @@ fun PantallaInicio(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(top = 20.dp, bottom = 92.dp, start = 16.dp, end = 16.dp),
+            // Arriba: el saludo deja libre la barra de estado; abajo: pasa detrás del
+            // mini reproductor y la barra de pestañas
+            contentPadding = PaddingValues(
+                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 20.dp,
+                bottom = EspacioFinal,
+                start = 16.dp,
+                end = 16.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.fillMaxSize()
         ) {

@@ -104,7 +104,10 @@ enum class SeccionBiblioteca(val titulo: String) {
 }
 
 // Espacio al final de las listas para que nada quede debajo del mini reproductor
-internal val EspacioFinal = 120.dp
+// (alto de la barra de pestañas + mini reproductor; lo calcula NepantlaApp)
+internal val LocalEspacioInferior = compositionLocalOf { 160.dp }
+internal val EspacioFinal: Dp
+    @Composable get() = LocalEspacioInferior.current
 
 // Alto de la fila flotante [vista] [Álbumes · Canciones · Artistas] [mezclar]
 // (46 dp de las píldoras + 8 dp arriba y abajo)
@@ -184,8 +187,7 @@ fun PantallaBiblioteca(
     ) { vista ->
     // Todas las vistas respetan la barra de notificaciones, menos la del álbum,
     // que dibuja su fondo detrás de ella (de borde a borde)
-    val esAlbum = vista?.startsWith(PREFIJO_ALBUM) == true
-    Box(if (esAlbum) Modifier.fillMaxSize() else Modifier.fillMaxSize().statusBarsPadding()) {
+    Box(Modifier.fillMaxSize()) {
     when {
         vista == VISTA_FAVORITOS -> VistaCanciones(
             titulo = "Favoritos",
@@ -365,6 +367,7 @@ fun VistaPrincipalBiblioteca(
     Column(
         Modifier
             .fillMaxSize()
+            .statusBarsPadding()
             .nestedScroll(conexion)
     ) {
         // ----- Encabezado plegable -----

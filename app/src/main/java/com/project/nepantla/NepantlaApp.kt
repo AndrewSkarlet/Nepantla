@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import android.Manifest
@@ -107,6 +109,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
+    // Alturas medidas (px) de la barra de pestañas y del mini reproductor
+    var altoBarra by remember { mutableIntStateOf(0) }
+    var altoMini by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
 
     val permiso = if (Build.VERSION.SDK_INT >= 33) {
@@ -127,10 +132,81 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     CompositionLocalProvider(LocalEstadoReproductor provides estado) {
     Scaffold(
         containerColor = Color.Transparent, // El fondo lo pinta TemaDesdePortada (animado)
-        bottomBar = {
+        // Sin insets: los fondos llegan de borde a borde; cada pantalla se acomoda sola
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { _ ->
+        // El contenido ocupa TODA la pantalla: las listas pasan por detrás del mini
+        // reproductor y de la barra de pestañas (y dejan espacio al final para verse completas).
+        val densidad = LocalDensity.current
+        val espacioInferior = with(densidad) {
+            (altoBarra + if (estado.titulo != null) altoMini else 0).toDp()
+        } + 12.dp
+        Box(
+            Modifier
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                .fillMaxSize()
+        ) {
+            CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
+            HorizontalPager(
+                state = pagerState,
+                beyondViewportPageCount = 4,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .hazeSource(estadoDesenfoque)
+            ) { pagina ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val desplazamiento = abs(pagerState.getOffsetDistanceInPages(pagina)).coerceIn(0f, 1f)
+                            val escalaPagina = 1f - (0.03f * desplazamiento)
+                            scaleX = escalaPagina
+                            scaleY = escalaPagina
+                            alpha = 1f - (0.20f * desplazamiento)
+                        }
+                ) {
+                    when (Pestana.entries[pagina]) {
+                        Pestana.INICIO -> PantallaInicio(
+                            canciones = canciones,
+                            acciones = acciones,
+                            onIrABiblioteca = {
+                                scope.launch { pagerState.animateScrollToPage(Pestana.BIBLIOTECA.ordinal) }
+                            },
+                            onIrAAjustes = {
+                                scope.launch { pagerState.animateScrollToPage(Pestana.AJUSTES.ordinal) }
+                            }
+                        )
+                        Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
+                        Pestana.RADIO -> PantallaRadio()
+                        Pestana.PLAYLIST -> PantallaPlaylist(canciones, acciones, colecciones)
+                        Pestana.AJUSTES -> PantallaAjustes()
+                    }
+                }
+            }
+
+            }
+
+            MiniReproductor(
+                estado = estado,
+                acciones = acciones,
+                estadoDesenfoque = estadoDesenfoque,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = with(densidad) { altoBarra.toDp() })
+                    .onSizeChanged { altoMini = it.height }
+            )
+
+            // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por
+            // detrás (mismo efecto que el mini reproductor). Su padding interno de
+            // navigationBars evita que los íconos choquen con la barra de gestos.
             NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                tonalElevation = 4.dp
+                containerColor = Color.Transparent,
+                tonalElevation = 0.dp,
+                windowInsets = WindowInsets.navigationBars,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { altoBarra = it.height }
+                    .vidrioEsmerilado(estadoDesenfoque)
             ) {
                 Pestana.entries.forEachIndexed { index, p ->
                     val seleccionado = pagerState.targetPage == index
@@ -220,60 +296,6 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     )
                 }
             }
-        }
-    ) { padding ->
-        // Solo se respeta el espacio de abajo (barra de pestañas); arriba cada pantalla
-        // decide: la de álbum se dibuja detrás de la barra de notificaciones.
-        Box(
-            Modifier
-                .padding(bottom = padding.calculateBottomPadding())
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .fillMaxSize()
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 4,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .hazeSource(estadoDesenfoque)
-            ) { pagina ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val desplazamiento = abs(pagerState.getOffsetDistanceInPages(pagina)).coerceIn(0f, 1f)
-                            val escalaPagina = 1f - (0.03f * desplazamiento)
-                            scaleX = escalaPagina
-                            scaleY = escalaPagina
-                            alpha = 1f - (0.20f * desplazamiento)
-                        }
-                ) {
-                    val conBarra = Modifier.fillMaxSize().statusBarsPadding()
-                    when (Pestana.entries[pagina]) {
-                        Pestana.INICIO -> Box(conBarra) { PantallaInicio(
-                            canciones = canciones,
-                            acciones = acciones,
-                            onIrABiblioteca = {
-                                scope.launch { pagerState.animateScrollToPage(Pestana.BIBLIOTECA.ordinal) }
-                            },
-                            onIrAAjustes = {
-                                scope.launch { pagerState.animateScrollToPage(Pestana.AJUSTES.ordinal) }
-                            }
-                        ) }
-                        Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
-                        Pestana.RADIO -> Box(conBarra) { PantallaRadio() }
-                        Pestana.PLAYLIST -> Box(conBarra) { PantallaPlaylist(canciones, acciones, colecciones) }
-                        Pestana.AJUSTES -> Box(conBarra) { PantallaAjustes() }
-                    }
-                }
-            }
-
-            MiniReproductor(
-                estado = estado,
-                acciones = acciones,
-                estadoDesenfoque = estadoDesenfoque,
-                modifier = Modifier.align(Alignment.BottomCenter)
-            )
         }
     }
     }
