@@ -9,6 +9,12 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -81,7 +87,10 @@ fun PantallaAlbum(
         semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base
     }
     val fondo = if (oscuro) Color(0xFF0B0B0D) else Color(0xFFF6F5F7)
-    val brillo = (semilla ?: base.primary).copy(alpha = if (oscuro) 0.55f else 0.35f)
+    // Color de la portada un poco más vivo, para que la zona de arriba se distinga
+    // claramente del panel oscuro donde empieza la lista de canciones
+    val vivo = remember(semilla, esquema) { semilla?.let { esquema.primaryContainer } ?: base.primaryContainer }
+    val brillo = (semilla ?: base.primary).copy(alpha = if (oscuro) 0.85f else 0.5f)
 
     // ----- Calidad del audio (de la primera pista) -----
     val calidad by produceState<String?>(initialValue = null, primera?.id) {
@@ -94,19 +103,20 @@ fun PantallaAlbum(
                 .fillMaxSize()
                 .drawBehind {
                     drawRect(fondo)
-                    // Resplandor del color de la portada que baja desde arriba
+                    // Base teñida con el color de la portada en toda la parte de arriba
+                    drawRect(
+                        Brush.verticalGradient(
+                            0f to vivo,
+                            0.62f to vivo.copy(alpha = 0.75f),
+                            1f to fondo
+                        )
+                    )
+                    // Resplandor más vivo detrás de la portada
                     drawRect(
                         Brush.radialGradient(
                             colors = listOf(brillo, Color.Transparent),
-                            center = Offset(size.width * 0.3f, size.height * 0.3f),
-                            radius = size.width * 1.1f
-                        )
-                    )
-                    drawRect(
-                        Brush.verticalGradient(
-                            0f to Color.Transparent,
-                            0.55f to fondo.copy(alpha = 0.6f),
-                            0.75f to fondo
+                            center = Offset(size.width * 0.5f, size.height * 0.22f),
+                            radius = size.width * 0.95f
                         )
                     )
                 }
@@ -204,6 +214,7 @@ fun PantallaAlbum(
                         Modifier
                             .fillMaxWidth()
                             .height(28.dp)
+                            .shadow(16.dp, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
                             .background(fondo, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))
                     )
                 }
@@ -220,7 +231,8 @@ fun PantallaAlbum(
                             posicion = i,
                             total = ordenadas.size,
                             onClick = { acciones.reproducir(ordenadas, i) },
-                            onMantener = { onMantener(c) }
+                            onMantener = { onMantener(c) },
+                            onAlternar = acciones.alternar
                         )
                     }
                 }
@@ -364,7 +376,8 @@ private fun FilaPistaAlbum(
     posicion: Int,
     total: Int,
     onClick: () -> Unit,
-    onMantener: () -> Unit
+    onMantener: () -> Unit,
+    onAlternar: () -> Unit
 ) {
     val grande = 28.dp
     val chica = 6.dp
@@ -388,15 +401,11 @@ private fun FilaPistaAlbum(
             .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)
     ) {
         Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-            if (suena) {
-                BarrasEcualizador(
-                    animando = estado?.reproduciendo == true,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            } else {
-                Text("$numero", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(
+                "$numero",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -428,12 +437,49 @@ private fun FilaPistaAlbum(
             )
         }
         Spacer(Modifier.width(8.dp))
+        // El botón de play se convierte en píldora con barritas que bailan
+        // cuando esta pista es la que suena (tocarla pausa / reanuda)
+        val anchoBoton by animateDpAsState(
+            targetValue = if (suena) 78.dp else 52.dp,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMediumLow),
+            label = "anchoBotonPista"
+        )
+        val colorBoton by animateColorAsState(
+            if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+            label = "colorBotonPista"
+        )
+        val colorIcono by animateColorAsState(
+            if (suena) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+            label = "colorIconoPista"
+        )
         FilledTonalIconButton(
-            onClick = onClick,
+            onClick = { if (suena) onAlternar() else onClick() },
             shape = CircleShape,
-            modifier = Modifier.size(52.dp)
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = colorBoton,
+                contentColor = colorIcono
+            ),
+            modifier = Modifier
+                .width(anchoBoton)
+                .height(52.dp)
         ) {
-            Icon(painterResource(R.drawable.ic_play), contentDescription = "Reproducir", modifier = Modifier.size(22.dp))
+            AnimatedContent(
+                targetState = suena,
+                transitionSpec = {
+                    (scaleIn(spring(dampingRatio = 0.55f)) + fadeIn()) togetherWith (scaleOut() + fadeOut())
+                },
+                label = "iconoPista"
+            ) { sonando ->
+                if (sonando) {
+                    BarrasEcualizador(
+                        animando = estado?.reproduciendo == true,
+                        color = colorIcono,
+                        modifier = Modifier.size(22.dp)
+                    )
+                } else {
+                    Icon(painterResource(R.drawable.ic_play), contentDescription = "Reproducir", modifier = Modifier.size(22.dp))
+                }
+            }
         }
     }
 }
