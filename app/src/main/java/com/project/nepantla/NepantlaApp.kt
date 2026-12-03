@@ -1,5 +1,10 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.luminance
+import androidx.core.view.WindowCompat
+import androidx.compose.ui.platform.LocalView
+import android.app.Activity
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideOutVertically
@@ -117,6 +122,21 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+
+    // Íconos de la barra de notificaciones y de gestos: oscuros en modo día, claros
+    // en modo noche y siempre claros con el reproductor abierto (su fondo es oscuro)
+    val vista = LocalView.current
+    val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
+    val iconosClaros = temaOscuro || (reproductorAbierto && estado.titulo != null)
+    if (!vista.isInEditMode) {
+        SideEffect {
+            val ventana = (vista.context as? Activity)?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(ventana, vista).apply {
+                isAppearanceLightStatusBars = !iconosClaros
+                isAppearanceLightNavigationBars = !iconosClaros
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
 
     val permiso = if (Build.VERSION.SDK_INT >= 33) {

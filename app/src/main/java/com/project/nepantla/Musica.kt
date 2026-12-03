@@ -45,33 +45,34 @@ class EstadoReproductor {
 // Carga las portadas incrustadas en los archivos, con memoria temporal
 // para no leerlas otra vez cada que aparecen en pantalla.
 object Caratulas {
-    private val cache = LruCache<Long, ImageBitmap>(120)
+    // Tamaños fijos (px) en los que se guardan las portadas. Cada vista pide el que
+    // cubre su tamaño real en pantalla: una miniatura de lista no gasta como una
+    // portada grande, y una portada grande ya no se estira (pixelada).
+    private val cubetas = intArrayOf(128, 256, 512, 1024)
+    fun cubeta(px: Int): Int = cubetas.firstOrNull { it >= px } ?: cubetas.last()
+
+    // Memoria limitada por peso real (1/8 de la memoria de la app), no por cantidad
+    private val cache = object : LruCache<String, ImageBitmap>(
+        (Runtime.getRuntime().maxMemory() / 1024 / 8).toInt()
+    ) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
+    }
     private val sinCaratula = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    // La mejor versión ya en memoria que alcance para ese tamaño (o null)
+    fun enMemoria(id: Long, tamano: Int): ImageBitmap? {
+        val minima = cubeta(tamano)
+        return cubetas.filter { it >= minima }.firstNotNullOfOrNull { cache.get("$id:$it") }
+    }
 
     suspend fun cargar(context: Context, id: Long, tamano: Int = 320): ImageBitmap? =
         withContext(Dispatchers.IO) {
-            cache.get(id)?.let { return@withContext it }
+            val c = cubeta(tamano)
+            enMemoria(id, c)?.let { return@withContext it }
             if (id in sinCaratula) return@withContext null
-
-            val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
-            val bitmap = try {
-                if (Build.VERSION.SDK_INT >= 29) {
-                    context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null)
-                } else {
-                    val mmr = MediaMetadataRetriever()
-                    try {
-                        mmr.setDataSource(context, uri)
-                        mmr.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    } finally {
-                        mmr.release()
-                    }
-                }
-            } catch (e: Exception) {
-                null
-            }
-
-            val imagen = bitmap?.asImageBitmap()
-            if (imagen != null) cache.put(id, imagen) else sinCaratula.add(id)
+            val imagen = leer(context, id, c)
+            if (imagen != null) cache.put("$id:$c", imagen) else sinCaratula.add(id)
             imagen
         }
 
