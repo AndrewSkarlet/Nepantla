@@ -369,3 +369,181 @@ fun IconoAjustesAnimado(
         }
     }
 }
+
+// Radio: al seleccionarse se rellena, la antena se mece y salen ondas de señal
+// desde la punta mientras la pestaña está activa.
+@Composable
+fun IconoRadioAnimado(
+    seleccionado: Boolean,
+    color: Color
+) {
+    val relleno by animateFloatAsState(
+        targetValue = if (seleccionado) 1f else 0f,
+        animationSpec = tween(220),
+        label = "rellenoRadio"
+    )
+    val meneo = remember { Animatable(0f) }
+    LaunchedEffect(seleccionado) {
+        if (seleccionado) {
+            meneo.snapTo(-18f)
+            meneo.animateTo(
+                0f,
+                spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessLow)
+            )
+        } else {
+            meneo.snapTo(0f)
+        }
+    }
+    val transicion = rememberInfiniteTransition(label = "ondasRadio")
+    val onda by transicion.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "onda"
+    )
+
+    Canvas(modifier = Modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        val trazo = 1.8.dp.toPx()
+        val radio = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+
+        // Antena (se mece desde su base)
+        val base = Offset(w * 0.30f, h * 0.40f)
+        val punta = Offset(w * 0.70f, h * 0.10f)
+        rotate(degrees = meneo.value, pivot = base) {
+            drawLine(color, base, punta, strokeWidth = trazo, cap = StrokeCap.Round)
+            drawCircle(color, radius = 1.6.dp.toPx(), center = punta)
+        }
+
+        // Ondas de señal saliendo de la punta (solo seleccionado)
+        if (seleccionado) {
+            for (i in 0 until 2) {
+                val fase = (onda + i * 0.5f) % 1f
+                val r = 2.dp.toPx() + fase * w * 0.30f
+                drawArc(
+                    color = color.copy(alpha = (1f - fase) * 0.8f),
+                    startAngle = -80f,
+                    sweepAngle = 80f,
+                    useCenter = false,
+                    topLeft = Offset(punta.x - r, punta.y - r),
+                    size = Size(r * 2, r * 2),
+                    style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        // Cuerpo
+        val top = h * 0.40f
+        val left = w * 0.12f
+        val ancho = w * 0.76f
+        val alto = h * 0.48f
+        if (relleno > 0.01f) {
+            drawRoundRect(
+                color = color.copy(alpha = relleno * 0.25f),
+                topLeft = Offset(left, top),
+                size = Size(ancho, alto),
+                cornerRadius = radio
+            )
+        }
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(left, top),
+            size = Size(ancho, alto),
+            cornerRadius = radio,
+            style = Stroke(width = trazo)
+        )
+
+        // Bocina y perilla
+        val centroBocina = Offset(w * 0.36f, top + alto * 0.52f)
+        drawCircle(
+            color = color,
+            radius = alto * 0.24f,
+            center = centroBocina,
+            style = if (seleccionado) Fill else Stroke(width = 1.5.dp.toPx())
+        )
+        drawLine(
+            color,
+            Offset(w * 0.60f, top + alto * 0.36f),
+            Offset(w * 0.76f, top + alto * 0.36f),
+            strokeWidth = 1.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color,
+            Offset(w * 0.60f, top + alto * 0.66f),
+            Offset(w * 0.76f, top + alto * 0.66f),
+            strokeWidth = 1.5.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+    }
+}
+
+// Playlist: tres renglones y una nota. Al seleccionarse los renglones entran
+// uno tras otro desde la izquierda y la nota da un brinco.
+@Composable
+fun IconoPlaylistAnimado(
+    seleccionado: Boolean,
+    color: Color
+) {
+    val renglones = remember { List(3) { Animatable(1f) } }
+    val brinco = remember { Animatable(0f) }
+
+    LaunchedEffect(seleccionado) {
+        if (seleccionado) {
+            renglones.forEach { it.snapTo(0.2f) }
+            brinco.snapTo(0f)
+            renglones.forEachIndexed { i, r ->
+                launch {
+                    kotlinx.coroutines.delay(i * 60L)
+                    r.animateTo(
+                        1f,
+                        spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                    )
+                }
+            }
+            launch {
+                brinco.animateTo(-5f, tween(140))
+                brinco.animateTo(
+                    0f,
+                    spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMedium)
+                )
+            }
+        } else {
+            renglones.forEach { it.snapTo(1f) }
+            brinco.snapTo(0f)
+        }
+    }
+
+    Canvas(modifier = Modifier.size(24.dp)) {
+        val w = size.width
+        val h = size.height
+        val trazo = 1.9.dp.toPx()
+        val inicio = w * 0.12f
+        val largos = listOf(w * 0.76f, w * 0.76f, w * 0.40f)
+        val alturas = listOf(h * 0.24f, h * 0.44f, h * 0.64f)
+
+        renglones.forEachIndexed { i, r ->
+            drawLine(
+                color = color,
+                start = Offset(inicio, alturas[i]),
+                end = Offset(inicio + (largos[i] - inicio) * r.value, alturas[i]),
+                strokeWidth = trazo,
+                cap = StrokeCap.Round
+            )
+        }
+
+        // Nota musical
+        val dy = brinco.value.dp.toPx()
+        val cabeza = Offset(w * 0.66f, h * 0.80f + dy)
+        drawCircle(
+            color = color,
+            radius = 2.6.dp.toPx(),
+            center = cabeza,
+            style = if (seleccionado) Fill else Stroke(width = 1.5.dp.toPx())
+        )
+        val palo = cabeza.x + 2.4.dp.toPx()
+        drawLine(color, Offset(palo, cabeza.y), Offset(palo, h * 0.50f + dy), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+        drawLine(color, Offset(palo, h * 0.50f + dy), Offset(w * 0.90f, h * 0.56f + dy), strokeWidth = 1.6.dp.toPx(), cap = StrokeCap.Round)
+    }
+}

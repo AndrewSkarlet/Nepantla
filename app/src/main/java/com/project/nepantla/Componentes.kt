@@ -54,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -255,7 +256,9 @@ fun GrupoConectado(
     opciones: List<String>,
     seleccion: Int,
     onSeleccion: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Flotante: cada píldora lleva sombra para despegarse del contenido que pasa detrás
+    flotante: Boolean = false
 ) {
     val colores = MaterialTheme.colorScheme
     Row(
@@ -302,6 +305,7 @@ fun GrupoConectado(
                     .weight(ancho)
                     .fillMaxHeight()
                     .presionable(onClick = { onSeleccion(i) }, escalaPresion = 0.92f, forma = forma)
+                    .then(if (flotante) Modifier.shadow(6.dp, forma) else Modifier)
                     .background(fondo, forma)
             ) {
                 Text(
@@ -319,11 +323,18 @@ fun GrupoConectado(
 // ---------- Botones e interacción ----------
 
 @Composable
-fun BotonBurbuja(@DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
+fun BotonBurbuja(
+    @DrawableRes icono: Int,
+    descripcion: String,
+    flotante: Boolean = false,
+    onClick: () -> Unit
+) {
     FilledTonalIconButton(
         onClick = onClick,
         shape = CircleShape,
-        modifier = Modifier.size(44.dp)
+        modifier = Modifier
+            .then(if (flotante) Modifier.shadow(6.dp, CircleShape) else Modifier)
+            .size(44.dp)
     ) {
         // El ícono cambia con un pequeño giro de escala al alternar
         AnimatedContent(

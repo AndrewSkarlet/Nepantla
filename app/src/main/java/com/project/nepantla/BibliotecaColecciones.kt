@@ -135,20 +135,30 @@ fun BurbujaColeccion(
     }
 }
 
+// Si onAtras es null no hay botón de atrás y el título sale grande, como
+// encabezado principal de una pestaña (por ejemplo, Playlist).
 @Composable
-internal fun EncabezadoConAtras(titulo: String, onAtras: () -> Unit, derecha: @Composable () -> Unit = {}) {
+internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha: @Composable () -> Unit = {}) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 8.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+            .padding(
+                start = if (onAtras != null) 8.dp else 20.dp,
+                end = 16.dp,
+                top = if (onAtras != null) 16.dp else 20.dp,
+                bottom = 8.dp
+            )
     ) {
-        IconButton(onClick = onAtras) {
-            Icon(painterResource(R.drawable.ic_back), contentDescription = "Atrás")
+        if (onAtras != null) {
+            IconButton(onClick = onAtras) {
+                Icon(painterResource(R.drawable.ic_back), contentDescription = "Atrás")
+            }
         }
         Text(
             titulo,
-            style = MaterialTheme.typography.headlineMedium,
+            style = if (onAtras != null) MaterialTheme.typography.headlineMedium
+            else MaterialTheme.typography.displaySmall,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -204,14 +214,15 @@ fun VistaListas(
     porId: Map<Long, Cancion>,
     onAbrir: (String) -> Unit,
     onNueva: () -> Unit,
-    onAtras: () -> Unit
+    onAtras: (() -> Unit)?,
+    titulo: String = "Listas"
 ) {
     var borrar by remember { mutableStateOf<String?>(null) }
     val nombres = colecciones.listas.keys.sortedBy { it.lowercase() }
 
     Column(Modifier.fillMaxSize()) {
-        EncabezadoConAtras("Listas", onAtras) {
-            BotonBurbuja(R.drawable.ic_add, "Nueva lista", onNueva)
+        EncabezadoConAtras(titulo, onAtras) {
+            BotonBurbuja(R.drawable.ic_add, "Nueva lista", onClick = onNueva)
         }
         if (nombres.isEmpty()) {
             MensajeSuave("Aún no tienes listas. Toca + para crear una.")

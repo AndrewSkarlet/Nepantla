@@ -85,12 +85,14 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 
-// Estructura de la app: pestañas (Inicio, Biblioteca, Ajustes) con deslizamiento,
+// Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Playlist, Ajustes) con deslizamiento,
 // barra de navegación con íconos animados y el mini reproductor flotante.
 
 enum class Pestana(val titulo: String) {
     INICIO("Inicio"),
     BIBLIOTECA("Biblioteca"),
+    RADIO("Radio"),
+    PLAYLIST("Playlist"),
     AJUSTES("Ajustes")
 }
 
@@ -185,6 +187,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                                     seleccionado = seleccionado,
                                     color = colorIcono
                                 )
+                                Pestana.RADIO -> IconoRadioAnimado(
+                                    seleccionado = seleccionado,
+                                    color = colorIcono
+                                )
+                                Pestana.PLAYLIST -> IconoPlaylistAnimado(
+                                    seleccionado = seleccionado,
+                                    color = colorIcono
+                                )
                                 Pestana.AJUSTES -> IconoAjustesAnimado(
                                     seleccionado = seleccionado,
                                     color = colorIcono
@@ -216,7 +226,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             HorizontalPager(
                 state = pagerState,
-                beyondViewportPageCount = 3,
+                beyondViewportPageCount = 4,
                 modifier = Modifier.fillMaxSize()
             ) { pagina ->
                 Box(
@@ -242,6 +252,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             }
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
+                        Pestana.RADIO -> PantallaRadio()
+                        Pestana.PLAYLIST -> PantallaPlaylist(canciones, acciones, colecciones)
                         Pestana.AJUSTES -> PantallaAjustes()
                     }
                 }
