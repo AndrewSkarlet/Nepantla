@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.material3.ListItemDefaults
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
@@ -117,6 +118,7 @@ fun FilaCancion(
                 )
             }
         } else null,
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onMantener)
     )
 }
@@ -135,6 +137,8 @@ internal fun FilaGrupo(
         leadingContent = {
             Caratula(titulo, tamano = 50.dp, esquinas = 12.dp, forma = forma, id = idPortada)
         },
+        // Fondo transparente: la lista usa el mismo fondo que el encabezado
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = onClick)
     )
 }

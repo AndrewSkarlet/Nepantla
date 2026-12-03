@@ -38,6 +38,8 @@ class EstadoReproductor {
     var idActual by mutableStateOf<Long?>(null) // Para mostrar su carátula
     var progreso by mutableStateOf(0f)          // De 0 a 1
     var duracionMs by mutableStateOf(0L)        // Duración de la canción actual
+    var aleatorio by mutableStateOf(false)      // Reproducción mixta activa
+    var repeticion by mutableStateOf(0)         // 0 = no, 1 = toda la cola, 2 = una canción
 }
 
 // Carga las portadas incrustadas en los archivos, con memoria temporal
@@ -72,6 +74,53 @@ object Caratulas {
             if (imagen != null) cache.put(id, imagen) else sinCaratula.add(id)
             imagen
         }
+
+    // Versión diminuta (80 px) para fondos desenfocados: gasta muy poca memoria y
+    // el blur por GPU trabaja sobre poquitos píxeles (60/120 fps estables)
+    private val cacheMini = LruCache<Long, ImageBitmap>(60)
+    suspend fun cargarMiniatura(context: Context, id: Long): ImageBitmap? =
+        withContext(Dispatchers.IO) {
+            cacheMini.get(id)?.let { return@withContext it }
+            if (id in sinCaratula) return@withContext null
+            val imagen = leer(context, id, 80)
+            if (imagen != null) cacheMini.put(id, imagen)
+            imagen
+        }
+
+    // Versión grande para la portada de borde a borde del reproductor (pocas en memoria)
+    private val cacheGrande = LruCache<Long, ImageBitmap>(3)
+    suspend fun cargarGrande(context: Context, id: Long): ImageBitmap? =
+        withContext(Dispatchers.IO) {
+            cacheGrande.get(id)?.let { return@withContext it }
+            if (id in sinCaratula) return@withContext null
+            val imagen = leer(context, id, 1080)
+            if (imagen != null) cacheGrande.put(id, imagen)
+            imagen
+        }
+
+    private fun leer(context: Context, id: Long, tamano: Int): ImageBitmap? {
+        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        return try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null)
+            } else {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(context, uri)
+                    mmr.embeddedPicture?.let {
+                        val opciones = BitmapFactory.Options().apply {
+                            inSampleSize = if (tamano <= 120) 8 else 1
+                        }
+                        BitmapFactory.decodeByteArray(it, 0, it.size, opciones)
+                    }
+                } finally {
+                    mmr.release()
+                }
+            }
+        } catch (e: Exception) {
+            null
+        }?.asImageBitmap()
+    }
 }
 
 // Las órdenes que la interfaz le puede dar al reproductor
@@ -84,7 +133,9 @@ class AccionesReproductor(
     val buscar: (fraccion: Float) -> Unit,   // Mover a un punto de la canción (0..1)
     val reproducirSiguiente: (lista: List<Cancion>) -> Unit, // Justo después de la actual
     val agregarAFila: (lista: List<Cancion>) -> Unit,        // Al final de la cola
-    val cerrar: () -> Unit                                   // Detiene y vacía la cola
+    val cerrar: () -> Unit,                                  // Detiene y vacía la cola
+    val alternarAleatorio: () -> Unit,
+    val cambiarRepeticion: () -> Unit                        // no → toda la cola → una → no
 )
 
 private fun limpiar(texto: String?, porDefecto: String): String =

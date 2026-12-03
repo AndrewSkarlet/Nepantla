@@ -1,0 +1,161 @@
+package com.project.nepantla
+
+import android.content.ContentUris
+import android.content.Context
+import android.content.SharedPreferences
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMetadataRetriever
+import android.os.Build
+import android.provider.MediaStore
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.util.Locale
+
+// ---------- Calidad del archivo de audio ----------
+//
+// Lo que muestran la insignia (LOSSY / SQ / HR / WV / DSD) y la píldora central
+// del reproductor ("FLAC · 16-bit · 44.1 kHz").
+
+enum class CategoriaCalidad(val insignia: String) {
+    LOSSY("LOSSY"),   // MP3, AAC, OGG, Opus
+    SQ("SQ"),         // Lossless estándar: 16-bit / 44.1–48 kHz
+    HR("HR"),         // Hi-Res: >= 24-bit o > 48 kHz
+    WV("WV"),         // WavPack
+    DSD("DSD")        // DSD nativo (.dsf / .dff)
+}
+
+data class InfoAudio(
+    val formato: String,     // "FLAC", "MP3", "AAC"…
+    val bits: Int?,          // null si Android no lo reporta (o es lossy)
+    val tasaHz: Int?,
+    val categoria: CategoriaCalidad
+) {
+    // "16-bit · 44.1 kHz" (solo lo que se sepa)
+    val detalle: String
+        get() = listOfNotNull(
+            bits?.let { "$it-bit" },
+            tasaHz?.let { textoKhz(it) }
+        ).joinToString(" · ")
+}
+
+fun textoKhz(hz: Int): String =
+    if (hz % 1000 == 0) "${hz / 1000} kHz" else String.format(Locale.US, "%.1f kHz", hz / 1000f)
+
+private val cacheInfo = java.util.concurrent.ConcurrentHashMap<Long, InfoAudio>()
+
+suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Dispatchers.IO) {
+    cacheInfo[id]?.let { return@withContext it }
+    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+
+    // Extensión del archivo (para WavPack / DSD, que Android no sabe abrir)
+    val nombre = try {
+        context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) { null }
+    val extension = nombre?.substringAfterLast('.', "")?.lowercase(Locale.ROOT) ?: ""
+
+    // Códec y frecuencia, leídos del propio archivo
+    var mime: String? = null
+    var tasa: Int? = null
+    try {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val m = f.getString(MediaFormat.KEY_MIME) ?: continue
+                if (m.startsWith("audio/")) {
+                    mime = m
+                    if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) tasa = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    break
+                }
+            }
+        } finally {
+            extractor.release()
+        }
+    } catch (e: Exception) { }
+
+    // Profundidad de bits (Android 12+)
+    var bits: Int? = null
+    if (Build.VERSION.SDK_INT >= 31) {
+        val mmr = MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(context, uri)
+            bits = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()?.takeIf { it > 0 }
+            if (tasa == null) tasa = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
+        } catch (e: Exception) {
+        } finally {
+            mmr.release()
+        }
+    }
+
+    val formato = when {
+        extension == "wv" -> "WavPack"
+        extension == "dsf" || extension == "dff" -> "DSD"
+        mime == "audio/flac" -> "FLAC"
+        mime == "audio/alac" -> "ALAC"
+        mime == "audio/raw" || extension == "wav" -> "WAV"
+        mime == "audio/mpeg" -> "MP3"
+        mime == "audio/mp4a-latm" -> "AAC"
+        mime == "audio/vorbis" -> "OGG"
+        mime == "audio/opus" -> "Opus"
+        extension.isNotEmpty() -> extension.uppercase(Locale.ROOT)
+        else -> "Audio"
+    }
+    val perdida = formato in setOf("MP3", "AAC", "OGG", "Opus")
+    val categoria = when {
+        formato == "WavPack" -> CategoriaCalidad.WV
+        formato == "DSD" -> CategoriaCalidad.DSD
+        perdida -> CategoriaCalidad.LOSSY
+        (bits ?: 16) >= 24 || (tasa ?: 0) > 48_000 -> CategoriaCalidad.HR
+        else -> CategoriaCalidad.SQ
+    }
+    // En formatos con pérdida la "profundidad de bits" no significa nada: no se muestra
+    InfoAudio(formato, if (perdida) null else bits, tasa?.takeIf { it > 0 }, categoria)
+        .also { cacheInfo[id] = it }
+}
+
+// ---------- Ajustes del motor de audio ----------
+//
+// Por ahora se cambian a mano en Ajustes para probar la interfaz. Cuando exista
+// el motor (decodificador propio), él escribirá salidaDirecta según la ruta real.
+object AjustesAudio {
+    // Muestra la ruta de salida (BitPerfect…) en vez del formato del archivo
+    var modoAvanzado by mutableStateOf(false)
+        private set
+    // true = sale directo al DAC sin remuestreo; false = pasa por el mezclador de Android
+    var salidaDirecta by mutableStateOf(false)
+        private set
+
+    private var prefs: SharedPreferences? = null
+
+    fun iniciar(context: Context) {
+        if (prefs != null) return
+        val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
+        prefs = p
+        modoAvanzado = p.getBoolean("audioAvanzado", false)
+        salidaDirecta = p.getBoolean("salidaDirecta", false)
+    }
+
+    fun cambiarModoAvanzado(valor: Boolean) {
+        modoAvanzado = valor
+        prefs?.edit()?.putBoolean("audioAvanzado", valor)?.apply()
+    }
+
+    fun cambiarSalidaDirecta(valor: Boolean) {
+        salidaDirecta = valor
+        prefs?.edit()?.putBoolean("salidaDirecta", valor)?.apply()
+    }
+
+    // Texto de la píldora central del reproductor
+    fun textoPildora(info: InfoAudio): String {
+        val inicio = if (modoAvanzado) {
+            if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
+        } else info.formato
+        return listOf(inicio, info.detalle).filter { it.isNotEmpty() }.joinToString(" · ")
+    }
+}

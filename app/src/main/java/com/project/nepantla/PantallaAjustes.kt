@@ -101,17 +101,44 @@ fun PantallaAjustes() {
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
+        val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
         ListItem(
-            headlineContent = { Text("Modo de audio") },
-            supportingContent = { Text("Sencillo · BitperfectXMixed en fase 2") }
+            headlineContent = { Text("Modo de audio avanzado") },
+            supportingContent = { Text("El reproductor muestra la ruta de salida (BitPerfect) en vez del formato") },
+            trailingContent = {
+                Switch(
+                    checked = AjustesAudio.modoAvanzado,
+                    onCheckedChange = { AjustesAudio.cambiarModoAvanzado(it) }
+                )
+            },
+            colors = sinFondo
+        )
+        ListItem(
+            headlineContent = { Text("Salida directa (prueba)") },
+            supportingContent = {
+                Text(
+                    if (AjustesAudio.salidaDirecta) "BitPerfect: directo al DAC, sin remuestreo"
+                    else "BitPerfect × Mixed: pasa por el mezclador de Android"
+                )
+            },
+            trailingContent = {
+                Switch(
+                    checked = AjustesAudio.salidaDirecta,
+                    enabled = AjustesAudio.modoAvanzado,
+                    onCheckedChange = { AjustesAudio.cambiarSalidaDirecta(it) }
+                )
+            },
+            colors = sinFondo
         )
         ListItem(
             headlineContent = { Text("Tema") },
-            supportingContent = { Text("Material You Expressive") }
+            supportingContent = { Text("Material You Expressive") },
+            colors = sinFondo
         )
         ListItem(
             headlineContent = { Text("Versión") },
-            supportingContent = { Text("0.1 · Nepantla Core") }
+            supportingContent = { Text("0.1 · Nepantla Core") },
+            colors = sinFondo
         )
     }
 }
