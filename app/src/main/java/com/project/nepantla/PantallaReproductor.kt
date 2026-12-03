@@ -348,7 +348,7 @@ fun PantallaReproductor(
 // ---------- Piezas del reproductor ----------
 
 // Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
-// construida con RoundedPolygon de graphics-shapes
+// construida con RoundedPolygon de graphics-shapes (FormaPoligono está en Componentes)
 private val FormaGalleta7: Shape by lazy {
     FormaPoligono(
         RoundedPolygon.star(
@@ -358,14 +358,6 @@ private val FormaGalleta7: Shape by lazy {
             innerRounding = CornerRounding(0.5f)
         ).normalized()
     )
-}
-
-private class FormaPoligono(private val poligono: RoundedPolygon) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = poligono.toPath().asComposePath()
-        path.transform(Matrix().apply { scale(size.width, size.height) })
-        return Outline.Generic(path)
-    }
 }
 
 // Insignia de calidad con forma de galleta festoneada (Material 3 Expressive).
