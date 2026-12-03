@@ -1,5 +1,9 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.ui.layout.onSizeChanged
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -95,6 +99,12 @@ fun MiniReproductor(
 ) {
     val titulo = estado.titulo ?: return
 
+    // Deslizar a la derecha o izquierda: se va de lado y se cierra (detiene la música)
+    val desplazamiento = remember { Animatable(0f) }
+    var ancho by remember { mutableIntStateOf(1) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(titulo) { desplazamiento.snapTo(0f) }
+
     val anchoPlayPausa by animateDpAsState(
         targetValue = if (estado.reproduciendo) 46.dp else 64.dp,
         animationSpec = spring(
@@ -120,6 +130,30 @@ fun MiniReproductor(
             .widthIn(max = 560.dp)
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
+            .onSizeChanged { ancho = it.width.coerceAtLeast(1) }
+            .graphicsLayer {
+                val fraccion = (abs(desplazamiento.value) / ancho).coerceIn(0f, 1f)
+                translationX = desplazamiento.value
+                rotationZ = desplazamiento.value / ancho * 4f
+                alpha = 1f - fraccion * 0.85f
+            }
+            .draggable(
+                orientation = Orientation.Horizontal,
+                state = rememberDraggableState { delta ->
+                    scope.launch { desplazamiento.snapTo(desplazamiento.value + delta) }
+                },
+                onDragStopped = { velocidad ->
+                    val lejos = abs(desplazamiento.value) > ancho * 0.35f
+                    val rapido = abs(velocidad) > 1800f
+                    if (lejos || rapido) {
+                        val lado = if (desplazamiento.value + velocidad * 0.05f >= 0f) 1f else -1f
+                        desplazamiento.animateTo(lado * ancho * 1.3f, tween(180))
+                        acciones.cerrar()
+                    } else {
+                        desplazamiento.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+                    }
+                }
+            )
     ) {
         Column {
             BarraOndulada(

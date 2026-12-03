@@ -165,14 +165,18 @@ fun ListaCanciones(
 }
 
 @Composable
-fun ListaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+fun ListaAlbumes(
+    albumes: List<Pair<String, List<Cancion>>>,
+    acciones: AccionesReproductor,
+    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
+) {
     LazyColumn(
         contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
         items(albumes, key = { it.first }) { (album, pistas) ->
             FilaGrupo(album, pistas.first().artista, pistas.first().id, null) {
-                acciones.reproducir(pistas, 0)
+                onAbrir(album)
             }
         }
     }
@@ -319,7 +323,11 @@ internal fun esquinasAlPresionar(interaccion: MutableInteractionSource, normal: 
 
 // Álbumes en 2 columnas: portada cuadrada, nombre y artista abajo
 @Composable
-fun CuadriculaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+fun CuadriculaAlbumes(
+    albumes: List<Pair<String, List<Cancion>>>,
+    acciones: AccionesReproductor,
+    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
+) {
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
@@ -330,7 +338,7 @@ fun CuadriculaAlbumes(albumes: List<Pair<String, List<Cancion>>>, acciones: Acci
         items(albumes, key = { it.first }) { (album, pistas) ->
             val interaccion = remember { MutableInteractionSource() }
             val esquinas = esquinasAlPresionar(interaccion, normal = 18.dp, presionado = 36.dp)
-            Column(Modifier.tocable(interaccion, onClick = { acciones.reproducir(pistas, 0) })) {
+            Column(Modifier.tocable(interaccion, onClick = { onAbrir(album) })) {
                 Box(
                     Modifier
                         .aspectRatio(1f)

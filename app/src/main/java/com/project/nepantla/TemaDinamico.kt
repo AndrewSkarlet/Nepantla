@@ -334,3 +334,24 @@ fun esquemaDesdeSemilla(semilla: Color, base: ColorScheme, oscuro: Boolean): Col
         )
     }
 }
+
+// Color principal de la portada de una canción, para pintar una pantalla o unos
+// íconos con ella (null mientras carga o si no tiene portada). Usa la misma memoria
+// que el tema, así que cada portada se analiza una sola vez.
+@Composable
+fun rememberSemillaPortada(id: Long?): Color? {
+    val context = LocalContext.current
+    val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id) {
+        value = if (id == null) null else {
+            val guardado = semillasCalculadas[id]
+            if (guardado != null) {
+                if (guardado == SIN_COLOR) null else Color(guardado)
+            } else {
+                val calculado = colorDePortada(context, id)
+                semillasCalculadas[id] = calculado?.toArgb() ?: SIN_COLOR
+                calculado
+            }
+        }
+    }
+    return semilla
+}
