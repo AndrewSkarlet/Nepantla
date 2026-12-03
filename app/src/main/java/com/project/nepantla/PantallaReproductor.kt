@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -99,14 +102,23 @@ fun PantallaReproductor(
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
 
-    // El fondo del reproductor siempre es oscuro: aunque la app esté en modo día,
-    // aquí se usa la versión oscura del color de la portada (textos y controles claros)
+    // Esquema del reproductor: el color de la portada en la versión del tema actual.
+    // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
+    val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     val semilla = rememberSemillaPortada(id)
     val primarioTema = MaterialTheme.colorScheme.primary
-    val esquemaOscuro = remember(semilla, primarioTema) {
-        esquemaDesdeSemilla(semilla ?: primarioTema, darkColorScheme(), oscuro = true)
+    val esquema = remember(semilla, primarioTema, temaOscuro) {
+        esquemaDesdeSemilla(
+            semilla ?: primarioTema,
+            if (temaOscuro) darkColorScheme() else lightColorScheme(),
+            oscuro = temaOscuro
+        )
     }
-    MaterialTheme(colorScheme = esquemaOscuro) {
+    // Superficie clara teñida ~13 % con el color de la portada (solo modo claro)
+    val superficieClara = remember(semilla, primarioTema) {
+        lerp(Color.White, semilla ?: primarioTema, 0.13f)
+    }
+    MaterialTheme(colorScheme = esquema) {
 
     // Deslizar hacia abajo para cerrar. El gesto vive en la caja de afuera
     // (no se mueve) y lo que baja es la de adentro.
@@ -138,23 +150,45 @@ fun PantallaReproductor(
                 )
             }
     ) {
+        // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
+        // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
+        // portada incluida, para que no se vea un corte recto.
+        val densidad = LocalDensity.current
+        val radioEsquinas = with(densidad) {
+            val progreso = (bajada.value / 48.dp.toPx()).coerceIn(0f, 1f)
+            (32.dp * progreso)
+        }
+        val formaHoja = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { translationY = bajada.value }
-                .clipToBounds()
+                .graphicsLayer {
+                    translationY = bajada.value
+                    shape = formaHoja
+                    clip = true
+                }
         ) {
-            // ----- Fondo: portada diminuta muy borrosa + velo oscuro -----
+            // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
             PortadaDesenfocada(id, Modifier.fillMaxSize(), radioBlur = 70.dp)
             Box(
                 Modifier
                     .fillMaxSize()
                     .background(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.25f),
-                            0.6f to Color.Black.copy(alpha = 0.45f),
-                            1f to Color.Black.copy(alpha = 0.65f)
-                        )
+                        if (temaOscuro) {
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.25f),
+                                0.6f to Color.Black.copy(alpha = 0.45f),
+                                1f to Color.Black.copy(alpha = 0.65f)
+                            )
+                        } else {
+                            // De casi transparente arriba (sobre la carátula) a blanco teñido abajo
+                            Brush.verticalGradient(
+                                0f to superficieClara.copy(alpha = 0.10f),
+                                0.45f to superficieClara.copy(alpha = 0.70f),
+                                0.62f to superficieClara.copy(alpha = 0.90f),
+                                1f to superficieClara.copy(alpha = 0.96f)
+                            )
+                        }
                     )
             )
 
@@ -180,15 +214,26 @@ fun PantallaReproductor(
                     )
             )
 
-            // ----- Barra superior -----
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
+            // ----- Barrita (handle) arriba, como en Apple Music -----
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 2.dp)
+                    .size(width = 36.dp, height = 4.dp)
+                    .background(Color.White.copy(alpha = 0.65f), CircleShape)
+            )
+
+            // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
+            // (siempre blanca: va sobre el velo oscuro de arriba en ambos modos)
+            Box(
+                Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 6.dp)
+                    .height(48.dp)
             ) {
-                IconButton(onClick = onCerrar) {
+                IconButton(onClick = onCerrar, modifier = Modifier.align(Alignment.CenterStart)) {
                     Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = Color.White, modifier = Modifier.size(30.dp))
                 }
                 Text(
@@ -196,16 +241,22 @@ fun PantallaReproductor(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
-                    modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = 88.dp) // 96 dp desde el borde contando el padding de 8 dp
                 )
-                IconButton(onClick = {
-                    Toast.makeText(context, "La fila de reproducción llegará pronto", Toast.LENGTH_SHORT).show()
-                }) {
-                    Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = Color.White)
-                }
-                IconButton(onClick = { menuAbierto = true }) {
-                    Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = Color.White)
+                Row(Modifier.align(Alignment.CenterEnd)) {
+                    IconButton(onClick = {
+                        Toast.makeText(context, "La fila de reproducción llegará pronto", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = Color.White)
+                    }
+                    IconButton(onClick = { menuAbierto = true }) {
+                        Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = Color.White)
+                    }
                 }
             }
 
@@ -404,21 +455,27 @@ fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) 
 
 @Composable
 private fun PildoraFormato(texto: String) {
+    val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f), CircleShape)
+            .background(
+                if (oscuro) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                CircleShape
+            )
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
         Icon(
             painterResource(R.drawable.ic_waveform),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = if (oscuro) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.size(16.dp)
         )
         Spacer(Modifier.width(8.dp))
         Text(
             texto,
+            color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.labelLarge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -449,13 +506,16 @@ private fun BotonControl(
         label = "esquinaControl"
     )
     val colores = MaterialTheme.colorScheme
+    val oscuro = colores.onSurface.luminance() > 0.5f
+    // Secundarios: tonal translúcido en oscuro; tonal suave (secondaryContainer) en claro
+    val fondoSecundario = if (oscuro) colores.onSurface.copy(alpha = 0.12f) else colores.secondaryContainer.copy(alpha = 0.75f)
     Button(
         onClick = onClick,
         interactionSource = interaccion,
         shape = RoundedCornerShape(esquina),
         contentPadding = PaddingValues(0.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (primario) colores.primary else colores.onSurface.copy(alpha = 0.12f),
+            containerColor = if (primario) colores.primary else fondoSecundario,
             contentColor = if (primario) colores.onPrimary else colores.onSurface
         ),
         modifier = modifier.fillMaxHeight()
@@ -473,8 +533,11 @@ private fun BotonCuadro(
     onClick: () -> Unit
 ) {
     val colores = MaterialTheme.colorScheme
+    val oscuro = colores.onSurface.luminance() > 0.5f
     val fondo by animateColorAsState(
-        if (activo) colores.primary else colores.onSurface.copy(alpha = 0.10f),
+        if (activo) colores.primary
+        else if (oscuro) colores.onSurface.copy(alpha = 0.10f)
+        else colores.secondaryContainer.copy(alpha = 0.75f),
         label = "fondoBotonCuadro"
     )
     val tinta by animateColorAsState(
@@ -541,7 +604,7 @@ private fun ControlVolumen() {
                 animar = false,
                 suavizar = !arrastrando,
                 colorActivo = MaterialTheme.colorScheme.primary,
-                colorFondo = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                colorFondo = colorTramoRestante(),
                 grosor = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -645,4 +708,11 @@ private fun abrirSalidaDeAudio(context: Context) {
         } catch (e: Exception) {
         }
     }
+}
+
+// Tramo restante de las barras: sombra translúcida (más suave sobre fondo claro)
+@Composable
+fun colorTramoRestante(): Color {
+    val c = MaterialTheme.colorScheme
+    return c.onSurface.copy(alpha = if (c.onSurface.luminance() > 0.5f) 0.25f else 0.16f)
 }
