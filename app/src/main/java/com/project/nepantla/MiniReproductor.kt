@@ -1,9 +1,18 @@
 package com.project.nepantla
 
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -90,6 +99,14 @@ import kotlin.math.sin
 
 
 // ---------- Mini reproductor Expressive ----------
+//
+// Gestos:
+//  · Carátula: arrástrala a un lado y la tarjeta se va volando y se cierra.
+//  · Texto: desliza a la izquierda = pista anterior, a la derecha = siguiente.
+//  · Barra ondulada: arrástrala (o tócala) para moverte en la canción.
+//
+// Los gestos se detectan en una caja que NO se mueve (la de afuera) y lo que se
+// mueve es la tarjeta de adentro; así el dedo no "pierde" la tarjeta al arrastrar.
 
 @Composable
 fun MiniReproductor(
@@ -99,138 +116,269 @@ fun MiniReproductor(
 ) {
     val titulo = estado.titulo ?: return
 
-    // Deslizar a la derecha o izquierda: se va de lado y se cierra (detiene la música)
-    val desplazamiento = remember { Animatable(0f) }
-    var ancho by remember { mutableIntStateOf(1) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(titulo) { desplazamiento.snapTo(0f) }
+    val accionesActual by rememberUpdatedState(acciones)
+    val desplazamiento = remember { Animatable(0f) } // Tarjeta completa (cerrar)
+    val arrastreTexto = remember { Animatable(0f) }  // Solo el texto (cambiar pista)
+    var ancho by remember { mutableIntStateOf(1) }
+    var coordsRaiz by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var coordsCaratula by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var coordsTexto by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Mientras se arrastra la barra: posición elegida (0..1); null = no se arrastra
+    var progresoArrastre by remember { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(titulo) {
+        desplazamiento.snapTo(0f)
+        arrastreTexto.snapTo(0f)
+    }
 
     val anchoPlayPausa by animateDpAsState(
-        targetValue = if (estado.reproduciendo) 46.dp else 64.dp,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        targetValue = if (estado.reproduciendo) 52.dp else 70.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "anchoPlayPausa"
     )
     val esquinaPlayPausa by animateDpAsState(
-        targetValue = if (estado.reproduciendo) 23.dp else 14.dp,
-        animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow
-        ),
+        targetValue = if (estado.reproduciendo) 26.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "esquinaPlayPausa"
     )
 
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        shadowElevation = 10.dp,
-        shape = RoundedCornerShape(24.dp),
-        modifier = modifier
+    Box(
+        modifier
             .widthIn(max = 560.dp)
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .onSizeChanged { ancho = it.width.coerceAtLeast(1) }
-            .graphicsLayer {
-                val fraccion = (abs(desplazamiento.value) / ancho).coerceIn(0f, 1f)
+            .onGloballyPositioned {
+                coordsRaiz = it
+                ancho = it.size.width.coerceAtLeast(1)
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val abajo = awaitFirstDown(requireUnconsumed = false)
+                    val raiz = coordsRaiz ?: return@awaitEachGesture
+                    fun dentro(c: LayoutCoordinates?) =
+                        c != null && c.isAttached && raiz.localBoundingBoxOf(c).contains(abajo.position)
+                    val zona = when {
+                        dentro(coordsCaratula) -> 1
+                        dentro(coordsTexto) -> 2
+                        else -> return@awaitEachGesture
+                    }
+
+                    var total = 0f
+                    val rastreador = VelocityTracker()
+                    rastreador.addPosition(abajo.uptimeMillis, abajo.position)
+                    fun mover() {
+                        scope.launch {
+                            if (zona == 1) desplazamiento.snapTo(total)
+                            else arrastreTexto.snapTo(total * 0.45f) // El texto se resiste un poco
+                        }
+                    }
+
+                    val inicio = awaitHorizontalTouchSlopOrCancellation(abajo.id) { cambio, sobrante ->
+                        cambio.consume()
+                        total += sobrante
+                    } ?: return@awaitEachGesture
+                    mover()
+                    horizontalDrag(inicio.id) { cambio ->
+                        total += cambio.positionChange().x
+                        rastreador.addPosition(cambio.uptimeMillis, cambio.position)
+                        cambio.consume()
+                        mover()
+                    }
+
+                    val velocidad = rastreador.calculateVelocity().x
+                    val umbralTexto = 70.dp.toPx()
+                    scope.launch {
+                        if (zona == 1) {
+                            val lejos = kotlin.math.abs(total) > ancho * 0.35f
+                            val rapido = kotlin.math.abs(velocidad) > 1500f && (velocidad > 0) == (total > 0)
+                            if (lejos || rapido) {
+                                val lado = if (total >= 0f) 1f else -1f
+                                desplazamiento.animateTo(lado * ancho * 1.3f, tween(200))
+                                accionesActual.cerrar()
+                            } else {
+                                desplazamiento.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+                            }
+                        } else {
+                            when {
+                                total < -umbralTexto || velocidad < -1500f -> accionesActual.anterior()
+                                total > umbralTexto || velocidad > 1500f -> accionesActual.siguiente()
+                            }
+                            arrastreTexto.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
+                        }
+                    }
+                }
+            }
+    ) {
+        Surface(
+            color = Color.Transparent,
+            shadowElevation = 12.dp,
+            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.graphicsLayer {
+                val fraccion = (kotlin.math.abs(desplazamiento.value) / ancho).coerceIn(0f, 1f)
                 translationX = desplazamiento.value
                 rotationZ = desplazamiento.value / ancho * 4f
                 alpha = 1f - fraccion * 0.85f
             }
-            .draggable(
-                orientation = Orientation.Horizontal,
-                state = rememberDraggableState { delta ->
-                    scope.launch { desplazamiento.snapTo(desplazamiento.value + delta) }
-                },
-                onDragStopped = { velocidad ->
-                    val lejos = abs(desplazamiento.value) > ancho * 0.35f
-                    val rapido = abs(velocidad) > 1800f
-                    if (lejos || rapido) {
-                        val lado = if (desplazamiento.value + velocidad * 0.05f >= 0f) 1f else -1f
-                        desplazamiento.animateTo(lado * ancho * 1.3f, tween(180))
-                        acciones.cerrar()
-                    } else {
-                        desplazamiento.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
+        ) {
+            Box {
+                FondoEsmerilado(estado.idActual, Modifier.matchParentSize())
+
+                Column {
+                    // ----- Barra para moverse en la canción -----
+                    val progresoVisible = progresoArrastre ?: estado.progreso
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 10.dp, end = 10.dp, top = 6.dp)
+                            .height(30.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures { o ->
+                                    val f = (o.x / size.width).coerceIn(0f, 1f)
+                                    accionesActual.buscar(f)
+                                }
+                            }
+                            .pointerInput(Unit) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { o -> progresoArrastre = (o.x / size.width).coerceIn(0f, 1f) },
+                                    onHorizontalDrag = { cambio, _ ->
+                                        cambio.consume()
+                                        progresoArrastre = (cambio.position.x / size.width).coerceIn(0f, 1f)
+                                    },
+                                    onDragEnd = {
+                                        progresoArrastre?.let { accionesActual.buscar(it) }
+                                        progresoArrastre = null
+                                    },
+                                    onDragCancel = { progresoArrastre = null }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        BarraOndulada(
+                            progreso = progresoVisible,
+                            animar = estado.reproduciendo && progresoArrastre == null,
+                            colorActivo = MaterialTheme.colorScheme.primary,
+                            colorFondo = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp)
+                                .height(if (progresoArrastre != null) 14.dp else 10.dp)
+                        )
                     }
-                }
-            )
-    ) {
-        Column {
-            BarraOndulada(
-                progreso = estado.progreso,
-                animar = estado.reproduciendo,
-                colorActivo = MaterialTheme.colorScheme.primary,
-                colorFondo = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 14.dp, top = 9.dp)
-                    .height(10.dp)
-            )
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(
-                    start = 14.dp,
-                    end = 14.dp,
-                    top = 6.dp,
-                    bottom = 13.dp
-                )
-            ) {
-                Caratula(titulo, tamano = 46.dp, esquinas = 14.dp, id = estado.idActual)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
+                    ) {
+                        Box(Modifier.onGloballyPositioned { coordsCaratula = it }) {
+                            Caratula(titulo, tamano = 56.dp, esquinas = 16.dp, id = estado.idActual)
+                        }
 
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 12.dp)
-                ) {
-                    Text(
-                        text = titulo,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold,
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                    Text(
-                        text = estado.artista ?: "",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .onGloballyPositioned { coordsTexto = it }
+                                .padding(horizontal = 12.dp)
+                                .graphicsLayer {
+                                    translationX = arrastreTexto.value
+                                    alpha = 1f - (kotlin.math.abs(arrastreTexto.value) / 220.dp.toPx()).coerceIn(0f, 0.7f)
+                                }
+                        ) {
+                            Text(
+                                text = titulo,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
+                            val arrastre = progresoArrastre
+                            Text(
+                                text = if (arrastre != null && estado.duracionMs > 0) {
+                                    "${textoDuracion((estado.duracionMs * arrastre).toLong())} / ${textoDuracion(estado.duracionMs)}"
+                                } else {
+                                    estado.artista ?: ""
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (arrastre != null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-                FilledIconButton(
-                    onClick = acciones.alternar,
-                    shape = RoundedCornerShape(esquinaPlayPausa),
-                    modifier = Modifier
-                        .width(anchoPlayPausa)
-                        .height(46.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(
-                            if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play
-                        ),
-                        contentDescription = if (estado.reproduciendo) "Pausa" else "Reproducir",
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                        FilledIconButton(
+                            onClick = acciones.alternar,
+                            shape = RoundedCornerShape(esquinaPlayPausa),
+                            modifier = Modifier
+                                .width(anchoPlayPausa)
+                                .height(52.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play
+                                ),
+                                contentDescription = if (estado.reproduciendo) "Pausa" else "Reproducir",
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
 
-                Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(8.dp))
 
-                FilledTonalIconButton(
-                    onClick = acciones.siguiente,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.size(46.dp)
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_next),
-                        contentDescription = "Siguiente",
-                        modifier = Modifier.size(22.dp)
-                    )
+                        FilledTonalIconButton(
+                            onClick = acciones.siguiente,
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.size(52.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_next),
+                                contentDescription = "Siguiente",
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+// Fondo del mini reproductor: color sólido + la portada muy borrosa encima.
+// Es opaco, así que las letras de la lista de atrás ya no se mezclan con él.
+@Composable
+private fun FondoEsmerilado(idCancion: Long?, modifier: Modifier) {
+    val context = LocalContext.current
+    val colores = MaterialTheme.colorScheme
+    val oscuro = colores.onSurface.luminance() > 0.5f
+    val solido = if (oscuro) Color(0xFF141416) else Color(0xFFF3F2F5)
+    var portada by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(idCancion) {
+        portada = idCancion?.let { Caratulas.cargar(context, it) }
+    }
+    val puedeDifuminar = Build.VERSION.SDK_INT >= 31
+
+    Box(
+        modifier
+            .background(solido)
+            .background(colores.surfaceContainerHighest)
+    ) {
+        portada?.let {
+            Image(
+                bitmap = it,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .matchParentSize()
+                    .then(if (puedeDifuminar) Modifier.blur(40.dp) else Modifier)
+                    .graphicsLayer { alpha = if (puedeDifuminar) 0.55f else 0.18f }
+            )
+        }
+        // Velo para que el texto siempre se lea bien sobre la portada
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(solido.copy(alpha = if (oscuro) 0.45f else 0.55f))
+        )
     }
 }
 

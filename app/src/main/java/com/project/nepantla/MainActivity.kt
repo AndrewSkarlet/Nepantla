@@ -3,6 +3,7 @@ package com.project.nepantla
 import android.content.ComponentName
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -41,6 +42,16 @@ class MainActivity : ComponentActivity() {
             controller?.let { if (it.isPlaying) it.pause() else it.play() }
         },
         siguiente = { controller?.seekToNextMediaItem() },
+        anterior = { controller?.seekToPreviousMediaItem() },
+        buscar = { fraccion ->
+            controller?.let { c ->
+                val duracion = c.duration
+                if (duracion > 0L) {
+                    c.seekTo((duracion * fraccion).toLong())
+                    estado.progreso = fraccion
+                }
+            }
+        },
         reproducirSiguiente = { lista -> encolar(lista, despuesDeLaActual = true) },
         agregarAFila = { lista -> encolar(lista, despuesDeLaActual = false) },
         cerrar = {
@@ -53,11 +64,15 @@ class MainActivity : ComponentActivity() {
             estado.idActual = null
             estado.reproduciendo = false
             estado.progreso = 0f
+            estado.duracionMs = 0L
         }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // La barra de notificaciones (y la de navegación) quedan transparentes:
+        // el fondo de la app se ve detrás de ellas.
+        enableEdgeToEdge()
         setContent {
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
@@ -112,6 +127,7 @@ class MainActivity : ComponentActivity() {
         estado.reproduciendo = player.isPlaying
         estado.idActual = player.currentMediaItem?.mediaId?.toLongOrNull()
         val duracion = player.duration
+        estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = if (duracion > 0L) {
             (player.currentPosition.toFloat() / duracion.toFloat()).coerceIn(0f, 1f)
         } else {

@@ -37,6 +37,7 @@ class EstadoReproductor {
     var reproduciendo by mutableStateOf(false)
     var idActual by mutableStateOf<Long?>(null) // Para mostrar su carátula
     var progreso by mutableStateOf(0f)          // De 0 a 1
+    var duracionMs by mutableStateOf(0L)        // Duración de la canción actual
 }
 
 // Carga las portadas incrustadas en los archivos, con memoria temporal
@@ -79,6 +80,8 @@ class AccionesReproductor(
     val mezclar: (lista: List<Cancion>) -> Unit,
     val alternar: () -> Unit,   // Play / pausa
     val siguiente: () -> Unit,
+    val anterior: () -> Unit,
+    val buscar: (fraccion: Float) -> Unit,   // Mover a un punto de la canción (0..1)
     val reproducirSiguiente: (lista: List<Cancion>) -> Unit, // Justo después de la actual
     val agregarAFila: (lista: List<Cancion>) -> Unit,        // Al final de la cola
     val cerrar: () -> Unit                                   // Detiene y vacía la cola
