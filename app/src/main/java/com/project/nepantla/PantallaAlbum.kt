@@ -1,5 +1,12 @@
 package com.project.nepantla
 
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.unit.Dp
@@ -77,9 +84,23 @@ fun PantallaAlbum(
     acciones: AccionesReproductor,
     onAtras: () -> Unit,
     onMantener: (Cancion) -> Unit,
-    onAnadirALista: (List<Cancion>) -> Unit
+    onAnadirALista: (List<Cancion>) -> Unit,
+    colecciones: Colecciones
 ) {
     val context = LocalContext.current
+
+    // Selección múltiple de pistas: el mismo panel que en Biblioteca
+    val seleccion = remember { SeleccionBiblioteca() }
+    var panelExpandido by remember { mutableStateOf(true) }
+    var altoPanel by remember { mutableIntStateOf(0) }
+    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
+    val eliminar = rememberEliminador { seleccion.salir() }
+    LaunchedEffect(seleccion.activa) {
+        if (seleccion.activa) panelExpandido = true
+        EstadoUI.seleccionActiva = seleccion.activa
+    }
+    DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
+    BackHandler(enabled = seleccion.activa) { seleccion.salir() }
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
     val ordenadas = remember(pistas, orden) {
         when (orden) {
@@ -126,7 +147,7 @@ fun PantallaAlbum(
 
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
             FondoAlbumDesenfocado(idPortada = primera?.id, superficie = fondo)
 
             // El panel de pistas se pinta de forma continua hasta abajo (aunque el
@@ -134,7 +155,9 @@ fun PantallaAlbum(
             val estadoLista = rememberLazyListState()
             LazyColumn(
                 state = estadoLista,
-                contentPadding = PaddingValues(bottom = EspacioFinal),
+                contentPadding = PaddingValues(
+                    bottom = if (seleccion.activa) with(LocalDensity.current) { altoPanel.toDp() } + 12.dp else EspacioFinal
+                ),
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
@@ -258,8 +281,13 @@ fun PantallaAlbum(
                             cancion = c,
                             posicion = i,
                             total = ordenadas.size,
-                            onClick = { acciones.reproducir(ordenadas, i) },
-                            onMantener = { onMantener(c) },
+                            seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
+                            onClick = {
+                                if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i)
+                            },
+                            onMantener = {
+                                if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c))
+                            },
                             onAlternar = acciones.alternar
                         )
                     }
@@ -320,6 +348,50 @@ fun PantallaAlbum(
                         onAnadirALista = { onAnadirALista(ordenadas) }
                     )
                 }
+            }
+
+            // ----- Panel de selección múltiple (el mismo de Biblioteca) -----
+            fun elegidas() = ordenadas.filter { seleccion.contiene(claveCancion(it)) }
+            AnimatedVisibility(
+                visible = seleccion.activa,
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { altoPanel = it.height }
+            ) {
+                PanelSeleccion(
+                    cantidad = seleccion.cantidad,
+                    singular = "pista",
+                    plural = "pistas",
+                    expandido = panelExpandido,
+                    onCambiarExpandido = { panelExpandido = it },
+                    onSalir = { seleccion.salir() },
+                    onSeleccionarTodo = { seleccion.elegirTodos(ordenadas.map { claveCancion(it) }) },
+                    onAnadirALista = {
+                        onAnadirALista(elegidas())
+                        seleccion.salir()
+                    },
+                    onReproducirSiguiente = {
+                        acciones.reproducirSiguiente(elegidas())
+                        Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                        seleccion.salir()
+                    },
+                    onAgregarAFila = {
+                        acciones.agregarAFila(elegidas())
+                        Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                        seleccion.salir()
+                    },
+                    todosFavoritos = seleccion.activa && elegidas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } },
+                    onFavoritos = {
+                        val lista = elegidas()
+                        val quitar = lista.all { colecciones.esFavorito(it.id) }
+                        lista.forEach { if (colecciones.esFavorito(it.id) == quitar) colecciones.alternarFavorito(it.id) }
+                        Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
+                        seleccion.salir()
+                    },
+                    onEliminar = { eliminar(elegidas()) }
+                )
             }
         }
     }
@@ -423,7 +495,8 @@ private fun FilaPistaAlbum(
     total: Int,
     onClick: () -> Unit,
     onMantener: () -> Unit,
-    onAlternar: () -> Unit
+    onAlternar: () -> Unit,
+    seleccionado: Boolean = false
 ) {
     val estado = LocalEstadoReproductor.current
     val suena = estado?.idActual == cancion.id
@@ -452,18 +525,25 @@ private fun FilaPistaAlbum(
             .tocable(interaccion, onClick = onClick, onLongClick = onMantener, escalaPresion = 0.97f)
             .ondaEn(interaccion, forma)
             .background(
-                // Fila activa: contenedor tonal sutil con el color de la portada
-                if (suena) lerp(colorFila, MaterialTheme.colorScheme.primary, 0.14f) else colorFila,
+                // Seleccionada: secondaryContainer. Activa: contenedor tonal sutil con el color de la portada
+                when {
+                    seleccionado -> MaterialTheme.colorScheme.secondaryContainer
+                    suena -> lerp(colorFila, MaterialTheme.colorScheme.primary, 0.14f)
+                    else -> colorFila
+                },
                 forma
             )
             .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)
     ) {
-        Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "$numero",
-                style = MaterialTheme.typography.titleMedium,
-                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        Box(Modifier.width(30.dp), contentAlignment = Alignment.Center) {
+            if (!seleccionado) {
+                Text(
+                    "$numero",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            MarcaSeleccion(seleccionado)
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {

@@ -41,6 +41,8 @@ class EstadoReproductor {
     var duracionMs by mutableStateOf(0L)        // Duración de la canción actual
     var aleatorio by mutableStateOf(false)      // Reproducción mixta activa
     var repeticion by mutableStateOf(0)         // 0 = no, 1 = toda la cola, 2 = una canción
+    var velocidad by mutableStateOf(1f)
+    var tono by mutableStateOf(1f)
 }
 
 // Carga las portadas incrustadas en los archivos, con memoria temporal
@@ -82,6 +84,25 @@ object Caratulas {
             imagen
         }
 
+    // Decodifica la carátula incrustada reduciéndola en potencias de 2 solo mientras
+    // siga siendo al menos del tamaño pedido (nunca más chica que lo que se ve)
+    private fun decodificarIncrustada(context: Context, uri: android.net.Uri, tamano: Int): android.graphics.Bitmap? {
+        val mmr = MediaMetadataRetriever()
+        return try {
+            mmr.setDataSource(context, uri)
+            val bytes = mmr.embeddedPicture ?: return null
+            val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
+            var muestra = 1
+            while (limites.outWidth / (muestra * 2) >= tamano && limites.outHeight / (muestra * 2) >= tamano) muestra *= 2
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = muestra })
+        } catch (e: Exception) {
+            null
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+    }
+
     // Versión diminuta (80 px) para fondos desenfocados: gasta muy poca memoria y
     // el blur por GPU trabaja sobre poquitos píxeles (60/120 fps estables)
     private val cacheMini = LruCache<Long, ImageBitmap>(60)
@@ -100,13 +121,19 @@ object Caratulas {
         withContext(Dispatchers.IO) {
             cacheGrande.get(id)?.let { return@withContext it }
             if (id in sinCaratula) return@withContext null
-            val imagen = leer(context, id, 1080)
+            // Resolución original (solo se reduce si pasa de ~1440 px, para no gastar de más)
+            val imagen = leer(context, id, 1440)
             if (imagen != null) cacheGrande.put(id, imagen)
             imagen
         }
 
     private fun leer(context: Context, id: Long, tamano: Int): ImageBitmap? {
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        // Tamaños grandes: la carátula incrustada en el archivo, a su resolución real.
+        // (La miniatura de Android suele venir limitada a ~512 px y se veía pixelada)
+        if (tamano >= 512) {
+            decodificarIncrustada(context, uri, tamano)?.let { return it.asImageBitmap() }
+        }
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
                 context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null)
@@ -142,7 +169,9 @@ class AccionesReproductor(
     val agregarAFila: (lista: List<Cancion>) -> Unit,        // Al final de la cola
     val cerrar: () -> Unit,                                  // Detiene y vacía la cola
     val alternarAleatorio: () -> Unit,
-    val cambiarRepeticion: () -> Unit                        // no → toda la cola → una → no
+    val cambiarRepeticion: () -> Unit,                       // no → toda la cola → una → no
+    val pausar: () -> Unit,
+    val fijarVelocidadTono: (velocidad: Float, tono: Float) -> Unit
 )
 
 private fun limpiar(texto: String?, porDefecto: String): String =

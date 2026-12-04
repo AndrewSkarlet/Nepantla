@@ -1,0 +1,87 @@
+package com.project.nepantla
+
+import android.app.Activity
+import android.app.RecoverableSecurityException
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+
+// Devuelve una función para eliminar canciones del teléfono. Nunca borra sin
+// confirmación: en Android 11+ aparece el aviso del sistema ("¿Permitir que
+// Nepantla elimine…?"); en versiones anteriores, un aviso propio.
+@Composable
+fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
+    val context = LocalContext.current
+    val onListoActual by rememberUpdatedState(onListo)
+    var pendientes by remember { mutableStateOf<List<Cancion>?>(null) }
+
+    fun terminado(cuantas: Int) {
+        EstadoUI.versionBiblioteca++
+        onListoActual()
+        Toast.makeText(
+            context,
+            if (cuantas == 1) "Se eliminó 1 pista" else "Se eliminaron $cuantas pistas",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    var cuantasPedidas by remember { mutableStateOf(0) }
+    val lanzador = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) terminado(cuantasPedidas)
+    }
+
+    // Android 10 o menos: confirmación propia antes de borrar
+    pendientes?.let { lista ->
+        AlertDialog(
+            onDismissRequest = { pendientes = null },
+            title = { Text(if (lista.size == 1) "¿Eliminar 1 pista?" else "¿Eliminar ${lista.size} pistas?") },
+            text = { Text("Los archivos se borrarán del teléfono. Esto no se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendientes = null
+                    try {
+                        lista.forEach { context.contentResolver.delete(it.uri, null, null) }
+                        terminado(lista.size)
+                    } catch (e: Exception) {
+                        if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
+                            cuantasPedidas = lista.size
+                            lanzador.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
+                        } else {
+                            Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }) { Text("Eliminar") }
+            },
+            dismissButton = { TextButton(onClick = { pendientes = null }) { Text("Cancelar") } }
+        )
+    }
+
+    return { canciones ->
+        if (canciones.isNotEmpty()) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    val pedido = MediaStore.createDeleteRequest(context.contentResolver, canciones.map { it.uri })
+                    cuantasPedidas = canciones.size
+                    lanzador.launch(IntentSenderRequest.Builder(pedido.intentSender).build())
+                } catch (e: Exception) {
+                    Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                pendientes = canciones
+            }
+        }
+    }
+}

@@ -138,6 +138,10 @@ object AjustesAudio {
     var salidaDirecta by mutableStateOf(false)
         private set
 
+    // Barra de volumen visible en el reproductor
+    var volumenVisible by mutableStateOf(true)
+        private set
+
     private var prefs: SharedPreferences? = null
 
     fun iniciar(context: Context) {
@@ -146,6 +150,12 @@ object AjustesAudio {
         prefs = p
         modoAvanzado = p.getBoolean("audioAvanzado", false)
         salidaDirecta = p.getBoolean("salidaDirecta", false)
+        volumenVisible = p.getBoolean("volumenVisible", true)
+    }
+
+    fun cambiarVolumenVisible(valor: Boolean) {
+        volumenVisible = valor
+        prefs?.edit()?.putBoolean("volumenVisible", valor)?.apply()
     }
 
     fun cambiarModoAvanzado(valor: Boolean) {

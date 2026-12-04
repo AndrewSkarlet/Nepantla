@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.media3.common.PlaybackParameters
 import androidx.activity.SystemBarStyle
 import android.content.ComponentName
 import android.os.Bundle
@@ -69,6 +70,12 @@ class MainActivity : ComponentActivity() {
         },
         alternarAleatorio = {
             controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
+        },
+        pausar = { controller?.pause() },
+        fijarVelocidadTono = { v, t ->
+            controller?.setPlaybackParameters(PlaybackParameters(v, t))
+            estado.velocidad = v
+            estado.tono = t
         },
         cambiarRepeticion = {
             controller?.let {
