@@ -114,6 +114,16 @@ fun PantallaAlbum(
         value = primera?.let { calidadDeAudio(context, it) }
     }
 
+    // Íconos de la barra de notificaciones según el color REAL de arriba: la portada
+    // desenfocada con el velo de 28 % negro. Si es oscura → íconos blancos (también
+    // en modo claro); si es clara → oscuros. Al salir se regresa a los del tema.
+    val colorArriba = lerp(semilla ?: fondo, Color.Black, 0.28f)
+    val iconosClaros = colorArriba.luminance() <= 0.5f
+    DisposableEffect(iconosClaros) {
+        EstadoUI.iconosClarosPedidos = iconosClaros
+        onDispose { EstadoUI.iconosClarosPedidos = null }
+    }
+
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
         Box(Modifier.fillMaxSize()) {

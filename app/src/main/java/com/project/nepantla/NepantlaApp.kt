@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
@@ -118,6 +119,10 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
+    // Si se cambia de pestaña, termina la selección de Biblioteca
+    LaunchedEffect(pagerState.currentPage) {
+        if (pagerState.currentPage != Pestana.BIBLIOTECA.ordinal) EstadoUI.seleccionActiva = false
+    }
     // Alturas medidas (px) de la barra de pestañas y del mini reproductor
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
@@ -127,7 +132,10 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // en modo noche y siempre claros con el reproductor abierto (su fondo es oscuro)
     val vista = LocalView.current
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
-    val iconosClaros = temaOscuro || (reproductorAbierto && estado.titulo != null)
+    val iconosClaros = when {
+        reproductorAbierto && estado.titulo != null -> true
+        else -> EstadoUI.iconosClarosPedidos ?: temaOscuro // La pantalla actual puede pedir otros
+    }
     if (!vista.isInEditMode) {
         SideEffect {
             val ventana = (vista.context as? Activity)?.window ?: return@SideEffect
@@ -211,26 +219,40 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
             }
 
-            MiniReproductor(
-                estado = estado,
-                acciones = acciones,
-                estadoDesenfoque = estadoDesenfoque,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = with(densidad) { altoBarra.toDp() })
-                    .onSizeChanged { altoMini = it.height },
-                onAbrir = { reproductorAbierto = true }
-            )
+            // Mientras Biblioteca está en modo selección, mini reproductor y pestañas
+            // se esconden hacia abajo para dejarle lugar al panel de acciones
+            val ocultarBarras = EstadoUI.seleccionActiva
+            AnimatedVisibility(
+                visible = !ocultarBarras,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                MiniReproductor(
+                    estado = estado,
+                    acciones = acciones,
+                    estadoDesenfoque = estadoDesenfoque,
+                    modifier = Modifier
+                        .padding(bottom = with(densidad) { altoBarra.toDp() })
+                        .onSizeChanged { altoMini = it.height },
+                    onAbrir = { reproductorAbierto = true }
+                )
+            }
 
             // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por
             // detrás (mismo efecto que el mini reproductor). Su padding interno de
             // navigationBars evita que los íconos choquen con la barra de gestos.
+            AnimatedVisibility(
+                visible = !ocultarBarras,
+                enter = slideInVertically { it } + fadeIn(),
+                exit = slideOutVertically { it } + fadeOut(),
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
             NavigationBar(
                 containerColor = Color.Transparent,
                 tonalElevation = 0.dp,
                 windowInsets = WindowInsets.navigationBars,
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .onSizeChanged { altoBarra = it.height }
                     .vidrioEsmerilado(estadoDesenfoque)
             ) {
@@ -322,6 +344,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         }
                     )
                 }
+            }
             }
 
             // ----- Reproductor principal: sube desde abajo sobre toda la app -----

@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.

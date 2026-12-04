@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import android.widget.Toast
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboardManager
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -135,6 +138,49 @@ fun PantallaAjustes() {
             supportingContent = { Text("Material You Expressive") },
             colors = sinFondo
         )
+        val context = LocalContext.current
+        var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
+        var viendoError by remember { mutableStateOf(false) }
+        ListItem(
+            headlineContent = { Text("Último error") },
+            supportingContent = {
+                Text(
+                    error?.lineSequence()?.drop(4)?.firstOrNull { it.isNotBlank() } ?: "Sin errores registrados",
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
+            },
+            colors = sinFondo,
+            modifier = Modifier.clickable(enabled = error != null) { viendoError = true }
+        )
+        if (viendoError && error != null) {
+            val portapapeles = LocalClipboardManager.current
+            AlertDialog(
+                onDismissRequest = { viendoError = false },
+                title = { Text("Último error") },
+                text = {
+                    Text(
+                        error ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 18,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        portapapeles.setText(AnnotatedString(error ?: ""))
+                        Toast.makeText(context, "Error copiado", Toast.LENGTH_SHORT).show()
+                    }) { Text("Copiar") }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        RegistroErrores.borrar(context)
+                        error = null
+                        viendoError = false
+                    }) { Text("Borrar") }
+                }
+            )
+        }
         ListItem(
             headlineContent = { Text("Versión") },
             supportingContent = { Text("0.1 · Nepantla Core") },

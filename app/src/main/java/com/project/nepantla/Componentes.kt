@@ -108,15 +108,16 @@ fun Caratula(
     esquinas: Dp,
     rellenar: Boolean = false,
     forma: Shape? = null, // Si se da, reemplaza las esquinas redondeadas (p. ej. formas Expressive)
-    id: Long? = null      // Id de la canción para cargar su portada real
+    id: Long? = null,     // Id de la canción para cargar su portada real
+    resolucionMax: Int = 1024 // Tope en px: listas 144, cuadrículas 256 (scroll fluido)
 ) {
     val context = LocalContext.current
     // Tamaño real en pantalla (px): con él se pide la portada a la resolución justa
     val densidad = LocalDensity.current
     var px by remember { mutableIntStateOf(if (rellenar) 0 else with(densidad) { tamano.roundToPx() }) }
-    val cubeta = if (px > 0) Caratulas.cubeta(px) else 0
+    val cubeta = if (px > 0) minOf(Caratulas.cubeta(px), Caratulas.cubeta(resolucionMax)) else 0
     val portada by produceState(
-        initialValue = if (id != null && px > 0) Caratulas.enMemoria(id, px) else null,
+        initialValue = if (id != null && cubeta > 0) Caratulas.enMemoria(id, cubeta) else null,
         id, cubeta
     ) {
         if (id != null && cubeta > 0) {
