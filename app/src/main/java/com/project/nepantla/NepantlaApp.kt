@@ -121,6 +121,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
+    // Temporizador "Fin de la canción": al pasar a otra canción, pausa
+    LaunchedEffect(estado.idActual) {
+        val marcada = Temporizador.alTerminarCancion
+        if (marcada != null && estado.idActual != marcada) {
+            acciones.pausar()
+            Temporizador.cancelar()
+        }
+    }
+
     // Si se cambia de pestaña, termina la selección de Biblioteca
     LaunchedEffect(pagerState.currentPage) {
         if (pagerState.currentPage != Pestana.BIBLIOTECA.ordinal) EstadoUI.seleccionActiva = false
@@ -371,6 +380,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     cancionActual = canciones.firstOrNull { it.id == estado.idActual },
                     colecciones = colecciones,
                     onCerrar = { reproductorAbierto = false },
+                    canciones = canciones,
                     onIrAlAlbum = { album ->
                         reproductorAbierto = false
                         EstadoUI.albumPorAbrir = album

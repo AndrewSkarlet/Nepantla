@@ -92,7 +92,8 @@ fun PantallaReproductor(
     cancionActual: Cancion?,
     colecciones: Colecciones,
     onCerrar: () -> Unit,
-    onIrAlAlbum: (String) -> Unit = {}
+    onIrAlAlbum: (String) -> Unit = {},
+    canciones: List<Cancion> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -106,6 +107,8 @@ fun PantallaReproductor(
     var menuAbierto by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
+    var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
+    var creandoLista by remember { mutableStateOf<List<Cancion>?>(null) }
 
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
@@ -244,9 +247,7 @@ fun PantallaReproductor(
                         .padding(horizontal = 88.dp) // 96 dp desde el borde contando el padding de 8 dp
                 )
                 Row(Modifier.align(Alignment.CenterEnd)) {
-                    IconButton(onClick = {
-                        Toast.makeText(context, "La fila de reproducción llegará pronto", Toast.LENGTH_SHORT).show()
-                    }) {
+                    IconButton(onClick = { dialogo = DialogoReproductor.FILA }) {
                         Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = Color.White)
                     }
                     IconButton(onClick = { menuAbierto = true }) {
@@ -440,10 +441,49 @@ fun PantallaReproductor(
         )
     }
     when (dialogo) {
-        DialogoReproductor.DETALLES -> DialogoDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
-        DialogoReproductor.TEMPORIZADOR -> DialogoTemporizador(acciones, estado) { dialogo = null }
-        DialogoReproductor.VELOCIDAD -> DialogoVelocidadTono(estado, acciones) { dialogo = null }
+        DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
+        DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(acciones, estado) { dialogo = null }
+        DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(acciones) { dialogo = null }
+        DialogoReproductor.FILA -> HojaFila(
+            estado = estado,
+            acciones = acciones,
+            canciones = canciones,
+            onAnadirALista = {
+                dialogo = null
+                anadiendoALista = it
+            },
+            onCerrar = { dialogo = null }
+        )
         null -> {}
+    }
+    // Guardar la fila (o una selección) en una lista
+    anadiendoALista?.let { grupo ->
+        DialogoAnadirALista(
+            colecciones = colecciones,
+            onElegir = { nombre ->
+                grupo.forEach { colecciones.agregarALista(nombre, it.id) }
+                Toast.makeText(context, "Agregado a \"$nombre\"", Toast.LENGTH_SHORT).show()
+                anadiendoALista = null
+            },
+            onNueva = {
+                creandoLista = grupo
+                anadiendoALista = null
+            },
+            onCerrar = { anadiendoALista = null }
+        )
+    }
+    creandoLista?.let { grupo ->
+        DialogoNuevaLista(
+            onCerrar = { creandoLista = null },
+            onCrear = { nombre ->
+                if (colecciones.crearLista(nombre)) {
+                    grupo.forEach { colecciones.agregarALista(nombre.trim(), it.id) }
+                } else {
+                    Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
+                }
+                creandoLista = null
+            }
+        )
     }
     }
 }
