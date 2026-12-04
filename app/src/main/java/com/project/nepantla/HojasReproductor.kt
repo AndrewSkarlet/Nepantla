@@ -126,6 +126,7 @@ fun GrupoTarjetas(
 fun HojaSalidaAudio(onCerrar: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -166,6 +167,7 @@ enum class DialogoReproductor { DETALLES, TEMPORIZADOR, VELOCIDAD, FILA }
 @Composable
 fun HojaOpcionesPista(titulo: String, artista: String, onCerrar: () -> Unit, onOpcion: (OpcionPista) -> Unit) {
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -246,6 +248,7 @@ fun HojaTemporizador(acciones: AccionesReproductor, estado: EstadoReproductor, o
     val context = LocalContext.current
     val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -332,6 +335,7 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar
         value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList()
     }
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -405,6 +409,7 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
     val ajuste = AjusteVelocidad
     val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
@@ -549,6 +554,7 @@ fun HojaFila(
     val destino = arrastrada?.let { (it + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(0, cola.lastIndex) }
 
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Column(Modifier.padding(horizontal = 16.dp)) {
             // Encabezado: título + acciones de la fila
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)) {

@@ -47,7 +47,7 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
     pendientes?.let { lista ->
         AlertDialog(
             onDismissRequest = { pendientes = null },
-            title = { Text(if (lista.size == 1) "¿Eliminar 1 pista?" else "¿Eliminar ${lista.size} pistas?") },
+            title = { BarrasDeHoja(ajustarBordes = false); Text(if (lista.size == 1) "¿Eliminar 1 pista?" else "¿Eliminar ${lista.size} pistas?") },
             text = { Text("Los archivos se borrarán del teléfono. Esto no se puede deshacer.") },
             confirmButton = {
                 TextButton(onClick = {

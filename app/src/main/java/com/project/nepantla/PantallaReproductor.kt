@@ -42,11 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -176,50 +173,27 @@ fun PantallaReproductor(
                     clip = true
                 }
         ) {
-            // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-            PortadaDesenfocada(id, Modifier.fillMaxSize(), radioBlur = 70.dp)
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        if (temaOscuro) {
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.25f),
-                                0.6f to Color.Black.copy(alpha = 0.45f),
-                                1f to Color.Black.copy(alpha = 0.65f)
-                            )
-                        } else {
-                            // De casi transparente arriba (sobre la carátula) a blanco teñido abajo
-                            Brush.verticalGradient(
-                                0f to superficieClara.copy(alpha = 0.10f),
-                                0.45f to superficieClara.copy(alpha = 0.70f),
-                                0.62f to superficieClara.copy(alpha = 0.90f),
-                                1f to superficieClara.copy(alpha = 0.96f)
-                            )
-                        }
-                    )
-            )
+            // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
+            // El color de abajo sale del borde inferior de la portada, oscurecido; así la
+            // portada se funde con el fondo sin costuras. En modo claro: blanco teñido.
+            val tonos by produceState<TonosPortada?>(initialValue = null, id) {
+                value = id?.let { tonosDePortada(context, it) }
+            }
+            val fondoReproductor = if (temaOscuro) {
+                lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
+            } else superficieClara
+            // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
+            val colorSuperior = lerp(tonos?.superior ?: (semilla ?: primarioTema), Color.Black, 0.45f)
+            Box(Modifier.fillMaxSize().background(fondoReproductor))
 
-            // ----- Portada de borde a borde que se desvanece hacia abajo -----
-            PortadaBordeABorde(
-                id,
-                Modifier
+            PortadaReproductor(
+                id = id,
+                colorSuperior = colorSuperior,
+                colorFondo = fondoReproductor,
+                modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(0.84f)
                     .align(Alignment.TopCenter)
-            )
-
-            // ----- Velo superior: hora, batería y "Ahora en pantalla" siempre legibles -----
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(110.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                    .background(
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.55f),
-                            1f to Color.Transparent
-                        )
-                    )
             )
 
             // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
@@ -701,35 +675,100 @@ private fun ControlVolumen() {
     }
 }
 
-// Portada grande arriba, con fundido hacia abajo (máscara DstIn)
+// ---------- Portada del reproductor (versión ligera para la GPU) ----------
+//
+// Una sola imagen + dos degradados simples. Sin capas offscreen, sin máscaras
+// DstIn y sin una segunda imagen borrosa detrás.
+//  · Cuadrada o vertical (≤ 1.15): de borde a borde desde arriba, recortada al centro.
+//  · Panorámica (> 1.15, p. ej. 16:9): a todo lo ancho SIN recortar los lados,
+//    centrada debajo del encabezado, sobre el tono superior de la propia portada.
+//  · Degradado de arriba (encabezado legible) y de abajo (se funde con el fondo).
 @Composable
-private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
+private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
-        value = id?.let { Caratulas.cargarMiniatura(context, it) }        // rápida mientras tanto
-        value = id?.let { Caratulas.cargarGrande(context, it) } ?: value  // nítida
+        value = id?.let { Caratulas.cargarGrande(context, it) } // Alta resolución, caché propia
     }
-    Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
-        if (img != null) {
-            Image(
-                bitmap = img,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Black,
-                                0.62f to Color.Black,
-                                1f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
+    val proporcion = imagen?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
+    val panoramica = proporcion > 1.15f
+    val altoEncabezado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
+
+    Box(
+        modifier.background(
+            if (panoramica) Brush.verticalGradient(0f to colorSuperior, 1f to colorFondo)
+            else Brush.verticalGradient(0f to colorSuperior, 1f to colorSuperior)
+        )
+    ) {
+        Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande") { img ->
+            if (img != null) {
+                if (img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
+                    Column(Modifier.fillMaxSize()) {
+                        Spacer(Modifier.height(altoEncabezado))
+                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            Image(
+                                bitmap = img,
+                                contentDescription = null,
+                                contentScale = ContentScale.FillWidth,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
-            )
+                } else {
+                    Image(
+                        bitmap = img,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+        // Degradado superior: del tono del encabezado (opaco) a transparente
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .fillMaxHeight(if (panoramica) 0.42f else 0.27f)
+                .background(Brush.verticalGradient(0f to colorSuperior, 0.55f to colorSuperior.copy(alpha = 0.6f), 1f to Color.Transparent))
+        )
+        // Degradado inferior: de transparente (~60 %) al color exacto del fondo,
+        // sobresaliendo 2 dp para que nunca quede una línea de 1 píxel
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = 2.dp)
+                .fillMaxWidth()
+                .fillMaxHeight(0.42f)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 0.9f to colorFondo, 1f to colorFondo))
+        )
+    }
+}
+
+// Tonos promedio de las orillas de arriba y de abajo de la portada (miniatura de 80 px)
+private class TonosPortada(val superior: Color, val inferior: Color)
+
+private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
+    val mini = Caratulas.cargarMiniatura(context, id) ?: return null
+    return withContext(Dispatchers.Default) {
+        try {
+            var bmp = mini.asAndroidBitmap()
+            if (bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
+                bmp = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+            }
+            fun promedio(desdeFila: Int, hastaFila: Int): Color {
+                var r = 0L; var g = 0L; var b = 0L; var n = 0L
+                for (y in desdeFila until hastaFila) for (x in 0 until bmp.width) {
+                    val p = bmp.getPixel(x, y)
+                    r += (p shr 16) and 0xFF; g += (p shr 8) and 0xFF; b += p and 0xFF; n++
+                }
+                n = n.coerceAtLeast(1)
+                return Color((r / n).toInt(), (g / n).toInt(), (b / n).toInt())
+            }
+            val franja = (bmp.height * 0.12f).toInt().coerceAtLeast(1)
+            TonosPortada(promedio(0, franja), promedio(bmp.height - franja, bmp.height))
+        } catch (e: Exception) {
+            null
         }
     }
 }

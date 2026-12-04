@@ -159,7 +159,7 @@ fun PantallaAjustes() {
             val alcance = rememberCoroutineScope()
             AlertDialog(
                 onDismissRequest = { viendoError = false },
-                title = { Text("Último error") },
+                title = { BarrasDeHoja(ajustarBordes = false); Text("Último error") },
                 text = {
                     Text(
                         error ?: "",

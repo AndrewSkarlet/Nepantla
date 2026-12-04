@@ -665,7 +665,7 @@ fun DialogoAnadirALista(
 ) {
     AlertDialog(
         onDismissRequest = onCerrar,
-        title = { Text("Añadir a la lista") },
+        title = { BarrasDeHoja(ajustarBordes = false); Text("Añadir a la lista") },
         text = {
             Column {
                 colecciones.listas.keys.sortedBy { it.lowercase() }.forEach { nombre ->
