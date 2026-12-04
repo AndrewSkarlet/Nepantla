@@ -49,7 +49,12 @@ object Caratulas {
     // Tamaños fijos (px) en los que se guardan las portadas. Cada vista pide el que
     // cubre su tamaño real en pantalla: una miniatura de lista no gasta como una
     // portada grande, y una portada grande ya no se estira (pixelada).
-    private val cubetas = intArrayOf(128, 256, 512, 1024)
+    private val cubetas = intArrayOf(144, 256, 512, 1024)
+
+    // Máximo 3 portadas leyéndose a la vez: al hacer scroll rápido ya no se lanzan
+    // decenas de lecturas en paralelo (eso causaba tirones y podía agotar la memoria)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val lector = Dispatchers.IO.limitedParallelism(3)
     fun cubeta(px: Int): Int = cubetas.firstOrNull { it >= px } ?: cubetas.last()
 
     // Memoria limitada por peso real (1/8 de la memoria de la app), no por cantidad
@@ -68,7 +73,7 @@ object Caratulas {
     }
 
     suspend fun cargar(context: Context, id: Long, tamano: Int = 320): ImageBitmap? =
-        withContext(Dispatchers.IO) {
+        withContext(lector) {
             val c = cubeta(tamano)
             enMemoria(id, c)?.let { return@withContext it }
             if (id in sinCaratula) return@withContext null

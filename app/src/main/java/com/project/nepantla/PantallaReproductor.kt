@@ -410,7 +410,7 @@ fun PantallaReproductor(
 
 // Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
 // construida con RoundedPolygon de graphics-shapes (FormaPoligono está en Componentes)
-private val FormaGalleta7: Shape by lazy {
+internal val FormaGalleta7: Shape by lazy {
     FormaPoligono(
         RoundedPolygon.star(
             numVerticesPerRadius = 7,

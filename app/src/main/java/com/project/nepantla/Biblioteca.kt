@@ -1,5 +1,16 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
@@ -128,10 +139,31 @@ internal const val VISTA_AUDIOLIBROS = "audiolibros"
 
 @Composable
 fun PantallaBiblioteca(
-    canciones: List<Cancion>,
+    cancionesEscaneadas: List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones
 ) {
+    // Ids únicos garantizados (las claves de las listas nunca se repiten)
+    val canciones = remember(cancionesEscaneadas) { cancionesEscaneadas.distinctBy { it.id } }
+
+    // Estados de scroll de cada pestaña, guardados AQUÍ (no en la vista que se
+    // destruye al abrir un álbum): al regresar, cada lista sigue donde estaba.
+    val listaAlbumes = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val listaCanciones = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val listaArtistas = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
+    val gridAlbumes = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val gridCanciones = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val gridArtistas = rememberSaveable(saver = LazyGridState.Saver) { LazyGridState() }
+    val estadosListas = remember {
+        EstadosListasBiblioteca(listaAlbumes, listaCanciones, listaArtistas, gridAlbumes, gridCanciones, gridArtistas)
+    }
+    // Cuánto está plegado el encabezado (también se conserva al volver)
+    val plegadoEncabezado = rememberSaveable(
+        saver = Saver<MutableFloatState, Float>(save = { it.floatValue }, restore = { mutableFloatStateOf(it) })
+    ) { mutableFloatStateOf(0f) }
+
+    // Selección múltiple (pulsación larga en Canciones o Álbumes)
+    val seleccion = remember { SeleccionBiblioteca() }
     var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
     var enCuadricula by rememberSaveable { mutableStateOf(true) }
     var buscando by rememberSaveable { mutableStateOf(false) }
@@ -167,7 +199,16 @@ fun PantallaBiblioteca(
         focusManager.clearFocus()
     }
 
-    // Atrás: primero cierra la búsqueda, luego regresa de una sub-vista
+    // La selección se cancela al cambiar de sección, de vista o al buscar
+    LaunchedEffect(seccion, subVista, buscando) { seleccion.salir() }
+    // Avisa a la app para esconder mini reproductor y pestañas mientras se selecciona
+    LaunchedEffect(seleccion.activa) { EstadoUI.seleccionActiva = seleccion.activa }
+    DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
+    // Si la app ya no está en Biblioteca (se cambió de pestaña), se sale de la selección
+    LaunchedEffect(EstadoUI.seleccionActiva) { if (!EstadoUI.seleccionActiva && seleccion.activa) seleccion.salir() }
+
+    // Atrás: primero sale de la selección, luego cierra la búsqueda, luego la sub-vista
+    BackHandler(enabled = seleccion.activa) { seleccion.salir() }
     BackHandler(enabled = buscando) { cancelarBusqueda() }
     BackHandler(enabled = !buscando && subVista != null) {
         subVista = if (subVista?.startsWith(PREFIJO_LISTA) == true) VISTA_LISTAS else null
@@ -178,6 +219,20 @@ fun PantallaBiblioteca(
         listaDelMenu = lista
     }
 
+    // Canciones de lo seleccionado (álbumes completos o canciones sueltas), en orden
+    fun cancionesSeleccionadas(): List<Cancion> {
+        val resultado = mutableListOf<Cancion>()
+        albumes.forEach { (nombre, pistas) -> if (seleccion.contiene(claveAlbum(nombre))) resultado += pistas }
+        canciones.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
+        return resultado.distinctBy { it.id }
+    }
+
+    var altoPanel by remember { mutableIntStateOf(0) }
+    val densidad = LocalDensity.current
+    val espacioInferior = if (seleccion.activa) with(densidad) { altoPanel.toDp() } + 12.dp else EspacioFinal
+
+    Box(Modifier.fillMaxSize()) {
+    CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
     // Transición suave al entrar o salir de Favoritos / Listas
     AnimatedContent(
         targetState = subVista,
@@ -262,9 +317,55 @@ fun PantallaBiblioteca(
             onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
             numAudiolibros = audiolibros.size,
             onAbrirAlbum = { subVista = PREFIJO_ALBUM + it },
-            onMantener = { abrirMenu(it, null) }
+            onMantener = { abrirMenu(it, null) },
+            estadosListas = estadosListas,
+            estadoPlegado = plegadoEncabezado,
+            seleccion = seleccion
         )
     }
+    }
+    }
+    }
+
+    // ---------- Panel de selección múltiple ----------
+    AnimatedVisibility(
+        visible = seleccion.activa,
+        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .onSizeChanged { altoPanel = it.height }
+    ) {
+        PanelSeleccion(
+            cantidad = seleccion.cantidad,
+            onSalir = { seleccion.salir() },
+            onSeleccionarTodo = {
+                seleccion.elegirTodos(
+                    when (seccion) {
+                        SeccionBiblioteca.ALBUMES -> albumes.map { claveAlbum(it.first) }
+                        else -> canciones.map { claveCancion(it) }
+                    }
+                )
+            },
+            onAnadirALista = {
+                anadiendoALista = cancionesSeleccionadas()
+                seleccion.salir()
+            },
+            onReproducirSiguiente = {
+                acciones.reproducirSiguiente(cancionesSeleccionadas())
+                Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onAgregarAFila = {
+                acciones.agregarAFila(cancionesSeleccionadas())
+                Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onAutenticidad = {
+                // Pendiente: se conectará al análisis de espectro del motor de audio
+                verificarAutenticidad(context, cancionesSeleccionadas())
+            }
+        )
     }
     }
 
@@ -345,11 +446,14 @@ fun VistaPrincipalBiblioteca(
     onAudiolibros: () -> Unit,
     numAudiolibros: Int,
     onAbrirAlbum: (String) -> Unit,
-    onMantener: (Cancion) -> Unit
+    onMantener: (Cancion) -> Unit,
+    estadosListas: EstadosListasBiblioteca,
+    estadoPlegado: MutableFloatState,
+    seleccion: SeleccionBiblioteca
 ) {
     // Cuánto del encabezado está escondido: 0 = completo, -alto = escondido
     var alturaEncabezado by remember { mutableIntStateOf(0) }
-    var plegado by remember { mutableFloatStateOf(0f) }
+    var plegado by estadoPlegado
     val buscandoActual by rememberUpdatedState(buscando)
 
     // Al buscar, el encabezado siempre se muestra completo
@@ -468,19 +572,51 @@ fun VistaPrincipalBiblioteca(
                     ) { (s, cuadricula) ->
                         when (s) {
                             SeccionBiblioteca.ALBUMES ->
-                                if (cuadricula) CuadriculaAlbumes(albumes, acciones, onAbrirAlbum)
-                                else ListaAlbumes(albumes, acciones, onAbrirAlbum)
+                                if (cuadricula) CuadriculaAlbumes(albumes, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion)
+                                else ListaAlbumes(albumes, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion)
 
                             SeccionBiblioteca.CANCIONES ->
-                                if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener)
-                                else ListaCanciones(canciones, acciones, colecciones, onMantener)
+                                if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener, estadosListas.gridCanciones, seleccion)
+                                else ListaCanciones(canciones, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
 
                             SeccionBiblioteca.ARTISTAS ->
-                                if (cuadricula) CuadriculaArtistas(artistas, acciones)
-                                else ListaArtistas(artistas, acciones)
+                                if (cuadricula) CuadriculaArtistas(artistas, acciones, estadosListas.gridArtistas)
+                                else ListaArtistas(artistas, acciones, estadosListas.listaArtistas)
                         }
                     }
                 }
+
+                // ----- Índice A–Z en el borde derecho -----
+                val primeras = remember(seccion, canciones, albumes, artistas) {
+                    primerasPosiciones(
+                        when (seccion) {
+                            SeccionBiblioteca.ALBUMES -> albumes.map { it.first }
+                            SeccionBiblioteca.CANCIONES -> canciones.map { it.titulo }
+                            SeccionBiblioteca.ARTISTAS -> artistas.map { it.first }
+                        }
+                    )
+                }
+                IndiceAlfabetico(
+                    primeras = primeras,
+                    onSalto = { i ->
+                        when (seccion) {
+                            SeccionBiblioteca.ALBUMES ->
+                                if (enCuadricula) estadosListas.gridAlbumes.scrollToItem(i) else estadosListas.listaAlbumes.scrollToItem(i)
+                            SeccionBiblioteca.CANCIONES ->
+                                if (enCuadricula) estadosListas.gridCanciones.scrollToItem(i) else estadosListas.listaCanciones.scrollToItem(i)
+                            SeccionBiblioteca.ARTISTAS ->
+                                if (enCuadricula) estadosListas.gridArtistas.scrollToItem(i) else estadosListas.listaArtistas.scrollToItem(i)
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(
+                            top = AltoFilaFlotante + reservaArriba + 8.dp,
+                            bottom = EspacioFinal + 8.dp,
+                            end = 2.dp
+                        )
+                        .fillMaxHeight()
+                )
 
                 // ----- Fila flotante: [vista] [Álbumes · Canciones · Artistas] [mezclar] -----
                 // Sin fondo propio: entre y detrás de las píldoras se ve el contenido.
@@ -516,4 +652,25 @@ fun VistaPrincipalBiblioteca(
             }
         }
     }
+}
+
+// Estados de scroll de las seis vistas de Biblioteca (lista y cuadrícula por pestaña)
+@Stable
+class EstadosListasBiblioteca(
+    val listaAlbumes: LazyListState,
+    val listaCanciones: LazyListState,
+    val listaArtistas: LazyListState,
+    val gridAlbumes: LazyGridState,
+    val gridCanciones: LazyGridState,
+    val gridArtistas: LazyGridState
+)
+
+// Authenticity: por ahora solo avisa; aquí se conectará el análisis de espectro
+// del motor de audio para saber si un archivo lossless es auténtico.
+fun verificarAutenticidad(context: android.content.Context, canciones: List<Cancion>) {
+    Toast.makeText(
+        context,
+        "Authenticity (${canciones.size}) llegará con el motor de audio",
+        Toast.LENGTH_SHORT
+    ).show()
 }

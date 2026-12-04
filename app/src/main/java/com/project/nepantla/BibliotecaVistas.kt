@@ -1,5 +1,11 @@
 package com.project.nepantla
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ListItemDefaults
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
@@ -107,7 +113,7 @@ fun FilaCancion(
     ListItem(
         headlineContent = { Text(cancion.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(cancion.artista, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id) },
+        leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id, resolucionMax = 144) },
         trailingContent = if (favorito) {
             {
                 Icon(
@@ -123,24 +129,59 @@ fun FilaCancion(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FilaGrupo(
     titulo: String,
     detalle: String,
     idPortada: Long,
     forma: androidx.compose.ui.graphics.Shape?,
+    onLongClick: (() -> Unit)? = null,
+    seleccionado: Boolean = false,
     onClick: () -> Unit
 ) {
+    val fondo by animateColorAsState(
+        if (seleccionado) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        label = "fondoGrupo"
+    )
     ListItem(
         headlineContent = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         supportingContent = { Text(detalle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = {
-            Caratula(titulo, tamano = 50.dp, esquinas = 12.dp, forma = forma, id = idPortada)
+            Box {
+                Caratula(titulo, tamano = 50.dp, esquinas = 12.dp, forma = forma, id = idPortada, resolucionMax = 144)
+                MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
+            }
         },
         // Fondo transparente: la lista usa el mismo fondo que el encabezado
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick)
+        colors = ListItemDefaults.colors(containerColor = fondo),
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     )
+}
+
+// Palomita sobre la portada de un elemento seleccionado
+@Composable
+internal fun MarcaSeleccion(visible: Boolean, modifier: Modifier = Modifier) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + fadeIn(),
+        exit = scaleOut() + fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .background(MaterialTheme.colorScheme.primary, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                painterResource(R.drawable.ic_check),
+                contentDescription = "Seleccionado",
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
 }
 
 @Composable
@@ -148,21 +189,35 @@ fun ListaCanciones(
     canciones: List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones,
-    onMantener: (Cancion) -> Unit
+    onMantener: (Cancion) -> Unit,
+    estadoLista: LazyListState = rememberLazyListState(),
+    seleccion: SeleccionBiblioteca? = null
 ) {
     LazyColumn(
+        state = estadoLista,
         contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        itemsIndexed(canciones, key = { _, c -> c.id }) { i, c ->
+        itemsIndexed(canciones, key = { _, c -> "song_${c.id}" }, contentType = { _, _ -> "cancion" }) { i, c ->
+            val clave = claveCancion(c)
+            val modo = seleccion?.activa == true
             FilaCancionAgrupada(
                 c,
                 posicion = i,
                 total = canciones.size,
                 favorito = colecciones.esFavorito(c.id),
-                onClick = { acciones.reproducir(canciones, i) },
-                onMantener = { onMantener(c) }
+                seleccionado = modo && seleccion?.contiene(clave) == true,
+                onClick = {
+                    if (modo) seleccion?.alternar(clave) else acciones.reproducir(canciones, i)
+                },
+                onMantener = {
+                    when {
+                        seleccion == null -> onMantener(c)
+                        modo -> seleccion.alternar(clave)
+                        else -> seleccion.empezar(clave)
+                    }
+                }
             )
         }
     }
@@ -172,27 +227,41 @@ fun ListaCanciones(
 fun ListaAlbumes(
     albumes: List<Pair<String, List<Cancion>>>,
     acciones: AccionesReproductor,
-    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
+    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } },
+    estadoLista: LazyListState = rememberLazyListState(),
+    seleccion: SeleccionBiblioteca? = null
 ) {
     LazyColumn(
+        state = estadoLista,
         contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { it.first }) { (album, pistas) ->
-            FilaGrupo(album, pistas.first().artista, pistas.first().id, null) {
-                onAbrir(album)
+        items(albumes, key = { "album_${it.first}" }, contentType = { "album" }) { (album, pistas) ->
+            val clave = claveAlbum(album)
+            val modo = seleccion?.activa == true
+            FilaGrupo(
+                album, pistas.first().artista, pistas.first().id, null,
+                seleccionado = modo && seleccion?.contiene(clave) == true,
+                onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
+            ) {
+                if (modo) seleccion?.alternar(clave) else onAbrir(album)
             }
         }
     }
 }
 
 @Composable
-fun ListaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+fun ListaArtistas(
+    artistas: List<Pair<String, List<Cancion>>>,
+    acciones: AccionesReproductor,
+    estadoLista: LazyListState = rememberLazyListState()
+) {
     LazyColumn(
+        state = estadoLista,
         contentPadding = PaddingValues(top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(artistas, key = { it.first }) { (nombre, pistas) ->
+        items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
             FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, formaParaTexto(nombre)) {
                 acciones.reproducir(pistas, 0)
             }
@@ -212,11 +281,16 @@ fun FilaCancionAgrupada(
     total: Int,
     favorito: Boolean,
     onClick: () -> Unit,
-    onMantener: () -> Unit
+    onMantener: () -> Unit,
+    seleccionado: Boolean = false
 ) {
+    // derivedStateOf: cuando cambia la canción, solo se recomponen la fila que deja
+    // de sonar y la que empieza (no toda la lista). El progreso nunca llega aquí.
     val estado = LocalEstadoReproductor.current
-    val sonando = estado?.idActual == cancion.id
-    val reproduciendo = sonando && estado?.reproduciendo == true
+    val sonando by remember(cancion.id, estado) { derivedStateOf { estado?.idActual == cancion.id } }
+    val reproduciendo by remember(cancion.id, estado) {
+        derivedStateOf { estado?.idActual == cancion.id && estado.reproduciendo }
+    }
     val colores = MaterialTheme.colorScheme
 
     val resorte = spring<Dp>(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)
@@ -235,7 +309,12 @@ fun FilaCancionAgrupada(
     val tamanoPortada by animateDpAsState(if (sonando) 44.dp else 52.dp, resorte, label = "tamanoPortada")
     val esquinaPortada by animateDpAsState(if (sonando) 22.dp else 12.dp, resorte, label = "portada")
     val fondo by animateColorAsState(
-        if (sonando) colores.primaryContainer else colores.surfaceContainer, label = "fondoFila"
+        when {
+            seleccionado -> colores.secondaryContainer
+            sonando -> colores.primaryContainer
+            else -> colores.surfaceContainer
+        },
+        label = "fondoFila"
     )
     val textoPrincipal by animateColorAsState(
         if (sonando) colores.onPrimaryContainer else colores.onSurface, label = "textoFila"
@@ -260,7 +339,10 @@ fun FilaCancionAgrupada(
             .background(fondo)
             .padding(horizontal = 14.dp, vertical = rellenoVertical)
     ) {
-        Caratula(cancion.titulo, tamano = tamanoPortada, esquinas = esquinaPortada, id = cancion.id)
+        Box {
+            Caratula(cancion.titulo, tamano = tamanoPortada, esquinas = esquinaPortada, id = cancion.id, resolucionMax = 144)
+            MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             // En la píldora (más pequeña) la letra también se hace más compacta
@@ -330,25 +412,40 @@ internal fun esquinasAlPresionar(interaccion: MutableInteractionSource, normal: 
 fun CuadriculaAlbumes(
     albumes: List<Pair<String, List<Cancion>>>,
     acciones: AccionesReproductor,
-    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
+    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } },
+    estadoGrid: LazyGridState = rememberLazyGridState(),
+    seleccion: SeleccionBiblioteca? = null
 ) {
     LazyVerticalGrid(
+        state = estadoGrid,
         columns = GridCells.Fixed(2),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { it.first }) { (album, pistas) ->
+        items(albumes, key = { "album_${it.first}" }, contentType = { "album" }) { (album, pistas) ->
             val interaccion = remember { MutableInteractionSource() }
-            val esquinas = esquinasAlPresionar(interaccion, normal = 18.dp, presionado = 36.dp)
-            Column(Modifier.tocable(interaccion, onClick = { onAbrir(album) })) {
+            val clave = claveAlbum(album)
+            val modo = seleccion?.activa == true
+            val elegido = modo && seleccion?.contiene(clave) == true
+            val esquinas = esquinasAlPresionar(interaccion, normal = if (elegido) 30.dp else 18.dp, presionado = 36.dp)
+            val escala by animateFloatAsState(if (elegido) 0.9f else 1f, label = "escalaAlbumElegido")
+            Column(
+                Modifier.tocable(
+                    interaccion,
+                    onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(album) },
+                    onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
+                )
+            ) {
                 Box(
                     Modifier
                         .aspectRatio(1f)
+                        .graphicsLayer { scaleX = escala; scaleY = escala }
                         .ondaEn(interaccion, RoundedCornerShape(esquinas))
                 ) {
-                    Caratula(album, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = pistas.first().id)
+                    Caratula(album, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = pistas.first().id, resolucionMax = 256)
+                    MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(8.dp))
 
                     // Círculo con barras si este álbum es el que está sonando
                     val estado = LocalEstadoReproductor.current
@@ -397,31 +494,46 @@ fun CuadriculaAlbumes(
 fun CuadriculaCanciones(
     canciones: List<Cancion>,
     acciones: AccionesReproductor,
-    onMantener: (Cancion) -> Unit
+    onMantener: (Cancion) -> Unit,
+    estadoGrid: LazyGridState = rememberLazyGridState(),
+    seleccion: SeleccionBiblioteca? = null
 ) {
     LazyVerticalGrid(
+        state = estadoGrid,
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        itemsIndexed(canciones, key = { _, c -> c.id }) { i, c ->
+        itemsIndexed(canciones, key = { _, c -> "song_${c.id}" }, contentType = { _, _ -> "cancion" }) { i, c ->
             val interaccion = remember { MutableInteractionSource() }
-            val esquinas = esquinasAlPresionar(interaccion, normal = 16.dp, presionado = 30.dp)
+            val clave = claveCancion(c)
+            val modo = seleccion?.activa == true
+            val elegido = modo && seleccion?.contiene(clave) == true
+            val esquinas = esquinasAlPresionar(interaccion, normal = if (elegido) 28.dp else 16.dp, presionado = 30.dp)
+            val escala by animateFloatAsState(if (elegido) 0.88f else 1f, label = "escalaCancionElegida")
             Column(
                 Modifier.tocable(
                     interaccion,
-                    onClick = { acciones.reproducir(canciones, i) },
-                    onLongClick = { onMantener(c) }
+                    onClick = { if (modo) seleccion?.alternar(clave) else acciones.reproducir(canciones, i) },
+                    onLongClick = {
+                        when {
+                            seleccion == null -> onMantener(c)
+                            modo -> seleccion.alternar(clave)
+                            else -> seleccion.empezar(clave)
+                        }
+                    }
                 )
             ) {
                 Box(
                     Modifier
                         .aspectRatio(1f)
+                        .graphicsLayer { scaleX = escala; scaleY = escala }
                         .ondaEn(interaccion, RoundedCornerShape(esquinas))
                 ) {
-                    Caratula(c.titulo, tamano = 120.dp, esquinas = esquinas, rellenar = true, id = c.id)
+                    Caratula(c.titulo, tamano = 120.dp, esquinas = esquinas, rellenar = true, id = c.id, resolucionMax = 256)
+                    MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -438,15 +550,20 @@ fun CuadriculaCanciones(
 
 // Artistas en 3 columnas, cada uno con su forma Expressive
 @Composable
-fun CuadriculaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: AccionesReproductor) {
+fun CuadriculaArtistas(
+    artistas: List<Pair<String, List<Cancion>>>,
+    acciones: AccionesReproductor,
+    estadoGrid: LazyGridState = rememberLazyGridState()
+) {
     LazyVerticalGrid(
+        state = estadoGrid,
         columns = GridCells.Fixed(3),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(artistas, key = { it.first }) { (nombre, pistas) ->
+        items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
             val forma = remember(nombre) { formaParaTexto(nombre) }
             val interaccion = remember { MutableInteractionSource() }
             Column(
@@ -468,7 +585,8 @@ fun CuadriculaArtistas(artistas: List<Pair<String, List<Cancion>>>, acciones: Ac
                         esquinas = 0.dp,
                         rellenar = true,
                         forma = forma,
-                        id = pistas.first().id
+                        id = pistas.first().id,
+                        resolucionMax = 256
                     )
                 }
                 Spacer(Modifier.height(6.dp))
