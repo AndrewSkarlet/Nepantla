@@ -171,6 +171,8 @@ fun PanelSeleccion(
                     }
                     Spacer(Modifier.width(8.dp))
                     TextButton(onClick = onSeleccionarTodo, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Icon(painterResource(R.drawable.ic_select_all), contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("Seleccionar todo", maxLines = 1, softWrap = false)
                     }
                 }

@@ -43,6 +43,8 @@ class EstadoReproductor {
     var repeticion by mutableStateOf(0)         // 0 = no, 1 = toda la cola, 2 = una canción
     var velocidad by mutableStateOf(1f)
     var tono by mutableStateOf(1f)
+    var cola by mutableStateOf<List<Long>>(emptyList()) // Ids de la fila de reproducción, en orden
+    var indiceCola by mutableStateOf(0)                 // Posición de la canción actual en la fila
 }
 
 // Carga las portadas incrustadas en los archivos, con memoria temporal
@@ -171,6 +173,8 @@ class AccionesReproductor(
     val alternarAleatorio: () -> Unit,
     val cambiarRepeticion: () -> Unit,                       // no → toda la cola → una → no
     val pausar: () -> Unit,
+    val saltarA: (indice: Int) -> Unit,                      // Reproducir un elemento de la fila
+    val moverEnCola: (desde: Int, hasta: Int) -> Unit,
     val fijarVelocidadTono: (velocidad: Float, tono: Float) -> Unit
 )
 

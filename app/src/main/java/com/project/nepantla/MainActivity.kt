@@ -72,6 +72,13 @@ class MainActivity : ComponentActivity() {
             controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled }
         },
         pausar = { controller?.pause() },
+        saltarA = { i ->
+            controller?.let {
+                it.seekTo(i, 0L)
+                it.play()
+            }
+        },
+        moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
         fijarVelocidadTono = { v, t ->
             controller?.setPlaybackParameters(PlaybackParameters(v, t))
             estado.velocidad = v
@@ -152,6 +159,9 @@ class MainActivity : ComponentActivity() {
         estado.reproduciendo = player.isPlaying
         estado.idActual = player.currentMediaItem?.mediaId?.toLongOrNull()
         estado.aleatorio = player.shuffleModeEnabled
+        val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
+        if (ids != estado.cola) estado.cola = ids
+        estado.indiceCola = player.currentMediaItemIndex
         estado.repeticion = when (player.repeatMode) {
             Player.REPEAT_MODE_ALL -> 1
             Player.REPEAT_MODE_ONE -> 2
