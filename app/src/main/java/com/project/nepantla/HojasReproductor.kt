@@ -36,9 +36,9 @@ import java.util.Locale
 
 data class TarjetaOpcion(
     val texto: String,
-    @DrawableRes val icono: Int,
+    @param:DrawableRes val icono: Int,
     val subtitulo: String? = null,
-    @DrawableRes val iconoFinal: Int? = R.drawable.ic_chevron_right,
+    @param:DrawableRes val iconoFinal: Int? = R.drawable.ic_chevron_right,
     val onClick: () -> Unit
 )
 

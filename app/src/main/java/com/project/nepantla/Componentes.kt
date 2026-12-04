@@ -412,22 +412,19 @@ fun BarrasEcualizador(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    val transicion = rememberInfiniteTransition(label = "barras")
-    val b1 by transicion.animateFloat(
-        0.25f, 1f, infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b1"
-    )
-    val b2 by transicion.animateFloat(
-        1f, 0.3f, infiniteRepeatable(tween(560, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b2"
-    )
-    val b3 by transicion.animateFloat(
-        0.4f, 0.95f, infiniteRepeatable(tween(340, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "b3"
-    )
     // Pasa suave de quietas a bailando y al revés
     val activo by animateFloatAsState(if (animando) 1f else 0f, tween(300), label = "barrasActivas")
+    val reloj = LocalRelojAnimacion.current
     val quietas = floatArrayOf(0.55f, 0.9f, 0.4f)
-    val moviendo = floatArrayOf(b1, b2, b3)
 
     Canvas(modifier) {
+        // Cada barra oscila a su propio ritmo con el MISMO reloj compartido
+        val t = reloj.value
+        val moviendo = floatArrayOf(
+            0.625f + 0.375f * kotlin.math.sin(t * 7.5f),
+            0.65f + 0.35f * kotlin.math.sin(t * 5.6f + 1.3f),
+            0.675f + 0.275f * kotlin.math.sin(t * 9.2f + 2.1f)
+        )
         val ancho = size.width / 5f
         for (i in 0 until 3) {
             val proporcion = quietas[i] + (moviendo[i] - quietas[i]) * activo

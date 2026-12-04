@@ -1,8 +1,9 @@
 package com.project.nepantla
 
+import android.content.ClipData
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import android.widget.Toast
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.platform.LocalClipboardManager
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -154,7 +155,8 @@ fun PantallaAjustes() {
             modifier = Modifier.clickable(enabled = error != null) { viendoError = true }
         )
         if (viendoError && error != null) {
-            val portapapeles = LocalClipboardManager.current
+            val portapapeles = LocalClipboard.current
+            val alcance = rememberCoroutineScope()
             AlertDialog(
                 onDismissRequest = { viendoError = false },
                 title = { Text("Último error") },
@@ -168,7 +170,8 @@ fun PantallaAjustes() {
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        portapapeles.setText(AnnotatedString(error ?: ""))
+                        val texto = error ?: ""
+                        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Error de Nepantla", texto))) }
                         Toast.makeText(context, "Error copiado", Toast.LENGTH_SHORT).show()
                     }) { Text("Copiar") }
                 },

@@ -83,7 +83,6 @@ fun PantallaAlbum(
     pistas: List<Cancion>,
     acciones: AccionesReproductor,
     onAtras: () -> Unit,
-    onMantener: (Cancion) -> Unit,
     onAnadirALista: (List<Cancion>) -> Unit,
     colecciones: Colecciones
 ) {

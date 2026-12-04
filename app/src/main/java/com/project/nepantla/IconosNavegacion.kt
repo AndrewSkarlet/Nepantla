@@ -84,7 +84,6 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-
 // ---------- Íconos animados de la barra inferior ----------
 
 @Composable
@@ -252,67 +251,6 @@ fun IconoBibliotecaAnimado(
 }
 
 @Composable
-fun IconoBuscarAnimado(
-    seleccionado: Boolean,
-    color: Color
-) {
-    val pintado by animateFloatAsState(
-        targetValue = if (seleccionado) 1f else 0f,
-        animationSpec = tween(durationMillis = 260),
-        label = "pintadoLupa"
-    )
-    val escala by animateFloatAsState(
-        targetValue = if (seleccionado) 1.1f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "escalaLupa"
-    )
-
-    Canvas(
-        modifier = Modifier
-            .size(24.dp)
-            .graphicsLayer(scaleX = escala, scaleY = escala)
-    ) {
-        val w = size.width
-        val centro = Offset(w * 0.44f, w * 0.44f)
-        val radio = w * 0.28f
-        val trazo = 2.dp.toPx()
-
-        if (pintado > 0.01f) {
-            drawCircle(
-                color = color.copy(alpha = pintado * 0.85f),
-                radius = radio,
-                center = centro,
-                style = Fill
-            )
-            drawArc(
-                color = Color.White.copy(alpha = pintado * 0.55f),
-                startAngle = 200f,
-                sweepAngle = 70f,
-                useCenter = false,
-                topLeft = Offset(centro.x - radio * 0.62f, centro.y - radio * 0.62f),
-                size = Size(radio * 1.24f, radio * 1.24f),
-                style = Stroke(width = 1.4.dp.toPx(), cap = StrokeCap.Round)
-            )
-        }
-
-        drawCircle(
-            color = color,
-            radius = radio,
-            center = centro,
-            style = Stroke(width = trazo)
-        )
-
-        drawLine(
-            color = color,
-            start = Offset(w * 0.65f, w * 0.65f),
-            end = Offset(w * 0.86f, w * 0.86f),
-            strokeWidth = 2.3.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-    }
-}
-
-@Composable
 fun IconoAjustesAnimado(
     seleccionado: Boolean,
     color: Color
@@ -394,13 +332,10 @@ fun IconoRadioAnimado(
             meneo.snapTo(0f)
         }
     }
-    val transicion = rememberInfiniteTransition(label = "ondasRadio")
-    val onda by transicion.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
-        label = "onda"
-    )
+    // Ondas: solo avanzan con la pestaña seleccionada. Antes corrían siempre y,
+    // como la barra de pestañas es de vidrio (blur en tiempo real), todo el vidrio
+    // se recalculaba 60 veces por segundo aunque nadie estuviera en Radio.
+    val tiempoOndas = rememberTiempoActivo(seleccionado)
 
     Canvas(modifier = Modifier.size(24.dp)) {
         val w = size.width
@@ -419,7 +354,7 @@ fun IconoRadioAnimado(
         // Ondas de señal saliendo de la punta (solo seleccionado)
         if (seleccionado) {
             for (i in 0 until 2) {
-                val fase = (onda + i * 0.5f) % 1f
+                val fase = (tiempoOndas.value / 1.4f + i * 0.5f) % 1f
                 val r = 2.dp.toPx() + fase * w * 0.30f
                 drawArc(
                     color = color.copy(alpha = (1f - fase) * 0.8f),
