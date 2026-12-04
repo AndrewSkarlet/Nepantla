@@ -101,8 +101,8 @@ fun PanelSeleccion(
 ) {
     val resorte = spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
     // Colapsado: se despega de los bordes y redondea sus 4 esquinas
-    val margen by androidx.compose.animation.core.animateDpAsState(if (expandido) 0.dp else 12.dp, resorte, label = "margenPanel")
-    val esquinaAbajo by androidx.compose.animation.core.animateDpAsState(if (expandido) 0.dp else 28.dp, resorte, label = "esquinaPanel")
+    val margen by androidx.compose.animation.core.animateDpAsState(if (expandido) 0.dp else 16.dp, resorte, label = "margenPanel")
+    val esquinaAbajo by androidx.compose.animation.core.animateDpAsState(if (expandido) 0.dp else 32.dp, resorte, label = "esquinaPanel")
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
     Box(
@@ -112,7 +112,12 @@ fun PanelSeleccion(
             .padding(start = margen, end = margen, bottom = margen)
     ) {
         Surface(
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = esquinaAbajo, bottomEnd = esquinaAbajo),
+            shape = RoundedCornerShape(
+                topStart = if (expandido) 28.dp else 32.dp,
+                topEnd = if (expandido) 28.dp else 32.dp,
+                bottomStart = esquinaAbajo,
+                bottomEnd = esquinaAbajo
+            ),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = 16.dp,
             modifier = Modifier
@@ -141,12 +146,7 @@ fun PanelSeleccion(
                 Modifier
                     .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
                     .then(if (expandido) Modifier.navigationBarsPadding() else Modifier)
-                    .padding(
-                        start = if (expandido) 20.dp else 16.dp,
-                        end = if (expandido) 20.dp else 16.dp,
-                        top = 12.dp,
-                        bottom = if (expandido) 16.dp else 12.dp
-                    )
+                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (expandido) 18.dp else 16.dp)
             ) {
                 // Barrita
                 Box(
@@ -155,34 +155,42 @@ fun PanelSeleccion(
                         .size(width = 36.dp, height = 4.dp)
                         .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
 
-                // Encabezado: X · "N seleccionado(s)" · Seleccionar todo
+                // Encabezado: [X] · "N seleccionado(s)" / "Toca para seleccionar" · [▣ Seleccionar todo]
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(onClick = onSalir, shape = CircleShape, modifier = Modifier.size(40.dp)) {
-                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Salir de la selección", modifier = Modifier.size(20.dp))
+                    // X grande, cuadrada con esquinas redondeadas (Expressive)
+                    FilledTonalIconButton(
+                        onClick = onSalir,
+                        shape = RoundedCornerShape(18.dp),
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Salir de la selección", modifier = Modifier.size(24.dp))
                     }
-                    Spacer(Modifier.width(12.dp))
-                    // weight(1f): se mide al final, así el botón de la derecha siempre cabe completo
+                    Spacer(Modifier.width(16.dp))
+                    // weight(1f): se mide al final, así "Seleccionar todo" siempre cabe completo
                     Column(Modifier.weight(1f)) {
                         Text(
                             "$cantidad ${if (cantidad == 1) "seleccionado" else "seleccionados"}",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             "Toca para seleccionar",
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = onSeleccionarTodo, contentPadding = PaddingValues(horizontal = 10.dp)) {
-                        Text("Seleccionar todo", maxLines = 1, softWrap = false)
+                    Spacer(Modifier.width(12.dp))
+                    TextButton(onClick = onSeleccionarTodo, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                        Icon(painterResource(R.drawable.ic_select_all), contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Seleccionar todo", maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge)
                     }
                 }
 

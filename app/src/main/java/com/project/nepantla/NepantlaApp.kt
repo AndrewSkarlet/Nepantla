@@ -171,6 +171,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // y el estado del reproductor queda disponible para cualquier pantalla.
     TemaDesdePortada(estado.idActual) {
     CompositionLocalProvider(LocalEstadoReproductor provides estado) {
+    // Un solo reloj para ondas y barritas: solo avanza mientras suena la música
+    ProveerRelojAnimacion(activo = estado.reproduciendo) {
     Scaffold(
         containerColor = Color.Transparent, // El fondo lo pinta TemaDesdePortada (animado)
         // Sin insets: los fondos llegan de borde a borde; cada pantalla se acomoda sola
@@ -229,7 +231,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
             // Mientras Biblioteca está en modo selección, mini reproductor y pestañas
             // se esconden hacia abajo para dejarle lugar al panel de acciones
-            val ocultarBarras = EstadoUI.seleccionActiva
+            // También con el reproductor principal abierto: queda tapado por completo y
+            // así no se calcula el blur del vidrio (Haze) detrás de él
+            val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null)
             AnimatedVisibility(
                 visible = !ocultarBarras,
                 enter = slideInVertically { it } + fadeIn(),
@@ -375,6 +379,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 )
             }
         }
+    }
     }
     }
     }

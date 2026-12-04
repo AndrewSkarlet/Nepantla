@@ -286,7 +286,6 @@ fun PantallaBiblioteca(
                 pistas = pistas,
                 acciones = acciones,
                 onAtras = { subVista = null },
-                onMantener = { abrirMenu(it, null) },
                 onAnadirALista = { anadiendoALista = it },
                 colecciones = colecciones
             )

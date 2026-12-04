@@ -375,16 +375,8 @@ fun BarraOndulada(
     amplitudMax: Dp = 2.8.dp,
     longitudOnda: Dp = 34.dp
 ) {
-    val transicion = rememberInfiniteTransition(label = "flujoOnda")
-    val fase by transicion.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "faseOnda"
-    )
+    // Fase de la onda: del reloj compartido (no corre en pausa, solo redibuja)
+    val reloj = LocalRelojAnimacion.current
 
     val factorAmplitud by animateFloatAsState(
         targetValue = if (animar) 1f else 0f,
@@ -399,6 +391,7 @@ fun BarraOndulada(
     )
 
     Canvas(modifier = modifier) {
+        val fase = (reloj.value / 1.1f * 2f * Math.PI.toFloat()) % (2f * Math.PI.toFloat())
         val ancho = size.width
         val alto = size.height
         val centroY = alto / 2f
