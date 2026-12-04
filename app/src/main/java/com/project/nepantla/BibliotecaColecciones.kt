@@ -282,7 +282,7 @@ fun VistaListas(
     borrar?.let { nombre ->
         AlertDialog(
             onDismissRequest = { borrar = null },
-            title = { Text("¿Borrar \"$nombre\"?") },
+            title = { BarrasDeHoja(ajustarBordes = false); Text("¿Borrar \"$nombre\"?") },
             text = { Text("Las canciones no se borran del teléfono, solo la lista.") },
             confirmButton = {
                 TextButton(onClick = {
@@ -320,6 +320,7 @@ fun MenuCancion(
     }
 
     ModalBottomSheet(onDismissRequest = onCerrar) {
+        BarrasDeHoja()
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
@@ -416,7 +417,7 @@ fun DialogoNuevaLista(onCerrar: () -> Unit, onCrear: (String) -> Unit) {
     var nombre by remember { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onCerrar,
-        title = { Text("Nueva lista") },
+        title = { BarrasDeHoja(ajustarBordes = false); Text("Nueva lista") },
         text = {
             OutlinedTextField(
                 value = nombre,

@@ -220,6 +220,20 @@ private suspend fun colorDePortada(context: Context, id: Long): Color? {
                 bitmap = bitmap.copy(Bitmap.Config.ARGB_8888, false)
             }
             val paleta = Palette.from(bitmap).maximumColorCount(16).generate()
+
+            // ¿Portada negra, blanca o gris? Se mide el croma real (max − min de RGB) de
+            // los colores que ocupan al menos 5 % de la imagen. No se usa la saturación
+            // HSV porque en píxeles casi negros el ruido de compresión JPEG (verdoso)
+            // da saturaciones altas engañosas.
+            val total = paleta.swatches.sumOf { it.population }.coerceAtLeast(1)
+            val significativos = paleta.swatches.filter { it.population >= total * 0.05 }
+            val cromaMax = significativos.maxOfOrNull { croma(it.rgb) } ?: 0f
+            if (cromaMax < 0.12f) {
+                // Semilla gris pura: el esquema sale monocromático (carbón, grises, hueso)
+                val luz = paleta.dominantSwatch?.hsl?.get(2) ?: 0.5f
+                return@withContext Color(ColorUtils.HSLToColor(floatArrayOf(0f, 0f, luz)))
+            }
+
             val muestra = paleta.vibrantSwatch
                 ?: paleta.lightVibrantSwatch
                 ?: paleta.dominantSwatch
@@ -235,7 +249,17 @@ private suspend fun colorDePortada(context: Context, id: Long): Color? {
 // saturación y luminosidad que se le pidan.
 private fun tono(hsl: FloatArray, saturacion: Float, luz: Float, girar: Float = 0f): Color {
     val h = (hsl[0] + girar + 360f) % 360f
-    return Color(ColorUtils.HSLToColor(floatArrayOf(h, saturacion.coerceIn(0f, 1f), luz.coerceIn(0f, 1f))))
+    // Semilla neutra (gris): todo el esquema en grises puros, sin inventar color
+    val sat = if (hsl[1] < 0.06f) 0f else saturacion
+    return Color(ColorUtils.HSLToColor(floatArrayOf(h, sat.coerceIn(0f, 1f), luz.coerceIn(0f, 1f))))
+}
+
+// Croma de un color (0 = gris puro, 1 = color puro): diferencia entre el canal mayor y el menor
+private fun croma(rgb: Int): Float {
+    val r = (rgb shr 16) and 0xFF
+    val g = (rgb shr 8) and 0xFF
+    val b = rgb and 0xFF
+    return (maxOf(r, g, b) - minOf(r, g, b)) / 255f
 }
 
 private fun hslDe(semilla: Color): FloatArray {
