@@ -164,6 +164,10 @@ fun PantallaBiblioteca(
 
     // Selección múltiple (pulsación larga en Canciones o Álbumes)
     val seleccion = remember { SeleccionBiblioteca() }
+    var panelExpandido by remember { mutableStateOf(true) }
+    LaunchedEffect(seleccion.activa) { if (seleccion.activa) panelExpandido = true }
+    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
+    val eliminar = rememberEliminador { seleccion.salir() }
     var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
     var enCuadricula by rememberSaveable { mutableStateOf(true) }
     var buscando by rememberSaveable { mutableStateOf(false) }
@@ -199,6 +203,15 @@ fun PantallaBiblioteca(
         focusManager.clearFocus()
     }
 
+    // "Ir al álbum" desde el reproductor
+    LaunchedEffect(EstadoUI.albumPorAbrir) {
+        EstadoUI.albumPorAbrir?.let {
+            buscando = false
+            subVista = PREFIJO_ALBUM + it
+            EstadoUI.albumPorAbrir = null
+        }
+    }
+
     // La selección se cancela al cambiar de sección, de vista o al buscar
     LaunchedEffect(seccion, subVista, buscando) { seleccion.salir() }
     // Avisa a la app para esconder mini reproductor y pestañas mientras se selecciona
@@ -231,7 +244,7 @@ fun PantallaBiblioteca(
     val densidad = LocalDensity.current
     val espacioInferior = if (seleccion.activa) with(densidad) { altoPanel.toDp() } + 12.dp else EspacioFinal
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
     CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
     // Transición suave al entrar o salir de Favoritos / Listas
     AnimatedContent(
@@ -274,7 +287,8 @@ fun PantallaBiblioteca(
                 acciones = acciones,
                 onAtras = { subVista = null },
                 onMantener = { abrirMenu(it, null) },
-                onAnadirALista = { anadiendoALista = it }
+                onAnadirALista = { anadiendoALista = it },
+                colecciones = colecciones
             )
         }
 
@@ -338,6 +352,10 @@ fun PantallaBiblioteca(
     ) {
         PanelSeleccion(
             cantidad = seleccion.cantidad,
+            singular = if (seccion == SeccionBiblioteca.ALBUMES) "álbum" else "pista",
+            plural = if (seccion == SeccionBiblioteca.ALBUMES) "álbumes" else "pistas",
+            expandido = panelExpandido,
+            onCambiarExpandido = { panelExpandido = it },
             onSalir = { seleccion.salir() },
             onSeleccionarTodo = {
                 seleccion.elegirTodos(
@@ -361,10 +379,15 @@ fun PantallaBiblioteca(
                 Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
-            onAutenticidad = {
-                // Pendiente: se conectará al análisis de espectro del motor de audio
-                verificarAutenticidad(context, cancionesSeleccionadas())
-            }
+            todosFavoritos = seleccion.activa && cancionesSeleccionadas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } },
+            onFavoritos = {
+                val lista = cancionesSeleccionadas()
+                val quitar = lista.all { colecciones.esFavorito(it.id) }
+                lista.forEach { if (colecciones.esFavorito(it.id) == quitar) colecciones.alternarFavorito(it.id) }
+                Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onEliminar = { eliminar(cancionesSeleccionadas()) }
         )
     }
     }
@@ -664,13 +687,3 @@ class EstadosListasBiblioteca(
     val gridCanciones: LazyGridState,
     val gridArtistas: LazyGridState
 )
-
-// Authenticity: por ahora solo avisa; aquí se conectará el análisis de espectro
-// del motor de audio para saber si un archivo lossless es auténtico.
-fun verificarAutenticidad(context: android.content.Context, canciones: List<Cancion>) {
-    Toast.makeText(
-        context,
-        "Authenticity (${canciones.size}) llegará con el motor de audio",
-        Toast.LENGTH_SHORT
-    ).show()
-}

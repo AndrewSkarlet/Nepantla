@@ -13,4 +13,10 @@ object EstadoUI {
     // Íconos de la barra de notificaciones que pide la pantalla actual
     // (true = claros, false = oscuros, null = los del tema)
     var iconosClarosPedidos by mutableStateOf<Boolean?>(null)
+
+    // Se incrementa cuando hay que volver a leer la biblioteca (p. ej. tras eliminar)
+    var versionBiblioteca by mutableStateOf(0)
+
+    // Álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)
+    var albumPorAbrir by mutableStateOf<String?>(null)
 }

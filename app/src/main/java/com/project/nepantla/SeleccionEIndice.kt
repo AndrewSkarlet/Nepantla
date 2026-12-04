@@ -1,5 +1,9 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -72,75 +76,157 @@ fun claveCancion(c: Cancion) = "c${c.id}"
 fun claveAlbum(nombre: String) = "a$nombre"
 
 // Panel inferior Expressive. No bloquea la lista: solo ocupa su propio espacio.
+//
+// Dos estados:
+//  · Expandido: encabezado + 4 píldoras + botón rojo Eliminar.
+//  · Colapsado: tarjeta flotante compacta (solo encabezado). Pasa a este estado al
+//    hacer scroll en la lista o al deslizar el panel hacia abajo; se vuelve a abrir
+//    tocándolo o deslizándolo hacia arriba. Solo la X (o Atrás) cancela la selección.
 @Composable
 fun PanelSeleccion(
     cantidad: Int,
+    singular: String,             // "pista" / "álbum"
+    plural: String,               // "pistas" / "álbumes"
+    expandido: Boolean,
+    onCambiarExpandido: (Boolean) -> Unit,
     onSalir: () -> Unit,
     onSeleccionarTodo: () -> Unit,
     onAnadirALista: () -> Unit,
     onReproducirSiguiente: () -> Unit,
     onAgregarAFila: () -> Unit,
-    onAutenticidad: () -> Unit,
+    todosFavoritos: Boolean,
+    onFavoritos: () -> Unit,
+    onEliminar: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shadowElevation = 16.dp,
-        modifier = modifier.fillMaxWidth()
+    val resorte = spring<androidx.compose.ui.unit.Dp>(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
+    // Colapsado: se despega de los bordes y redondea sus 4 esquinas
+    val margen by androidx.compose.animation.core.animateDpAsState(if (expandido) 0.dp else 12.dp, resorte, label = "margenPanel")
+    val esquinaAbajo by androidx.compose.animation.core.animateDpAsState(if (expandido) 0.dp else 28.dp, resorte, label = "esquinaPanel")
+    val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .then(if (expandido) Modifier else Modifier.navigationBarsPadding())
+            .padding(start = margen, end = margen, bottom = margen)
     ) {
-        Column(
-            Modifier
-                .navigationBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp)
+        Surface(
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = esquinaAbajo, bottomEnd = esquinaAbajo),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 16.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                // Deslizar hacia abajo colapsa; hacia arriba expande
+                .pointerInput(Unit) {
+                    var total = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { total = 0f },
+                        onVerticalDrag = { cambio, dy -> total += dy; cambio.consume() },
+                        onDragEnd = {
+                            if (total > 30f) onCambiarActual(false)
+                            else if (total < -30f) onCambiarActual(true)
+                        }
+                    )
+                }
+                // Colapsado: tocar la tarjeta la vuelve a abrir
+                .then(
+                    if (!expandido) Modifier.clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { onCambiarActual(true) } else Modifier
+                )
         ) {
-            // Barrita
-            Box(
+            Column(
                 Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .size(width = 36.dp, height = 4.dp)
-                    .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
-            )
-            Spacer(Modifier.height(12.dp))
-
-            // Encabezado: X · "N seleccionado(s)" · Seleccionar todo
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalIconButton(onClick = onSalir, shape = CircleShape, modifier = Modifier.size(44.dp)) {
-                    Icon(painterResource(R.drawable.ic_close), contentDescription = "Salir de la selección")
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        "$cantidad ${if (cantidad == 1) "seleccionado" else "seleccionados"}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    .animateContentSize(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow))
+                    .then(if (expandido) Modifier.navigationBarsPadding() else Modifier)
+                    .padding(
+                        start = if (expandido) 20.dp else 16.dp,
+                        end = if (expandido) 20.dp else 16.dp,
+                        top = 12.dp,
+                        bottom = if (expandido) 16.dp else 12.dp
                     )
-                    Text(
-                        "Toca para seleccionar",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = onSeleccionarTodo, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                    Text("Seleccionar todo", maxLines = 1, softWrap = false)
-                }
-            }
+            ) {
+                // Barrita
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape)
+                )
+                Spacer(Modifier.height(12.dp))
 
-            Spacer(Modifier.height(14.dp))
+                // Encabezado: X · "N seleccionado(s)" · Seleccionar todo
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(onClick = onSalir, shape = CircleShape, modifier = Modifier.size(40.dp)) {
+                        Icon(painterResource(R.drawable.ic_close), contentDescription = "Salir de la selección", modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    // weight(1f): se mide al final, así el botón de la derecha siempre cabe completo
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "$cantidad ${if (cantidad == 1) "seleccionado" else "seleccionados"}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Toca para seleccionar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = onSeleccionarTodo, contentPadding = PaddingValues(horizontal = 10.dp)) {
+                        Text("Seleccionar todo", maxLines = 1, softWrap = false)
+                    }
+                }
 
-            // Acciones en cuadrícula 2×2 de píldoras tonales
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PildoraAccion("Añadir a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
-                PildoraAccion("Reproducir siguiente", R.drawable.ic_play_next, onReproducirSiguiente, Modifier.weight(1f))
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PildoraAccion("Agregar a la fila", R.drawable.ic_queue_add, onAgregarAFila, Modifier.weight(1f))
-                PildoraAccion("Authenticity", R.drawable.ic_verified, onAutenticidad, Modifier.weight(1f))
+                AnimatedVisibility(visible = expandido) {
+                    Column {
+                        Spacer(Modifier.height(16.dp))
+                        // Acciones en cuadrícula 2×2 de píldoras tonales
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PildoraAccion("Añadir a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
+                            PildoraAccion("Reproducir siguiente", R.drawable.ic_play_next, onReproducirSiguiente, Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PildoraAccion("Agregar a la fila", R.drawable.ic_queue_add, onAgregarAFila, Modifier.weight(1f))
+                            PildoraAccion(
+                                if (todosFavoritos) "Quitar de favoritos" else "Agregar a favoritos",
+                                if (todosFavoritos) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
+                                onFavoritos,
+                                Modifier.weight(1f)
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        // Acción destructiva: rojo intenso
+                        Button(
+                            onClick = onEliminar,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        ) {
+                            Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "Eliminar $cantidad ${if (cantidad == 1) singular else plural}",
+                                maxLines = 1,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -151,12 +237,30 @@ private fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () ->
     FilledTonalButton(
         onClick = onClick,
         shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        modifier = modifier.height(54.dp)
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        modifier = modifier.height(52.dp)
     ) {
-        Icon(painterResource(icono), contentDescription = null, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(texto, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)
+        Icon(painterResource(icono), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(texto, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+// Al hacer scroll en la lista de fondo, el panel se colapsa (no se cancela la selección)
+@Composable
+fun rememberColapsarAlDesplazar(activo: Boolean, onColapsar: () -> Unit): androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    val activoActual by rememberUpdatedState(activo)
+    val onColapsarActual by rememberUpdatedState(onColapsar)
+    return remember {
+        object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPreScroll(
+                available: androidx.compose.ui.geometry.Offset,
+                source: androidx.compose.ui.input.nestedscroll.NestedScrollSource
+            ): androidx.compose.ui.geometry.Offset {
+                if (activoActual && kotlin.math.abs(available.y) > 2f) onColapsarActual()
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        }
     }
 }
 

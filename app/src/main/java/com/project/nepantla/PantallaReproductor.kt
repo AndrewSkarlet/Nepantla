@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -89,7 +91,8 @@ fun PantallaReproductor(
     acciones: AccionesReproductor,
     cancionActual: Cancion?,
     colecciones: Colecciones,
-    onCerrar: () -> Unit
+    onCerrar: () -> Unit,
+    onIrAlAlbum: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -101,6 +104,8 @@ fun PantallaReproductor(
     }
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
+    var salidaAbierta by remember { mutableStateOf(false) }
+    var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
 
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
@@ -214,16 +219,6 @@ fun PantallaReproductor(
                     )
             )
 
-            // ----- Barrita (handle) arriba, como en Apple Music -----
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .statusBarsPadding()
-                    .padding(top = 2.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .background(Color.White.copy(alpha = 0.65f), CircleShape)
-            )
-
             // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
             // (siempre blanca: va sobre el velo oscuro de arriba en ambos modos)
             Box(
@@ -309,6 +304,8 @@ fun PantallaReproductor(
                         .height(40.dp)
                 )
 
+                Spacer(Modifier.height(14.dp))
+
                 // Tiempo · píldora central · duración
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -337,28 +334,56 @@ fun PantallaReproductor(
 
                 Spacer(Modifier.height(22.dp))
 
-                // Controles: anterior · play/pausa · siguiente
+                // Controles: anterior · play/pausa · siguiente. Grupo conectado Expressive:
+                // el botón presionado crece con rebote y los vecinos le ceden espacio.
+                val toqueAnterior = remember { MutableInteractionSource() }
+                val toquePlay = remember { MutableInteractionSource() }
+                val toqueSiguiente = remember { MutableInteractionSource() }
+                val anteriorPresionado by toqueAnterior.collectIsPressedAsState()
+                val playPresionado by toquePlay.collectIsPressedAsState()
+                val siguientePresionado by toqueSiguiente.collectIsPressedAsState()
+                val rebote = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+                val pesoAnterior by animateFloatAsState(
+                    when { anteriorPresionado -> 1.30f; playPresionado -> 0.85f; else -> 1f }, rebote, label = "pesoAnterior"
+                )
+                val pesoPlay by animateFloatAsState(
+                    when { playPresionado -> 1.85f; anteriorPresionado || siguientePresionado -> 1.25f; else -> 1.55f }, rebote, label = "pesoPlay"
+                )
+                val pesoSiguiente by animateFloatAsState(
+                    when { siguientePresionado -> 1.30f; playPresionado -> 0.85f; else -> 1f }, rebote, label = "pesoSiguiente"
+                )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(92.dp)
                 ) {
-                    BotonControl(R.drawable.ic_previous, "Anterior", primario = false, onClick = acciones.anterior, modifier = Modifier.weight(1f))
+                    BotonControl(
+                        R.drawable.ic_previous, "Anterior", primario = false, onClick = acciones.anterior,
+                        interaccion = toqueAnterior, modifier = Modifier.weight(pesoAnterior)
+                    )
                     BotonControl(
                         icono = if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play,
                         descripcion = if (estado.reproduciendo) "Pausa" else "Reproducir",
                         primario = true,
                         pildora = estado.reproduciendo,
                         onClick = acciones.alternar,
-                        modifier = Modifier.weight(1.55f)
+                        interaccion = toquePlay,
+                        modifier = Modifier.weight(pesoPlay)
                     )
-                    BotonControl(R.drawable.ic_next, "Siguiente", primario = false, onClick = acciones.siguiente, modifier = Modifier.weight(1f))
+                    BotonControl(
+                        R.drawable.ic_next, "Siguiente", primario = false, onClick = acciones.siguiente,
+                        interaccion = toqueSiguiente, modifier = Modifier.weight(pesoSiguiente)
+                    )
                 }
 
                 Spacer(Modifier.height(20.dp))
-                ControlVolumen()
-                Spacer(Modifier.height(18.dp))
+                AnimatedVisibility(visible = AjustesAudio.volumenVisible) {
+                    Column {
+                        ControlVolumen()
+                        Spacer(Modifier.height(18.dp))
+                    }
+                }
 
                 // Fila inferior: letras · [mezclar | repetir] · salida de audio
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -383,25 +408,42 @@ fun PantallaReproductor(
                     }
                     Spacer(Modifier.weight(1f))
                     BotonCuadro(R.drawable.ic_speaker, "Salida de audio", activo = false) {
-                        abrirSalidaDeAudio(context)
+                        salidaAbierta = true
                     }
                 }
             }
         }
     }
 
-    if (menuAbierto && cancionActual != null) {
-        MenuCancion(
-            cancion = cancionActual,
-            colecciones = colecciones,
-            listaActual = null,
-            acciones = acciones,
+    if (salidaAbierta) {
+        HojaSalidaAudio(onCerrar = { salidaAbierta = false })
+    }
+    if (menuAbierto) {
+        HojaOpcionesPista(
+            titulo = estado.titulo ?: "",
+            artista = estado.artista ?: "",
             onCerrar = { menuAbierto = false },
-            onNuevaLista = { menuAbierto = false },
-            onAgregado = { lista ->
-                Toast.makeText(context, "Agregada a \"$lista\"", Toast.LENGTH_SHORT).show()
+            onOpcion = { opcion ->
+                menuAbierto = false
+                when (opcion) {
+                    OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.album) }
+                    OpcionPista.DETALLES -> dialogo = DialogoReproductor.DETALLES
+                    OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
+                    OpcionPista.COMPARTIR_LETRA ->
+                        Toast.makeText(context, "Compartir letra llegará con LrcToolkit", Toast.LENGTH_SHORT).show()
+                    OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
+                    OpcionPista.ECUALIZADOR -> abrirEcualizador(context)
+                    OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
+                    OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
+                }
             }
         )
+    }
+    when (dialogo) {
+        DialogoReproductor.DETALLES -> DialogoDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
+        DialogoReproductor.TEMPORIZADOR -> DialogoTemporizador(acciones, estado) { dialogo = null }
+        DialogoReproductor.VELOCIDAD -> DialogoVelocidadTono(estado, acciones) { dialogo = null }
+        null -> {}
     }
     }
 }
@@ -492,9 +534,9 @@ private fun BotonControl(
     primario: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    pildora: Boolean = false
+    pildora: Boolean = false,
+    interaccion: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
-    val interaccion = remember { MutableInteractionSource() }
     val presionado by interaccion.collectIsPressedAsState()
     val esquina by animateDpAsState(
         targetValue = when {
@@ -694,7 +736,7 @@ fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.
 }
 
 // Selector de salida del sistema (Android 14+); si no, ajustes de Bluetooth
-private fun abrirSalidaDeAudio(context: Context) {
+internal fun abrirSalidaDeAudio(context: Context) {
     val abierto = if (Build.VERSION.SDK_INT >= 34) {
         try {
             MediaRouter2.getInstance(context).showSystemOutputSwitcher()

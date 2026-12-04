@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
@@ -158,6 +160,12 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         if (concedido) canciones = escanearMusica(context)
     }
     LaunchedEffect(Unit) { pedirPermiso.launch(permiso) }
+    // Tras eliminar archivos (u otro cambio), se vuelve a leer la biblioteca
+    LaunchedEffect(EstadoUI.versionBiblioteca) {
+        if (EstadoUI.versionBiblioteca > 0) {
+            canciones = withContext(Dispatchers.IO) { escanearMusica(context) }
+        }
+    }
 
     // Los colores de toda la interfaz se toman de la portada de la canción actual,
     // y el estado del reproductor queda disponible para cualquier pantalla.
@@ -358,7 +366,12 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     acciones = acciones,
                     cancionActual = canciones.firstOrNull { it.id == estado.idActual },
                     colecciones = colecciones,
-                    onCerrar = { reproductorAbierto = false }
+                    onCerrar = { reproductorAbierto = false },
+                    onIrAlAlbum = { album ->
+                        reproductorAbierto = false
+                        EstadoUI.albumPorAbrir = album
+                        scope.launch { pagerState.animateScrollToPage(Pestana.BIBLIOTECA.ordinal) }
+                    }
                 )
             }
         }
