@@ -95,9 +95,11 @@ import kotlin.math.sin
 
 @Composable
 fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Cancion> = emptyList()) {
+    // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
     Column(
         Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .statusBarsPadding()
             .padding(top = 24.dp, bottom = EspacioFinal)
     ) {

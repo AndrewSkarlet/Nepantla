@@ -60,7 +60,8 @@ fun HojaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, on
             )
 
             val filas = buildList {
-                add("Motor" to if (MotorNepantla.disponible) "Disponible" else "No incluido en esta compilación")
+                add("Motor" to if (MotorNepantla.disponible) "Disponible" else "No disponible")
+                MotorNepantla.errorCarga?.let { add("Motivo" to it) }
                 add("Canción" to (cancion?.titulo ?: "Pon a sonar algo primero"))
                 info?.let { i ->
                     if (i.error != null) add("Error" to i.error)
