@@ -66,6 +66,8 @@ jobs:
           APK=$(ls app/build/outputs/apk/rapida/*.apk | head -1)
           FIRMADOR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           "$FIRMADOR" verify --print-certs "$APK" | grep -E "DN:|SHA-256" | head -2
+          echo "Librerías nativas dentro del APK:"
+          unzip -l "$APK" | grep -E "\.so$" || echo "(ninguna)"
 
       - name: Subir APK rápida (la de uso diario)
         uses: actions/upload-artifact@v5
