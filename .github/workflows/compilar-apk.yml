@@ -23,6 +23,23 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      - name: Instalar Rust para Android
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked
+
+      - name: Guardar en caché lo compilado de Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: motor
+
+      - name: Compilar el motor Nepantla (Rust → libnepantla_motor.so)
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cd motor
+          cargo ndk -t arm64-v8a -P 26 -o ../app/src/main/jniLibs build --release
+          ls -la ../app/src/main/jniLibs/arm64-v8a/
+
       - name: Preparar firma AndrewDev
         env:
           FIRMA_KEYSTORE: ${{ secrets.FIRMA_KEYSTORE }}

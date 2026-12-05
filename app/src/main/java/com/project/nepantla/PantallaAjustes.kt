@@ -94,7 +94,7 @@ import kotlin.math.sin
 // ---------- Ajustes ----------
 
 @Composable
-fun PantallaAjustes() {
+fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Cancion> = emptyList()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -230,6 +230,14 @@ fun PantallaAjustes() {
                 }
             )
         }
+        var enLaboratorio by remember { mutableStateOf(false) }
+        ListItem(
+            headlineContent = { Text("Laboratorio del motor") },
+            supportingContent = { Text("Prueba el motor de audio Nepantla (Symphonia + AAudio) con la canción actual") },
+            colors = sinFondo,
+            modifier = Modifier.clickable { enLaboratorio = true }
+        )
+        if (enLaboratorio) HojaLaboratorio(acciones, canciones) { enLaboratorio = false }
         ListItem(
             headlineContent = { Text("Versión") },
             supportingContent = { Text("0.1 · Nepantla Core") },

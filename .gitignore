@@ -18,3 +18,7 @@ local.properties
 keystore.properties
 *.jks
 *.keystore
+
+# Motor nativo: lo compila GitHub Actions (o cargo-ndk en la PC)
+/app/src/main/jniLibs/
+/motor/target/
