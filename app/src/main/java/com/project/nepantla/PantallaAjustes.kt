@@ -135,6 +135,14 @@ fun PantallaAjustes() {
             colors = sinFondo
         )
         ListItem(
+            headlineContent = { Text("Portada ligera en el reproductor") },
+            supportingContent = { Text("Una sola imagen con degradados, sin fondo desenfocado. Para teléfonos con GPU modesta") },
+            trailingContent = {
+                Switch(checked = AjustesAudio.portadaLigera, onCheckedChange = { AjustesAudio.cambiarPortadaLigera(it) })
+            },
+            colors = sinFondo
+        )
+        ListItem(
             headlineContent = { Text("Tema") },
             supportingContent = { Text("Material You Expressive") },
             colors = sinFondo

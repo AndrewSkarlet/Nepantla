@@ -138,6 +138,15 @@ object AjustesAudio {
     var salidaDirecta by mutableStateOf(false)
         private set
 
+    // Portada del reproductor: false = normal (con fondo desenfocado), true = ligera
+    var portadaLigera by mutableStateOf(false)
+        private set
+
+    fun cambiarPortadaLigera(valor: Boolean) {
+        portadaLigera = valor
+        prefs?.edit()?.putBoolean("portadaLigera", valor)?.apply()
+    }
+
     // Barra de volumen visible en el reproductor
     var volumenVisible by mutableStateOf(true)
         private set
@@ -151,6 +160,7 @@ object AjustesAudio {
         modoAvanzado = p.getBoolean("audioAvanzado", false)
         salidaDirecta = p.getBoolean("salidaDirecta", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
+        portadaLigera = p.getBoolean("portadaLigera", false)
     }
 
     fun cambiarVolumenVisible(valor: Boolean) {

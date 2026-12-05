@@ -23,12 +23,19 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      - name: Compilar APK debug
+      - name: Compilar APK debug y rápida (optimizada)
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug assembleRapida --stacktrace
 
-      - name: Subir APK
+      - name: Subir APK rápida (la de uso diario)
+        uses: actions/upload-artifact@v5
+        with:
+          name: Nepantla-rapida-${{ github.run_number }}
+          path: app/build/outputs/apk/rapida/*.apk
+          retention-days: 30
+
+      - name: Subir APK debug (para buscar errores)
         uses: actions/upload-artifact@v5
         with:
           name: Nepantla-debug-${{ github.run_number }}

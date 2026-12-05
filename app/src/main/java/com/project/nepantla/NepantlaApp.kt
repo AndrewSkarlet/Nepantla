@@ -150,6 +150,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     if (!vista.isInEditMode) {
         SideEffect {
             val ventana = (vista.context as? Activity)?.window ?: return@SideEffect
+            EstadoUI.iconosClarosActuales = iconosClaros
             WindowCompat.getInsetsController(ventana, vista).apply {
                 isAppearanceLightStatusBars = !iconosClaros
                 isAppearanceLightNavigationBars = !iconosClaros
@@ -221,12 +222,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         Pestana.INICIO -> PantallaInicio(
                             canciones = canciones,
                             acciones = acciones,
-                            onIrABiblioteca = {
-                                scope.launch { pagerState.animateScrollToPage(Pestana.BIBLIOTECA.ordinal) }
-                            },
-                            onIrAAjustes = {
-                                scope.launch { pagerState.animateScrollToPage(Pestana.AJUSTES.ordinal) }
-                            }
+                            colecciones = colecciones
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()

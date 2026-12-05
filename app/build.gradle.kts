@@ -26,6 +26,15 @@ android {
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+        // "Rápida": igual de optimizada que release (R8, sin depuración), pero firmada
+        // con la llave de depuración para poder instalarla directo. Es la que se siente
+        // fluida; la debug es solo para buscar errores.
+        create("rapida") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            isDebuggable = false
+            matchingFallbacks += listOf("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
@@ -51,6 +60,9 @@ dependencies {
     implementation("androidx.graphics:graphics-shapes:1.0.1")
     // Extrae los colores de las portadas para pintar la interfaz
     implementation("androidx.palette:palette-ktx:1.0.0")
+    // Instala al abrir los perfiles precompilados que ya traen Compose y AndroidX:
+    // menos tirones en los primeros segundos
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Desenfoque real de lo que hay detrás (mini reproductor de vidrio esmerilado)
     implementation("dev.chrisbanes.haze:haze:1.7.2")
     testImplementation(libs.junit)
