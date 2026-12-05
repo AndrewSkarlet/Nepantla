@@ -2,6 +2,7 @@ package com.project.nepantla
 
 import android.content.Context
 import android.util.Log
+import androidx.annotation.Keep
 import org.json.JSONObject
 
 // ---------- Puente con el motor de audio nativo (Rust) ----------
@@ -9,8 +10,15 @@ import org.json.JSONObject
 // La librería libnepantla_motor.so la compila GitHub Actions desde la carpeta
 // motor/. Si la app se compiló sin ella (p. ej. en una PC sin Rust), el motor
 // simplemente no está disponible y todo sigue funcionando con ExoPlayer.
+// @Keep: el optimizador (R8) no debe renombrar esta clase ni sus funciones
+// "external", porque el motor las busca por su nombre exacto
+// (Java_com_project_nepantla_MotorNepantla_...).
+@Keep
 object MotorNepantla {
     var disponible = false
+        private set
+    // Si no se pudo cargar, por qué (se muestra en el Laboratorio)
+    var errorCarga: String? = null
         private set
 
     fun iniciar(context: Context) {
@@ -20,7 +28,8 @@ object MotorNepantla {
             nativeIniciar(context.applicationContext)
             true
         } catch (e: Throwable) {
-            Log.w("NepantlaMotor", "Motor nativo no disponible: ${e.message}")
+            Log.w("NepantlaMotor", "Motor nativo no disponible", e)
+            errorCarga = "${e.javaClass.simpleName}: ${e.message}"
             false
         }
     }
@@ -74,11 +83,11 @@ object MotorNepantla {
     fun duracionMs(): Long = if (disponible) nativeDuracionMs() else 0
     fun terminado(): Boolean = !disponible || nativeTerminado()
 
-    private external fun nativeIniciar(contexto: Context)
-    private external fun nativeReproducir(fd: Int, extension: String): String
-    private external fun nativePausar(pausa: Boolean)
-    private external fun nativeDetener()
-    private external fun nativePosicionMs(): Long
-    private external fun nativeDuracionMs(): Long
-    private external fun nativeTerminado(): Boolean
+    @Keep private external fun nativeIniciar(contexto: Context)
+    @Keep private external fun nativeReproducir(fd: Int, extension: String): String
+    @Keep private external fun nativePausar(pausa: Boolean)
+    @Keep private external fun nativeDetener()
+    @Keep private external fun nativePosicionMs(): Long
+    @Keep private external fun nativeDuracionMs(): Long
+    @Keep private external fun nativeTerminado(): Boolean
 }
