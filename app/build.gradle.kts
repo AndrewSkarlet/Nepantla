@@ -125,5 +125,12 @@ val compilarMotor = tasks.register<Exec>("compilarMotor") {
         "-o", file("src/main/jniLibs").absolutePath, "build", "--release"
     )
     enabled = cargoNdk && !enGitHub
+    // El NDK más nuevo instalado desde el SDK Manager de Android Studio
+    val sdk = Properties().apply {
+        rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+    }.getProperty("sdk.dir")
+    File(sdk ?: "", "ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }?.let {
+        environment("ANDROID_NDK_HOME", it.absolutePath)
+    }
 }
 tasks.named("preBuild") { dependsOn(compilarMotor) }
