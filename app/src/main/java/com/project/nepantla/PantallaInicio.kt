@@ -1,5 +1,14 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.statusBarsPadding
+import android.widget.Toast
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -91,25 +100,53 @@ import kotlin.math.sin
 fun PantallaInicio(
     canciones: List<Cancion>,
     acciones: AccionesReproductor,
-    onIrABiblioteca: () -> Unit,
-    onIrAAjustes: () -> Unit
+    colecciones: Colecciones
+) {
+    // Inicio ⇄ Perfil (con transición suave)
+    var enPerfil by rememberSaveable { mutableStateOf(false) }
+    AnimatedContent(
+        targetState = enPerfil,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.96f)) togetherWith
+                fadeOut(tween(120))
+        },
+        label = "inicioPerfil"
+    ) { perfil ->
+        if (perfil) {
+            Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                PantallaPerfil(canciones, colecciones, onAtras = { enPerfil = false })
+            }
+        } else {
+            ContenidoInicio(canciones, acciones, onPerfil = { enPerfil = true })
+        }
+    }
+}
+
+@Composable
+private fun ContenidoInicio(
+    canciones: List<Cancion>,
+    acciones: AccionesReproductor,
+    onPerfil: () -> Unit
 ) {
     if (canciones.isEmpty()) {
         MensajeVacio()
         return
     }
+    val context = LocalContext.current
 
-    val saludo = remember {
+    val saludo = remember(PerfilUsuario.nombre) {
+        val nombre = PerfilUsuario.nombre
         when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
-            in 5..11 -> "Buenos días, AndrewDev"
-            in 12..16 -> "Buenas tardes, AndrewDev"
-            in 17..19 -> "Hora dorada, AndrewDev"
-            else -> "Buenas noches, AndrewDev"
+            in 5..11 -> "Buenos días, $nombre"
+            in 12..16 -> "Buenas tardes, $nombre"
+            in 17..19 -> "Hora dorada, $nombre"
+            else -> "Buenas noches, $nombre"
         }
     }
 
+    // Reproducción rápida: lo más reciente, una sola canción por álbum (sin portadas repetidas)
     val quickPlay = remember(canciones) {
-        canciones.sortedByDescending { it.fechaAgregada }.take(18)
+        canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.album }.take(18)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -133,13 +170,22 @@ fun PantallaInicio(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            // Saludo (más chico) + foto de perfil en forma de galleta
             item {
-                Text(
-                    text = saludo,
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                )
+                ) {
+                    Text(
+                        text = saludo,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    AvatarPerfil(48.dp, onClick = onPerfil)
+                }
             }
 
             item {
@@ -151,36 +197,36 @@ fun PantallaInicio(
                         modifier = Modifier.padding(horizontal = 4.dp)
                     )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        TarjetaAccesoDirecto(
-                            titulo = "Mezclar la biblioteca",
-                            icono = R.drawable.ic_shuffle,
-                            destacado = true,
-                            onClick = { acciones.mezclar(canciones) },
-                            modifier = Modifier.weight(1f)
-                        )
-                        TarjetaAccesoDirecto(
-                            titulo = "Equalizer",
-                            icono = R.drawable.ic_equalizer,
-                            destacado = false,
-                            onClick = onIrAAjustes,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                    // Mezclar la biblioteca: tarjeta grande destacada a todo lo ancho
+                    TarjetaAccesoDirecto(
+                        titulo = "Mezclar la biblioteca",
+                        icono = R.drawable.ic_shuffle,
+                        destacado = true,
+                        grande = true,
+                        onClick = { acciones.mezclar(canciones) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TarjetaAccesoDirecto(
-                            titulo = "Estadísticas de escucha",
-                            icono = R.drawable.ic_stats,
+                            titulo = "Ecualizador",
+                            icono = R.drawable.ic_equalizer,
                             destacado = false,
-                            onClick = { /* Próximamente */ },
+                            onClick = { abrirEcualizador(context) },
                             modifier = Modifier.weight(1f)
                         )
                         TarjetaAccesoDirecto(
-                            titulo = "Artistas",
+                            titulo = "Estadísticas",
+                            icono = R.drawable.ic_stats,
+                            destacado = false,
+                            onClick = { Toast.makeText(context, "Las estadísticas llegarán pronto", Toast.LENGTH_SHORT).show() },
+                            modifier = Modifier.weight(1f)
+                        )
+                        TarjetaAccesoDirecto(
+                            titulo = "Perfil",
                             icono = R.drawable.ic_artist,
                             destacado = false,
-                            onClick = onIrABiblioteca,
+                            onClick = onPerfil,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -189,7 +235,7 @@ fun PantallaInicio(
 
             item {
                 Text(
-                    text = "Quick play",
+                    text = "Reproducción rápida",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -246,7 +292,8 @@ fun TarjetaAccesoDirecto(
     @DrawableRes icono: Int,
     destacado: Boolean,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    grande: Boolean = false
 ) {
     val fondo = if (destacado) {
         MaterialTheme.colorScheme.primaryContainer
@@ -282,7 +329,7 @@ fun TarjetaAccesoDirecto(
         color = fondo,
         shape = RoundedCornerShape(esquinas),
         modifier = modifier
-            .height(108.dp)
+            .height(if (grande) 124.dp else 108.dp)
             .presionable(onClick = onClick, interaccion = interaccion, forma = RoundedCornerShape(esquinas))
     ) {
         Column(
@@ -305,8 +352,8 @@ fun TarjetaAccesoDirecto(
             }
             Text(
                 text = titulo,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
+                style = if (grande) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.bodyMedium,
+                fontWeight = if (grande) FontWeight.Bold else FontWeight.Medium,
                 color = colorTexto,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis

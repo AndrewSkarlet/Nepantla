@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
+        PerfilUsuario.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(

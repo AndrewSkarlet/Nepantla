@@ -14,6 +14,9 @@ object EstadoUI {
     // (true = claros, false = oscuros, null = los del tema)
     var iconosClarosPedidos by mutableStateOf<Boolean?>(null)
 
+    // Íconos que tiene en este momento la ventana principal (las hojas los copian)
+    var iconosClarosActuales by mutableStateOf(true)
+
     // Se incrementa cuando hay que volver a leer la biblioteca (p. ej. tras eliminar)
     var versionBiblioteca by mutableStateOf(0)
 

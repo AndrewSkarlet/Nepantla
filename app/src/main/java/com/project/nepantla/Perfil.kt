@@ -1,0 +1,243 @@
+package com.project.nepantla
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.CornerRounding
+import androidx.graphics.shapes.RoundedPolygon
+import androidx.graphics.shapes.star
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+// ---------- Perfil del usuario ----------
+//
+// Nombre y foto guardados en el teléfono (la foto se copia a la carpeta privada
+// de la app, reducida a 512 px, así no depende de que el archivo original exista).
+object PerfilUsuario {
+    var nombre by mutableStateOf("AndrewDev")
+        private set
+    // Cambia cada vez que se guarda una foto nueva (para volver a cargarla)
+    var versionFoto by mutableIntStateOf(0)
+        private set
+
+    private const val ARCHIVO_FOTO = "perfil.jpg"
+
+    fun iniciar(context: Context) {
+        nombre = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
+            .getString("perfilNombre", "AndrewDev") ?: "AndrewDev"
+    }
+
+    fun cambiarNombre(context: Context, nuevo: String) {
+        val limpio = nuevo.trim().ifEmpty { "AndrewDev" }
+        nombre = limpio
+        context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
+            .edit().putString("perfilNombre", limpio).apply()
+    }
+
+    fun archivoFoto(context: Context) = File(context.filesDir, ARCHIVO_FOTO)
+
+    suspend fun guardarFoto(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, limites) }
+            var muestra = 1
+            while (limites.outWidth / (muestra * 2) >= 512 && limites.outHeight / (muestra * 2) >= 512) muestra *= 2
+            val bmp = context.contentResolver.openInputStream(uri)?.use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = muestra })
+            } ?: return@withContext false
+            archivoFoto(context).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+            withContext(Dispatchers.Main) { versionFoto++ }
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun quitarFoto(context: Context) {
+        archivoFoto(context).delete()
+        versionFoto++
+    }
+}
+
+// Galleta de 6 lados (Material 3 Expressive) para la foto de perfil
+internal val FormaGalleta6: Shape by lazy {
+    FormaPoligono(
+        RoundedPolygon.star(
+            numVerticesPerRadius = 6,
+            innerRadius = 0.8f,
+            rounding = CornerRounding(0.5f),
+            innerRounding = CornerRounding(0.5f)
+        ).normalized()
+    )
+}
+
+// Foto de perfil con forma de galleta; sin foto, la inicial del nombre
+@Composable
+fun AvatarPerfil(tamano: Dp, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    val foto by produceState<ImageBitmap?>(initialValue = null, PerfilUsuario.versionFoto) {
+        value = withContext(Dispatchers.IO) {
+            val archivo = PerfilUsuario.archivoFoto(context)
+            if (archivo.exists()) BitmapFactory.decodeFile(archivo.path)?.asImageBitmap() else null
+        }
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(tamano)
+            .clip(FormaGalleta6)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+    ) {
+        val img = foto
+        if (img != null) {
+            Image(img, contentDescription = "Foto de perfil", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+        } else {
+            Text(
+                PerfilUsuario.nombre.take(1).uppercase(),
+                fontSize = (tamano.value * 0.42f).sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+    }
+}
+
+@Composable
+fun PantallaPerfil(
+    canciones: List<Cancion>,
+    colecciones: Colecciones,
+    onAtras: () -> Unit
+) {
+    val context = LocalContext.current
+    val foco = LocalFocusManager.current
+    BackHandler(onBack = onAtras)
+    var nombre by remember { mutableStateOf(PerfilUsuario.nombre) }
+    var guardandoFoto by remember { mutableStateOf<Uri?>(null) }
+    val elegirFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        guardandoFoto = uri
+    }
+    LaunchedEffect(guardandoFoto) {
+        guardandoFoto?.let {
+            if (!PerfilUsuario.guardarFoto(context, it)) {
+                Toast.makeText(context, "No se pudo usar esa imagen", Toast.LENGTH_SHORT).show()
+            }
+            guardandoFoto = null
+        }
+    }
+    val estadisticas = remember(canciones, colecciones.listas.size) {
+        listOf(
+            "Canciones" to canciones.size,
+            "Álbumes" to canciones.map { it.album }.distinct().size,
+            "Artistas" to canciones.map { it.artista }.distinct().size,
+            "Favoritas" to canciones.count { colecciones.esFavorito(it.id) },
+            "Listas" to colecciones.listas.size
+        )
+    }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, bottom = EspacioFinal)
+    ) {
+        EncabezadoConAtras("Perfil", onAtras)
+        Spacer(Modifier.height(8.dp))
+
+        // Foto + botones
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            AvatarPerfil(140.dp, onClick = { elegirFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FilledTonalButton(onClick = { elegirFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                    Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Cambiar foto")
+                }
+                val hayFoto = remember(PerfilUsuario.versionFoto) { PerfilUsuario.archivoFoto(context).exists() }
+                if (hayFoto) {
+                    TextButton(onClick = { PerfilUsuario.quitarFoto(context) }) { Text("Quitar") }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = nombre,
+            onValueChange = { nombre = it.take(30) },
+            label = { Text("Nombre") },
+            singleLine = true,
+            shape = CircleShape,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                PerfilUsuario.cambiarNombre(context, nombre)
+                foco.clearFocus()
+            }),
+            trailingIcon = {
+                if (nombre.trim() != PerfilUsuario.nombre) {
+                    TextButton(onClick = {
+                        PerfilUsuario.cambiarNombre(context, nombre)
+                        foco.clearFocus()
+                    }) { Text("Guardar") }
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(24.dp))
+        Text(
+            "Tu biblioteca",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            estadisticas.forEachIndexed { i, (etiqueta, valor) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(formaEnGrupo(i, estadisticas.size))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Text(etiqueta, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Text("$valor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+    }
+}
