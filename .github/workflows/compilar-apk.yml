@@ -23,10 +23,31 @@ jobs:
       - name: Preparar Gradle
         uses: gradle/actions/setup-gradle@v5
 
+      - name: Preparar firma AndrewDev
+        env:
+          FIRMA_KEYSTORE: ${{ secrets.FIRMA_KEYSTORE }}
+        run: |
+          if [ -n "$FIRMA_KEYSTORE" ]; then
+            echo "$FIRMA_KEYSTORE" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/firma.jks"
+            echo "FIRMA_ARCHIVO=$RUNNER_TEMP/firma.jks" >> "$GITHUB_ENV"
+            echo "Firma AndrewDev lista"
+          else
+            echo "Sin firma AndrewDev: se usa la de depuración"
+          fi
+
       - name: Compilar APK debug y rápida (optimizada)
+        env:
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+          FIRMA_CLAVE_ALIAS: ${{ secrets.FIRMA_CLAVE_ALIAS }}
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug assembleRapida --stacktrace
+
+      - name: Revisar con qué firma salió
+        run: |
+          APK=$(ls app/build/outputs/apk/rapida/*.apk | head -1)
+          keytool -printcert -jarfile "$APK" | grep -E "Owner|SHA256:" | head -2
 
       - name: Subir APK rápida (la de uso diario)
         uses: actions/upload-artifact@v5
