@@ -10,8 +10,9 @@ plugins {
 // En GitHub Actions: los secretos FIRMA_* (el flujo crea el archivo .jks al vuelo).
 // Si no hay ninguno de los dos, se usa la firma de depuración de siempre.
 val firmaLocal = Properties().apply {
-    val archivo = rootProject.file("keystore.properties")
-    if (archivo.exists()) archivo.inputStream().use { load(it) }
+    // Se busca en la raíz del proyecto o dentro de la carpeta app
+    val archivo = listOf(rootProject.file("keystore.properties"), file("keystore.properties")).firstOrNull { it.exists() }
+    archivo?.inputStream()?.use { load(it) }
 }
 fun datoFirma(clave: String, variable: String): String? =
     firmaLocal.getProperty(clave) ?: System.getenv(variable)?.takeIf { it.isNotBlank() }
