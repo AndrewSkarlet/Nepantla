@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -756,17 +758,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
         Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande") { img ->
             if (img != null) {
                 if (img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
-                    Column(Modifier.fillMaxSize()) {
-                        Spacer(Modifier.height(altoEncabezado))
-                        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Image(
-                                bitmap = img,
-                                contentDescription = null,
-                                contentScale = ContentScale.FillWidth,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+                    TarjetaPanoramica(img)
                 } else {
                     Image(
                         bitmap = img,
@@ -803,6 +795,28 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
                 .fillMaxHeight(0.42f)
                 .background(Brush.verticalGradient(0f to Color.Transparent, 0.9f to colorFondo, 1f to colorFondo))
         )
+    }
+}
+
+// Portada panorámica como tarjeta: completa, centrada bajo el encabezado, con
+// esquinas redondeadas, margen a los lados y una sombra suave
+@Composable
+private fun TarjetaPanoramica(img: ImageBitmap) {
+    val forma = RoundedCornerShape(28.dp)
+    Column(Modifier.fillMaxSize()) {
+        Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp))
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Image(
+                bitmap = img,
+                contentDescription = null,
+                contentScale = ContentScale.FillWidth,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .shadow(18.dp, forma)
+                    .clip(forma)
+            )
+        }
     }
 }
 
@@ -844,33 +858,9 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
     }
     Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
         if (img != null && img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
-            // Panorámica (16:9…): a todo lo ancho, sin recortar los lados, centrada bajo
-            // el encabezado; se desvanece arriba y abajo sobre el fondo desenfocado
-            Column(Modifier.fillMaxSize()) {
-                Spacer(Modifier.height(WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp))
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Image(
-                        bitmap = img,
-                        contentDescription = null,
-                        contentScale = ContentScale.FillWidth,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                            .drawWithContent {
-                                drawContent()
-                                drawRect(
-                                    Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        0.18f to Color.Black,
-                                        0.78f to Color.Black,
-                                        1f to Color.Transparent
-                                    ),
-                                    blendMode = BlendMode.DstIn
-                                )
-                            }
-                    )
-                }
-            }
+            // Panorámica (16:9…): completa, como tarjeta redondeada con margen y sombra,
+            // flotando sobre el fondo desenfocado (sin recortar los lados)
+            TarjetaPanoramica(img)
         } else if (img != null) {
             Image(
                 bitmap = img,

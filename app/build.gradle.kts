@@ -60,6 +60,9 @@ dependencies {
     implementation("androidx.graphics:graphics-shapes:1.0.1")
     // Extrae los colores de las portadas para pintar la interfaz
     implementation("androidx.palette:palette-ktx:1.0.0")
+    // Utilidades de color de Material You (HCT, esquemas dinámicos, Score) para el
+    // motor de color opcional "HCT"
+    implementation("com.google.android.material:material:1.12.0")
     // Instala al abrir los perfiles precompilados que ya traen Compose y AndroidX:
     // menos tirones en los primeros segundos
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")

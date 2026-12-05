@@ -377,12 +377,34 @@ object AjusteVelocidad {
     var semitonos by mutableIntStateOf(0)
     var mantenerTono by mutableStateOf(true)
 
+    // Valores que suenan en este momento (la rampa parte de aquí)
+    private var velocidadActual = 1f
+    private var tonoActual = 1f
+    private var rampa: Job? = null
+    private val alcance = CoroutineScope(Dispatchers.Main)
+
     // Tono final: con "Mantener tono" solo cuentan los semitonos; sin él, el tono
-    // además sigue a la velocidad (como un disco más rápido o más lento)
+    // además sigue a la velocidad (como un disco más rápido o más lento).
+    // El cambio no es de golpe: se recorre poco a poco en ~0.5 s.
     fun aplicar(acciones: AccionesReproductor) {
         val factorSemitonos = 2.0.pow(semitonos / 12.0).toFloat()
-        val tono = if (mantenerTono) factorSemitonos else velocidad * factorSemitonos
-        acciones.fijarVelocidadTono(velocidad, tono)
+        val tonoMeta = if (mantenerTono) factorSemitonos else velocidad * factorSemitonos
+        val velocidadMeta = velocidad
+        val desdeV = velocidadActual
+        val desdeT = tonoActual
+        rampa?.cancel()
+        rampa = alcance.launch {
+            val pasos = 16
+            for (i in 1..pasos) {
+                // Suavizado: arranca y termina despacio
+                val f = i / pasos.toFloat()
+                val suave = f * f * (3f - 2f * f)
+                velocidadActual = desdeV + (velocidadMeta - desdeV) * suave
+                tonoActual = desdeT + (tonoMeta - desdeT) * suave
+                acciones.fijarVelocidadTono(velocidadActual, tonoActual)
+                delay(30)
+            }
+        }
     }
 }
 

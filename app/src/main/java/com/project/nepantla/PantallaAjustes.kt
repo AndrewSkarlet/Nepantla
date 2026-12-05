@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import android.content.ClipData
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -134,6 +136,42 @@ fun PantallaAjustes() {
             },
             colors = sinFondo
         )
+        // Motor y estilo de color (para comparar Clásico contra los estilos HCT)
+        var eligiendoEstilo by remember { mutableStateOf(false) }
+        ListItem(
+            headlineContent = { Text("Estilo de color") },
+            supportingContent = { Text(PreferenciasVisuales.estilo.titulo) },
+            colors = sinFondo,
+            modifier = Modifier.clickable { eligiendoEstilo = true }
+        )
+        if (eligiendoEstilo) {
+            AlertDialog(
+                onDismissRequest = { eligiendoEstilo = false },
+                title = { BarrasDeHoja(ajustarBordes = false); Text("Estilo de color") },
+                text = {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        EstiloColor.entries.forEach { e ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { PreferenciasVisuales.cambiarEstilo(e) }
+                                    .padding(vertical = 10.dp)
+                            ) {
+                                RadioButton(selected = PreferenciasVisuales.estilo == e, onClick = { PreferenciasVisuales.cambiarEstilo(e) })
+                                Spacer(Modifier.width(8.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(e.titulo, style = MaterialTheme.typography.titleSmall)
+                                    Text(e.descripcion, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = { TextButton(onClick = { eligiendoEstilo = false }) { Text("Listo") } }
+            )
+        }
         ListItem(
             headlineContent = { Text("Portada ligera en el reproductor") },
             supportingContent = { Text("Una sola imagen con degradados, sin fondo desenfocado. Para teléfonos con GPU modesta") },
