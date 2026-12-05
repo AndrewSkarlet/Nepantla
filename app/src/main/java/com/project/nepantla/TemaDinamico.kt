@@ -51,9 +51,21 @@ enum class ModoColor(val titulo: String, val descripcion: String) {
     APAGADO("Apagado", "Solo los colores de Material You de tu fondo de pantalla")
 }
 
+// Motor y estilo con el que se arma el esquema a partir de la portada
+enum class EstiloColor(val titulo: String, val descripcion: String) {
+    CLASICO("Clásico", "El de siempre: un color de la portada, ajustado para que todo se lea bien"),
+    TONAL("HCT · Tonal", "Material You: tonos suaves y parejos del color principal de la portada"),
+    FIEL("HCT · Fiel", "Respeta el color exacto de la portada en botones y contenedores"),
+    CONTENIDO("HCT · Contenido", "Como Fiel, pero también lleva los colores secundarios de la portada"),
+    VIBRANTE("HCT · Vibrante", "Más saturado y llamativo"),
+    EXPRESIVO("HCT · Expresivo", "Gira el tono: acentos que contrastan con la portada")
+}
+
 // Ajustes visuales; el modo se guarda en el teléfono
 object PreferenciasVisuales {
     var modo by mutableStateOf(ModoColor.DIFUMINADA)
+        private set
+    var estilo by mutableStateOf(EstiloColor.CLASICO)
         private set
     var duracionTransicionMs = 450
 
@@ -66,6 +78,16 @@ object PreferenciasVisuales {
         p.getString("modoColor", null)
             ?.let { nombre -> ModoColor.entries.firstOrNull { it.name == nombre } }
             ?.let { modo = it }
+        p.getString("estiloColor", null)
+            ?.let { nombre -> EstiloColor.entries.firstOrNull { it.name == nombre } }
+            ?.let { estilo = it }
+    }
+
+    fun cambiarEstilo(nuevo: EstiloColor) {
+        // El motor HCT elige la semilla de otra forma: se recalculan las portadas
+        if ((nuevo == EstiloColor.CLASICO) != (estilo == EstiloColor.CLASICO)) semillasCalculadas.clear()
+        estilo = nuevo
+        prefs?.edit()?.putString("estiloColor", nuevo.name)?.apply()
     }
 
     fun cambiarModo(nuevo: ModoColor) {
@@ -87,7 +109,8 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     val oscuro = base.background.luminance() < 0.5f
 
     // Color "semilla" de la portada; null = usar los colores normales del tema
-    val semilla by produceState<Color?>(initialValue = null, idCancion, modo) {
+    val estilo = PreferenciasVisuales.estilo
+    val semilla by produceState<Color?>(initialValue = null, idCancion, modo, estilo) {
         value = if (modo != ModoColor.APAGADO && idCancion != null) {
             val guardado = semillasCalculadas[idCancion]
             if (guardado != null) {
@@ -102,7 +125,7 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
 
     // El tema cambia UNA sola vez por canción (animar los colores del tema cuadro por
     // cuadro reconstruía toda la app y la trababa).
-    val esquema = remember(semilla, base, modo) {
+    val esquema = remember(semilla, base, modo, estilo) {
         val s = semilla
         when {
             s == null || modo == ModoColor.APAGADO -> base
@@ -225,13 +248,26 @@ private suspend fun colorDePortada(context: Context, id: Long): Color? {
             // los colores que ocupan al menos 5 % de la imagen. No se usa la saturación
             // HSV porque en píxeles casi negros el ruido de compresión JPEG (verdoso)
             // da saturaciones altas engañosas.
+            // Además: ¿qué PORCENTAJE de la imagen tiene color de verdad? (croma >= 0.18
+            // y ni casi negro ni casi blanco). Las imágenes descargadas con compresión
+            // suelen dejar un tinte amarillento en una parte chica: si el color real
+            // ocupa menos del 10 %, la portada se trata como blanco y negro.
             val total = paleta.swatches.sumOf { it.population }.coerceAtLeast(1)
             val significativos = paleta.swatches.filter { it.population >= total * 0.05 }
             val cromaMax = significativos.maxOfOrNull { croma(it.rgb) } ?: 0f
-            if (cromaMax < 0.12f) {
+            val conColor = paleta.swatches
+                .filter { croma(it.rgb) >= 0.18f && it.hsl[2] in 0.12f..0.92f }
+                .sumOf { it.population }.toFloat() / total
+            if (cromaMax < 0.12f || conColor < 0.10f) {
                 // Semilla gris pura: el esquema sale monocromático (carbón, grises, hueso)
                 val luz = paleta.dominantSwatch?.hsl?.get(2) ?: 0.5f
                 return@withContext Color(ColorUtils.HSLToColor(floatArrayOf(0f, 0f, luz)))
+            }
+
+            // Motor HCT: la semilla la elige el algoritmo de Material You (Score), que
+            // pondera cuánto ocupa cada color y qué tan "usable" es
+            if (PreferenciasVisuales.estilo != EstiloColor.CLASICO) {
+                semillaHct(bitmap)?.let { return@withContext Color(it) }
             }
 
             val muestra = paleta.vibrantSwatch
@@ -305,6 +341,8 @@ private fun superficiesTranslucidas(e: ColorScheme): ColorScheme = e.copy(
 
 // Construye un esquema completo a partir de un solo color
 fun esquemaDesdeSemilla(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme {
+    val estilo = PreferenciasVisuales.estilo
+    if (estilo != EstiloColor.CLASICO) return esquemaHct(semilla, base, oscuro, estilo)
     val hsl = hslDe(semilla)
     val s = hsl[1].coerceIn(0.35f, 0.85f) // Evita colores muy grises o muy chillones
 
@@ -365,7 +403,7 @@ fun esquemaDesdeSemilla(semilla: Color, base: ColorScheme, oscuro: Boolean): Col
 @Composable
 fun rememberSemillaPortada(id: Long?): Color? {
     val context = LocalContext.current
-    val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id) {
+    val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.estilo) {
         value = if (id == null) null else {
             val guardado = semillasCalculadas[id]
             if (guardado != null) {
