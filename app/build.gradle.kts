@@ -108,3 +108,22 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
+
+// ---------- Motor Nepantla en la PC ----------
+// Si la PC tiene Rust y cargo-ndk instalados, Android Studio compila el motor
+// (carpeta motor/) antes de cada compilación de la app y lo mete al APK.
+// Sin Rust, se omite y la app funciona igual con ExoPlayer.
+val cargoNdk = File(System.getProperty("user.home"), ".cargo/bin")
+    .let { File(it, "cargo-ndk.exe").exists() || File(it, "cargo-ndk").exists() }
+val enGitHub = System.getenv("CI") != null
+val compilarMotor = tasks.register<Exec>("compilarMotor") {
+    group = "nepantla"
+    description = "Compila el motor de audio en Rust para el teléfono (arm64)"
+    workingDir = rootProject.file("motor")
+    commandLine(
+        "cargo", "ndk", "-t", "arm64-v8a", "-P", "26", "--link-libcxx-shared",
+        "-o", file("src/main/jniLibs").absolutePath, "build", "--release"
+    )
+    enabled = cargoNdk && !enGitHub
+}
+tasks.named("preBuild") { dependsOn(compilarMotor) }

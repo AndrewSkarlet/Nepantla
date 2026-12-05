@@ -1,5 +1,11 @@
 package com.project.nepantla
 
+import android.content.ClipData
+import android.widget.Toast
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -74,6 +80,8 @@ fun HojaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, on
                     }
                 }
             }
+            // Mantén presionado un texto para seleccionarlo; toca "Motivo" para copiarlo
+            SelectionContainer {
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 filas.forEachIndexed { i, (k, v) ->
                     Row(
@@ -87,6 +95,14 @@ fun HojaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, on
                         Text(v, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     }
                 }
+            }
+            }
+            MotorNepantla.errorCarga?.let { error ->
+                val portapapeles = LocalClipboard.current
+                TextButton(onClick = {
+                    alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Error del motor", error))) }
+                    Toast.makeText(context, "Error copiado", Toast.LENGTH_SHORT).show()
+                }) { Text("Copiar el motivo") }
             }
 
             Spacer(Modifier.height(16.dp))

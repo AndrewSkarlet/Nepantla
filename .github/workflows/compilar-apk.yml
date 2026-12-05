@@ -37,7 +37,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cd motor
-          cargo ndk -t arm64-v8a -P 26 -o ../app/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a -P 26 --link-libcxx-shared -o ../app/src/main/jniLibs build --release
           ls -la ../app/src/main/jniLibs/arm64-v8a/
 
       - name: Preparar firma AndrewDev
@@ -52,31 +52,24 @@ jobs:
             echo "Sin firma AndrewDev: se usa la de depuración"
           fi
 
-      - name: Compilar APK debug y rápida (optimizada)
+      - name: Compilar APK debug
         env:
           FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
           FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
           FIRMA_CLAVE_ALIAS: ${{ secrets.FIRMA_CLAVE_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug assembleRapida --stacktrace
+          ./gradlew assembleDebug --stacktrace
 
-      - name: Revisar con qué firma salió
+      - name: Revisar firma y librerías nativas
         run: |
-          APK=$(ls app/build/outputs/apk/rapida/*.apk | head -1)
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
           FIRMADOR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
           "$FIRMADOR" verify --print-certs "$APK" | grep -E "DN:|SHA-256" | head -2
           echo "Librerías nativas dentro del APK:"
           unzip -l "$APK" | grep -E "\.so$" || echo "(ninguna)"
 
-      - name: Subir APK rápida (la de uso diario)
-        uses: actions/upload-artifact@v5
-        with:
-          name: Nepantla-rapida-${{ github.run_number }}
-          path: app/build/outputs/apk/rapida/*.apk
-          retention-days: 30
-
-      - name: Subir APK debug (para buscar errores)
+      - name: Subir APK
         uses: actions/upload-artifact@v5
         with:
           name: Nepantla-debug-${{ github.run_number }}
