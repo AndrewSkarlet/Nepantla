@@ -13,3 +13,8 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Firma AndrewDev: NUNCA se sube al repositorio
+keystore.properties
+*.jks
+*.keystore

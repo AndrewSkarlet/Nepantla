@@ -1,7 +1,21 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// ---------- Firma AndrewDev ----------
+// En la PC: archivo keystore.properties en la raíz del proyecto (NO se sube a Git).
+// En GitHub Actions: los secretos FIRMA_* (el flujo crea el archivo .jks al vuelo).
+// Si no hay ninguno de los dos, se usa la firma de depuración de siempre.
+val firmaLocal = Properties().apply {
+    val archivo = rootProject.file("keystore.properties")
+    if (archivo.exists()) archivo.inputStream().use { load(it) }
+}
+fun datoFirma(clave: String, variable: String): String? =
+    firmaLocal.getProperty(clave) ?: System.getenv(variable)?.takeIf { it.isNotBlank() }
+val archivoFirma = datoFirma("archivo", "FIRMA_ARCHIVO")?.let { file(it) }?.takeIf { it.exists() }
 
 android {
     namespace = "com.project.nepantla"
@@ -19,8 +33,25 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (archivoFirma != null) {
+            create("andrewdev") {
+                storeFile = archivoFirma
+                storePassword = datoFirma("clave", "FIRMA_CLAVE")
+                keyAlias = datoFirma("alias", "FIRMA_ALIAS")
+                keyPassword = datoFirma("claveAlias", "FIRMA_CLAVE_ALIAS")
+            }
+        }
+    }
+
     buildTypes {
+        // Con la firma AndrewDev, debug y rápida se pueden instalar una encima de
+        // la otra y actualizar sin desinstalar (se conservan favoritos y ajustes)
+        debug {
+            signingConfigs.findByName("andrewdev")?.let { signingConfig = it }
+        }
         release {
+            signingConfigs.findByName("andrewdev")?.let { signingConfig = it }
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
@@ -31,7 +62,7 @@ android {
         // fluida; la debug es solo para buscar errores.
         create("rapida") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("andrewdev") ?: signingConfigs.getByName("debug")
             isDebuggable = false
             matchingFallbacks += listOf("release")
         }
