@@ -33,6 +33,11 @@ jobs:
         with:
           workspaces: motor
 
+      - name: Pruebas del motor (en la PC de GitHub, sin teléfono)
+        run: |
+          cd motor
+          cargo test --lib -- --test-threads=1
+
       - name: Compilar el motor Nepantla (Rust → libnepantla_motor.so)
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"

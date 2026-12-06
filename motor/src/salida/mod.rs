@@ -1,0 +1,192 @@
+//! Salida de audio. Dos backends intercambiables para compararlos:
+//! - AAudio directo (crate `ndk`): pide y CONSULTA la configuración aceptada.
+//! - cpal (Oboe por dentro): más simple, pero no expone lo que aceptó Android.
+//!
+//! Ambos usan el mismo `llenar()` en su callback de tiempo real: sin bloqueos,
+//! sin asignar memoria, sin registrar, sin JNI. Solo atómicos y el búfer SPSC.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::Arc;
+
+use ringbuf::traits::{Consumer, Observer};
+use ringbuf::HeapCons;
+use serde::Serialize;
+
+use crate::contratos::{ErrorMotor, InfoSalida};
+use crate::diagnostico::metricas::Metricas;
+
+#[cfg(target_os = "android")]
+pub mod aaudio;
+#[cfg(target_os = "android")]
+pub mod cpal_oboe;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Backend {
+    #[serde(rename = "AAUDIO_DIRECTO")] AAudio,
+    #[serde(rename = "CPAL_OBOE")] Cpal,
+}
+
+impl Backend {
+    pub fn desde_entero(v: i32) -> Self {
+        if v == 1 { Self::Cpal } else { Self::AAudio }
+    }
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::AAudio => "AAudio directo",
+            Self::Cpal => "cpal / Oboe",
+        }
+    }
+}
+
+/// Estado que comparten la sesión y el callback (solo atómicos)
+pub struct Compartido {
+    pub pausa: AtomicBool,
+    /// false mientras se llena el búfer al inicio: se entrega silencio sin contar faltantes
+    pub listo: AtomicBool,
+    /// true cuando ya no llegará más audio: lo que falte es fin, no subdesbordamiento
+    pub sin_mas_audio: AtomicBool,
+    pub metricas: Arc<Metricas>,
+    /// Último error reportado por el backend (código numérico; 0 = ninguno)
+    pub error_backend: AtomicU64,
+}
+
+impl Compartido {
+    pub fn nuevo(metricas: Arc<Metricas>) -> Self {
+        Self {
+            pausa: AtomicBool::new(false),
+            listo: AtomicBool::new(false),
+            sin_mas_audio: AtomicBool::new(false),
+            metricas,
+            error_backend: AtomicU64::new(0),
+        }
+    }
+}
+
+/// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
+pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartido) {
+    let m = &c.metricas;
+    m.callbacks.fetch_add(1, Relaxed);
+    m.frames_por_callback.store((destino.len() / 2) as u64, Relaxed);
+    if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
+        // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
+        destino.fill(0.0);
+        return;
+    }
+    // Solo frames completos (nunca dejar un canal a medias)
+    let disponibles = consumidor.occupied_len() & !1;
+    let a_leer = disponibles.min(destino.len());
+    let leidos = consumidor.pop_slice(&mut destino[..a_leer]);
+    if leidos < destino.len() {
+        destino[leidos..].fill(0.0);
+        if !c.sin_mas_audio.load(Relaxed) {
+            m.subdesbordamientos.fetch_add(1, Relaxed);
+        }
+    }
+    m.frames_enviados.fetch_add((leidos / 2) as u64, Relaxed);
+}
+
+/// Petición de salida
+#[derive(Clone, Copy, Debug)]
+pub struct Peticion {
+    pub frecuencia: u32,
+    pub canales: u16,
+    /// Solo AAudio: pedir modo exclusivo (Android puede negarlo)
+    pub exclusivo: bool,
+}
+
+/// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
+pub trait FlujoActivo {
+    /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
+    fn xruns_sistema(&self) -> Option<i32>;
+}
+
+#[cfg(target_os = "android")]
+pub fn abrir(
+    backend: Backend,
+    peticion: Peticion,
+    consumidor: HeapCons<f32>,
+    compartido: Arc<Compartido>,
+) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    match backend {
+        Backend::AAudio => aaudio::abrir(peticion, consumidor, compartido),
+        Backend::Cpal => cpal_oboe::abrir(peticion, consumidor, compartido),
+    }
+}
+
+/// Frecuencia nativa del mezclador de Android (flujo de sondeo sin frecuencia pedida)
+#[cfg(target_os = "android")]
+pub fn sondear_mezclador() -> Option<u32> {
+    aaudio::sondear_mezclador()
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use ringbuf::traits::{Producer, Split};
+    use ringbuf::HeapRb;
+
+    fn preparar(cap: usize) -> (ringbuf::HeapProd<f32>, HeapCons<f32>, Compartido) {
+        let (p, c) = HeapRb::<f32>::new(cap).split();
+        (p, c, Compartido::nuevo(Arc::new(Metricas::nuevas())))
+    }
+
+    #[test]
+    fn llenando_entrega_silencio_sin_contar() {
+        let (mut p, mut c, comp) = preparar(64);
+        p.push_slice(&[0.5; 8]);
+        let mut d = [1.0f32; 8];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [0.0; 8]);
+        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 0);
+        assert_eq!(comp.metricas.subdesbordamientos.load(Relaxed), 0);
+        assert_eq!(c.occupied_len(), 8); // no consumió
+    }
+
+    #[test]
+    fn pausa_no_avanza() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        comp.pausa.store(true, Relaxed);
+        p.push_slice(&[0.5; 8]);
+        let mut d = [1.0f32; 8];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [0.0; 8]);
+        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 0);
+    }
+
+    #[test]
+    fn faltante_cuenta_subdesbordamiento_y_completa_con_ceros() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0.5; 4]);
+        let mut d = [1.0f32; 8];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(&d[..4], &[0.5; 4]);
+        assert_eq!(&d[4..], &[0.0; 4]);
+        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 2);
+        assert_eq!(comp.metricas.subdesbordamientos.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn al_final_lo_faltante_no_es_subdesbordamiento() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        comp.sin_mas_audio.store(true, Relaxed);
+        p.push_slice(&[0.5; 2]);
+        let mut d = [1.0f32; 8];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(comp.metricas.subdesbordamientos.load(Relaxed), 0);
+        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn nunca_lee_medio_frame() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0.5; 3]); // 1.5 frames
+        let mut d = [1.0f32; 4];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(c.occupied_len(), 1);
+        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 1);
+    }
+}

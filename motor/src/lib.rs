@@ -1,243 +1,235 @@
-//! Motor de audio de Nepantla (fase 1: laboratorio)
+//! Motor de audio de Nepantla 0.2 — diagnóstico y base del pipeline.
 //!
-//! - Decodifica con Symphonia (FLAC, ALAC, WAV, AIFF, MP3, AAC, Vorbis…).
-//! - Sale por AAudio (vía cpal) a la frecuencia original del archivo.
-//! - Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla).
+//! Pipeline: archivo → lector → Symphonia → PCM Float32 → búfer SPSC → salida
+//! (AAudio directo o cpal/Oboe, a elegir) → Android.
 //!
-//! Hilos: uno de "reproducción" que decodifica y mantiene viva la salida, y el
-//! hilo de audio de AAudio que lee del búfer circular.
+//! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
+//! función JNI atrapa los pánicos: un error del motor nunca cierra la app.
 
-use std::fs::File;
-use std::os::fd::FromRawFd;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+pub mod contratos;
+pub mod decodificador;
+pub mod diagnostico;
+pub mod salida;
+pub mod sesion;
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
-use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use jni::objects::{JObject, JString};
-use jni::sys::{jboolean, jint, jlong, jstring};
+use jni::sys::{jboolean, jint, jlong, jstring, JNI_TRUE};
 use jni::JNIEnv;
-use ringbuf::traits::{Consumer, Observer, Producer, Split};
-use ringbuf::HeapRb;
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::DecoderOptions;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
+use serde_json::json;
 
-struct Control {
-    parar: Arc<AtomicBool>,
-    pausa: Arc<AtomicBool>,
-    cuadros: Arc<AtomicU64>, // Cuadros (frames) ya enviados al DAC
-    terminado: Arc<AtomicBool>,
-    frecuencia: u32,
-    duracion_ms: u64,
+use contratos::EstadoPipeline;
+use diagnostico::eventos::{codigo, registro, Modulo, Nivel};
+use salida::Backend;
+use sesion::Sesion;
+
+struct Actual {
+    sesion: Arc<Sesion>,
     hilo: Option<JoinHandle<()>>,
 }
 
-static MOTOR: Mutex<Option<Control>> = Mutex::new(None);
+/// La sesión actual (o la última, para poder exportar su informe al terminar)
+static ACTUAL: Mutex<Option<Actual>> = Mutex::new(None);
+
+fn sesion_actual() -> Option<Arc<Sesion>> {
+    ACTUAL.lock().ok().and_then(|a| a.as_ref().map(|a| a.sesion.clone()))
+}
+
+/// Detiene la sesión en curso y espera a que su hilo termine
+fn detener_actual() {
+    let hilo = match ACTUAL.lock() {
+        Ok(mut a) => a.as_mut().and_then(|a| {
+            a.sesion.parar.store(true, Relaxed);
+            if !a.sesion.estado().es_final() {
+                a.sesion.pasar_a(EstadoPipeline::Deteniendo);
+            }
+            a.hilo.take()
+        }),
+        Err(_) => None,
+    };
+    if let Some(h) = hilo {
+        let _ = h.join();
+    }
+}
+
+/// Corre `f` atrapando pánicos; si truena, registra el evento y devuelve `por_defecto`
+fn protegido<T>(nombre: &str, por_defecto: T, f: impl FnOnce() -> T) -> T {
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(p) => {
+            let texto = p.downcast_ref::<&str>().map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "pánico sin mensaje".into());
+            registro().emitir(0, Modulo::Jni, Nivel::Error, codigo::PANICO_ATRAPADO, format!("{nombre}: {texto}"), None);
+            por_defecto
+        }
+    }
+}
+
+fn a_java(env: &mut JNIEnv, texto: String) -> jstring {
+    env.new_string(texto).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+fn error_json(codigo: &str, mensaje: &str) -> String {
+    json!({"error": {"codigo": codigo, "mensaje": mensaje}}).to_string()
+}
 
 // ---------- JNI ----------
 
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env: JNIEnv, _yo: JObject, contexto: JObject) {
-    android_logger::init_once(android_logger::Config::default().with_tag("NepantlaMotor").with_max_level(log::LevelFilter::Info));
-    // cpal necesita el contexto de Android para hablar con AAudio
-    if let Ok(vm) = env.get_java_vm() {
-        if let Ok(global) = env.new_global_ref(contexto) {
-            unsafe { ndk_context::initialize_android_context(vm.get_java_vm_pointer() as *mut _, global.as_obj().as_raw() as *mut _) };
-            std::mem::forget(global); // Debe vivir mientras viva la app
+    protegido("nativeIniciar", (), || {
+        #[cfg(target_os = "android")]
+        {
+            android_logger::init_once(android_logger::Config::default().with_tag("NepantlaMotor").with_max_level(log::LevelFilter::Info));
+            // cpal y AAudio necesitan el contexto de Android
+            if let Ok(vm) = env.get_java_vm() {
+                if let Ok(global) = env.new_global_ref(contexto) {
+                    unsafe { ndk_context::initialize_android_context(vm.get_java_vm_pointer() as *mut _, global.as_obj().as_raw() as *mut _) };
+                    std::mem::forget(global); // Debe vivir mientras viva la app
+                }
+            }
         }
-    }
-    log::info!("Motor Nepantla iniciado");
+        #[cfg(not(target_os = "android"))]
+        let _ = (env, contexto);
+        registro().emitir(0, Modulo::Motor, Nivel::Info, codigo::MOTOR_INICIADO,
+            format!("Motor Nepantla {} listo", env!("CARGO_PKG_VERSION")), None);
+    })
 }
 
-/// Abre el archivo (descriptor `fd`, el motor se queda con él) y empieza a sonar.
-/// Devuelve un JSON con lo que detectó Symphonia, o {"error": "..."}.
+/// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
+/// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jstring {
-    let mut env = env;
-    let ext: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
-    detener();
-    let resultado = match reproducir(fd, &ext) {
-        Ok(info) => info,
-        Err(e) => format!("{{\"error\":\"{}\"}}", e.replace('"', "'")),
-    };
-    env.new_string(resultado).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean,
+) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
+        detener_actual();
+        if fd < 0 {
+            return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+        }
+        let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE);
+        let id = sesion.id;
+        #[cfg(target_os = "android")]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor ya es solo del motor
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            let para_hilo = sesion.clone();
+            let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
+                let s = para_hilo.clone();
+                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension))).is_err() {
+                    s.metricas.errores_fatales.fetch_add(1, Relaxed);
+                    s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
+                    s.pasar_a(EstadoPipeline::ErrorFatal);
+                }
+            });
+            match hilo {
+                Ok(h) => {
+                    if let Ok(mut a) = ACTUAL.lock() {
+                        *a = Some(Actual { sesion, hilo: Some(h) });
+                    }
+                    json!({"sesion": id}).to_string()
+                }
+                Err(e) => error_json("HILO_NO_CREADO", &e.to_string()),
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = (sesion, extension);
+            error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
+        }
+    });
+    a_java(&mut env, respuesta)
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(_env: JNIEnv, _yo: JObject, pausar: jboolean) {
-    if let Some(c) = MOTOR.lock().unwrap().as_ref() {
-        c.pausa.store(pausar != 0, Ordering::Relaxed);
-    }
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(_env: JNIEnv, _yo: JObject, pausa: jboolean) {
+    protegido("nativePausar", (), || {
+        if let Some(s) = sesion_actual() {
+            let pausar = pausa == JNI_TRUE;
+            if s.estado().es_final() || s.compartido.pausa.swap(pausar, Relaxed) == pausar {
+                return;
+            }
+            if s.compartido.listo.load(Relaxed) {
+                s.pasar_a(if pausar { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+            }
+            let (c, t) = if pausar { (codigo::REPRODUCCION_PAUSADA, "En pausa") } else { (codigo::REPRODUCCION_REANUDADA, "Reanudada") };
+            s.evento(Modulo::Motor, Nivel::Info, c, t, Some(json!({"posicion_ms": s.posicion_ms()})));
+        }
+    })
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeDetener(_env: JNIEnv, _yo: JObject) {
-    detener();
+    protegido("nativeDetener", (), detener_actual)
 }
 
+/// Foto del estado y las métricas de la sesión actual (JSON)
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePosicionMs(_env: JNIEnv, _yo: JObject) -> jlong {
-    match MOTOR.lock().unwrap().as_ref() {
-        Some(c) if c.frecuencia > 0 => (c.cuadros.load(Ordering::Relaxed) * 1000 / c.frecuencia as u64) as jlong,
-        _ => 0,
-    }
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeDuracionMs(_env: JNIEnv, _yo: JObject) -> jlong {
-    MOTOR.lock().unwrap().as_ref().map(|c| c.duracion_ms as jlong).unwrap_or(0)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeTerminado(_env: JNIEnv, _yo: JObject) -> jboolean {
-    MOTOR.lock().unwrap().as_ref().map(|c| c.terminado.load(Ordering::Relaxed) as jboolean).unwrap_or(1)
-}
-
-// ---------- Motor ----------
-
-fn detener() {
-    let anterior = MOTOR.lock().unwrap().take();
-    if let Some(mut c) = anterior {
-        c.parar.store(true, Ordering::Relaxed);
-        if let Some(h) = c.hilo.take() {
-            let _ = h.join();
-        }
-    }
-}
-
-fn reproducir(fd: i32, extension: &str) -> Result<String, String> {
-    let archivo = unsafe { File::from_raw_fd(fd) };
-    let fuente = MediaSourceStream::new(Box::new(archivo), Default::default());
-    let mut pista = Hint::new();
-    if !extension.is_empty() {
-        pista.with_extension(extension);
-    }
-    let sondeo = symphonia::default::get_probe()
-        .format(&pista, fuente, &FormatOptions::default(), &MetadataOptions::default())
-        .map_err(|e| format!("No se reconoce el formato: {e}"))?;
-    let mut formato = sondeo.format;
-    let pista = formato.default_track().ok_or("El archivo no tiene pista de audio")?.clone();
-    let parametros = pista.codec_params.clone();
-    let frecuencia = parametros.sample_rate.ok_or("Frecuencia desconocida")?;
-    let canales = parametros.channels.map(|c| c.count()).unwrap_or(2);
-    let bits = parametros.bits_per_sample.unwrap_or(0);
-    let duracion_ms = parametros.n_frames.map(|n| n * 1000 / frecuencia as u64).unwrap_or(0);
-    let codec = symphonia::default::get_codecs()
-        .get_codec(parametros.codec)
-        .map(|d| d.short_name)
-        .unwrap_or("desconocido");
-    let mut decodificador = symphonia::default::get_codecs()
-        .make(&parametros, &DecoderOptions::default())
-        .map_err(|e| format!("Symphonia no puede decodificar «{codec}»: {e}"))?;
-
-    // Salida AAudio a la frecuencia original, siempre estéreo
-    let anfitrion = cpal::default_host();
-    let dispositivo = anfitrion.default_output_device().ok_or("No hay salida de audio")?;
-    let config = cpal::StreamConfig {
-        channels: 2,
-        sample_rate: cpal::SampleRate(frecuencia),
-        buffer_size: cpal::BufferSize::Default,
-    };
-
-    // Búfer circular de ~1 s entre el decodificador y AAudio
-    let anillo = HeapRb::<f32>::new(frecuencia as usize * 2);
-    let (mut productor, mut consumidor) = anillo.split();
-
-    let parar = Arc::new(AtomicBool::new(false));
-    let pausa = Arc::new(AtomicBool::new(false));
-    let cuadros = Arc::new(AtomicU64::new(0));
-    let terminado = Arc::new(AtomicBool::new(false));
-
-    let (p2, c2) = (pausa.clone(), cuadros.clone());
-    let (parar_h, terminado_h) = (parar.clone(), terminado.clone());
-    let pista_id = pista.id;
-
-    let hilo = std::thread::Builder::new().name("nepantla-reproduccion".into()).spawn(move || {
-        let flujo = dispositivo.build_output_stream(
-            &config,
-            move |datos: &mut [f32], _| {
-                if p2.load(Ordering::Relaxed) {
-                    datos.fill(0.0);
-                    return;
-                }
-                let leidos = consumidor.pop_slice(datos);
-                datos[leidos..].fill(0.0);
-                c2.fetch_add((leidos / 2) as u64, Ordering::Relaxed);
-            },
-            |e| log::error!("Error de salida AAudio: {e}"),
-            None,
-        );
-        let flujo = match flujo {
-            Ok(f) => f,
-            Err(e) => {
-                log::error!("No se pudo abrir AAudio a {frecuencia} Hz: {e}");
-                terminado_h.store(true, Ordering::Relaxed);
-                return;
-            }
-        };
-        let _ = flujo.play();
-
-        let mut temporal: Vec<f32> = Vec::new();
-        'decodificar: while !parar_h.load(Ordering::Relaxed) {
-            let paquete = match formato.next_packet() {
-                Ok(p) => p,
-                Err(_) => break, // Fin del archivo (o error de lectura)
-            };
-            if paquete.track_id() != pista_id {
-                continue;
-            }
-            let decodificado = match decodificador.decode(&paquete) {
-                Ok(d) => d,
-                Err(e) => {
-                    log::warn!("Paquete dañado, se salta: {e}");
-                    continue;
-                }
-            };
-            let mut muestras = SampleBuffer::<f32>::new(decodificado.capacity() as u64, *decodificado.spec());
-            muestras.copy_interleaved_ref(decodificado);
-            // A estéreo: mono se duplica; más de 2 canales, se toman los 2 primeros
-            temporal.clear();
-            for cuadro in muestras.samples().chunks(canales.max(1)) {
-                let i = cuadro[0];
-                let d = if canales > 1 { cuadro[1] } else { cuadro[0] };
-                temporal.push(i);
-                temporal.push(d);
-            }
-            let mut enviados = 0;
-            while enviados < temporal.len() {
-                if parar_h.load(Ordering::Relaxed) {
-                    break 'decodificar;
-                }
-                enviados += productor.push_slice(&temporal[enviados..]);
-                if enviados < temporal.len() {
-                    std::thread::sleep(Duration::from_millis(5)); // Búfer lleno: esperar a AAudio
-                }
-            }
-        }
-        // Dejar que suene lo que queda en el búfer
-        while !parar_h.load(Ordering::Relaxed) && productor.occupied_len() > 0 {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        terminado_h.store(true, Ordering::Relaxed);
-        drop(flujo);
-    }).map_err(|e| e.to_string())?;
-
-    *MOTOR.lock().unwrap() = Some(Control {
-        parar,
-        pausa,
-        cuadros,
-        terminado,
-        frecuencia,
-        duracion_ms,
-        hilo: Some(hilo),
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEstado(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeEstado", "{}".to_string(), || match sesion_actual() {
+        Some(s) => s.foto().to_string(),
+        None => json!({"estado": EstadoPipeline::Inactivo}).to_string(),
     });
+    a_java(&mut env, texto)
+}
 
-    Ok(format!(
-        "{{\"codec\":\"{codec}\",\"frecuencia\":{frecuencia},\"bits\":{bits},\"canales\":{canales},\"duracionMs\":{duracion_ms}}}"
-    ))
+/// Eventos con id mayor a `desde` (JSON arreglo)
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEventos(mut env: JNIEnv, _yo: JObject, desde: jlong) -> jstring {
+    let texto = protegido("nativeEventos", "[]".to_string(), || {
+        serde_json::to_string(&registro().desde(desde.max(0) as u64)).unwrap_or_else(|_| "[]".into())
+    });
+    a_java(&mut env, texto)
+}
+
+/// Informe completo de la sesión actual o la última (JSON, o "null")
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeInforme(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeInforme", "null".to_string(), || match sesion_actual() {
+        Some(s) => serde_json::to_string(&s.informe()).unwrap_or_else(|_| "null".into()),
+        None => "null".into(),
+    });
+    a_java(&mut env, texto)
+}
+
+/// Nivel mínimo de los eventos que se guardan (0 rastreo … 4 error)
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo(_env: JNIEnv, _yo: JObject, nivel: jint) {
+    protegido("nativeNivelMinimo", (), || registro().fijar_nivel_minimo(Nivel::desde_u8(nivel.clamp(0, 4) as u8)))
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVersion(mut env: JNIEnv, _yo: JObject) -> jstring {
+    a_java(&mut env, env!("CARGO_PKG_VERSION").to_string())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn protegido_atrapa_panicos() {
+        let v = protegido("prueba", 7, || -> i32 { panic!("a propósito") });
+        assert_eq!(v, 7);
+        assert!(registro().desde(0).iter().any(|e| e.codigo == codigo::PANICO_ATRAPADO && e.descripcion.contains("a propósito")));
+    }
+
+    #[test]
+    fn error_json_es_valido() {
+        let v: serde_json::Value = serde_json::from_str(&error_json("X", "dice \"hola\"")).unwrap();
+        assert_eq!(v["error"]["codigo"], "X");
+    }
+
+    #[test]
+    fn detener_sin_sesion_no_truena() {
+        detener_actual();
+        assert!(sesion_actual().is_none() || sesion_actual().is_some());
+    }
 }

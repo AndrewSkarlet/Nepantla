@@ -1,0 +1,211 @@
+//! Eventos estructurados del motor.
+//!
+//! Regla de tiempo real: el callback de audio NUNCA llama aquí (ni registra,
+//! ni bloquea). Solo incrementa contadores atómicos; el hilo de la sesión los
+//! revisa y convierte los cambios en eventos.
+
+use serde::Serialize;
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::Instant;
+
+/// Máximo de eventos guardados en memoria (los más viejos se descartan)
+pub const CAPACIDAD_EVENTOS: usize = 1500;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[repr(u8)]
+pub enum Nivel {
+    #[serde(rename = "RASTREO")] Rastreo = 0,
+    #[serde(rename = "DEPURACION")] Depuracion = 1,
+    #[serde(rename = "INFO")] Info = 2,
+    #[serde(rename = "ADVERTENCIA")] Advertencia = 3,
+    #[serde(rename = "ERROR")] Error = 4,
+}
+
+impl Nivel {
+    pub fn desde_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Rastreo,
+            1 => Self::Depuracion,
+            2 => Self::Info,
+            3 => Self::Advertencia,
+            _ => Self::Error,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Modulo {
+    #[serde(rename = "MOTOR")] Motor,
+    #[serde(rename = "LECTOR")] Lector,
+    #[serde(rename = "DECODIFICADOR")] Decodificador,
+    #[serde(rename = "PCM")] Pcm,
+    #[serde(rename = "BUFER")] Bufer,
+    #[serde(rename = "SALIDA")] Salida,
+    #[serde(rename = "JNI")] Jni,
+}
+
+/// Códigos estables (no cambian entre versiones; la interfaz los traduce)
+pub mod codigo {
+    pub const MOTOR_INICIADO: &str = "MOTOR_INICIADO";
+    pub const SESION_INICIADA: &str = "SESION_INICIADA";
+    pub const ARCHIVO_ABIERTO: &str = "ARCHIVO_ABIERTO";
+    pub const FORMATO_DETECTADO: &str = "FORMATO_DETECTADO";
+    pub const DECODIFICADOR_CREADO: &str = "DECODIFICADOR_CREADO";
+    pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
+    pub const MULTICANAL_REDUCIDO: &str = "MULTICANAL_REDUCIDO";
+    pub const DISPOSITIVO_SALIDA_ELEGIDO: &str = "DISPOSITIVO_SALIDA_ELEGIDO";
+    pub const FLUJO_SALIDA_ABIERTO: &str = "FLUJO_SALIDA_ABIERTO";
+    pub const FLUJO_SALIDA_INICIADO: &str = "FLUJO_SALIDA_INICIADO";
+    pub const REMUESTREO_PROBABLE: &str = "REMUESTREO_PROBABLE_ANDROID";
+    pub const FRECUENCIA_NO_ACEPTADA: &str = "FRECUENCIA_NO_ACEPTADA";
+    pub const FORMATO_SALIDA_NO_ACEPTADO: &str = "FORMATO_SALIDA_NO_ACEPTADO";
+    pub const SUBDESBORDAMIENTO_BUFER: &str = "SUBDESBORDAMIENTO_BUFER";
+    pub const SUBDESBORDAMIENTO_SISTEMA: &str = "SUBDESBORDAMIENTO_SISTEMA";
+    pub const BUFER_LLENO: &str = "BUFER_LLENO";
+    pub const PAQUETE_DANADO: &str = "PAQUETE_DANADO";
+    pub const DECODIFICADOR_REINICIADO: &str = "DECODIFICADOR_REINICIADO";
+    pub const ERROR_DECODIFICADOR: &str = "ERROR_DECODIFICADOR";
+    pub const ERROR_LECTURA: &str = "ERROR_LECTURA";
+    pub const ARCHIVO_INCOMPLETO: &str = "ARCHIVO_INCOMPLETO";
+    pub const ERROR_SALIDA: &str = "ERROR_SALIDA";
+    pub const REPRODUCCION_PAUSADA: &str = "REPRODUCCION_PAUSADA";
+    pub const REPRODUCCION_REANUDADA: &str = "REPRODUCCION_REANUDADA";
+    pub const VACIANDO_BUFER: &str = "VACIANDO_BUFER";
+    pub const REPRODUCCION_COMPLETADA: &str = "REPRODUCCION_COMPLETADA";
+    pub const REPRODUCCION_DETENIDA: &str = "REPRODUCCION_DETENIDA";
+    pub const ERROR_FATAL: &str = "ERROR_FATAL";
+    pub const PANICO_ATRAPADO: &str = "PANICO_ATRAPADO";
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Evento {
+    pub id: u64,
+    pub sesion: u64,
+    /// Milisegundos monotónicos desde que se cargó el motor
+    pub t_ms: u64,
+    pub modulo: Modulo,
+    pub nivel: Nivel,
+    pub codigo: &'static str,
+    pub descripcion: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datos: Option<serde_json::Value>,
+}
+
+pub struct Registro {
+    eventos: Mutex<VecDeque<Evento>>,
+    siguiente_id: AtomicU64,
+    nivel_minimo: AtomicU8,
+    inicio: Instant,
+}
+
+impl Registro {
+    pub fn nuevo() -> Self {
+        Self {
+            eventos: Mutex::new(VecDeque::with_capacity(CAPACIDAD_EVENTOS)),
+            siguiente_id: AtomicU64::new(1),
+            nivel_minimo: AtomicU8::new(Nivel::Depuracion as u8),
+            inicio: Instant::now(),
+        }
+    }
+
+    pub fn ms(&self) -> u64 {
+        self.inicio.elapsed().as_millis() as u64
+    }
+
+    pub fn fijar_nivel_minimo(&self, nivel: Nivel) {
+        self.nivel_minimo.store(nivel as u8, Ordering::Relaxed);
+    }
+
+    pub fn nivel_minimo(&self) -> Nivel {
+        Nivel::desde_u8(self.nivel_minimo.load(Ordering::Relaxed))
+    }
+
+    /// Registra un evento (solo desde hilos que NO son de tiempo real)
+    pub fn emitir(
+        &self,
+        sesion: u64,
+        modulo: Modulo,
+        nivel: Nivel,
+        codigo: &'static str,
+        descripcion: impl Into<String>,
+        datos: Option<serde_json::Value>,
+    ) {
+        if nivel < self.nivel_minimo() {
+            return;
+        }
+        let evento = Evento {
+            id: self.siguiente_id.fetch_add(1, Ordering::Relaxed),
+            sesion,
+            t_ms: self.ms(),
+            modulo,
+            nivel,
+            codigo,
+            descripcion: descripcion.into(),
+            datos,
+        };
+        if let Ok(mut cola) = self.eventos.lock() {
+            if cola.len() >= CAPACIDAD_EVENTOS {
+                cola.pop_front();
+            }
+            cola.push_back(evento);
+        }
+    }
+
+    /// Eventos con id mayor a `desde` (para que la consola pida solo lo nuevo)
+    pub fn desde(&self, desde: u64) -> Vec<Evento> {
+        self.eventos.lock().map(|c| c.iter().filter(|e| e.id > desde).cloned().collect()).unwrap_or_default()
+    }
+
+    /// Todos los eventos de una sesión (para el informe)
+    pub fn de_sesion(&self, sesion: u64) -> Vec<Evento> {
+        self.eventos.lock().map(|c| c.iter().filter(|e| e.sesion == sesion).cloned().collect()).unwrap_or_default()
+    }
+}
+
+static REGISTRO: OnceLock<Registro> = OnceLock::new();
+
+pub fn registro() -> &'static Registro {
+    REGISTRO.get_or_init(Registro::nuevo)
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn respeta_nivel_minimo_y_capacidad() {
+        let r = Registro::nuevo();
+        r.fijar_nivel_minimo(Nivel::Info);
+        r.emitir(1, Modulo::Motor, Nivel::Depuracion, codigo::MOTOR_INICIADO, "no debe quedar", None);
+        r.emitir(1, Modulo::Motor, Nivel::Info, codigo::MOTOR_INICIADO, "sí queda", None);
+        assert_eq!(r.desde(0).len(), 1);
+        for _ in 0..(CAPACIDAD_EVENTOS + 50) {
+            r.emitir(2, Modulo::Bufer, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_BUFER, "x", None);
+        }
+        assert_eq!(r.desde(0).len(), CAPACIDAD_EVENTOS);
+    }
+
+    #[test]
+    fn ids_crecientes_y_filtro_por_sesion() {
+        let r = Registro::nuevo();
+        r.emitir(7, Modulo::Lector, Nivel::Info, codigo::ARCHIVO_ABIERTO, "a", None);
+        r.emitir(8, Modulo::Lector, Nivel::Info, codigo::ARCHIVO_ABIERTO, "b", None);
+        let todos = r.desde(0);
+        assert!(todos[0].id < todos[1].id);
+        assert_eq!(r.de_sesion(7).len(), 1);
+        assert_eq!(r.desde(todos[0].id).len(), 1);
+    }
+
+    #[test]
+    fn evento_se_serializa_con_codigos_en_espanol() {
+        let r = Registro::nuevo();
+        r.emitir(1, Modulo::Salida, Nivel::Advertencia, codigo::REMUESTREO_PROBABLE, "d", None);
+        let json = serde_json::to_string(&r.desde(0)).unwrap();
+        assert!(json.contains("\"ADVERTENCIA\""));
+        assert!(json.contains("\"SALIDA\""));
+        assert!(json.contains("REMUESTREO_PROBABLE_ANDROID"));
+        assert!(!json.contains("\"datos\"")); // None no aparece
+    }
+}
