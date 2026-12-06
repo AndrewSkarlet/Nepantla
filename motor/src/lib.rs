@@ -6,6 +6,9 @@
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
 //! función JNI atrapa los pánicos: un error del motor nunca cierra la app.
 
+// En la PC (pruebas) no existe la parte de Android: sus imports quedan sin usar
+#![cfg_attr(not(target_os = "android"), allow(unused_imports, dead_code))]
+
 pub mod contratos;
 pub mod decodificador;
 pub mod diagnostico;

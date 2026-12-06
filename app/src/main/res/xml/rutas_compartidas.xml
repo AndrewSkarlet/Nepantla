@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Solo la carpeta de informes de diagnóstico se puede compartir -->
+<paths>
+    <cache-path name="informes" path="informes/" />
+</paths>
