@@ -1,0 +1,302 @@
+//! Contratos de audio: cómo se describe y transporta el audio entre módulos.
+//!
+//! Vocabulario (para no confundir unidades):
+//! - **Muestra**: un valor de amplitud de UN canal.
+//! - **Frame (cuadro)**: una muestra por cada canal en el mismo instante.
+//!   En estéreo, 1 frame = 2 muestras.
+//! - **Byte**: tamaño en memoria = frames × canales × bytes por muestra.
+//!
+//! Y nunca se mezclan estos conceptos:
+//! - Profundidad de bits del ARCHIVO (p. ej. 24-bit) ≠ precisión de PROCESAMIENTO
+//!   (Float32 interno) ≠ formato de SALIDA (lo que acepta el backend).
+
+use serde::Serialize;
+
+/// Formato de cada muestra
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum FormatoMuestra {
+    #[serde(rename = "ENTERO_16")]
+    S16,
+    #[serde(rename = "ENTERO_24")]
+    S24,
+    #[serde(rename = "ENTERO_32")]
+    S32,
+    #[serde(rename = "FLOTANTE_32")]
+    F32,
+    #[serde(rename = "FLOTANTE_64")]
+    F64,
+}
+
+impl FormatoMuestra {
+    pub fn bytes(self) -> usize {
+        match self {
+            Self::S16 => 2,
+            Self::S24 => 3,
+            Self::S32 | Self::F32 => 4,
+            Self::F64 => 8,
+        }
+    }
+}
+
+/// Cómo se acomodan las muestras de varios canales en memoria
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum Entrelazado {
+    /// I D I D I D… (como lo pide AAudio)
+    #[serde(rename = "ENTRELAZADO")]
+    Entrelazado,
+    /// I I I… D D D… (como lo entregan algunos decodificadores)
+    #[serde(rename = "PLANAR")]
+    Planar,
+}
+
+/// Distribución de canales
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum DistribucionCanales {
+    #[serde(rename = "MONO")]
+    Mono,
+    #[serde(rename = "ESTEREO")]
+    Estereo,
+    #[serde(rename = "MULTICANAL")]
+    Multicanal(u16),
+    #[serde(rename = "DESCONOCIDA")]
+    Desconocida,
+}
+
+impl DistribucionCanales {
+    pub fn desde_cantidad(n: Option<u16>) -> Self {
+        match n {
+            Some(1) => Self::Mono,
+            Some(2) => Self::Estereo,
+            Some(n) if n > 2 => Self::Multicanal(n),
+            _ => Self::Desconocida,
+        }
+    }
+}
+
+/// Codificación de un flujo: PCM con un formato conocido o comprimida (códec)
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum Codificacion {
+    #[serde(rename = "PCM")]
+    Pcm(FormatoMuestra),
+    #[serde(rename = "COMPRIMIDA")]
+    Comprimida(String),
+}
+
+/// Características de un flujo de audio en una etapa del pipeline.
+/// `None` = no se sabe (nunca se usa 0 para "desconocido").
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DescriptorFlujo {
+    pub frecuencia: Option<u32>,
+    pub canales: Option<u16>,
+    pub distribucion: DistribucionCanales,
+    pub codificacion: Option<Codificacion>,
+    pub entrelazado: Option<Entrelazado>,
+    /// Bits del archivo de origen, si el formato los declara
+    pub bits_originales: Option<u32>,
+    /// Precisión con la que el motor procesa internamente
+    pub precision_procesamiento: Option<FormatoMuestra>,
+    pub duracion_frames: Option<u64>,
+}
+
+/// Un bloque de PCM que viaja entre etapas. Préstamo (sin copiar): no asigna memoria.
+pub struct BloqueAudio<'a> {
+    /// Muestras entrelazadas
+    pub muestras: &'a [f32],
+    pub canales: u16,
+    pub formato: FormatoMuestra,
+    /// Posición del primer frame del bloque, en frames desde el inicio
+    pub posicion_frames: u64,
+    /// true si hay un salto respecto al bloque anterior (paquete dañado, búsqueda…)
+    pub discontinuidad: bool,
+}
+
+impl BloqueAudio<'_> {
+    pub fn frames(&self) -> usize {
+        if self.canales == 0 { 0 } else { self.muestras.len() / self.canales as usize }
+    }
+    pub fn bytes(&self) -> usize {
+        self.muestras.len() * self.formato.bytes()
+    }
+}
+
+/// Información del archivo de origen
+#[derive(Clone, Debug, Serialize)]
+pub struct InfoOrigen {
+    pub contenedor: Option<String>,
+    pub codec: Option<String>,
+    pub frecuencia: Option<u32>,
+    pub bits: Option<u32>,
+    pub canales: Option<u16>,
+    pub distribucion: DistribucionCanales,
+    pub duracion_ms: Option<u64>,
+    pub duracion_frames: Option<u64>,
+    /// Id de la pista elegida (la predeterminada del archivo)
+    pub pista_seleccionada: Option<u32>,
+    pub pistas_totales: usize,
+    pub decodificador: String,
+}
+
+/// Lo que se pidió a la salida y lo que (si se sabe) aceptó de verdad
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct InfoSalida {
+    pub backend: String,
+    pub frecuencia_solicitada: Option<u32>,
+    pub frecuencia_aceptada: Option<u32>,
+    pub canales_solicitados: Option<u16>,
+    pub canales_aceptados: Option<u16>,
+    pub formato_solicitado: Option<String>,
+    pub formato_aceptado: Option<String>,
+    /// AAudio: EXCLUSIVO / COMPARTIDO (compartido = pasa por el mezclador de Android)
+    pub modo_compartido: Option<String>,
+    pub modo_rendimiento: Option<String>,
+    pub frames_por_rafaga: Option<i32>,
+    pub capacidad_bufer_frames: Option<i32>,
+    pub latencia_estimada_ms: Option<f64>,
+    /// Frecuencia del mezclador compartido de Android, medida con un flujo de sondeo
+    pub frecuencia_mezclador_sondeo: Option<u32>,
+    /// Configuraciones que el backend dice soportar (si las expone)
+    pub configuraciones_reportadas: Vec<String>,
+    pub notas: Vec<String>,
+}
+
+/// Estados del pipeline. Cada uno refleja lo que de verdad está pasando.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[repr(u8)]
+pub enum EstadoPipeline {
+    #[serde(rename = "INACTIVO")] Inactivo = 0,
+    #[serde(rename = "INICIALIZANDO")] Inicializando,
+    #[serde(rename = "LEYENDO")] Leyendo,
+    #[serde(rename = "DECODIFICANDO")] Decodificando,
+    #[serde(rename = "PROCESANDO")] Procesando,
+    #[serde(rename = "LLENANDO_BUFER")] LlenandoBufer,
+    #[serde(rename = "INICIANDO_SALIDA")] IniciandoSalida,
+    #[serde(rename = "REPRODUCIENDO")] Reproduciendo,
+    #[serde(rename = "EN_PAUSA")] EnPausa,
+    #[serde(rename = "VACIANDO")] Vaciando,
+    #[serde(rename = "COMPLETADO")] Completado,
+    #[serde(rename = "DETENIENDO")] Deteniendo,
+    #[serde(rename = "DETENIDO")] Detenido,
+    #[serde(rename = "ERROR_RECUPERABLE")] ErrorRecuperable,
+    #[serde(rename = "ERROR_FATAL")] ErrorFatal,
+}
+
+impl EstadoPipeline {
+    pub fn desde_u8(v: u8) -> Self {
+        use EstadoPipeline::*;
+        [Inactivo, Inicializando, Leyendo, Decodificando, Procesando, LlenandoBufer, IniciandoSalida,
+         Reproduciendo, EnPausa, Vaciando, Completado, Deteniendo, Detenido, ErrorRecuperable, ErrorFatal]
+            .get(v as usize).copied().unwrap_or(Inactivo)
+    }
+
+    pub fn es_final(self) -> bool {
+        matches!(self, Self::Completado | Self::Detenido | Self::ErrorFatal)
+    }
+
+    /// ¿Es válido pasar de `self` a `hacia`? (los estados finales solo vuelven a INICIALIZANDO)
+    pub fn puede_pasar_a(self, hacia: Self) -> bool {
+        use EstadoPipeline::*;
+        if self == hacia { return true; }
+        match self {
+            Completado | Detenido | ErrorFatal | Inactivo => matches!(hacia, Inicializando),
+            Deteniendo => matches!(hacia, Detenido | ErrorFatal),
+            _ => !matches!(hacia, Inactivo),
+        }
+    }
+}
+
+/// Error estructurado del motor
+#[derive(Clone, Debug, Serialize)]
+pub struct ErrorMotor {
+    pub codigo: &'static str,
+    pub mensaje: String,
+    pub recuperable: bool,
+}
+
+impl ErrorMotor {
+    pub fn fatal(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self { codigo, mensaje: mensaje.into(), recuperable: false }
+    }
+    pub fn recuperable(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self { codigo, mensaje: mensaje.into(), recuperable: true }
+    }
+}
+
+/// Política de canales de esta versión. No hay downmix: con más de 2 canales se
+/// usan los 2 primeros y se avisa (ADVERTENCIA), nunca en silencio.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum PoliticaCanales {
+    #[serde(rename = "MONO_DUPLICADO")] MonoDuplicado,
+    #[serde(rename = "ESTEREO_DIRECTO")] EstereoDirecto,
+    #[serde(rename = "MULTICANAL_REDUCIDO_SIN_DOWNMIX")] MulticanalReducido,
+}
+
+impl PoliticaCanales {
+    pub fn para(canales: usize) -> Self {
+        match canales {
+            0 | 1 => Self::MonoDuplicado,
+            2 => Self::EstereoDirecto,
+            _ => Self::MulticanalReducido,
+        }
+    }
+}
+
+/// Convierte muestras entrelazadas de `canales` canales a estéreo entrelazado
+/// según la política. Reusa `salida` (sin asignar si ya tiene capacidad).
+pub fn a_estereo(entrada: &[f32], canales: usize, salida: &mut Vec<f32>) -> PoliticaCanales {
+    let politica = PoliticaCanales::para(canales);
+    salida.clear();
+    let c = canales.max(1);
+    for cuadro in entrada.chunks_exact(c) {
+        let izq = cuadro[0];
+        let der = if c > 1 { cuadro[1] } else { cuadro[0] };
+        salida.push(izq);
+        salida.push(der);
+    }
+    politica
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn frames_y_bytes_de_un_bloque() {
+        let m = [0.0f32; 8];
+        let b = BloqueAudio { muestras: &m, canales: 2, formato: FormatoMuestra::F32, posicion_frames: 0, discontinuidad: false };
+        assert_eq!(b.frames(), 4);
+        assert_eq!(b.bytes(), 32);
+    }
+
+    #[test]
+    fn politica_de_canales() {
+        let mut s = Vec::new();
+        assert_eq!(a_estereo(&[0.5, 0.25], 1, &mut s), PoliticaCanales::MonoDuplicado);
+        assert_eq!(s, vec![0.5, 0.5, 0.25, 0.25]);
+        assert_eq!(a_estereo(&[0.1, 0.2, 0.3, 0.4], 2, &mut s), PoliticaCanales::EstereoDirecto);
+        assert_eq!(s, vec![0.1, 0.2, 0.3, 0.4]);
+        // 5.1: se toman los 2 primeros (sin downmix) y la política lo declara
+        assert_eq!(a_estereo(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, &mut s), PoliticaCanales::MulticanalReducido);
+        assert_eq!(s, vec![1.0, 2.0]);
+    }
+
+    #[test]
+    fn transiciones_de_estado() {
+        use EstadoPipeline::*;
+        assert!(Inactivo.puede_pasar_a(Inicializando));
+        assert!(!Inactivo.puede_pasar_a(Reproduciendo));
+        assert!(Reproduciendo.puede_pasar_a(EnPausa));
+        assert!(EnPausa.puede_pasar_a(Reproduciendo));
+        assert!(!Completado.puede_pasar_a(Reproduciendo));
+        assert!(Deteniendo.puede_pasar_a(Detenido));
+        assert!(!Deteniendo.puede_pasar_a(Reproduciendo));
+        for v in 0..15u8 {
+            assert_eq!(EstadoPipeline::desde_u8(v) as u8, v);
+        }
+    }
+
+    #[test]
+    fn distribucion_desconocida_no_es_cero() {
+        assert_eq!(DistribucionCanales::desde_cantidad(None), DistribucionCanales::Desconocida);
+        assert_eq!(DistribucionCanales::desde_cantidad(Some(6)), DistribucionCanales::Multicanal(6));
+    }
+}

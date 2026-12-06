@@ -1,0 +1,97 @@
+//! Parte del informe de diagnóstico que genera el motor (Kotlin le agrega los
+//! datos de la app y del teléfono). JSON versionado; lo desconocido es null.
+
+use serde::Serialize;
+
+use crate::contratos::{DescriptorFlujo, ErrorMotor, InfoOrigen, InfoSalida};
+use crate::diagnostico::eventos::Evento;
+use crate::diagnostico::metricas::FotoMetricas;
+
+pub const VERSION_ESQUEMA: u32 = 1;
+
+#[derive(Serialize)]
+pub struct InformeMotor {
+    pub version_esquema: u32,
+    pub version_motor: &'static str,
+    pub id_sesion: u64,
+    pub duracion_sesion_ms: u64,
+    pub estado_final: String,
+    pub motivo_terminacion: Option<String>,
+    pub origen: Option<InfoOrigen>,
+    pub decodificador: SeccionDecodificador,
+    pub pcm: Option<DescriptorFlujo>,
+    pub conversiones_aplicadas: Vec<String>,
+    pub dsp: SeccionDsp,
+    pub salida: Option<InfoSalida>,
+    pub metricas: FotoMetricas,
+    pub eventos: Vec<Evento>,
+    pub errores: Vec<ErrorMotor>,
+    pub limitaciones: Vec<String>,
+}
+
+#[derive(Serialize)]
+pub struct SeccionDecodificador {
+    pub backend: &'static str,
+    pub nombre: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct SeccionDsp {
+    pub activo: bool,
+    pub estado: &'static str,
+    pub modulos: Vec<String>,
+    pub formato_procesamiento: Option<String>,
+}
+
+impl SeccionDsp {
+    pub fn no_implementado() -> Self {
+        Self { activo: false, estado: "NO_IMPLEMENTADO", modulos: vec![], formato_procesamiento: None }
+    }
+}
+
+/// Limitaciones conocidas de esta versión (siempre van en el informe)
+pub fn limitaciones_base() -> Vec<String> {
+    vec![
+        "DSP no implementado: el audio pasa sin procesamiento".into(),
+        "Sin remuestreo propio: si el backend no acepta la frecuencia de origen, la sesión falla con un error explícito".into(),
+        "Multicanal sin downmix: con más de 2 canales se usan solo los 2 primeros".into(),
+        "Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android".into(),
+        "La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento".into(),
+        "No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API".into(),
+    ]
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::diagnostico::metricas::Metricas;
+
+    #[test]
+    fn informe_es_json_valido_con_nulls() {
+        let informe = InformeMotor {
+            version_esquema: VERSION_ESQUEMA,
+            version_motor: "0.2.0",
+            id_sesion: 3,
+            duracion_sesion_ms: 1500,
+            estado_final: "COMPLETADO".into(),
+            motivo_terminacion: Some("FIN_NORMAL".into()),
+            origen: None,
+            decodificador: SeccionDecodificador { backend: "symphonia", nombre: None },
+            pcm: None,
+            conversiones_aplicadas: vec![],
+            dsp: SeccionDsp::no_implementado(),
+            salida: None,
+            metricas: Metricas::nuevas().foto(None),
+            eventos: vec![],
+            errores: vec![],
+            limitaciones: limitaciones_base(),
+        };
+        let texto = serde_json::to_string(&informe).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&texto).unwrap();
+        assert_eq!(v["version_esquema"], 1);
+        assert!(v["origen"].is_null());
+        assert_eq!(v["dsp"]["estado"], "NO_IMPLEMENTADO");
+        assert!(v["metricas"]["frames_por_segundo"].is_null());
+        assert!(v["limitaciones"].as_array().unwrap().len() >= 5);
+    }
+}

@@ -1,25 +1,35 @@
 [package]
 name = "nepantla_motor"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Motor de audio de Nepantla: decodificación (Symphonia) y salida (AAudio)"
+description = "Motor de audio de Nepantla: decodificación (Symphonia), salida (AAudio directo o cpal/Oboe) y diagnóstico"
 
 [lib]
-crate-type = ["cdylib"]
+# cdylib: la librería para Android; rlib: para correr las pruebas en la PC/CI
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = "0.21"
 symphonia = { version = "0.5", features = ["all"] }
-# Oboe (C++) por dentro: se empaqueta libc++_shared.so junto al motor
-cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
 ringbuf = "0.4"
 log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Solo en Android: salida de audio y registro del sistema
+[target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.14"
 ndk-context = "0.1"
+# cpal usa Oboe (C++) por dentro: se empaqueta libc++_shared.so
+cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
+# AAudio directo (sin C++): expone la configuración que Android aceptó de verdad
+ndk = { version = "0.9", features = ["audio", "api-level-26"] }
 
 [profile.release]
 opt-level = 3
 lto = true
 codegen-units = 1
 strip = true
-panic = "abort"
+# "unwind" (no "abort"): un error interno del motor se atrapa en la frontera JNI
+# en lugar de cerrar la app
+panic = "unwind"
