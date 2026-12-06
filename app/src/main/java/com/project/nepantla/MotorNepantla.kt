@@ -3,6 +3,7 @@ package com.project.nepantla
 import android.content.Context
 import android.util.Log
 import androidx.annotation.Keep
+import org.json.JSONArray
 import org.json.JSONObject
 
 // ---------- Puente con el motor de audio nativo (Rust) ----------
@@ -11,8 +12,9 @@ import org.json.JSONObject
 // motor/. Si la app se compiló sin ella (p. ej. en una PC sin Rust), el motor
 // simplemente no está disponible y todo sigue funcionando con ExoPlayer.
 // @Keep: el optimizador (R8) no debe renombrar esta clase ni sus funciones
-// "external", porque el motor las busca por su nombre exacto
-// (Java_com_project_nepantla_MotorNepantla_...).
+// "external", porque el motor las busca por su nombre exacto.
+//
+// El motor responde en JSON. Lo desconocido llega como null (nunca como 0).
 @Keep
 object MotorNepantla {
     var disponible = false
@@ -20,6 +22,12 @@ object MotorNepantla {
     // Si no se pudo cargar, por qué (se muestra en el Laboratorio)
     var errorCarga: String? = null
         private set
+
+    // Backends de salida (deben coincidir con Backend::desde_entero en Rust)
+    enum class Backend(val valor: Int, val nombre: String, val descripcion: String) {
+        AAUDIO(0, "AAudio directo", "Consulta lo que Android aceptó de verdad"),
+        CPAL(1, "cpal / Oboe", "Más simple; no expone lo que aceptó Android")
+    }
 
     fun iniciar(context: Context) {
         if (disponible) return
@@ -34,60 +42,64 @@ object MotorNepantla {
         }
     }
 
-    data class InfoMotor(
-        val codec: String,
-        val frecuencia: Int,
-        val bits: Int,
-        val canales: Int,
-        val duracionMs: Long,
-        val error: String? = null
-    )
-
-    // Reproduce una canción con el motor Nepantla (Symphonia + AAudio)
-    fun reproducir(context: Context, cancion: Cancion): InfoMotor {
-        if (!disponible) return InfoMotor("", 0, 0, 0, 0, "El motor no está incluido en esta compilación")
+    // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
+    // La apertura del archivo y de la salida pasa en el hilo del motor:
+    // sus resultados se ven después en estado() y en los eventos.
+    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean): String? {
+        if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
             val descriptor = context.contentResolver.openFileDescriptor(cancion.uri, "r")
-                ?: return InfoMotor("", 0, 0, 0, 0, "No se pudo abrir el archivo")
-            val extension = context.contentResolver.getType(cancion.uri)?.substringAfter('/') ?: ""
+                ?: return "Android no pudo abrir el archivo"
+            val mime = context.contentResolver.getType(cancion.uri)?.substringAfter('/') ?: ""
+            val extension = extensionDe(mime).ifEmpty { cancion.uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            val json = JSONObject(nativeReproducir(descriptor.detachFd(), extensionDe(extension)))
-            if (json.has("error")) {
-                InfoMotor("", 0, 0, 0, 0, json.getString("error"))
-            } else {
-                InfoMotor(
-                    codec = json.getString("codec"),
-                    frecuencia = json.getInt("frecuencia"),
-                    bits = json.getInt("bits"),
-                    canales = json.getInt("canales"),
-                    duracionMs = json.getLong("duracionMs")
-                )
-            }
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo))
+            r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
-            InfoMotor("", 0, 0, 0, 0, e.message ?: "Error desconocido")
+            e.message ?: "Error desconocido"
         }
     }
 
     private fun extensionDe(mime: String) = when (mime) {
         "flac", "x-flac" -> "flac"
-        "mpeg" -> "mp3"
-        "mp4", "x-m4a", "aac" -> "m4a"
-        "wav", "x-wav" -> "wav"
-        "ogg" -> "ogg"
-        else -> mime
+        "mpeg", "mp3" -> "mp3"
+        "mp4", "x-m4a", "aac", "m4a" -> "m4a"
+        "wav", "x-wav", "wave" -> "wav"
+        "ogg", "vorbis" -> "ogg"
+        "opus" -> "opus"
+        "aiff", "x-aiff" -> "aiff"
+        else -> ""
     }
 
-    fun pausar(pausa: Boolean) { if (disponible) nativePausar(pausa) }
-    fun detener() { if (disponible) nativeDetener() }
-    fun posicionMs(): Long = if (disponible) nativePosicionMs() else 0
-    fun duracionMs(): Long = if (disponible) nativeDuracionMs() else 0
-    fun terminado(): Boolean = !disponible || nativeTerminado()
+    fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
+    fun detener() { if (disponible) runCatching { nativeDetener() } }
+
+    fun estado(): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeEstado()) }.getOrNull()
+
+    fun eventos(desde: Long): JSONArray =
+        if (!disponible) JSONArray() else runCatching { JSONArray(nativeEventos(desde)) }.getOrDefault(JSONArray())
+
+    fun informe(): JSONObject? =
+        if (!disponible) null else runCatching { nativeInforme().takeIf { it != "null" }?.let(::JSONObject) }.getOrNull()
+
+    // Nivel mínimo que el motor guarda: 0 rastreo, 1 depuración, 2 info, 3 advertencia, 4 error
+    fun nivelMinimo(nivel: Int) { if (disponible) runCatching { nativeNivelMinimo(nivel) } }
+
+    fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean): String
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
-    @Keep private external fun nativePosicionMs(): Long
-    @Keep private external fun nativeDuracionMs(): Long
-    @Keep private external fun nativeTerminado(): Boolean
+    @Keep private external fun nativeEstado(): String
+    @Keep private external fun nativeEventos(desde: Long): String
+    @Keep private external fun nativeInforme(): String
+    @Keep private external fun nativeNivelMinimo(nivel: Int)
+    @Keep private external fun nativeVersion(): String
 }
+
+// Lectura cómoda de JSON: null si falta o es null (nunca inventa 0)
+fun JSONObject.textoONulo(clave: String): String? = if (isNull(clave)) null else optString(clave)
+fun JSONObject.largoONulo(clave: String): Long? = if (isNull(clave)) null else optLong(clave)
+fun JSONObject.decimalONulo(clave: String): Double? = if (isNull(clave)) null else optDouble(clave).takeIf { !it.isNaN() }

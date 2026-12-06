@@ -18,6 +18,14 @@ fun datoFirma(clave: String, variable: String): String? =
     firmaLocal.getProperty(clave) ?: System.getenv(variable)?.takeIf { it.isNotBlank() }
 val archivoFirma = datoFirma("archivo", "FIRMA_ARCHIVO")?.let { file(it) }?.takeIf { it.exists() }
 
+// Commit actual (vacío si git no está disponible, p. ej. en una PC sin git en el PATH)
+val commitGit: String = runCatching {
+    providers.exec {
+        commandLine("git", "rev-parse", "--short", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+}.getOrDefault("")
+
 android {
     namespace = "com.project.nepantla"
     compileSdk {
@@ -32,6 +40,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Commit de git con el que se compiló (va en los informes de diagnóstico)
+        buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
     }
 
     signingConfigs {
@@ -74,6 +84,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
