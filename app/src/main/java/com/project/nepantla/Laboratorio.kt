@@ -2,6 +2,8 @@ package com.project.nepantla
 
 import android.content.ClipData
 import android.media.AudioManager
+import android.os.Build
+import androidx.compose.ui.graphics.luminance
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -163,10 +165,20 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val activo = estadoMotor in ESTADOS_ACTIVOS
     val pausado = estadoMotor == "EN_PAUSA"
 
+    // Colores fijos del sistema (Material You de Android), no los de la portada:
+    // el tema de la portada usa superficies transparentes y aquí se leen datos
+    val oscuroLab = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
+    val esquemaSistema = remember(oscuroLab) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (oscuroLab) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else if (oscuroLab) darkColorScheme() else lightColorScheme()
+    }
+
     Dialog(
         onDismissRequest = onCerrar,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+      MaterialTheme(colorScheme = esquemaSistema) {
         BarrasDeHoja()
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -196,6 +208,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                 exclusivo = exclusivo, onExclusivo = { exclusivo = it },
                                 activo = activo
                             )
+                            Spacer(Modifier.height(14.dp))
+                            ArchivosDePrueba()
                             Spacer(Modifier.height(14.dp))
                             ControlesRemuestreo(
                                 config = configRem,
@@ -269,6 +283,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
             }
         }
         informeAbierto?.let { VistaPreviaInforme(it, onCerrar = { informeAbierto = null }) }
+      }
     }
 }
 
@@ -400,6 +415,34 @@ private fun Controles(
             }
             Switch(checked = exclusivo, onCheckedChange = onExclusivo)
         }
+    }
+}
+
+@Composable
+private fun ArchivosDePrueba() {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var trabajando by remember { mutableStateOf(false) }
+    var resultado by remember { mutableStateOf<String?>(null) }
+    Text("Archivos de prueba", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+    Text(
+        "Tres WAV con la misma señal (tonos + barrido, 44.1 kHz, 30 s): PCM 16 bits, PCM 24 bits y Float 32 bits. Ponlos a sonar y pruébalos aquí con las mismas opciones.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+    )
+    FilledTonalButton(
+        enabled = MotorNepantla.disponible && !trabajando,
+        onClick = {
+            trabajando = true
+            alcance.launch {
+                resultado = withContext(Dispatchers.IO) { MotorNepantla.generarPruebas(context) }
+                trabajando = false
+            }
+        }
+    ) { Text(if (trabajando) "Creando…" else "Crear archivos de prueba") }
+    resultado?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     }
 }
 
@@ -649,8 +692,10 @@ private fun Formatos(foto: JSONObject?) {
     Filas("Archivo de origen", listOf(
         "Contenedor" to origen.t("contenedor"),
         "Códec" to origen.t("codec"),
+        "Formato de muestra" to origen.t("formato_muestra"),
         "Frecuencia" to hz(origen, "frecuencia"),
         "Profundidad" to (origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO),
+        "A Float32" to origen.t("conversion_pcm"),
         "Canales" to "${origen.t("canales")} · ${origen.t("distribucion")}",
         "Pista" to "${origen.t("pista_seleccionada")} de ${origen?.optInt("pistas_totales") ?: DESCONOCIDO}"
     ))
@@ -678,7 +723,8 @@ private fun Formatos(foto: JSONObject?) {
             "Elegido" to r.optString("descripcion"),
             "Motor" to (r.textoONulo("motor") ?: "—"),
             "Frecuencias" to "${textoKhz(r.optInt("entrada_hz"))} → ${textoKhz(r.optInt("salida_hz"))}",
-            "Retardo del filtro" to (r.decimalONulo("retardo_frames")?.let { numero(it, 1, " frames") } ?: DESCONOCIDO)
+            "Retardo del filtro" to (r.decimalONulo("retardo_frames")?.let { numero(it, 1, " frames") } ?: DESCONOCIDO),
+            "Vaciado final" to (r.textoONulo("vaciado")?.let { v -> "$v${r.largoONulo("frames_vaciado")?.let { " · $it frames" } ?: ""}" } ?: "—")
         ) + (r.textoONulo("nota")?.let { listOf("Nota" to it) } ?: emptyList()))
     }
     Filas("Pedido a la salida", listOf(
@@ -695,13 +741,15 @@ private fun Formatos(foto: JSONObject?) {
         "Rendimiento" to salida.t("modo_rendimiento"),
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
-        "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms")
+        "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),
+        "Dispositivo (id)" to salida.t("dispositivo_id"),
+        "MMAP" to (salida?.let { if (it.isNull("mmap_en_uso")) "No consultable (API pública)" else if (it.optBoolean("mmap_en_uso")) "Sí" else "No" } ?: DESCONOCIDO)
     ))
     Filas("Android", listOf(
         "Mezclador (sondeo)" to hz(salida, "frecuencia_mezclador_sondeo"),
         "Frecuencia nativa" to (am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let { textoKhz(it) } ?: DESCONOCIDO),
         "Frames por búfer" to (am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: DESCONOCIDO),
-        "Al DAC" to "No verificable desde la app"
+        "Al DAC" to "No verificado: Android no da evidencia de lo que recibe el DAC"
     ))
     salida?.optJSONArray("notas")?.takeIf { it.length() > 0 }?.let { n ->
         Filas("Notas", (0 until n.length()).map { "•" to n.getString(it) })

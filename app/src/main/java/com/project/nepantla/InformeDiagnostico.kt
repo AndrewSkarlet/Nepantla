@@ -190,12 +190,14 @@ object InformeDiagnostico {
         appendLine()
         appendLine("== Formato por etapa ==")
         appendLine("Origen:  ${v(origen, "contenedor")} · ${v(origen, "codec")} · ${v(origen, "frecuencia", " Hz")} · ${v(origen, "bits", " bits")} · ${v(origen, "canales")} canales")
-        appendLine("Decodificador: ${v(origen, "decodificador")}")
+        appendLine("  Formato de muestra del archivo: ${v(origen, "formato_muestra")}")
+        appendLine("Decodificador: ${v(origen, "decodificador")} · ${v(origen, "conversion_pcm")}")
         appendLine("PCM interno: ${v(pcm, "frecuencia", " Hz")} · ${v(pcm, "canales")} canales · precisión ${v(pcm, "precision_procesamiento")}")
         if (rem != null) {
             appendLine("Remuestreo del motor: ${v(rem, "estado")} · ${v(rem, "descripcion")}")
             if (rem.optString("estado") == "ACTIVO") {
                 appendLine("  ${v(rem, "motor")} · ${v(rem, "entrada_hz", " Hz")} → ${v(rem, "salida_hz", " Hz")} · retardo ${v(rem, "retardo_frames", " frames")}")
+                appendLine("  Vaciado final: ${v(rem, "vaciado")} · ${v(rem, "frames_vaciado", " frames")}")
             }
             rem.textoONulo("nota")?.let { appendLine("  Nota: $it") }
         }
@@ -205,7 +207,9 @@ object InformeDiagnostico {
         appendLine("  Formato pedido ${v(salida, "formato_solicitado")} · aceptado ${v(salida, "formato_aceptado")}")
         appendLine("  Modo ${v(salida, "modo_compartido")} · rendimiento ${v(salida, "modo_rendimiento")} · ráfaga ${v(salida, "frames_por_rafaga")} frames")
         appendLine("  Mezclador (sondeo) ${v(salida, "frecuencia_mezclador_sondeo", " Hz")} · latencia ${v(salida, "latencia_estimada_ms", " ms")} [estimado]")
+        appendLine("  Dispositivo AAudio (id) ${v(salida, "dispositivo_id")} · MMAP ${if (salida == null || salida.isNull("mmap_en_uso")) "no consultable" else salida.optBoolean("mmap_en_uso").toString()}")
         salida?.optJSONArray("notas")?.let { n -> for (i in 0 until n.length()) appendLine("  Nota: ${n.getString(i)}") }
+        motor.optJSONObject("dac")?.let { appendLine("DAC físico: ${if (it.optBoolean("verificado")) "verificado" else "NO verificado"} · ${it.optString("nota")}") }
         motor.optJSONArray("conversiones_aplicadas")?.let { c ->
             appendLine("Conversiones:")
             for (i in 0 until c.length()) appendLine("  • ${c.getString(i)}")
