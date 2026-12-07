@@ -13,7 +13,7 @@ import androidx.core.view.WindowCompat
 // los íconos que ya tiene la pantalla de atrás (los que marca la portada en el
 // reproductor, los del tema en el resto): así no parpadean al abrir una hoja.
 @Composable
-fun BarrasDeHoja(ajustarBordes: Boolean = true) {
+fun BarrasDeHoja(ajustarBordes: Boolean = true, iconosOscuros: Boolean? = null) {
     val vista = LocalView.current
     val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     val iconosClaros = EstadoUI.iconosClarosActuales
@@ -23,7 +23,8 @@ fun BarrasDeHoja(ajustarBordes: Boolean = true) {
             .firstOrNull()?.window ?: return@SideEffect
         if (ajustarBordes) WindowCompat.setDecorFitsSystemWindows(ventana, false)
         WindowCompat.getInsetsController(ventana, vista).apply {
-            isAppearanceLightStatusBars = !iconosClaros
+            // iconosOscuros: la pantalla decide (p. ej. el Laboratorio con su propio tema)
+            isAppearanceLightStatusBars = iconosOscuros ?: !iconosClaros
             isAppearanceLightNavigationBars = !oscuro // Barra de gestos legible sobre la hoja
         }
     }

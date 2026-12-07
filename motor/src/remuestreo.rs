@@ -82,6 +82,19 @@ pub trait Convertidor: Send {
     fn motor(&self) -> String;
 }
 
+/// Decide la frecuencia de salida y si el motor remuestrea. Pura (se prueba sin teléfono).
+/// Devuelve (frecuencia de salida, estado): ACTIVO | NO_NECESARIO | NO_SOLICITADO | SIN_DESTINO
+pub fn decidir(r: Remuestreador, frecuencia: u32, mezclador: Option<u32>) -> (u32, &'static str) {
+    if r == Remuestreador::Ninguno {
+        return (frecuencia, "NO_SOLICITADO");
+    }
+    match mezclador {
+        None => (frecuencia, "SIN_DESTINO"),
+        Some(m) if m == frecuencia => (frecuencia, "NO_NECESARIO"),
+        Some(m) => (m, "ACTIVO"),
+    }
+}
+
 pub fn crear(r: Remuestreador, entrada_hz: u32, salida_hz: u32) -> Result<Option<Box<dyn Convertidor>>, String> {
     if entrada_hz == salida_hz || r == Remuestreador::Ninguno {
         return Ok(None);
@@ -358,6 +371,16 @@ mod pruebas {
             Remuestreador::RubatoFft,
             Remuestreador::RubatoSinc { longitud: 256 },
         ]
+    }
+
+    #[test]
+    fn decision_de_remuestreo() {
+        let s = Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false };
+        assert_eq!(decidir(s, 44_100, Some(48_000)), (48_000, "ACTIVO"));
+        assert_eq!(decidir(s, 48_000, Some(48_000)), (48_000, "NO_NECESARIO"));
+        assert_eq!(decidir(s, 96_000, Some(48_000)), (48_000, "ACTIVO"));
+        assert_eq!(decidir(s, 96_000, None), (96_000, "SIN_DESTINO"));
+        assert_eq!(decidir(Remuestreador::Ninguno, 44_100, Some(48_000)), (44_100, "NO_SOLICITADO"));
     }
 
     #[test]

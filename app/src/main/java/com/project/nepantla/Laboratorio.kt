@@ -117,6 +117,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     var versionHistorial by remember { mutableIntStateOf(0) }
     // Canción con la que se lanzó la prueba (para el historial)
     var cancionSesion by remember { mutableStateOf<Cancion?>(null) }
+    // Sesión que lanzó el Laboratorio (al salir solo se detiene esa, no la del reproductor)
+    var sesionLab by remember { mutableLongStateOf(-1L) }
     val eventos = remember { mutableStateListOf<JSONObject>() }
     var ultimoEvento by remember { mutableLongStateOf(0L) }
     val historiaBufer = remember { mutableStateListOf<Float>() }
@@ -154,9 +156,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
         onDispose {
             // Detener y guardar fuera del hilo de la interfaz
             val c = cancionSesion
+            val propia = sesionLab
             Thread {
-                MotorNepantla.detener()
-                HistorialMotor.guardarSiFalta(context.applicationContext, c)
+                MotorNepantla.detenerSi(propia)
+                if (propia >= 0) HistorialMotor.guardarSiFalta(context.applicationContext, c)
             }.start()
         }
     }
@@ -179,7 +182,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
       MaterialTheme(colorScheme = esquemaSistema) {
-        BarrasDeHoja()
+        // Íconos de la barra según el fondo del Laboratorio (oscuros sobre fondo claro)
+        BarrasDeHoja(iconosOscuros = !oscuroLab)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(Modifier.fillMaxSize().systemBarsPadding()) {
                 Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -247,6 +251,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                     MotorNepantla.detener()
                                     if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
                                     MotorNepantla.reproducir(context, c, backend, exclusivo, configRem)
+                                        .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
                                 }
                             }
                         }
@@ -426,21 +431,34 @@ private fun ArchivosDePrueba() {
     var resultado by remember { mutableStateOf<String?>(null) }
     Text("Archivos de prueba", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
     Text(
-        "Tres WAV con la misma señal (tonos + barrido, 44.1 kHz, 30 s): PCM 16 bits, PCM 24 bits y Float 32 bits. Ponlos a sonar y pruébalos aquí con las mismas opciones.",
+        "Formatos: tres WAV de 44.1 kHz (16, 24 y 32 bits flotante). Frecuencias: cuatro WAV de 24 bits a 44.1, 48, 96 y 192 kHz con tonos, barrido, señal muy baja y casi a escala completa. Todos de 30 s.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
     )
-    FilledTonalButton(
-        enabled = MotorNepantla.disponible && !trabajando,
-        onClick = {
-            trabajando = true
-            alcance.launch {
-                resultado = withContext(Dispatchers.IO) { MotorNepantla.generarPruebas(context) }
-                trabajando = false
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(
+            enabled = MotorNepantla.disponible && !trabajando,
+            onClick = {
+                trabajando = true
+                alcance.launch {
+                    resultado = withContext(Dispatchers.IO) { MotorNepantla.generarPruebas(context) }
+                    trabajando = false
+                }
             }
-        }
-    ) { Text(if (trabajando) "Creando…" else "Crear archivos de prueba") }
+        ) { Text("16 / 24 / 32 bits") }
+        FilledTonalButton(
+            enabled = MotorNepantla.disponible && !trabajando,
+            onClick = {
+                trabajando = true
+                alcance.launch {
+                    resultado = withContext(Dispatchers.IO) { MotorNepantla.generarPruebasFrecuencia(context) }
+                    trabajando = false
+                }
+            }
+        ) { Text("44.1 a 192 kHz") }
+    }
+    if (trabajando) Text("Creando…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     resultado?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     }
