@@ -8,13 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
 
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::{Decoder, DecoderOptions};
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as ErrorSym;
-use symphonia::core::formats::{FormatOptions, FormatReader};
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use crate::contratos::{DistribucionCanales, ErrorMotor, InfoOrigen};
 use crate::diagnostico::eventos::{codigo, Nivel};
@@ -56,8 +55,8 @@ impl<R: Read + Seek + Send + Sync> MediaSource for LectorContado<R> {
 }
 
 pub struct Abierto {
-    pub formato: Box<dyn FormatReader>,
-    pub decodificador: Box<dyn Decoder>,
+    pub formato: Box<dyn FormatReader + 'static>,
+    pub decodificador: Box<dyn AudioDecoder>,
     pub info: InfoOrigen,
     pub pista: u32,
 }
@@ -69,23 +68,28 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
     if !extension.is_empty() {
         pista.with_extension(extension);
     }
-    let sondeo = symphonia::default::get_probe()
-        .format(&pista, flujo, &FormatOptions::default(), &MetadataOptions::default())
+    let formato = symphonia::default::get_probe()
+        .probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default())
         .map_err(|e| ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Symphonia no reconoce el formato: {e}")))?;
-    let formato = sondeo.format;
     let pistas_totales = formato.tracks().len();
     let elegida = formato
-        .default_track()
+        .default_track(TrackType::Audio)
         .ok_or_else(|| ErrorMotor::fatal("SIN_PISTA_DE_AUDIO", "El archivo no tiene pista de audio"))?
         .clone();
-    let p = &elegida.codec_params;
+    let p = elegida
+        .codec_params
+        .as_ref()
+        .and_then(|c| c.audio())
+        .ok_or_else(|| ErrorMotor::fatal("SIN_PISTA_DE_AUDIO", "La pista no tiene parámetros de audio"))?
+        .clone();
     let registro_codecs = symphonia::default::get_codecs();
-    let codec = registro_codecs.get_codec(p.codec).map(|d| d.short_name.to_string());
+    let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
     let decodificador = registro_codecs
-        .make(p, &DecoderOptions::default())
+        .make_audio_decoder(&p, &AudioDecoderOptions::default())
         .map_err(|e| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Symphonia no puede decodificar «{}»: {e}", codec.clone().unwrap_or_else(|| "desconocido".into()))))?;
-    let canales = p.channels.map(|c| c.count() as u16);
+    let canales = p.channels.as_ref().map(|c| c.count() as u16);
     let frecuencia = p.sample_rate;
+    let duracion_frames = elegida.num_frames;
     let info = InfoOrigen {
         contenedor: if extension.is_empty() { None } else { Some(extension.to_uppercase()) },
         codec,
@@ -93,14 +97,14 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         bits: p.bits_per_sample,
         canales,
         distribucion: DistribucionCanales::desde_cantidad(canales),
-        duracion_ms: match (p.n_frames, frecuencia) {
+        duracion_ms: match (duracion_frames, frecuencia) {
             (Some(n), Some(f)) if f > 0 => Some(n * 1000 / f as u64),
             _ => None,
         },
-        duracion_frames: p.n_frames,
+        duracion_frames,
         pista_seleccionada: Some(elegida.id),
         pistas_totales,
-        decodificador: "symphonia 0.5".into(),
+        decodificador: "symphonia 0.6".into(),
     };
     Ok(Abierto { formato, decodificador, info, pista: elegida.id })
 }
@@ -137,7 +141,7 @@ pub fn decodificar(
     mut aviso: impl FnMut(&'static str, Nivel, String),
 ) -> FinDecodificacion {
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
-    let mut muestras: Option<SampleBuffer<f32>> = None;
+    let mut muestras: Vec<f32> = Vec::with_capacity(16 * 1024);
     let mut ventana_frames = 0u64;
     let mut ventana_ns = 0u64;
 
@@ -147,9 +151,9 @@ pub fn decodificar(
         }
         let t_lectura = Instant::now();
         let paquete = match abierto.formato.next_packet() {
-            Ok(p) => p,
-            // Symphonia avisa el final del archivo con UnexpectedEof
-            Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
+            Ok(Some(p)) => p,
+            // 0.6: el final normal del archivo es Ok(None)
+            Ok(None) => {
                 let obtenidos = metricas.frames_decodificados.load(Relaxed);
                 return match abierto.info.duracion_frames {
                     // Faltan más de 0.5 % de los frames declarados: archivo truncado
@@ -157,6 +161,14 @@ pub fn decodificar(
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos }
                     }
                     _ => FinDecodificacion::FinNormal,
+                };
+            }
+            // 0.6: un fin de archivo inesperado es un archivo cortado
+            Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
+                let obtenidos = metricas.frames_decodificados.load(Relaxed);
+                return FinDecodificacion::ArchivoIncompleto {
+                    esperados: abierto.info.duracion_frames.unwrap_or(obtenidos),
+                    obtenidos,
                 };
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
@@ -169,7 +181,7 @@ pub fn decodificar(
             Err(e) => return FinDecodificacion::ErrorFatal(e.to_string()),
         };
         let ns_lectura = t_lectura.elapsed().as_nanos() as u64;
-        if paquete.track_id() != abierto.pista {
+        if paquete.track_id != abierto.pista {
             continue;
         }
 
@@ -198,17 +210,11 @@ pub fn decodificar(
                 return FinDecodificacion::ErrorFatal(e.to_string());
             }
         };
-        let spec = *decodificado.spec();
-        let capacidad = decodificado.capacity() as u64;
-        // Se reusa el búfer de conversión (solo se crea de nuevo si no alcanza)
-        let necesita_nuevo = muestras.as_ref().map_or(true, |b| b.capacity() < capacidad as usize * spec.channels.count());
-        if necesita_nuevo {
-            muestras = Some(SampleBuffer::<f32>::new(capacidad, spec));
-        }
-        let buf = muestras.as_mut().expect("búfer recién creado");
-        buf.copy_interleaved_ref(decodificado);
-        let canales = spec.channels.count().max(1);
-        let frames = (buf.samples().len() / canales) as u64;
+        let canales = decodificado.spec().channels().count().max(1);
+        // Se reusa el vector (solo crece si no alcanza: sin asignar en cada paquete)
+        muestras.resize(decodificado.samples_interleaved(), 0.0);
+        decodificado.copy_to_slice_interleaved(&mut muestras[..]);
+        let frames = (muestras.len() / canales) as u64;
         let ns_decodificacion = t_decodificacion.elapsed().as_nanos() as u64;
         metricas.registrar_paquete(ns_decodificacion, frames);
 
@@ -224,7 +230,7 @@ pub fn decodificar(
             ventana_ns = 0;
         }
 
-        if !entregar(buf.samples(), canales) {
+        if !entregar(&muestras, canales) {
             return FinDecodificacion::Detenido;
         }
     }

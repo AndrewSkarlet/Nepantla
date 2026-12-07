@@ -16,7 +16,22 @@ use crate::decodificador::{self, FinDecodificacion, LectorContado};
 use crate::diagnostico::eventos::{codigo, registro, Modulo, Nivel};
 use crate::diagnostico::informe::{self, InformeMotor, SeccionDecodificador, SeccionDsp};
 use crate::diagnostico::metricas::{frames_a_ms, CapacidadBackend, Metricas};
+use crate::remuestreo::Remuestreador;
 use crate::salida::{Backend, Compartido};
+
+/// Qué pasó con la conversión de frecuencia en esta sesión
+#[derive(Clone, Debug, Serialize)]
+pub struct InfoRemuestreo {
+    pub solicitado: Remuestreador,
+    pub descripcion: String,
+    /// ACTIVO | NO_NECESARIO | NO_SOLICITADO | SIN_DESTINO | ERROR
+    pub estado: &'static str,
+    pub motor: Option<String>,
+    pub entrada_hz: u32,
+    pub salida_hz: u32,
+    pub retardo_frames: Option<f64>,
+    pub nota: Option<String>,
+}
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
 
@@ -30,12 +45,14 @@ pub struct Datos {
     pub errores: Vec<ErrorMotor>,
     pub limitaciones_extra: Vec<String>,
     pub motivo: Option<String>,
+    pub remuestreo: Option<InfoRemuestreo>,
 }
 
 pub struct Sesion {
     pub id: u64,
     pub backend: Backend,
     pub exclusivo: bool,
+    pub remuestreador: Remuestreador,
     pub inicio: Instant,
     pub fin_ms: AtomicU64,
     pub estado: AtomicU8,
@@ -43,16 +60,21 @@ pub struct Sesion {
     pub compartido: Arc<Compartido>,
     pub metricas: Arc<Metricas>,
     pub datos: Mutex<Datos>,
+    /// Frecuencia del archivo
     pub frecuencia: AtomicU64,
+    /// Frecuencia que llega al búfer y a la salida (igual a la del archivo si no hay remuestreo)
+    pub frecuencia_salida: AtomicU64,
 }
 
 impl Sesion {
-    pub fn nueva(backend: Backend, exclusivo: bool) -> Arc<Self> {
+    pub fn nueva(backend: Backend, exclusivo: bool, remuestreador: Remuestreador) -> Arc<Self> {
         let metricas = Arc::new(Metricas::nuevas());
         Arc::new(Self {
             id: SIGUIENTE_SESION.fetch_add(1, Relaxed),
             backend,
-            exclusivo,
+            // El modo exclusivo solo existe en AAudio directo
+            exclusivo: exclusivo && backend == Backend::AAudio,
+            remuestreador,
             inicio: Instant::now(),
             fin_ms: AtomicU64::new(0),
             estado: AtomicU8::new(EstadoPipeline::Inactivo as u8),
@@ -61,6 +83,7 @@ impl Sesion {
             metricas,
             datos: Mutex::new(Datos::default()),
             frecuencia: AtomicU64::new(0),
+            frecuencia_salida: AtomicU64::new(0),
         })
     }
 
@@ -105,8 +128,15 @@ impl Sesion {
         self.pasar_a(EstadoPipeline::ErrorFatal);
     }
 
-    pub fn posicion_ms(&self) -> u64 {
+    fn frecuencias(&self) -> (Option<u32>, Option<u32>) {
         let f = self.frecuencia.load(Relaxed) as u32;
+        let fs = self.frecuencia_salida.load(Relaxed) as u32;
+        (if f == 0 { None } else { Some(f) }, if fs == 0 { None } else { Some(fs) })
+    }
+
+    pub fn posicion_ms(&self) -> u64 {
+        // La posición se cuenta en frames de SALIDA
+        let f = match self.frecuencias() { (_, Some(fs)) => fs, (Some(f), None) => f, _ => 0 };
         frames_a_ms(self.metricas.frames_consumidos.load(Relaxed), f).unwrap_or(0)
     }
 
@@ -126,9 +156,9 @@ impl Sesion {
 
     /// Foto rápida para la consola (se pide varias veces por segundo)
     pub fn foto(&self) -> serde_json::Value {
-        let f = self.frecuencia.load(Relaxed) as u32;
-        let (origen, pcm, salida, conversiones, motivo) = self
-            .con_datos(|d| (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.motivo.clone()))
+        let (f, fs) = self.frecuencias();
+        let (origen, pcm, salida, conversiones, motivo, remuestreo) = self
+            .con_datos(|d| (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.motivo.clone(), d.remuestreo.clone()))
             .unwrap_or_default();
         json!({
             "sesion": self.id,
@@ -142,18 +172,19 @@ impl Sesion {
             "origen": origen,
             "pcm": pcm,
             "conversiones": conversiones,
+            "remuestreo": remuestreo,
             "dsp": SeccionDsp::no_implementado(),
             "salida": salida,
-            "metricas": self.metricas.foto(if f == 0 { None } else { Some(f) }, self.capacidad()),
+            "metricas": self.metricas.foto(f, fs, self.capacidad()),
         })
     }
 
     pub fn informe(&self) -> InformeMotor {
-        let f = self.frecuencia.load(Relaxed) as u32;
+        let (f, fs) = self.frecuencias();
         let d = self.datos.lock().ok();
-        let (origen, pcm, salida, conversiones, errores, extra, motivo) = match d {
-            Some(d) => (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.errores.clone(), d.limitaciones_extra.clone(), d.motivo.clone()),
-            None => (None, None, None, vec![], vec![], vec![], None),
+        let (origen, pcm, salida, conversiones, errores, extra, motivo, remuestreo) = match d {
+            Some(d) => (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.errores.clone(), d.limitaciones_extra.clone(), d.motivo.clone(), d.remuestreo.clone()),
+            None => (None, None, None, vec![], vec![], vec![], None, None),
         };
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
@@ -171,9 +202,10 @@ impl Sesion {
             origen,
             pcm,
             conversiones_aplicadas: conversiones,
+            remuestreo,
             dsp: SeccionDsp::no_implementado(),
             salida,
-            metricas: self.metricas.foto(if f == 0 { None } else { Some(f) }, self.capacidad()),
+            metricas: self.metricas.foto(f, fs, self.capacidad()),
             eventos: registro().de_sesion(self.id),
             errores,
             limitaciones,
@@ -304,32 +336,42 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
         d.conversiones = conversiones;
     });
 
-    // ---- Búfer (≈1 s de audio) ----
-    let capacidad_frames = frecuencia as usize;
+    // ---- Frecuencia de salida y remuestreo ----
+    // El mezclador se sondea primero: es el destino natural del remuestreo
+    let mezclador = salida::sondear_mezclador();
+    let (destino, mut convertidor, info_rem) = preparar_remuestreo(&s, frecuencia, mezclador);
+    if let Some(c) = &convertidor {
+        s.metricas.fijar_razon_conversion(destino as f64 / frecuencia as f64);
+        s.con_datos(|d| d.conversiones.push(format!("{frecuencia} → {destino} Hz ({})", c.motor())));
+    }
+    s.frecuencia_salida.store(destino as u64, Relaxed);
+    s.con_datos(|d| d.remuestreo = Some(info_rem));
+
+    // ---- Búfer (≈1 s de audio a la frecuencia de salida) ----
+    let capacidad_frames = destino as usize;
     let (mut productor, consumidor) = HeapRb::<f32>::new(capacidad_frames * 2).split();
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
 
     // ---- Salida ----
     s.pasar_a(EstadoPipeline::IniciandoSalida);
-    let mezclador = salida::sondear_mezclador();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
         format!("Salida predeterminada de Android con {}", s.backend.nombre()),
         Some(json!({"frecuencia_mezclador_sondeo": mezclador})));
-    let peticion = Peticion { frecuencia, canales: 2, exclusivo: s.exclusivo };
+    let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo };
     let (flujo, mut info_salida) = match salida::abrir(s.backend, peticion, consumidor, s.compartido.clone()) {
         Ok(r) => r,
         Err(e) => return s.fallar(e),
     };
     info_salida.frecuencia_mezclador_sondeo = mezclador;
     s.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_ABIERTO,
-        format!("Flujo abierto: pedido {} Hz, aceptado {}", frecuencia, info_salida.frecuencia_aceptada.map(|f| format!("{f} Hz")).unwrap_or_else(|| "desconocido".into())),
+        format!("Flujo abierto: pedido {} Hz, aceptado {}", destino, info_salida.frecuencia_aceptada.map(|f| format!("{f} Hz")).unwrap_or_else(|| "desconocido".into())),
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
     if let Some(m) = mezclador {
-        if m != frecuencia && compartido_android {
+        if m != destino && compartido_android {
             s.evento(Modulo::Salida, Nivel::Advertencia, codigo::REMUESTREO_PROBABLE,
-                format!("El archivo es de {frecuencia} Hz y el mezclador de Android trabaja a {m} Hz: Android probablemente remuestrea"),
-                Some(json!({"origen_hz": frecuencia, "mezclador_hz": m})));
+                format!("La salida va a {destino} Hz y el mezclador de Android trabaja a {m} Hz: Android probablemente remuestrea"),
+                Some(json!({"salida_hz": destino, "mezclador_hz": m})));
         }
     }
     if s.backend == Backend::Cpal {
@@ -342,48 +384,55 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
     s.pasar_a(EstadoPipeline::LlenandoBufer);
     let mut vigia = Vigia::nuevo();
     let mut estereo: Vec<f32> = Vec::with_capacity(8192);
+    let mut convertido: Vec<f32> = Vec::with_capacity(16384);
     let umbral_inicio = capacidad_frames; // muestras = medio búfer
     let sesion = s.clone();
+    let mut error_conversion: Option<String> = None;
     let fin = decodificador::decodificar(
         &mut abierto,
         &s.metricas,
         &s.parar,
         |muestras, canales| {
             a_estereo(muestras, canales, &mut estereo);
-            let mut resto: &[f32] = &estereo;
-            loop {
-                let n = productor.push_slice(resto);
-                resto = &resto[n..];
-                sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
-                let ocupado = productor.occupied_len();
-                sesion.metricas.actualizar_ocupacion((ocupado / 2) as u64);
-                if !sesion.compartido.listo.load(Relaxed) && ocupado >= umbral_inicio {
-                    sesion.compartido.listo.store(true, Relaxed);
-                    sesion.pasar_a(if sesion.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
-                    sesion.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_INICIADO, "Búfer listo: empieza a sonar",
-                        Some(json!({"bufer_frames": ocupado / 2})));
+            let frames_in = (estereo.len() / 2) as u64;
+            sesion.metricas.conversion_entrada.fetch_add(frames_in, Relaxed);
+            let datos: &[f32] = match convertidor.as_mut() {
+                Some(c) => {
+                    convertido.clear();
+                    let t = Instant::now();
+                    if let Err(e) = c.procesar(&estereo, &mut convertido) {
+                        error_conversion = Some(e);
+                        return false;
+                    }
+                    sesion.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+                    &convertido
                 }
-                vigia.revisar(&sesion, Some(flujo.as_ref()), (ocupado / 2) as u64);
-                if resto.is_empty() {
-                    return true;
-                }
-                if sesion.parar.load(Relaxed) {
-                    // Lo decodificado que ya no entró al búfer se descarta
-                    sesion.metricas.frames_no_escritos.fetch_add((resto.len() / 2) as u64, Relaxed);
-                    return false;
-                }
-                // Búfer lleno: es lo normal (el decodificador va adelantado)
-                sesion.metricas.esperas_bufer_lleno.fetch_add(1, Relaxed);
-                if !sesion.compartido.listo.load(Relaxed) {
-                    // Archivo más corto que el umbral o búfer lleno: arrancar ya
-                    sesion.compartido.listo.store(true, Relaxed);
-                    sesion.pasar_a(EstadoPipeline::Reproduciendo);
-                }
-                std::thread::sleep(Duration::from_millis(3));
-            }
+                None => &estereo,
+            };
+            sesion.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
+            empujar(datos, &mut productor, &sesion, &mut vigia, flujo.as_ref(), umbral_inicio)
         },
         |codigo, nivel, texto| sesion.evento(Modulo::Decodificador, nivel, codigo, texto, None),
     );
+    // El remuestreador guarda audio dentro de su filtro: se entrega al terminar
+    let mut fin = fin;
+    if let Some(e) = error_conversion.take() {
+        fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}"));
+    }
+    if matches!(fin, FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. }) {
+        if let Some(c) = convertidor.as_mut() {
+            convertido.clear();
+            let t = Instant::now();
+            match c.vaciar(&mut convertido) {
+                Ok(()) => {
+                    s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+                    s.metricas.conversion_salida.fetch_add((convertido.len() / 2) as u64, Relaxed);
+                    empujar(&convertido, &mut productor, &s, &mut vigia, flujo.as_ref(), umbral_inicio);
+                }
+                Err(e) => fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}")),
+            }
+        }
+    }
 
     // ---- Final ----
     s.compartido.sin_mas_audio.store(true, Relaxed);
@@ -452,6 +501,102 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
     }
 }
 
+/// Decide la frecuencia de salida y crea el remuestreador (si se pidió y hace falta)
+#[cfg(target_os = "android")]
+fn preparar_remuestreo(
+    s: &Sesion,
+    frecuencia: u32,
+    mezclador: Option<u32>,
+) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
+    let r = s.remuestreador;
+    let mut info = InfoRemuestreo {
+        solicitado: r,
+        descripcion: r.descripcion(),
+        estado: "NO_SOLICITADO",
+        motor: None,
+        entrada_hz: frecuencia,
+        salida_hz: frecuencia,
+        retardo_frames: None,
+        nota: None,
+    };
+    if r == Remuestreador::Ninguno {
+        return (frecuencia, None, info);
+    }
+    let Some(destino) = mezclador else {
+        info.estado = "SIN_DESTINO";
+        info.nota = Some("No se pudo conocer la frecuencia del mezclador de Android: se envía la del archivo".into());
+        s.evento(Modulo::Pcm, Nivel::Advertencia, "REMUESTREO_SIN_DESTINO", info.nota.clone().unwrap_or_default(), None);
+        return (frecuencia, None, info);
+    };
+    if destino == frecuencia {
+        info.estado = "NO_NECESARIO";
+        info.nota = Some(format!("El archivo ya está a {destino} Hz, igual que el mezclador"));
+        s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
+        return (frecuencia, None, info);
+    }
+    match crate::remuestreo::crear(r, frecuencia, destino) {
+        Ok(Some(c)) => {
+            info.estado = "ACTIVO";
+            info.salida_hz = destino;
+            info.motor = Some(c.motor());
+            info.retardo_frames = c.retardo_frames();
+            s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
+                format!("El motor convierte {frecuencia} → {destino} Hz con {}", r.descripcion()),
+                serde_json::to_value(&info).ok());
+            (destino, Some(c), info)
+        }
+        Ok(None) => (frecuencia, None, info),
+        Err(e) => {
+            info.estado = "ERROR";
+            info.nota = Some(e.clone());
+            s.evento(Modulo::Pcm, Nivel::Error, "REMUESTREO_ERROR", format!("No se pudo crear el remuestreador: {e}; se envía la frecuencia del archivo"), None);
+            (frecuencia, None, info)
+        }
+    }
+}
+
+/// Escribe en el búfer circular esperando si está lleno. false si la sesión se detuvo.
+#[cfg(target_os = "android")]
+fn empujar(
+    datos: &[f32],
+    productor: &mut ringbuf::HeapProd<f32>,
+    sesion: &Sesion,
+    vigia: &mut Vigia,
+    flujo: &dyn crate::salida::FlujoActivo,
+    umbral_inicio: usize,
+) -> bool {
+    let mut resto: &[f32] = datos;
+    loop {
+        let n = productor.push_slice(resto);
+        resto = &resto[n..];
+        sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
+        let ocupado = productor.occupied_len();
+        sesion.metricas.actualizar_ocupacion((ocupado / 2) as u64);
+        if !sesion.compartido.listo.load(Relaxed) && ocupado >= umbral_inicio {
+            sesion.compartido.listo.store(true, Relaxed);
+            sesion.pasar_a(if sesion.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+            sesion.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_INICIADO, "Búfer listo: empieza a sonar",
+                Some(json!({"bufer_frames": ocupado / 2})));
+        }
+        vigia.revisar(sesion, Some(flujo), (ocupado / 2) as u64);
+        if resto.is_empty() {
+            return true;
+        }
+        if sesion.parar.load(Relaxed) {
+            // Lo convertido que ya no entró al búfer se descarta
+            sesion.metricas.frames_no_escritos.fetch_add((resto.len() / 2) as u64, Relaxed);
+            return false;
+        }
+        // Búfer lleno: es lo normal (el decodificador va adelantado)
+        sesion.metricas.esperas_bufer_lleno.fetch_add(1, Relaxed);
+        if !sesion.compartido.listo.load(Relaxed) {
+            sesion.compartido.listo.store(true, Relaxed);
+            sesion.pasar_a(EstadoPipeline::Reproduciendo);
+        }
+        std::thread::sleep(Duration::from_millis(3));
+    }
+}
+
 #[derive(Serialize)]
 pub struct SinSesion {
     pub estado: EstadoPipeline,
@@ -463,7 +608,7 @@ mod pruebas {
 
     #[test]
     fn sesion_respeta_transiciones() {
-        let s = Sesion::nueva(Backend::AAudio, false);
+        let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
         assert!(!s.pasar_a(EstadoPipeline::Reproduciendo)); // Inactivo → Reproduciendo no
         assert!(s.pasar_a(EstadoPipeline::Inicializando));
         assert!(s.pasar_a(EstadoPipeline::Reproduciendo));
@@ -474,7 +619,8 @@ mod pruebas {
 
     #[test]
     fn foto_e_informe_son_json() {
-        let s = Sesion::nueva(Backend::Cpal, false);
+        let s = Sesion::nueva(Backend::Cpal, true, Remuestreador::RubatoFft);
+        assert!(!s.exclusivo); // el exclusivo no aplica a cpal
         let f = s.foto();
         assert_eq!(f["backend"], "CPAL_OBOE");
         assert_eq!(f["estado"], "INACTIVO");

@@ -7,7 +7,7 @@ use crate::contratos::{DescriptorFlujo, ErrorMotor, InfoOrigen, InfoSalida};
 use crate::diagnostico::eventos::Evento;
 use crate::diagnostico::metricas::FotoMetricas;
 
-pub const VERSION_ESQUEMA: u32 = 2;
+pub const VERSION_ESQUEMA: u32 = 3;
 
 #[derive(Serialize)]
 pub struct InformeMotor {
@@ -23,6 +23,7 @@ pub struct InformeMotor {
     pub decodificador: SeccionDecodificador,
     pub pcm: Option<DescriptorFlujo>,
     pub conversiones_aplicadas: Vec<String>,
+    pub remuestreo: Option<crate::sesion::InfoRemuestreo>,
     pub dsp: SeccionDsp,
     pub salida: Option<InfoSalida>,
     pub metricas: FotoMetricas,
@@ -55,7 +56,7 @@ impl SeccionDsp {
 pub fn limitaciones_base() -> Vec<String> {
     vec![
         "DSP no implementado: el audio pasa sin procesamiento".into(),
-        "Sin remuestreo propio: si el backend no acepta la frecuencia de origen, la sesión falla con un error explícito".into(),
+        "Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito".into(),
         "Multicanal sin downmix: con más de 2 canales se usan solo los 2 primeros".into(),
         "Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android".into(),
         "La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento".into(),
@@ -83,16 +84,17 @@ mod pruebas {
             decodificador: SeccionDecodificador { backend: "symphonia", nombre: None },
             pcm: None,
             conversiones_aplicadas: vec![],
+            remuestreo: None,
             dsp: SeccionDsp::no_implementado(),
             salida: None,
-            metricas: Metricas::nuevas().foto(None, crate::diagnostico::metricas::CapacidadBackend::Ninguno),
+            metricas: Metricas::nuevas().foto(None, None, crate::diagnostico::metricas::CapacidadBackend::Ninguno),
             eventos: vec![],
             errores: vec![],
             limitaciones: limitaciones_base(),
         };
         let texto = serde_json::to_string(&informe).unwrap();
         let v: serde_json::Value = serde_json::from_str(&texto).unwrap();
-        assert_eq!(v["version_esquema"], 2);
+        assert_eq!(v["version_esquema"], 3);
         assert!(v["origen"].is_null());
         assert_eq!(v["dsp"]["estado"], "NO_IMPLEMENTADO");
         assert!(v["metricas"]["decodificacion"]["frames_por_segundo"].is_null());

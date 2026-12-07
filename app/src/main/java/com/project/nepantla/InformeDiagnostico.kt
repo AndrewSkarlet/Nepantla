@@ -21,7 +21,7 @@ import java.util.TimeZone
 // .txt       = el mismo contenido, legible por personas
 // Privacidad: por defecto NO incluye el nombre de la canción ni rutas.
 object InformeDiagnostico {
-    const val VERSION_ESQUEMA = 2
+    const val VERSION_ESQUEMA = 3
 
     class Informe(val json: JSONObject, val texto: String, val nombreBase: String)
 
@@ -157,6 +157,8 @@ object InformeDiagnostico {
         val buf = m?.optJSONObject("bufer")
         val sal = m?.optJSONObject("salida")
         val bk = m?.optJSONObject("backend")
+        val rem = motor?.optJSONObject("remuestreo")
+        val mrem = m?.optJSONObject("remuestreo")
         val cie = m?.optJSONObject("cierre")
         val gen = m?.optJSONObject("general")
 
@@ -190,6 +192,13 @@ object InformeDiagnostico {
         appendLine("Origen:  ${v(origen, "contenedor")} · ${v(origen, "codec")} · ${v(origen, "frecuencia", " Hz")} · ${v(origen, "bits", " bits")} · ${v(origen, "canales")} canales")
         appendLine("Decodificador: ${v(origen, "decodificador")}")
         appendLine("PCM interno: ${v(pcm, "frecuencia", " Hz")} · ${v(pcm, "canales")} canales · precisión ${v(pcm, "precision_procesamiento")}")
+        if (rem != null) {
+            appendLine("Remuestreo del motor: ${v(rem, "estado")} · ${v(rem, "descripcion")}")
+            if (rem.optString("estado") == "ACTIVO") {
+                appendLine("  ${v(rem, "motor")} · ${v(rem, "entrada_hz", " Hz")} → ${v(rem, "salida_hz", " Hz")} · retardo ${v(rem, "retardo_frames", " frames")}")
+            }
+            rem.textoONulo("nota")?.let { appendLine("  Nota: $it") }
+        }
         appendLine("DSP: no implementado (sin procesamiento)")
         appendLine("Salida (${v(salida, "backend")}):")
         appendLine("  Frecuencia pedida ${v(salida, "frecuencia_solicitada", " Hz")} · aceptada ${v(salida, "frecuencia_aceptada", " Hz")}")
@@ -209,6 +218,9 @@ object InformeDiagnostico {
         appendLine("  Tiempo real: prom ${v(dec, "factor_tiempo_real_promedio", "×")} · mín ${v(dec, "factor_tiempo_real_min", "×")} · máx ${v(dec, "factor_tiempo_real_max", "×")}")
         appendLine("Búfer: ${v(buf, "capacidad_frames")} frames · ocupación prom ${v(buf, "ocupacion_promedio_porcentaje", " %")} · máx ${v(buf, "ocupacion_max_porcentaje", " %")} (${v(buf, "muestras_ocupacion")} muestras cada 250 ms)")
         appendLine("  Escritos en el búfer: ${v(buf, "frames_escritos")} frames · esperas por búfer lleno ${v(buf, "esperas_bufer_lleno")} (normal)")
+        if (mrem?.optBoolean("activo") == true) {
+            appendLine("Remuestreo: ${v(mrem, "frames_entrada")} → ${v(mrem, "frames_salida")} frames en ${v(mrem, "ms", " ms")} de CPU · ${v(mrem, "factor_tiempo_real", "×")} tiempo real · desviación ${v(mrem, "desviacion_frames", " frames")} [medido]")
+        }
         appendLine("Callbacks de salida: ${v(sal, "callbacks")} (${v(sal, "callbacks_en_silencio")} en silencio) [medido por el motor]")
         appendLine("  Frames por callback: mín ${v(sal, "frames_por_callback_min")} · máx ${v(sal, "frames_por_callback_max")} · prom ${v(sal, "frames_por_callback_promedio")}")
         appendLine("  Frames pedidos ${v(sal, "frames_solicitados")} · escritos ${v(sal, "frames_escritos")} · audio ${v(sal, "frames_consumidos")} · silencio ${v(sal, "frames_silencio")}")
@@ -220,7 +232,7 @@ object InformeDiagnostico {
         appendLine("Desbordamientos del sistema: ${medicion(bk?.optJSONObject("desbordamientos"))}")
         appendLine()
         appendLine("== Cierre y coherencia ==")
-        appendLine("Decodificados ${v(dec, "frames_decodificados")} = escritos en búfer ${v(buf, "frames_escritos")} + no escritos ${v(cie, "frames_no_escritos")} → ${cuadra(cie, "cuadra_decodificacion")}")
+        appendLine("Decodificados ${v(dec, "frames_decodificados")} → convertidos ${v(mrem, "frames_salida")} = escritos en búfer ${v(buf, "frames_escritos")} + no escritos ${v(cie, "frames_no_escritos")} → ${cuadra(cie, "cuadra_decodificacion")}")
         appendLine("Escritos en búfer ${v(buf, "frames_escritos")} = sonaron ${v(sal, "frames_consumidos")} + pendientes al final ${v(cie, "frames_pendientes_al_final")} → ${cuadra(cie, "cuadra_bufer")}")
         appendLine("Descartados (no sonaron): ${v(cie, "frames_descartados")}")
         motor.optJSONArray("errores")?.takeIf { it.length() > 0 }?.let { e ->
