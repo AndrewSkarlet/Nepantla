@@ -87,14 +87,21 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
     let decodificador = registro_codecs
         .make_audio_decoder(&p, &AudioDecoderOptions::default())
         .map_err(|e| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Symphonia no puede decodificar «{}»: {e}", codec.clone().unwrap_or_else(|| "desconocido".into()))))?;
+    let bits = p.bits_per_sample.or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm));
+    let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
+    let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
     let canales = p.channels.as_ref().map(|c| c.count() as u16);
     let frecuencia = p.sample_rate;
     let duracion_frames = elegida.num_frames;
     let info = InfoOrigen {
         contenedor: if extension.is_empty() { None } else { Some(extension.to_uppercase()) },
         codec,
+        formato_muestra,
+        conversion_pcm,
         frecuencia,
-        bits: p.bits_per_sample,
+        // Si el contenedor no lo declara (p. ej. WAV float en Symphonia), un códec PCM
+        // lo dice en su nombre: pcm_f32le = 32 bits en el archivo
+        bits,
         canales,
         distribucion: DistribucionCanales::desde_cantidad(canales),
         duracion_ms: match (duracion_frames, frecuencia) {
@@ -107,6 +114,63 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         decodificador: "symphonia 0.6".into(),
     };
     Ok(Abierto { formato, decodificador, info, pista: elegida.id })
+}
+
+/// Los códecs PCM declaran su formato en el nombre (pcm_s16le, pcm_f32be…)
+pub fn formato_por_nombre_pcm(nombre: &str) -> Option<symphonia::core::audio::sample::SampleFormat> {
+    use symphonia::core::audio::sample::SampleFormat as F;
+    let resto = nombre.strip_prefix("pcm_")?;
+    let tipo = resto.chars().next()?;
+    let bits: String = resto[1..].chars().take_while(|c| c.is_ascii_digit()).collect();
+    Some(match (tipo, bits.as_str()) {
+        ('s', "8") => F::S8, ('s', "16") => F::S16, ('s', "24") => F::S24, ('s', "32") => F::S32,
+        ('u', "8") => F::U8, ('u', "16") => F::U16, ('u', "24") => F::U24, ('u', "32") => F::U32,
+        ('f', "32") => F::F32, ('f', "64") => F::F64,
+        _ => return None,
+    })
+}
+
+pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
+    let resto = nombre.strip_prefix("pcm_")?;
+    resto[1..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+}
+
+/// Formato de las muestras que entregó el decodificador (según el tipo de búfer)
+fn formato_de_bufer(b: &symphonia::core::audio::GenericAudioBufferRef<'_>) -> &'static str {
+    use symphonia::core::audio::GenericAudioBufferRef as B;
+    match b {
+        B::U8(_) => "SIN_SIGNO_8", B::U16(_) => "SIN_SIGNO_16", B::U24(_) => "SIN_SIGNO_24", B::U32(_) => "SIN_SIGNO_32",
+        B::S8(_) => "ENTERO_8", B::S16(_) => "ENTERO_16", B::S24(_) => "ENTERO_24", B::S32(_) => "ENTERO_32",
+        B::F32(_) => "FLOTANTE_32", B::F64(_) => "FLOTANTE_64",
+        #[allow(unreachable_patterns)]
+        _ => "OTRO",
+    }
+}
+
+/// Formato de muestra del archivo y cómo llega a Float32
+pub fn describir_formato(f: Option<symphonia::core::audio::sample::SampleFormat>, bits: Option<u32>) -> (Option<String>, Option<String>) {
+    use symphonia::core::audio::sample::SampleFormat as F;
+    let Some(f) = f else {
+        return (None, Some(match bits {
+            Some(b) => format!("Decodificado a Float32 (el archivo declara {b} bits)"),
+            None => "Decodificado a Float32 (el códec no declara profundidad)".into(),
+        }));
+    };
+    let (nombre, conversion) = match f {
+        F::S16 => ("ENTERO_16", "Entero 16 → Float32 (÷32768: exacta, sin pérdida ni ganancia de resolución)"),
+        F::S24 => ("ENTERO_24", "Entero 24 → Float32 (÷8388608: exacta, sin pérdida ni ganancia de resolución)"),
+        F::S32 => ("ENTERO_32", "Entero 32 → Float32 (se redondea a 24 bits de mantisa)"),
+        F::S8 => ("ENTERO_8", "Entero 8 → Float32 (exacta)"),
+        F::U8 => ("SIN_SIGNO_8", "Sin signo 8 → Float32 (exacta)"),
+        F::U16 => ("SIN_SIGNO_16", "Sin signo 16 → Float32 (exacta)"),
+        F::U24 => ("SIN_SIGNO_24", "Sin signo 24 → Float32 (exacta)"),
+        F::U32 => ("SIN_SIGNO_32", "Sin signo 32 → Float32 (se redondea)"),
+        F::F32 => ("FLOTANTE_32", "Float32 → Float32 (copia directa, sin conversión de valor)"),
+        F::F64 => ("FLOTANTE_64", "Float64 → Float32 (se redondea)"),
+        #[allow(unreachable_patterns)]
+        _ => ("OTRO", "Convertido a Float32"),
+    };
+    (Some(nombre.into()), Some(conversion.into()))
 }
 
 /// Cómo terminó la decodificación
@@ -142,6 +206,7 @@ pub fn decodificar(
 ) -> FinDecodificacion {
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
     let mut muestras: Vec<f32> = Vec::with_capacity(16 * 1024);
+    let mut formato_avisado = false;
     let mut ventana_frames = 0u64;
     let mut ventana_ns = 0u64;
 
@@ -210,6 +275,10 @@ pub fn decodificar(
                 return FinDecodificacion::ErrorFatal(e.to_string());
             }
         };
+        if !formato_avisado {
+            formato_avisado = true;
+            aviso(codigo::FORMATO_DECODIFICADO, Nivel::Info, formato_de_bufer(&decodificado).to_string());
+        }
         let canales = decodificado.spec().channels().count().max(1);
         // Se reusa el vector (solo crece si no alcanza: sin asignar en cada paquete)
         muestras.resize(decodificado.samples_interleaved(), 0.0);

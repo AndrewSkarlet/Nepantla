@@ -124,6 +124,11 @@ impl BloqueAudio<'_> {
 pub struct InfoOrigen {
     pub contenedor: Option<String>,
     pub codec: Option<String>,
+    /// Formato de las muestras del ARCHIVO según el decodificador (ENTERO_16,
+    /// ENTERO_24, FLOTANTE_32…). null si el códec no lo declara (p. ej. con pérdida).
+    pub formato_muestra: Option<String>,
+    /// Cómo llegan esas muestras a Float32 (texto; la conversión no aumenta resolución)
+    pub conversion_pcm: Option<String>,
     pub frecuencia: Option<u32>,
     pub bits: Option<u32>,
     pub canales: Option<u16>,
@@ -140,6 +145,10 @@ pub struct InfoOrigen {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct InfoSalida {
     pub backend: String,
+    /// Id del dispositivo de salida según AAudio (0 = sin especificar). null si no se puede consultar.
+    pub dispositivo_id: Option<i32>,
+    /// Si AAudio usa MMAP. La API pública no lo expone: null (ver nota).
+    pub mmap_en_uso: Option<bool>,
     pub frecuencia_solicitada: Option<u32>,
     pub frecuencia_aceptada: Option<u32>,
     pub canales_solicitados: Option<u16>,

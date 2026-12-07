@@ -31,6 +31,10 @@ pub struct InfoRemuestreo {
     pub salida_hz: u32,
     pub retardo_frames: Option<f64>,
     pub nota: Option<String>,
+    /// Vaciado final del filtro: COMPLETO | NO_EJECUTADO | ERROR (null si no hay remuestreo activo)
+    pub vaciado: Option<&'static str>,
+    /// Frames que entregó el vaciado final
+    pub frames_vaciado: Option<u64>,
 }
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
@@ -205,6 +209,7 @@ impl Sesion {
             remuestreo,
             dsp: SeccionDsp::no_implementado(),
             salida,
+            dac: informe::SeccionDac::no_verificado(),
             metricas: self.metricas.foto(f, fs, self.capacidad()),
             eventos: registro().de_sesion(self.id),
             errores,
@@ -316,7 +321,7 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
         precision_procesamiento: Some(FormatoMuestra::F32),
         duracion_frames: info.duracion_frames,
     };
-    let mut conversiones = vec![format!("{} → FLOTANTE_32 (decodificación de Symphonia)", info.bits.map(|b| format!("{b} bits")).unwrap_or_else(|| "formato del códec".into()))];
+    let mut conversiones = vec![info.conversion_pcm.clone().unwrap_or_else(|| "Decodificado a Float32".into())];
     match politica {
         PoliticaCanales::MonoDuplicado => conversiones.push("Mono → estéreo (canal duplicado)".into()),
         PoliticaCanales::MulticanalReducido => {
@@ -412,12 +417,29 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
             sesion.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
             empujar(datos, &mut productor, &sesion, &mut vigia, flujo.as_ref(), umbral_inicio)
         },
-        |codigo, nivel, texto| sesion.evento(Modulo::Decodificador, nivel, codigo, texto, None),
+        |codigo, nivel, texto| {
+            if codigo == codigo::FORMATO_DECODIFICADO {
+                // Si el contenedor no declaraba el formato, se toma el que entregó el decodificador
+                sesion.con_datos(|d| if let Some(o) = d.origen.as_mut() {
+                    if o.formato_muestra.is_none() {
+                        let (f, c) = (Some(texto.clone()), Some(format!("Decodificado como {texto} → Float32")));
+                        o.formato_muestra = f;
+                        o.conversion_pcm = c;
+                    }
+                });
+                sesion.evento(Modulo::Decodificador, nivel, codigo, format!("El decodificador entrega muestras {texto}"), Some(json!({"formato": texto})));
+            } else {
+                sesion.evento(Modulo::Decodificador, nivel, codigo, texto, None)
+            }
+        },
     );
     // El remuestreador guarda audio dentro de su filtro: se entrega al terminar
     let mut fin = fin;
     if let Some(e) = error_conversion.take() {
         fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}"));
+    }
+    if convertidor.is_some() && !matches!(fin, FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. }) {
+        s.con_datos(|d| if let Some(r) = d.remuestreo.as_mut() { r.vaciado = Some("NO_EJECUTADO"); });
     }
     if matches!(fin, FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. }) {
         if let Some(c) = convertidor.as_mut() {
@@ -425,11 +447,17 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
             let t = Instant::now();
             match c.vaciar(&mut convertido) {
                 Ok(()) => {
+                    let frames = (convertido.len() / 2) as u64;
                     s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
-                    s.metricas.conversion_salida.fetch_add((convertido.len() / 2) as u64, Relaxed);
+                    s.metricas.conversion_salida.fetch_add(frames, Relaxed);
+                    s.con_datos(|d| if let Some(r) = d.remuestreo.as_mut() { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
+                    s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
                     empujar(&convertido, &mut productor, &s, &mut vigia, flujo.as_ref(), umbral_inicio);
                 }
-                Err(e) => fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}")),
+                Err(e) => {
+                    s.con_datos(|d| if let Some(r) = d.remuestreo.as_mut() { r.vaciado = Some("ERROR"); });
+                    fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}"));
+                }
             }
         }
     }
@@ -518,6 +546,8 @@ fn preparar_remuestreo(
         salida_hz: frecuencia,
         retardo_frames: None,
         nota: None,
+        vaciado: None,
+        frames_vaciado: None,
     };
     if r == Remuestreador::Ninguno {
         return (frecuencia, None, info);

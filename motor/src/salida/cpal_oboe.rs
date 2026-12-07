@@ -84,6 +84,8 @@ pub fn abrir(
 
     let info = InfoSalida {
         backend: "cpal / Oboe".into(),
+        dispositivo_id: None,
+        mmap_en_uso: None,
         frecuencia_solicitada: Some(peticion.frecuencia),
         frecuencia_aceptada: None,
         canales_solicitados: Some(peticion.canales),

@@ -1,0 +1,32 @@
+# Esquema de diagnóstico de Nepantla — versión 3
+
+Los campos nuevos se **agregan**; ninguno existente cambió de nombre ni de
+significado en la 0.3.1. Lo desconocido siempre es `null` (nunca 0).
+
+## Agregados en motor 0.3.1
+
+| Campo | Tipo | Significado |
+|---|---|---|
+| `motor.origen.formato_muestra` | texto o null | Formato de las muestras **en el archivo**: `ENTERO_16`, `ENTERO_24`, `ENTERO_32`, `FLOTANTE_32`, `FLOTANTE_64`… Se toma de los parámetros del códec, del nombre del códec PCM (`pcm_s24le`) o, si nada lo declara, del búfer que entrega el decodificador (evento `FORMATO_DECODIFICADO`). |
+| `motor.origen.conversion_pcm` | texto o null | Cómo llegan esas muestras a Float32. Entero 16/24 → Float32 es exacta (÷2¹⁵ o ÷2²³); **no aumenta la resolución** del archivo. |
+| `motor.origen.bits` | entero o null | Bits del archivo. Si el contenedor no los declara, se toman del nombre del códec PCM (`pcm_f32le` → 32). |
+| `motor.remuestreo.vaciado` | texto o null | Vaciado final del filtro: `COMPLETO`, `NO_EJECUTADO` (sesión detenida o con error) o `ERROR`. |
+| `motor.remuestreo.frames_vaciado` | entero (frames de salida) o null | Frames que entregó ese vaciado. |
+| `motor.salida.dispositivo_id` | entero o null | Id del dispositivo según AAudio (0 = sin especificar). null con cpal. |
+| `motor.salida.mmap_en_uso` | booleano o null | Siempre null: la API pública no lo expone. Un modo `EXCLUSIVO` concedido implica MMAP. |
+| `motor.dac.verificado` | booleano | Siempre `false`: Android no da evidencia de lo que recibe físicamente el DAC. |
+| `motor.dac.nota` | texto | Explicación de lo anterior. |
+
+## Separación de conceptos (no se mezclan)
+
+1. **Archivo**: `origen.bits`, `origen.formato_muestra`.
+2. **Representación interna**: `pcm.precision_procesamiento` (`FLOTANTE_32`).
+3. **Pedido a la salida**: `salida.formato_solicitado`, `salida.frecuencia_solicitada`.
+4. **Aceptado por la salida**: `salida.formato_aceptado`, `salida.frecuencia_aceptada`, `salida.modo_compartido`.
+5. **DAC físico**: `dac` (no verificado).
+
+## Unidades
+
+- `*_frames`: frames (una muestra por canal). `*_ms`: milisegundos. `*_hz`: hercios.
+- `factor_tiempo_real`: audio procesado ÷ tiempo de CPU (más alto = más holgura).
+- `desviacion_frames`: frames producidos − (frames de entrada × razón), redondeado.

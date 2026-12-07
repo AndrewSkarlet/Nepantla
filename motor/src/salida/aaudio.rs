@@ -120,7 +120,7 @@ pub fn abrir(
         ));
     }
 
-    let mut notas = Vec::new();
+    let mut notas = vec!["El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP".to_string()];
     let modo = flujo.sharing_mode();
     if peticion.exclusivo && modo != AudioSharingMode::Exclusive {
         notas.push("Se pidió modo exclusivo y Android lo negó: el audio pasa por el mezclador".into());
@@ -128,6 +128,9 @@ pub fn abrir(
 
     let info = InfoSalida {
         backend: "AAudio directo".into(),
+        dispositivo_id: Some(flujo.device_id()),
+        // AAudioStream_isMMapUsed no es API pública del NDK
+        mmap_en_uso: None,
         frecuencia_solicitada: Some(peticion.frecuencia),
         frecuencia_aceptada: Some(aceptada),
         canales_solicitados: Some(peticion.canales),

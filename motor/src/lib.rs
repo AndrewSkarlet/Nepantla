@@ -11,6 +11,7 @@
 
 pub mod contratos;
 pub mod decodificador;
+pub mod generador;
 pub mod diagnostico;
 pub mod remuestreo;
 pub mod salida;
@@ -217,6 +218,31 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeInforme(mut
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo(_env: JNIEnv, _yo: JObject, nivel: jint) {
     protegido("nativeNivelMinimo", (), || registro().fijar_nivel_minimo(Nivel::desde_u8(nivel.clamp(0, 4) as u8)))
+}
+
+/// Escribe un WAV de prueba (0 = PCM16, 1 = PCM24, 2 = Float32) en el descriptor `fd`
+/// (el motor lo cierra). Devuelve {"bytes": n, "archivo": nombre} o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrueba(mut env: JNIEnv, _yo: JObject, fd: jint, formato: jint) -> jstring {
+    let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), || {
+        let Some(f) = generador::FormatoPrueba::desde_entero(formato) else {
+            return error_json("FORMATO_INVALIDO", "Formato de prueba desconocido");
+        };
+        if fd < 0 { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido"); }
+        let datos = generador::generar_wav(f);
+        #[cfg(unix)]
+        {
+            use std::io::Write;
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor
+            let mut archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            if let Err(e) = archivo.write_all(&datos).and_then(|_| archivo.flush()) {
+                return error_json("ESCRITURA_FALLIDA", &e.to_string());
+            }
+        }
+        json!({"bytes": datos.len(), "archivo": f.nombre_archivo()}).to_string()
+    });
+    a_java(&mut env, texto)
 }
 
 #[no_mangle]

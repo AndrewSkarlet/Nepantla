@@ -26,6 +26,8 @@ pub struct InformeMotor {
     pub remuestreo: Option<crate::sesion::InfoRemuestreo>,
     pub dsp: SeccionDsp,
     pub salida: Option<InfoSalida>,
+    /// Lo que llega físicamente al DAC: nunca verificado desde la app
+    pub dac: SeccionDac,
     pub metricas: FotoMetricas,
     pub eventos: Vec<Evento>,
     pub errores: Vec<ErrorMotor>,
@@ -36,6 +38,21 @@ pub struct InformeMotor {
 pub struct SeccionDecodificador {
     pub backend: &'static str,
     pub nombre: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct SeccionDac {
+    pub verificado: bool,
+    pub nota: &'static str,
+}
+
+impl SeccionDac {
+    pub fn no_verificado() -> Self {
+        Self {
+            verificado: false,
+            nota: "Android no da evidencia de la frecuencia y el formato físicos del DAC. Lo aceptado por AAudio es lo que entra al sistema de audio; puede convertirse después (mezclador, HAL, DSP).",
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -87,6 +104,7 @@ mod pruebas {
             remuestreo: None,
             dsp: SeccionDsp::no_implementado(),
             salida: None,
+            dac: SeccionDac::no_verificado(),
             metricas: Metricas::nuevas().foto(None, None, crate::diagnostico::metricas::CapacidadBackend::Ninguno),
             eventos: vec![],
             errores: vec![],
