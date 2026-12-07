@@ -205,6 +205,13 @@ fun PantallaReproductor(
                         .align(Alignment.TopCenter)
                 )
             } else {
+                // ----- Base opaca: si la canción no tiene portada, el desenfoque no dibuja
+                // nada y sin esta capa se vería la biblioteca a través del reproductor -----
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
+                )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
                 PortadaDesenfocada(id, Modifier.fillMaxSize(), radioBlur = 70.dp)
                 Box(
