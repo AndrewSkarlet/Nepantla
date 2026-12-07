@@ -1,6 +1,6 @@
-//! Motor de audio de Nepantla 0.2 — diagnóstico y base del pipeline.
+//! Motor de audio de Nepantla 0.3 — diagnóstico, remuestreo y base del pipeline.
 //!
-//! Pipeline: archivo → lector → Symphonia → PCM Float32 → búfer SPSC → salida
+//! Pipeline: archivo → lector → Symphonia → PCM Float32 → remuestreo (opcional) → búfer SPSC → salida
 //! (AAudio directo o cpal/Oboe, a elegir) → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
@@ -12,6 +12,7 @@
 pub mod contratos;
 pub mod decodificador;
 pub mod diagnostico;
+pub mod remuestreo;
 pub mod salida;
 pub mod sesion;
 
@@ -105,18 +106,28 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 }
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
-/// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. Devuelve {"sesion": id} o {"error": …}.
+/// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
+/// (vacío = ninguno). Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString,
 ) -> jstring {
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let remuestreo: String = env.get_string(&remuestreo).map(|s| s.into()).unwrap_or_default();
     let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
         detener_actual();
         if fd < 0 {
             return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
         }
-        let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE);
+        let remuestreador: remuestreo::Remuestreador = if remuestreo.trim().is_empty() {
+            Default::default()
+        } else {
+            match serde_json::from_str(&remuestreo) {
+                Ok(r) => r,
+                Err(e) => return error_json("REMUESTREO_INVALIDO", &format!("Configuración de remuestreo inválida: {e}")),
+            }
+        };
+        let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE, remuestreador);
         let id = sesion.id;
         #[cfg(target_os = "android")]
         {

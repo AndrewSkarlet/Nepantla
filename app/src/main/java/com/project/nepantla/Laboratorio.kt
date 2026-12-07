@@ -102,6 +102,12 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
 
     var backend by rememberSaveable { mutableStateOf(MotorNepantla.Backend.AAUDIO) }
     var exclusivo by rememberSaveable { mutableStateOf(false) }
+    var tipoRem by rememberSaveable { mutableStateOf(MotorNepantla.TipoRemuestreo.NINGUNO) }
+    var calidadRem by rememberSaveable { mutableStateOf(MotorNepantla.CalidadSoxr.MUY_ALTA) }
+    var faseRem by rememberSaveable { mutableStateOf(MotorNepantla.FaseSoxr.LINEAL) }
+    var empinadoRem by rememberSaveable { mutableStateOf(false) }
+    var longitudRem by rememberSaveable { mutableIntStateOf(256) }
+    val configRem = MotorNepantla.ConfigRemuestreo(tipoRem, calidadRem, faseRem, empinadoRem, longitudRem)
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     var foto by remember { mutableStateOf<JSONObject?>(null) }
     var errorInicio by remember { mutableStateOf<String?>(null) }
@@ -190,6 +196,13 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                 exclusivo = exclusivo, onExclusivo = { exclusivo = it },
                                 activo = activo
                             )
+                            Spacer(Modifier.height(14.dp))
+                            ControlesRemuestreo(
+                                config = configRem,
+                                onTipo = { tipoRem = it }, onCalidad = { calidadRem = it }, onFase = { faseRem = it },
+                                onEmpinado = { empinadoRem = it }, onLongitud = { longitudRem = it },
+                                activo = activo
+                            )
                         }
                         1 -> Desplazable { Pipeline(foto) }
                         2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
@@ -219,7 +232,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                     // Si había una prueba a medias, su informe se guarda antes de reiniciar
                                     MotorNepantla.detener()
                                     if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
-                                    MotorNepantla.reproducir(context, c, backend, exclusivo)
+                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem)
                                 }
                             }
                         }
@@ -390,6 +403,83 @@ private fun Controles(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ControlesRemuestreo(
+    config: MotorNepantla.ConfigRemuestreo,
+    onTipo: (MotorNepantla.TipoRemuestreo) -> Unit,
+    onCalidad: (MotorNepantla.CalidadSoxr) -> Unit,
+    onFase: (MotorNepantla.FaseSoxr) -> Unit,
+    onEmpinado: (Boolean) -> Unit,
+    onLongitud: (Int) -> Unit,
+    activo: Boolean
+) {
+    Text("Remuestreo del motor", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        MotorNepantla.TipoRemuestreo.entries.forEach { t ->
+            FilterChip(selected = config.tipo == t, onClick = { onTipo(t) }, label = { Text(t.nombre) })
+        }
+    }
+    Text(
+        config.tipo.descripcion + (if (config.tipo != MotorNepantla.TipoRemuestreo.NINGUNO) ". Convierte a la frecuencia del mezclador de Android" else "") +
+            if (activo) " · aplica al reiniciar" else "",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 4.dp, bottom = 6.dp)
+    )
+    when (config.tipo) {
+        MotorNepantla.TipoRemuestreo.SOXR -> {
+            Text("Calidad", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MotorNepantla.CalidadSoxr.entries.forEach { q ->
+                    FilterChip(selected = config.calidad == q, onClick = { onCalidad(q) }, label = { Text(q.nombre) })
+                }
+            }
+            Text("Fase del filtro", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MotorNepantla.FaseSoxr.entries.forEach { f ->
+                    FilterChip(selected = config.fase == f, onClick = { onFase(f) }, label = { Text(f.nombre) })
+                }
+            }
+            Text(
+                when (config.fase) {
+                    MotorNepantla.FaseSoxr.LINEAL -> "Sin distorsión de fase; un pequeño eco antes de los golpes (pre-ringing)"
+                    MotorNepantla.FaseSoxr.INTERMEDIA -> "Punto medio entre lineal y mínima"
+                    MotorNepantla.FaseSoxr.MINIMA -> "Sin eco previo a los golpes; desplaza la fase en agudos"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp)
+            )
+            Row(
+                Modifier
+                    .padding(top = 8.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(colorTarjeta())
+                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Filtro empinado", style = MaterialTheme.typography.bodyLarge)
+                    Text("Conserva más agudos cerca del límite; un poco más de CPU", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(checked = config.empinado, onCheckedChange = onEmpinado)
+            }
+        }
+        MotorNepantla.TipoRemuestreo.RUBATO_SINC -> {
+            Text("Largo del filtro", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(64, 128, 256, 512).forEach { n ->
+                    FilterChip(selected = config.longitudSinc == n, onClick = { onLongitud(n) }, label = { Text("$n") })
+                }
+            }
+            Text("Más largo = más fiel en agudos y más CPU", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp))
+        }
+        else -> {}
+    }
+}
+
 // ---------- Pipeline ----------
 
 @Composable
@@ -408,6 +498,19 @@ private fun Pipeline(foto: JSONObject?) {
         Triple("Lector", lec?.let { "${it.optLong("bytes_leidos") / 1024} KiB leídos · ${it.optLong("errores")} errores" } ?: DESCONOCIDO, if (hay && origen != null) "LISTO" else "—"),
         Triple("Decodificador", "Symphonia · ${origen.t("codec")} · ${dec?.optLong("paquetes") ?: 0} paquetes, ${dec?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
         Triple("PCM interno", "${pcm.t("precision_procesamiento")} · ${pcm?.optLong("canales")?.takeIf { pcm.has("canales") } ?: DESCONOCIDO} canales", if (pcm != null) "LISTO" else "—"),
+        foto?.optJSONObject("remuestreo").let { r ->
+            Triple(
+                "Remuestreo",
+                when (r?.optString("estado")) {
+                    "ACTIVO" -> "${r.optString("motor")} · ${textoKhz(r.optInt("entrada_hz"))} → ${textoKhz(r.optInt("salida_hz"))}"
+                    "NO_NECESARIO" -> "No hace falta: el archivo ya está a la frecuencia del mezclador"
+                    "SIN_DESTINO", "ERROR" -> r.optString("nota")
+                    null -> DESCONOCIDO
+                    else -> "No solicitado: Android convierte si hace falta"
+                },
+                r?.optString("estado") ?: "—"
+            )
+        },
         Triple("DSP", "No implementado: el audio pasa sin procesar", "SIN_DSP"),
         Triple("Búfer", "${numero(buf?.decimalONulo("ocupacion_porcentaje"), 0, " %")} · ${buf?.largoONulo("audio_ms")?.let { "$it ms de audio" } ?: DESCONOCIDO}", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else "—"),
         Triple("Salida", "${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
@@ -453,6 +556,14 @@ private fun Rendimiento(foto: JSONObject?, bufer: List<Float>, rtf: List<Float>,
         "Escritos en el búfer" to "${n(buf, "frames_escritos")} frames",
         "Esperas (búfer lleno)" to "${n(buf, "esperas_bufer_lleno")} · normal"
     ))
+    m?.optJSONObject("remuestreo")?.takeIf { it.optBoolean("activo") }?.let { r ->
+        Filas("Remuestreo · medido", listOf(
+            "Frames entrada / salida" to "${n(r, "frames_entrada")} / ${n(r, "frames_salida")}",
+            "Tiempo de CPU" to "${n(r, "ms")} ms",
+            "Velocidad" to numero(r.decimalONulo("factor_tiempo_real"), 0, "× tiempo real"),
+            "Desviación" to (r.largoONulo("desviacion_frames")?.let { "$it frames frente a lo ideal" } ?: DESCONOCIDO)
+        ))
+    }
     Filas("Callbacks de salida · medido por el motor", listOf(
         "Callbacks" to "${n(sal, "callbacks")} (${n(sal, "callbacks_en_silencio")} en silencio)",
         "Frames por callback" to "mín ${n(sal, "frames_por_callback_min")} · máx ${n(sal, "frames_por_callback_max")} · prom ${numero(sal?.decimalONulo("frames_por_callback_promedio"), 1)}",
@@ -554,6 +665,22 @@ private fun Formatos(foto: JSONObject?) {
         "Acomodo" to pcm.t("entrelazado"),
         "Bits del archivo" to (pcm?.largoONulo("bits_originales")?.let { "$it bits (no se cambian)" } ?: DESCONOCIDO)
     ))
+    foto?.optJSONObject("remuestreo")?.let { r ->
+        Filas("Remuestreo del motor", listOf(
+            "Estado" to when (r.optString("estado")) {
+                "ACTIVO" -> "Activo"
+                "NO_NECESARIO" -> "No hace falta"
+                "NO_SOLICITADO" -> "No solicitado"
+                "SIN_DESTINO" -> "Sin destino conocido"
+                "ERROR" -> "Error"
+                else -> DESCONOCIDO
+            },
+            "Elegido" to r.optString("descripcion"),
+            "Motor" to (r.textoONulo("motor") ?: "—"),
+            "Frecuencias" to "${textoKhz(r.optInt("entrada_hz"))} → ${textoKhz(r.optInt("salida_hz"))}",
+            "Retardo del filtro" to (r.decimalONulo("retardo_frames")?.let { numero(it, 1, " frames") } ?: DESCONOCIDO)
+        ) + (r.textoONulo("nota")?.let { listOf("Nota" to it) } ?: emptyList()))
+    }
     Filas("Pedido a la salida", listOf(
         "Backend" to salida.t("backend"),
         "Frecuencia" to hz(salida, "frecuencia_solicitada"),

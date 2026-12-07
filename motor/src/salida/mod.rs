@@ -200,7 +200,7 @@ mod pruebas {
             let mut d = vec![0.0f32; frames * 2];
             llenar(&mut d, &mut c, &comp);
         }
-        let f = comp.metricas.foto(Some(48_000), crate::diagnostico::metricas::CapacidadBackend::Cpal).salida;
+        let f = comp.metricas.foto(Some(48_000), None, crate::diagnostico::metricas::CapacidadBackend::Cpal).salida;
         assert_eq!(f.callbacks, 3);
         assert_eq!(f.frames_solicitados, 3156);
         assert_eq!(f.frames_consumidos, 2000); // solo había 2000 frames

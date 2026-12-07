@@ -88,6 +88,14 @@ pub struct Metricas {
     /// El decodificador encontró el búfer lleno y esperó (normal: va adelantado)
     pub esperas_bufer_lleno: AtomicU64,
     pub recuperaciones: AtomicU64,
+    // Conversión de frecuencia (o paso directo si no hay remuestreador)
+    /// Frames que entraron a la etapa de conversión (frecuencia de origen)
+    pub conversion_entrada: AtomicU64,
+    /// Frames que salieron de la conversión (frecuencia de salida)
+    pub conversion_salida: AtomicU64,
+    pub ns_conversion: AtomicU64,
+    /// Razón salida/entrada (f64 en bits; u64::MAX = sin remuestreador)
+    razon_conversion: AtomicU64,
     // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
     pub callbacks_en_silencio: AtomicU64,
@@ -126,6 +134,7 @@ impl Metricas {
             capacidad_frames: z(), ocupacion_frames: z(), ocupacion_max: z(),
             suma_ocupacion: z(), muestras_ocupacion: z(),
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
+            conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
             subdesbordamientos_motor: z(), errores_salida: z(),
@@ -155,6 +164,9 @@ impl Metricas {
         }
     }
 
+    /// Marca que hay remuestreador activo con esta razón (salida/entrada)
+    pub fn fijar_razon_conversion(&self, razon: f64) { guardar_f64(&self.razon_conversion, razon) }
+
     /// Ocupación actual (se actualiza en cada escritura; no entra al promedio)
     pub fn actualizar_ocupacion(&self, frames: u64) {
         self.ocupacion_frames.store(frames, Relaxed);
@@ -177,8 +189,11 @@ impl Metricas {
     }
 
     /// Foto de las métricas, ya calculadas, para la consola y el informe
-    pub fn foto(&self, frecuencia: Option<u32>, backend: CapacidadBackend) -> FotoMetricas {
+    /// `frecuencia`: la del archivo (decodificación); `frecuencia_salida`: la que llega al
+    /// búfer y a la salida (distinta si hay remuestreador)
+    pub fn foto(&self, frecuencia: Option<u32>, frecuencia_salida: Option<u32>, backend: CapacidadBackend) -> FotoMetricas {
         let f = frecuencia.unwrap_or(0);
+        let fs = frecuencia_salida.or(frecuencia).unwrap_or(0);
         let cap = self.capacidad_frames.load(Relaxed);
         let ocupado = self.ocupacion_frames.load(Relaxed);
         let muestras = self.muestras_ocupacion.load(Relaxed);
@@ -193,6 +208,11 @@ impl Metricas {
         let escritos_bufer = self.frames_escritos_bufer.load(Relaxed);
         let no_escritos = self.frames_no_escritos.load(Relaxed);
         let pendientes = leer_opcional(&self.frames_pendientes_al_final);
+        let conv_in = self.conversion_entrada.load(Relaxed);
+        let conv_out = self.conversion_salida.load(Relaxed);
+        let ns_conv = self.ns_conversion.load(Relaxed);
+        let razon = leer_f64(&self.razon_conversion);
+        let audio_salida_ns = if fs == 0 { None } else { Some((conv_out as u128 * 1_000_000_000 / fs as u128) as u64) };
 
         let (sub_backend, desb_backend) = match backend {
             CapacidadBackend::AAudio => (
@@ -242,7 +262,7 @@ impl Metricas {
                 ocupacion_promedio_porcentaje: if muestras == 0 { None } else { porcentaje(self.suma_ocupacion.load(Relaxed) / muestras, cap) },
                 ocupacion_max_porcentaje: if muestras == 0 { None } else { porcentaje(self.ocupacion_max.load(Relaxed), cap) },
                 muestras_ocupacion: muestras,
-                audio_ms: frames_a_ms(ocupado, f),
+                audio_ms: frames_a_ms(ocupado, fs),
                 frames_escritos: escritos_bufer,
                 esperas_bufer_lleno: self.esperas_bufer_lleno.load(Relaxed),
                 recuperaciones: self.recuperaciones.load(Relaxed),
@@ -261,6 +281,17 @@ impl Metricas {
                 subdesbordamientos_motor: self.subdesbordamientos_motor.load(Relaxed),
                 errores: self.errores_salida.load(Relaxed),
             },
+            remuestreo: FotoRemuestreo {
+                activo: razon.is_some(),
+                razon,
+                frames_entrada: conv_in,
+                frames_salida: conv_out,
+                ms: ns_conv / 1_000_000,
+                // Cuántas veces más rápido que el tiempo real convierte (solo si está activo)
+                factor_tiempo_real: if razon.is_some() { audio_salida_ns.and_then(|a| factor_tiempo_real(a, ns_conv)) } else { None },
+                // Diferencia entre lo producido y lo ideal (entrada × razón); útil al terminar
+                desviacion_frames: razon.map(|r| conv_out as i64 - (conv_in as f64 * r).round() as i64),
+            },
             backend: FotoBackend { subdesbordamientos: sub_backend, desbordamientos: desb_backend },
             cierre: FotoCierre {
                 frames_pendientes_al_final: pendientes,
@@ -268,8 +299,9 @@ impl Metricas {
                 frames_descartados: pendientes.map(|p| p + no_escritos),
                 // Búfer SPSC: todo lo escrito se consumió o quedó pendiente
                 cuadra_bufer: pendientes.map(|p| escritos_bufer == consumidos + p),
-                // Todo lo decodificado entró al búfer o se descartó antes
-                cuadra_decodificacion: pendientes.map(|_| frames_dec == escritos_bufer + no_escritos),
+                // Todo lo decodificado pasó por la conversión, y lo convertido entró al
+                // búfer o se descartó antes
+                cuadra_decodificacion: pendientes.map(|_| frames_dec == conv_in && conv_out == escritos_bufer + no_escritos),
             },
             general: FotoGeneral {
                 ms_inicializacion: match self.ms_inicializacion.load(Relaxed) { 0 => None, n => Some(n) },
@@ -286,6 +318,7 @@ pub struct FotoMetricas {
     pub decodificacion: FotoDecodificacion,
     pub bufer: FotoBufer,
     pub salida: FotoSalida,
+    pub remuestreo: FotoRemuestreo,
     pub backend: FotoBackend,
     pub cierre: FotoCierre,
     pub general: FotoGeneral,
@@ -347,6 +380,17 @@ pub struct FotoSalida {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct FotoRemuestreo {
+    pub activo: bool,
+    pub razon: Option<f64>,
+    pub frames_entrada: u64,
+    pub frames_salida: u64,
+    pub ms: u64,
+    pub factor_tiempo_real: Option<f64>,
+    pub desviacion_frames: Option<i64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct FotoBackend {
     pub subdesbordamientos: Medicion,
     pub desbordamientos: Medicion,
@@ -373,7 +417,7 @@ pub struct FotoGeneral {
 mod pruebas {
     use super::*;
 
-    fn foto(m: &Metricas) -> FotoMetricas { m.foto(Some(48_000), CapacidadBackend::AAudio) }
+    fn foto(m: &Metricas) -> FotoMetricas { m.foto(Some(48_000), None, CapacidadBackend::AAudio) }
 
     #[test]
     fn calculos_basicos() {
@@ -421,7 +465,7 @@ mod pruebas {
     #[test]
     fn datos_no_disponibles_son_null() {
         let m = Metricas::nuevas();
-        let f = m.foto(None, CapacidadBackend::Cpal);
+        let f = m.foto(None, None, CapacidadBackend::Cpal);
         assert!(f.decodificacion.frames_por_segundo.is_none());
         assert!(f.decodificacion.factor_tiempo_real_min.is_none());
         assert!(f.salida.frames_por_callback_promedio.is_none());
@@ -452,6 +496,8 @@ mod pruebas {
     fn producidos_frente_a_consumidos_y_cierre_con_pendientes() {
         let m = Metricas::nuevas();
         m.registrar_paquete(1000, 10_000);
+        m.conversion_entrada.fetch_add(10_000, Relaxed);
+        m.conversion_salida.fetch_add(10_000, Relaxed);
         m.frames_escritos_bufer.fetch_add(9_000, Relaxed);
         m.frames_no_escritos.fetch_add(1_000, Relaxed); // se detuvo a medio bloque
         m.registrar_callback(6_000, 6_000);
@@ -491,5 +537,29 @@ mod pruebas {
         assert_eq!(f.bufer.ocupacion_promedio_porcentaje, Some(37.5));
         assert_eq!(f.bufer.ocupacion_max_porcentaje, Some(50.0));
         assert_eq!(f.bufer.muestras_ocupacion, 2);
+    }
+
+    #[test]
+    fn remuestreo_cuadra_con_frecuencias_distintas() {
+        // 44.1 kHz → 48 kHz: 44100 frames decodificados se vuelven 48000 en el búfer
+        let m = Metricas::nuevas();
+        m.fijar_razon_conversion(48_000.0 / 44_100.0);
+        m.registrar_paquete(1_000, 44_100);
+        m.conversion_entrada.fetch_add(44_100, Relaxed);
+        m.conversion_salida.fetch_add(48_000, Relaxed);
+        m.ns_conversion.fetch_add(10_000_000, Relaxed); // 10 ms para 1 s de audio
+        m.frames_escritos_bufer.fetch_add(48_000, Relaxed);
+        m.registrar_callback(48_000, 48_000);
+        m.frames_pendientes_al_final.store(0, Relaxed);
+        let f = m.foto(Some(44_100), Some(48_000), CapacidadBackend::AAudio);
+        assert!(f.remuestreo.activo);
+        assert_eq!(f.remuestreo.desviacion_frames, Some(0));
+        assert_eq!(f.remuestreo.factor_tiempo_real, Some(100.0));
+        assert_eq!(f.cierre.cuadra_decodificacion, Some(true));
+        assert_eq!(f.cierre.cuadra_bufer, Some(true));
+        // Sin remuestreador no hay razón ni factor
+        let sin = Metricas::nuevas().foto(Some(48_000), None, CapacidadBackend::AAudio);
+        assert!(!sin.remuestreo.activo);
+        assert!(sin.remuestreo.factor_tiempo_real.is_none());
     }
 }

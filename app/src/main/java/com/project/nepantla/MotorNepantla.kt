@@ -29,6 +29,38 @@ object MotorNepantla {
         CPAL(1, "cpal / Oboe", "Más simple; no expone lo que aceptó Android")
     }
 
+    // ---------- Remuestreo (debe coincidir con remuestreo::Remuestreador en Rust) ----------
+    enum class TipoRemuestreo(val clave: String, val nombre: String, val descripcion: String) {
+        NINGUNO("NINGUNO", "Ninguno", "El motor no convierte; Android lo hace si hace falta"),
+        SOXR("SOXR", "SoXr", "Referencia de calidad: de 16 a 28 bits, fase y filtro ajustables"),
+        RUBATO_FFT("RUBATO_FFT", "Rubato FFT", "Rust puro, razón fija: muy rápido y de máxima calidad"),
+        RUBATO_SINC("RUBATO_SINC", "Rubato Sinc", "Rust puro, razón ajustable en vivo (base para deriva y velocidad)")
+    }
+    enum class CalidadSoxr(val clave: String, val nombre: String) {
+        RAPIDA("RAPIDA", "Rápida"), BAJA("BAJA", "Baja"), MEDIA("MEDIA", "Media"),
+        ALTA("ALTA", "Alta"), MUY_ALTA("MUY_ALTA", "Muy alta")
+    }
+    enum class FaseSoxr(val clave: String, val nombre: String) {
+        LINEAL("LINEAL", "Lineal"), INTERMEDIA("INTERMEDIA", "Intermedia"), MINIMA("MINIMA", "Mínima")
+    }
+
+    data class ConfigRemuestreo(
+        val tipo: TipoRemuestreo = TipoRemuestreo.NINGUNO,
+        val calidad: CalidadSoxr = CalidadSoxr.MUY_ALTA,
+        val fase: FaseSoxr = FaseSoxr.LINEAL,
+        val empinado: Boolean = false,
+        val longitudSinc: Int = 256
+    ) {
+        fun aJson(): String = JSONObject().apply {
+            put("tipo", tipo.clave)
+            when (tipo) {
+                TipoRemuestreo.SOXR -> { put("calidad", calidad.clave); put("fase", fase.clave); put("empinado", empinado) }
+                TipoRemuestreo.RUBATO_SINC -> put("longitud", longitudSinc)
+                else -> {}
+            }
+        }.toString()
+    }
+
     fun iniciar(context: Context) {
         if (disponible) return
         disponible = try {
@@ -45,7 +77,7 @@ object MotorNepantla {
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
     // La apertura del archivo y de la salida pasa en el hilo del motor:
     // sus resultados se ven después en estado() y en los eventos.
-    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean): String? {
+    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo()): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
             val descriptor = context.contentResolver.openFileDescriptor(cancion.uri, "r")
@@ -53,7 +85,8 @@ object MotorNepantla {
             val mime = context.contentResolver.getType(cancion.uri)?.substringAfter('/') ?: ""
             val extension = extensionDe(mime).ifEmpty { cancion.uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo))
+            // El modo exclusivo solo existe en AAudio directo
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson()))
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
             e.message ?: "Error desconocido"
@@ -89,7 +122,7 @@ object MotorNepantla {
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String): String
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeEstado(): String

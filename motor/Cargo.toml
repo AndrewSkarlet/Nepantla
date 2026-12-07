@@ -1,8 +1,8 @@
 [package]
 name = "nepantla_motor"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2021"
-description = "Motor de audio de Nepantla: decodificación (Symphonia), salida (AAudio directo o cpal/Oboe) y diagnóstico"
+description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo o cpal/Oboe) y diagnóstico"
 
 [lib]
 # cdylib: la librería para Android; rlib: para correr las pruebas en la PC/CI
@@ -10,11 +10,17 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 jni = "0.21"
-symphonia = { version = "0.5", features = ["all"] }
+symphonia = { version = "0.6.1", features = ["all"] }
+# Remuestreo: rubato (Rust puro) y libsoxr (C, se compila en build.rs)
+rubato = "5.1"
+audioadapter-buffers = "5.1"
 ringbuf = "0.4"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+[build-dependencies]
+cc = "1"
 
 # Solo en Android: salida de audio y registro del sistema
 [target.'cfg(target_os = "android")'.dependencies]
