@@ -15,7 +15,7 @@ use crate::contratos::*;
 use crate::decodificador::{self, FinDecodificacion, LectorContado};
 use crate::diagnostico::eventos::{codigo, registro, Modulo, Nivel};
 use crate::diagnostico::informe::{self, InformeMotor, SeccionDecodificador, SeccionDsp};
-use crate::diagnostico::metricas::{frames_a_ms, Metricas};
+use crate::diagnostico::metricas::{frames_a_ms, CapacidadBackend, Metricas};
 use crate::salida::{Backend, Compartido};
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
@@ -107,7 +107,17 @@ impl Sesion {
 
     pub fn posicion_ms(&self) -> u64 {
         let f = self.frecuencia.load(Relaxed) as u32;
-        frames_a_ms(self.metricas.frames_enviados.load(Relaxed), f).unwrap_or(0)
+        frames_a_ms(self.metricas.frames_consumidos.load(Relaxed), f).unwrap_or(0)
+    }
+
+    /// Qué puede reportar la salida de esta sesión (Ninguno si no llegó a abrirse)
+    fn capacidad(&self) -> CapacidadBackend {
+        let abierta = self.con_datos(|d| d.salida.is_some()).unwrap_or(false);
+        match (abierta, self.backend) {
+            (false, _) => CapacidadBackend::Ninguno,
+            (true, Backend::AAudio) => CapacidadBackend::AAudio,
+            (true, Backend::Cpal) => CapacidadBackend::Cpal,
+        }
     }
 
     pub fn duracion_ms(&self) -> Option<u64> {
@@ -134,7 +144,7 @@ impl Sesion {
             "conversiones": conversiones,
             "dsp": SeccionDsp::no_implementado(),
             "salida": salida,
-            "metricas": self.metricas.foto(if f == 0 { None } else { Some(f) }),
+            "metricas": self.metricas.foto(if f == 0 { None } else { Some(f) }, self.capacidad()),
         })
     }
 
@@ -152,6 +162,8 @@ impl Sesion {
             version_esquema: informe::VERSION_ESQUEMA,
             version_motor: env!("CARGO_PKG_VERSION"),
             id_sesion: self.id,
+            backend_salida: serde_json::to_value(self.backend).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
+            exclusivo_pedido: self.exclusivo,
             duracion_sesion_ms: if fin > 0 { fin } else { self.inicio.elapsed().as_millis() as u64 },
             estado_final: serde_json::to_value(self.estado()).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
             motivo_terminacion: motivo,
@@ -161,7 +173,7 @@ impl Sesion {
             conversiones_aplicadas: conversiones,
             dsp: SeccionDsp::no_implementado(),
             salida,
-            metricas: self.metricas.foto(if f == 0 { None } else { Some(f) }),
+            metricas: self.metricas.foto(if f == 0 { None } else { Some(f) }, self.capacidad()),
             eventos: registro().de_sesion(self.id),
             errores,
             limitaciones,
@@ -169,7 +181,8 @@ impl Sesion {
     }
 }
 
-/// Vigila los contadores del callback y emite eventos (limitado en frecuencia)
+/// Vigila los contadores del callback, toma muestras de ocupación cada 250 ms
+/// y convierte los cambios en eventos (el callback nunca registra nada)
 struct Vigia {
     subdesbordamientos: u64,
     xruns: i32,
@@ -182,24 +195,30 @@ impl Vigia {
         Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now() }
     }
 
-    fn revisar(&mut self, s: &Sesion, flujo: Option<&dyn crate::salida::FlujoActivo>) {
+    /// `ocupado_frames`: ocupación actual del búfer (la ve el productor)
+    fn revisar(&mut self, s: &Sesion, flujo: Option<&dyn crate::salida::FlujoActivo>, ocupado_frames: u64) {
         if self.ultimo.elapsed() < Duration::from_millis(250) {
             return;
         }
         self.ultimo = Instant::now();
         let m = &s.metricas;
-        let sub = m.subdesbordamientos.load(Relaxed);
+        // Muestra de ocupación a intervalo fijo, solo mientras suena de verdad
+        if s.compartido.listo.load(Relaxed) && !s.compartido.pausa.load(Relaxed) && !s.compartido.sin_mas_audio.load(Relaxed) {
+            m.muestrear_ocupacion(ocupado_frames);
+        }
+        let sub = m.subdesbordamientos_motor.load(Relaxed);
         if sub > self.subdesbordamientos {
             s.evento(Modulo::Bufer, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_BUFER,
                 format!("La salida pidió audio y el búfer no tenía suficiente ({} nuevos)", sub - self.subdesbordamientos),
-                Some(json!({"total": sub, "ocupacion_frames": m.ocupacion_frames.load(Relaxed)})));
+                Some(json!({"total": sub, "ocupacion_frames": ocupado_frames, "fuente": "callback del motor"})));
             self.subdesbordamientos = sub;
         }
-        if let Some(x) = flujo.and_then(|f| f.xruns_sistema()) {
-            m.xruns_sistema.store(x.max(0) as u64, Relaxed);
+        if let Some(x) = flujo.and_then(|f| f.subdesbordamientos_backend()) {
+            m.subdesbordamientos_backend.store(x.max(0) as i64, Relaxed);
             if x > self.xruns {
                 s.evento(Modulo::Salida, Nivel::Advertencia, codigo::SUBDESBORDAMIENTO_SISTEMA,
-                    format!("AAudio reporta {} subdesbordamientos nuevos", x - self.xruns), Some(json!({"total": x})));
+                    format!("AAudio reporta {} subdesbordamientos nuevos", x - self.xruns),
+                    Some(json!({"total": x, "fuente": "AAudioStream_getXRunCount"})));
                 self.xruns = x;
             }
         }
@@ -211,6 +230,12 @@ impl Vigia {
                 Some(json!({"total": err})));
             self.errores_salida = err;
         }
+    }
+
+    /// Revisión final, sin esperar el intervalo
+    fn revisar_ya(&mut self, s: &Sesion, flujo: Option<&dyn crate::salida::FlujoActivo>, ocupado_frames: u64) {
+        self.ultimo = Instant::now() - Duration::from_secs(1);
+        self.revisar(s, flujo, ocupado_frames);
     }
 }
 
@@ -307,6 +332,9 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
                 Some(json!({"origen_hz": frecuencia, "mezclador_hz": m})));
         }
     }
+    if s.backend == Backend::Cpal {
+        s.con_datos(|d| d.limitaciones_extra.push("cpal/Oboe no expone subdesbordamientos ni desbordamientos del sistema: solo se cuentan los del motor".into()));
+    }
     s.con_datos(|d| d.salida = Some(info_salida));
     s.metricas.ms_inicializacion.store(t0.elapsed().as_millis().max(1) as u64, Relaxed);
 
@@ -326,19 +354,22 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
             loop {
                 let n = productor.push_slice(resto);
                 resto = &resto[n..];
+                sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
                 let ocupado = productor.occupied_len();
-                sesion.metricas.registrar_ocupacion((ocupado / 2) as u64);
+                sesion.metricas.actualizar_ocupacion((ocupado / 2) as u64);
                 if !sesion.compartido.listo.load(Relaxed) && ocupado >= umbral_inicio {
                     sesion.compartido.listo.store(true, Relaxed);
                     sesion.pasar_a(if sesion.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
                     sesion.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_INICIADO, "Búfer listo: empieza a sonar",
                         Some(json!({"bufer_frames": ocupado / 2})));
                 }
-                vigia.revisar(&sesion, Some(flujo.as_ref()));
+                vigia.revisar(&sesion, Some(flujo.as_ref()), (ocupado / 2) as u64);
                 if resto.is_empty() {
                     return true;
                 }
                 if sesion.parar.load(Relaxed) {
+                    // Lo decodificado que ya no entró al búfer se descarta
+                    sesion.metricas.frames_no_escritos.fetch_add((resto.len() / 2) as u64, Relaxed);
                     return false;
                 }
                 // Búfer lleno: es lo normal (el decodificador va adelantado)
@@ -387,14 +418,18 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
                 // En pausa el plazo no corre
                 limite = Instant::now() + Duration::from_secs(3);
             }
-            vigia.revisar(&s, Some(flujo.as_ref()));
+            vigia.revisar(&s, Some(flujo.as_ref()), (productor.occupied_len() / 2) as u64);
             std::thread::sleep(Duration::from_millis(10));
         }
         // Una ráfaga extra para que el último bloque alcance a sonar
         std::thread::sleep(Duration::from_millis(60));
     }
-    vigia.revisar(&s, Some(flujo.as_ref()));
+    vigia.revisar_ya(&s, Some(flujo.as_ref()), (productor.occupied_len() / 2) as u64);
     drop(flujo);
+    // Con la salida cerrada, lo que quede en el búfer ya no va a sonar
+    let pendientes = (productor.occupied_len() / 2) as i64;
+    s.metricas.frames_pendientes_al_final.store(pendientes, Relaxed);
+    s.metricas.actualizar_ocupacion(pendientes as u64);
 
     s.con_datos(|d| { if d.motivo.is_none() { d.motivo = Some(motivo.to_string()); } });
     let detenido = s.parar.load(Relaxed) || fin == FinDecodificacion::Detenido;
