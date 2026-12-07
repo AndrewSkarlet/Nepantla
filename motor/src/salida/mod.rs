@@ -48,6 +48,10 @@ pub struct Compartido {
     pub metricas: Arc<Metricas>,
     /// Último error reportado por el backend (código numérico; 0 = ninguno)
     pub error_backend: AtomicU64,
+    /// La sesión pidió tirar lo que hay en el búfer (búsqueda). El callback lo baja a false.
+    pub descartar: AtomicBool,
+    /// Posición de reproducción en frames de salida (la ajusta una búsqueda)
+    pub posicion_frames: AtomicU64,
 }
 
 impl Compartido {
@@ -58,6 +62,8 @@ impl Compartido {
             sin_mas_audio: AtomicBool::new(false),
             metricas,
             error_backend: AtomicU64::new(0),
+            descartar: AtomicBool::new(false),
+            posicion_frames: AtomicU64::new(0),
         }
     }
 }
@@ -67,6 +73,15 @@ impl Compartido {
 pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartido) {
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
+    if c.descartar.load(Relaxed) {
+        // Búsqueda: lo que quedaba en el búfer ya no corresponde a la nueva posición
+        let tirados = consumidor.skip(consumidor.occupied_len() & !1);
+        m.frames_descartados_busqueda.fetch_add((tirados / 2) as u64, Relaxed);
+        c.descartar.store(false, Relaxed);
+        destino.fill(0.0);
+        m.registrar_callback(solicitados, 0);
+        return;
+    }
     if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
         destino.fill(0.0);
@@ -84,6 +99,7 @@ pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartid
         }
     }
     m.registrar_callback(solicitados, (leidos / 2) as u64);
+    c.posicion_frames.fetch_add((leidos / 2) as u64, Relaxed);
 }
 
 /// Petición de salida
@@ -207,5 +223,23 @@ mod pruebas {
         assert_eq!(f.frames_por_callback_min, Some(192));
         assert_eq!(f.frames_por_callback_max, Some(2004));
         assert_eq!(f.subdesbordamientos_motor, 1);
+    }
+
+    #[test]
+    fn descartar_vacia_el_bufer_una_vez() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0.5; 20]);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [1.0f32; 8];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [0.0; 8]);
+        assert_eq!(c.occupied_len(), 0);
+        assert!(!comp.descartar.load(Relaxed));
+        assert_eq!(comp.metricas.frames_descartados_busqueda.load(Relaxed), 10);
+        assert_eq!(comp.posicion_frames.load(Relaxed), 0);
+        p.push_slice(&[0.25; 8]);
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(comp.posicion_frames.load(Relaxed), 4);
     }
 }

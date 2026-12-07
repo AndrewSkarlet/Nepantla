@@ -55,6 +55,8 @@ pub mod codigo {
     pub const DECODIFICADOR_CREADO: &str = "DECODIFICADOR_CREADO";
     /// Formato real de las muestras que entrega el decodificador (descripción = nombre)
     pub const FORMATO_DECODIFICADO: &str = "FORMATO_DECODIFICADO";
+    pub const BUSQUEDA: &str = "BUSQUEDA";
+    pub const BUSQUEDA_FALLIDA: &str = "BUSQUEDA_FALLIDA";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
     pub const MULTICANAL_REDUCIDO: &str = "MULTICANAL_REDUCIDO";
     pub const DISPOSITIVO_SALIDA_ELEGIDO: &str = "DISPOSITIVO_SALIDA_ELEGIDO";

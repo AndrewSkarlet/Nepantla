@@ -151,6 +151,27 @@ object AjustesAudio {
     var volumenVisible by mutableStateOf(true)
         private set
 
+    // Motor de reproducción de toda la app: false = ExoPlayer (Media3), true = motor Nepantla
+    var motorNepantla by mutableStateOf(false)
+        private set
+    // Remuestreo del motor Nepantla cuando reproduce para toda la app
+    var remuestreoGlobal by mutableStateOf(MotorNepantla.TipoRemuestreo.NINGUNO)
+        private set
+    // El servicio de reproducción se registra aquí para cambiar de motor en vivo
+    var alCambiarMotor: (() -> Unit)? = null
+
+    fun cambiarMotorNepantla(valor: Boolean) {
+        if (valor == motorNepantla) return
+        motorNepantla = valor
+        prefs?.edit()?.putBoolean("motorNepantla", valor)?.apply()
+        alCambiarMotor?.invoke()
+    }
+
+    fun cambiarRemuestreoGlobal(tipo: MotorNepantla.TipoRemuestreo) {
+        remuestreoGlobal = tipo
+        prefs?.edit()?.putString("remuestreoGlobal", tipo.name)?.apply()
+    }
+
     private var prefs: SharedPreferences? = null
 
     fun iniciar(context: Context) {
@@ -161,6 +182,9 @@ object AjustesAudio {
         salidaDirecta = p.getBoolean("salidaDirecta", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
+        motorNepantla = p.getBoolean("motorNepantla", false)
+        remuestreoGlobal = runCatching { MotorNepantla.TipoRemuestreo.valueOf(p.getString("remuestreoGlobal", "NINGUNO")!!) }
+            .getOrDefault(MotorNepantla.TipoRemuestreo.NINGUNO)
     }
 
     fun cambiarVolumenVisible(valor: Boolean) {

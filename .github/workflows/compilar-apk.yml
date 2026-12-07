@@ -38,10 +38,12 @@ jobs:
           cd motor
           cargo test --lib -- --test-threads=1
 
-      - name: Tabla comparativa PCM16 / PCM24 / Float32 (tiempos de la PC de GitHub)
+      - name: Tablas comparativas (formatos y frecuencias; tiempos de la PC de GitHub)
         run: |
           cd motor
           cargo test --lib --release tabla_comparativa -- --nocapture 2>&1 | grep "^|" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          cargo test --lib --release tabla_frecuencias -- --nocapture 2>&1 | grep "^|" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Compilar el motor Nepantla (Rust → libnepantla_motor.so)
         run: |

@@ -138,6 +138,37 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             },
             colors = sinFondo
         )
+        ListItem(
+            headlineContent = { Text("Motor de reproducción Nepantla (experimental)") },
+            supportingContent = {
+                Text(
+                    when {
+                        !MotorNepantla.disponible -> "El motor no está incluido en esta compilación"
+                        AjustesAudio.motorNepantla -> "Toda la app suena con el motor Nepantla (Symphonia + AAudio). Sin velocidad ni tono; puede haber un pequeño silencio entre canciones"
+                        else -> "Ahora: ExoPlayer (Media3). Actívalo para usar el motor Nepantla en toda la app"
+                    }
+                )
+            },
+            trailingContent = {
+                Switch(
+                    checked = AjustesAudio.motorNepantla,
+                    enabled = MotorNepantla.disponible,
+                    onCheckedChange = { AjustesAudio.cambiarMotorNepantla(it) }
+                )
+            },
+            colors = sinFondo
+        )
+        if (AjustesAudio.motorNepantla) {
+            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    MotorNepantla.TipoRemuestreo.NINGUNO to "Sin remuestreo",
+                    MotorNepantla.TipoRemuestreo.SOXR to "SoXr",
+                    MotorNepantla.TipoRemuestreo.RUBATO_FFT to "Rubato FFT"
+                ).forEach { (t, n) ->
+                    FilterChip(selected = AjustesAudio.remuestreoGlobal == t, onClick = { AjustesAudio.cambiarRemuestreoGlobal(t) }, label = { Text(n) })
+                }
+            }
+        }
         // Motor y estilo de color (para comparar Clásico contra los estilos HCT)
         var eligiendoEstilo by remember { mutableStateOf(false) }
         ListItem(

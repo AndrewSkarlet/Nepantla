@@ -12,7 +12,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::contratos::*;
-use crate::decodificador::{self, FinDecodificacion, LectorContado};
+use crate::decodificador::{self, Entrega, FinDecodificacion, LectorContado};
 use crate::diagnostico::eventos::{codigo, registro, Modulo, Nivel};
 use crate::diagnostico::informe::{self, InformeMotor, SeccionDecodificador, SeccionDsp};
 use crate::diagnostico::metricas::{frames_a_ms, CapacidadBackend, Metricas};
@@ -61,6 +61,8 @@ pub struct Sesion {
     pub fin_ms: AtomicU64,
     pub estado: AtomicU8,
     pub parar: AtomicBool,
+    /// Búsqueda pendiente en ms (decodificador::SIN_BUSQUEDA = ninguna)
+    pub buscar_ms: AtomicU64,
     pub compartido: Arc<Compartido>,
     pub metricas: Arc<Metricas>,
     pub datos: Mutex<Datos>,
@@ -83,6 +85,7 @@ impl Sesion {
             fin_ms: AtomicU64::new(0),
             estado: AtomicU8::new(EstadoPipeline::Inactivo as u8),
             parar: AtomicBool::new(false),
+            buscar_ms: AtomicU64::new(decodificador::SIN_BUSQUEDA),
             compartido: Arc::new(Compartido::nuevo(metricas.clone())),
             metricas,
             datos: Mutex::new(Datos::default()),
@@ -141,7 +144,7 @@ impl Sesion {
     pub fn posicion_ms(&self) -> u64 {
         // La posición se cuenta en frames de SALIDA
         let f = match self.frecuencias() { (_, Some(fs)) => fs, (Some(f), None) => f, _ => 0 };
-        frames_a_ms(self.metricas.frames_consumidos.load(Relaxed), f).unwrap_or(0)
+        frames_a_ms(self.compartido.posicion_frames.load(Relaxed), f).unwrap_or(0)
     }
 
     /// Qué puede reportar la salida de esta sesión (Ninguno si no llegó a abrirse)
@@ -393,11 +396,31 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
     let umbral_inicio = capacidad_frames; // muestras = medio búfer
     let sesion = s.clone();
     let mut error_conversion: Option<String> = None;
+    let mut retardo_medido = false;
     let fin = decodificador::decodificar(
         &mut abierto,
         &s.metricas,
         &s.parar,
-        |muestras, canales| {
+        &s.buscar_ms,
+        |entrega| {
+            let (muestras, canales) = match entrega {
+                Entrega::Audio(m, c) => (m, c),
+                Entrega::Busqueda { ms } => {
+                    // El filtro del remuestreador trae audio de la posición anterior: se rehace
+                    if convertidor.is_some() {
+                        convertidor = crate::remuestreo::crear(sesion.remuestreador, frecuencia, destino).ok().flatten();
+                    }
+                    // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga
+                    sesion.compartido.descartar.store(true, Relaxed);
+                    let limite = Instant::now() + Duration::from_millis(500);
+                    while sesion.compartido.descartar.load(Relaxed) && Instant::now() < limite {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                    sesion.compartido.posicion_frames.store(ms * destino as u64 / 1000, Relaxed);
+                    sesion.evento(Modulo::Motor, Nivel::Info, codigo::BUSQUEDA, format!("Reproducción desde {ms} ms"), Some(json!({"ms": ms})));
+                    return true;
+                }
+            };
             a_estereo(muestras, canales, &mut estereo);
             let frames_in = (estereo.len() / 2) as u64;
             sesion.metricas.conversion_entrada.fetch_add(frames_in, Relaxed);
@@ -408,6 +431,12 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String) {
                     if let Err(e) = c.procesar(&estereo, &mut convertido) {
                         error_conversion = Some(e);
                         return false;
+                    }
+                    if !retardo_medido && !convertido.is_empty() {
+                        // El retardo real del filtro se conoce cuando ya está trabajando
+                        retardo_medido = true;
+                        let r = c.retardo_frames();
+                        sesion.con_datos(|d| if let Some(x) = d.remuestreo.as_mut() { x.retardo_frames = r; });
                     }
                     sesion.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
                     &convertido
@@ -549,20 +578,22 @@ fn preparar_remuestreo(
         vaciado: None,
         frames_vaciado: None,
     };
-    if r == Remuestreador::Ninguno {
-        return (frecuencia, None, info);
-    }
-    let Some(destino) = mezclador else {
-        info.estado = "SIN_DESTINO";
-        info.nota = Some("No se pudo conocer la frecuencia del mezclador de Android: se envía la del archivo".into());
-        s.evento(Modulo::Pcm, Nivel::Advertencia, "REMUESTREO_SIN_DESTINO", info.nota.clone().unwrap_or_default(), None);
-        return (frecuencia, None, info);
-    };
-    if destino == frecuencia {
-        info.estado = "NO_NECESARIO";
-        info.nota = Some(format!("El archivo ya está a {destino} Hz, igual que el mezclador"));
-        s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
-        return (frecuencia, None, info);
+    let (destino, estado) = crate::remuestreo::decidir(r, frecuencia, mezclador);
+    match estado {
+        "NO_SOLICITADO" => return (frecuencia, None, info),
+        "SIN_DESTINO" => {
+            info.estado = "SIN_DESTINO";
+            info.nota = Some("No se pudo conocer la frecuencia del mezclador de Android: se envía la del archivo".into());
+            s.evento(Modulo::Pcm, Nivel::Advertencia, "REMUESTREO_SIN_DESTINO", info.nota.clone().unwrap_or_default(), None);
+            return (frecuencia, None, info);
+        }
+        "NO_NECESARIO" => {
+            info.estado = "NO_NECESARIO";
+            info.nota = Some(format!("El archivo ya está a {destino} Hz, igual que el mezclador: SoXr/rubato no se activan"));
+            s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
+            return (frecuencia, None, info);
+        }
+        _ => {}
     }
     match crate::remuestreo::crear(r, frecuencia, destino) {
         Ok(Some(c)) => {

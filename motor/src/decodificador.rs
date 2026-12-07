@@ -4,14 +4,15 @@
 //! error de lectura o error fatal. Los paquetes dañados se saltan y se cuentan.
 
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as ErrorSym;
 use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::units::{Time, TimeBase};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 
@@ -59,7 +60,19 @@ pub struct Abierto {
     pub decodificador: Box<dyn AudioDecoder>,
     pub info: InfoOrigen,
     pub pista: u32,
+    pub base_tiempo: Option<TimeBase>,
 }
+
+/// Lo que el decodificador entrega a la sesión
+pub enum Entrega<'a> {
+    /// Muestras Float32 entrelazadas y número de canales
+    Audio(&'a [f32], usize),
+    /// Se buscó una posición: lo que siga empieza en `ms` (descartar lo anterior)
+    Busqueda { ms: u64 },
+}
+
+/// Valor de `buscar` cuando no hay búsqueda pendiente
+pub const SIN_BUSQUEDA: u64 = u64::MAX;
 
 /// Abre el archivo, detecta el formato y crea el decodificador
 pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
@@ -113,7 +126,7 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         pistas_totales,
         decodificador: "symphonia 0.6".into(),
     };
-    Ok(Abierto { formato, decodificador, info, pista: elegida.id })
+    Ok(Abierto { formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base })
 }
 
 /// Los códecs PCM declaran su formato en el nombre (pcm_s16le, pcm_f32be…)
@@ -195,18 +208,23 @@ impl FinDecodificacion {
     }
 }
 
-/// Decodifica hasta el final. `entregar(muestras_entrelazadas, canales)` recibe cada
-/// bloque en Float32 y devuelve false para detener. `aviso` recibe eventos.
+/// Decodifica hasta el final. `entregar` recibe cada bloque Float32 (o el aviso de una
+/// búsqueda) y devuelve false para detener. `buscar`: ms a buscar (SIN_BUSQUEDA = nada).
 pub fn decodificar(
     abierto: &mut Abierto,
     metricas: &Metricas,
     parar: &AtomicBool,
-    mut entregar: impl FnMut(&[f32], usize) -> bool,
+    buscar: &AtomicU64,
+    mut entregar: impl FnMut(Entrega<'_>) -> bool,
     mut aviso: impl FnMut(&'static str, Nivel, String),
 ) -> FinDecodificacion {
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
     let mut muestras: Vec<f32> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
+    // Posición (en frames del archivo) del siguiente frame que se entregará
+    let mut posicion: u64 = 0;
+    // Frames a recortar al inicio tras una búsqueda precisa
+    let mut recortar: u64 = 0;
     let mut ventana_frames = 0u64;
     let mut ventana_ns = 0u64;
 
@@ -214,12 +232,36 @@ pub fn decodificar(
         if parar.load(Relaxed) {
             return FinDecodificacion::Detenido;
         }
+        let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
+        if objetivo != SIN_BUSQUEDA {
+            let destino = SeekTo::Time { time: Time::from_millis_u64(objetivo), track_id: Some(abierto.pista) };
+            match abierto.formato.seek(SeekMode::Accurate, destino) {
+                Ok(s) => {
+                    abierto.decodificador.reset();
+                    let req = s.required_ts.get().max(0) as u64;
+                    let act = s.actual_ts.get().max(0) as u64;
+                    recortar = req.saturating_sub(act);
+                    posicion = req;
+                    let ms = match (abierto.base_tiempo, frecuencia) {
+                        (Some(tb), _) => tb.calc_time(s.required_ts).map(|t| t.as_millis().max(0) as u64).unwrap_or(objetivo),
+                        (None, f) if f > 0 => req * 1000 / f,
+                        _ => objetivo,
+                    };
+                    aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms (recorte de {recortar} frames)"));
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        return FinDecodificacion::Detenido;
+                    }
+                }
+                Err(e) => aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}")),
+            }
+            continue;
+        }
         let t_lectura = Instant::now();
         let paquete = match abierto.formato.next_packet() {
             Ok(Some(p)) => p,
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
-                let obtenidos = metricas.frames_decodificados.load(Relaxed);
+                let obtenidos = posicion;
                 return match abierto.info.duracion_frames {
                     // Faltan más de 0.5 % de los frames declarados: archivo truncado
                     Some(esperados) if obtenidos + esperados / 200 < esperados => {
@@ -230,7 +272,7 @@ pub fn decodificar(
             }
             // 0.6: un fin de archivo inesperado es un archivo cortado
             Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
-                let obtenidos = metricas.frames_decodificados.load(Relaxed);
+                let obtenidos = posicion;
                 return FinDecodificacion::ArchivoIncompleto {
                     esperados: abierto.info.duracion_frames.unwrap_or(obtenidos),
                     obtenidos,
@@ -299,7 +341,16 @@ pub fn decodificar(
             ventana_ns = 0;
         }
 
-        if !entregar(&muestras, canales) {
+        // Tras una búsqueda precisa: quitar los frames anteriores a la posición pedida
+        let mut inicio = 0usize;
+        if recortar > 0 {
+            let quitar = recortar.min(frames);
+            recortar -= quitar;
+            inicio = quitar as usize * canales;
+            metricas.frames_recortados_busqueda.fetch_add(quitar, Relaxed);
+        }
+        posicion += frames - (inicio / canales) as u64;
+        if inicio < muestras.len() && !entregar(Entrega::Audio(&muestras[inicio..], canales)) {
             return FinDecodificacion::Detenido;
         }
     }
@@ -341,8 +392,9 @@ mod pruebas {
         let mut ab = abrir(Box::new(fuente), "wav").expect("debe abrir");
         let info = ab.info.clone();
         let parar = AtomicBool::new(false);
+        let buscar = AtomicU64::new(SIN_BUSQUEDA);
         let mut entregadas = 0u64;
-        let fin = decodificar(&mut ab, &metricas, &parar, |m, _| { entregadas += m.len() as u64; true }, |_, _, _| {});
+        let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |e| { if let Entrega::Audio(m, _) = e { entregadas += m.len() as u64; } true }, |_, _, _| {});
         (fin, metricas, info, entregadas)
     }
 
@@ -395,7 +447,34 @@ mod pruebas {
         let fuente = LectorContado::nuevo(Cursor::new(datos), Some(tamano), metricas.clone());
         let mut ab = abrir(Box::new(fuente), "wav").unwrap();
         let parar = AtomicBool::new(true);
-        let fin = decodificar(&mut ab, &metricas, &parar, |_, _| true, |_, _, _| {});
+        let buscar = AtomicU64::new(SIN_BUSQUEDA);
+        let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |_| true, |_, _, _| {});
         assert_eq!(fin, FinDecodificacion::Detenido);
+    }
+
+    #[test]
+    fn busqueda_precisa_salta_al_frame_pedido() {
+        // 2 s a 44.1 kHz; buscar 1000 ms debe entregar exactamente el segundo restante
+        let datos = wav(44_100, 2, 88_200, 88_200);
+        let metricas = Arc::new(Metricas::nuevas());
+        let n = datos.len() as u64;
+        let fuente = LectorContado::nuevo(Cursor::new(datos), Some(n), metricas.clone());
+        let mut ab = abrir(Box::new(fuente), "wav").unwrap();
+        let parar = AtomicBool::new(false);
+        let buscar = AtomicU64::new(1_000);
+        let (mut frames, mut busquedas, mut primera) = (0u64, vec![], None);
+        let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |e| {
+            match e {
+                Entrega::Busqueda { ms } => busquedas.push(ms),
+                Entrega::Audio(m, c) => { if primera.is_none() { primera = Some(m[0]); } frames += (m.len() / c) as u64; }
+            }
+            true
+        }, |_, _, _| {});
+        assert_eq!(fin, FinDecodificacion::FinNormal);
+        assert_eq!(busquedas, vec![1_000]);
+        assert_eq!(frames, 44_100);
+        // La primera muestra entregada es la del frame 44100 del archivo
+        let esperada = ((((44_100u32 * 2) % 200) as i16 - 100) * 100) as f32 / 32_768.0;
+        assert_eq!(primera, Some(esperada));
     }
 }

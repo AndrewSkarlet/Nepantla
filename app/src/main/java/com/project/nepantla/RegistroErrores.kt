@@ -30,6 +30,19 @@ object RegistroErrores {
         }
     }
 
+    // Anota un error que NO cerró la app (p. ej. el motor no pudo abrir un archivo)
+    fun anotar(context: Context, texto: String) {
+        try {
+            val fecha = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+            File(context.applicationContext.filesDir, ARCHIVO).writeText(
+                "Nepantla · $fecha\n" +
+                    "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}\n\n" +
+                    texto
+            )
+        } catch (_: Exception) {
+        }
+    }
+
     fun leer(context: Context): String? =
         File(context.filesDir, ARCHIVO).takeIf { it.exists() }?.readText()
 

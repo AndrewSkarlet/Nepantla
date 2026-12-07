@@ -180,6 +180,18 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(_env
     })
 }
 
+/// Busca una posición (ms) en la sesión actual
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(_env: JNIEnv, _yo: JObject, ms: jlong) {
+    protegido("nativeBuscar", (), || {
+        if let Some(s) = sesion_actual() {
+            if !s.estado().es_final() {
+                s.buscar_ms.store(ms.max(0) as u64, Relaxed);
+            }
+        }
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeDetener(_env: JNIEnv, _yo: JObject) {
     protegido("nativeDetener", (), detener_actual)
@@ -225,11 +237,11 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrueba(mut env: JNIEnv, _yo: JObject, fd: jint, formato: jint) -> jstring {
     let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), || {
-        let Some(f) = generador::FormatoPrueba::desde_entero(formato) else {
-            return error_json("FORMATO_INVALIDO", "Formato de prueba desconocido");
+        let Some(f) = generador::ArchivoPrueba::desde_codigo(formato) else {
+            return error_json("FORMATO_INVALIDO", "Archivo de prueba desconocido");
         };
         if fd < 0 { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido"); }
-        let datos = generador::generar_wav(f);
+        let datos = f.generar();
         #[cfg(unix)]
         {
             use std::io::Write;
@@ -240,7 +252,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrue
                 return error_json("ESCRITURA_FALLIDA", &e.to_string());
             }
         }
-        json!({"bytes": datos.len(), "archivo": f.nombre_archivo()}).to_string()
+        json!({"bytes": datos.len(), "archivo": f.nombre()}).to_string()
     });
     a_java(&mut env, texto)
 }

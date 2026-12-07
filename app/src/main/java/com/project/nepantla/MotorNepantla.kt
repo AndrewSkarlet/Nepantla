@@ -77,16 +77,24 @@ object MotorNepantla {
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
     // La apertura del archivo y de la salida pasa en el hilo del motor:
     // sus resultados se ven después en estado() y en los eventos.
-    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo()): String? {
+    // Id de la última sesión que arrancó bien (para saber de quién es la sesión actual)
+    @Volatile var ultimaSesion: Long = -1
+        private set
+
+    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo()): String? =
+        reproducirUri(context, cancion.uri, backend, exclusivo, remuestreo)
+
+    fun reproducirUri(context: Context, uri: android.net.Uri, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo()): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
-            val descriptor = context.contentResolver.openFileDescriptor(cancion.uri, "r")
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: return "Android no pudo abrir el archivo"
-            val mime = context.contentResolver.getType(cancion.uri)?.substringAfter('/') ?: ""
-            val extension = extensionDe(mime).ifEmpty { cancion.uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
+            val mime = context.contentResolver.getType(uri)?.substringAfter('/') ?: ""
+            val extension = extensionDe(mime).ifEmpty { uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
             // El modo exclusivo solo existe en AAudio directo
             val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson()))
+            if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
             e.message ?: "Error desconocido"
@@ -106,6 +114,12 @@ object MotorNepantla {
 
     fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
+    fun buscar(ms: Long) { if (disponible) runCatching { nativeBuscar(ms) } }
+
+    // Detiene la sesión actual solo si es la indicada (no la de otro, p. ej. el reproductor)
+    fun detenerSi(sesion: Long) {
+        if (sesion >= 0 && estado()?.optLong("sesion", -1) == sesion) detener()
+    }
 
     fun estado(): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeEstado()) }.getOrNull()
@@ -122,13 +136,21 @@ object MotorNepantla {
     // ---------- Archivos de prueba (PCM16 / PCM24 / Float32, 44.1 kHz, 30 s) ----------
     // Se escriben en Música/Nepantla/Pruebas para que aparezcan en la biblioteca.
     fun generarPruebas(context: Context): String {
+        return generarArchivos(context, listOf(0 to "test_pcm16.wav", 1 to "test_pcm24.wav", 2 to "test_float32.wav"))
+    }
+
+    // Segunda batería: PCM 24 bits a 44.1 / 48 / 96 / 192 kHz (misma señal completa)
+    fun generarPruebasFrecuencia(context: Context): String =
+        generarArchivos(context, listOf(10 to "test_44100.wav", 11 to "test_48000.wav", 12 to "test_96000.wav", 13 to "test_192000.wav"))
+
+    private fun generarArchivos(context: Context, lista: List<Pair<Int, String>>): String {
         if (!disponible) return "El motor no está incluido en esta compilación"
         if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return "Requiere Android 10 o superior"
         val resolver = context.contentResolver
         val coleccion = android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val ruta = "Music/Nepantla/Pruebas/"
         val resultados = mutableListOf<String>()
-        listOf(0 to "test_pcm16.wav", 1 to "test_pcm24.wav", 2 to "test_float32.wav").forEach { (formato, nombre) ->
+        lista.forEach { (formato, nombre) ->
             try {
                 // Si ya existe (de una vez anterior), se reemplaza
                 resolver.delete(coleccion,
@@ -161,6 +183,7 @@ object MotorNepantla {
     @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String): String
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
+    @Keep private external fun nativeBuscar(ms: Long)
     @Keep private external fun nativeEstado(): String
     @Keep private external fun nativeEventos(desde: Long): String
     @Keep private external fun nativeInforme(): String

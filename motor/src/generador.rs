@@ -13,6 +13,12 @@
 //! - Rampas de 10 ms al inicio, en el cambio y al final (sin clics)
 //!
 //! Pico máximo teórico: 0.5 (−6 dBFS): queda margen de sobra contra el clipping.
+//!
+//! Señal **completa** (segunda batería, frecuencias de muestreo):
+//! - 0–8 s: los mismos tres tonos
+//! - 8–22 s: barrido logarítmico 20 Hz → 20 kHz a −6 dBFS
+//! - 22–26 s: 1 kHz a −60 dBFS (señal de baja amplitud)
+//! - 26–30 s: 1 kHz a −0.5 dBFS (cerca del límite, sin saturar)
 
 use std::f64::consts::PI;
 
@@ -41,6 +47,57 @@ impl FormatoPrueba {
             Self::Pcm24 => cuantizar(x, 8_388_608.0, -8_388_608, 8_388_607) as f32 / 8_388_608.0,
             Self::Float32 => x as f32,
         }
+    }
+}
+
+/// Qué señal lleva el archivo
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Senal {
+    /// Primera batería (formatos): tonos + barrido, pico −6 dBFS
+    Basica,
+    /// Segunda batería (frecuencias): + baja amplitud y casi a escala completa
+    Completa,
+}
+
+/// Un archivo de prueba: formato, frecuencia y señal
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ArchivoPrueba {
+    pub formato: FormatoPrueba,
+    pub frecuencia: u32,
+    pub senal: Senal,
+}
+
+impl ArchivoPrueba {
+    /// Códigos que usa Kotlin: 0–2 = primera batería, 10–13 = segunda batería
+    pub fn desde_codigo(c: i32) -> Option<Self> {
+        let basica = |formato| Self { formato, frecuencia: FRECUENCIA, senal: Senal::Basica };
+        let completa = |frecuencia| Self { formato: FormatoPrueba::Pcm24, frecuencia, senal: Senal::Completa };
+        Some(match c {
+            0 => basica(FormatoPrueba::Pcm16),
+            1 => basica(FormatoPrueba::Pcm24),
+            2 => basica(FormatoPrueba::Float32),
+            10 => completa(44_100),
+            11 => completa(48_000),
+            12 => completa(96_000),
+            13 => completa(192_000),
+            _ => return None,
+        })
+    }
+
+    pub fn nombre(&self) -> String {
+        match self.senal {
+            Senal::Basica => self.formato.nombre_archivo().to_string(),
+            Senal::Completa => format!("test_{}.wav", self.frecuencia),
+        }
+    }
+
+    pub fn generar(&self) -> Vec<u8> {
+        generar_wav_senal(self.formato, self.frecuencia, SEGUNDOS, self.senal)
+    }
+
+    /// Valor ideal de un canal en el frame `i`
+    pub fn ideal(&self, i: u64, canal: u16) -> f64 {
+        senal_canal_con(self.senal, i, canal, self.frecuencia)
     }
 }
 
@@ -78,9 +135,41 @@ pub fn senal(i: u64, frecuencia: u32) -> f64 {
     }
 }
 
-/// Valor ideal de un canal (0 = izquierdo, 1 = derecho)
+/// Señal completa (segunda batería), canal izquierdo
+pub fn senal_completa(i: u64, frecuencia: u32) -> f64 {
+    let t = i as f64 / frecuencia as f64;
+    let tono = |hz: f64| (2.0 * PI * hz * t).sin();
+    if t < 8.0 {
+        let a = 10f64.powf(-18.0 / 20.0);
+        a * (tono(100.0) + tono(1_000.0) + tono(10_000.0)) * rampa(t, 0.0, 8.0)
+    } else if t < 22.0 {
+        let (f0, f1, d) = (20.0f64, 20_000.0f64, 14.0);
+        let tt = t - 8.0;
+        let k = (f1 / f0).ln();
+        let fase = 2.0 * PI * f0 * d / k * ((tt / d * k).exp() - 1.0);
+        0.5 * fase.sin() * rampa(t, 8.0, 22.0)
+    } else if t < 26.0 {
+        BAJA_AMPLITUD * tono(1_000.0) * rampa(t, 22.0, 26.0)
+    } else {
+        CASI_LIMITE * tono(1_000.0) * rampa(t, 26.0, SEGUNDOS as f64)
+    }
+}
+
+/// −60 dBFS
+pub const BAJA_AMPLITUD: f64 = 0.001;
+/// −0.5 dBFS
+pub const CASI_LIMITE: f64 = 0.944_060_876_3;
+
+/// Valor ideal de un canal (0 = izquierdo, 1 = derecho) de la señal básica
 pub fn senal_canal(i: u64, canal: u16, frecuencia: u32) -> f64 {
-    let x = senal(i, frecuencia);
+    senal_canal_con(Senal::Basica, i, canal, frecuencia)
+}
+
+pub fn senal_canal_con(senal_tipo: Senal, i: u64, canal: u16, frecuencia: u32) -> f64 {
+    let x = match senal_tipo {
+        Senal::Basica => senal(i, frecuencia),
+        Senal::Completa => senal_completa(i, frecuencia),
+    };
     if canal == 0 { x } else { x * RAZON_DERECHO }
 }
 
@@ -90,6 +179,10 @@ pub fn generar_wav(formato: FormatoPrueba) -> Vec<u8> {
 }
 
 pub fn generar_wav_con(formato: FormatoPrueba, frecuencia: u32, segundos: u32) -> Vec<u8> {
+    generar_wav_senal(formato, frecuencia, segundos, Senal::Basica)
+}
+
+pub fn generar_wav_senal(formato: FormatoPrueba, frecuencia: u32, segundos: u32, senal_tipo: Senal) -> Vec<u8> {
     let frames = frecuencia as u64 * segundos as u64;
     let bytes_muestra = formato.bits() as u32 / 8;
     let bloque = bytes_muestra * CANALES as u32;
@@ -120,7 +213,7 @@ pub fn generar_wav_con(formato: FormatoPrueba, frecuencia: u32, segundos: u32) -
     v.extend_from_slice(&datos.to_le_bytes());
     for i in 0..frames {
         for c in 0..CANALES {
-            let x = senal_canal(i, c, frecuencia);
+            let x = senal_canal_con(senal_tipo, i, c, frecuencia);
             match formato {
                 FormatoPrueba::Pcm16 => v.extend_from_slice(&(cuantizar(x, 32_768.0, -32_768, 32_767) as i16).to_le_bytes()),
                 FormatoPrueba::Pcm24 => {
@@ -142,7 +235,7 @@ mod pruebas {
     use std::sync::Arc;
     use std::time::Instant;
 
-    use crate::decodificador::{abrir, decodificar, FinDecodificacion, LectorContado};
+    use crate::decodificador::{abrir, decodificar, Entrega, FinDecodificacion, LectorContado};
     use crate::diagnostico::metricas::Metricas;
     use crate::remuestreo::{crear, CalidadSoxr, FaseSoxr, Remuestreador};
 
@@ -164,10 +257,144 @@ mod pruebas {
         let mut ab = abrir(Box::new(fuente), "wav").expect("debe abrir el WAV");
         let info = ab.info.clone();
         let parar = AtomicBool::new(false);
+        let buscar = std::sync::atomic::AtomicU64::new(u64::MAX);
         let mut muestras = Vec::with_capacity((FRECUENCIA * SEGUNDOS * 2) as usize);
         let t = Instant::now();
-        let fin = decodificar(&mut ab, &metricas, &parar, |m, canales| { assert_eq!(canales, 2); muestras.extend_from_slice(m); true }, |_, _, _| {});
+        let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |e| {
+            if let Entrega::Audio(m, canales) = e { assert_eq!(canales, 2); muestras.extend_from_slice(m); }
+            true
+        }, |_, _, _| {});
         Resultado { info, fin, muestras, metricas, ms_decodificacion: t.elapsed().as_secs_f64() * 1000.0 }
+    }
+
+    fn decodificar_archivo(a: ArchivoPrueba) -> Resultado {
+        let datos = a.generar();
+        let metricas = Arc::new(Metricas::nuevas());
+        let n = datos.len() as u64;
+        let fuente = LectorContado::nuevo(Cursor::new(datos), Some(n), metricas.clone());
+        let mut ab = abrir(Box::new(fuente), "wav").expect("debe abrir el WAV");
+        let info = ab.info.clone();
+        let parar = AtomicBool::new(false);
+        let buscar = std::sync::atomic::AtomicU64::new(u64::MAX);
+        let mut muestras = Vec::with_capacity((a.frecuencia * SEGUNDOS * 2) as usize);
+        let t = Instant::now();
+        let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |e| {
+            if let Entrega::Audio(m, _) = e { muestras.extend_from_slice(m); }
+            true
+        }, |_, _, _| {});
+        Resultado { info, fin, muestras, metricas, ms_decodificacion: t.elapsed().as_secs_f64() * 1000.0 }
+    }
+
+    const FRECUENCIAS: [u32; 4] = [44_100, 48_000, 96_000, 192_000];
+
+    fn completa(f: u32) -> ArchivoPrueba {
+        ArchivoPrueba { formato: FormatoPrueba::Pcm24, frecuencia: f, senal: Senal::Completa }
+    }
+
+    fn soxr_muy_alta() -> Remuestreador {
+        Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false }
+    }
+
+    /// Convierte con la misma decisión que la sesión (mezclador a 48 kHz)
+    fn remuestrear(muestras: &[f32], de: u32) -> (Option<Vec<f32>>, &'static str, f64, usize) {
+        let (destino, estado) = crate::remuestreo::decidir(soxr_muy_alta(), de, Some(48_000));
+        let Some(mut c) = crear(soxr_muy_alta(), de, destino).unwrap() else { return (None, estado, 0.0, 0) };
+        let mut salida = Vec::new();
+        let t = Instant::now();
+        for trozo in muestras.chunks(4608 * 2) { c.procesar(trozo, &mut salida).unwrap(); }
+        let antes = salida.len();
+        c.vaciar(&mut salida).unwrap();
+        let vaciado = (salida.len() - antes) / 2;
+        (Some(salida), estado, t.elapsed().as_secs_f64() * 1000.0, vaciado)
+    }
+
+    #[test]
+    fn senal_completa_sin_saturar_y_con_sus_partes() {
+        for f in FRECUENCIAS {
+            let mut pico = 0f64;
+            for i in 0..(f as u64 * SEGUNDOS as u64) { pico = pico.max(senal_completa(i, f).abs()); }
+            assert!(pico <= CASI_LIMITE + 1e-9 && pico > 0.94, "{f} Hz: pico {pico}");
+        }
+    }
+
+    #[test]
+    fn segunda_bateria_decodifica_exacto() {
+        for f in FRECUENCIAS {
+            let a = completa(f);
+            let r = decodificar_archivo(a);
+            assert_eq!(r.fin, FinDecodificacion::FinNormal, "{f}");
+            assert_eq!(r.info.frecuencia, Some(f));
+            assert_eq!(r.info.bits, Some(24));
+            assert_eq!(r.info.formato_muestra.as_deref(), Some("ENTERO_24"));
+            assert_eq!(r.info.duracion_ms, Some(30_000), "{f}");
+            assert_eq!((r.muestras.len() / 2) as u64, f as u64 * 30, "{f}: frames");
+            assert_eq!(r.metricas.paquetes_danados.load(Relaxed) + r.metricas.errores_decodificacion.load(Relaxed), 0);
+            let mut distintas = 0;
+            let (mut el, mut der, mut pico) = (0f64, 0f64, 0f32);
+            for (k, s) in r.muestras.iter().enumerate() {
+                let (i, c) = ((k / 2) as u64, (k % 2) as u16);
+                if s.to_bits() != a.formato.esperado_f32(a.ideal(i, c)).to_bits() { distintas += 1; }
+                if c == 0 { el += (*s as f64).powi(2) } else { der += (*s as f64).powi(2) }
+                pico = pico.max(s.abs());
+            }
+            assert_eq!(distintas, 0, "{f}: muestras distintas a lo escrito");
+            assert!(((der / el).sqrt() - RAZON_DERECHO).abs() < 1e-3, "{f}: canales");
+            assert!(pico < 1.0 && pico > 0.94, "{f}: pico {pico}");
+            // −60 dBFS: RMS del tono ≈ 0.001/√2 (24 bits lo representa con holgura)
+            let (ini, fin) = ((23 * f) as usize, (25 * f) as usize);
+            let rms = (r.muestras[ini * 2..fin * 2].iter().step_by(2).map(|x| (*x as f64).powi(2)).sum::<f64>() / (fin - ini) as f64).sqrt();
+            assert!((rms - BAJA_AMPLITUD / 2f64.sqrt()).abs() < 1e-6, "{f}: RMS baja amplitud {rms}");
+        }
+    }
+
+    #[test]
+    fn segunda_bateria_remuestrea_solo_cuando_hace_falta() {
+        for f in FRECUENCIAS {
+            let r = decodificar_archivo(completa(f));
+            let (salida, estado, _, vaciado) = remuestrear(&r.muestras, f);
+            if f == 48_000 {
+                assert_eq!(estado, "NO_NECESARIO");
+                assert!(salida.is_none(), "48 kHz: SoXr no debe activarse");
+                continue;
+            }
+            assert_eq!(estado, "ACTIVO", "{f}");
+            let salida = salida.unwrap();
+            let frames = (salida.len() / 2) as i64;
+            assert!((frames - 1_440_000).abs() <= 2, "{f}: {frames} frames");
+            assert!(vaciado > 0, "{f}: el vaciado final debe entregar audio");
+            // El tono de 1 kHz cerca del límite sigue a 1 kHz y con su nivel (26.5–29.5 s a 48 kHz)
+            let tramo: Vec<f32> = salida[(26_500 * 48) * 2..(29_500 * 48) * 2].iter().step_by(2).copied().collect();
+            let cruces = tramo.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count() as i64;
+            assert!((cruces - 6_000).abs() <= 4, "{f}: {cruces} cruces por cero (se esperaban 6000)");
+            let rms = (tramo.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / tramo.len() as f64).sqrt();
+            assert!((rms - CASI_LIMITE / 2f64.sqrt()).abs() < 0.005, "{f}: RMS {rms}");
+            let pico = salida.iter().fold(0f32, |m, x| m.max(x.abs()));
+            assert!(pico < 1.0, "{f}: el remuestreo saturó (pico {pico})");
+        }
+    }
+
+    #[test]
+    fn tabla_frecuencias() {
+        let mut col = Vec::new();
+        for f in FRECUENCIAS {
+            let r = decodificar_archivo(completa(f));
+            let (salida, estado, ms, vaciado) = remuestrear(&r.muestras, f);
+            let frames_in = r.muestras.len() / 2;
+            let frames_out = salida.as_ref().map_or(frames_in, |s| s.len() / 2);
+            let desv = salida.as_ref().map(|_| frames_out as i64 - (frames_in as f64 * 48_000.0 / f as f64).round() as i64);
+            col.push((r, estado, ms, frames_out, desv, vaciado));
+        }
+        let celda = |g: &dyn Fn(usize) -> String| (0..4).map(|k| g(k)).collect::<Vec<_>>().join(" | ");
+        eprintln!("\n| Métrica | 44.1 kHz | 48 kHz | 96 kHz | 192 kHz |\n|---|---|---|---|---|");
+        eprintln!("| Códec / bits | {} |", celda(&|k| format!("{} / {}", col[k].0.info.codec.clone().unwrap_or_default(), col[k].0.info.bits.unwrap_or(0))));
+        eprintln!("| Frames decodificados | {} |", celda(&|k| (col[k].0.muestras.len() / 2).to_string()));
+        eprintln!("| Decodificación (PC) | {} |", celda(&|k| format!("{:.1} ms", col[k].0.ms_decodificacion)));
+        eprintln!("| Remuestreo | {} |", celda(&|k| col[k].1.to_string()));
+        eprintln!("| Tiempo de remuestreo (PC) | {} |", celda(&|k| if col[k].2 > 0.0 { format!("{:.1} ms", col[k].2) } else { "—".into() }));
+        eprintln!("| Factor de tiempo real (PC) | {} |", celda(&|k| if col[k].2 > 0.0 { format!("{:.0}×", 30_000.0 / col[k].2) } else { "—".into() }));
+        eprintln!("| Frames de salida (48 kHz) | {} |", celda(&|k| col[k].3.to_string()));
+        eprintln!("| Desviación | {} |", celda(&|k| col[k].4.map(|d| format!("{d} frames")).unwrap_or_else(|| "—".into())));
+        eprintln!("| Vaciado final | {} |", celda(&|k| if col[k].2 > 0.0 { format!("{} frames", col[k].5) } else { "—".into() }));
     }
 
     #[test]

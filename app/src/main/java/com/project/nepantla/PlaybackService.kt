@@ -2,6 +2,7 @@ package com.project.nepantla
 
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -15,8 +16,40 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        AjustesAudio.iniciar(this)
+        MotorNepantla.iniciar(this)
+        val player = if (AjustesAudio.motorNepantla && MotorNepantla.disponible) ReproductorNepantla(this) else crearExo()
+        mediaSession = MediaSession.Builder(this, player).build()
+        AjustesAudio.alCambiarMotor = { cambiarMotor() }
+    }
 
-        val player = ExoPlayer.Builder(this)
+    // Cambia el motor en vivo conservando la cola, la canción, la posición y el estado
+    private fun cambiarMotor() {
+        val sesion = mediaSession ?: return
+        val viejo = sesion.player
+        val quiereNepantla = AjustesAudio.motorNepantla && MotorNepantla.disponible
+        if (quiereNepantla == (viejo is ReproductorNepantla)) return
+        val items = (0 until viejo.mediaItemCount).map { viejo.getMediaItemAt(it) }
+        val indice = viejo.currentMediaItemIndex
+        val posicion = viejo.currentPosition
+        val sonando = viejo.playWhenReady
+        val repeticion = viejo.repeatMode
+        val aleatorio = viejo.shuffleModeEnabled
+        viejo.stop()
+        val nuevo: Player = if (quiereNepantla) ReproductorNepantla(this) else crearExo()
+        sesion.player = nuevo
+        viejo.release()
+        nuevo.repeatMode = repeticion
+        nuevo.shuffleModeEnabled = aleatorio
+        if (items.isNotEmpty()) {
+            nuevo.setMediaItems(items, indice.coerceAtLeast(0), posicion.coerceAtLeast(0))
+            nuevo.playWhenReady = sonando
+            nuevo.prepare()
+        }
+    }
+
+    private fun crearExo(): Player {
+        return ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -26,8 +59,6 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true) // Pausa al desconectar los audífonos
             .build()
-
-        mediaSession = MediaSession.Builder(this, player).build()
     }
 
     // Las pantallas (y los controles del sistema) se conectan aquí
@@ -35,6 +66,7 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        AjustesAudio.alCambiarMotor = null
         mediaSession?.run {
             player.release()
             release()
