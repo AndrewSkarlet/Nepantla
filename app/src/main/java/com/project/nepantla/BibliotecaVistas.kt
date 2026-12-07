@@ -329,7 +329,8 @@ fun FilaCancionAgrupada(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = margenLateral, vertical = separacion)
+            // coerceAtLeast: el resorte rebota y puede pasar por valores negativos un instante
+            .padding(horizontal = margenLateral.coerceAtLeast(0.dp), vertical = separacion.coerceAtLeast(0.dp))
             .presionable(
                 onClick = onClick,
                 escalaPresion = 0.97f,
@@ -337,7 +338,7 @@ fun FilaCancionAgrupada(
                 onLongClick = onMantener
             )
             .background(fondo)
-            .padding(horizontal = 14.dp, vertical = rellenoVertical)
+            .padding(horizontal = 14.dp, vertical = rellenoVertical.coerceAtLeast(0.dp))
     ) {
         Box {
             Caratula(cancion.titulo, tamano = tamanoPortada, esquinas = esquinaPortada, id = cancion.id, resolucionMax = 144)
