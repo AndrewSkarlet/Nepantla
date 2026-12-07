@@ -111,7 +111,10 @@ fun PantallaAlbum(
         }
     }
     val primera = pistas.firstOrNull()
-    val artista = remember(pistas) { pistas.map { it.artista }.distinct().let { if (it.size == 1) it[0] else it.first() } }
+    // firstOrNull: el álbum puede quedar vacío (p. ej. al borrar todas sus canciones)
+    val artista = remember(pistas) { pistas.firstOrNull()?.artista ?: "" }
+    // Si el álbum se quedó sin canciones, no hay nada que mostrar: volver
+    LaunchedEffect(pistas.isEmpty()) { if (pistas.isEmpty()) onAtras() }
 
     // ----- Colores del álbum -----
     val base = MaterialTheme.colorScheme
