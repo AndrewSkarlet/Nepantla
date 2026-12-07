@@ -235,14 +235,24 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
         var enLaboratorio by remember { mutableStateOf(false) }
         ListItem(
             headlineContent = { Text("Laboratorio del motor") },
-            supportingContent = { Text("Prueba el motor de audio Nepantla (Symphonia + AAudio) con la canción actual") },
+            supportingContent = { Text("Consola de diagnóstico del motor Nepantla, informes e historial de pruebas") },
             colors = sinFondo,
             modifier = Modifier.clickable { enLaboratorio = true }
         )
-        if (enLaboratorio) HojaLaboratorio(acciones, canciones) { enLaboratorio = false }
+        if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
         ListItem(
-            headlineContent = { Text("Versión") },
-            supportingContent = { Text("0.1 · Nepantla Core") },
+            headlineContent = { Text("Versión de la app") },
+            supportingContent = { Text(BuildConfig.VERSION_NAME) },
+            colors = sinFondo
+        )
+        ListItem(
+            headlineContent = { Text("Versión del motor") },
+            supportingContent = { Text(MotorNepantla.version() ?: "No incluido en esta compilación") },
+            colors = sinFondo
+        )
+        ListItem(
+            headlineContent = { Text("Versión de la interfaz") },
+            supportingContent = { Text(BuildConfig.VERSION_INTERFAZ) },
             colors = sinFondo
         )
     }

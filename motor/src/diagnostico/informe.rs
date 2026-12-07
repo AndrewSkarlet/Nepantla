@@ -7,13 +7,15 @@ use crate::contratos::{DescriptorFlujo, ErrorMotor, InfoOrigen, InfoSalida};
 use crate::diagnostico::eventos::Evento;
 use crate::diagnostico::metricas::FotoMetricas;
 
-pub const VERSION_ESQUEMA: u32 = 1;
+pub const VERSION_ESQUEMA: u32 = 2;
 
 #[derive(Serialize)]
 pub struct InformeMotor {
     pub version_esquema: u32,
     pub version_motor: &'static str,
     pub id_sesion: u64,
+    pub backend_salida: String,
+    pub exclusivo_pedido: bool,
     pub duracion_sesion_ms: u64,
     pub estado_final: String,
     pub motivo_terminacion: Option<String>,
@@ -72,6 +74,8 @@ mod pruebas {
             version_esquema: VERSION_ESQUEMA,
             version_motor: "0.2.0",
             id_sesion: 3,
+            backend_salida: "AAUDIO_DIRECTO".into(),
+            exclusivo_pedido: false,
             duracion_sesion_ms: 1500,
             estado_final: "COMPLETADO".into(),
             motivo_terminacion: Some("FIN_NORMAL".into()),
@@ -81,17 +85,17 @@ mod pruebas {
             conversiones_aplicadas: vec![],
             dsp: SeccionDsp::no_implementado(),
             salida: None,
-            metricas: Metricas::nuevas().foto(None),
+            metricas: Metricas::nuevas().foto(None, crate::diagnostico::metricas::CapacidadBackend::Ninguno),
             eventos: vec![],
             errores: vec![],
             limitaciones: limitaciones_base(),
         };
         let texto = serde_json::to_string(&informe).unwrap();
         let v: serde_json::Value = serde_json::from_str(&texto).unwrap();
-        assert_eq!(v["version_esquema"], 1);
+        assert_eq!(v["version_esquema"], 2);
         assert!(v["origen"].is_null());
         assert_eq!(v["dsp"]["estado"], "NO_IMPLEMENTADO");
-        assert!(v["metricas"]["frames_por_segundo"].is_null());
+        assert!(v["metricas"]["decodificacion"]["frames_por_segundo"].is_null());
         assert!(v["limitaciones"].as_array().unwrap().len() >= 5);
     }
 }

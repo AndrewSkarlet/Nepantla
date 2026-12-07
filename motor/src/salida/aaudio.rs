@@ -18,7 +18,7 @@ struct FlujoAAudio {
 }
 
 impl FlujoActivo for FlujoAAudio {
-    fn xruns_sistema(&self) -> Option<i32> {
+    fn subdesbordamientos_backend(&self) -> Option<i32> {
         Some(self.flujo.x_run_count())
     }
 }

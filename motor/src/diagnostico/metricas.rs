@@ -1,8 +1,13 @@
 //! Métricas por sesión. Todo es atómico: el callback de audio solo hace
-//! `fetch_add`/`store` (sin bloqueos ni asignaciones).
+//! `fetch_add`/`fetch_min`/`fetch_max`/`store` (sin bloqueos ni asignaciones).
+//!
+//! Tres tipos de dato, nunca mezclados:
+//! - MEDIDO: contado directamente por el motor o leído de la API del backend.
+//! - ESTIMADO: calculado a partir de datos medidos (p. ej. latencia).
+//! - NO_DISPONIBLE / NO_APLICA: el backend no lo expone → null, nunca 0.
 
 use serde::Serialize;
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering::Relaxed};
 
 // ---------- Cálculos puros (probados sin hardware) ----------
 
@@ -32,6 +37,28 @@ fn leer_f64(a: &AtomicU64) -> Option<f64> {
     let b = a.load(Relaxed);
     if b == u64::MAX { None } else { Some(f64::from_bits(b)) }
 }
+/// AtomicI64 con -1 = desconocido
+fn leer_opcional(a: &AtomicI64) -> Option<u64> {
+    let v = a.load(Relaxed);
+    if v < 0 { None } else { Some(v as u64) }
+}
+
+/// Un dato con su procedencia (para lo que depende del backend)
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Medicion {
+    pub valor: Option<u64>,
+    /// MEDIDO | NO_DISPONIBLE | NO_APLICA
+    pub tipo: &'static str,
+    pub fuente: &'static str,
+}
+
+/// Qué expone cada backend (para no inventar datos)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CapacidadBackend {
+    AAudio,
+    Cpal,
+    Ninguno,
+}
 
 pub struct Metricas {
     // Lectura (lógica: bytes entregados por el flujo de archivo, no I/O físico)
@@ -51,20 +78,32 @@ pub struct Metricas {
     // Búfer
     pub capacidad_frames: AtomicU64,
     pub ocupacion_frames: AtomicU64,
-    pub ocupacion_max: AtomicU64,
+    ocupacion_max: AtomicU64,
     suma_ocupacion: AtomicU64,
     muestras_ocupacion: AtomicU64,
-    /// El consumidor (salida) no encontró suficientes frames
-    pub subdesbordamientos: AtomicU64,
-    /// El productor (decodificador) encontró el búfer lleno y esperó (normal)
+    /// Frames que el decodificador escribió en el búfer circular
+    pub frames_escritos_bufer: AtomicU64,
+    /// Frames decodificados que nunca entraron al búfer (sesión detenida a medio bloque)
+    pub frames_no_escritos: AtomicU64,
+    /// El decodificador encontró el búfer lleno y esperó (normal: va adelantado)
     pub esperas_bufer_lleno: AtomicU64,
     pub recuperaciones: AtomicU64,
-    // Salida
-    pub frames_enviados: AtomicU64,
-    pub frames_por_callback: AtomicU64,
+    // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
+    pub callbacks_en_silencio: AtomicU64,
+    /// Frames que el backend pidió (suma real de cada callback)
+    pub frames_solicitados: AtomicU64,
+    /// Frames de audio que el callback sacó del búfer (= lo que sonó)
+    pub frames_consumidos: AtomicU64,
+    callback_min: AtomicU64,
+    callback_max: AtomicU64,
+    /// El callback pidió audio y el búfer no tenía suficiente (fuera de pausa/llenado/final)
+    pub subdesbordamientos_motor: AtomicU64,
     pub errores_salida: AtomicU64,
-    pub xruns_sistema: AtomicU64,
+    // Backend (-1 = no disponible)
+    pub subdesbordamientos_backend: AtomicI64,
+    // Cierre (-1 = la sesión no ha terminado)
+    pub frames_pendientes_al_final: AtomicI64,
     // General
     pub ms_inicializacion: AtomicU64,
     pub errores_recuperables: AtomicU64,
@@ -86,8 +125,12 @@ impl Metricas {
             rtf_ventana: desconocido(), rtf_min: desconocido(), rtf_max: desconocido(),
             capacidad_frames: z(), ocupacion_frames: z(), ocupacion_max: z(),
             suma_ocupacion: z(), muestras_ocupacion: z(),
-            subdesbordamientos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
-            frames_enviados: z(), frames_por_callback: z(), callbacks: z(), errores_salida: z(), xruns_sistema: z(),
+            frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
+            callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
+            callback_min: desconocido(), callback_max: z(),
+            subdesbordamientos_motor: z(), errores_salida: z(),
+            subdesbordamientos_backend: AtomicI64::new(-1),
+            frames_pendientes_al_final: AtomicI64::new(-1),
             ms_inicializacion: z(), errores_recuperables: z(), errores_fatales: z(),
         }
     }
@@ -99,8 +142,26 @@ impl Metricas {
         self.ns_max_paquete.fetch_max(ns, Relaxed);
     }
 
-    pub fn registrar_ocupacion(&self, frames: u64) {
+    /// Una llamada del backend (tiempo real: solo atómicos). `solicitados` es el
+    /// tamaño REAL de esta llamada; puede variar de una a otra.
+    pub fn registrar_callback(&self, solicitados: u64, consumidos: u64) {
+        self.callbacks.fetch_add(1, Relaxed);
+        self.frames_solicitados.fetch_add(solicitados, Relaxed);
+        self.frames_consumidos.fetch_add(consumidos, Relaxed);
+        self.callback_min.fetch_min(solicitados, Relaxed);
+        self.callback_max.fetch_max(solicitados, Relaxed);
+        if consumidos == 0 {
+            self.callbacks_en_silencio.fetch_add(1, Relaxed);
+        }
+    }
+
+    /// Ocupación actual (se actualiza en cada escritura; no entra al promedio)
+    pub fn actualizar_ocupacion(&self, frames: u64) {
         self.ocupacion_frames.store(frames, Relaxed);
+    }
+
+    /// Muestra periódica de la ocupación (a intervalos fijos, mientras suena)
+    pub fn muestrear_ocupacion(&self, frames: u64) {
         self.ocupacion_max.fetch_max(frames, Relaxed);
         self.suma_ocupacion.fetch_add(frames, Relaxed);
         self.muestras_ocupacion.fetch_add(1, Relaxed);
@@ -116,7 +177,7 @@ impl Metricas {
     }
 
     /// Foto de las métricas, ya calculadas, para la consola y el informe
-    pub fn foto(&self, frecuencia: Option<u32>) -> FotoMetricas {
+    pub fn foto(&self, frecuencia: Option<u32>, backend: CapacidadBackend) -> FotoMetricas {
         let f = frecuencia.unwrap_or(0);
         let cap = self.capacidad_frames.load(Relaxed);
         let ocupado = self.ocupacion_frames.load(Relaxed);
@@ -125,79 +186,184 @@ impl Metricas {
         let ns_dec = self.ns_decodificacion.load(Relaxed);
         let ns_lec = self.ns_lectura.load(Relaxed);
         let paquetes = self.paquetes.load(Relaxed);
-        let audio_ns = if f == 0 { None } else { Some(frames_dec as u128 * 1_000_000_000 / f as u128) };
+        let audio_ns = if f == 0 { None } else { Some((frames_dec as u128 * 1_000_000_000 / f as u128) as u64) };
+        let callbacks = self.callbacks.load(Relaxed);
+        let solicitados = self.frames_solicitados.load(Relaxed);
+        let consumidos = self.frames_consumidos.load(Relaxed);
+        let escritos_bufer = self.frames_escritos_bufer.load(Relaxed);
+        let no_escritos = self.frames_no_escritos.load(Relaxed);
+        let pendientes = leer_opcional(&self.frames_pendientes_al_final);
+
+        let (sub_backend, desb_backend) = match backend {
+            CapacidadBackend::AAudio => (
+                Medicion {
+                    valor: leer_opcional(&self.subdesbordamientos_backend),
+                    tipo: if leer_opcional(&self.subdesbordamientos_backend).is_some() { "MEDIDO" } else { "NO_DISPONIBLE" },
+                    fuente: "AAudioStream_getXRunCount (AAudio directo)",
+                },
+                Medicion { valor: None, tipo: "NO_APLICA", fuente: "Un flujo de SALIDA de AAudio solo reporta subdesbordamientos" },
+            ),
+            CapacidadBackend::Cpal => (
+                Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "cpal/Oboe no expone el conteo de subdesbordamientos" },
+                Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "cpal/Oboe no expone el conteo de desbordamientos" },
+            ),
+            CapacidadBackend::Ninguno => (
+                Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "Sin salida abierta" },
+                Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "Sin salida abierta" },
+            ),
+        };
+
         FotoMetricas {
-            bytes_leidos: self.bytes_leidos.load(Relaxed),
-            lectura_bytes_por_segundo: por_segundo(self.bytes_leidos.load(Relaxed), ns_lec),
-            ms_lectura: ns_lec / 1_000_000,
-            errores_lectura: self.errores_lectura.load(Relaxed),
-            paquetes,
-            paquetes_danados: self.paquetes_danados.load(Relaxed),
-            errores_decodificacion: self.errores_decodificacion.load(Relaxed),
-            frames_decodificados: frames_dec,
-            frames_por_segundo: por_segundo(frames_dec, ns_dec),
-            ms_decodificacion: ns_dec / 1_000_000,
-            ms_promedio_paquete: if paquetes == 0 { None } else { Some(ns_dec as f64 / paquetes as f64 / 1e6) },
-            ms_max_paquete: if paquetes == 0 { None } else { Some(self.ns_max_paquete.load(Relaxed) as f64 / 1e6) },
-            factor_tiempo_real_promedio: audio_ns.and_then(|a| factor_tiempo_real(a as u64, ns_dec + ns_lec)),
-            factor_tiempo_real_ventana: leer_f64(&self.rtf_ventana),
-            factor_tiempo_real_min: leer_f64(&self.rtf_min),
-            factor_tiempo_real_max: leer_f64(&self.rtf_max),
-            bufer_capacidad_frames: cap,
-            bufer_ocupado_frames: ocupado,
-            bufer_libre_frames: cap.saturating_sub(ocupado),
-            bufer_ocupacion_porcentaje: porcentaje(ocupado, cap),
-            bufer_ocupacion_promedio_porcentaje: if muestras == 0 { None } else { porcentaje(self.suma_ocupacion.load(Relaxed) / muestras, cap) },
-            bufer_ocupacion_max_porcentaje: porcentaje(self.ocupacion_max.load(Relaxed), cap),
-            bufer_audio_ms: frames_a_ms(ocupado, f),
-            subdesbordamientos: self.subdesbordamientos.load(Relaxed),
-            esperas_bufer_lleno: self.esperas_bufer_lleno.load(Relaxed),
-            recuperaciones: self.recuperaciones.load(Relaxed),
-            frames_enviados: self.frames_enviados.load(Relaxed),
-            frames_por_callback: match self.frames_por_callback.load(Relaxed) { 0 => None, n => Some(n) },
-            callbacks: self.callbacks.load(Relaxed),
-            errores_salida: self.errores_salida.load(Relaxed),
-            subdesbordamientos_sistema: self.xruns_sistema.load(Relaxed),
-            ms_inicializacion: match self.ms_inicializacion.load(Relaxed) { 0 => None, n => Some(n) },
-            errores_recuperables: self.errores_recuperables.load(Relaxed),
-            errores_fatales: self.errores_fatales.load(Relaxed),
+            lectura: FotoLectura {
+                bytes_leidos: self.bytes_leidos.load(Relaxed),
+                bytes_por_segundo: por_segundo(self.bytes_leidos.load(Relaxed), ns_lec),
+                ms: ns_lec / 1_000_000,
+                errores: self.errores_lectura.load(Relaxed),
+            },
+            decodificacion: FotoDecodificacion {
+                paquetes,
+                paquetes_danados: self.paquetes_danados.load(Relaxed),
+                errores: self.errores_decodificacion.load(Relaxed),
+                frames_decodificados: frames_dec,
+                frames_por_segundo: por_segundo(frames_dec, ns_dec),
+                ms: ns_dec / 1_000_000,
+                ms_promedio_paquete: if paquetes == 0 { None } else { Some(ns_dec as f64 / paquetes as f64 / 1e6) },
+                ms_max_paquete: if paquetes == 0 { None } else { Some(self.ns_max_paquete.load(Relaxed) as f64 / 1e6) },
+                factor_tiempo_real_promedio: audio_ns.and_then(|a| factor_tiempo_real(a, ns_dec + ns_lec)),
+                factor_tiempo_real_ventana: leer_f64(&self.rtf_ventana),
+                factor_tiempo_real_min: leer_f64(&self.rtf_min),
+                factor_tiempo_real_max: leer_f64(&self.rtf_max),
+            },
+            bufer: FotoBufer {
+                capacidad_frames: cap,
+                ocupado_frames: ocupado,
+                libre_frames: cap.saturating_sub(ocupado),
+                ocupacion_porcentaje: porcentaje(ocupado, cap),
+                ocupacion_promedio_porcentaje: if muestras == 0 { None } else { porcentaje(self.suma_ocupacion.load(Relaxed) / muestras, cap) },
+                ocupacion_max_porcentaje: if muestras == 0 { None } else { porcentaje(self.ocupacion_max.load(Relaxed), cap) },
+                muestras_ocupacion: muestras,
+                audio_ms: frames_a_ms(ocupado, f),
+                frames_escritos: escritos_bufer,
+                esperas_bufer_lleno: self.esperas_bufer_lleno.load(Relaxed),
+                recuperaciones: self.recuperaciones.load(Relaxed),
+            },
+            salida: FotoSalida {
+                callbacks,
+                callbacks_en_silencio: self.callbacks_en_silencio.load(Relaxed),
+                frames_solicitados: solicitados,
+                // El callback siempre llena todo lo que se pide (audio + silencio)
+                frames_escritos: solicitados,
+                frames_consumidos: consumidos,
+                frames_silencio: solicitados.saturating_sub(consumidos),
+                frames_por_callback_min: if callbacks == 0 { None } else { Some(self.callback_min.load(Relaxed)) },
+                frames_por_callback_max: if callbacks == 0 { None } else { Some(self.callback_max.load(Relaxed)) },
+                frames_por_callback_promedio: if callbacks == 0 { None } else { Some(solicitados as f64 / callbacks as f64) },
+                subdesbordamientos_motor: self.subdesbordamientos_motor.load(Relaxed),
+                errores: self.errores_salida.load(Relaxed),
+            },
+            backend: FotoBackend { subdesbordamientos: sub_backend, desbordamientos: desb_backend },
+            cierre: FotoCierre {
+                frames_pendientes_al_final: pendientes,
+                frames_no_escritos: no_escritos,
+                frames_descartados: pendientes.map(|p| p + no_escritos),
+                // Búfer SPSC: todo lo escrito se consumió o quedó pendiente
+                cuadra_bufer: pendientes.map(|p| escritos_bufer == consumidos + p),
+                // Todo lo decodificado entró al búfer o se descartó antes
+                cuadra_decodificacion: pendientes.map(|_| frames_dec == escritos_bufer + no_escritos),
+            },
+            general: FotoGeneral {
+                ms_inicializacion: match self.ms_inicializacion.load(Relaxed) { 0 => None, n => Some(n) },
+                errores_recuperables: self.errores_recuperables.load(Relaxed),
+                errores_fatales: self.errores_fatales.load(Relaxed),
+            },
         }
     }
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct FotoMetricas {
+    pub lectura: FotoLectura,
+    pub decodificacion: FotoDecodificacion,
+    pub bufer: FotoBufer,
+    pub salida: FotoSalida,
+    pub backend: FotoBackend,
+    pub cierre: FotoCierre,
+    pub general: FotoGeneral,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoLectura {
     pub bytes_leidos: u64,
-    pub lectura_bytes_por_segundo: Option<f64>,
-    pub ms_lectura: u64,
-    pub errores_lectura: u64,
+    pub bytes_por_segundo: Option<f64>,
+    pub ms: u64,
+    pub errores: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoDecodificacion {
     pub paquetes: u64,
     pub paquetes_danados: u64,
-    pub errores_decodificacion: u64,
+    pub errores: u64,
     pub frames_decodificados: u64,
     pub frames_por_segundo: Option<f64>,
-    pub ms_decodificacion: u64,
+    pub ms: u64,
     pub ms_promedio_paquete: Option<f64>,
     pub ms_max_paquete: Option<f64>,
     pub factor_tiempo_real_promedio: Option<f64>,
     pub factor_tiempo_real_ventana: Option<f64>,
     pub factor_tiempo_real_min: Option<f64>,
     pub factor_tiempo_real_max: Option<f64>,
-    pub bufer_capacidad_frames: u64,
-    pub bufer_ocupado_frames: u64,
-    pub bufer_libre_frames: u64,
-    pub bufer_ocupacion_porcentaje: Option<f64>,
-    pub bufer_ocupacion_promedio_porcentaje: Option<f64>,
-    pub bufer_ocupacion_max_porcentaje: Option<f64>,
-    pub bufer_audio_ms: Option<u64>,
-    pub subdesbordamientos: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoBufer {
+    pub capacidad_frames: u64,
+    pub ocupado_frames: u64,
+    pub libre_frames: u64,
+    pub ocupacion_porcentaje: Option<f64>,
+    /// Promedio de muestras tomadas cada 250 ms mientras suena
+    pub ocupacion_promedio_porcentaje: Option<f64>,
+    pub ocupacion_max_porcentaje: Option<f64>,
+    pub muestras_ocupacion: u64,
+    pub audio_ms: Option<u64>,
+    pub frames_escritos: u64,
     pub esperas_bufer_lleno: u64,
     pub recuperaciones: u64,
-    pub frames_enviados: u64,
-    pub frames_por_callback: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoSalida {
     pub callbacks: u64,
-    pub errores_salida: u64,
-    pub subdesbordamientos_sistema: u64,
+    pub callbacks_en_silencio: u64,
+    pub frames_solicitados: u64,
+    pub frames_escritos: u64,
+    pub frames_consumidos: u64,
+    pub frames_silencio: u64,
+    pub frames_por_callback_min: Option<u64>,
+    pub frames_por_callback_max: Option<u64>,
+    pub frames_por_callback_promedio: Option<f64>,
+    pub subdesbordamientos_motor: u64,
+    pub errores: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoBackend {
+    pub subdesbordamientos: Medicion,
+    pub desbordamientos: Medicion,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoCierre {
+    /// Frames que quedaron en el búfer al cerrar la salida (null: aún no termina)
+    pub frames_pendientes_al_final: Option<u64>,
+    pub frames_no_escritos: u64,
+    pub frames_descartados: Option<u64>,
+    pub cuadra_bufer: Option<bool>,
+    pub cuadra_decodificacion: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoGeneral {
     pub ms_inicializacion: Option<u64>,
     pub errores_recuperables: u64,
     pub errores_fatales: u64,
@@ -207,61 +373,123 @@ pub struct FotoMetricas {
 mod pruebas {
     use super::*;
 
+    fn foto(m: &Metricas) -> FotoMetricas { m.foto(Some(48_000), CapacidadBackend::AAudio) }
+
     #[test]
     fn calculos_basicos() {
         assert_eq!(frames_a_ms(44_100, 44_100), Some(1000));
-        assert_eq!(frames_a_ms(48_000 * 3, 48_000), Some(3000));
         assert_eq!(frames_a_ms(10, 0), None);
         assert_eq!(porcentaje(50, 200), Some(25.0));
-        assert_eq!(porcentaje(300, 200), Some(100.0)); // nunca más de 100 %
+        assert_eq!(porcentaje(300, 200), Some(100.0));
         assert_eq!(porcentaje(1, 0), None);
         assert_eq!(por_segundo(1000, 500_000_000), Some(2000.0));
-        assert_eq!(por_segundo(1000, 0), None);
-        // 10 s de audio decodificados en 0.1 s → 100× tiempo real
         assert_eq!(factor_tiempo_real(10_000_000_000, 100_000_000), Some(100.0));
         assert_eq!(factor_tiempo_real(1, 0), None);
     }
 
     #[test]
-    fn desconocidos_son_null_no_cero() {
+    fn callbacks_de_tamano_variable_y_promedio_real() {
+        // Caso como el informe de cpal: el tamaño cambia de una llamada a otra
         let m = Metricas::nuevas();
-        let f = m.foto(None);
-        assert!(f.frames_por_segundo.is_none());
-        assert!(f.factor_tiempo_real_promedio.is_none());
-        assert!(f.factor_tiempo_real_min.is_none());
-        assert!(f.ms_inicializacion.is_none());
-        assert!(f.bufer_ocupacion_porcentaje.is_none());
-        let json = serde_json::to_value(&f).unwrap();
-        assert!(json["factor_tiempo_real_ventana"].is_null());
+        for s in [192u64, 2004, 960, 192, 1152] {
+            m.registrar_callback(s, s);
+        }
+        let f = foto(&m).salida;
+        assert_eq!(f.callbacks, 5);
+        assert_eq!(f.frames_solicitados, 4500);
+        assert_eq!(f.frames_por_callback_min, Some(192));
+        assert_eq!(f.frames_por_callback_max, Some(2004));
+        assert_eq!(f.frames_por_callback_promedio, Some(900.0)); // no 2004 (el último o el mayor)
+        // callbacks × promedio = solicitados (siempre cuadra)
+        assert_eq!(f.callbacks as f64 * f.frames_por_callback_promedio.unwrap(), f.frames_solicitados as f64);
     }
 
     #[test]
-    fn rtf_min_max_y_ocupacion() {
+    fn solicitados_escritos_y_consumidos_son_independientes() {
+        let m = Metricas::nuevas();
+        m.registrar_callback(256, 0); // llenando búfer: silencio
+        m.registrar_callback(256, 256);
+        m.registrar_callback(256, 100); // faltó audio
+        let f = foto(&m).salida;
+        assert_eq!(f.frames_solicitados, 768);
+        assert_eq!(f.frames_escritos, 768);
+        assert_eq!(f.frames_consumidos, 356);
+        assert_eq!(f.frames_silencio, 412);
+        assert_eq!(f.callbacks_en_silencio, 1);
+    }
+
+    #[test]
+    fn datos_no_disponibles_son_null() {
+        let m = Metricas::nuevas();
+        let f = m.foto(None, CapacidadBackend::Cpal);
+        assert!(f.decodificacion.frames_por_segundo.is_none());
+        assert!(f.decodificacion.factor_tiempo_real_min.is_none());
+        assert!(f.salida.frames_por_callback_promedio.is_none());
+        assert!(f.salida.frames_por_callback_min.is_none());
+        assert!(f.bufer.ocupacion_promedio_porcentaje.is_none());
+        assert!(f.general.ms_inicializacion.is_none());
+        assert!(f.cierre.frames_pendientes_al_final.is_none());
+        assert_eq!(f.backend.subdesbordamientos.valor, None);
+        assert_eq!(f.backend.subdesbordamientos.tipo, "NO_DISPONIBLE");
+        let json = serde_json::to_value(&f).unwrap();
+        assert!(json["backend"]["subdesbordamientos"]["valor"].is_null());
+    }
+
+    #[test]
+    fn aaudio_reporta_su_propio_contador() {
+        let m = Metricas::nuevas();
+        assert_eq!(foto(&m).backend.subdesbordamientos.tipo, "NO_DISPONIBLE");
+        m.subdesbordamientos_backend.store(3, Relaxed);
+        m.subdesbordamientos_motor.fetch_add(1, Relaxed);
+        let f = foto(&m);
+        assert_eq!(f.backend.subdesbordamientos.valor, Some(3));
+        assert_eq!(f.backend.subdesbordamientos.tipo, "MEDIDO");
+        assert_eq!(f.salida.subdesbordamientos_motor, 1); // no se mezclan
+        assert_eq!(f.backend.desbordamientos.tipo, "NO_APLICA");
+    }
+
+    #[test]
+    fn producidos_frente_a_consumidos_y_cierre_con_pendientes() {
+        let m = Metricas::nuevas();
+        m.registrar_paquete(1000, 10_000);
+        m.frames_escritos_bufer.fetch_add(9_000, Relaxed);
+        m.frames_no_escritos.fetch_add(1_000, Relaxed); // se detuvo a medio bloque
+        m.registrar_callback(6_000, 6_000);
+        // Aún no termina: el cierre es desconocido
+        assert!(foto(&m).cierre.cuadra_bufer.is_none());
+        m.frames_pendientes_al_final.store(3_000, Relaxed);
+        let c = foto(&m).cierre;
+        assert_eq!(c.frames_pendientes_al_final, Some(3_000));
+        assert_eq!(c.frames_descartados, Some(4_000));
+        assert_eq!(c.cuadra_bufer, Some(true));
+        assert_eq!(c.cuadra_decodificacion, Some(true));
+    }
+
+    #[test]
+    fn detecta_contadores_que_no_cuadran() {
+        let m = Metricas::nuevas();
+        m.frames_escritos_bufer.fetch_add(100, Relaxed);
+        m.registrar_callback(50, 50);
+        m.frames_pendientes_al_final.store(10, Relaxed); // faltan 40
+        assert_eq!(foto(&m).cierre.cuadra_bufer, Some(false));
+    }
+
+    #[test]
+    fn rtf_y_ocupacion_por_muestras() {
         let m = Metricas::nuevas();
         m.registrar_ventana_rtf(40.0);
         m.registrar_ventana_rtf(10.0);
         m.registrar_ventana_rtf(80.0);
-        let f = m.foto(Some(48_000));
-        assert_eq!(f.factor_tiempo_real_min, Some(10.0));
-        assert_eq!(f.factor_tiempo_real_max, Some(80.0));
-        assert_eq!(f.factor_tiempo_real_ventana, Some(80.0));
         m.capacidad_frames.store(48_000, Relaxed);
-        m.registrar_ocupacion(24_000);
-        m.registrar_ocupacion(48_000);
-        let f = m.foto(Some(48_000));
-        assert_eq!(f.bufer_ocupacion_porcentaje, Some(100.0));
-        assert_eq!(f.bufer_ocupacion_promedio_porcentaje, Some(75.0));
-        assert_eq!(f.bufer_audio_ms, Some(1000));
-    }
-
-    #[test]
-    fn pausa_no_inventa_avance() {
-        // La posición solo cuenta frames REALES enviados; en pausa no se envía nada
-        let m = Metricas::nuevas();
-        m.frames_enviados.fetch_add(48_000, Relaxed);
-        let antes = m.foto(Some(48_000)).frames_enviados;
-        // (en pausa el callback entrega silencio y no suma)
-        let despues = m.foto(Some(48_000)).frames_enviados;
-        assert_eq!(antes, despues);
+        m.actualizar_ocupacion(48_000); // no entra al promedio
+        m.muestrear_ocupacion(24_000);
+        m.muestrear_ocupacion(12_000);
+        let f = foto(&m);
+        assert_eq!(f.decodificacion.factor_tiempo_real_min, Some(10.0));
+        assert_eq!(f.decodificacion.factor_tiempo_real_max, Some(80.0));
+        assert_eq!(f.bufer.ocupacion_porcentaje, Some(100.0));
+        assert_eq!(f.bufer.ocupacion_promedio_porcentaje, Some(37.5));
+        assert_eq!(f.bufer.ocupacion_max_porcentaje, Some(50.0));
+        assert_eq!(f.bufer.muestras_ocupacion, 2);
     }
 }

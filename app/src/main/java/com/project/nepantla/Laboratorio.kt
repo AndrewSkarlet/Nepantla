@@ -5,6 +5,7 @@ import android.media.AudioManager
 import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +34,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import java.io.File
+import java.text.SimpleDateFormat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,7 +51,7 @@ import java.util.Locale
 // modifica) y muestra en vivo qué pasa en cada etapa del pipeline.
 // Lo que el motor no sabe se muestra como "Desconocido", nunca como 0.
 
-private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Eventos")
+private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Eventos", "Historial")
 private val NIVELES = listOf("RASTREO", "DEPURACION", "INFO", "ADVERTENCIA", "ERROR")
 private val NOMBRE_NIVEL = mapOf(
     "RASTREO" to "Rastreo", "DEPURACION" to "Depuración", "INFO" to "Info",
@@ -64,6 +69,7 @@ private val NOMBRE_ESTADO = mapOf(
     "VACIANDO" to "Vaciando búfer", "COMPLETADO" to "Completado", "DETENIENDO" to "Deteniendo",
     "DETENIDO" to "Detenido", "ERROR_RECUPERABLE" to "Error recuperable", "ERROR_FATAL" to "Error fatal"
 )
+private val ESTADOS_FINALES = setOf("COMPLETADO", "DETENIDO", "ERROR_FATAL")
 private val ESTADOS_ACTIVOS = setOf(
     "INICIALIZANDO", "LEYENDO", "DECODIFICANDO", "PROCESANDO", "LLENANDO_BUFER",
     "INICIANDO_SALIDA", "REPRODUCIENDO", "EN_PAUSA", "VACIANDO", "DETENIENDO"
@@ -84,9 +90,11 @@ private fun SnapshotStateList<Float>.agregar(v: Float) {
     if (size > MAX_HISTORIA) removeAt(0)
 }
 
+// Pantalla completa (no una hoja): así el desplazamiento no pelea con el gesto
+// de cerrar, y caben todas las herramientas.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, onCerrar: () -> Unit) {
+fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, onCerrar: () -> Unit) {
     val context = LocalContext.current
     val estadoReproductor = LocalEstadoReproductor.current
     val alcance = rememberCoroutineScope()
@@ -97,7 +105,10 @@ fun HojaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, on
     var pestana by rememberSaveable { mutableIntStateOf(0) }
     var foto by remember { mutableStateOf<JSONObject?>(null) }
     var errorInicio by remember { mutableStateOf<String?>(null) }
-    var verInforme by remember { mutableStateOf(false) }
+    var informeAbierto by remember { mutableStateOf<InformeDiagnostico.Informe?>(null) }
+    var versionHistorial by remember { mutableIntStateOf(0) }
+    // Canción con la que se lanzó la prueba (para el historial)
+    var cancionSesion by remember { mutableStateOf<Cancion?>(null) }
     val eventos = remember { mutableStateListOf<JSONObject>() }
     var ultimoEvento by remember { mutableLongStateOf(0L) }
     val historiaBufer = remember { mutableStateListOf<Float>() }
@@ -117,109 +128,135 @@ fun HojaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>, on
             }
             if (eventos.size > 1500) eventos.removeRange(0, eventos.size - 1500)
             val m = f?.optJSONObject("metricas")
-            if (f?.optString("estado") in ESTADOS_ACTIVOS && m != null) {
-                historiaBufer.agregar((m.decimalONulo("bufer_ocupacion_porcentaje") ?: 0.0).toFloat())
-                historiaRtf.agregar((m.decimalONulo("factor_tiempo_real_ventana") ?: 0.0).toFloat())
-                historiaFaltantes.agregar(m.optLong("subdesbordamientos").toFloat())
+            val estado = f?.optString("estado")
+            if (estado in ESTADOS_ACTIVOS && m != null) {
+                historiaBufer.agregar((m.optJSONObject("bufer")?.decimalONulo("ocupacion_porcentaje") ?: 0.0).toFloat())
+                historiaRtf.agregar((m.optJSONObject("decodificacion")?.decimalONulo("factor_tiempo_real_ventana") ?: 0.0).toFloat())
+                historiaFaltantes.agregar((m.optJSONObject("salida")?.optLong("subdesbordamientos_motor") ?: 0L).toFloat())
+            }
+            // Al terminar una prueba, su informe va solo al historial
+            if (estado in ESTADOS_FINALES && f?.has("sesion") == true) {
+                val nuevo = withContext(Dispatchers.IO) { HistorialMotor.guardarSiFalta(context, cancionSesion) }
+                if (nuevo) versionHistorial++
             }
             delay(250)
         }
     }
-    DisposableEffect(Unit) { onDispose { MotorNepantla.detener() } }
+    DisposableEffect(Unit) {
+        onDispose {
+            // Detener y guardar fuera del hilo de la interfaz
+            val c = cancionSesion
+            Thread {
+                MotorNepantla.detener()
+                HistorialMotor.guardarSiFalta(context.applicationContext, c)
+            }.start()
+        }
+    }
 
     val estadoMotor = foto?.optString("estado") ?: "INACTIVO"
     val activo = estadoMotor in ESTADOS_ACTIVOS
     val pausado = estadoMotor == "EN_PAUSA"
 
-    ModalBottomSheet(onDismissRequest = onCerrar, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+    Dialog(
+        onDismissRequest = onCerrar,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
         BarrasDeHoja()
-        Column(
-            Modifier
-                .fillMaxHeight(0.94f)
-                .navigationBarsPadding()
-        ) {
-            Column(Modifier.padding(horizontal = 20.dp)) {
-                Text("Laboratorio del motor", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text(
-                    "Consola de diagnóstico · motor ${MotorNepantla.version() ?: "no disponible"}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            PrimaryScrollableTabRow(selectedTabIndex = pestana, edgePadding = 12.dp, containerColor = Color.Transparent) {
-                PESTANAS.forEachIndexed { i, nombre ->
-                    Tab(selected = pestana == i, onClick = { pestana = i }, text = { Text(nombre) })
-                }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when (pestana) {
-                    0 -> Desplazable {
-                        Resumen(foto, cancion, errorInicio)
-                        Spacer(Modifier.height(14.dp))
-                        Controles(
-                            backend = backend, onBackend = { backend = it },
-                            exclusivo = exclusivo, onExclusivo = { exclusivo = it },
-                            activo = activo
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().systemBarsPadding()) {
+                Row(Modifier.padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onCerrar) { Icon(painterResource(R.drawable.ic_back), "Volver") }
+                    Column(Modifier.weight(1f)) {
+                        Text("Laboratorio del motor", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Consola de diagnóstico · motor ${MotorNepantla.version() ?: "no disponible"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    1 -> Desplazable { Pipeline(foto) }
-                    2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
-                    3 -> Desplazable { Formatos(foto) }
-                    else -> Eventos(eventos, onLimpiar = { eventos.clear() })
                 }
-            }
-            // Barra de acciones (siempre visible)
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    enabled = MotorNepantla.disponible && cancion != null,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    onClick = {
-                        val c = cancion ?: return@Button
-                        acciones?.pausar() // Que ExoPlayer no suene encima
-                        historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
-                        alcance.launch {
-                            errorInicio = withContext(Dispatchers.IO) { MotorNepantla.reproducir(context, c, backend, exclusivo) }
-                        }
+                PrimaryScrollableTabRow(selectedTabIndex = pestana, edgePadding = 12.dp, containerColor = Color.Transparent) {
+                    PESTANAS.forEachIndexed { i, nombre ->
+                        Tab(selected = pestana == i, onClick = { pestana = i }, text = { Text(nombre) })
                     }
-                ) {
-                    Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (activo) "Reiniciar" else "Probar")
                 }
-                FilledTonalIconButton(
-                    enabled = activo,
-                    onClick = { MotorNepantla.pausar(!pausado) },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.size(52.dp)
-                ) {
-                    Icon(painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause), if (pausado) "Reanudar" else "Pausa")
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when (pestana) {
+                        0 -> Desplazable {
+                            Resumen(foto, cancion, errorInicio)
+                            Spacer(Modifier.height(14.dp))
+                            Controles(
+                                backend = backend, onBackend = { backend = it },
+                                exclusivo = exclusivo, onExclusivo = { exclusivo = it },
+                                activo = activo
+                            )
+                        }
+                        1 -> Desplazable { Pipeline(foto) }
+                        2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
+                        3 -> Desplazable { Formatos(foto) }
+                        4 -> Eventos(eventos, onLimpiar = { eventos.clear() })
+                        else -> Historial(versionHistorial, onAbrir = { informeAbierto = it }, onCambio = { versionHistorial++ })
+                    }
                 }
-                FilledTonalIconButton(
-                    enabled = activo,
-                    onClick = { alcance.launch(Dispatchers.IO) { MotorNepantla.detener() } },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.size(52.dp)
+                // Barra de acciones (siempre visible)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(painterResource(R.drawable.ic_close), "Detener")
-                }
-                FilledTonalIconButton(
-                    enabled = foto?.has("sesion") == true,
-                    onClick = { verInforme = true },
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.size(52.dp)
-                ) {
-                    Icon(painterResource(R.drawable.ic_share), "Exportar informe")
+                    Button(
+                        enabled = MotorNepantla.disponible && cancion != null,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        onClick = {
+                            val c = cancion ?: return@Button
+                            acciones?.pausar() // Que ExoPlayer no suene encima
+                            historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
+                            val anterior = cancionSesion
+                            cancionSesion = c
+                            alcance.launch {
+                                errorInicio = withContext(Dispatchers.IO) {
+                                    // Si había una prueba a medias, su informe se guarda antes de reiniciar
+                                    MotorNepantla.detener()
+                                    if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
+                                    MotorNepantla.reproducir(context, c, backend, exclusivo)
+                                }
+                            }
+                        }
+                    ) {
+                        Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (activo) "Reiniciar" else "Probar")
+                    }
+                    FilledTonalIconButton(
+                        enabled = activo,
+                        onClick = { MotorNepantla.pausar(!pausado) },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause), if (pausado) "Reanudar" else "Pausa")
+                    }
+                    FilledTonalIconButton(
+                        enabled = activo,
+                        onClick = { alcance.launch(Dispatchers.IO) { MotorNepantla.detener() } },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_close), "Detener")
+                    }
+                    FilledTonalIconButton(
+                        enabled = foto?.has("sesion") == true,
+                        onClick = { informeAbierto = InformeDiagnostico.crear(context, cancionSesion) },
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.size(52.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_share), "Exportar informe")
+                    }
                 }
             }
         }
+        informeAbierto?.let { VistaPreviaInforme(it, onCerrar = { informeAbierto = null }) }
     }
-
-    if (verInforme) VistaPreviaInforme(cancion, onCerrar = { verInforme = false })
 }
 
 @Composable
@@ -272,6 +309,8 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
     val origen = foto?.optJSONObject("origen")
     val salida = foto?.optJSONObject("salida")
     val m = foto?.optJSONObject("metricas")
+    val sal = m?.optJSONObject("salida")
+    val bkSub = m?.optJSONObject("backend")?.optJSONObject("subdesbordamientos")
     val estado = foto?.optString("estado") ?: "INACTIVO"
     val duracion = foto?.largoONulo("duracion_ms")
     val filas = buildList {
@@ -285,8 +324,9 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add("Avance" to "${textoDuracion(foto.optLong("posicion_ms"))} / ${duracion?.let(::textoDuracion) ?: DESCONOCIDO}")
             add("Origen" to "${origen.t("codec")} · ${hz(origen, "frecuencia")} · ${origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO}")
             add("Salida" to "${hz(salida, "frecuencia_aceptada")} aceptados · ${salida.t("modo_compartido")}")
-            add("Búfer" to numero(m?.decimalONulo("bufer_ocupacion_porcentaje"), 0, " %"))
-            add("Subdesbordamientos" to "${m?.optLong("subdesbordamientos") ?: 0} motor · ${m?.optLong("subdesbordamientos_sistema") ?: 0} AAudio")
+            add("Búfer" to numero(m?.optJSONObject("bufer")?.decimalONulo("ocupacion_porcentaje"), 0, " %"))
+            add("Subdesb. del motor" to "${sal?.optLong("subdesbordamientos_motor") ?: 0}")
+            add("Subdesb. del sistema" to (bkSub?.largoONulo("valor")?.toString() ?: "No disponible en este backend"))
         }
         errorInicio?.let { add("Error al iniciar" to it) }
     }
@@ -357,16 +397,19 @@ private fun Pipeline(foto: JSONObject?) {
     val origen = foto?.optJSONObject("origen")
     val pcm = foto?.optJSONObject("pcm")
     val salida = foto?.optJSONObject("salida")
-    val m = foto?.optJSONObject("metricas")
+    val metricas = foto?.optJSONObject("metricas")
+    val lec = metricas?.optJSONObject("lectura")
+    val dec = metricas?.optJSONObject("decodificacion")
+    val buf = metricas?.optJSONObject("bufer")
     val estado = foto?.optString("estado") ?: "INACTIVO"
     val hay = foto?.has("sesion") == true
     val etapas = listOf(
         Triple("Archivo", origen.t("contenedor"), if (origen != null) "LISTO" else "—"),
-        Triple("Lector", m?.let { "${it.optLong("bytes_leidos") / 1024} KiB leídos · ${it.optLong("errores_lectura")} errores" } ?: DESCONOCIDO, if (hay && origen != null) "LISTO" else "—"),
-        Triple("Decodificador", "Symphonia · ${origen.t("codec")} · ${m?.optLong("paquetes") ?: 0} paquetes, ${m?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
+        Triple("Lector", lec?.let { "${it.optLong("bytes_leidos") / 1024} KiB leídos · ${it.optLong("errores")} errores" } ?: DESCONOCIDO, if (hay && origen != null) "LISTO" else "—"),
+        Triple("Decodificador", "Symphonia · ${origen.t("codec")} · ${dec?.optLong("paquetes") ?: 0} paquetes, ${dec?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
         Triple("PCM interno", "${pcm.t("precision_procesamiento")} · ${pcm?.optLong("canales")?.takeIf { pcm.has("canales") } ?: DESCONOCIDO} canales", if (pcm != null) "LISTO" else "—"),
         Triple("DSP", "No implementado: el audio pasa sin procesar", "SIN_DSP"),
-        Triple("Búfer", "${numero(m?.decimalONulo("bufer_ocupacion_porcentaje"), 0, " %")} · ${m?.largoONulo("bufer_audio_ms")?.let { "$it ms de audio" } ?: DESCONOCIDO}", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else "—"),
+        Triple("Búfer", "${numero(buf?.decimalONulo("ocupacion_porcentaje"), 0, " %")} · ${buf?.largoONulo("audio_ms")?.let { "$it ms de audio" } ?: DESCONOCIDO}", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else "—"),
         Triple("Salida", "${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
         Triple("Android", "Modo ${salida.t("modo_compartido")} · mezclador ${hz(salida, "frecuencia_mezclador_sondeo")}", if (salida != null) "LISTO" else "—")
     )
@@ -381,40 +424,73 @@ private fun Pipeline(foto: JSONObject?) {
 @Composable
 private fun Rendimiento(foto: JSONObject?, bufer: List<Float>, rtf: List<Float>, faltantes: List<Float>) {
     val m = foto?.optJSONObject("metricas")
+    val lec = m?.optJSONObject("lectura")
+    val dec = m?.optJSONObject("decodificacion")
+    val buf = m?.optJSONObject("bufer")
+    val sal = m?.optJSONObject("salida")
+    val bk = m?.optJSONObject("backend")
+    val cie = m?.optJSONObject("cierre")
+    val gen = m?.optJSONObject("general")
+    fun n(o: JSONObject?, k: String) = o?.largoONulo(k)?.toString() ?: DESCONOCIDO
     Grafica("Ocupación del búfer (%)", bufer, maximo = 100f)
     Grafica("Velocidad de decodificación (× tiempo real, ventana de 1 s)", rtf)
-    Grafica("Subdesbordamientos acumulados", faltantes)
-    Filas("Lectura", listOf(
-        "Bytes leídos" to (m?.optLong("bytes_leidos")?.toString() ?: DESCONOCIDO),
-        "Velocidad" to numero(m?.decimalONulo("lectura_bytes_por_segundo")?.div(1024 * 1024), 1, " MiB/s"),
-        "Errores" to (m?.optLong("errores_lectura")?.toString() ?: DESCONOCIDO)
+    Grafica("Subdesbordamientos del motor (acumulados)", faltantes)
+    Filas("Lectura · medido", listOf(
+        "Bytes leídos" to n(lec, "bytes_leidos"),
+        "Velocidad" to numero(lec?.decimalONulo("bytes_por_segundo")?.div(1024 * 1024), 1, " MiB/s"),
+        "Errores" to n(lec, "errores")
     ))
-    Filas("Decodificación", listOf(
-        "Paquetes" to "${m?.optLong("paquetes") ?: 0} (${m?.optLong("paquetes_danados") ?: 0} dañados)",
-        "Frames por segundo" to numero(m?.decimalONulo("frames_por_segundo"), 0),
-        "Por paquete" to "prom ${numero(m?.decimalONulo("ms_promedio_paquete"), 3, " ms")} · máx ${numero(m?.decimalONulo("ms_max_paquete"), 3, " ms")}",
-        "Tiempo real" to "prom ${numero(m?.decimalONulo("factor_tiempo_real_promedio"), 0, "×")} · mín ${numero(m?.decimalONulo("factor_tiempo_real_min"), 0, "×")} · máx ${numero(m?.decimalONulo("factor_tiempo_real_max"), 0, "×")}"
+    Filas("Decodificación · medido", listOf(
+        "Paquetes" to "${n(dec, "paquetes")} (${n(dec, "paquetes_danados")} dañados)",
+        "Frames decodificados" to n(dec, "frames_decodificados"),
+        "Por paquete" to "prom ${numero(dec?.decimalONulo("ms_promedio_paquete"), 3, " ms")} · máx ${numero(dec?.decimalONulo("ms_max_paquete"), 3, " ms")}",
+        "Tiempo real" to "prom ${numero(dec?.decimalONulo("factor_tiempo_real_promedio"), 0, "×")} · mín ${numero(dec?.decimalONulo("factor_tiempo_real_min"), 0, "×")} · máx ${numero(dec?.decimalONulo("factor_tiempo_real_max"), 0, "×")}"
     ))
-    Filas("Búfer", listOf(
-        "Capacidad" to (m?.optLong("bufer_capacidad_frames")?.let { "$it frames" } ?: DESCONOCIDO),
-        "Ocupado" to "${m?.optLong("bufer_ocupado_frames") ?: 0} frames · ${m?.largoONulo("bufer_audio_ms")?.let { "$it ms" } ?: DESCONOCIDO}",
-        "Ocupación" to "prom ${numero(m?.decimalONulo("bufer_ocupacion_promedio_porcentaje"), 0, " %")} · máx ${numero(m?.decimalONulo("bufer_ocupacion_max_porcentaje"), 0, " %")}",
-        "Subdesbordamientos" to "${m?.optLong("subdesbordamientos") ?: 0}",
-        "Esperas (búfer lleno)" to "${m?.optLong("esperas_bufer_lleno") ?: 0} · normal",
-        "Recuperaciones" to "${m?.optLong("recuperaciones") ?: 0}"
+    Filas("Búfer · medido", listOf(
+        "Capacidad" to "${n(buf, "capacidad_frames")} frames",
+        "Ocupado ahora" to "${n(buf, "ocupado_frames")} frames · ${buf?.largoONulo("audio_ms")?.let { "$it ms" } ?: DESCONOCIDO}",
+        "Ocupación" to "prom ${numero(buf?.decimalONulo("ocupacion_promedio_porcentaje"), 0, " %")} · máx ${numero(buf?.decimalONulo("ocupacion_max_porcentaje"), 0, " %")} (${n(buf, "muestras_ocupacion")} muestras)",
+        "Escritos en el búfer" to "${n(buf, "frames_escritos")} frames",
+        "Esperas (búfer lleno)" to "${n(buf, "esperas_bufer_lleno")} · normal"
     ))
-    Filas("Salida", listOf(
-        "Frames enviados" to "${m?.optLong("frames_enviados") ?: 0}",
-        "Callbacks" to "${m?.optLong("callbacks") ?: 0} de ${m?.largoONulo("frames_por_callback")?.toString() ?: DESCONOCIDO} frames",
-        "Subdesb. de AAudio" to "${m?.optLong("subdesbordamientos_sistema") ?: 0}",
-        "Errores" to "${m?.optLong("errores_salida") ?: 0}"
+    Filas("Callbacks de salida · medido por el motor", listOf(
+        "Callbacks" to "${n(sal, "callbacks")} (${n(sal, "callbacks_en_silencio")} en silencio)",
+        "Frames por callback" to "mín ${n(sal, "frames_por_callback_min")} · máx ${n(sal, "frames_por_callback_max")} · prom ${numero(sal?.decimalONulo("frames_por_callback_promedio"), 1)}",
+        "Pedidos / escritos" to "${n(sal, "frames_solicitados")} / ${n(sal, "frames_escritos")}",
+        "Audio / silencio" to "${n(sal, "frames_consumidos")} / ${n(sal, "frames_silencio")}",
+        "Subdesb. del motor" to n(sal, "subdesbordamientos_motor"),
+        "Errores" to n(sal, "errores")
+    ))
+    Filas("Propio del backend", listOf(
+        "Subdesb. del sistema" to textoMedicion(bk?.optJSONObject("subdesbordamientos")),
+        "Desbordamientos" to textoMedicion(bk?.optJSONObject("desbordamientos"))
+    ))
+    Filas("Cierre y coherencia", listOf(
+        "Pendientes al final" to (cie?.largoONulo("frames_pendientes_al_final")?.let { "$it frames" } ?: "La sesión no ha terminado"),
+        "No escritos" to "${n(cie, "frames_no_escritos")} frames",
+        "Descartados" to (cie?.largoONulo("frames_descartados")?.let { "$it frames" } ?: DESCONOCIDO),
+        "Decodificación" to textoCuadra(cie, "cuadra_decodificacion"),
+        "Búfer" to textoCuadra(cie, "cuadra_bufer")
     ))
     Filas("General", listOf(
-        "Inicialización" to (m?.largoONulo("ms_inicializacion")?.let { "$it ms" } ?: DESCONOCIDO),
+        "Inicialización" to (gen?.largoONulo("ms_inicializacion")?.let { "$it ms" } ?: DESCONOCIDO),
         "Tiempo de sesión" to (foto?.largoONulo("tiempo_sesion_ms")?.let(::textoDuracion) ?: DESCONOCIDO),
-        "Errores recuperables" to "${m?.optLong("errores_recuperables") ?: 0}",
-        "Errores fatales" to "${m?.optLong("errores_fatales") ?: 0}"
+        "Errores recuperables" to n(gen, "errores_recuperables"),
+        "Errores fatales" to n(gen, "errores_fatales")
     ))
+}
+
+private fun textoMedicion(o: JSONObject?): String = when {
+    o == null -> DESCONOCIDO
+    !o.isNull("valor") -> "${o.optLong("valor")} · medido"
+    o.optString("tipo") == "NO_APLICA" -> "No aplica"
+    else -> "No disponible"
+} + (o?.optString("fuente")?.let { "\n$it" } ?: "")
+
+private fun textoCuadra(o: JSONObject?, clave: String) = when {
+    o == null || o.isNull(clave) -> "Se revisa al terminar"
+    o.optBoolean(clave) -> "Cuadra"
+    else -> "No cuadra"
 }
 
 @Composable
@@ -591,13 +667,86 @@ private fun FilaEvento(e: JSONObject) {
     }
 }
 
-// ---------- Informe ----------
+// ---------- Historial ----------
 
 @Composable
-private fun VistaPreviaInforme(cancion: Cancion?, onCerrar: () -> Unit) {
+private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Unit, onCambio: () -> Unit) {
+    val context = LocalContext.current
+    val archivos = remember(version) { HistorialMotor.listar(context) }
+    var confirmarBorrado by remember { mutableStateOf(false) }
+    val formato = remember { SimpleDateFormat("d MMM yyyy · HH:mm", Locale.forLanguageTag("es-MX")) }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${archivos.size} informes · se guardan solos al terminar cada prueba",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(enabled = archivos.isNotEmpty(), onClick = { confirmarBorrado = true }) { Text("Borrar historial") }
+        }
+        if (archivos.isEmpty()) {
+            Text("Aún no hay pruebas guardadas", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+        }
+        LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            items(archivos.size, key = { archivos[it].name }) { i ->
+                val archivo = archivos[i]
+                val informe = remember(archivo) { HistorialMotor.leer(archivo) }
+                val j = informe?.json
+                val motor = j?.optJSONObject("motor")
+                val origen = motor?.optJSONObject("origen")
+                val cancion = j?.optJSONObject("cancion")
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(formaEnGrupo(i, archivos.size))
+                        .background(colorTarjeta())
+                        .clickable(enabled = informe != null) { informe?.let(onAbrir) }
+                        .padding(start = 18.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(cancion?.optString("titulo") ?: "Canción sin nombre", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                        Text(
+                            "${if (motor?.optString("backend_salida") == "CPAL_OBOE") "cpal / Oboe" else "AAudio directo"} · " +
+                                "${hz(origen, "frecuencia")} · ${NOMBRE_ESTADO[motor?.optString("estado_final")] ?: DESCONOCIDO}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            j?.optString("creado")?.let { runCatching { formato.format(SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).parse(it)!!) }.getOrNull() } ?: archivo.name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                    IconButton(onClick = { HistorialMotor.borrar(archivo); onCambio() }) {
+                        Icon(painterResource(R.drawable.ic_delete), "Borrar este informe")
+                    }
+                }
+            }
+        }
+    }
+    if (confirmarBorrado) {
+        AlertDialog(
+            onDismissRequest = { confirmarBorrado = false },
+            title = { Text("¿Borrar todo el historial?") },
+            text = { Text("Se borrarán ${archivos.size} informes. No se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = { HistorialMotor.borrarTodo(context); confirmarBorrado = false; onCambio() }) { Text("Borrar") }
+            },
+            dismissButton = { TextButton(onClick = { confirmarBorrado = false }) { Text("Cancelar") } }
+        )
+    }
+}
+
+// ---------- Vista previa y compartir ----------
+
+@Composable
+private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: () -> Unit) {
     val context = LocalContext.current
     var incluirNombre by rememberSaveable { mutableStateOf(false) }
-    val informe = remember(incluirNombre) { InformeDiagnostico.crear(context, cancion, incluirNombre) }
+    val informe = remember(original, incluirNombre) { InformeDiagnostico.paraCompartir(original, incluirNombre) }
     AlertDialog(
         onDismissRequest = onCerrar,
         title = { Text("Informe de diagnóstico") },
@@ -623,21 +772,21 @@ private fun VistaPreviaInforme(cancion: Cancion?, onCerrar: () -> Unit) {
                         .padding(12.dp)
                 ) {
                     SelectionContainer {
-                        Text(informe?.texto ?: "El motor no tiene una sesión para informar", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        Text(informe.texto, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(enabled = informe != null, onClick = {
-                informe?.let { runCatching { InformeDiagnostico.compartir(context, it) }.onFailure { e ->
+            TextButton(onClick = {
+                runCatching { InformeDiagnostico.compartir(context, original, incluirNombre) }.onFailure { e ->
                     Toast.makeText(context, "No se pudo compartir: ${e.message}", Toast.LENGTH_LONG).show()
-                } }
+                }
             }) { Text("Compartir") }
         },
         dismissButton = {
             Row {
-                informe?.let { BotonCopiar("Copiar JSON", it.json.toString(2)) }
+                BotonCopiar("Copiar JSON", informe.json.toString(2))
                 TextButton(onClick = onCerrar) { Text("Cerrar") }
             }
         }

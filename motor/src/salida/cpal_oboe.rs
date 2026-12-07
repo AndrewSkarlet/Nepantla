@@ -15,7 +15,7 @@ struct FlujoCpal {
 }
 
 impl FlujoActivo for FlujoCpal {
-    fn xruns_sistema(&self) -> Option<i32> {
+    fn subdesbordamientos_backend(&self) -> Option<i32> {
         None
     }
 }

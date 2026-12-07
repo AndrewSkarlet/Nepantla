@@ -63,26 +63,27 @@ impl Compartido {
 }
 
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
+/// `destino.len() / 2` es el tamaño REAL de esta llamada (puede variar).
 pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartido) {
     let m = &c.metricas;
-    m.callbacks.fetch_add(1, Relaxed);
-    m.frames_por_callback.store((destino.len() / 2) as u64, Relaxed);
+    let solicitados = (destino.len() / 2) as u64;
     if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
         destino.fill(0.0);
+        m.registrar_callback(solicitados, 0);
         return;
     }
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
-    let a_leer = disponibles.min(destino.len());
+    let a_leer = disponibles.min(destino.len() & !1);
     let leidos = consumidor.pop_slice(&mut destino[..a_leer]);
     if leidos < destino.len() {
         destino[leidos..].fill(0.0);
         if !c.sin_mas_audio.load(Relaxed) {
-            m.subdesbordamientos.fetch_add(1, Relaxed);
+            m.subdesbordamientos_motor.fetch_add(1, Relaxed);
         }
     }
-    m.frames_enviados.fetch_add((leidos / 2) as u64, Relaxed);
+    m.registrar_callback(solicitados, (leidos / 2) as u64);
 }
 
 /// Petición de salida
@@ -97,7 +98,7 @@ pub struct Peticion {
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
-    fn xruns_sistema(&self) -> Option<i32>;
+    fn subdesbordamientos_backend(&self) -> Option<i32>;
 }
 
 #[cfg(target_os = "android")]
@@ -137,8 +138,8 @@ mod pruebas {
         let mut d = [1.0f32; 8];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d, [0.0; 8]);
-        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 0);
-        assert_eq!(comp.metricas.subdesbordamientos.load(Relaxed), 0);
+        assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 0);
+        assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         assert_eq!(c.occupied_len(), 8); // no consumió
     }
 
@@ -151,7 +152,7 @@ mod pruebas {
         let mut d = [1.0f32; 8];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d, [0.0; 8]);
-        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 0);
+        assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 0);
     }
 
     #[test]
@@ -163,8 +164,8 @@ mod pruebas {
         llenar(&mut d, &mut c, &comp);
         assert_eq!(&d[..4], &[0.5; 4]);
         assert_eq!(&d[4..], &[0.0; 4]);
-        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 2);
-        assert_eq!(comp.metricas.subdesbordamientos.load(Relaxed), 1);
+        assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 2);
+        assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 1);
     }
 
     #[test]
@@ -175,8 +176,8 @@ mod pruebas {
         p.push_slice(&[0.5; 2]);
         let mut d = [1.0f32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(comp.metricas.subdesbordamientos.load(Relaxed), 0);
-        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 1);
+        assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+        assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
     }
 
     #[test]
@@ -187,6 +188,24 @@ mod pruebas {
         let mut d = [1.0f32; 4];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(c.occupied_len(), 1);
-        assert_eq!(comp.metricas.frames_enviados.load(Relaxed), 1);
+        assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
+    }
+
+    #[test]
+    fn callbacks_variables_se_cuentan_uno_por_uno() {
+        let (mut p, mut c, comp) = preparar(8192);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0.1; 4000]);
+        for frames in [192usize, 960, 2004] {
+            let mut d = vec![0.0f32; frames * 2];
+            llenar(&mut d, &mut c, &comp);
+        }
+        let f = comp.metricas.foto(Some(48_000), crate::diagnostico::metricas::CapacidadBackend::Cpal).salida;
+        assert_eq!(f.callbacks, 3);
+        assert_eq!(f.frames_solicitados, 3156);
+        assert_eq!(f.frames_consumidos, 2000); // solo había 2000 frames
+        assert_eq!(f.frames_por_callback_min, Some(192));
+        assert_eq!(f.frames_por_callback_max, Some(2004));
+        assert_eq!(f.subdesbordamientos_motor, 1);
     }
 }
