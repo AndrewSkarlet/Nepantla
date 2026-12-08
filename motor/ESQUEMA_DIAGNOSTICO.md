@@ -30,3 +30,11 @@ significado en la 0.3.1. Lo desconocido siempre es `null` (nunca 0).
 - `*_frames`: frames (una muestra por canal). `*_ms`: milisegundos. `*_hz`: hercios.
 - `factor_tiempo_real`: audio procesado ÷ tiempo de CPU (más alto = más holgura).
 - `desviacion_frames`: frames producidos − (frames de entrada × razón), redondeado.
+
+
+## Foto del motor (0.4.0): cadena de pistas
+
+`nativeEstado()` agrega: `pista_actual` (token que se oye), `pista_decodificando`, `transicion_pendiente`,
+`siguiente` (`estado`, `token`, `ms_preparacion`, `error`), `errores_pistas` (últimos 8: `token`, `categoria`,
+`codigo`, `mensaje`, `fase`), `transiciones` (últimas 8) y `gapless_pista` (encoder delay/padding declarados).
+Los eventos del registro llevan `pista` (token) cuando se refieren a una pista. Ver `GAPLESS.md`.

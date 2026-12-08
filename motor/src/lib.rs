@@ -16,6 +16,8 @@ pub mod diagnostico;
 pub mod remuestreo;
 pub mod salida;
 pub mod sesion;
+#[cfg(test)]
+mod pruebas_cadena;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
@@ -23,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use jni::objects::{JObject, JString};
-use jni::sys::{jboolean, jint, jlong, jstring, JNI_TRUE};
+use jni::sys::{jboolean, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
 use serde_json::json;
 
@@ -108,10 +110,11 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
 /// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
-/// (vacío = ninguno). Devuelve {"sesion": id} o {"error": …}.
+/// (vacío = ninguno). `token`: con qué número identifica la app a esta pista.
+/// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, token: jlong,
 ) -> jstring {
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
     let remuestreo: String = env.get_string(&remuestreo).map(|s| s.into()).unwrap_or_default();
@@ -138,7 +141,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
             let para_hilo = sesion.clone();
             let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
                 let s = para_hilo.clone();
-                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension))).is_err() {
+                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64))).is_err() {
                     s.metricas.errores_fatales.fetch_add(1, Relaxed);
                     s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
                     s.pasar_a(EstadoPipeline::ErrorFatal);
@@ -156,7 +159,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         }
         #[cfg(not(target_os = "android"))]
         {
-            let _ = (sesion, extension);
+            let _ = (sesion, extension, token);
             error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
         }
     });
@@ -180,16 +183,48 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(_env
     })
 }
 
-/// Busca una posición (ms) en la sesión actual
+/// Busca una posición (ms) en la pista que se oye. false si no se pudo (p. ej. el
+/// decodificador ya va en la pista siguiente: la app debe reiniciar la sesión).
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(_env: JNIEnv, _yo: JObject, ms: jlong) {
-    protegido("nativeBuscar", (), || {
-        if let Some(s) = sesion_actual() {
-            if !s.estado().es_final() {
-                s.buscar_ms.store(ms.max(0) as u64, Relaxed);
-            }
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(_env: JNIEnv, _yo: JObject, ms: jlong) -> jboolean {
+    let ok = protegido("nativeBuscar", false, || sesion_actual().map(|s| s.buscar(ms.max(0) as u64)).unwrap_or(false));
+    if ok { JNI_TRUE } else { JNI_FALSE }
+}
+
+/// Prepara en segundo plano la pista que sigue a la actual (gapless). El motor se
+/// queda con `fd`. Devuelve {"ok": true} o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSiguiente(
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, token: jlong,
+) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let respuesta = protegido("nativePrepararSiguiente", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
+        if fd < 0 {
+            return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
         }
-    })
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor ya es solo del motor
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            let Some(s) = sesion_actual().filter(|s| !s.estado().es_final()) else {
+                return error_json("SIN_SESION", "No hay una sesión sonando");
+            };
+            let fuente = sesion::fuente_de_archivo(&s, archivo, extension, token.max(0) as u64);
+            s.preparar_siguiente(fuente);
+            json!({"ok": true, "sesion": s.id}).to_string()
+        }
+        #[cfg(not(unix))]
+        { let _ = (extension, token); error_json("SOLO_ANDROID", "Solo en Android") }
+    });
+    a_java(&mut env, respuesta)
+}
+
+/// Cancela la pista siguiente. false si el decodificador ya entró en ella.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarSiguiente(_env: JNIEnv, _yo: JObject) -> jboolean {
+    let ok = protegido("nativeCancelarSiguiente", true, || sesion_actual().map(|s| s.cancelar_siguiente()).unwrap_or(true));
+    if ok { JNI_TRUE } else { JNI_FALSE }
 }
 
 #[no_mangle]

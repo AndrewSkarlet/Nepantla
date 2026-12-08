@@ -145,6 +145,27 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                 ), nota = if (motor == InstantaneaAudio.MOTOR_EXOPLAYER)
                     "Datos de AudioTrack tal como los informa ExoPlayer. Lo que su API no expone aparece como «No disponible»."
                 else null)
+                val tr = i.optJSONObject("transiciones")
+                BloqueDiagnostico("Transición entre pistas", listOf(
+                    "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
+                        null -> NO_DISPONIBLE
+                        "LISTA" -> "Preparada" + (tr?.largoONulo("ms_preparacion")?.let { " en $it ms" } ?: "")
+                        "PREPARANDO" -> "Preparando"
+                        "FALLIDA" -> "No se pudo preparar"
+                        else -> "Ninguna"
+                    },
+                    "Última transición" to when (tr?.textoONulo("ultima_tipo")) {
+                        null -> NO_DISPONIBLE
+                        "GAPLESS" -> if (tr?.textoONulo("ultima_continuidad") == "CONTINUA") "Gapless, sin cortes" else "Gapless con faltantes"
+                        else -> "Salida reabierta" + (tr?.largoONulo("ultima_corte_ms")?.let { " (corte ≈ $it ms)" } ?: "")
+                    },
+                    "Sin remuestreo del motor" to siNo(tr, "ultima_bit_perfecta"),
+                    "Encoder delay / padding" to when (tr?.textoONulo("metadatos_gapless")) {
+                        null -> NO_DISPONIBLE
+                        "DECLARADOS_POR_EL_CONTENEDOR" -> "${tr?.largoONulo("retardo_codificador_frames") ?: 0} / ${tr?.largoONulo("relleno_codificador_frames") ?: 0} frames (se recortan)"
+                        else -> "El archivo no los declara"
+                    }
+                ), nota = tr?.textoONulo("nota"))
             }
         }
     }

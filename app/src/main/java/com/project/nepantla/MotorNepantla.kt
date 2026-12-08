@@ -84,21 +84,46 @@ object MotorNepantla {
     fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo()): String? =
         reproducirUri(context, cancion.uri, backend, exclusivo, remuestreo)
 
-    fun reproducirUri(context: Context, uri: android.net.Uri, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo()): String? {
+    // `token`: número con el que la app reconoce esta pista en la foto del motor (0 = sin token)
+    fun reproducirUri(
+        context: Context, uri: android.net.Uri, backend: Backend, exclusivo: Boolean,
+        remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0
+    ): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
             val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: return "Android no pudo abrir el archivo"
-            val mime = context.contentResolver.getType(uri)?.substringAfter('/') ?: ""
-            val extension = extensionDe(mime).ifEmpty { uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
+            val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
             // El modo exclusivo solo existe en AAudio directo
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson()))
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson(), token))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
             e.message ?: "Error desconocido"
         }
+    }
+
+    // Gapless: el motor abre la pista siguiente en segundo plano mientras suena la actual.
+    // Devuelve null si se pidió, o el motivo si no se pudo ni pedir.
+    fun prepararSiguiente(context: Context, uri: android.net.Uri, token: Long): String? {
+        if (!disponible) return "El motor no está incluido en esta compilación"
+        return try {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+                ?: return "Android no pudo abrir el archivo"
+            val r = JSONObject(nativePrepararSiguiente(descriptor.detachFd(), extensionDeUri(context, uri), token))
+            r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
+        } catch (e: Throwable) {
+            e.message ?: "Error desconocido"
+        }
+    }
+
+    // false = el decodificador ya entró en la pista siguiente (hay que reiniciar la sesión)
+    fun cancelarSiguiente(): Boolean = !disponible || runCatching { nativeCancelarSiguiente() }.getOrDefault(true)
+
+    private fun extensionDeUri(context: Context, uri: android.net.Uri): String {
+        val mime = context.contentResolver.getType(uri)?.substringAfter('/') ?: ""
+        return extensionDe(mime).ifEmpty { uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
     }
 
     private fun extensionDe(mime: String) = when (mime) {
@@ -114,7 +139,8 @@ object MotorNepantla {
 
     fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
-    fun buscar(ms: Long) { if (disponible) runCatching { nativeBuscar(ms) } }
+    // false = no se pudo (el decodificador ya va en la pista siguiente)
+    fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
 
     // Detiene la sesión actual solo si es la indicada (no la de otro, p. ej. el reproductor)
     fun detenerSi(sesion: Long) {
@@ -180,10 +206,12 @@ object MotorNepantla {
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, token: Long): String
+    @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, token: Long): String
+    @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
-    @Keep private external fun nativeBuscar(ms: Long)
+    @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeEstado(): String
     @Keep private external fun nativeEventos(desde: Long): String
     @Keep private external fun nativeInforme(): String
