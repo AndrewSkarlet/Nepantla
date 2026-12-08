@@ -117,7 +117,10 @@ fun PantallaInicio(
                 PantallaPerfil(canciones, colecciones, onAtras = { enPerfil = false })
             }
         } else {
-            ContenidoInicio(canciones, acciones, onPerfil = { enPerfil = true })
+            // Arrastrar hacia abajo desde el saludo: actualiza la biblioteca
+            ActualizarAlArrastrar(Modifier.fillMaxSize()) {
+                ContenidoInicio(canciones, acciones, onPerfil = { enPerfil = true })
+            }
         }
     }
 }

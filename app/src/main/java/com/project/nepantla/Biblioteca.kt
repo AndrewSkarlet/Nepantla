@@ -362,37 +362,40 @@ fun PantallaBiblioteca(
             )
         }
 
-        else -> VistaPrincipalBiblioteca(
-            canciones = canciones,
-            albumes = albumes,
-            artistas = artistas,
-            colecciones = colecciones,
-            acciones = acciones,
-            seccion = seccion,
-            onSeccion = { seccion = it },
-            enCuadricula = enCuadricula,
-            onAlternarVista = {
-                when (seccion) {
-                    SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes = !cuadriculaAlbumes
-                    SeccionBiblioteca.CANCIONES -> cuadriculaCanciones = !cuadriculaCanciones
-                    SeccionBiblioteca.ARTISTAS -> cuadriculaArtistas = !cuadriculaArtistas
-                }
-            },
-            buscando = buscando,
-            consulta = consulta,
-            onConsulta = { consulta = it },
-            onActivarBusqueda = { buscando = true },
-            onCancelarBusqueda = cancelarBusqueda,
-            onFavoritos = { subVista = VISTA_FAVORITOS },
-            onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
-            numAudiolibros = audiolibros.size,
-            onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
-            onAbrirArtista = { abrirVista(PREFIJO_ARTISTA + it) },
-            onMantener = { abrirMenu(it, null) },
-            estadosListas = estadosListas,
-            estadoPlegado = plegadoEncabezado,
-            seleccion = seleccion
-        )
+        // Arrastrar hacia abajo desde el encabezado: actualiza la biblioteca
+        else -> ActualizarAlArrastrar(Modifier.fillMaxSize()) {
+            VistaPrincipalBiblioteca(
+                canciones = canciones,
+                albumes = albumes,
+                artistas = artistas,
+                colecciones = colecciones,
+                acciones = acciones,
+                seccion = seccion,
+                onSeccion = { seccion = it },
+                enCuadricula = enCuadricula,
+                onAlternarVista = {
+                    when (seccion) {
+                        SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes = !cuadriculaAlbumes
+                        SeccionBiblioteca.CANCIONES -> cuadriculaCanciones = !cuadriculaCanciones
+                        SeccionBiblioteca.ARTISTAS -> cuadriculaArtistas = !cuadriculaArtistas
+                    }
+                },
+                buscando = buscando,
+                consulta = consulta,
+                onConsulta = { consulta = it },
+                onActivarBusqueda = { buscando = true },
+                onCancelarBusqueda = cancelarBusqueda,
+                onFavoritos = { subVista = VISTA_FAVORITOS },
+                onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
+                numAudiolibros = audiolibros.size,
+                onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
+                onAbrirArtista = { abrirVista(PREFIJO_ARTISTA + it) },
+                onMantener = { abrirMenu(it, null) },
+                estadosListas = estadosListas,
+                estadoPlegado = plegadoEncabezado,
+                seleccion = seleccion
+            )
+        }
     }
     }
     }
