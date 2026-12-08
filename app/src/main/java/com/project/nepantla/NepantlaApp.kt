@@ -225,6 +225,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
             HorizontalPager(
+                // Las pestañas solo cambian tocando la barra de abajo (sin deslizar)
+                userScrollEnabled = false,
                 state = pagerState,
                 beyondViewportPageCount = 4,
                 modifier = Modifier

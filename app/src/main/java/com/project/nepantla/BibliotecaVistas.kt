@@ -201,11 +201,12 @@ fun ListaCanciones(
     colecciones: Colecciones,
     onMantener: (Cancion) -> Unit,
     estadoLista: LazyListState = rememberLazyListState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    conIndice: Boolean = true // false: sin hueco a la derecha para el índice A–Z
 ) {
     LazyColumn(
         state = estadoLista,
-        contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(end = if (conIndice) 28.dp else 0.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -513,12 +514,13 @@ fun CuadriculaAlbumes(
     acciones: AccionesReproductor,
     onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoGrid: LazyGridState = rememberLazyGridState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    conIndice: Boolean = true // false: sin hueco a la derecha para el índice A–Z
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
         columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(start = 16.dp, end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(start = 16.dp, end = if (conIndice) 28.dp else 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
