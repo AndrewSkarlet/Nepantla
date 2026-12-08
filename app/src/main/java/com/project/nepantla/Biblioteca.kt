@@ -182,10 +182,10 @@ fun PantallaBiblioteca(
     val eliminar = rememberEliminador { seleccion.salir() }
     var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
     // Cuadrícula o lista, por sección. Canciones empieza en lista compacta (los cuadros
-    // ocupaban demasiado); Álbumes y Artistas, en cuadrícula como siempre.
+    // ocupaban demasiado) y Artistas también en lista (tarjetas por letra); Álbumes en cuadrícula.
     var cuadriculaAlbumes by rememberSaveable { mutableStateOf(true) }
     var cuadriculaCanciones by rememberSaveable { mutableStateOf(false) }
-    var cuadriculaArtistas by rememberSaveable { mutableStateOf(true) }
+    var cuadriculaArtistas by rememberSaveable { mutableStateOf(false) }
     val enCuadricula = when (seccion) {
         SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes
         SeccionBiblioteca.CANCIONES -> cuadriculaCanciones
