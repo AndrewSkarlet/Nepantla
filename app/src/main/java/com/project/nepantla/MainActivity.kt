@@ -113,7 +113,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RegistroErrores.instalar(this)
-        ContenidoExplicito.revisarCaida(this)
+        RegistroEventos.iniciar(this)
+        RegistroEventos.anotar("CICLO", "onCreate (${if (savedInstanceState == null) "nueva" else "recreada"}) · ${RegistroEventos.memoria()}")
         AjustesAudio.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)
@@ -152,7 +153,18 @@ class MainActivity : ComponentActivity() {
         if (intent?.action == ACCION_ABRIR_REPRODUCTOR) EstadoUI.abrirReproductorPedido = true
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        RegistroEventos.anotar("MEMORIA", "onTrimMemory nivel $level · ${RegistroEventos.memoria()}")
+    }
+
+    override fun onDestroy() {
+        RegistroEventos.anotar("CICLO", "onDestroy (cambio de configuración: $isChangingConfigurations)")
+        super.onDestroy()
+    }
+
     override fun onStart() {
+        RegistroEventos.anotar("CICLO", "onStart")
         super.onStart()
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
@@ -169,6 +181,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        RegistroEventos.anotar("CICLO", "onStop")
         // Soltamos el control remoto; la música sigue en el servicio
         controller?.removeListener(escucha)
         controllerFuture?.let { MediaController.releaseFuture(it) }

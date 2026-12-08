@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.ClipData
@@ -280,6 +282,69 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                         RegistroErrores.borrar(context)
                         error = null
                         viendoError = false
+                    }) { Text("Borrar") }
+                }
+            )
+        }
+        // ----- Diagnóstico: registro de eventos para encontrar cierres -----
+        ListItem(
+            headlineContent = { Text("Indicador de contenido explícito") },
+            supportingContent = { Text("Lee la etiqueta de cada canción para mostrar la «E». Apágalo si sospechas que causa cierres") },
+            trailingContent = {
+                Switch(checked = AjustesAudio.mostrarExplicito, onCheckedChange = { AjustesAudio.cambiarMostrarExplicito(it) })
+            },
+            colors = sinFondo
+        )
+        ListItem(
+            headlineContent = { Text("Registrar eventos") },
+            supportingContent = { Text("Anota navegación, gestos, memoria, lecturas y bloqueos para saber por qué se cierra la app") },
+            trailingContent = {
+                Switch(checked = RegistroEventos.activo, onCheckedChange = { RegistroEventos.cambiarActivo(it) })
+            },
+            colors = sinFondo
+        )
+        var viendoRegistro by remember { mutableStateOf(false) }
+        ListItem(
+            headlineContent = { Text("Ver registro de eventos") },
+            supportingContent = { Text("Copiar o compartir para enviarlo") },
+            colors = sinFondo,
+            modifier = Modifier.clickable { viendoRegistro = true }
+        )
+        if (viendoRegistro) {
+            val registro = remember { RegistroEventos.leer(context) }
+            val portapapeles = LocalClipboard.current
+            val alcance = rememberCoroutineScope()
+            AlertDialog(
+                onDismissRequest = { viendoRegistro = false },
+                title = { BarrasDeHoja(ajustarBordes = false); Text("Registro de eventos") },
+                text = {
+                    Text(
+                        if (registro.isEmpty()) "Vacío. Activa «Registrar eventos», usa la app hasta que se cierre y vuelve aquí."
+                        else registro.takeLast(4_000),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())
+                    )
+                },
+                confirmButton = {
+                    Row {
+                        TextButton(onClick = {
+                            // Compartir como texto (lo más reciente, hasta ~300 KB)
+                            val envio = android.content.Intent(android.content.Intent.ACTION_SEND)
+                                .setType("text/plain")
+                                .putExtra(android.content.Intent.EXTRA_SUBJECT, "Registro de Nepantla")
+                                .putExtra(android.content.Intent.EXTRA_TEXT, registro.takeLast(300_000))
+                            context.startActivity(android.content.Intent.createChooser(envio, "Compartir registro"))
+                        }, enabled = registro.isNotEmpty()) { Text("Compartir") }
+                        TextButton(onClick = {
+                            alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Registro de Nepantla", registro.takeLast(300_000)))) }
+                            Toast.makeText(context, "Registro copiado", Toast.LENGTH_SHORT).show()
+                        }, enabled = registro.isNotEmpty()) { Text("Copiar") }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = {
+                        RegistroEventos.borrar(context)
+                        viendoRegistro = false
                     }) { Text("Borrar") }
                 }
             )

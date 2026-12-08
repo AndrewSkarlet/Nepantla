@@ -26,6 +26,7 @@ object RegistroErrores {
                 )
             } catch (_: Exception) {
             }
+            RegistroEventos.anotar("ERROR", "Cierre por excepción en ${hilo.name}:\n" + error.stackTraceToString().take(8_000))
             anterior?.uncaughtException(hilo, error)
         }
     }

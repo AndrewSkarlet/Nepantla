@@ -182,10 +182,10 @@ fun PantallaBiblioteca(
     val eliminar = rememberEliminador { seleccion.salir() }
     var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
     // Cuadrícula o lista, por sección. Canciones empieza en lista compacta (los cuadros
-    // ocupaban demasiado); Álbumes y Artistas, en cuadrícula como siempre.
+    // ocupaban demasiado) y Artistas también en lista (tarjetas por letra); Álbumes en cuadrícula.
     var cuadriculaAlbumes by rememberSaveable { mutableStateOf(true) }
     var cuadriculaCanciones by rememberSaveable { mutableStateOf(false) }
-    var cuadriculaArtistas by rememberSaveable { mutableStateOf(true) }
+    var cuadriculaArtistas by rememberSaveable { mutableStateOf(false) }
     val enCuadricula = when (seccion) {
         SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes
         SeccionBiblioteca.CANCIONES -> cuadriculaCanciones
@@ -244,7 +244,10 @@ fun PantallaBiblioteca(
     }
 
     // La selección se cancela al cambiar de sección, de vista o al buscar
-    LaunchedEffect(seccion, subVista, buscando) { seleccion.salir() }
+    LaunchedEffect(seccion, subVista, buscando) {
+        RegistroEventos.anotar("NAVEGA", "biblioteca · sección $seccion · vista ${subVista ?: "principal"}${if (buscando) " · buscando" else ""}")
+        seleccion.salir()
+    }
     // Avisa a la app para esconder mini reproductor y pestañas mientras se selecciona
     LaunchedEffect(seleccion.activa) { EstadoUI.seleccionActiva = seleccion.activa }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }

@@ -147,6 +147,15 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("portadaLigera", valor)?.apply()
     }
 
+    // Leer la etiqueta de contenido explícito («E») de cada canción
+    var mostrarExplicito by mutableStateOf(true)
+        private set
+
+    fun cambiarMostrarExplicito(valor: Boolean) {
+        mostrarExplicito = valor
+        prefs?.edit()?.putBoolean("mostrarExplicito", valor)?.apply()
+    }
+
     // Barra de volumen visible en el reproductor
     var volumenVisible by mutableStateOf(true)
         private set
@@ -209,6 +218,7 @@ object AjustesAudio {
         salidaDirecta = p.getBoolean("salidaDirecta", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
+        mostrarExplicito = p.getBoolean("mostrarExplicito", true)
         // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
         // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
         motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))
@@ -301,43 +311,20 @@ object ContenidoExplicito {
         else -> Estado.SIN_DATO
     }
 
-    // Protección ante un cierre nativo (fuera del alcance de try/catch): antes de leer
-    // se anota qué archivo se lee y se borra al terminar. Si la app se cerró a medio
-    // leer, al abrirla de nuevo ese archivo queda en la lista de omitidos (no se vuelve
-    // a leer) y se registra en "Último error" para saber cuál fue.
-    private const val PREFS = "contenido_explicito"
-    private const val LEYENDO = "leyendo"
-    private const val OMITIDOS = "omitidos"
-    @Volatile private var omitidos: Set<String> = emptySet()
-
-    fun revisarCaida(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val pendientes = prefs.getStringSet(LEYENDO, emptySet()).orEmpty()
-        val previos = prefs.getStringSet(OMITIDOS, emptySet()).orEmpty()
-        if (pendientes.isNotEmpty()) {
-            RegistroErrores.anotar(context, "La app se cerró leyendo la etiqueta de contenido explícito de:\n" +
-                pendientes.joinToString("\n") + "\n\nEse archivo ya no se vuelve a leer.")
-            prefs.edit().putStringSet(OMITIDOS, previos + pendientes).remove(LEYENDO).commit()
-        }
-        omitidos = previos + pendientes
-    }
-
-    private val enLectura = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-
     suspend fun de(context: Context, cancion: Cancion): Estado {
         cache[cancion.id]?.let { return it }
+        if (!AjustesAudio.mostrarExplicito) return Estado.SIN_DATO
         return withContext(lector) {
             cache[cancion.id] ?: run {
-                val clave = cancion.uri.toString()
-                val estado = if (clave in omitidos) Estado.SIN_DATO else {
-                    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                    enLectura.add(clave)
-                    prefs.edit().putStringSet(LEYENDO, HashSet(enLectura)).commit()
-                    val r = try { MotorNepantla.advertencia(context, cancion.uri) } catch (e: Throwable) { null }
-                    enLectura.remove(clave)
-                    prefs.edit().putStringSet(LEYENDO, HashSet(enLectura)).apply()
-                    deMotor(r?.optString("contenido"))
+                // Se anota ANTES de leer: si la app se cierra aquí, el registro dice con qué archivo
+                RegistroEventos.anotar("ETIQUETA", "leyendo ${cancion.id} · ${cancion.titulo} · ${cancion.uri}")
+                val inicio = android.os.SystemClock.elapsedRealtime()
+                val r = try { MotorNepantla.advertencia(context, cancion.uri) } catch (e: Throwable) {
+                    RegistroEventos.anotar("ETIQUETA", "excepción ${e.javaClass.simpleName}: ${e.message}")
+                    null
                 }
+                val estado = deMotor(r?.optString("contenido"))
+                RegistroEventos.anotar("ETIQUETA", "listo ${cancion.id} en ${android.os.SystemClock.elapsedRealtime() - inicio} ms → $estado ${r?.optString("fuente").orEmpty()}")
                 // Se guarda siempre (también "sin dato"): cada canción se lee una sola vez
                 // por sesión, aunque se vuelva a dibujar al navegar
                 cache[cancion.id] = estado

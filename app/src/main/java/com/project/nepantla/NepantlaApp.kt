@@ -132,12 +132,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
     // Si se cambia de pestaña, termina la selección de Biblioteca
     LaunchedEffect(pagerState.currentPage) {
+        RegistroEventos.anotar("NAVEGA", "pestaña ${Pestana.entries.getOrNull(pagerState.currentPage) ?: pagerState.currentPage}")
         if (pagerState.currentPage != Pestana.BIBLIOTECA.ordinal) EstadoUI.seleccionActiva = false
     }
     // Alturas medidas (px) de la barra de pestañas y del mini reproductor
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(reproductorAbierto) { RegistroEventos.anotar("NAVEGA", if (reproductorAbierto) "reproductor abierto" else "reproductor cerrado") }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
@@ -184,7 +186,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             val antes = canciones.map { it.id }.toSet()
             val inicio = android.os.SystemClock.elapsedRealtime()
             try {
+                RegistroEventos.anotar("BIBLIOTECA", "escaneando (${if (pedida) "gesto" else "automático"})")
                 val nuevas = withContext(Dispatchers.IO) { escanearMusica(context) }
+                RegistroEventos.anotar("BIBLIOTECA", "escaneo listo: ${nuevas.size} canciones en ${android.os.SystemClock.elapsedRealtime() - inicio} ms")
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
                 ContenidoExplicito.olvidar()
                 canciones = nuevas
@@ -222,6 +226,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             Modifier
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .fillMaxSize()
+                .registrarGestos()
         ) {
             CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
             HorizontalPager(
