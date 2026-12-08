@@ -1,6 +1,9 @@
 package com.project.nepantla
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
@@ -263,6 +266,19 @@ fun PantallaReproductor(
                 )
             }
 
+            // ----- Doble toque en la portada: favorita / quitar de favoritas -----
+            // Va encima de la portada y debajo de la barra superior y los controles, así
+            // que no les quita sus toques. Solo reconoce el doble toque (un toque simple
+            // no hace nada) y no consume el arrastre de "bajar para cerrar".
+            ZonaFavoritoPortada(
+                id = id,
+                colecciones = colecciones,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.84f)
+                    .align(Alignment.TopCenter)
+            )
+
             // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
             // (siempre blanca: va sobre el velo oscuro de arriba en ambos modos)
             Box(
@@ -306,6 +322,20 @@ fun PantallaReproductor(
                     .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
             ) {
                 // Título + artista a la izquierda, insignia de calidad a la derecha
+                // Corazón encima del título mientras la canción es favorita
+                val esFavorita = id != null && colecciones.esFavorito(id)
+                AnimatedVisibility(
+                    visible = esFavorita,
+                    enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.scaleOut(tween(160)) + androidx.compose.animation.fadeOut(tween(160))
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_favorite),
+                        contentDescription = "Favorita",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).size(22.dp)
+                    )
+                }
                 // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
                     Crossfade(
@@ -552,6 +582,63 @@ fun PantallaReproductor(
 }
 
 // ---------- Piezas del reproductor ----------
+
+// Zona transparente sobre la portada: doble toque = favorita (o quitarla), con un
+// corazón que late sobre la portada. El estado vive en Colecciones (se guarda en el
+// teléfono y lo ven la biblioteca y la lista de favoritos al instante).
+@Composable
+private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, modifier: Modifier) {
+    val idActual by rememberUpdatedState(id)
+    val haptica = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val escala = remember { Animatable(0f) }
+    val opacidad = remember { Animatable(0f) }
+    var agregada by remember { mutableStateOf(true) }
+
+    fun alternar() {
+        val cancion = idActual ?: return
+        colecciones.alternarFavorito(cancion)
+        agregada = colecciones.esFavorito(cancion)
+        haptica.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        // Una animación nueva reemplaza a la que esté en curso (dobles toques seguidos)
+        scope.launch {
+            escala.snapTo(0.4f)
+            opacidad.snapTo(1f)
+            launch { escala.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow)) }
+            delay(450)
+            opacidad.animateTo(0f, tween(260))
+        }
+    }
+
+    Box(
+        modifier
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { alternar() }) }
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(
+                        if (idActual != null && colecciones.esFavorito(idActual!!)) "Quitar de favoritas" else "Agregar a favoritas"
+                    ) { alternar(); true }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (opacidad.value > 0f) {
+            Icon(
+                painterResource(if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border),
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .size(110.dp)
+                    .graphicsLayer {
+                        scaleX = escala.value
+                        scaleY = escala.value
+                        alpha = opacidad.value
+                        shadowElevation = 12f
+                    }
+            )
+        }
+    }
+}
 
 // Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
 // construida con RoundedPolygon de graphics-shapes (FormaPoligono está en Componentes)

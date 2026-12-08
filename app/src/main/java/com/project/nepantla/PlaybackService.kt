@@ -34,6 +34,10 @@ class PlaybackService : MediaSessionService() {
             // de portadas de la app (sin decodificar dos veces); lo demás, como siempre.
             // CacheBitmapLoader evita repetir la carga de la misma portada.
             .setBitmapLoader(CacheBitmapLoader(CargadorPortadas(this, DataSourceBitmapLoader.Builder(this).setMaximumOutputDimension(CargadorPortadas.TAMANO).build())))
+            // Tocar la notificación (o el acceso desde la pantalla de bloqueo) abre la app
+            // con el reproductor principal. Los botones de la notificación NO usan esto:
+            // Media3 los manda directo al servicio, sin abrir la app.
+            .setSessionActivity(intentAbrirReproductor())
             .build()
         conectarDiagnostico(player)
         if (AjustesAudio.motor == MotorReproduccion.NEPANTLA && !MotorNepantla.disponible) {
@@ -42,6 +46,17 @@ class PlaybackService : MediaSessionService() {
                 "Nepantla Core no está disponible; se usa ExoPlayer", OrigenDiag.AUTOMATICO, motor = MotoresDiag.EXOPLAYER)
         }
         AjustesAudio.alCambiarMotor = { cambiarMotor() }
+    }
+
+    private fun intentAbrirReproductor(): android.app.PendingIntent {
+        val intent = android.content.Intent(this, MainActivity::class.java)
+            .setAction(MainActivity.ACCION_ABRIR_REPRODUCTOR)
+            // Si la app ya está abierta, se reutiliza (onNewIntent) en vez de crear otra
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        return android.app.PendingIntent.getActivity(
+            this, 0, intent,
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+        )
     }
 
     private fun crearReproductor(): Player =

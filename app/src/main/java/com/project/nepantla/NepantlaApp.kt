@@ -138,6 +138,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+    // Desde la notificación: abre el reproductor principal (si hay algo sonando)
+    LaunchedEffect(EstadoUI.abrirReproductorPedido) {
+        if (EstadoUI.abrirReproductorPedido) {
+            reproductorAbierto = true
+            EstadoUI.abrirReproductorPedido = false
+        }
+    }
 
     // Íconos de la barra de notificaciones y de gestos: oscuros en modo día, claros
     // en modo noche y siempre claros con el reproductor abierto (su fondo es oscuro)
