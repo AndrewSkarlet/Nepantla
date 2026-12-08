@@ -227,6 +227,9 @@ val FormasExpresivas: List<Shape> by lazy {
     ).map { FormaPoligono(it.normalized()) }
 }
 
+// Forma de las imágenes de artista en toda la app: galleta de 9 lados
+val FormaArtista: Shape get() = FormasExpresivas[0]
+
 fun formaParaTexto(texto: String): Shape =
     FormasExpresivas[abs(texto.hashCode()) % FormasExpresivas.size]
 
