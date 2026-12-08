@@ -26,6 +26,11 @@ const val EXTRA_ALBUM = "nepantla.album"
 
 class MainActivity : ComponentActivity() {
 
+    companion object {
+        // Acción del intent de la notificación: abrir el reproductor principal
+        const val ACCION_ABRIR_REPRODUCTOR = "com.project.nepantla.ABRIR_REPRODUCTOR"
+    }
+
     // La pantalla no tiene el reproductor: tiene un "control remoto"
     // conectado al PlaybackService, que es donde vive la música.
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -122,6 +127,8 @@ class MainActivity : ComponentActivity() {
                 NepantlaApp(estado, acciones)
             }
         }
+        // Abierta desde la notificación (solo la primera vez: no al girar la pantalla)
+        if (savedInstanceState == null) atenderIntent(intent)
 
         // Mientras la app está visible, actualiza la barra de progreso
         lifecycleScope.launch {
@@ -132,6 +139,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        atenderIntent(intent)
+    }
+
+    private fun atenderIntent(intent: android.content.Intent?) {
+        if (intent?.action == ACCION_ABRIR_REPRODUCTOR) EstadoUI.abrirReproductorPedido = true
     }
 
     override fun onStart() {
