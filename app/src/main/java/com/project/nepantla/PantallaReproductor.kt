@@ -1,6 +1,8 @@
 package com.project.nepantla
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
@@ -623,19 +625,26 @@ private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, modifier: M
         contentAlignment = Alignment.Center
     ) {
         if (opacidad.value > 0f) {
-            Icon(
-                painterResource(if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border),
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier
+            val corazon = painterResource(if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            // La sombra es el mismo corazón en negro translúcido, desplazado hacia abajo:
+            // sigue la silueta real (shadowElevation sin forma usaba el rectángulo del
+            // ícono y se veía un recuadro). Sin desenfoque ni capas extra de GPU.
+            Box(
+                Modifier
                     .size(110.dp)
                     .graphicsLayer {
                         scaleX = escala.value
                         scaleY = escala.value
                         alpha = opacidad.value
-                        shadowElevation = 12f
-                    }
-            )
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(corazon, null, tint = Color.Black.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxSize().offset(y = 5.dp).scale(1.04f))
+                Icon(corazon, null, tint = Color.Black.copy(alpha = 0.22f),
+                    modifier = Modifier.fillMaxSize().offset(y = 2.dp))
+                Icon(corazon, contentDescription = null, tint = Color.White, modifier = Modifier.fillMaxSize())
+            }
         }
     }
 }
