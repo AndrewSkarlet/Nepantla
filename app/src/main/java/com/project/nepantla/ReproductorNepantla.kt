@@ -73,6 +73,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var repeticion = Player.REPEAT_MODE_OFF
     private var aleatorio = false
     private var posicionMs = 0L
+    // Tras una búsqueda, la posición pedida manda hasta que el motor la confirma
+    // (un sondeo puede traer todavía la posición anterior)
+    private val sincronizador = SincronizadorPosicion()
+    private fun ahora() = android.os.SystemClock.elapsedRealtime()
     // Sesión del motor que pertenece a este reproductor (-1 = ninguna)
     private var sesionPropia = -1L
 
@@ -139,7 +143,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // 1) ¿Lo que se oye ya es otra pista? (transición gapless hecha por el motor)
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
-        posicionMs = e.optLong("posicion_ms", posicionMs)
+        posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
         val dur = e.largoONulo("duracion_ms")
         lista.getOrNull(indice)?.let { if (dur != null && it.duracionMs != dur) it.duracionMs = dur }
         // 2) Errores de pista nuevos (preparación o decodificación)
@@ -164,6 +168,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val anterior = tokens[tokenActual]
         if (anterior != null && anterior !in fallidas) { fallidas.clear(); intentos.clear() }
         tokenActual = token
+        sincronizador.olvidar()
         if (siguientePedido?.first == token) siguientePedido = null
         val el = tokens[token] ?: return
         val i = lista.indexOf(el)
@@ -444,6 +449,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         tokenActual = token
         sesionPropia = MotorNepantla.ultimaSesion
+        sincronizador.buscar(desdeMs, ahora())
         if (desdeMs > 0) MotorNepantla.buscar(desdeMs)
         if (!playWhenReady) MotorNepantla.pausar(true) else pedirFoco()
         posicionMs = desdeMs
@@ -577,7 +583,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val destino = if (positionMs == C.TIME_UNSET) 0 else positionMs
         if (mediaItemIndex == indice && sesionViva()) {
             posicionMs = destino
-            // Si el decodificador ya va en la siguiente pista, el motor no puede buscar: se reinicia
+            sincronizador.buscar(destino, ahora())
+            // El motor atiende la búsqueda aunque esté en pausa (Core 0.4.1); si el
+            // decodificador ya va en la siguiente pista no puede buscar: se reinicia
             if (!MotorNepantla.buscar(destino)) reiniciarActual("BUSQUEDA_DURANTE_TRANSICION")
         } else {
             cerrarSesion("CAMBIO_DE_CANCION")

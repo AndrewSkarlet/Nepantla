@@ -190,9 +190,8 @@ fun PantallaBiblioteca(
     val audiolibros by produceState(initialValue = emptyList<Cancion>(), canciones) {
         value = withContext(Dispatchers.IO) { escanearAudiolibros(context) }
     }
-    val albumes = remember(canciones) {
-        canciones.groupBy { it.album }.toList().sortedBy { it.first.lowercase() }
-    }
+    // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
+    val albumes = remember(canciones) { agruparAlbumes(canciones) }
     val artistas = remember(canciones) {
         canciones.groupBy { it.artista }.toList().sortedBy { it.first.lowercase() }
     }
@@ -235,7 +234,7 @@ fun PantallaBiblioteca(
     // Canciones de lo seleccionado (álbumes completos o canciones sueltas), en orden
     fun cancionesSeleccionadas(): List<Cancion> {
         val resultado = mutableListOf<Cancion>()
-        albumes.forEach { (nombre, pistas) -> if (seleccion.contiene(claveAlbum(nombre))) resultado += pistas }
+        albumes.forEach { a -> if (seleccion.contiene(claveAlbum(a.clave))) resultado += a.pistas }
         canciones.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
         return resultado.distinctBy { it.id }
     }
@@ -279,10 +278,11 @@ fun PantallaBiblioteca(
         )
 
         vista != null && vista.startsWith(PREFIJO_ALBUM) -> {
-            val nombre = vista.removePrefix(PREFIJO_ALBUM)
-            val pistas = albumes.firstOrNull { it.first == nombre }?.second ?: emptyList()
+            val clave = vista.removePrefix(PREFIJO_ALBUM)
+            val grupo = albumes.firstOrNull { it.clave == clave }
+            val pistas = grupo?.pistas ?: emptyList()
             PantallaAlbum(
-                album = nombre,
+                album = grupo?.nombre ?: "",
                 pistas = pistas,
                 acciones = acciones,
                 onAtras = { subVista = null },
@@ -359,7 +359,7 @@ fun PantallaBiblioteca(
             onSeleccionarTodo = {
                 seleccion.elegirTodos(
                     when (seccion) {
-                        SeccionBiblioteca.ALBUMES -> albumes.map { claveAlbum(it.first) }
+                        SeccionBiblioteca.ALBUMES -> albumes.map { claveAlbum(it.clave) }
                         else -> canciones.map { claveCancion(it) }
                     }
                 )
@@ -451,7 +451,7 @@ fun PantallaBiblioteca(
 @Composable
 fun VistaPrincipalBiblioteca(
     canciones: List<Cancion>,
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     artistas: List<Pair<String, List<Cancion>>>,
     colecciones: Colecciones,
     acciones: AccionesReproductor,
@@ -612,7 +612,7 @@ fun VistaPrincipalBiblioteca(
                 val primeras = remember(seccion, canciones, albumes, artistas) {
                     primerasPosiciones(
                         when (seccion) {
-                            SeccionBiblioteca.ALBUMES -> albumes.map { it.first }
+                            SeccionBiblioteca.ALBUMES -> albumes.map { it.nombre }
                             SeccionBiblioteca.CANCIONES -> canciones.map { it.titulo }
                             SeccionBiblioteca.ARTISTAS -> artistas.map { it.first }
                         }

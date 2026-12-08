@@ -170,7 +170,7 @@ fun BarraBusqueda(
 @Composable
 fun ResultadosBusqueda(
     canciones: List<Cancion>,
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     artistas: List<Pair<String, List<Cancion>>>,
     consulta: String,
     acciones: AccionesReproductor,
@@ -182,7 +182,7 @@ fun ResultadosBusqueda(
         return
     }
     val rArtistas = remember(q, artistas) { artistas.filter { it.first.contains(q, ignoreCase = true) } }
-    val rAlbumes = remember(q, albumes) { albumes.filter { it.first.contains(q, ignoreCase = true) } }
+    val rAlbumes = remember(q, albumes) { albumes.filter { it.nombre.contains(q, ignoreCase = true) } }
     val rCanciones = remember(q, canciones) {
         canciones.filter {
             it.titulo.contains(q, ignoreCase = true) || it.artista.contains(q, ignoreCase = true)
@@ -204,7 +204,7 @@ fun ResultadosBusqueda(
         }
         if (rAlbumes.isNotEmpty()) {
             item { EncabezadoResultados("Álbumes") }
-            items(rAlbumes.take(5), key = { "al:" + it.first }) { (album, pistas) ->
+            items(rAlbumes.take(5), key = { "al:" + it.clave }) { (album, pistas) ->
                 FilaGrupo(album, pistas.first().artista, pistas.first().id, null) {
                     acciones.reproducir(pistas, 0)
                 }
