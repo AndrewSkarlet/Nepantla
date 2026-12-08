@@ -18,6 +18,7 @@
 //! Para `EXPLICIT` se aceptan además 1/0, true/false, yes/no y explicit/clean.
 
 use serde::Serialize;
+use symphonia::core::common::Limit;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
@@ -70,7 +71,14 @@ pub fn leer(fuente: Box<dyn MediaSource>, extension: &str) -> Advertencia {
     if !extension.is_empty() {
         pista.with_extension(extension);
     }
-    let mut formato = match symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()) {
+    // Solo interesan etiquetas cortas: las imágenes (portadas de varios MB) y las
+    // etiquetas enormes (letras, notas) se saltan para no cargar memoria por canción
+    let mut opciones_meta = MetadataOptions::default();
+    opciones_meta.limit_visual_bytes = Limit::Maximum(0);
+    opciones_meta.limit_tag_bytes = Limit::Maximum(64 * 1024);
+    let mut opciones_formato = FormatOptions::default();
+    opciones_formato.prebuild_seek_index = false;
+    let mut formato = match symphonia::default::get_probe().probe(&pista, flujo, opciones_formato, opciones_meta) {
         Ok(f) => f,
         Err(e) => return Advertencia::no_disponible(format!("Symphonia no pudo leer el contenedor: {e}")),
     };
@@ -236,6 +244,12 @@ mod pruebas {
         assert_eq!(archivo("explicito.m4a").contenido, Contenido::Explicito);
         assert_eq!(archivo("limpio_rtng0.m4a").contenido, Contenido::NoExplicito);
         assert_eq!(archivo("limpio.m4a").contenido, Contenido::SinEtiqueta);
+    }
+
+    #[test]
+    fn con_portada_incrustada_se_lee_igual_sin_cargar_la_imagen() {
+        assert_eq!(archivo("explicito_portada.flac").contenido, Contenido::Explicito);
+        assert_eq!(archivo("explicito_portada.mp3").contenido, Contenido::Explicito);
     }
 
     #[test]
