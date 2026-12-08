@@ -625,7 +625,7 @@ fun VistaPrincipalBiblioteca(
         when {
             buscando -> ResultadosBusqueda(
                 canciones, albumes, artistas, consulta, acciones, onMantener = onMantener,
-                onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista
+                onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones
             )
 
             canciones.isEmpty() -> MensajeVacio()

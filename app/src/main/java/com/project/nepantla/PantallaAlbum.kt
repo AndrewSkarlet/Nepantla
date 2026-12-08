@@ -549,12 +549,13 @@ private fun FilaPistaAlbum(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            TituloConExplicito(
-                cancion = cancion,
-                titulo = cancion.titulo,
+            Text(
+                cancion.titulo,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 cancion.artista,
@@ -566,6 +567,11 @@ private fun FilaPistaAlbum(
         }
         // Duración centrada verticalmente, justo antes del botón. Números tabulares
         // ("tnum") para que todas queden alineadas en una columna exacta.
+        // En el álbum la «E» va al final, junto al tiempo (a su izquierda: así las
+        // duraciones siguen alineadas en su columna)
+        if (rememberExplicito(cancion)) {
+            EtiquetaExplicito(if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (cancion.duracionMs > 0) {
             Spacer(Modifier.width(8.dp))
             Text(
