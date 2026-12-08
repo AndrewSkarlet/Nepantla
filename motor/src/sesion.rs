@@ -886,9 +886,20 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     fin
 }
 
+/// Qué pasó mientras se esperaba la pista siguiente
+enum Espera {
+    /// La pista siguiente está lista para encadenarse
+    Siguiente(PistaLista),
+    /// Llegó una búsqueda en la pista que se oye (ya decodificada por completo):
+    /// hay que volver a decodificarla desde la posición pedida
+    Busqueda,
+    /// No hay más (o la sesión se detuvo)
+    Nada,
+}
+
 /// Al terminar de decodificar una pista: espera la siguiente mientras lo escrito sigue
-/// sonando. Devuelve la pista lista, o None si no hay (o la sesión se detuvo).
-fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) -> Option<PistaLista> {
+/// sonando, o una búsqueda en la que se oye (p. ej. en pausa, cerca del final).
+fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) -> Espera {
     let inicio = Instant::now();
     // Una pista más corta que el umbral nunca llegó a "listo": que suene lo que hay
     if !s.compartido.listo.load(Relaxed) {
@@ -899,7 +910,12 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
         s.revisar_frontera();
         vigia.revisar(s, Some(salida.flujo.as_ref()), (salida.productor.occupied_len() / 2) as u64);
         if s.parar.load(Relaxed) {
-            return None;
+            return Espera::Nada;
+        }
+        // Mientras la siguiente no entre al decodificador, la que se oye acepta búsquedas
+        if busqueda_pendiente(s) {
+            s.compartido.sin_mas_audio.store(false, Relaxed);
+            return Espera::Busqueda;
         }
         let tomado = s.siguiente.lock().ok().map(|mut g| match std::mem::replace(&mut *g, Siguiente::Ninguna) {
             Siguiente::Lista(p) => Ok(p),
@@ -912,14 +928,14 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
         match tomado {
             Some(Ok(p)) => {
                 s.compartido.sin_mas_audio.store(false, Relaxed);
-                return Some(*p);
+                return Espera::Siguiente(*p);
             }
             Some(Err(true)) => {
                 // Aún se prepara: se espera (si el búfer se vacía antes, eso sí es un corte y se cuenta)
                 if inicio.elapsed() > Duration::from_secs(10) {
                     s.evento(Modulo::Motor, Nivel::Advertencia, codigo::TRANSICION_FALLIDA,
                         "La pista siguiente tardó más de 10 s en prepararse; la cadena termina", None);
-                    return None;
+                    return Espera::Nada;
                 }
             }
             _ => {
@@ -927,7 +943,7 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
                 // La app puede mandar otra mientras esto suena; si el búfer se vacía, termina.
                 s.compartido.sin_mas_audio.store(true, Relaxed);
                 if salida.productor.occupied_len() <= 1 && s.frontera_en.load(Relaxed) == SIN_FRONTERA {
-                    return None;
+                    return Espera::Nada;
                 }
             }
         }
@@ -1018,7 +1034,13 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
             break fin;
         }
         // ---- ¿Hay pista siguiente? ----
-        let Some(sig) = esperar_siguiente(&s, &mut salida, &mut vigia) else { break fin };
+        let sig = match esperar_siguiente(&s, &mut salida, &mut vigia) {
+            Espera::Siguiente(p) => p,
+            // Se vuelve a decodificar la misma pista: el decodificador atiende la búsqueda
+            // al empezar (reposiciona, rehace el remuestreador y pide tirar el búfer)
+            Espera::Busqueda => continue,
+            Espera::Nada => break fin,
+        };
         let anterior = (pista.token, pista.info.codec.clone(), pista.procesamiento());
         s.token_decodificando.store(sig.token, Relaxed);
         let nueva = configurar_pista(&s, sig.token, sig.abierto, mezclador);
@@ -1232,6 +1254,14 @@ fn empujar(
 ) -> bool {
     let mut resto: &[f32] = datos;
     loop {
+        // Una búsqueda tiene prioridad sobre la espera de espacio: lo que falta por
+        // escribir es audio de la posición anterior y ya no debe sonar. Se omite y el
+        // decodificador atiende la búsqueda en su siguiente vuelta (también en pausa,
+        // cuando el búfer está lleno y el callback no consume).
+        if busqueda_pendiente(sesion) {
+            sesion.metricas.frames_omitidos_busqueda.fetch_add((resto.len() / 2) as u64, Relaxed);
+            return true;
+        }
         let n = productor.push_slice(resto);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
@@ -1261,6 +1291,11 @@ fn empujar(
         }
         std::thread::sleep(Duration::from_millis(3));
     }
+}
+
+/// ¿Hay una búsqueda pedida que el decodificador todavía no atiende?
+fn busqueda_pendiente(s: &Sesion) -> bool {
+    s.buscar_ms.load(Relaxed) != decodificador::SIN_BUSQUEDA
 }
 
 #[derive(Serialize)]

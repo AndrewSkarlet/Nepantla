@@ -431,3 +431,132 @@ fn wav_no_declara_metadatos_gapless() {
     let a = decodificador::abrir(f.lector, "wav").unwrap();
     assert_eq!(crate::sesion::datos_gapless(&a)["metadatos_gapless"], "NO_DISPONIBLES");
 }
+
+// ---------- Búsquedas con el búfer lleno (en pausa) ----------
+
+/// Frames consumidos hasta ahora en la primera apertura de la salida
+fn consumidos(reg: &Registro) -> usize {
+    reg.lock().unwrap().first().map(|a| a.consumido.len() / 2).unwrap_or(0)
+}
+
+/// Pausa y espera a que el callback deje de consumir y el búfer se llene
+fn pausar_con_bufer_lleno(s: &Sesion, reg: &Registro) -> usize {
+    s.compartido.pausa.store(true, Relaxed);
+    // Un par de callbacks para que el que estaba en curso termine
+    std::thread::sleep(Duration::from_millis(10));
+    let esperas = s.metricas.esperas_bufer_lleno.load(Relaxed);
+    esperar(|| s.metricas.esperas_bufer_lleno.load(Relaxed) > esperas, "decodificador esperando con el búfer lleno");
+    consumidos(reg)
+}
+
+#[test]
+fn busqueda_en_pausa_con_bufer_lleno_se_atiende_sin_reanudar() {
+    let a = wav(44_100, 441_000, 3, None); // 10 s
+    let referencia = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    let al_pausar = pausar_con_bufer_lleno(&s, &reg);
+
+    assert!(s.buscar(6_000));
+    // En pausa: la búsqueda se atiende y la posición ya es la nueva, sin que suene nada
+    esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida en pausa");
+    esperar(|| s.posicion_ms() == 6_000, "posición nueva en pausa");
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(consumidos(&reg), al_pausar, "en pausa no debe sonar nada");
+    assert_eq!(s.posicion_ms(), 6_000, "la posición se conserva en pausa");
+    assert!(s.metricas.frames_omitidos_busqueda.load(Relaxed) > 0, "el bloque viejo pendiente se omitió");
+
+    // Al reanudar suena exactamente desde 6 s: sin muestras viejas ni duplicadas
+    s.compartido.pausa.store(false, Relaxed);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    comparar(&r[0].consumido[al_pausar * 2..], &referencia[264_600 * 2..], "audio tras buscar en pausa");
+    assert_eq!(r.len(), 1, "buscar no reabre la salida");
+}
+
+#[test]
+fn busquedas_repetidas_en_pausa_gana_la_ultima() {
+    let a = wav(44_100, 441_000, 4, None);
+    let referencia = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    let al_pausar = pausar_con_bufer_lleno(&s, &reg);
+
+    for ms in [1_000u64, 8_000, 3_000, 2_500] {
+        assert!(s.buscar(ms));
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA && s.posicion_ms() == 2_500, "última búsqueda");
+    // El decodificador vuelve a llenar el búfer y espera, sin consumir CPU de más
+    let esperas = s.metricas.esperas_bufer_lleno.load(Relaxed);
+    esperar(|| s.metricas.esperas_bufer_lleno.load(Relaxed) > esperas, "búfer lleno otra vez");
+    assert_eq!(consumidos(&reg), al_pausar);
+
+    s.compartido.pausa.store(false, Relaxed);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    comparar(&r[0].consumido[al_pausar * 2..], &referencia[110_250 * 2..], "audio tras búsquedas repetidas");
+}
+
+#[test]
+fn busqueda_en_pausa_con_la_siguiente_preparada_conserva_gapless() {
+    let (a, b) = (wav(44_100, 441_000, 5, None), wav(44_100, 30_000, 99, None));
+    let (ref_a, ref_b) = (decodificado(&a, "wav"), decodificado(&b, "wav"));
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    let al_pausar = pausar_con_bufer_lleno(&s, &reg);
+    // La siguiente se prepara mientras la actual sigue en el decodificador
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    esperar(|| matches!(*s.siguiente.lock().unwrap(), crate::sesion::Siguiente::Lista(_)), "siguiente lista");
+    assert!(!s.transicion_pendiente(), "la actual sigue decodificándose");
+
+    assert!(s.buscar(9_000));
+    esperar(|| s.posicion_ms() == 9_000, "posición nueva");
+    s.compartido.pausa.store(false, Relaxed);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "sigue siendo gapless (una sola salida)");
+    let esperado = [&ref_a[396_900 * 2..], &ref_b[..]].concat();
+    comparar(&r[0].consumido[al_pausar * 2..], &esperado, "A desde 9 s y luego B sin hueco");
+    assert_eq!(s.token_actual.load(Relaxed), 2);
+}
+
+#[test]
+fn busqueda_en_pausa_con_la_pista_ya_decodificada_vuelve_a_decodificarla() {
+    // 0.8 s: cabe completa en el búfer (1 s), así que el decodificador ya terminó
+    let a = wav(44_100, 35_280, 6, None);
+    let referencia = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    s.compartido.pausa.store(true, Relaxed);
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.sin_mas_audio.load(Relaxed), "pista decodificada por completo");
+    assert_eq!(consumidos(&reg), 0);
+
+    assert!(s.buscar(400));
+    esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA && s.posicion_ms() == 400, "búsqueda atendida");
+    s.compartido.pausa.store(false, Relaxed);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    comparar(&r[0].consumido, &referencia[17_640 * 2..], "desde 400 ms hasta el final");
+}
+
+#[test]
+fn busqueda_reproduciendo_sigue_igual() {
+    let a = wav(44_100, 441_000, 7, None);
+    let referencia = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    assert!(s.buscar(7_000));
+    esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida");
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    // Lo último que sonó es el final del archivo, sin duplicados (desde 7 s exactos)
+    let n = referencia.len() - 308_700 * 2;
+    let total = r[0].consumido.len();
+    comparar(&r[0].consumido[total - n..], &referencia[308_700 * 2..], "cola tras buscar sonando");
+}

@@ -229,6 +229,7 @@ object DiagnosticoReproduccion {
                 put("subdesbordamientos_sistema_xrun", bk?.optJSONObject("subdesbordamientos")?.largoONulo("valor") ?: JSONObject.NULL)
                 put("frames_descartados", cie?.largoONulo("frames_descartados") ?: JSONObject.NULL)
                 put("frames_descartados_busqueda", cie?.largoONulo("frames_descartados_busqueda") ?: JSONObject.NULL)
+                put("frames_omitidos_busqueda", cie?.largoONulo("frames_omitidos_busqueda") ?: JSONObject.NULL)
                 put("paquetes_danados", dec?.largoONulo("paquetes_danados") ?: JSONObject.NULL)
                 put("errores_salida", sal?.largoONulo("errores") ?: JSONObject.NULL)
                 put("errores_recuperables", gen?.largoONulo("errores_recuperables") ?: JSONObject.NULL)

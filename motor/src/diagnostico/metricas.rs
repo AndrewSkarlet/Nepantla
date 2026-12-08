@@ -92,6 +92,9 @@ pub struct Metricas {
     pub frames_descartados_busqueda: AtomicU64,
     /// Frames decodificados antes de la posición pedida (búsqueda precisa)
     pub frames_recortados_busqueda: AtomicU64,
+    /// Frames ya convertidos de la posición anterior que no entraron al búfer porque
+    /// llegó una búsqueda mientras el decodificador esperaba espacio (búfer lleno)
+    pub frames_omitidos_busqueda: AtomicU64,
     // Conversión de frecuencia (o paso directo si no hay remuestreador)
     /// Frames que entraron a la etapa de conversión (frecuencia de origen)
     pub conversion_entrada: AtomicU64,
@@ -138,7 +141,7 @@ impl Metricas {
             capacidad_frames: z(), ocupacion_frames: z(), ocupacion_max: z(),
             suma_ocupacion: z(), muestras_ocupacion: z(),
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
-            frames_descartados_busqueda: z(), frames_recortados_busqueda: z(),
+            frames_descartados_busqueda: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
@@ -219,6 +222,7 @@ impl Metricas {
         let razon = leer_f64(&self.razon_conversion);
         let desc_busq = self.frames_descartados_busqueda.load(Relaxed);
         let recort = self.frames_recortados_busqueda.load(Relaxed);
+        let omit_busq = self.frames_omitidos_busqueda.load(Relaxed);
         let audio_salida_ns = if fs == 0 { None } else { Some((conv_out as u128 * 1_000_000_000 / fs as u128) as u64) };
 
         let (sub_backend, desb_backend) = match backend {
@@ -303,14 +307,15 @@ impl Metricas {
             cierre: FotoCierre {
                 frames_pendientes_al_final: pendientes,
                 frames_no_escritos: no_escritos,
-                frames_descartados: pendientes.map(|p| p + no_escritos + desc_busq),
+                frames_descartados: pendientes.map(|p| p + no_escritos + desc_busq + omit_busq),
                 frames_descartados_busqueda: desc_busq,
+                frames_omitidos_busqueda: omit_busq,
                 frames_recortados_busqueda: recort,
                 // Búfer SPSC: todo lo escrito se consumió, se tiró al buscar o quedó pendiente
                 cuadra_bufer: pendientes.map(|p| escritos_bufer == consumidos + p + desc_busq),
                 // Todo lo decodificado (menos lo recortado al buscar) pasó por la conversión,
                 // y lo convertido entró al búfer o se descartó antes
-                cuadra_decodificacion: pendientes.map(|_| frames_dec == conv_in + recort && conv_out == escritos_bufer + no_escritos),
+                cuadra_decodificacion: pendientes.map(|_| frames_dec == conv_in + recort && conv_out == escritos_bufer + no_escritos + omit_busq),
             },
             general: FotoGeneral {
                 ms_inicializacion: match self.ms_inicializacion.load(Relaxed) { 0 => None, n => Some(n) },
@@ -413,6 +418,7 @@ pub struct FotoCierre {
     pub frames_descartados: Option<u64>,
     pub frames_descartados_busqueda: u64,
     pub frames_recortados_busqueda: u64,
+    pub frames_omitidos_busqueda: u64,
     pub cuadra_bufer: Option<bool>,
     pub cuadra_decodificacion: Option<bool>,
 }

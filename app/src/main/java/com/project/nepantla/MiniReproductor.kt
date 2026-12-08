@@ -253,7 +253,7 @@ fun MiniReproductor(
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
                     ) {
                         Box(Modifier.onGloballyPositioned { coordsCaratula = it }) {
-                            Caratula(titulo, tamano = 56.dp, esquinas = 16.dp, id = estado.idActual)
+                            Caratula(titulo, tamano = 56.dp, esquinas = 16.dp, id = estado.idPortada ?: estado.idActual)
                         }
 
                         Column(

@@ -117,7 +117,10 @@ fun PantallaInicio(
                 PantallaPerfil(canciones, colecciones, onAtras = { enPerfil = false })
             }
         } else {
-            ContenidoInicio(canciones, acciones, onPerfil = { enPerfil = true })
+            // Arrastrar hacia abajo desde el saludo: actualiza la biblioteca
+            ActualizarAlArrastrar(Modifier.fillMaxSize()) {
+                ContenidoInicio(canciones, acciones, onPerfil = { enPerfil = true })
+            }
         }
     }
 }
@@ -146,7 +149,7 @@ private fun ContenidoInicio(
 
     // Reproducción rápida: lo más reciente, una sola canción por álbum (sin portadas repetidas)
     val quickPlay = remember(canciones) {
-        canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.album }.take(18)
+        canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.identidadAlbum }.take(18)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

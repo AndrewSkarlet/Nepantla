@@ -36,6 +36,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -79,6 +81,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -164,6 +170,8 @@ fun MensajeVacio() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // Desplazable: así también se puede arrastrar para actualizar la biblioteca
+            .verticalScroll(rememberScrollState())
             .padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -222,6 +230,9 @@ val FormasExpresivas: List<Shape> by lazy {
         )
     ).map { FormaPoligono(it.normalized()) }
 }
+
+// Forma de las imágenes de artista en toda la app: galleta de 9 lados
+val FormaArtista: Shape get() = FormasExpresivas[0]
 
 fun formaParaTexto(texto: String): Shape =
     FormasExpresivas[abs(texto.hashCode()) % FormasExpresivas.size]
@@ -436,5 +447,67 @@ fun BarrasEcualizador(
                 cornerRadius = CornerRadius(ancho / 2f, ancho / 2f)
             )
         }
+    }
+}
+
+// ---------- Indicador de contenido explícito ----------
+
+// true solo cuando las etiquetas del archivo dicen «explícito» (ver ContenidoExplicito)
+@Composable
+fun rememberExplicito(cancion: Cancion?): Boolean {
+    val context = LocalContext.current
+    val estado by produceState(
+        initialValue = cancion?.let { ContenidoExplicito.enMemoria(it.id) },
+        cancion?.id
+    ) {
+        value = cancion?.let { ContenidoExplicito.de(context, it) }
+    }
+    return estado == ContenidoExplicito.Estado.EXPLICITO
+}
+
+// Pequeña «E» junto al título (discreta: mismo color que el texto secundario)
+@Composable
+fun EtiquetaExplicito(color: Color = MaterialTheme.colorScheme.onSurfaceVariant, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .padding(start = 6.dp)
+            .size(16.dp)
+            .background(color.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+            .semantics { contentDescription = "Contenido explícito" },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            "E",
+            color = color,
+            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, lineHeight = 10.sp),
+            modifier = Modifier.clearAndSetSemantics { }
+        )
+    }
+}
+
+// Título de una canción con la «E» cuando corresponde (el título se corta, la E no)
+@Composable
+fun TituloConExplicito(
+    cancion: Cancion?,
+    titulo: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color = Color.Unspecified,
+    fontWeight: FontWeight? = null,
+    maxLines: Int = 1,
+    colorEtiqueta: Color = MaterialTheme.colorScheme.onSurfaceVariant
+) {
+    val explicito = rememberExplicito(cancion)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            titulo,
+            style = style,
+            color = color,
+            fontWeight = fontWeight,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false)
+        )
+        if (explicito) EtiquetaExplicito(colorEtiqueta)
     }
 }

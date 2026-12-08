@@ -27,7 +27,9 @@ data class Cancion(
     val fechaAgregada: Long, // Segundos desde 1970; sirve para "Agregadas recientemente"
     val uri: Uri,
     val duracionMs: Long = 0L,
-    val pista: Int = 0        // Número de pista dentro del álbum (0 = sin número)
+    val pista: Int = 0,       // Número de pista dentro del álbum (0 = sin número)
+    val albumId: Long = 0L,   // ALBUM_ID de MediaStore (≤ 0 = no se sabe); ver IdentidadAlbum.kt
+    val artistaAlbum: String? = null
 )
 
 // Lo que la interfaz necesita saber del reproductor.
@@ -36,7 +38,11 @@ class EstadoReproductor {
     var titulo by mutableStateOf<String?>(null)
     var artista by mutableStateOf<String?>(null)
     var reproduciendo by mutableStateOf(false)
-    var idActual by mutableStateOf<Long?>(null) // Para mostrar su carátula
+    var idActual by mutableStateOf<Long?>(null) // Canción que suena
+    // Canción de la que se lee la portada del reproductor: dentro de un mismo álbum se
+    // conserva la que ya está en pantalla (no se recarga al cambiar de pista)
+    var idPortada by mutableStateOf<Long?>(null)
+    var claveAlbum by mutableStateOf<String?>(null) // Identidad del álbum que suena
     var progreso by mutableStateOf(0f)          // De 0 a 1
     var duracionMs by mutableStateOf(0L)        // Duración de la canción actual
     var aleatorio by mutableStateOf(false)      // Reproducción mixta activa
@@ -189,18 +195,28 @@ fun escanearMusica(context: Context): List<Cancion> =
 fun escanearAudiolibros(context: Context): List<Cancion> =
     if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") else emptyList()
 
-private fun escanear(context: Context, filtro: String): List<Cancion> {
+// "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
+private const val COLUMNA_ARTISTA_ALBUM = "album_artist"
+
+private fun escanear(context: Context, filtro: String): List<Cancion> =
+    // Si algún Android viejo no tiene la columna del artista del álbum, se lee sin ella
+    escanear(context, filtro, conArtistaAlbum = true) ?: escanear(context, filtro, conArtistaAlbum = false) ?: emptyList()
+
+// null = la consulta falló (sin permiso o columna inexistente)
+private fun escanear(context: Context, filtro: String, conArtistaAlbum: Boolean): List<Cancion>? {
     val lista = mutableListOf<Cancion>()
     val coleccion = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
-    val columnas = arrayOf(
+    val columnas = listOfNotNull(
         MediaStore.Audio.Media._ID,
         MediaStore.Audio.Media.TITLE,
         MediaStore.Audio.Media.ARTIST,
         MediaStore.Audio.Media.ALBUM,
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.DURATION,
-        MediaStore.Audio.Media.TRACK
-    )
+        MediaStore.Audio.Media.TRACK,
+        MediaStore.Audio.Media.ALBUM_ID,
+        COLUMNA_ARTISTA_ALBUM.takeIf { conArtistaAlbum }
+    ).toTypedArray()
 
     try {
         context.contentResolver.query(
@@ -217,6 +233,8 @@ private fun escanear(context: Context, filtro: String): List<Cancion> {
             val colFecha = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
             val colDuracion = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
             val colPista = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TRACK)
+            val colAlbumId = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ID)
+            val colArtistaAlbum = cursor.getColumnIndex(COLUMNA_ARTISTA_ALBUM)
 
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(colId)
@@ -229,12 +247,15 @@ private fun escanear(context: Context, filtro: String): List<Cancion> {
                     uri = ContentUris.withAppendedId(coleccion, id),
                     duracionMs = cursor.getLong(colDuracion),
                     // Android guarda disco*1000 + pista (ej. 1003 = disco 1, pista 3)
-                    pista = cursor.getInt(colPista) % 1000
+                    pista = cursor.getInt(colPista) % 1000,
+                    albumId = if (colAlbumId >= 0 && !cursor.isNull(colAlbumId)) cursor.getLong(colAlbumId) else 0L,
+                    artistaAlbum = if (colArtistaAlbum >= 0) cursor.getString(colArtistaAlbum)?.takeIf { it.isNotBlank() && it != "<unknown>" } else null
                 )
             }
         }
     } catch (e: Exception) {
-        // Sin permiso o columna no disponible: lista vacía
+        // Sin permiso o columna no disponible
+        return null
     }
     return lista
 }

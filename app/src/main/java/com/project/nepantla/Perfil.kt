@@ -161,7 +161,7 @@ fun PantallaPerfil(
     val estadisticas = remember(canciones, colecciones.listas.size) {
         listOf(
             "Canciones" to canciones.size,
-            "Álbumes" to canciones.map { it.album }.distinct().size,
+            "Álbumes" to canciones.map { it.identidadAlbum }.distinct().size,
             "Artistas" to canciones.map { it.artista }.distinct().size,
             "Favoritas" to canciones.count { colecciones.esFavorito(it.id) },
             "Listas" to colecciones.listas.size

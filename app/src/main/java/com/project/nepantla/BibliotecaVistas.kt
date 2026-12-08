@@ -7,6 +7,8 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.HorizontalDivider
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
@@ -111,7 +113,7 @@ fun FilaCancion(
     favorito: Boolean = false
 ) {
     ListItem(
-        headlineContent = { Text(cancion.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { TituloConExplicito(cancion, cancion.titulo, style = LocalTextStyle.current) },
         supportingContent = { Text(cancion.artista, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id, resolucionMax = 144) },
         trailingContent = if (favorito) {
@@ -138,6 +140,7 @@ internal fun FilaGrupo(
     forma: androidx.compose.ui.graphics.Shape?,
     onLongClick: (() -> Unit)? = null,
     seleccionado: Boolean = false,
+    divisor: Boolean = false, // Línea divisoria debajo (resultados de búsqueda)
     onClick: () -> Unit
 ) {
     val fondo by animateColorAsState(
@@ -157,6 +160,13 @@ internal fun FilaGrupo(
         colors = ListItemDefaults.colors(containerColor = fondo),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     )
+    if (divisor) {
+        // Empieza donde empieza el texto (16 + 50 de la imagen + 16)
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 82.dp, end = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        )
+    }
 }
 
 // Palomita sobre la portada de un elemento seleccionado
@@ -191,11 +201,12 @@ fun ListaCanciones(
     colecciones: Colecciones,
     onMantener: (Cancion) -> Unit,
     estadoLista: LazyListState = rememberLazyListState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    conIndice: Boolean = true // false: sin hueco a la derecha para el índice A–Z
 ) {
     LazyColumn(
         state = estadoLista,
-        contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(end = if (conIndice) 28.dp else 0.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -225,9 +236,9 @@ fun ListaCanciones(
 
 @Composable
 fun ListaAlbumes(
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     acciones: AccionesReproductor,
-    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } },
+    onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoLista: LazyListState = rememberLazyListState(),
     seleccion: SeleccionBiblioteca? = null
 ) {
@@ -236,15 +247,16 @@ fun ListaAlbumes(
         contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { "album_${it.first}" }, contentType = { "album" }) { (album, pistas) ->
-            val clave = claveAlbum(album)
+        items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
+            val (album, pistas) = grupo
+            val clave = claveAlbum(grupo.clave)
             val modo = seleccion?.activa == true
             FilaGrupo(
                 album, pistas.first().artista, pistas.first().id, null,
                 seleccionado = modo && seleccion?.contiene(clave) == true,
                 onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
             ) {
-                if (modo) seleccion?.alternar(clave) else onAbrir(album)
+                if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave)
             }
         }
     }
@@ -254,18 +266,105 @@ fun ListaAlbumes(
 fun ListaArtistas(
     artistas: List<Pair<String, List<Cancion>>>,
     acciones: AccionesReproductor,
-    estadoLista: LazyListState = rememberLazyListState()
+    estadoLista: LazyListState = rememberLazyListState(),
+    onAbrir: (String) -> Unit = { nombre -> artistas.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
 ) {
+    // Agrupados por letra: el encabezado va dentro del primer elemento de cada grupo,
+    // así la posición de cada artista en la lista coincide con el índice A–Z
+    val letras = remember(artistas) { artistas.map { letraIndice(it.first) } }
     LazyColumn(
         state = estadoLista,
         contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
-            FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, formaParaTexto(nombre)) {
-                acciones.reproducir(pistas, 0)
+        itemsIndexed(artistas, key = { _, a -> "artist_${a.first}" }, contentType = { _, _ -> "artista" }) { i, (nombre, pistas) ->
+            val letra = letras[i]
+            val primero = i == 0 || letras[i - 1] != letra
+            val ultimo = i == artistas.lastIndex || letras[i + 1] != letra
+            Column {
+                if (primero) LetraGrupo(letra)
+                FilaTarjeta(
+                    titulo = nombre,
+                    detalle = textoPistas(pistas.size),
+                    id = pistas.first().id,
+                    forma = FormaArtista,
+                    primera = primero,
+                    ultima = ultimo,
+                    onClick = { onAbrir(nombre) }
+                )
             }
         }
+    }
+}
+
+// ---------- Tarjetas pegadas (artistas y resultados de búsqueda) ----------
+
+fun textoPistas(n: Int) = "$n ${if (n == 1) "pista" else "pistas"}"
+
+// Letra que encabeza un grupo de tarjetas
+@Composable
+fun LetraGrupo(letra: Char) {
+    Text(
+        letra.toString(),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 8.dp)
+    )
+}
+
+// Tarjeta de un grupo pegado: la primera con esquinas grandes arriba y la última abajo
+// (mismo lenguaje que las filas de canciones). Imagen, nombre, detalle y flecha.
+@Composable
+fun FilaTarjeta(
+    titulo: String,
+    detalle: String,
+    id: Long?,
+    forma: androidx.compose.ui.graphics.Shape?,
+    primera: Boolean,
+    ultima: Boolean,
+    onClick: () -> Unit
+) {
+    val grande = 28.dp
+    val chica = 6.dp
+    val formaTarjeta = RoundedCornerShape(
+        topStart = if (primera) grande else chica, topEnd = if (primera) grande else chica,
+        bottomStart = if (ultima) grande else chica, bottomEnd = if (ultima) grande else chica
+    )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .fillMaxWidth()
+            .clip(formaTarjeta)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        Caratula(titulo, tamano = 60.dp, esquinas = 14.dp, forma = forma, id = id, resolucionMax = 192)
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                titulo,
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                detalle,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Icon(
+            painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
@@ -347,14 +446,14 @@ fun FilaCancionAgrupada(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             // En la píldora (más pequeña) la letra también se hace más compacta
-            Text(
-                cancion.titulo,
+            TituloConExplicito(
+                cancion = cancion,
+                titulo = cancion.titulo,
                 color = textoPrincipal,
                 style = if (sonando) MaterialTheme.typography.labelLarge
                 else MaterialTheme.typography.bodyLarge,
                 fontWeight = if (sonando) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                colorEtiqueta = textoSecundario
             )
             Text(
                 cancion.artista,
@@ -411,23 +510,25 @@ internal fun esquinasAlPresionar(interaccion: MutableInteractionSource, normal: 
 // Álbumes en 2 columnas: portada cuadrada, nombre y artista abajo
 @Composable
 fun CuadriculaAlbumes(
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     acciones: AccionesReproductor,
-    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } },
+    onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoGrid: LazyGridState = rememberLazyGridState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    conIndice: Boolean = true // false: sin hueco a la derecha para el índice A–Z
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
         columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(start = 16.dp, end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = PaddingValues(start = 16.dp, end = if (conIndice) 28.dp else 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { "album_${it.first}" }, contentType = { "album" }) { (album, pistas) ->
+        items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
+            val (album, pistas) = grupo
             val interaccion = remember { MutableInteractionSource() }
-            val clave = claveAlbum(album)
+            val clave = claveAlbum(grupo.clave)
             val modo = seleccion?.activa == true
             val elegido = modo && seleccion?.contiene(clave) == true
             val esquinas = esquinasAlPresionar(interaccion, normal = if (elegido) 30.dp else 18.dp, presionado = 36.dp)
@@ -435,7 +536,7 @@ fun CuadriculaAlbumes(
             Column(
                 Modifier.tocable(
                     interaccion,
-                    onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(album) },
+                    onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave) },
                     onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
                 )
             ) {
@@ -554,7 +655,8 @@ fun CuadriculaCanciones(
 fun CuadriculaArtistas(
     artistas: List<Pair<String, List<Cancion>>>,
     acciones: AccionesReproductor,
-    estadoGrid: LazyGridState = rememberLazyGridState()
+    estadoGrid: LazyGridState = rememberLazyGridState(),
+    onAbrir: (String) -> Unit = { nombre -> artistas.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
@@ -565,13 +667,14 @@ fun CuadriculaArtistas(
         modifier = Modifier.fillMaxSize()
     ) {
         items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
-            val forma = remember(nombre) { formaParaTexto(nombre) }
+            // Todas con la misma forma (galleta de 9 lados), como en la búsqueda y la ficha
+            val forma = FormaArtista
             val interaccion = remember { MutableInteractionSource() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.tocable(
                     interaccion,
-                    onClick = { acciones.reproducir(pistas, 0) },
+                    onClick = { onAbrir(nombre) },
                     escalaPresion = 0.9f
                 )
             ) {

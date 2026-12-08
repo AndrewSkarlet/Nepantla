@@ -205,6 +205,20 @@ object MotorNepantla {
 
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
+    // Advertencia de contenido (explícito) leída por Symphonia, sin decodificar audio.
+    // null = el motor no está disponible o Android no abrió el archivo (no se sabe).
+    // Llamar fuera del hilo principal: lee el contenedor del archivo.
+    fun advertencia(context: Context, uri: android.net.Uri): JSONObject? {
+        if (!disponible) return null
+        return try {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+            JSONObject(nativeAdvertencia(descriptor.detachFd(), extensionDeUri(context, uri)))
+                .takeIf { !it.has("error") }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     @Keep private external fun nativeIniciar(contexto: Context)
     @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, token: Long): String
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, token: Long): String
@@ -218,6 +232,7 @@ object MotorNepantla {
     @Keep private external fun nativeNivelMinimo(nivel: Int)
     @Keep private external fun nativeVersion(): String
     @Keep private external fun nativeGenerarPrueba(fd: Int, formato: Int): String
+    @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
 }
 
 // Lectura cómoda de JSON: null si falta o es null (nunca inventa 0)

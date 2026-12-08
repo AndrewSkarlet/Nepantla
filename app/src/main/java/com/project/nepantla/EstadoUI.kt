@@ -20,6 +20,29 @@ object EstadoUI {
     // Se incrementa cuando hay que volver a leer la biblioteca (p. ej. tras eliminar)
     var versionBiblioteca by mutableStateOf(0)
 
-    // Álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)
+    // Actualización pedida con el gesto de arrastrar (muestra el indicador y el resultado)
+    var actualizandoBiblioteca by mutableStateOf(false)
+        private set
+    var actualizacionPedida = false
+        private set
+
+    // Gesto de arrastrar: reutiliza el mismo escaneo (versionBiblioteca). Si ya se está
+    // actualizando, no lanza otro.
+    fun pedirActualizacion() {
+        if (actualizandoBiblioteca) return
+        actualizandoBiblioteca = true
+        actualizacionPedida = true
+        versionBiblioteca++
+    }
+
+    fun terminarActualizacion() {
+        actualizandoBiblioteca = false
+        actualizacionPedida = false
+    }
+
+    // La notificación pidió abrir el reproductor principal (NepantlaApp lo abre y lo baja)
+    var abrirReproductorPedido by mutableStateOf(false)
+
+    // Identidad del álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)
     var albumPorAbrir by mutableStateOf<String?>(null)
 }
