@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.HorizontalDivider
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
@@ -139,6 +140,7 @@ internal fun FilaGrupo(
     forma: androidx.compose.ui.graphics.Shape?,
     onLongClick: (() -> Unit)? = null,
     seleccionado: Boolean = false,
+    divisor: Boolean = false, // Línea divisoria debajo (resultados de búsqueda)
     onClick: () -> Unit
 ) {
     val fondo by animateColorAsState(
@@ -158,6 +160,13 @@ internal fun FilaGrupo(
         colors = ListItemDefaults.colors(containerColor = fondo),
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     )
+    if (divisor) {
+        // Empieza donde empieza el texto (16 + 50 de la imagen + 16)
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 82.dp, end = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        )
+    }
 }
 
 // Palomita sobre la portada de un elemento seleccionado
@@ -256,7 +265,8 @@ fun ListaAlbumes(
 fun ListaArtistas(
     artistas: List<Pair<String, List<Cancion>>>,
     acciones: AccionesReproductor,
-    estadoLista: LazyListState = rememberLazyListState()
+    estadoLista: LazyListState = rememberLazyListState(),
+    onAbrir: (String) -> Unit = { nombre -> artistas.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
 ) {
     LazyColumn(
         state = estadoLista,
@@ -264,8 +274,8 @@ fun ListaArtistas(
         modifier = Modifier.fillMaxSize()
     ) {
         items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
-            FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, formaParaTexto(nombre)) {
-                acciones.reproducir(pistas, 0)
+            FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, FormaArtista) {
+                onAbrir(nombre)
             }
         }
     }
@@ -557,7 +567,8 @@ fun CuadriculaCanciones(
 fun CuadriculaArtistas(
     artistas: List<Pair<String, List<Cancion>>>,
     acciones: AccionesReproductor,
-    estadoGrid: LazyGridState = rememberLazyGridState()
+    estadoGrid: LazyGridState = rememberLazyGridState(),
+    onAbrir: (String) -> Unit = { nombre -> artistas.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
@@ -568,13 +579,14 @@ fun CuadriculaArtistas(
         modifier = Modifier.fillMaxSize()
     ) {
         items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
-            val forma = remember(nombre) { formaParaTexto(nombre) }
+            // Todas con la misma forma (galleta de 9 lados), como en la búsqueda y la ficha
+            val forma = FormaArtista
             val interaccion = remember { MutableInteractionSource() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.tocable(
                     interaccion,
-                    onClick = { acciones.reproducir(pistas, 0) },
+                    onClick = { onAbrir(nombre) },
                     escalaPresion = 0.9f
                 )
             ) {

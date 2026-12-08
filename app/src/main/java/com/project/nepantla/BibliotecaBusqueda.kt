@@ -174,7 +174,9 @@ fun ResultadosBusqueda(
     artistas: List<Pair<String, List<Cancion>>>,
     consulta: String,
     acciones: AccionesReproductor,
-    onMantener: (Cancion) -> Unit
+    onMantener: (Cancion) -> Unit,
+    onAbrirAlbum: (String) -> Unit,   // identidad del álbum
+    onAbrirArtista: (String) -> Unit  // nombre del artista
 ) {
     val q = consulta.trim()
     if (q.isEmpty()) {
@@ -196,17 +198,20 @@ fun ResultadosBusqueda(
     LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
         if (rArtistas.isNotEmpty()) {
             item { EncabezadoResultados("Artistas") }
+            // Mismos componentes que la biblioteca: imagen de 9 lados, nombre y divisoria.
+            // Tocar abre la ficha del artista (no reproduce).
             items(rArtistas.take(5), key = { "ar:" + it.first }) { (nombre, pistas) ->
-                FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, formaParaTexto(nombre)) {
-                    acciones.reproducir(pistas, 0)
+                FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, FormaArtista, divisor = true) {
+                    onAbrirArtista(nombre)
                 }
             }
         }
         if (rAlbumes.isNotEmpty()) {
             item { EncabezadoResultados("Álbumes") }
-            items(rAlbumes.take(5), key = { "al:" + it.clave }) { (album, pistas) ->
-                FilaGrupo(album, pistas.first().artista, pistas.first().id, null) {
-                    acciones.reproducir(pistas, 0)
+            // Tocar abre el álbum para elegir una canción (no reproduce)
+            items(rAlbumes.take(5), key = { "al:" + it.clave }) { grupo ->
+                FilaGrupo(grupo.nombre, grupo.artista, grupo.pistas.first().id, null, divisor = true) {
+                    onAbrirAlbum(grupo.clave)
                 }
             }
         }
