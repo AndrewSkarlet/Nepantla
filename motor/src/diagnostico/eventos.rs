@@ -81,12 +81,33 @@ pub mod codigo {
     pub const REPRODUCCION_DETENIDA: &str = "REPRODUCCION_DETENIDA";
     pub const ERROR_FATAL: &str = "ERROR_FATAL";
     pub const PANICO_ATRAPADO: &str = "PANICO_ATRAPADO";
+    // ---- Gapless: preparación y transición entre pistas ----
+    pub const PREPARACION_PISTA_SIGUIENTE: &str = "PREPARACION_PISTA_SIGUIENTE";
+    pub const PREPARACION_PISTA_COMPLETADA: &str = "PREPARACION_PISTA_COMPLETADA";
+    pub const PREPARACION_FALLIDA: &str = "PREPARACION_FALLIDA";
+    pub const PREPARACION_CANCELADA: &str = "PREPARACION_CANCELADA";
+    /// El decodificador pasó a la pista siguiente (lo que se oye aún es la anterior)
+    pub const TRANSICION_INICIADA: &str = "TRANSICION_INICIADA";
+    /// Lo que se oye ya es la pista nueva
+    pub const TRANSICION_COMPLETADA: &str = "TRANSICION_COMPLETADA";
+    pub const TRANSICION_FALLIDA: &str = "TRANSICION_FALLIDA";
+    pub const CAMBIO_DECODIFICADOR: &str = "CAMBIO_DECODIFICADOR";
+    pub const RECONFIGURACION_FORMATO: &str = "RECONFIGURACION_FORMATO";
+    /// La salida se cerró y se reabrió (otra frecuencia): transición NO gapless
+    pub const REINICIALIZACION_BACKEND: &str = "REINICIALIZACION_BACKEND";
+    /// Una pista terminó con error; la cadena sigue si hay siguiente
+    pub const PISTA_CON_ERROR: &str = "PISTA_CON_ERROR";
+    /// Búsqueda rechazada: el decodificador ya va en la pista siguiente
+    pub const BUSQUEDA_RECHAZADA: &str = "BUSQUEDA_RECHAZADA";
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Evento {
     pub id: u64,
     pub sesion: u64,
+    /// Pista (token que dio la app) a la que se refiere el evento, si aplica
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pista: Option<u64>,
     /// Milisegundos monotónicos desde que se cargó el motor
     pub t_ms: u64,
     pub modulo: Modulo,
@@ -136,12 +157,28 @@ impl Registro {
         descripcion: impl Into<String>,
         datos: Option<serde_json::Value>,
     ) {
+        self.emitir_pista(sesion, None, modulo, nivel, codigo, descripcion, datos)
+    }
+
+    /// Igual que `emitir`, indicando la pista (token de la app)
+    #[allow(clippy::too_many_arguments)]
+    pub fn emitir_pista(
+        &self,
+        sesion: u64,
+        pista: Option<u64>,
+        modulo: Modulo,
+        nivel: Nivel,
+        codigo: &'static str,
+        descripcion: impl Into<String>,
+        datos: Option<serde_json::Value>,
+    ) {
         if nivel < self.nivel_minimo() {
             return;
         }
         let evento = Evento {
             id: self.siguiente_id.fetch_add(1, Ordering::Relaxed),
             sesion,
+            pista,
             t_ms: self.ms(),
             modulo,
             nivel,

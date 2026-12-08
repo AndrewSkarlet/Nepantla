@@ -124,19 +124,51 @@ object DiagnosticoReproduccion {
 
     // ---------- Productores ----------
 
+    // Canción que suena (media_id) y motor activo: contexto por omisión de cada evento
+    @Volatile var mediaIdActual: String? = null
+
+    // El reproductor Nepantla traduce sus tokens de pista a media_id (lo fija él mismo)
+    @Volatile var resolverToken: ((Long) -> String?)? = null
+
+    fun motorActivo(): String =
+        if (AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA) MotoresDiag.NEPANTLA else MotoresDiag.EXOPLAYER
+
     fun registrar(
         categoria: String,
         nivel: NivelDiag,
         codigo: String,
         descripcion: String,
-        origen: OrigenDiag = OrigenDiag.APP,
-        datos: JSONObject? = null
+        origen: OrigenDiag = OrigenDiag.APLICACION,
+        datos: JSONObject? = null,
+        motor: String? = null,
+        sesion: Long? = null,
+        pista: String? = null
     ) {
         val g = activa ?: return
         runCatching {
-            g.cola.poner(EventoDiag(SystemClock.elapsedRealtime() - g.t0, categoria, nivel, codigo, descripcion, origen, datos))
+            g.cola.poner(EventoDiag(
+                SystemClock.elapsedRealtime() - g.t0, categoria, nivel, codigo, descripcion, origen, datos,
+                motor = motor ?: motorActivo(),
+                sesion = sesion,
+                pista = pista ?: mediaIdActual
+            ))
         }
     }
+
+    // ---------- Transiciones que NO pidió el usuario ----------
+    // Media3 informa como "SEEK" cualquier cambio de índice que no fue un fin natural, así
+    // que el reproductor marca aquí sus cambios internos (gapless, saltar una pista que
+    // falló) para que el oyente no los atribuya al usuario.
+    @Volatile private var interna: Pair<TransicionInterna, Long>? = null
+
+    fun marcarTransicionInterna(motivo: String, codigo: String = "CAMBIO_PISTA_AUTOMATICO", origen: OrigenDiag = OrigenDiag.AUTOMATICO) {
+        interna = TransicionInterna(motivo, codigo, origen) to SystemClock.elapsedRealtime() + 1500
+    }
+
+    internal fun verTransicionInterna(): TransicionInterna? =
+        interna?.takeIf { SystemClock.elapsedRealtime() <= it.second }?.first
+
+    internal fun tomarTransicionInterna(): TransicionInterna? = verTransicionInterna().also { interna = null }
 
     // Reenvía los eventos nuevos del registro del motor (lo llama el sondeo del reproductor)
     fun reenviarEventosMotor() {
@@ -152,15 +184,32 @@ object DiagnosticoReproduccion {
                     "INFO" -> NivelDiag.INFO
                     else -> null // rastreo y depuración no van al informe público
                 } ?: continue
+                val codigo = e.optString("codigo")
+                // Estos errores los registra el reproductor ya clasificados (causa + acción): no duplicar
+                if (codigo in CODIGOS_CLASIFICADOS_POR_LA_APP) continue
                 val datos = JSONObject().apply {
-                    put("sesion_motor", e.optLong("sesion"))
                     put("t_motor_ms", e.optLong("t_ms"))
+                    if (!e.isNull("pista")) put("token_pista", e.optLong("pista"))
                     e.optJSONObject("datos")?.let { put("motor", it) }
                 }
-                registrar(e.optString("modulo"), nivel, e.optString("codigo"), e.optString("descripcion"), OrigenDiag.NEPANTLA_CORE, datos)
+                val token = if (e.isNull("pista")) null else e.optLong("pista")
+                registrar(
+                    e.optString("modulo"), nivel, codigo, e.optString("descripcion"),
+                    origen = if (codigo in CODIGOS_AUTOMATICOS) OrigenDiag.AUTOMATICO else OrigenDiag.MOTOR,
+                    datos = datos, motor = MotoresDiag.NEPANTLA, sesion = e.optLong("sesion"),
+                    pista = token?.let { t -> resolverToken?.invoke(t) }
+                )
             }
         }
     }
+
+    // Operaciones del motor que nadie pidió a mano (gapless)
+    private val CODIGOS_AUTOMATICOS = setOf(
+        "PREPARACION_PISTA_SIGUIENTE", "PREPARACION_PISTA_COMPLETADA", "PREPARACION_CANCELADA",
+        "TRANSICION_INICIADA", "TRANSICION_COMPLETADA", "TRANSICION_FALLIDA",
+        "CAMBIO_DECODIFICADOR", "RECONFIGURACION_FORMATO", "REINICIALIZACION_BACKEND"
+    )
+    private val CODIGOS_CLASIFICADOS_POR_LA_APP = setOf("PISTA_CON_ERROR", "PREPARACION_FALLIDA")
 
     // Estadísticas de una sesión de Nepantla Core que termina (lo que contó el motor)
     fun resumenSesionNepantla(foto: JSONObject?, motivo: String) {
@@ -187,7 +236,8 @@ object DiagnosticoReproduccion {
             }
             val sub = (datos.optLong("subdesbordamientos_motor") + datos.optLong("subdesbordamientos_sistema_xrun"))
             registrar("MOTOR", if (sub > 0) NivelDiag.ADVERTENCIA else NivelDiag.INFO, "RESUMEN_SESION_MOTOR",
-                "Sesión ${foto.optLong("sesion")} del motor terminó ($motivo)", OrigenDiag.NEPANTLA_CORE, datos)
+                "Sesión ${foto.optLong("sesion")} del motor terminó ($motivo)", OrigenDiag.MOTOR, datos,
+                motor = MotoresDiag.NEPANTLA, sesion = foto.optLong("sesion"))
         }
     }
 
@@ -415,7 +465,8 @@ object DiagnosticoReproduccion {
 
     fun listar(context: Context): List<File> = almacen.listar(context)
 
-    fun leer(archivo: File): JSONObject? = runCatching { JSONObject(archivo.readText()) }.getOrNull()
+    // Los informes de esquemas anteriores se migran al leerlos (el archivo no se toca)
+    fun leer(archivo: File): JSONObject? = runCatching { InformeReproduccion.migrar(JSONObject(archivo.readText())) }.getOrNull()
 
     fun borrar(archivo: File) { almacen.borrar(archivo); versionHistorial++ }
 
@@ -437,6 +488,12 @@ object DiagnosticoReproduccion {
 }
 
 // ---------- Eventos del reproductor (ambos motores, vía la interfaz Player) ----------
+//
+// Distingue lo que hizo el usuario de lo que pasó solo:
+//  - cambio de pista: USUARIO si fue un salto pedido; AUTOMATICO si terminó la canción,
+//    fue gapless, repetición o un salto por error (marcado por el reproductor)
+//  - pausa/reanudación: USUARIO (toque, notificación, botón) o SISTEMA (foco, audífonos)
+//  - búsqueda: solo dentro de la misma canción (un salto de canción ya es "cambio de pista")
 class OyenteReproduccion(private val player: Player) : Player.Listener {
     private val principal = Handler(Looper.getMainLooper())
     private val d = DiagnosticoReproduccion
@@ -458,16 +515,15 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
     override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) = copiarDuracion()
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        val anterior = d.mediaIdActual
+        d.mediaIdActual = mediaItem?.mediaId
         copiarDuracion()
+        val interna = d.tomarTransicionInterna()
         if (!d.activo) return
-        val motivo = when (reason) {
-            Player.MEDIA_ITEM_TRANSITION_REASON_AUTO -> "AUTOMATICA"
-            Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> "SALTO"
-            Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT -> "REPETICION"
-            else -> "CAMBIO_DE_COLA"
-        }
-        d.registrar("REPRODUCCION", NivelDiag.INFO, "CAMBIO_CANCION", "Cambio de canción ($motivo)",
-            datos = datosCancion(mediaItem).put("motivo", motivo))
+        val (codigo, origen, motivo) = AtribucionEventos.cambioDePista(reason, interna)
+        d.registrar("REPRODUCCION", NivelDiag.INFO, codigo, "Cambio de pista ($motivo)", origen,
+            datos = datosCancion(mediaItem).put("motivo", motivo).put("pista_anterior", anterior ?: JSONObject.NULL),
+            pista = mediaItem?.mediaId)
         // Instantánea cuando el motor ya abrió la nueva canción
         principal.postDelayed({ if (d.activo) instantaneaDiferida() }, 1500)
     }
@@ -480,26 +536,24 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (!d.activo) return
-        val motivo = when (reason) {
-            Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> "USUARIO"
-            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "PERDIDA_DE_FOCO"
-            Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "AUDIFONOS_DESCONECTADOS"
-            Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM -> "FIN_DE_CANCION"
-            else -> "OTRO"
-        }
-        d.registrar("REPRODUCCION", NivelDiag.INFO, if (playWhenReady) "REANUDAR" else "PAUSA",
-            if (playWhenReady) "Reproducir" else "Pausa", datos = JSONObject().apply {
+        val (codigo, origen, motivo) = AtribucionEventos.playWhenReady(playWhenReady, reason)
+        d.registrar("REPRODUCCION", NivelDiag.INFO, codigo,
+            if (playWhenReady) "Reproducir ($motivo)" else "Pausa ($motivo)", origen,
+            datos = JSONObject().apply {
                 put("motivo", motivo)
                 put("posicion_ms", player.currentPosition)
             })
     }
 
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (!d.activo || reason != Player.DISCONTINUITY_REASON_SEEK) return
-        d.registrar("REPRODUCCION", NivelDiag.INFO, "BUSQUEDA", "Búsqueda de ${oldPosition.positionMs} a ${newPosition.positionMs} ms",
+        if (!d.activo) return
+        val a = AtribucionEventos.busqueda(reason, oldPosition.mediaItemIndex == newPosition.mediaItemIndex, d.verTransicionInterna()) ?: return
+        d.registrar("REPRODUCCION", NivelDiag.INFO, a.codigo,
+            "Búsqueda de ${oldPosition.positionMs} a ${newPosition.positionMs} ms", a.origen,
             datos = JSONObject().apply {
                 put("desde_ms", oldPosition.positionMs)
                 put("hasta_ms", newPosition.positionMs)
+                put("motivo", a.motivo)
             })
     }
 
@@ -507,21 +561,23 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
         copiarDuracion()
         if (!d.activo) return
         when (playbackState) {
-            Player.STATE_ENDED -> d.registrar("REPRODUCCION", NivelDiag.INFO, "FIN_DE_COLA", "La cola terminó")
-            Player.STATE_BUFFERING -> d.registrar("REPRODUCCION", NivelDiag.INFO, "CARGANDO", "El reproductor está cargando")
+            Player.STATE_ENDED -> d.registrar("REPRODUCCION", NivelDiag.INFO, "FIN_DE_COLA", "La cola terminó", OrigenDiag.AUTOMATICO)
+            Player.STATE_BUFFERING -> d.registrar("REPRODUCCION", NivelDiag.INFO, "CARGANDO", "El reproductor está cargando", OrigenDiag.MOTOR)
             else -> {}
         }
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        // Solo ExoPlayer informa errores así (Nepantla Core los informa por su foto)
         if (!d.activo) return
-        d.registrar("REPRODUCCION", NivelDiag.ERROR, "ERROR_REPRODUCTOR", error.message ?: error.errorCodeName,
+        val causa = CausasError.deExoPlayer(error.errorCode)
+        d.registrar("REPRODUCCION", NivelDiag.ERROR, causa, error.message ?: error.errorCodeName, OrigenDiag.MOTOR,
             datos = JSONObject().apply {
-                put("codigo", error.errorCodeName)
-                put("causa", error.cause?.javaClass?.simpleName ?: JSONObject.NULL)
-            })
+                put("causa", causa)
+                put("codigo_exoplayer", error.errorCodeName)
+                put("excepcion", error.cause?.javaClass?.simpleName ?: JSONObject.NULL)
+            }, motor = MotoresDiag.EXOPLAYER)
     }
-
 }
 
 // ---------- Lo que informa ExoPlayer por AnalyticsListener ----------
@@ -541,7 +597,7 @@ class OyenteExo : AnalyticsListener {
             bitrate = valor(format.bitrate)
         )
         d.registrar("DECODIFICADOR", NivelDiag.INFO, "FORMATO_ENTRADA",
-            "Formato de entrada: ${format.sampleMimeType} · ${format.sampleRate} Hz · ${format.channelCount} canales", OrigenDiag.EXOPLAYER,
+            "Formato de entrada: ${format.sampleMimeType} · ${format.sampleRate} Hz · ${format.channelCount} canales", OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER, datos =
             JSONObject().apply {
                 put("contenedor", format.containerMimeType ?: JSONObject.NULL)
                 put("codec", format.sampleMimeType ?: JSONObject.NULL)
@@ -552,7 +608,7 @@ class OyenteExo : AnalyticsListener {
 
     override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         d.datosExo = d.datosExo.copy(decodificador = decoderName)
-        d.registrar("DECODIFICADOR", NivelDiag.INFO, "DECODIFICADOR_INICIADO", "Decodificador $decoderName (${initializationDurationMs} ms)", OrigenDiag.EXOPLAYER,
+        d.registrar("DECODIFICADOR", NivelDiag.INFO, "DECODIFICADOR_INICIADO", "Decodificador $decoderName (${initializationDurationMs} ms)", OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER, datos =
             JSONObject().put("nombre", decoderName).put("ms_inicializacion", initializationDurationMs))
     }
 
@@ -566,7 +622,7 @@ class OyenteExo : AnalyticsListener {
             pistaTunneling = audioTrackConfig.tunneling
         )
         d.registrar("SALIDA", NivelDiag.INFO, "SALIDA_ABIERTA",
-            "AudioTrack: ${InstantaneaAudio.nombreCodificacion(audioTrackConfig.encoding)} · ${audioTrackConfig.sampleRate} Hz", OrigenDiag.EXOPLAYER,
+            "AudioTrack: ${InstantaneaAudio.nombreCodificacion(audioTrackConfig.encoding)} · ${audioTrackConfig.sampleRate} Hz", OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER, datos =
             JSONObject().apply {
                 put("codificacion", audioTrackConfig.encoding)
                 put("frecuencia_hz", audioTrackConfig.sampleRate)
@@ -578,12 +634,12 @@ class OyenteExo : AnalyticsListener {
     }
 
     override fun onAudioTrackReleased(eventTime: AnalyticsListener.EventTime, audioTrackConfig: AudioSink.AudioTrackConfig) {
-        d.registrar("SALIDA", NivelDiag.INFO, "SALIDA_CERRADA", "AudioTrack liberado", OrigenDiag.EXOPLAYER)
+        d.registrar("SALIDA", NivelDiag.INFO, "SALIDA_CERRADA", "AudioTrack liberado", OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER)
     }
 
     override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
         d.datosExo = d.datosExo.copy(subdesbordamientos = d.datosExo.subdesbordamientos + 1)
-        d.registrar("SALIDA", NivelDiag.ADVERTENCIA, "SUBDESBORDAMIENTO", "AudioTrack se quedó sin datos", OrigenDiag.EXOPLAYER,
+        d.registrar("SALIDA", NivelDiag.ADVERTENCIA, "SUBDESBORDAMIENTO", "AudioTrack se quedó sin datos", OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER, datos =
             JSONObject().apply {
                 put("bufer_bytes", bufferSize)
                 put("bufer_ms", bufferSizeMs)
@@ -593,16 +649,16 @@ class OyenteExo : AnalyticsListener {
 
     override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
         d.datosExo = d.datosExo.copy(erroresSalida = d.datosExo.erroresSalida + 1)
-        d.registrar("SALIDA", NivelDiag.ERROR, "ERROR_SALIDA", audioSinkError.message ?: audioSinkError.javaClass.simpleName, OrigenDiag.EXOPLAYER)
+        d.registrar("SALIDA", NivelDiag.ADVERTENCIA, "ERROR_SALIDA_RECUPERABLE", audioSinkError.message ?: audioSinkError.javaClass.simpleName, OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER)
     }
 
     override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
         d.datosExo = d.datosExo.copy(erroresCodec = d.datosExo.erroresCodec + 1)
-        d.registrar("DECODIFICADOR", NivelDiag.ERROR, "ERROR_DECODIFICADOR", audioCodecError.message ?: audioCodecError.javaClass.simpleName, OrigenDiag.EXOPLAYER)
+        d.registrar("DECODIFICADOR", NivelDiag.ADVERTENCIA, "ERROR_CODEC_RECUPERABLE", audioCodecError.message ?: audioCodecError.javaClass.simpleName, OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER)
     }
 
     override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
-        d.registrar("DECODIFICADOR", NivelDiag.INFO, "RESUMEN_DECODIFICADOR", "Contadores del decodificador de ExoPlayer", OrigenDiag.EXOPLAYER,
+        d.registrar("DECODIFICADOR", NivelDiag.INFO, "RESUMEN_DECODIFICADOR", "Contadores del decodificador de ExoPlayer", OrigenDiag.MOTOR, motor = MotoresDiag.EXOPLAYER, datos =
             JSONObject().apply {
                 put("inicializaciones", decoderCounters.decoderInitCount)
                 put("bufers_entrada", decoderCounters.queuedInputBufferCount)

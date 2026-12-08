@@ -230,6 +230,21 @@ impl ErrorMotor {
     }
 }
 
+/// Causa de un error, para decidir qué hacer después (la app salta, reintenta o
+/// reabre la salida según esto). Nunca todo es "fatal": cada código cae en una causa.
+pub fn categoria_error(codigo: &str) -> &'static str {
+    match codigo {
+        "CODEC_NO_SOPORTADO" | "FORMATO_NO_RECONOCIDO" => "CODEC_NO_SOPORTADO",
+        "ARCHIVO_CORRUPTO" | "ARCHIVO_INCOMPLETO" | "SIN_PISTA_DE_AUDIO" | "FRECUENCIA_DESCONOCIDA" => "ARCHIVO_CORRUPTO",
+        "ERROR_LECTURA" | "DESCRIPTOR_INVALIDO" => "ERROR_LECTURA",
+        "ERROR_INICIALIZACION_DECODIFICADOR" => "ERROR_INICIALIZACION_DECODIFICADOR",
+        "ERROR_DECODIFICADOR" | "ERROR_DECODIFICACION" | "REMUESTREO_ERROR" => "ERROR_DECODIFICACION",
+        c if c.contains("FLUJO") || c.contains("AAUDIO") || c.contains("DISPOSITIVO") || c.contains("ACEPTAD")
+            || c.contains("SALIDA") || c.contains("CPAL") => "ERROR_SALIDA_AUDIO",
+        _ => "DESCONOCIDO",
+    }
+}
+
 /// Política de canales de esta versión. No hay downmix: con más de 2 canales se
 /// usan los 2 primeros y se avisa (ADVERTENCIA), nunca en silencio.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -267,6 +282,17 @@ pub fn a_estereo(entrada: &[f32], canales: usize, salida: &mut Vec<f32>) -> Poli
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn cada_error_cae_en_una_causa() {
+        assert_eq!(categoria_error("CODEC_NO_SOPORTADO"), "CODEC_NO_SOPORTADO");
+        assert_eq!(categoria_error("FORMATO_NO_RECONOCIDO"), "CODEC_NO_SOPORTADO");
+        assert_eq!(categoria_error("ARCHIVO_INCOMPLETO"), "ARCHIVO_CORRUPTO");
+        assert_eq!(categoria_error("ERROR_LECTURA"), "ERROR_LECTURA");
+        assert_eq!(categoria_error("ERROR_INICIALIZACION_DECODIFICADOR"), "ERROR_INICIALIZACION_DECODIFICADOR");
+        assert_eq!(categoria_error("ERROR_DECODIFICADOR"), "ERROR_DECODIFICACION");
+        assert_eq!(categoria_error("AAUDIO_FLUJO_NO_ABIERTO"), "ERROR_SALIDA_AUDIO");
+    }
 
     #[test]
     fn frames_y_bytes_de_un_bloque() {

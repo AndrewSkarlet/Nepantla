@@ -21,15 +21,48 @@ import com.google.common.util.concurrent.ListenableFuture
 //
 // Implementa la interfaz Player de Media3 sobre el motor en Rust, para que la
 // sesión, la notificación, la pantalla de bloqueo y la app funcionen igual que
-// con ExoPlayer. Cada canción es una sesión del motor (puede haber un pequeño
-// silencio entre canciones). Velocidad y tono no están disponibles (la hoja de
-// Velocidad y tono lo avisa: «Disponible con ExoPlayer»).
+// con ExoPlayer. Velocidad y tono no están disponibles (la hoja de Velocidad y
+// tono lo avisa: «Disponible con ExoPlayer»).
+//
+// Gapless: mientras suena una canción, el motor prepara la siguiente en segundo
+// plano y la encadena en la MISMA salida, sin cerrarla. Cada pista lleva un token;
+// cuando la foto del motor dice que lo que se oye cambió de token, aquí se avanza
+// el índice (cambio automático). Si la cola, la repetición o el aleatorio cambian,
+// la preparación se cancela o se rehace.
+//
+// Errores de pista (reglas acordadas): códec no soportado, archivo dañado o error
+// del decodificador → se salta sin reintentar; error de lectura → un reintento y
+// luego se salta; error de salida → se reabre la salida (no es culpa de la pista).
+// La cola nunca se detiene por acumular errores: solo si TODAS las que quedan fallaron.
 // Si el dispositivo de salida desaparece (USB, audífonos, Bluetooth), el flujo de
 // AAudio muere: el reproductor abre una sesión nueva en la misma posición.
 class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Looper.getMainLooper()) {
 
     private class Elemento(val item: MediaItem, var duracionMs: Long = C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
+    }
+
+    // ----- Gapless: tokens de pista -----
+    // Cada vez que una canción entra al motor (al arrancar o preparada como siguiente)
+    // recibe un token nuevo; así la foto del motor dice qué se oye.
+    private var siguienteToken = 1L
+    private val tokens = LinkedHashMap<Long, Elemento>()
+    private var tokenActual = 0L
+    // Pista siguiente pedida al motor (token y elemento)
+    private var siguientePedido: Pair<Long, Elemento>? = null
+    // Errores de pista ya atendidos (por token) y estado de la vuelta actual
+    private val erroresAtendidos = mutableSetOf<Long>()
+    private val fallidas = mutableSetOf<Elemento>()       // fallaron desde la última que sonó bien
+    private val intentos = mutableMapOf<Elemento, Int>() // reintentos por pista
+    // Motivo del último cambio de playWhenReady (para no atribuirle al usuario una pausa del sistema)
+    private var motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+
+    private fun nuevoToken(el: Elemento): Long {
+        val t = siguienteToken++
+        tokens[t] = el
+        // Solo hacen falta los recientes
+        while (tokens.size > 64) tokens.remove(tokens.keys.first())
+        return t
     }
 
     private val lista = mutableListOf<Elemento>()
@@ -55,7 +88,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- Foco de audio y audífonos desconectados -----
     private val alCambiarFoco = AudioManager.OnAudioFocusChangeListener { cambio ->
         if (cambio == AudioManager.AUDIOFOCUS_LOSS || cambio == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-            principal.post { pausarInterno() }
+            principal.post { pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS) }
         }
     }
     private val solicitudFoco = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
@@ -69,7 +102,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         .build()
     private val receptorRuido = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pausarInterno()
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
         }
     }
 
@@ -87,6 +120,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         principal.post(sondeo)
+        DiagnosticoReproduccion.resolverToken = { t -> tokens[t]?.item?.mediaId }
     }
 
     private fun revisarMotor() {
@@ -98,50 +132,265 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (sesion != sesionPropia) {
             // Otra parte de la app (p. ej. el Laboratorio) tomó el motor
             sesionPropia = -1
+            siguientePedido = null
             if (playWhenReady) { playWhenReady = false; invalidateState() }
             return
         }
+        // 1) ¿Lo que se oye ya es otra pista? (transición gapless hecha por el motor)
+        val oida = e.optLong("pista_actual", 0)
+        if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = e.optLong("posicion_ms", posicionMs)
         val dur = e.largoONulo("duracion_ms")
         lista.getOrNull(indice)?.let { if (dur != null && it.duracionMs != dur) it.duracionMs = dur }
+        // 2) Errores de pista nuevos (preparación o decodificación)
+        atenderErrores(e)
+        // 3) Fin de la sesión o pista siguiente
         when (e.optString("estado")) {
             "COMPLETADO" -> {
                 DiagnosticoReproduccion.resumenSesionNepantla(e, "FIN_DE_CANCION")
                 avanzar()
             }
-            "ERROR_FATAL" -> {
-                RegistroErrores.anotar(context, "Motor Nepantla: ${e.optString("motivo")} en «${lista.getOrNull(indice)?.item?.mediaMetadata?.title}»")
-                DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.ERROR, "ERROR_FATAL_MOTOR",
-                    "El motor no pudo seguir: ${e.optString("motivo")}", OrigenDiag.NEPANTLA_CORE)
-                DiagnosticoReproduccion.resumenSesionNepantla(e, "ERROR_FATAL")
-                avanzar()
+            "ERROR_FATAL" -> sesionFallida(e)
+            "REPRODUCIENDO", "EN_PAUSA", "LLENANDO_BUFER" -> {
+                if (e.optBoolean("salida_desconectada")) recuperarSalida(e) else revisarSiguiente()
             }
             else -> if (e.optBoolean("salida_desconectada")) recuperarSalida(e)
         }
         invalidateState()
     }
 
+    // El motor encadenó sin cortes la pista `token`: avanzar el índice sin tocar la sesión
+    private fun avanzarPorMotor(token: Long) {
+        val anterior = tokens[tokenActual]
+        if (anterior != null && anterior !in fallidas) { fallidas.clear(); intentos.clear() }
+        tokenActual = token
+        if (siguientePedido?.first == token) siguientePedido = null
+        val el = tokens[token] ?: return
+        val i = lista.indexOf(el)
+        if (i < 0) return
+        DiagnosticoReproduccion.marcarTransicionInterna(
+            if (el === anterior) "REPETICION_GAPLESS" else "TRANSICION_DEL_MOTOR",
+            if (el === anterior) "REPETICION_AUTOMATICA" else "CAMBIO_PISTA_AUTOMATICO"
+        )
+        indice = i
+        terminado = false
+    }
+
+    // Pide al motor la pista que sigue (o cancela la pedida si la cola cambió)
+    private fun revisarSiguiente() {
+        if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty()) return
+        val esperado = siguienteSinFallar()?.let { lista[it] }
+        val pedido = siguientePedido
+        if (pedido != null && pedido.second === esperado) return
+        if (pedido != null) {
+            // La siguiente ya no es la misma (cola, repetición o aleatorio cambiaron)
+            siguientePedido = null
+            if (!MotorNepantla.cancelarSiguiente()) {
+                // El decodificador ya entró en la vieja: se reinicia la actual donde va
+                reiniciarActual("COLA_CAMBIADA_DURANTE_TRANSICION")
+                return
+            }
+        }
+        if (esperado == null) return
+        val uri = esperado.item.localConfiguration?.uri ?: return
+        val token = nuevoToken(esperado)
+        val error = MotorNepantla.prepararSiguiente(context, uri, token)
+        if (error == null) {
+            siguientePedido = token to esperado
+        } else {
+            // Ni siquiera se pudo abrir el archivo para pasárselo al motor
+            RegistroErrores.anotar(context, "Motor Nepantla no pudo preparar «${esperado.item.mediaMetadata.title}»: $error")
+            decidirTrasError(esperado, CausasError.ERROR_LECTURA, "PREPARACION", error, enPreparacion = true)
+        }
+    }
+
+    // Índice de la siguiente pista según la cola, saltando las que ya fallaron en esta vuelta
+    private fun siguienteSinFallar(desde: Int = indice): Int? {
+        if (repeticion == Player.REPEAT_MODE_ONE) {
+            return lista.getOrNull(desde)?.takeIf { it !in fallidas }?.let { desde }
+        }
+        val t = currentTimeline
+        if (t.isEmpty || desde >= t.windowCount) return null
+        val fallidasIdx = fallidas.mapNotNull { lista.indexOf(it).takeIf { i -> i >= 0 } }.toSet()
+        return PoliticaErrores.siguienteSinFallar(desde, lista.size, fallidasIdx) { i ->
+            t.getNextWindowIndex(i, repeticion, aleatorio).takeIf { it != C.INDEX_UNSET }
+        }
+    }
+
+    // ¿La cola terminó porque todas las que quedan fallaron (y no por llegar al final)?
+    private fun todasFallaron(desde: Int): Boolean {
+        if (fallidas.isEmpty()) return false
+        val t = currentTimeline
+        if (t.isEmpty || desde >= t.windowCount) return false
+        val n = if (repeticion == Player.REPEAT_MODE_ONE) desde else t.getNextWindowIndex(desde, repeticion, aleatorio)
+        return n != C.INDEX_UNSET && siguienteSinFallar(desde) == null
+    }
+
+    // Errores de pista que el motor anotó y todavía no se atienden
+    private fun atenderErrores(e: org.json.JSONObject) {
+        val errores = e.optJSONArray("errores_pistas") ?: return
+        for (i in 0 until errores.length()) {
+            val err = errores.optJSONObject(i) ?: continue
+            val token = err.optLong("token")
+            if (token == 0L || token in erroresAtendidos) continue
+            val fase = err.optString("fase")
+            // Los de apertura y salida de la pista que suena se atienden cuando la sesión termina
+            if (fase == "APERTURA" || fase == "SALIDA") continue
+            erroresAtendidos += token
+            val el = tokens[token] ?: continue
+            val causa = err.optString("categoria", CausasError.DESCONOCIDO)
+            registrarCausa(el, token, err)
+            when (fase) {
+                "PREPARACION" -> if (siguientePedido?.first == token) {
+                    siguientePedido = null
+                    decidirTrasError(el, causa, fase, err.optString("mensaje"), enPreparacion = true)
+                }
+                // Terminó antes de tiempo: lo legible ya sonó y la cadena sigue sola
+                "DECODIFICACION" -> {
+                    if (causa != CausasError.ARCHIVO_CORRUPTO) fallidas += el
+                    DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.INFO, "CONTINUACION_COLA",
+                        "La pista terminó con error; la cola sigue", OrigenDiag.AUTOMATICO,
+                        datos = org.json.JSONObject().put("causa", causa).put("token_pista", token), pista = el.item.mediaId)
+                }
+            }
+        }
+    }
+
+    // Evento con la causa del error (una sola vez por error)
+    private fun registrarCausa(el: Elemento, token: Long, err: org.json.JSONObject) {
+        val causa = err.optString("categoria", CausasError.DESCONOCIDO)
+        DiagnosticoReproduccion.registrar("ERROR_PISTA",
+            if (causa == CausasError.ARCHIVO_CORRUPTO && err.optString("fase") == "DECODIFICACION") NivelDiag.ADVERTENCIA else NivelDiag.ERROR,
+            causa, err.optString("mensaje"), OrigenDiag.MOTOR,
+            datos = org.json.JSONObject().apply {
+                put("fase", err.optString("fase"))
+                put("codigo_motor", err.optString("codigo"))
+                put("token_pista", token)
+                put("intentos_previos", intentos[el] ?: 0)
+            },
+            motor = MotoresDiag.NEPANTLA, sesion = sesionPropia, pista = el.item.mediaId)
+    }
+
+    // Aplica la política: reintentar, saltar o reabrir la salida
+    private fun decidirTrasError(el: Elemento, causa: String, fase: String, mensaje: String, enPreparacion: Boolean) {
+        val previos = intentos[el] ?: 0
+        val accion = PoliticaErrores.decidir(causa, previos)
+        val datos = org.json.JSONObject().apply {
+            put("causa", causa); put("fase", fase); put("intentos_previos", previos); put("mensaje", mensaje)
+        }
+        when (accion) {
+            AccionRecuperacion.REINTENTO -> {
+                intentos[el] = previos + 1
+                DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "REINTENTO",
+                    "Se reintenta la pista (intento ${previos + 1})", OrigenDiag.AUTOMATICO, datos = datos, pista = el.item.mediaId)
+                if (enPreparacion) {
+                    principal.post { revisarSiguiente() } // vuelve a pedir la misma
+                } else {
+                    indice = lista.indexOf(el).coerceAtLeast(0)
+                    arrancar(posicionMs)
+                }
+            }
+            AccionRecuperacion.SALTO_DE_PISTA -> {
+                fallidas += el
+                DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "SALTO_AUTOMATICO_POR_ERROR",
+                    "Se salta «${el.item.mediaMetadata.title}» ($causa)", OrigenDiag.AUTOMATICO, datos = datos, pista = el.item.mediaId)
+                if (enPreparacion) {
+                    principal.post { revisarSiguiente() } // prepara la que sigue a la mala
+                } else {
+                    val desde = lista.indexOf(el).coerceAtLeast(0)
+                    val n = siguienteSinFallar(desde)
+                    if (n == null) {
+                        detenerCola(desde)
+                    } else {
+                        DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.INFO, "CONTINUACION_COLA",
+                            "La cola sigue con la pista ${n + 1}", OrigenDiag.AUTOMATICO, pista = lista[n].item.mediaId)
+                        DiagnosticoReproduccion.marcarTransicionInterna("SALTO_POR_ERROR", "SALTO_AUTOMATICO_POR_ERROR")
+                        indice = n
+                        posicionMs = 0
+                        arrancar(0)
+                    }
+                }
+            }
+            AccionRecuperacion.REABRIR_SALIDA -> {
+                // No es culpa de la pista: se reabre la salida en la misma posición
+                DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "REAPERTURA_SALIDA",
+                    "Error de la salida de audio: se reabre", OrigenDiag.AUTOMATICO, datos = datos, pista = el.item.mediaId)
+                recuperarSalida(null)
+            }
+        }
+    }
+
+    // La cola termina de forma controlada: o se llegó al final, o todas las que quedan fallaron
+    private fun detenerCola(desde: Int) {
+        val porErrores = todasFallaron(desde) || fallidas.isNotEmpty()
+        terminado = true
+        motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+        playWhenReady = false
+        posicionMs = 0
+        siguientePedido = null
+        if (porErrores) {
+            DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ERROR, "COLA_DETENIDA",
+                "Ninguna de las pistas que quedan se pudo reproducir", OrigenDiag.AUTOMATICO,
+                datos = org.json.JSONObject().put("pistas_fallidas", fallidas.size).put("pistas_en_cola", lista.size))
+        }
+    }
+
+    // La sesión terminó por un error: se decide por la causa de la pista que sonaba
+    private fun sesionFallida(e: org.json.JSONObject) {
+        DiagnosticoReproduccion.resumenSesionNepantla(e, "ERROR")
+        val el = tokens[tokenActual] ?: lista.getOrNull(indice)
+        val errores = e.optJSONArray("errores_pistas")
+        val err = (0 until (errores?.length() ?: 0)).mapNotNull { errores?.optJSONObject(it) }
+            .lastOrNull { it.optLong("token") == tokenActual }
+        sesionPropia = -1
+        siguientePedido = null
+        if (err == null || el == null) {
+            // Sin pista culpable: falla del motor mismo
+            RegistroErrores.anotar(context, "Motor Nepantla: ${e.optString("motivo")}")
+            DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.ERROR, "ERROR_FATAL_MOTOR",
+                "El motor no pudo seguir: ${e.optString("motivo")}", OrigenDiag.MOTOR, motor = MotoresDiag.NEPANTLA)
+            el?.let { decidirTrasError(it, CausasError.DESCONOCIDO, "MOTOR", e.optString("motivo"), enPreparacion = false) }
+            return
+        }
+        erroresAtendidos += tokenActual
+        registrarCausa(el, tokenActual, err)
+        RegistroErrores.anotar(context, "Motor Nepantla: ${err.optString("categoria")} en «${el.item.mediaMetadata.title}»")
+        decidirTrasError(el, err.optString("categoria", CausasError.DESCONOCIDO), err.optString("fase"), err.optString("mensaje"), enPreparacion = false)
+    }
+
+    // Reinicia la pista actual en la misma posición (sin gapless; caso raro)
+    private fun reiniciarActual(motivo: String) {
+        DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.INFO, "REINICIO_SESION", "Se reinicia la pista actual ($motivo)",
+            OrigenDiag.AUTOMATICO, datos = org.json.JSONObject().put("motivo", motivo).put("posicion_ms", posicionMs))
+        cerrarSesion(motivo)
+        arrancar(posicionMs)
+    }
+
     // El dispositivo de salida se fue (o cambió): sesión nueva en la misma posición,
     // respetando si estaba en pausa. Máximo 3 intentos en 10 s; después se pausa.
-    private fun recuperarSalida(e: org.json.JSONObject) {
+    private fun recuperarSalida(e: org.json.JSONObject?) {
         val ahora = android.os.SystemClock.elapsedRealtime()
         while (recuperaciones.isNotEmpty() && ahora - recuperaciones.first() > 10_000) recuperaciones.removeFirst()
-        DiagnosticoReproduccion.resumenSesionNepantla(e, "SALIDA_DESCONECTADA")
+        e?.let { DiagnosticoReproduccion.resumenSesionNepantla(it, "SALIDA_DESCONECTADA") }
         if (recuperaciones.size >= 3) {
             DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.ERROR, "RECUPERACION_FALLIDA",
-                "La salida se perdió varias veces seguidas; se pausa la reproducción", OrigenDiag.NEPANTLA_CORE)
+                "La salida se perdió varias veces seguidas; se pausa la reproducción", OrigenDiag.AUTOMATICO)
             RegistroErrores.anotar(context, "Motor Nepantla: la salida de audio se perdió varias veces seguidas")
             MotorNepantla.detenerSi(sesionPropia)
             sesionPropia = -1
+            siguientePedido = null
+            motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
             playWhenReady = false
             return
         }
         recuperaciones.addLast(ahora)
+        // La desconexión la produce el sistema; la reapertura la hace el reproductor solo
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.ADVERTENCIA, "RECUPERACION_SALIDA",
-            "La salida de audio se desconectó; se reabre en ${posicionMs} ms", OrigenDiag.NEPANTLA_CORE,
+            "La salida de audio se perdió; se reabre en ${posicionMs} ms", OrigenDiag.AUTOMATICO,
             org.json.JSONObject().put("posicion_ms", posicionMs).put("sesion_anterior", sesionPropia))
         MotorNepantla.detenerSi(sesionPropia)
         sesionPropia = -1
+        siguientePedido = null
         arrancar(posicionMs)
     }
 
@@ -153,16 +402,22 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         MotorNepantla.detenerSi(sesionPropia)
         sesionPropia = -1
+        siguientePedido = null
     }
 
+    // La sesión terminó sin pista encadenada (fin de la cola, o la siguiente no llegó a tiempo)
     private fun avanzar() {
         sesionPropia = -1
-        val siguiente = if (repeticion == Player.REPEAT_MODE_ONE) indice else nextMediaItemIndex
-        if (siguiente == C.INDEX_UNSET) {
-            terminado = true
-            playWhenReady = false
-            posicionMs = 0
+        siguientePedido = null
+        tokens[tokenActual]?.let { if (it !in fallidas) { fallidas.clear(); intentos.clear() } }
+        val siguiente = siguienteSinFallar()
+        if (siguiente == null) {
+            detenerCola(indice)
         } else {
+            DiagnosticoReproduccion.marcarTransicionInterna(
+                if (fallidas.isEmpty()) "FIN_DE_CANCION_SIN_ENCADENAR" else "SALTO_POR_ERROR",
+                if (siguiente == indice) "REPETICION_AUTOMATICA" else "CAMBIO_PISTA_AUTOMATICO"
+            )
             indice = siguiente
             posicionMs = 0
             arrancar(0)
@@ -174,13 +429,20 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val el = lista.getOrNull(indice) ?: return
         val uri = el.item.localConfiguration?.uri ?: return
         terminado = false
-        val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO, exclusivo = false, remuestreo = configRemuestreo())
+        siguientePedido = null
+        val token = nuevoToken(el)
+        val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO, exclusivo = false, remuestreo = configRemuestreo(), token = token)
         if (error != null) {
+            // Ni siquiera se pudo pasar el archivo al motor (Android no lo abrió)
             RegistroErrores.anotar(context, "Motor Nepantla no pudo abrir «${el.item.mediaMetadata.title}»: $error")
-            DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.ERROR, "APERTURA_FALLIDA", "El motor no pudo abrir la canción: $error", OrigenDiag.NEPANTLA_CORE)
             sesionPropia = -1
+            tokenActual = token
+            DiagnosticoReproduccion.registrar("ERROR_PISTA", NivelDiag.ERROR, CausasError.ERROR_LECTURA,
+                "No se pudo abrir el archivo: $error", OrigenDiag.APLICACION, pista = el.item.mediaId)
+            principal.post { decidirTrasError(el, CausasError.ERROR_LECTURA, "APERTURA", error, enPreparacion = false) }
             return
         }
+        tokenActual = token
         sesionPropia = MotorNepantla.ultimaSesion
         if (desdeMs > 0) MotorNepantla.buscar(desdeMs)
         if (!playWhenReady) MotorNepantla.pausar(true) else pedirFoco()
@@ -194,8 +456,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             e.optString("estado") !in setOf("COMPLETADO", "DETENIDO", "ERROR_FATAL", "VACIANDO")
     }
 
-    private fun pausarInterno() {
+    private fun pausarInterno(motivo: Int) {
         if (!playWhenReady) return
+        motivoPlayWhenReady = motivo
         playWhenReady = false
         MotorNepantla.pausar(true)
         invalidateState()
@@ -232,7 +495,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setAvailableCommands(comandos)
             .setPlaylist(playlist)
             .setCurrentMediaItemIndex(if (lista.isEmpty()) C.INDEX_UNSET else indice.coerceIn(0, lista.size - 1))
-            .setPlayWhenReady(playWhenReady, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+            .setPlayWhenReady(playWhenReady, motivoPlayWhenReady)
             .setPlaybackState(estado)
             .setRepeatMode(repeticion)
             .setShuffleModeEnabled(aleatorio)
@@ -246,6 +509,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- Órdenes de Media3 -----
     override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
         cerrarSesion("COLA_NUEVA")
+        fallidas.clear(); intentos.clear()
         lista.clear()
         lista.addAll(mediaItems.map { Elemento(it) })
         indice = if (startIndex == C.INDEX_UNSET) 0 else startIndex.coerceIn(0, (lista.size - 1).coerceAtLeast(0))
@@ -258,6 +522,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleAddMediaItems(index: Int, mediaItems: MutableList<MediaItem>): ListenableFuture<*> {
         lista.addAll(index, mediaItems.map { Elemento(it) })
         if (index <= indice && lista.size > mediaItems.size) indice += mediaItems.size
+        alCambiarCola()
         return Futures.immediateVoidFuture()
     }
 
@@ -267,6 +532,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         repeat(toIndex - fromIndex) { lista.removeAt(fromIndex) }
         lista.addAll(newIndex.coerceAtMost(lista.size), movidos)
         actual?.let { indice = lista.indexOf(it).coerceAtLeast(0) }
+        alCambiarCola()
         return Futures.immediateVoidFuture()
     }
 
@@ -282,7 +548,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             if (preparado) arrancar(0)
         } else {
             actual?.let { indice = lista.indexOf(it).coerceAtLeast(0) }
+            alCambiarCola()
         }
+        fallidas.retainAll(lista.toSet())
         return Futures.immediateVoidFuture()
     }
 
@@ -294,6 +562,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
         this.playWhenReady = playWhenReady
+        motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
         if (playWhenReady) {
             if (terminado) { indice = 0; posicionMs = 0; terminado = false }
             if (preparado && sesionViva()) { MotorNepantla.pausar(false); pedirFoco() }
@@ -307,8 +576,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         val destino = if (positionMs == C.TIME_UNSET) 0 else positionMs
         if (mediaItemIndex == indice && sesionViva()) {
-            MotorNepantla.buscar(destino)
             posicionMs = destino
+            // Si el decodificador ya va en la siguiente pista, el motor no puede buscar: se reinicia
+            if (!MotorNepantla.buscar(destino)) reiniciarActual("BUSQUEDA_DURANTE_TRANSICION")
         } else {
             cerrarSesion("CAMBIO_DE_CANCION")
             indice = mediaItemIndex.coerceIn(0, (lista.size - 1).coerceAtLeast(0))
@@ -320,12 +590,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun handleSetRepeatMode(repeatMode: Int): ListenableFuture<*> {
         repeticion = repeatMode
+        alCambiarCola()
         return Futures.immediateVoidFuture()
     }
 
     override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> {
         aleatorio = shuffleModeEnabled
+        alCambiarCola()
         return Futures.immediateVoidFuture()
+    }
+
+    // La siguiente puede haber cambiado: se revisa cuando Media3 ya tomó el estado nuevo
+    private fun alCambiarCola() {
+        principal.post { if (sesionViva()) revisarSiguiente() }
     }
 
     override fun handleStop(): ListenableFuture<*> {
@@ -337,6 +614,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun handleRelease(): ListenableFuture<*> {
         principal.removeCallbacks(sondeo)
+        DiagnosticoReproduccion.resolverToken = null
         cerrarSesion("LIBERADO")
         runCatching { context.unregisterReceiver(receptorRuido) }
         audioManager?.abandonAudioFocusRequest(solicitudFoco)

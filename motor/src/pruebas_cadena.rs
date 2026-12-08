@@ -1,0 +1,433 @@
+//! Pruebas de integración de la cadena de pistas (gapless) en la PC.
+//!
+//! La salida de Android se sustituye por una salida SIMULADA: un hilo que llama al
+//! mismo `llenar()` del callback real a ritmo constante y guarda exactamente los
+//! frames que consumió. Así se comprueba la continuidad muestra por muestra:
+//! lo que "sonó" debe ser A seguido de B, sin ceros agregados, sin pérdidas ni
+//! duplicados, y sin reabrir la salida cuando no hace falta.
+
+use std::io::Cursor;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use ringbuf::traits::Observer;
+use ringbuf::HeapCons;
+
+use crate::contratos::{EstadoPipeline, ErrorMotor, InfoSalida};
+use crate::decodificador::{self, Entrega, LectorContado};
+use crate::diagnostico::eventos::registro;
+use crate::diagnostico::metricas::Metricas;
+use crate::remuestreo::{CalidadSoxr, FaseSoxr, Remuestreador};
+use crate::salida::{llenar, Backend, Compartido, FlujoActivo, Peticion};
+use crate::sesion::{correr_cadena, Fuente, Sesion};
+
+// ---------- Archivos de prueba ----------
+
+/// WAV PCM 16 bits estéreo. Cada frame es distinto (patrón con semilla) para que
+/// un hueco, una pérdida o una repetición se noten al comparar.
+fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32>) -> Vec<u8> {
+    let declarados = frames_declarados.unwrap_or(frames);
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + declarados * 4).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&frecuencia.to_le_bytes());
+    v.extend_from_slice(&(frecuencia * 4).to_le_bytes());
+    v.extend_from_slice(&4u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(declarados * 4).to_le_bytes());
+    for i in 0..frames as i32 {
+        // Nunca cero: un cero en la salida solo puede venir de un hueco
+        let l = ((i.wrapping_mul(37).wrapping_add(semilla)) % 20000 + 1000) as i16;
+        let r = -l;
+        v.extend_from_slice(&l.to_le_bytes());
+        v.extend_from_slice(&r.to_le_bytes());
+    }
+    v
+}
+
+fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
+    let tam = bytes.len() as u64;
+    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into() }
+}
+
+/// Lo que entrega el decodificador para un archivo (Float32 estéreo): la referencia
+fn decodificado(bytes: &[u8], extension: &str) -> Vec<f32> {
+    let f = fuente(0, bytes.to_vec(), extension);
+    let mut a = decodificador::abrir(f.lector, extension).unwrap();
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA));
+    let mut salida = Vec::new();
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, c) = e {
+            let mut est = Vec::new();
+            crate::contratos::a_estereo(x, c, &mut est);
+            salida.extend_from_slice(&est);
+        }
+        true
+    }, |_, _, _| {});
+    salida
+}
+
+/// Lo que produce el remuestreador para una pista completa (con su vaciado)
+fn remuestreado(pcm: &[f32], r: Remuestreador, de: u32, a: u32) -> Vec<f32> {
+    let mut c = crate::remuestreo::crear(r, de, a).unwrap().unwrap();
+    let mut out = Vec::new();
+    for bloque in pcm.chunks(4096) {
+        c.procesar(bloque, &mut out).unwrap();
+    }
+    c.vaciar(&mut out).unwrap();
+    out
+}
+
+// ---------- Salida simulada ----------
+
+/// Una apertura de la salida y lo que consumió
+struct Apertura {
+    frecuencia: u32,
+    consumido: Vec<f32>,
+}
+
+type Registro = Arc<Mutex<Vec<Apertura>>>;
+
+struct FlujoSimulado {
+    parar: Arc<AtomicBool>,
+    hilo: Option<JoinHandle<()>>,
+}
+
+impl FlujoActivo for FlujoSimulado {
+    fn subdesbordamientos_backend(&self) -> Option<i32> { None }
+}
+
+impl Drop for FlujoSimulado {
+    fn drop(&mut self) {
+        self.parar.store(true, Relaxed);
+        if let Some(h) = self.hilo.take() { let _ = h.join(); }
+    }
+}
+
+/// Callbacks de 480 frames cada 2 ms (≈ 5 veces el tiempo real a 48 kHz)
+fn abrir_simulada(reg: Registro) -> impl FnMut(Peticion, HeapCons<f32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    move |p: Peticion, mut cons: HeapCons<f32>, comp: Arc<Compartido>| {
+        let indice = {
+            let mut r = reg.lock().unwrap();
+            r.push(Apertura { frecuencia: p.frecuencia, consumido: Vec::new() });
+            r.len() - 1
+        };
+        let parar = Arc::new(AtomicBool::new(false));
+        let (parar_h, reg_h) = (parar.clone(), reg.clone());
+        let hilo = std::thread::spawn(move || {
+            let mut d = vec![0.0f32; 480 * 2];
+            while !parar_h.load(Relaxed) {
+                let antes = comp.posicion_frames.load(Relaxed);
+                llenar(&mut d, &mut cons, &comp);
+                let leidos = (comp.posicion_frames.load(Relaxed) - antes) as usize;
+                if leidos > 0 {
+                    reg_h.lock().unwrap()[indice].consumido.extend_from_slice(&d[..leidos * 2]);
+                }
+                let _ = cons.occupied_len();
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let info = InfoSalida {
+            backend: "SIMULADA".into(),
+            frecuencia_solicitada: Some(p.frecuencia),
+            frecuencia_aceptada: Some(p.frecuencia),
+            modo_compartido: Some("COMPARTIDO".into()),
+            ..Default::default()
+        };
+        Ok((Box::new(FlujoSimulado { parar, hilo: Some(hilo) }) as Box<dyn FlujoActivo>, info))
+    }
+}
+
+/// Corre la sesión en un hilo con la salida simulada
+fn arrancar(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>) -> (Registro, JoinHandle<()>) {
+    let reg: Registro = Arc::new(Mutex::new(Vec::new()));
+    let (s2, reg2) = (s.clone(), reg.clone());
+    let h = std::thread::spawn(move || {
+        let mut abrir = abrir_simulada(reg2);
+        correr_cadena(s2, primera, mezclador, &mut abrir);
+    });
+    (reg, h)
+}
+
+fn esperar_fin(s: &Sesion, h: JoinHandle<()>) {
+    let limite = Instant::now() + Duration::from_secs(60);
+    while !s.estado().es_final() {
+        assert!(Instant::now() < limite, "la sesión no terminó (¿bloqueo?): estado {:?}", s.estado());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    h.join().unwrap();
+}
+
+fn esperar(cond: impl Fn() -> bool, que: &str) {
+    let limite = Instant::now() + Duration::from_secs(20);
+    while !cond() {
+        assert!(Instant::now() < limite, "tiempo agotado esperando: {que}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn codigos(s: &Sesion) -> Vec<&'static str> {
+    registro().de_sesion(s.id).iter().map(|e| e.codigo).collect()
+}
+
+fn sin_remuestreo() -> Arc<Sesion> {
+    Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno)
+}
+
+const SOXR: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false };
+
+fn comparar(obtenido: &[f32], esperado: &[f32], que: &str) {
+    assert_eq!(obtenido.len(), esperado.len(), "{que}: {} frames obtenidos, {} esperados", obtenido.len() / 2, esperado.len() / 2);
+    if let Some(i) = obtenido.iter().zip(esperado).position(|(a, b)| a != b) {
+        panic!("{que}: difiere en la muestra {i} (frame {}): {} ≠ {}", i / 2, obtenido[i], esperado[i]);
+    }
+}
+
+// ---------- Pruebas ----------
+
+#[test]
+fn gapless_misma_frecuencia_es_continuo_muestra_por_muestra() {
+    let (a, b) = (wav(44_100, 30_000, 1, None), wav(44_100, 25_000, 777, None));
+    let esperado = [decodificado(&a, "wav"), decodificado(&b, "wav")].concat();
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "la salida se abrió más de una vez");
+    assert_eq!(r[0].frecuencia, 44_100);
+    comparar(&r[0].consumido, &esperado, "A+B");
+    // Ningún cero: el patrón nunca vale 0, así que no hubo silencio agregado
+    assert!(r[0].consumido.iter().all(|x| *x != 0.0));
+    assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(s.token_actual.load(Relaxed), 2);
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0]["tipo"], "GAPLESS");
+    assert_eq!(t[0]["continuidad"], "CONTINUA");
+    assert_eq!(t[0]["bit_perfecta"], true);
+    let c = codigos(&s);
+    for e in ["PREPARACION_PISTA_SIGUIENTE", "PREPARACION_PISTA_COMPLETADA", "TRANSICION_INICIADA", "CAMBIO_DECODIFICADOR", "TRANSICION_COMPLETADA"] {
+        assert!(c.contains(&e), "falta el evento {e}");
+    }
+    assert!(!c.contains(&"REINICIALIZACION_BACKEND"));
+}
+
+#[test]
+fn tres_pistas_cortas_seguidas_sin_huecos() {
+    // Pistas más cortas que el búfer: varias fronteras pendientes a la vez
+    let pistas: Vec<Vec<u8>> = (0..3).map(|i| wav(48_000, 9_000 + i * 1_000, i as i32 * 101, None)).collect();
+    let esperado: Vec<f32> = pistas.iter().flat_map(|p| decodificado(p, "wav")).collect();
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, pistas[1].clone(), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, pistas[0].clone(), "wav"), Some(48_000));
+    // La "app" prepara la tercera cuando el decodificador toma la segunda
+    esperar(|| s.token_decodificando.load(Relaxed) == 2, "decodificador en la pista 2");
+    s.preparar_siguiente(fuente(3, pistas[2].clone(), "wav"));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    comparar(&r[0].consumido, &esperado, "A+B+C");
+    assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+    assert_eq!(s.token_actual.load(Relaxed), 3);
+    assert_eq!(s.transiciones.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn otra_frecuencia_sin_remuestreo_reabre_la_salida_y_no_lo_llama_gapless() {
+    let (a, b) = (wav(44_100, 30_000, 5, None), wav(48_000, 20_000, 9, None));
+    let (ea, eb) = (decodificado(&a, "wav"), decodificado(&b, "wav"));
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.iter().map(|x| x.frecuencia).collect::<Vec<_>>(), vec![44_100, 48_000]);
+    // Cada pista completa y sin tocar (bit a bit), cada una en su salida
+    comparar(&r[0].consumido, &ea, "A a 44.1 kHz");
+    comparar(&r[1].consumido, &eb, "B a 48 kHz");
+    assert!(codigos(&s).contains(&"REINICIALIZACION_BACKEND"));
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["tipo"], "REINICIALIZACION_BACKEND");
+    assert_eq!(t[0]["continuidad"], "INTERRUMPIDA");
+    assert_eq!(t[0]["bit_perfecta"], true);
+    assert!(t[0]["corte_medido_ms"].is_u64());
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+}
+
+#[test]
+fn con_remuestreo_las_frecuencias_distintas_siguen_siendo_gapless() {
+    // A ya está a 48 kHz (no se convierte); B está a 44.1 kHz y SoXr la lleva a 48 kHz
+    let (a, b) = (wav(48_000, 30_000, 3, None), wav(44_100, 30_000, 4, None));
+    let ea = decodificado(&a, "wav");
+    let eb = remuestreado(&decodificado(&b, "wav"), SOXR, 44_100, 48_000);
+    let s = Sesion::nueva(Backend::AAudio, false, SOXR);
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "con remuestreo no hace falta reabrir la salida");
+    assert_eq!(r[0].frecuencia, 48_000);
+    // A intacta, y B exactamente lo que da SoXr para ella sola (sin pérdidas ni duplicados)
+    comparar(&r[0].consumido[..ea.len()], &ea, "A sin convertir");
+    comparar(&r[0].consumido[ea.len()..], &eb, "B convertida");
+    assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["tipo"], "GAPLESS");
+    assert_eq!(t[0]["bit_perfecta"], false, "una pista remuestreada no puede declararse bit-perfect");
+    assert!(codigos(&s).contains(&"RECONFIGURACION_FORMATO"));
+}
+
+#[test]
+fn cancelar_la_siguiente_termina_con_la_actual() {
+    let (a, b) = (wav(44_100, 30_000, 1, None), wav(44_100, 30_000, 2, None));
+    let ea = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    assert!(s.cancelar_siguiente());
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &ea, "solo A");
+    assert_eq!(s.token_actual.load(Relaxed), 1);
+    assert!(codigos(&s).contains(&"PREPARACION_CANCELADA"));
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+}
+
+#[test]
+fn reemplazar_la_siguiente_usa_la_nueva() {
+    let (a, b, c) = (wav(44_100, 30_000, 1, None), wav(44_100, 10_000, 2, None), wav(44_100, 12_000, 3, None));
+    let esperado = [decodificado(&a, "wav"), decodificado(&c, "wav")].concat();
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    s.preparar_siguiente(fuente(3, c, "wav")); // la cola cambió
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A+C");
+    assert_eq!(s.token_actual.load(Relaxed), 3);
+}
+
+/// Descriptores abiertos del proceso (Linux): para ver que no se quedan archivos abiertos
+fn descriptores_abiertos() -> usize {
+    std::fs::read_dir("/proc/self/fd").map(|d| d.count()).unwrap_or(0)
+}
+
+#[test]
+fn opus_real_falla_como_codec_no_soportado_y_la_cadena_sigue() {
+    let opus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono.opus");
+    assert!(opus.exists(), "falta pruebas/tono.opus (Opus válido hecho con ffmpeg/libopus)");
+    let (a, c) = (wav(44_100, 88_200, 1, None), wav(44_100, 20_000, 3, None));
+    let esperado = [decodificado(&a, "wav"), decodificado(&c, "wav")].concat();
+    let s = sin_remuestreo();
+    let fds_antes = descriptores_abiertos();
+    let archivo = std::fs::File::open(&opus).unwrap();
+    s.preparar_siguiente(crate::sesion::fuente_de_archivo(&s, archivo, "opus".into(), 2));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    // 1) Se detecta y se clasifica sin bloquear nada
+    esperar(|| s.foto()["siguiente"]["estado"] == "FALLIDA", "preparación del Opus fallida");
+    let f = s.foto();
+    assert_eq!(f["siguiente"]["error"]["categoria"], "CODEC_NO_SOPORTADO");
+    assert_eq!(f["siguiente"]["error"]["fase"], "PREPARACION");
+    assert!(f["siguiente"]["error"]["mensaje"].as_str().unwrap().contains("Opus"));
+    // 2) Los recursos se liberaron (el archivo .opus ya está cerrado)
+    assert!(descriptores_abiertos() <= fds_antes + 1, "quedó un descriptor abierto");
+    // 3) La "app" salta la pista y prepara la que sigue
+    s.preparar_siguiente(fuente(3, c, "wav"));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A + C (el Opus se saltó)");
+    assert_eq!(s.token_actual.load(Relaxed), 3);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let errores = s.errores_pistas.lock().unwrap();
+    assert!(errores.iter().any(|e| e.token == 2 && e.categoria == "CODEC_NO_SOPORTADO"));
+    assert!(codigos(&s).contains(&"PREPARACION_FALLIDA"));
+}
+
+#[test]
+fn opus_como_primera_pista_falla_sin_abrir_la_salida() {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono.opus")).unwrap();
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "opus"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+    assert!(reg.lock().unwrap().is_empty(), "no debió abrir la salida");
+    let e = s.errores_pistas.lock().unwrap();
+    assert_eq!(e[0].categoria, "CODEC_NO_SOPORTADO");
+    assert_eq!(e[0].fase, "APERTURA");
+}
+
+#[test]
+fn pista_truncada_suena_lo_legible_y_la_cadena_sigue() {
+    // B declara 30 000 frames pero solo trae 20 000
+    let (a, b, c) = (wav(44_100, 30_000, 1, None), wav(44_100, 20_000, 2, Some(30_000)), wav(44_100, 15_000, 3, None));
+    let esperado = [decodificado(&a, "wav"), decodificado(&b, "wav"), decodificado(&c, "wav")].concat();
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.token_decodificando.load(Relaxed) == 2, "decodificador en la pista 2");
+    s.preparar_siguiente(fuente(3, c, "wav"));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A + B (lo legible) + C");
+    let e = s.errores_pistas.lock().unwrap();
+    assert!(e.iter().any(|x| x.token == 2 && x.categoria == "ARCHIVO_CORRUPTO" && x.fase == "DECODIFICACION"));
+    assert_eq!(s.estado(), EstadoPipeline::Completado, "un archivo truncado no es un error fatal");
+}
+
+#[test]
+fn busqueda_durante_la_transicion_se_rechaza_y_dentro_de_la_pista_funciona() {
+    let (a, b) = (wav(44_100, 88_200, 1, None), wav(44_100, 30_000, 2, None));
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    // Dentro de la pista: se acepta
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    assert!(s.buscar(500));
+    esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida");
+    esperar(|| s.posicion_ms() >= 500, "posición después de buscar");
+    // Con la siguiente ya en el decodificador: se rechaza (la app reinicia la sesión)
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    esperar(|| s.transicion_pendiente(), "transición pendiente");
+    assert!(!s.buscar(100));
+    assert!(codigos(&s).contains(&"BUSQUEDA_RECHAZADA"));
+    esperar_fin(&s, h);
+    assert_eq!(s.token_actual.load(Relaxed), 2);
+}
+
+#[test]
+fn detener_a_media_preparacion_no_bloquea() {
+    let (a, b) = (wav(44_100, 88_200, 1, None), wav(44_100, 30_000, 2, None));
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    s.parar.store(true, Relaxed);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Detenido);
+}
+
+#[test]
+fn mp3_con_encabezado_lame_respeta_retardo_y_relleno() {
+    // 1 s a 44.1 kHz codificado con LAME (ffmpeg/libmp3lame): el contenedor declara
+    // retardo y relleno, y Symphonia los recorta. No se inventa nada.
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono-lame.mp3")).unwrap();
+    let f = fuente(1, bytes.clone(), "mp3");
+    let a = decodificador::abrir(f.lector, "mp3").unwrap();
+    assert!(a.retardo_codificador.is_some(), "el MP3 de LAME declara retardo");
+    let g = crate::sesion::datos_gapless(&a);
+    assert_eq!(g["metadatos_gapless"], "DECLARADOS_POR_EL_CONTENEDOR");
+    let frames = decodificado(&bytes, "mp3").len() / 2;
+    assert_eq!(frames, 44_100, "con el recorte quedan exactamente los frames originales");
+}
+
+#[test]
+fn wav_no_declara_metadatos_gapless() {
+    let f = fuente(1, wav(44_100, 1_000, 1, None), "wav");
+    let a = decodificador::abrir(f.lector, "wav").unwrap();
+    assert_eq!(crate::sesion::datos_gapless(&a)["metadatos_gapless"], "NO_DISPONIBLES");
+}

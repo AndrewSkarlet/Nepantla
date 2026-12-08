@@ -13,8 +13,18 @@ import org.json.JSONObject
 
 enum class NivelDiag { INFO, ADVERTENCIA, ERROR }
 
-// Quién produjo el evento
-enum class OrigenDiag { APP, SISTEMA, NEPANTLA_CORE, EXOPLAYER }
+// Quién ORIGINÓ el evento (esquema 5). El motor que lo informó va aparte (campo "motor").
+//  USUARIO     una acción manual (tocar, notificación, audífonos con botón)
+//  SISTEMA     Android: foco de audio, dispositivos que entran o salen
+//  MOTOR       lo que el motor de audio observa por sí mismo (subdesbordamientos, errores)
+//  AUTOMATICO  operaciones que el reproductor hace solo (gapless, saltar una pista mala)
+//  APLICACION  la app y la grabación misma (cambio de motor por ajustes internos, etc.)
+enum class OrigenDiag { USUARIO, SISTEMA, MOTOR, AUTOMATICO, APLICACION }
+
+object MotoresDiag {
+    const val NEPANTLA = "NEPANTLA_CORE"
+    const val EXOPLAYER = "EXOPLAYER"
+}
 
 class EventoDiag(
     val tMs: Long,               // ms desde que empezó la grabación (reloj monotónico)
@@ -23,16 +33,114 @@ class EventoDiag(
     val codigo: String,
     val descripcion: String,
     val origen: OrigenDiag,
-    val datos: JSONObject? = null
+    val datos: JSONObject? = null,
+    val motor: String? = null,   // motor activo cuando pasó (null = no aplica)
+    val sesion: Long? = null,    // sesión del motor Nepantla, si aplica
+    val pista: String? = null    // media_id de la canción a la que se refiere
 ) {
     fun aJson(): JSONObject = JSONObject().apply {
         put("t_ms", tMs)
-        put("categoria", categoria)
-        put("nivel", nivel.name)
         put("origen", origen.name)
+        put("motor", motor ?: JSONObject.NULL)
+        put("sesion", sesion ?: JSONObject.NULL)
+        put("pista", pista ?: JSONObject.NULL)
+        put("nivel", nivel.name)
+        put("categoria", categoria)
         put("codigo", codigo)
         put("descripcion", descripcion)
         if (datos != null) put("datos", datos)
+    }
+}
+
+// ---------- Quién originó cada evento del reproductor ----------
+// Reglas puras (probadas en la PC). Los números son las constantes de Player de Media3.
+
+// Cambio que el reproductor hizo por su cuenta (gapless, saltar una pista mala, cambio de motor)
+class TransicionInterna(val motivo: String, val codigo: String, val origen: OrigenDiag)
+
+data class Atribucion(val codigo: String, val origen: OrigenDiag, val motivo: String)
+
+object AtribucionEventos {
+    // Player.MEDIA_ITEM_TRANSITION_REASON_*: 0 REPEAT, 1 AUTO, 2 SEEK, 3 PLAYLIST_CHANGED
+    fun cambioDePista(reason: Int, interna: TransicionInterna?): Atribucion = when {
+        interna != null -> Atribucion(interna.codigo, interna.origen, interna.motivo)
+        reason == 1 -> Atribucion("CAMBIO_PISTA_AUTOMATICO", OrigenDiag.AUTOMATICO, "FIN_DE_CANCION")
+        reason == 0 -> Atribucion("REPETICION_AUTOMATICA", OrigenDiag.AUTOMATICO, "REPETIR_CANCION")
+        reason == 2 -> Atribucion("CAMBIO_PISTA_USUARIO", OrigenDiag.USUARIO, "SALTO_PEDIDO")
+        else -> Atribucion("COLA_REEMPLAZADA", OrigenDiag.USUARIO, "COLA_NUEVA")
+    }
+
+    // Player.PLAY_WHEN_READY_CHANGE_REASON_*: 1 USER_REQUEST, 2 AUDIO_FOCUS_LOSS,
+    // 3 AUDIO_BECOMING_NOISY, 4 REMOTE, 5 END_OF_MEDIA_ITEM, 6 SUPPRESSED_TOO_LONG
+    fun playWhenReady(reproducir: Boolean, reason: Int): Atribucion {
+        val (origen, motivo) = when (reason) {
+            1 -> OrigenDiag.USUARIO to "USUARIO"
+            4 -> OrigenDiag.USUARIO to "CONTROL_REMOTO"
+            2 -> OrigenDiag.SISTEMA to "PERDIDA_DE_FOCO"
+            3 -> OrigenDiag.SISTEMA to "AUDIFONOS_DESCONECTADOS"
+            5 -> OrigenDiag.AUTOMATICO to "FIN_DE_CANCION"
+            6 -> OrigenDiag.SISTEMA to "SUPRIMIDO_DEMASIADO"
+            else -> OrigenDiag.SISTEMA to "OTRO"
+        }
+        val sufijo = when (origen) { OrigenDiag.USUARIO -> "USUARIO"; OrigenDiag.SISTEMA -> "SISTEMA"; else -> "AUTOMATICA" }
+        return Atribucion((if (reproducir) "REANUDACION_" else "PAUSA_") + sufijo, origen, motivo)
+    }
+
+    // Player.DISCONTINUITY_REASON_SEEK = 1. Un salto a otra canción ya es "cambio de pista": null.
+    fun busqueda(reason: Int, mismaCancion: Boolean, interna: TransicionInterna?): Atribucion? = when {
+        reason != 1 || !mismaCancion -> null
+        interna != null -> Atribucion("BUSQUEDA_AUTOMATICA", interna.origen, interna.motivo)
+        else -> Atribucion("SEEK_USUARIO", OrigenDiag.USUARIO, "USUARIO")
+    }
+}
+
+// ---------- Errores de pista: causa y qué hacer ----------
+
+object CausasError {
+    const val CODEC_NO_SOPORTADO = "CODEC_NO_SOPORTADO"
+    const val ARCHIVO_CORRUPTO = "ARCHIVO_CORRUPTO"
+    const val ERROR_LECTURA = "ERROR_LECTURA"
+    const val ERROR_INICIALIZACION_DECODIFICADOR = "ERROR_INICIALIZACION_DECODIFICADOR"
+    const val ERROR_DECODIFICACION = "ERROR_DECODIFICACION"
+    const val ERROR_SALIDA_AUDIO = "ERROR_SALIDA_AUDIO"
+    const val DESCONOCIDO = "DESCONOCIDO"
+
+    // Códigos de PlaybackException de Media3 (ExoPlayer) → causa
+    fun deExoPlayer(codigo: Int): String = when (codigo) {
+        4004, 4005, 3003, 3004 -> CODEC_NO_SOPORTADO   // DECODING_FORMAT_EXCEEDS_CAPABILITIES / _UNSUPPORTED, PARSING_*_UNSUPPORTED
+        3001, 3002 -> ARCHIVO_CORRUPTO                  // PARSING_CONTAINER_MALFORMED / MANIFEST_MALFORMED
+        in 2000..2999 -> ERROR_LECTURA                  // IO_*
+        4001, 4006 -> ERROR_INICIALIZACION_DECODIFICADOR // DECODER_INIT_FAILED / DECODING_RESOURCES_RECLAIMED
+        4002, 4003 -> ERROR_DECODIFICACION              // DECODER_QUERY_FAILED / DECODING_FAILED
+        in 5000..5999 -> ERROR_SALIDA_AUDIO             // AUDIO_TRACK_*
+        else -> DESCONOCIDO
+    }
+}
+
+// Qué hacer con una pista que falló (reglas acordadas):
+//  - códec no soportado, inicialización, decodificación, corrupto → saltar sin reintentos
+//  - error de lectura → un único reintento, luego saltar
+//  - error de salida → no es culpa de la pista: reabrir la salida
+// La cola nunca se detiene por acumular errores; solo si TODAS las restantes fallaron.
+enum class AccionRecuperacion { REINTENTO, SALTO_DE_PISTA, REABRIR_SALIDA }
+
+object PoliticaErrores {
+    fun decidir(causa: String, intentosPrevios: Int): AccionRecuperacion = when (causa) {
+        CausasError.ERROR_SALIDA_AUDIO -> AccionRecuperacion.REABRIR_SALIDA
+        CausasError.ERROR_LECTURA -> if (intentosPrevios < 1) AccionRecuperacion.REINTENTO else AccionRecuperacion.SALTO_DE_PISTA
+        else -> AccionRecuperacion.SALTO_DE_PISTA
+    }
+
+    // Siguiente índice que no haya fallado en esta vuelta. `siguienteDe` es el orden de la
+    // cola (repetición/aleatorio). Devuelve null si no hay más o si TODAS las restantes fallaron.
+    fun siguienteSinFallar(desde: Int, total: Int, fallidas: Set<Int>, siguienteDe: (Int) -> Int?): Int? {
+        var i = desde
+        repeat(total) {
+            val n = siguienteDe(i) ?: return null
+            if (n !in fallidas) return n
+            i = n
+        }
+        return null
     }
 }
 
@@ -140,8 +248,24 @@ object InstantaneaAudio {
         val tipoSolicitado = solicitado?.textoONulo("tipo")
         val activo = rem?.textoONulo("estado") == "ACTIVO"
         val dispositivoId = sal?.largoONulo("dispositivo_id")?.toInt()
+        val siguiente = foto?.optJSONObject("siguiente")
+        val ultima = foto?.optJSONArray("transiciones")?.let { t -> if (t.length() > 0) t.optJSONObject(t.length() - 1) else null }
+        val gapless = foto?.optJSONObject("gapless_pista")
         return JSONObject().apply {
             put("motor_activo", MOTOR_NEPANTLA)
+            // Gapless: lo que informa el motor de la pista siguiente y de la última transición
+            put("transiciones", JSONObject().apply {
+                put("siguiente", n(siguiente?.textoONulo("estado")))
+                put("ms_preparacion", n(siguiente?.largoONulo("ms_preparacion")))
+                put("ultima_tipo", n(ultima?.textoONulo("tipo")))
+                put("ultima_continuidad", n(ultima?.textoONulo("continuidad")))
+                put("ultima_bit_perfecta", if (ultima == null || !ultima.has("bit_perfecta")) JSONObject.NULL else ultima.optBoolean("bit_perfecta"))
+                put("ultima_corte_ms", n(ultima?.largoONulo("corte_medido_ms")))
+                put("ultima_subdesbordamientos", n(ultima?.largoONulo("subdesbordamientos_motor_durante")))
+                put("metadatos_gapless", n(gapless?.textoONulo("metadatos_gapless")))
+                put("retardo_codificador_frames", n(gapless?.largoONulo("retardo_codificador_frames")))
+                put("relleno_codificador_frames", n(gapless?.largoONulo("relleno_codificador_frames")))
+            })
             put("sesion_motor", n(foto?.largoONulo("sesion")))
             put("estado_motor", n(foto?.textoONulo("estado")))
             put("archivo", JSONObject().apply {
@@ -209,6 +333,13 @@ object InstantaneaAudio {
             buferFrames * 1000.0 / d.pistaFrecuenciaHz else null
         return JSONObject().apply {
             put("motor_activo", MOTOR_EXOPLAYER)
+            // ExoPlayer hace gapless por su cuenta (Media3) y no expone estos datos
+            put("transiciones", JSONObject().apply {
+                listOf("siguiente", "ms_preparacion", "ultima_tipo", "ultima_continuidad", "ultima_bit_perfecta",
+                    "ultima_corte_ms", "ultima_subdesbordamientos", "metadatos_gapless",
+                    "retardo_codificador_frames", "relleno_codificador_frames").forEach { put(it, JSONObject.NULL) }
+                put("nota", "ExoPlayer encadena las pistas por su cuenta y no informa estos datos")
+            })
             put("archivo", JSONObject().apply {
                 put("contenedor", n(d.contenedorMime))
                 put("codec", n(d.codecMime))
@@ -267,7 +398,9 @@ object InstantaneaAudio {
 object InformeReproduccion {
     // Evoluciona el esquema 3 del Laboratorio: mismas secciones de app/dispositivo,
     // más instantáneas y una línea de tiempo de eventos.
-    const val VERSION_ESQUEMA = 4
+    // 5: cada evento lleva origen (USUARIO/SISTEMA/MOTOR/AUTOMATICO/APLICACION), motor,
+    //    sesión y pista; los informes de esquema 4 se migran al leerlos (migrar()).
+    const val VERSION_ESQUEMA = 5
     const val TIPO = "NEPANTLA_DIAGNOSTICO_REPRODUCCION"
     const val EXTENSION = "nadreport"
 
@@ -307,6 +440,38 @@ object InformeReproduccion {
             })
             put("eventos", eventos)
         }
+    }
+
+    // Informes viejos (esquema 4) → esquema 5. En el 4, "origen" mezclaba quién lo
+    // originó con qué motor lo informó: APP / SISTEMA / NEPANTLA_CORE / EXOPLAYER.
+    // No se inventa nada: lo que no se puede saber queda en null.
+    fun migrar(original: JSONObject): JSONObject {
+        val version = original.optInt("schema_version", VERSION_ESQUEMA)
+        if (version >= VERSION_ESQUEMA) return original
+        val j = JSONObject(original.toString())
+        val motorInicial = j.textoONulo("motor_inicial")
+        j.optJSONArray("eventos")?.let { eventos ->
+            for (i in 0 until eventos.length()) {
+                val e = eventos.optJSONObject(i) ?: continue
+                val viejo = e.optString("origen")
+                val (origen, motor) = when (viejo) {
+                    "NEPANTLA_CORE" -> "MOTOR" to "NEPANTLA_CORE"
+                    "EXOPLAYER" -> "MOTOR" to "EXOPLAYER"
+                    "SISTEMA" -> "SISTEMA" to null
+                    else -> "APLICACION" to null // "APP": no se puede saber si fue el usuario
+                }
+                e.put("origen", origen)
+                e.put("motor", motor ?: JSONObject.NULL)
+                e.put("sesion", e.optJSONObject("datos")?.largoONulo("sesion_motor") ?: JSONObject.NULL)
+                e.put("pista", e.optJSONObject("datos")?.optJSONObject("cancion")?.textoONulo("media_id") ?: JSONObject.NULL)
+                e.put("origen_v4", viejo)
+            }
+        }
+        j.put("schema_version", VERSION_ESQUEMA)
+        j.put("migrado_desde", version)
+        j.put("nota_migracion", "Esquema $version → $VERSION_ESQUEMA: el origen «APP» quedó como APLICACION porque el esquema $version no distinguía al usuario de las operaciones automáticas" +
+            (motorInicial?.let { "; motor inicial $it" } ?: ""))
+        return j
     }
 
     // Copia para compartir: sin títulos, artistas ni nombres de archivo salvo que se pida.
@@ -352,7 +517,7 @@ object InformeReproduccion {
         listOf("instantanea_inicial" to "Al empezar", "instantanea_final" to "Al terminar").forEach { (clave, titulo) ->
             val i = j.optJSONObject(clave) ?: return@forEach
             appendLine("== $titulo (${i.optString("motor_activo")}) ==")
-            listOf("archivo", "decodificador", "motor", "remuestreador", "salida").forEach { s ->
+            listOf("archivo", "decodificador", "motor", "remuestreador", "salida", "transiciones").forEach { s ->
                 i.optJSONObject(s)?.let { o ->
                     append("$s: ")
                     appendLine(o.keys().asSequence().joinToString(" · ") { k -> "$k=${if (o.isNull(k)) "No disponible" else o.opt(k)}" })
@@ -363,7 +528,8 @@ object InformeReproduccion {
         j.optJSONArray("eventos")?.let { e ->
             appendLine("== Eventos (${e.length()}) ==")
             for (x in 0 until e.length()) e.getJSONObject(x).let {
-                appendLine("${it.optLong("t_ms").toString().padStart(8)} ms  ${it.optString("nivel").padEnd(11)} ${it.optString("origen").padEnd(13)} ${it.optString("categoria").padEnd(13)} ${it.optString("codigo")}: ${it.optString("descripcion")}")
+                val motor = when (it.optString("motor")) { "NEPANTLA_CORE" -> "Core"; "EXOPLAYER" -> "Exo"; else -> "-" }
+                appendLine("${it.optLong("t_ms").toString().padStart(8)} ms  ${it.optString("nivel").padEnd(11)} ${it.optString("origen").padEnd(10)} ${motor.padEnd(4)} ${it.optString("categoria").padEnd(13)} ${it.optString("codigo")}: ${it.optString("descripcion")}")
             }
         }
     }

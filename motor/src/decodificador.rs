@@ -61,6 +61,11 @@ pub struct Abierto {
     pub info: InfoOrigen,
     pub pista: u32,
     pub base_tiempo: Option<TimeBase>,
+    /// Encoder delay / padding que declara el contenedor (None = no lo declara).
+    /// Symphonia los recorta al decodificar cuando existen (MP3 con LAME, Vorbis);
+    /// el motor nunca los inventa.
+    pub retardo_codificador: Option<u32>,
+    pub relleno_codificador: Option<u32>,
 }
 
 /// Lo que el decodificador entrega a la sesión
@@ -83,7 +88,14 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
     }
     let formato = symphonia::default::get_probe()
         .probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|e| ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Symphonia no reconoce el formato: {e}")))?;
+        .map_err(|e| match e {
+            // No se pudo leer: problema de almacenamiento, no del archivo
+            ErrorSym::IoError(io) if io.kind() != ErrorKind::UnexpectedEof => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {io}")),
+            // Datos mal formados o cortados: el archivo está dañado
+            ErrorSym::IoError(_) | ErrorSym::DecodeError(_) | ErrorSym::LimitError(_) =>
+                ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El contenedor está dañado o incompleto: {e}")),
+            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Symphonia no reconoce el formato: {e}")),
+        })?;
     let pistas_totales = formato.tracks().len();
     let elegida = formato
         .default_track(TrackType::Audio)
@@ -97,9 +109,20 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         .clone();
     let registro_codecs = symphonia::default::get_codecs();
     let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
-    let decodificador = registro_codecs
-        .make_audio_decoder(&p, &AudioDecoderOptions::default())
-        .map_err(|e| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Symphonia no puede decodificar «{}»: {e}", codec.clone().unwrap_or_else(|| "desconocido".into()))))?;
+    let decodificador = match registro_codecs.get_audio_decoder(p.codec) {
+        // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
+        None => {
+            let nombre = nombre_codec_sin_decodificador(p.codec);
+            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO",
+                format!("Symphonia {VERSION_SYMPHONIA} no tiene decodificador para {nombre}")));
+        }
+        Some(_) => registro_codecs.make_audio_decoder(&p, &AudioDecoderOptions::default()).map_err(|e| match e {
+            ErrorSym::Unsupported(_) => ErrorMotor::fatal("CODEC_NO_SOPORTADO",
+                format!("El decodificador de «{}» no soporta esta variante: {e}", codec.clone().unwrap_or_default())),
+            _ => ErrorMotor::fatal("ERROR_INICIALIZACION_DECODIFICADOR",
+                format!("No se pudo crear el decodificador de «{}»: {e}", codec.clone().unwrap_or_default())),
+        })?,
+    };
     let bits = p.bits_per_sample.or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm));
     let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
     let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
@@ -126,7 +149,22 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         pistas_totales,
         decodificador: format!("Symphonia {VERSION_SYMPHONIA}"),
     };
-    Ok(Abierto { formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base })
+    Ok(Abierto {
+        formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base,
+        retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
+    })
+}
+
+/// Nombre legible de un códec conocido que Symphonia no puede decodificar
+pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioCodecId) -> String {
+    use symphonia::core::codecs::audio::well_known::*;
+    match id {
+        CODEC_ID_OPUS => "Opus".into(),
+        CODEC_ID_SPEEX => "Speex".into(),
+        CODEC_ID_MUSEPACK => "Musepack".into(),
+        CODEC_ID_AAC => "AAC (variante)".into(),
+        otro => format!("el códec {otro:?}"),
+    }
 }
 
 /// Versión de Symphonia con la que se compiló el motor (una prueba la compara con Cargo.lock)
