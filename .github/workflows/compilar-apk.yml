@@ -100,3 +100,17 @@ jobs:
           name: ${{ env.NOMBRE_APK }}
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 30
+
+      - name: Pruebas de la app (después de subir el APK, para que esté aunque una prueba falle)
+        run: |
+          ./gradlew testDebugUnitTest --stacktrace
+          echo "### Pruebas unitarias de la app" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          total = fallas = 0
+          for f in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              r = ET.parse(f).getroot()
+              total += int(r.get("tests", 0)); fallas += int(r.get("failures", 0)) + int(r.get("errors", 0))
+              print(f"- {r.get('name').split('.')[-1]}: {r.get('tests')} pruebas, {int(r.get('failures',0))+int(r.get('errors',0))} fallas")
+          print(f"\n**Total: {total} pruebas, {fallas} fallas**")
+          PY

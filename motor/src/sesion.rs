@@ -174,7 +174,11 @@ impl Sesion {
             "estado": self.estado(),
             "motivo": motivo,
             "posicion_ms": self.posicion_ms(),
+            // El backend avisó que el dispositivo de salida se desconectó (el flujo murió)
+            "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
             "duracion_ms": origen.as_ref().and_then(|o| o.duracion_ms),
+            "decodificador": {"nombre": "Symphonia", "version": crate::decodificador::VERSION_SYMPHONIA},
+            "version_motor": env!("CARGO_PKG_VERSION"),
             "tiempo_sesion_ms": self.inicio.elapsed().as_millis() as u64,
             "origen": origen,
             "pcm": pcm,
@@ -686,6 +690,8 @@ mod pruebas {
         assert_eq!(f["backend"], "CPAL_OBOE");
         assert_eq!(f["estado"], "INACTIVO");
         assert!(f["origen"].is_null());
+        assert_eq!(f["salida_desconectada"], false);
+        assert_eq!(f["decodificador"]["version"], crate::decodificador::VERSION_SYMPHONIA);
         let i = serde_json::to_value(s.informe()).unwrap();
         assert_eq!(i["estado_final"], "INACTIVO");
         assert_eq!(i["version_motor"], env!("CARGO_PKG_VERSION"));

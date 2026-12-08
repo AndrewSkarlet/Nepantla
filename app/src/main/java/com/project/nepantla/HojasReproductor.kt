@@ -65,7 +65,7 @@ fun formaEnGrupo(i: Int, total: Int, exterior: Dp = 24.dp, interior: Dp = 4.dp):
 }
 
 @Composable
-private fun TituloHoja(titulo: String, subtitulo: String? = null) {
+fun TituloHoja(titulo: String, subtitulo: String? = null) {
     Column(Modifier.padding(start = 4.dp, end = 4.dp, bottom = 14.dp)) {
         Text(titulo, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
         subtitulo?.let {
@@ -440,113 +440,138 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
                 .padding(bottom = 12.dp)
         ) {
             TituloHoja("Velocidad y tono")
-
-            // ----- Velocidad -----
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colorTarjeta())
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                    ChipValor(textoVelocidad(ajuste.velocidad))
-                }
-                Spacer(Modifier.height(8.dp))
-                Slider(
-                    value = ajuste.velocidad,
-                    onValueChange = {
-                        ajuste.velocidad = (it * 20).roundToInt() / 20f
-                        ajuste.aplicar(acciones)
-                    },
-                    valueRange = 0.5f..2f,
-                    steps = 14
-                )
-                Spacer(Modifier.height(8.dp))
-                GrupoConectado(
-                    opciones = predefinidas.map { textoVelocidad(it) },
-                    seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
-                    onSeleccion = {
-                        ajuste.velocidad = predefinidas[it]
-                        ajuste.aplicar(acciones)
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+            // Nepantla Core todavía no cambia velocidad ni tono: los controles se ven
+            // atenuados y no responden (el aviso dice dónde sí funcionan)
+            val bloqueado = AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA
+            if (bloqueado) {
+                Text(
+                    "Disponible con ExoPlayer. Nepantla Core aún no ajusta velocidad ni tono; puedes cambiar el motor en Ajustes.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(formaEnGrupo(0, 2))
-                        .background(colorTarjeta())
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        .padding(bottom = 12.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                )
+            }
+            Box {
+                Column(Modifier.graphicsLayer { alpha = if (bloqueado) 0.38f else 1f }) {
+
+                    // ----- Velocidad -----
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(colorTarjeta())
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            ChipValor(textoVelocidad(ajuste.velocidad))
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Slider(
+                            value = ajuste.velocidad,
+                            onValueChange = {
+                                ajuste.velocidad = (it * 20).roundToInt() / 20f
+                                ajuste.aplicar(acciones)
+                            },
+                            valueRange = 0.5f..2f,
+                            steps = 14
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GrupoConectado(
+                            opciones = predefinidas.map { textoVelocidad(it) },
+                            seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
+                            onSeleccion = {
+                                ajuste.velocidad = predefinidas[it]
+                                ajuste.aplicar(acciones)
+                            },
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Switch(
-                        checked = ajuste.mantenerTono,
-                        onCheckedChange = {
-                            ajuste.mantenerTono = it
-                            ajuste.aplicar(acciones)
-                        },
-                        thumbContent = if (ajuste.mantenerTono) {
-                            { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
-                        } else null
-                    )
-                }
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(1, 2))
-                        .background(colorTarjeta())
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        ChipValor(if (ajuste.semitonos > 0) "+${ajuste.semitonos}" else "${ajuste.semitonos}")
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Slider(
-                        value = ajuste.semitonos.toFloat(),
-                        onValueChange = {
-                            ajuste.semitonos = it.roundToInt()
-                            ajuste.aplicar(acciones)
-                        },
-                        valueRange = -12f..12f,
-                        steps = 23
-                    )
-                }
-            }
 
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                val porDefecto = ajuste.velocidad == 1f && ajuste.semitonos == 0 && ajuste.mantenerTono
-                TextButton(
-                    enabled = !porDefecto,
-                    onClick = {
-                        ajuste.velocidad = 1f
-                        ajuste.semitonos = 0
-                        ajuste.mantenerTono = true
-                        ajuste.aplicar(acciones)
+                    Spacer(Modifier.height(14.dp))
+
+                    // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(formaEnGrupo(0, 2))
+                                .background(colorTarjeta())
+                                .padding(horizontal = 20.dp, vertical = 18.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Switch(
+                                checked = ajuste.mantenerTono,
+                                onCheckedChange = {
+                                    ajuste.mantenerTono = it
+                                    ajuste.aplicar(acciones)
+                                },
+                                thumbContent = if (ajuste.mantenerTono) {
+                                    { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
+                                } else null
+                            )
+                        }
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(formaEnGrupo(1, 2))
+                                .background(colorTarjeta())
+                                .padding(horizontal = 20.dp, vertical = 18.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                                ChipValor(if (ajuste.semitonos > 0) "+${ajuste.semitonos}" else "${ajuste.semitonos}")
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Slider(
+                                value = ajuste.semitonos.toFloat(),
+                                onValueChange = {
+                                    ajuste.semitonos = it.roundToInt()
+                                    ajuste.aplicar(acciones)
+                                },
+                                valueRange = -12f..12f,
+                                steps = 23
+                            )
+                        }
                     }
-                ) {
-                    Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Restablecer")
+
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                        val porDefecto = ajuste.velocidad == 1f && ajuste.semitonos == 0 && ajuste.mantenerTono
+                        TextButton(
+                            enabled = !porDefecto,
+                            onClick = {
+                                ajuste.velocidad = 1f
+                                ajuste.semitonos = 0
+                                ajuste.mantenerTono = true
+                                ajuste.aplicar(acciones)
+                            }
+                        ) {
+                            Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Restablecer")
+                        }
+                    }
                 }
+                if (bloqueado) Box(
+                    Modifier
+                        .matchParentSize()
+                        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+                )
             }
         }
     }

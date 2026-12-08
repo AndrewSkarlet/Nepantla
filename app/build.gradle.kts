@@ -43,7 +43,7 @@ android {
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"0.8.6\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"0.9.0\"")
     }
 
     signingConfigs {
@@ -88,6 +88,11 @@ android {
         compose = true
         buildConfig = true
     }
+    // Pruebas unitarias en la PC: las clases de Android devuelven valores vacíos
+    // en vez de fallar (las pruebas solo tocan lógica pura y org.json real)
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
@@ -114,6 +119,7 @@ dependencies {
     // Desenfoque real de lo que hay detrás (mini reproductor de vidrio esmerilado)
     implementation("dev.chrisbanes.haze:haze:1.7.2")
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303") // org.json real (el de android.jar es un esqueleto)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

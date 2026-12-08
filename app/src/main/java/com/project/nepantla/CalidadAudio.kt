@@ -151,25 +151,52 @@ object AjustesAudio {
     var volumenVisible by mutableStateOf(true)
         private set
 
-    // Motor de reproducción de toda la app: false = ExoPlayer (Media3), true = motor Nepantla
-    var motorNepantla by mutableStateOf(false)
+    // Motor de reproducción de toda la app. Nepantla Core es el predeterminado;
+    // ExoPlayer (Media3) queda como alternativa. Si el motor no se pudo cargar,
+    // el servicio usa ExoPlayer aunque esto diga Nepantla.
+    var motor by mutableStateOf(MotorReproduccion.NEPANTLA)
         private set
-    // Remuestreo del motor Nepantla cuando reproduce para toda la app
-    var remuestreoGlobal by mutableStateOf(MotorNepantla.TipoRemuestreo.NINGUNO)
+    val motorNepantla: Boolean get() = motor == MotorReproduccion.NEPANTLA
+    // Motor que de verdad suena (el elegido, salvo que el nativo no esté)
+    val motorEfectivo: MotorReproduccion
+        get() = if (motor == MotorReproduccion.NEPANTLA && MotorNepantla.disponible) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER
+
+    // Remuestreo del motor Nepantla cuando reproduce para toda la app.
+    // Predeterminado: SoXr Muy alta, fase lineal (se puede cambiar en Ajustes).
+    var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
         private set
+    val remuestreoGlobal: MotorNepantla.TipoRemuestreo get() = remuestreo.tipo
+
+    // Opciones de desarrollador (dan acceso al Laboratorio)
+    var opcionesDesarrollador by mutableStateOf(false)
+        private set
+
     // El servicio de reproducción se registra aquí para cambiar de motor en vivo
     var alCambiarMotor: (() -> Unit)? = null
 
-    fun cambiarMotorNepantla(valor: Boolean) {
-        if (valor == motorNepantla) return
-        motorNepantla = valor
-        prefs?.edit()?.putBoolean("motorNepantla", valor)?.apply()
+    fun cambiarMotor(valor: MotorReproduccion) {
+        if (valor == motor) return
+        motor = valor
+        prefs?.edit()?.putString(CLAVE_MOTOR, valor.clave)?.apply()
         alCambiarMotor?.invoke()
     }
 
-    fun cambiarRemuestreoGlobal(tipo: MotorNepantla.TipoRemuestreo) {
-        remuestreoGlobal = tipo
-        prefs?.edit()?.putString("remuestreoGlobal", tipo.name)?.apply()
+    fun cambiarMotorNepantla(valor: Boolean) =
+        cambiarMotor(if (valor) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER)
+
+    fun cambiarRemuestreo(config: MotorNepantla.ConfigRemuestreo) {
+        remuestreo = config
+        prefs?.edit()
+            ?.putString("remuestreo_tipo", config.tipo.name)
+            ?.putString("remuestreo_calidad", config.calidad.name)
+            ?.putString("remuestreo_fase", config.fase.name)
+            ?.putBoolean("remuestreo_empinado", config.empinado)
+            ?.apply()
+    }
+
+    fun cambiarOpcionesDesarrollador(valor: Boolean) {
+        opcionesDesarrollador = valor
+        prefs?.edit()?.putBoolean("opcionesDesarrollador", valor)?.apply()
     }
 
     private var prefs: SharedPreferences? = null
@@ -182,9 +209,14 @@ object AjustesAudio {
         salidaDirecta = p.getBoolean("salidaDirecta", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
-        motorNepantla = p.getBoolean("motorNepantla", false)
-        remuestreoGlobal = runCatching { MotorNepantla.TipoRemuestreo.valueOf(p.getString("remuestreoGlobal", "NINGUNO")!!) }
-            .getOrDefault(MotorNepantla.TipoRemuestreo.NINGUNO)
+        // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
+        // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
+        motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))
+        remuestreo = leerRemuestreo(
+            p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
+            p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
+        )
+        opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
     }
 
     fun cambiarVolumenVisible(valor: Boolean) {

@@ -527,7 +527,7 @@ dependencies = [
 
 [[package]]
 name = "nepantla_motor"
-version = "0.3.1"
+version = "0.3.3"
 dependencies = [
  "android_logger",
  "audioadapter-buffers",

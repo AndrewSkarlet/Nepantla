@@ -124,10 +124,13 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         duracion_frames,
         pista_seleccionada: Some(elegida.id),
         pistas_totales,
-        decodificador: "symphonia 0.6".into(),
+        decodificador: format!("Symphonia {VERSION_SYMPHONIA}"),
     };
     Ok(Abierto { formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base })
 }
+
+/// Versión de Symphonia con la que se compiló el motor (una prueba la compara con Cargo.lock)
+pub const VERSION_SYMPHONIA: &str = "0.6.1";
 
 /// Los códecs PCM declaran su formato en el nombre (pcm_s16le, pcm_f32be…)
 pub fn formato_por_nombre_pcm(nombre: &str) -> Option<symphonia::core::audio::sample::SampleFormat> {
@@ -476,5 +479,13 @@ mod pruebas {
         // La primera muestra entregada es la del frame 44100 del archivo
         let esperada = ((((44_100u32 * 2) % 200) as i16 - 100) * 100) as f32 / 32_768.0;
         assert_eq!(primera, Some(esperada));
+    }
+
+    #[test]
+    fn version_symphonia_coincide_con_cargo_lock() {
+        let lock = include_str!("../Cargo.lock");
+        let i = lock.find("name = \"symphonia\"\n").expect("symphonia en Cargo.lock");
+        let linea = lock[i..].lines().nth(1).unwrap();
+        assert_eq!(linea, format!("version = \"{VERSION_SYMPHONIA}\""));
     }
 }
