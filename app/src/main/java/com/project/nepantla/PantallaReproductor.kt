@@ -1035,7 +1035,7 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
 @Composable
 fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp) {
     val context = LocalContext.current
-    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
+    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31 && AjustesAudio.efectosDesenfoque
     val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
         val mini = idPortada?.let { Caratulas.cargarMiniatura(context, it) }
         value = if (mini == null || desenfoqueNativo) mini else withContext(Dispatchers.Default) {

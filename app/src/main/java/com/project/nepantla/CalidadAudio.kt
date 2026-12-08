@@ -147,6 +147,17 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("portadaLigera", valor)?.apply()
     }
 
+    // Desenfoques en tiempo real (vidrio de la barra y del mini reproductor, fondo
+    // difuminado). Apagado: colores sólidos, mucho menos trabajo para la GPU
+    var efectosDesenfoque by mutableStateOf(true)
+        private set
+
+    fun cambiarEfectosDesenfoque(valor: Boolean) {
+        efectosDesenfoque = valor
+        prefs?.edit()?.putBoolean("efectosDesenfoque", valor)?.apply()
+        RegistroEventos.anotar("AJUSTE", "efectos de desenfoque: $valor")
+    }
+
     // Leer la etiqueta de contenido explícito («E») de cada canción
     var mostrarExplicito by mutableStateOf(true)
         private set
@@ -219,6 +230,7 @@ object AjustesAudio {
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
         mostrarExplicito = p.getBoolean("mostrarExplicito", true)
+        efectosDesenfoque = p.getBoolean("efectosDesenfoque", true)
         // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
         // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
         motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))

@@ -120,7 +120,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
     val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
-    val estadoDesenfoque = rememberHazeState()
+    val estadoHaze = rememberHazeState()
+    // Con los desenfoques apagados no se graba la fuente ni se aplica el vidrio
+    val estadoDesenfoque = if (AjustesAudio.efectosDesenfoque) estadoHaze else null
     // Temporizador "Fin de la canción": al pasar a otra canción, pausa
     LaunchedEffect(estado.idActual) {
         val marcada = Temporizador.alTerminarCancion
@@ -236,7 +238,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 beyondViewportPageCount = 4,
                 modifier = Modifier
                     .fillMaxSize()
-                    .hazeSource(estadoDesenfoque)
+                    .then(if (estadoDesenfoque != null) Modifier.hazeSource(estadoDesenfoque) else Modifier)
             ) { pagina ->
                 Box(
                     modifier = Modifier
@@ -246,7 +248,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             val escalaPagina = 1f - (0.03f * desplazamiento)
                             scaleX = escalaPagina
                             scaleY = escalaPagina
-                            alpha = 1f - (0.20f * desplazamiento)
+                            // Sin alpha: una opacidad parcial obligaba a dibujar cada página
+                            // completa fuera de pantalla (con sus desenfoques) en cada cuadro
                         }
                 ) {
                     when (Pestana.entries[pagina]) {

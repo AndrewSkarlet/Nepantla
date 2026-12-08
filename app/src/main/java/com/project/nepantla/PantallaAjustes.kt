@@ -288,6 +288,14 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
         }
         // ----- Diagnóstico: registro de eventos para encontrar cierres -----
         ListItem(
+            headlineContent = { Text("Efectos de desenfoque") },
+            supportingContent = { Text("Vidrio de la barra y del mini reproductor, fondos difuminados. Apágalo si la app se traba") },
+            trailingContent = {
+                Switch(checked = AjustesAudio.efectosDesenfoque, onCheckedChange = { AjustesAudio.cambiarEfectosDesenfoque(it) })
+            },
+            colors = sinFondo
+        )
+        ListItem(
             headlineContent = { Text("Indicador de contenido explícito") },
             supportingContent = { Text("Lee la etiqueta de cada canción para mostrar la «E». Apágalo si sospechas que causa cierres") },
             trailingContent = {

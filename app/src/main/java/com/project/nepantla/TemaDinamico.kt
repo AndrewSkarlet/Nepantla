@@ -216,7 +216,7 @@ private fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean)
                         .fillMaxSize()
                         // El desenfoque real existe desde Android 12; antes se ve nítida
                         // pero el velo de abajo la oscurece más para que no distraiga.
-                        .blur(60.dp)
+                        .then(if (AjustesAudio.efectosDesenfoque) Modifier.blur(60.dp) else Modifier)
                 )
             }
         }

@@ -75,7 +75,8 @@ fun ActualizarAlArrastrar(modifier: Modifier = Modifier, contenido: @Composable 
 
 @Composable
 private fun IndicadorEstrella(fraccion: Float, girando: Boolean, modifier: Modifier) {
-    if (fraccion <= 0f && !girando) return
+    // NaN (umbral aún sin medir) o sin arrastre: no se dibuja nada
+    if (fraccion.isNaN() || (fraccion <= 0f && !girando)) return
     val colores = MaterialTheme.colorScheme
     val giro = rememberInfiniteTransition(label = "giroEstrella")
     val vuelta by giro.animateFloat(
