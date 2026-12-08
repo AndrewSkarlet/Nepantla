@@ -180,7 +180,23 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // Tras eliminar archivos (u otro cambio), se vuelve a leer la biblioteca
     LaunchedEffect(EstadoUI.versionBiblioteca) {
         if (EstadoUI.versionBiblioteca > 0) {
-            canciones = withContext(Dispatchers.IO) { escanearMusica(context) }
+            val pedida = EstadoUI.actualizacionPedida
+            val antes = canciones.map { it.id }.toSet()
+            val inicio = android.os.SystemClock.elapsedRealtime()
+            try {
+                val nuevas = withContext(Dispatchers.IO) { escanearMusica(context) }
+                // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
+                ContenidoExplicito.olvidar()
+                canciones = nuevas
+                if (pedida) {
+                    // La estrella se ve al menos un momento (el escaneo suele ser instantáneo)
+                    val resto = 600 - (android.os.SystemClock.elapsedRealtime() - inicio)
+                    if (resto > 0) kotlinx.coroutines.delay(resto)
+                    android.widget.Toast.makeText(context, textoResultadoActualizacion(antes, nuevas.map { it.id }.toSet()), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                if (pedida) EstadoUI.terminarActualizacion()
+            }
         }
     }
 
