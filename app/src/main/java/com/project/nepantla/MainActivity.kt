@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         RegistroErrores.instalar(this)
+        ContenidoExplicito.revisarCaida(this)
         AjustesAudio.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)

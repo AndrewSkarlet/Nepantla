@@ -460,7 +460,11 @@ fun rememberExplicito(cancion: Cancion?): Boolean {
         initialValue = cancion?.let { ContenidoExplicito.enMemoria(it.id) },
         cancion?.id
     ) {
-        value = cancion?.let { ContenidoExplicito.de(context, it) }
+        if (cancion == null || value != null) return@produceState
+        // Al desplazar rápido, las filas que solo pasan de largo no leen nada: si la
+        // fila sale de pantalla antes de 300 ms, esto se cancela
+        kotlinx.coroutines.delay(300)
+        value = ContenidoExplicito.de(context, cancion)
     }
     return estado == ContenidoExplicito.Estado.EXPLICITO
 }

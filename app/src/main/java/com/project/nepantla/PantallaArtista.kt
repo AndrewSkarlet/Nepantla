@@ -9,7 +9,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -61,11 +64,7 @@ fun PantallaArtista(
     val ordenadas = remember(pistas) { pistas.sortedBy { it.titulo.lowercase() } }
 
     Column(Modifier.fillMaxSize()) {
-        EncabezadoConAtras("", onAtras) {
-            if (pistas.isNotEmpty()) {
-                BotonBurbuja(R.drawable.ic_shuffle, "Reproducción mixta") { acciones.mezclar(pistas) }
-            }
-        }
+        EncabezadoConAtras("", onAtras)
         // ----- Imagen destacada y nombre -----
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -75,7 +74,7 @@ fun PantallaArtista(
         ) {
             Caratula(
                 nombre,
-                tamano = 132.dp,
+                tamano = 120.dp,
                 esquinas = 0.dp,
                 forma = FormaArtista,
                 id = pistas.firstOrNull()?.id,
@@ -98,15 +97,24 @@ fun PantallaArtista(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Spacer(Modifier.height(16.dp))
-        // ----- Selector Álbumes / Canciones (el mismo de la biblioteca) -----
-        GrupoConectado(
-            opciones = SECCIONES_ARTISTA,
-            seleccion = seccion,
-            onSeleccion = { seccion = it },
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(22.dp))
+        // ----- Selector Álbumes / Canciones (el mismo de la biblioteca) + mezclar -----
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 20.dp)
+        ) {
+            GrupoConectado(
+                opciones = SECCIONES_ARTISTA,
+                seleccion = seccion,
+                onSeleccion = { seccion = it },
+                modifier = Modifier.weight(1f)
+            )
+            if (pistas.isNotEmpty()) {
+                BotonBurbuja(R.drawable.ic_shuffle, "Reproducción mixta") { acciones.mezclar(pistas) }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AnimatedContent(
                 targetState = seccion,
@@ -120,10 +128,13 @@ fun PantallaArtista(
                 label = "seccionArtista",
                 modifier = Modifier.fillMaxSize()
             ) { s ->
-                if (s == 0) {
-                    CuadriculaAlbumes(albumes, acciones, onAbrir = onAbrirAlbum, estadoGrid = gridAlbumes)
-                } else {
-                    ListaCanciones(ordenadas, acciones, colecciones, onMantener, estadoLista = listaCanciones)
+                // Un poco de aire arriba para que las portadas no queden pegadas al selector
+                CompositionLocalProvider(LocalEspacioSuperior provides 6.dp) {
+                    if (s == 0) {
+                        CuadriculaAlbumes(albumes, acciones, onAbrir = onAbrirAlbum, estadoGrid = gridAlbumes, conIndice = false)
+                    } else {
+                        ListaCanciones(ordenadas, acciones, colecciones, onMantener, estadoLista = listaCanciones, conIndice = false)
+                    }
                 }
             }
         }

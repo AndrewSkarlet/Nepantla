@@ -301,14 +301,46 @@ object ContenidoExplicito {
         else -> Estado.SIN_DATO
     }
 
+    // Protección ante un cierre nativo (fuera del alcance de try/catch): antes de leer
+    // se anota qué archivo se lee y se borra al terminar. Si la app se cerró a medio
+    // leer, al abrirla de nuevo ese archivo queda en la lista de omitidos (no se vuelve
+    // a leer) y se registra en "Último error" para saber cuál fue.
+    private const val PREFS = "contenido_explicito"
+    private const val LEYENDO = "leyendo"
+    private const val OMITIDOS = "omitidos"
+    @Volatile private var omitidos: Set<String> = emptySet()
+
+    fun revisarCaida(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val pendientes = prefs.getStringSet(LEYENDO, emptySet()).orEmpty()
+        val previos = prefs.getStringSet(OMITIDOS, emptySet()).orEmpty()
+        if (pendientes.isNotEmpty()) {
+            RegistroErrores.anotar(context, "La app se cerró leyendo la etiqueta de contenido explícito de:\n" +
+                pendientes.joinToString("\n") + "\n\nEse archivo ya no se vuelve a leer.")
+            prefs.edit().putStringSet(OMITIDOS, previos + pendientes).remove(LEYENDO).commit()
+        }
+        omitidos = previos + pendientes
+    }
+
+    private val enLectura = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
     suspend fun de(context: Context, cancion: Cancion): Estado {
         cache[cancion.id]?.let { return it }
         return withContext(lector) {
             cache[cancion.id] ?: run {
-                val r = MotorNepantla.advertencia(context, cancion.uri)
-                // Sin motor no se guarda: si después carga, se vuelve a intentar
-                val estado = deMotor(r?.optString("contenido"))
-                if (r != null) cache[cancion.id] = estado
+                val clave = cancion.uri.toString()
+                val estado = if (clave in omitidos) Estado.SIN_DATO else {
+                    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                    enLectura.add(clave)
+                    prefs.edit().putStringSet(LEYENDO, HashSet(enLectura)).commit()
+                    val r = try { MotorNepantla.advertencia(context, cancion.uri) } catch (e: Throwable) { null }
+                    enLectura.remove(clave)
+                    prefs.edit().putStringSet(LEYENDO, HashSet(enLectura)).apply()
+                    deMotor(r?.optString("contenido"))
+                }
+                // Se guarda siempre (también "sin dato"): cada canción se lee una sola vez
+                // por sesión, aunque se vuelva a dibujar al navegar
+                cache[cancion.id] = estado
                 estado
             }
         }

@@ -649,7 +649,7 @@ private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, modifier: M
                         scaleX = escala.value
                         scaleY = escala.value
                         alpha = opacidad.value
-                        shadowElevation = 12f
+                        // Sin shadowElevation: con alpha dibujaba un recuadro alrededor
                     }
             )
         }
