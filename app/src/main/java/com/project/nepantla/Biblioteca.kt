@@ -136,6 +136,18 @@ internal const val VISTA_LISTAS = "listas"
 internal const val PREFIJO_LISTA = "lista:"
 internal const val PREFIJO_ALBUM = "album:"
 internal const val VISTA_AUDIOLIBROS = "audiolibros"
+internal const val PREFIJO_ARTISTA = "artista:"
+
+// Pila de sub-vistas de la Biblioteca (lógica pura, probada en NavegacionBibliotecaTest)
+object NavegacionBiblioteca {
+    // Abre `nueva` recordando la actual (si había una)
+    fun abrir(actual: String?, pila: List<String>, nueva: String): Pair<String?, List<String>> =
+        nueva to (if (actual != null && actual != nueva) pila + actual else pila)
+
+    // Regresa a la anterior; sin anterior, a la vista principal (null)
+    fun regresar(pila: List<String>): Pair<String?, List<String>> =
+        pila.lastOrNull() to pila.dropLast(1)
+}
 
 @Composable
 fun PantallaBiblioteca(
@@ -169,11 +181,30 @@ fun PantallaBiblioteca(
     val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
     val eliminar = rememberEliminador { seleccion.salir() }
     var seccion by rememberSaveable { mutableStateOf(SeccionBiblioteca.ALBUMES) }
-    var enCuadricula by rememberSaveable { mutableStateOf(true) }
+    // Cuadrícula o lista, por sección. Canciones empieza en lista compacta (los cuadros
+    // ocupaban demasiado) y Artistas también en lista (tarjetas por letra); Álbumes en cuadrícula.
+    var cuadriculaAlbumes by rememberSaveable { mutableStateOf(true) }
+    var cuadriculaCanciones by rememberSaveable { mutableStateOf(false) }
+    var cuadriculaArtistas by rememberSaveable { mutableStateOf(false) }
+    val enCuadricula = when (seccion) {
+        SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes
+        SeccionBiblioteca.CANCIONES -> cuadriculaCanciones
+        SeccionBiblioteca.ARTISTAS -> cuadriculaArtistas
+    }
     var buscando by rememberSaveable { mutableStateOf(false) }
     var consulta by rememberSaveable { mutableStateOf("") }
-    // null = vista principal; si no: favoritos, listas o una lista concreta
+    // null = vista principal; si no: favoritos, listas, una lista, un álbum o un artista
     var subVista by rememberSaveable { mutableStateOf<String?>(null) }
+    // De dónde se llegó (artista → álbum, búsqueda → artista → álbum…): "atrás" regresa ahí
+    var pilaVistas by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun abrirVista(v: String) {
+        val (actual, pila) = NavegacionBiblioteca.abrir(subVista, pilaVistas, v)
+        subVista = actual; pilaVistas = pila
+    }
+    fun regresar() {
+        val (actual, pila) = NavegacionBiblioteca.regresar(pilaVistas)
+        subVista = actual; pilaVistas = pila
+    }
     // Canción a la que se le hizo pulsación larga (abre el menú de abajo)
     var menuCancion by remember { mutableStateOf<Cancion?>(null) }
     var listaDelMenu by remember { mutableStateOf<String?>(null) }
@@ -190,9 +221,8 @@ fun PantallaBiblioteca(
     val audiolibros by produceState(initialValue = emptyList<Cancion>(), canciones) {
         value = withContext(Dispatchers.IO) { escanearAudiolibros(context) }
     }
-    val albumes = remember(canciones) {
-        canciones.groupBy { it.album }.toList().sortedBy { it.first.lowercase() }
-    }
+    // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
+    val albumes = remember(canciones) { agruparAlbumes(canciones) }
     val artistas = remember(canciones) {
         canciones.groupBy { it.artista }.toList().sortedBy { it.first.lowercase() }
     }
@@ -207,6 +237,7 @@ fun PantallaBiblioteca(
     LaunchedEffect(EstadoUI.albumPorAbrir) {
         EstadoUI.albumPorAbrir?.let {
             buscando = false
+            pilaVistas = emptyList()
             subVista = PREFIJO_ALBUM + it
             EstadoUI.albumPorAbrir = null
         }
@@ -223,8 +254,10 @@ fun PantallaBiblioteca(
     // Atrás: primero sale de la selección, luego cierra la búsqueda, luego la sub-vista
     BackHandler(enabled = seleccion.activa) { seleccion.salir() }
     BackHandler(enabled = buscando) { cancelarBusqueda() }
-    BackHandler(enabled = !buscando && subVista != null) {
-        subVista = if (subVista?.startsWith(PREFIJO_LISTA) == true) VISTA_LISTAS else null
+    // Con una sub-vista abierta, "atrás" la cierra primero (aunque se haya abierto desde
+    // la búsqueda: al volver, la búsqueda sigue con sus resultados)
+    BackHandler(enabled = subVista != null) {
+        if (subVista?.startsWith(PREFIJO_LISTA) == true) subVista = VISTA_LISTAS else regresar()
     }
 
     val abrirMenu: (Cancion, String?) -> Unit = { cancion, lista ->
@@ -235,7 +268,7 @@ fun PantallaBiblioteca(
     // Canciones de lo seleccionado (álbumes completos o canciones sueltas), en orden
     fun cancionesSeleccionadas(): List<Cancion> {
         val resultado = mutableListOf<Cancion>()
-        albumes.forEach { (nombre, pistas) -> if (seleccion.contiene(claveAlbum(nombre))) resultado += pistas }
+        albumes.forEach { a -> if (seleccion.contiene(claveAlbum(a.clave))) resultado += a.pistas }
         canciones.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
         return resultado.distinctBy { it.id }
     }
@@ -265,7 +298,7 @@ fun PantallaBiblioteca(
             lista = canciones.filter { colecciones.esFavorito(it.id) },
             vacio = "Mantén presionada una canción para agregarla a favoritos",
             acciones = acciones,
-            onAtras = { subVista = null },
+            onAtras = { regresar() },
             onMantener = { abrirMenu(it, null) }
         )
 
@@ -274,20 +307,38 @@ fun PantallaBiblioteca(
             lista = audiolibros,
             vacio = "No encontré audiolibros. Android reconoce como audiolibro los archivos marcados así (por ejemplo, .m4b).",
             acciones = acciones,
-            onAtras = { subVista = null },
+            onAtras = { regresar() },
             onMantener = { abrirMenu(it, null) }
         )
 
         vista != null && vista.startsWith(PREFIJO_ALBUM) -> {
-            val nombre = vista.removePrefix(PREFIJO_ALBUM)
-            val pistas = albumes.firstOrNull { it.first == nombre }?.second ?: emptyList()
+            val clave = vista.removePrefix(PREFIJO_ALBUM)
+            val grupo = albumes.firstOrNull { it.clave == clave }
+            val pistas = grupo?.pistas ?: emptyList()
             PantallaAlbum(
-                album = nombre,
+                album = grupo?.nombre ?: "",
                 pistas = pistas,
                 acciones = acciones,
-                onAtras = { subVista = null },
+                onAtras = { regresar() },
                 onAnadirALista = { anadiendoALista = it },
                 colecciones = colecciones
+            )
+        }
+
+        vista != null && vista.startsWith(PREFIJO_ARTISTA) -> {
+            val nombre = vista.removePrefix(PREFIJO_ARTISTA)
+            val pistas = remember(artistas, nombre) { artistas.firstOrNull { it.first == nombre }?.second ?: emptyList() }
+            // Sus álbumes: los que tienen al menos una pista suya
+            val susAlbumes = remember(albumes, nombre) { albumes.filter { g -> g.pistas.any { it.artista == nombre } } }
+            PantallaArtista(
+                nombre = nombre,
+                pistas = pistas,
+                albumes = susAlbumes,
+                acciones = acciones,
+                colecciones = colecciones,
+                onAtras = { regresar() },
+                onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
+                onMantener = { abrirMenu(it, null) }
             )
         }
 
@@ -296,7 +347,7 @@ fun PantallaBiblioteca(
             porId = porId,
             onAbrir = { subVista = PREFIJO_LISTA + it },
             onNueva = { creandoListaVacia = true },
-            onAtras = { subVista = null }
+            onAtras = { regresar() }
         )
 
         vista != null && vista.startsWith(PREFIJO_LISTA) -> {
@@ -311,30 +362,40 @@ fun PantallaBiblioteca(
             )
         }
 
-        else -> VistaPrincipalBiblioteca(
-            canciones = canciones,
-            albumes = albumes,
-            artistas = artistas,
-            colecciones = colecciones,
-            acciones = acciones,
-            seccion = seccion,
-            onSeccion = { seccion = it },
-            enCuadricula = enCuadricula,
-            onAlternarVista = { enCuadricula = !enCuadricula },
-            buscando = buscando,
-            consulta = consulta,
-            onConsulta = { consulta = it },
-            onActivarBusqueda = { buscando = true },
-            onCancelarBusqueda = cancelarBusqueda,
-            onFavoritos = { subVista = VISTA_FAVORITOS },
-            onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
-            numAudiolibros = audiolibros.size,
-            onAbrirAlbum = { subVista = PREFIJO_ALBUM + it },
-            onMantener = { abrirMenu(it, null) },
-            estadosListas = estadosListas,
-            estadoPlegado = plegadoEncabezado,
-            seleccion = seleccion
-        )
+        // Arrastrar hacia abajo desde el encabezado: actualiza la biblioteca
+        else -> ActualizarAlArrastrar(Modifier.fillMaxSize()) {
+            VistaPrincipalBiblioteca(
+                canciones = canciones,
+                albumes = albumes,
+                artistas = artistas,
+                colecciones = colecciones,
+                acciones = acciones,
+                seccion = seccion,
+                onSeccion = { seccion = it },
+                enCuadricula = enCuadricula,
+                onAlternarVista = {
+                    when (seccion) {
+                        SeccionBiblioteca.ALBUMES -> cuadriculaAlbumes = !cuadriculaAlbumes
+                        SeccionBiblioteca.CANCIONES -> cuadriculaCanciones = !cuadriculaCanciones
+                        SeccionBiblioteca.ARTISTAS -> cuadriculaArtistas = !cuadriculaArtistas
+                    }
+                },
+                buscando = buscando,
+                consulta = consulta,
+                onConsulta = { consulta = it },
+                onActivarBusqueda = { buscando = true },
+                onCancelarBusqueda = cancelarBusqueda,
+                onFavoritos = { subVista = VISTA_FAVORITOS },
+                onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
+                numAudiolibros = audiolibros.size,
+                onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
+                onAbrirArtista = { abrirVista(PREFIJO_ARTISTA + it) },
+                onMantener = { abrirMenu(it, null) },
+                estadosListas = estadosListas,
+                estadoPlegado = plegadoEncabezado,
+                seleccion = seleccion
+            )
+        }
     }
     }
     }
@@ -359,7 +420,7 @@ fun PantallaBiblioteca(
             onSeleccionarTodo = {
                 seleccion.elegirTodos(
                     when (seccion) {
-                        SeccionBiblioteca.ALBUMES -> albumes.map { claveAlbum(it.first) }
+                        SeccionBiblioteca.ALBUMES -> albumes.map { claveAlbum(it.clave) }
                         else -> canciones.map { claveCancion(it) }
                     }
                 )
@@ -451,7 +512,7 @@ fun PantallaBiblioteca(
 @Composable
 fun VistaPrincipalBiblioteca(
     canciones: List<Cancion>,
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     artistas: List<Pair<String, List<Cancion>>>,
     colecciones: Colecciones,
     acciones: AccionesReproductor,
@@ -468,6 +529,7 @@ fun VistaPrincipalBiblioteca(
     onAudiolibros: () -> Unit,
     numAudiolibros: Int,
     onAbrirAlbum: (String) -> Unit,
+    onAbrirArtista: (String) -> Unit,
     onMantener: (Cancion) -> Unit,
     estadosListas: EstadosListasBiblioteca,
     estadoPlegado: MutableFloatState,
@@ -562,7 +624,8 @@ fun VistaPrincipalBiblioteca(
 
         when {
             buscando -> ResultadosBusqueda(
-                canciones, albumes, artistas, consulta, acciones, onMantener = onMantener
+                canciones, albumes, artistas, consulta, acciones, onMantener = onMantener,
+                onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones
             )
 
             canciones.isEmpty() -> MensajeVacio()
@@ -602,8 +665,8 @@ fun VistaPrincipalBiblioteca(
                                 else ListaCanciones(canciones, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
 
                             SeccionBiblioteca.ARTISTAS ->
-                                if (cuadricula) CuadriculaArtistas(artistas, acciones, estadosListas.gridArtistas)
-                                else ListaArtistas(artistas, acciones, estadosListas.listaArtistas)
+                                if (cuadricula) CuadriculaArtistas(artistas, acciones, estadosListas.gridArtistas, onAbrirArtista)
+                                else ListaArtistas(artistas, acciones, estadosListas.listaArtistas, onAbrirArtista)
                         }
                     }
                 }
@@ -612,7 +675,7 @@ fun VistaPrincipalBiblioteca(
                 val primeras = remember(seccion, canciones, albumes, artistas) {
                     primerasPosiciones(
                         when (seccion) {
-                            SeccionBiblioteca.ALBUMES -> albumes.map { it.first }
+                            SeccionBiblioteca.ALBUMES -> albumes.map { it.nombre }
                             SeccionBiblioteca.CANCIONES -> canciones.map { it.titulo }
                             SeccionBiblioteca.ARTISTAS -> artistas.map { it.first }
                         }

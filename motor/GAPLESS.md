@@ -1,4 +1,4 @@
-# Gapless en Nepantla Core (motor 0.4.0)
+# Gapless en Nepantla Core (motor 0.4.1)
 
 ## Por qué había un silencio entre canciones (hasta 0.3.3)
 
@@ -51,6 +51,8 @@ El diagnóstico dice por pista si el dato existe (`metadatos_gapless`).
 |---|---|
 | Pausa / reanudar en plena transición | Normal (el callback no consume en pausa) |
 | Búsqueda dentro de la canción | Normal |
+| Búsqueda en pausa con el búfer lleno (0.4.1) | Tiene prioridad sobre la espera de espacio: el bloque viejo pendiente se omite (`frames_omitidos_busqueda`), el callback tira el búfer y la posición pasa a la nueva sin reanudar |
+| Búsqueda con la pista ya decodificada por completo y sin transición (0.4.1) | La cadena vuelve a decodificar la misma pista desde la posición pedida; la siguiente preparada se conserva |
 | Búsqueda cuando el decodificador ya va en la siguiente | El motor la rechaza (`BUSQUEDA_RECHAZADA`); la app reinicia la pista en esa posición |
 | Siguiente / anterior / elegir canción | Sesión nueva (lo pide el usuario) |
 | Repetir una | Se encadena la misma canción con un token nuevo |

@@ -1,6 +1,13 @@
 package com.project.nepantla
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
@@ -101,6 +108,8 @@ fun PantallaReproductor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val id = estado.idActual
+    // Portada: dentro del mismo álbum se conserva la que ya está en pantalla
+    val idPortada = estado.idPortada ?: id
     BackHandler(onBack = onCerrar)
 
     val info by produceState<InfoAudio?>(initialValue = null, id) {
@@ -117,7 +126,7 @@ fun PantallaReproductor(
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
-    val semilla = rememberSemillaPortada(id)
+    val semilla = rememberSemillaPortada(idPortada)
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro) {
         esquemaDesdeSemilla(
@@ -137,9 +146,21 @@ fun PantallaReproductor(
     val bajada = remember { Animatable(0f) }
     val onCerrarActual by rememberUpdatedState(onCerrar)
 
+    // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
+    // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
+    // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
+    val fondoInferior = when {
+        !temaOscuro -> superficieClara
+        AjustesAudio.portadaLigera -> lerp(semilla ?: primarioTema, Color.Black, 0.72f)
+        // Base oscura + velo inferior (0.65) del modo normal
+        else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
+    }
     Box(
         Modifier
             .fillMaxSize()
+            .drawBehind {
+                drawRect(fondoInferior, topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height))
+            }
             .pointerInput(Unit) {
                 var total = 0f
                 detectVerticalDragGestures(
@@ -175,7 +196,9 @@ fun PantallaReproductor(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = bajada.value
+                    // Al regresar tras bajar un poco, el rebote no sube la hoja por
+                    // encima de su lugar: abajo nunca queda un hueco
+                    translationY = bajada.value.coerceAtLeast(0f)
                     shape = formaHoja
                     clip = true
                 }
@@ -187,8 +210,8 @@ fun PantallaReproductor(
                 // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
                 // El color de abajo sale del borde inferior de la portada, oscurecido; así la
                 // portada se funde con el fondo sin costuras. En modo claro: blanco teñido.
-                val tonos by produceState<TonosPortada?>(initialValue = null, id) {
-                    value = id?.let { tonosDePortada(context, it) }
+                val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
+                    value = idPortada?.let { tonosDePortada(context, it) }
                 }
                 val fondoReproductor = if (temaOscuro) {
                     lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
@@ -198,7 +221,7 @@ fun PantallaReproductor(
                 Box(Modifier.fillMaxSize().background(fondoReproductor))
 
                 PortadaReproductor(
-                    id = id,
+                    id = idPortada,
                     colorSuperior = colorSuperior,
                     colorFondo = fondoReproductor,
                     modifier = Modifier
@@ -215,7 +238,7 @@ fun PantallaReproductor(
                         .background(if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                PortadaDesenfocada(id, Modifier.fillMaxSize(), radioBlur = 70.dp)
+                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -240,7 +263,7 @@ fun PantallaReproductor(
 
                 // ----- Portada de borde a borde que se desvanece hacia abajo -----
                 PortadaBordeABorde(
-                    id,
+                    idPortada,
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.84f)
@@ -260,6 +283,19 @@ fun PantallaReproductor(
                         )
                 )
             }
+
+            // ----- Doble toque en la portada: favorita / quitar de favoritas -----
+            // Va encima de la portada y debajo de la barra superior y los controles, así
+            // que no les quita sus toques. Solo reconoce el doble toque (un toque simple
+            // no hace nada) y no consume el arrastre de "bajar para cerrar".
+            ZonaFavoritoPortada(
+                id = id,
+                colecciones = colecciones,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.84f)
+                    .align(Alignment.TopCenter)
+            )
 
             // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
             // (siempre blanca: va sobre el velo oscuro de arriba en ambos modos)
@@ -304,27 +340,53 @@ fun PantallaReproductor(
                     .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
             ) {
                 // Título + artista a la izquierda, insignia de calidad a la derecha
+                // Corazón encima del título mientras la canción es favorita
+                val esFavorita = id != null && colecciones.esFavorito(id)
+                AnimatedVisibility(
+                    visible = esFavorita,
+                    enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + androidx.compose.animation.fadeIn(),
+                    exit = androidx.compose.animation.scaleOut(tween(160)) + androidx.compose.animation.fadeOut(tween(160))
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_favorite),
+                        contentDescription = "Favorita",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).size(22.dp)
+                    )
+                }
+                // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            estado.titulo ?: "",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            estado.artista ?: "",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Crossfade(
+                        targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
+                        animationSpec = tween(220),
+                        label = "tituloCancion",
+                        modifier = Modifier.weight(1f)
+                    ) { (cancion, titulo, artista) ->
+                        Column {
+                            TituloConExplicito(
+                                cancion = cancion,
+                                titulo = titulo,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                artista,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    info?.let {
-                        Spacer(Modifier.width(12.dp))
-                        InsigniaCalidad(it.categoria)
+                    Crossfade(targetState = info?.categoria, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
+                        if (categoria != null) {
+                            Row {
+                                Spacer(Modifier.width(12.dp))
+                                InsigniaCalidad(categoria)
+                            }
+                        }
                     }
                 }
 
@@ -476,7 +538,7 @@ fun PantallaReproductor(
             onOpcion = { opcion ->
                 menuAbierto = false
                 when (opcion) {
-                    OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.album) }
+                    OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.identidadAlbum) }
                     OpcionPista.DETALLES -> dialogo = DialogoReproductor.DETALLES
                     OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
                     OpcionPista.COMPARTIR_LETRA ->
@@ -538,6 +600,70 @@ fun PantallaReproductor(
 }
 
 // ---------- Piezas del reproductor ----------
+
+// Zona transparente sobre la portada: doble toque = favorita (o quitarla), con un
+// corazón que late sobre la portada. El estado vive en Colecciones (se guarda en el
+// teléfono y lo ven la biblioteca y la lista de favoritos al instante).
+@Composable
+private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, modifier: Modifier) {
+    val idActual by rememberUpdatedState(id)
+    val haptica = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val escala = remember { Animatable(0f) }
+    val opacidad = remember { Animatable(0f) }
+    var agregada by remember { mutableStateOf(true) }
+
+    fun alternar() {
+        val cancion = idActual ?: return
+        colecciones.alternarFavorito(cancion)
+        agregada = colecciones.esFavorito(cancion)
+        haptica.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+        // Una animación nueva reemplaza a la que esté en curso (dobles toques seguidos)
+        scope.launch {
+            escala.snapTo(0.4f)
+            opacidad.snapTo(1f)
+            launch { escala.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow)) }
+            delay(450)
+            opacidad.animateTo(0f, tween(260))
+        }
+    }
+
+    Box(
+        modifier
+            .pointerInput(Unit) { detectTapGestures(onDoubleTap = { alternar() }) }
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(
+                        if (idActual != null && colecciones.esFavorito(idActual!!)) "Quitar de favoritas" else "Agregar a favoritas"
+                    ) { alternar(); true }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (opacidad.value > 0f) {
+            val corazon = painterResource(if (agregada) R.drawable.ic_favorite else R.drawable.ic_favorite_border)
+            // La sombra es el mismo corazón en negro translúcido, desplazado hacia abajo:
+            // sigue la silueta real (shadowElevation sin forma usaba el rectángulo del
+            // ícono y se veía un recuadro). Sin desenfoque ni capas extra de GPU.
+            Box(
+                Modifier
+                    .size(110.dp)
+                    .graphicsLayer {
+                        scaleX = escala.value
+                        scaleY = escala.value
+                        alpha = opacidad.value
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(corazon, null, tint = Color.Black.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxSize().offset(y = 5.dp).scale(1.04f))
+                Icon(corazon, null, tint = Color.Black.copy(alpha = 0.22f),
+                    modifier = Modifier.fillMaxSize().offset(y = 2.dp))
+                Icon(corazon, contentDescription = null, tint = Color.White, modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+}
 
 // Galleta de 7 lados (equivalente a MaterialShapes.Cookie7Sided de Expressive),
 // construida con RoundedPolygon de graphics-shapes (FormaPoligono está en Componentes)
@@ -877,8 +1003,11 @@ private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
 private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
-        value = id?.let { Caratulas.cargarMiniatura(context, it) }        // rápida mientras tanto
-        value = id?.let { Caratulas.cargarGrande(context, it) } ?: value  // nítida
+        if (id == null) { value = null; return@produceState }
+        // La miniatura rápida solo si no hay nada en pantalla: al cambiar de álbum se
+        // pasa directo de la portada anterior a la nueva (sin paso borroso intermedio)
+        if (value == null) value = Caratulas.cargarMiniatura(context, id)
+        value = Caratulas.cargarGrande(context, id) ?: Caratulas.cargarMiniatura(context, id)
     }
     Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
         if (img != null && img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {

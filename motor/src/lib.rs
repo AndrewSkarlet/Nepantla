@@ -11,6 +11,7 @@
 
 pub mod contratos;
 pub mod decodificador;
+pub mod etiquetas;
 pub mod generador;
 pub mod diagnostico;
 pub mod remuestreo;
@@ -288,6 +289,29 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrue
             }
         }
         json!({"bytes": datos.len(), "archivo": f.nombre()}).to_string()
+    });
+    a_java(&mut env, texto)
+}
+
+/// Lee la advertencia de contenido (explícito) de un archivo sin decodificar audio ni
+/// tocar la sesión que suena. El motor cierra el descriptor. Devuelve el JSON de
+/// etiquetas::Advertencia ({"contenido": "EXPLICITO" | "NO_EXPLICITO" | "CENSURADO" |
+/// "NO_RECONOCIDO" | "SIN_ETIQUETA" | "NO_DISPONIBLE", "fuente", "valor", "motivo"}).
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAdvertencia(mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeAdvertencia", error_json("PANICO_ATRAPADO", "Error interno"), || {
+        if fd < 0 { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido"); }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor (se cierra al soltar el File)
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            let a = etiquetas::leer(Box::new(archivo), &extension);
+            serde_json::to_string(&a).unwrap_or_else(|e| error_json("JSON", &e.to_string()))
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
     });
     a_java(&mut env, texto)
 }

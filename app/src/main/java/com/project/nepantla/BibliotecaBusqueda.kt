@@ -170,11 +170,14 @@ fun BarraBusqueda(
 @Composable
 fun ResultadosBusqueda(
     canciones: List<Cancion>,
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     artistas: List<Pair<String, List<Cancion>>>,
     consulta: String,
     acciones: AccionesReproductor,
-    onMantener: (Cancion) -> Unit
+    onMantener: (Cancion) -> Unit,
+    onAbrirAlbum: (String) -> Unit,   // identidad del álbum
+    onAbrirArtista: (String) -> Unit, // nombre del artista
+    colecciones: Colecciones
 ) {
     val q = consulta.trim()
     if (q.isEmpty()) {
@@ -182,7 +185,7 @@ fun ResultadosBusqueda(
         return
     }
     val rArtistas = remember(q, artistas) { artistas.filter { it.first.contains(q, ignoreCase = true) } }
-    val rAlbumes = remember(q, albumes) { albumes.filter { it.first.contains(q, ignoreCase = true) } }
+    val rAlbumes = remember(q, albumes) { albumes.filter { it.nombre.contains(q, ignoreCase = true) } }
     val rCanciones = remember(q, canciones) {
         canciones.filter {
             it.titulo.contains(q, ignoreCase = true) || it.artista.contains(q, ignoreCase = true)
@@ -196,24 +199,36 @@ fun ResultadosBusqueda(
     LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
         if (rArtistas.isNotEmpty()) {
             item { EncabezadoResultados("Artistas") }
-            items(rArtistas.take(5), key = { "ar:" + it.first }) { (nombre, pistas) ->
-                FilaGrupo(nombre, "${pistas.size} canciones", pistas.first().id, formaParaTexto(nombre)) {
-                    acciones.reproducir(pistas, 0)
-                }
+            // Tarjetas pegadas, como la lista de artistas (imagen de 9 lados).
+            // Tocar abre la ficha del artista (no reproduce).
+            val mostrados = rArtistas.take(5)
+            itemsIndexed(mostrados, key = { _, a -> "ar:" + a.first }) { i, (nombre, pistas) ->
+                FilaTarjeta(nombre, textoPistas(pistas.size), pistas.first().id, FormaArtista,
+                    primera = i == 0, ultima = i == mostrados.lastIndex) { onAbrirArtista(nombre) }
+                if (i < mostrados.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }
         if (rAlbumes.isNotEmpty()) {
             item { EncabezadoResultados("Álbumes") }
-            items(rAlbumes.take(5), key = { "al:" + it.first }) { (album, pistas) ->
-                FilaGrupo(album, pistas.first().artista, pistas.first().id, null) {
-                    acciones.reproducir(pistas, 0)
-                }
+            // Tocar abre el álbum para elegir una canción (no reproduce)
+            val mostrados = rAlbumes.take(5)
+            itemsIndexed(mostrados, key = { _, g -> "al:" + g.clave }) { i, grupo ->
+                FilaTarjeta(grupo.nombre, grupo.artista, grupo.pistas.first().id, null,
+                    primera = i == 0, ultima = i == mostrados.lastIndex) { onAbrirAlbum(grupo.clave) }
+                if (i < mostrados.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }
         if (rCanciones.isNotEmpty()) {
             item { EncabezadoResultados("Canciones") }
+            // Mismas filas agrupadas que la lista de canciones de la biblioteca
             itemsIndexed(rCanciones, key = { _, c -> "c:" + c.id }) { i, c ->
-                FilaCancion(c, onClick = { acciones.reproducir(rCanciones, i) }, onMantener = { onMantener(c) })
+                FilaCancionAgrupada(
+                    c, posicion = i, total = rCanciones.size,
+                    favorito = colecciones.esFavorito(c.id),
+                    onClick = { acciones.reproducir(rCanciones, i) },
+                    onMantener = { onMantener(c) }
+                )
+                if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }
     }

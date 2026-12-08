@@ -138,6 +138,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+    // Desde la notificación: abre el reproductor principal (si hay algo sonando)
+    LaunchedEffect(EstadoUI.abrirReproductorPedido) {
+        if (EstadoUI.abrirReproductorPedido) {
+            reproductorAbierto = true
+            EstadoUI.abrirReproductorPedido = false
+        }
+    }
 
     // Íconos de la barra de notificaciones y de gestos: oscuros en modo día, claros
     // en modo noche y siempre claros con el reproductor abierto (su fondo es oscuro)
@@ -173,13 +180,30 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // Tras eliminar archivos (u otro cambio), se vuelve a leer la biblioteca
     LaunchedEffect(EstadoUI.versionBiblioteca) {
         if (EstadoUI.versionBiblioteca > 0) {
-            canciones = withContext(Dispatchers.IO) { escanearMusica(context) }
+            val pedida = EstadoUI.actualizacionPedida
+            val antes = canciones.map { it.id }.toSet()
+            val inicio = android.os.SystemClock.elapsedRealtime()
+            try {
+                val nuevas = withContext(Dispatchers.IO) { escanearMusica(context) }
+                // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
+                ContenidoExplicito.olvidar()
+                canciones = nuevas
+                if (pedida) {
+                    // La estrella se ve al menos un momento (el escaneo suele ser instantáneo)
+                    val resto = 600 - (android.os.SystemClock.elapsedRealtime() - inicio)
+                    if (resto > 0) kotlinx.coroutines.delay(resto)
+                    android.widget.Toast.makeText(context, textoResultadoActualizacion(antes, nuevas.map { it.id }.toSet()), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                if (pedida) EstadoUI.terminarActualizacion()
+            }
         }
     }
 
     // Los colores de toda la interfaz se toman de la portada de la canción actual,
     // y el estado del reproductor queda disponible para cualquier pantalla.
-    TemaDesdePortada(estado.idActual) {
+    // Con la portada del álbum (no cambia entre pistas del mismo álbum: sin destellos de color)
+    TemaDesdePortada(estado.idPortada ?: estado.idActual) {
     CompositionLocalProvider(LocalEstadoReproductor provides estado) {
     // Un solo reloj para ondas y barritas: solo avanza mientras suena la música
     ProveerRelojAnimacion(activo = estado.reproduciendo) {
@@ -201,6 +225,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
             HorizontalPager(
+                // Las pestañas solo cambian tocando la barra de abajo (sin deslizar)
+                userScrollEnabled = false,
                 state = pagerState,
                 beyondViewportPageCount = 4,
                 modifier = Modifier
@@ -367,8 +393,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // ----- Reproductor principal: sube desde abajo sobre toda la app -----
             AnimatedVisibility(
                 visible = reproductorAbierto && estado.titulo != null,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(260))
+                // Sin fundido: el reproductor es una superficie opaca que sube y baja
+                // entera. Con fundido, a medio camino se veían a través de él el mini
+                // reproductor, las pestañas y la pantalla de atrás. Se conservan el
+                // resorte con rebote al abrir y el deslizamiento al cerrar; el rebote lo
+                // cubre el fondo extendido de PantallaReproductor
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it },
+                exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
             ) {
                 PantallaReproductor(
                     estado = estado,
