@@ -242,3 +242,78 @@ object AjustesAudio {
         return listOf(inicio, info.detalle).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 }
+
+// ---------- Calidad de un álbum o sencillo ----------
+//
+// Se revisan TODAS las pistas (no solo la primera). Si coinciden en códec, profundidad
+// de bits y frecuencia, se muestra esa calidad; si alguna difiere, «Mixta». Nunca se
+// sustituye por la calidad máxima ni se supone uniforme. El reproductor sigue
+// mostrando la calidad real de la pista que suena (infoDeAudio de esa pista).
+sealed interface CalidadAlbum {
+    data class Uniforme(val info: InfoAudio) : CalidadAlbum
+    data object Mixta : CalidadAlbum
+    data object Desconocida : CalidadAlbum
+}
+
+// Lo que se compara entre pistas (el formato de muestra no se expone todavía: ver limitaciones)
+private fun firmaCalidad(i: InfoAudio) = Triple(i.formato, i.bits, i.tasaHz)
+
+fun calidadDeAlbum(infos: List<InfoAudio?>): CalidadAlbum {
+    val conocidas = infos.filterNotNull()
+    if (conocidas.isEmpty()) return CalidadAlbum.Desconocida
+    val firmas = conocidas.map(::firmaCalidad).distinct()
+    return when {
+        firmas.size > 1 -> CalidadAlbum.Mixta
+        // Alguna pista no se pudo leer: no se afirma que todo el álbum sea igual
+        conocidas.size < infos.size -> CalidadAlbum.Desconocida
+        else -> CalidadAlbum.Uniforme(conocidas.first())
+    }
+}
+
+// "FLAC · 24-bit · 96 kHz", "Mixta" o null
+fun textoCalidadAlbum(c: CalidadAlbum): String? = when (c) {
+    is CalidadAlbum.Uniforme -> listOfNotNull(c.info.formato, c.info.detalle.takeIf { it.isNotEmpty() }).joinToString(" · ")
+    CalidadAlbum.Mixta -> "Mixta"
+    CalidadAlbum.Desconocida -> null
+}
+
+// ---------- Contenido explícito ----------
+//
+// Lo lee Nepantla Core (Symphonia) de las etiquetas del archivo: ITUNESADVISORY,
+// EXPLICIT o rtng. Nunca del título. Si el motor no está o no hay etiqueta, no se
+// muestra nada. Una sola lectura por canción (caché en memoria), fuera del hilo
+// principal y con pocas lecturas a la vez para no trabar el scroll.
+object ContenidoExplicito {
+    enum class Estado { EXPLICITO, NO_EXPLICITO, CENSURADO, SIN_DATO }
+
+    private val cache = java.util.concurrent.ConcurrentHashMap<Long, Estado>()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val lector = Dispatchers.IO.limitedParallelism(2)
+
+    fun enMemoria(id: Long): Estado? = cache[id]
+
+    // Traduce el "contenido" normalizado del motor
+    fun deMotor(contenido: String?): Estado = when (contenido) {
+        "EXPLICITO" -> Estado.EXPLICITO
+        "NO_EXPLICITO" -> Estado.NO_EXPLICITO
+        "CENSURADO" -> Estado.CENSURADO
+        // NO_RECONOCIDO, SIN_ETIQUETA, NO_DISPONIBLE o sin motor: no hay dato fiable
+        else -> Estado.SIN_DATO
+    }
+
+    suspend fun de(context: Context, cancion: Cancion): Estado {
+        cache[cancion.id]?.let { return it }
+        return withContext(lector) {
+            cache[cancion.id] ?: run {
+                val r = MotorNepantla.advertencia(context, cancion.uri)
+                // Sin motor no se guarda: si después carga, se vuelve a intentar
+                val estado = deMotor(r?.optString("contenido"))
+                if (r != null) cache[cancion.id] = estado
+                estado
+            }
+        }
+    }
+
+    // Tras volver a escanear la biblioteca (un archivo pudo cambiar)
+    fun olvidar() = cache.clear()
+}

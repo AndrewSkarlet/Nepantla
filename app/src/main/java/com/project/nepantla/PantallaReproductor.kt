@@ -339,18 +339,18 @@ fun PantallaReproductor(
                 // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
                     Crossfade(
-                        targetState = Triple(id, estado.titulo ?: "", estado.artista ?: ""),
+                        targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
                         animationSpec = tween(220),
                         label = "tituloCancion",
                         modifier = Modifier.weight(1f)
-                    ) { (_, titulo, artista) ->
+                    ) { (cancion, titulo, artista) ->
                         Column {
-                            Text(
-                                titulo,
+                            TituloConExplicito(
+                                cancion = cancion,
+                                titulo = titulo,
                                 style = MaterialTheme.typography.headlineMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                maxLines = 2
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(

@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalTextStyle
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
@@ -111,7 +112,7 @@ fun FilaCancion(
     favorito: Boolean = false
 ) {
     ListItem(
-        headlineContent = { Text(cancion.titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { TituloConExplicito(cancion, cancion.titulo, style = LocalTextStyle.current) },
         supportingContent = { Text(cancion.artista, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id, resolucionMax = 144) },
         trailingContent = if (favorito) {
@@ -348,14 +349,14 @@ fun FilaCancionAgrupada(
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             // En la píldora (más pequeña) la letra también se hace más compacta
-            Text(
-                cancion.titulo,
+            TituloConExplicito(
+                cancion = cancion,
+                titulo = cancion.titulo,
                 color = textoPrincipal,
                 style = if (sonando) MaterialTheme.typography.labelLarge
                 else MaterialTheme.typography.bodyLarge,
                 fontWeight = if (sonando) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                colorEtiqueta = textoSecundario
             )
             Text(
                 cancion.artista,
