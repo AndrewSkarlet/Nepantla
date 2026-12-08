@@ -17,3 +17,20 @@ class ResultadoActualizacionTest {
         assertEquals("2 ya no están", textoResultadoActualizacion(setOf(1L, 2L, 3L), setOf(1L)))
     }
 }
+
+// Prueba del indicador: el progreso del gesto siempre es finito y acotado
+class ProgresoIndicadorTest {
+    @Test
+    fun valores_invalidos_cuentan_como_sin_arrastre() {
+        assertEquals(0f, progresoSeguro(Float.NaN))
+        assertEquals(0f, progresoSeguro(Float.POSITIVE_INFINITY))
+        assertEquals(0f, progresoSeguro(Float.NEGATIVE_INFINITY))
+        assertEquals(0f, progresoSeguro(-0.3f))
+    }
+
+    @Test
+    fun se_limita_al_intervalo() {
+        assertEquals(0.5f, progresoSeguro(0.5f))
+        assertEquals(1.4f, progresoSeguro(7f))
+    }
+}
