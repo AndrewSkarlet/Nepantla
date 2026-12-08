@@ -72,6 +72,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
@@ -142,9 +144,21 @@ fun PantallaReproductor(
     val bajada = remember { Animatable(0f) }
     val onCerrarActual by rememberUpdatedState(onCerrar)
 
+    // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
+    // extiende por DEBAJO del borde inferior. Si el resorte al abrir rebota hacia
+    // arriba, lo que asoma es la misma superficie y no la app de atrás.
+    val fondoInferior = when {
+        !temaOscuro -> superficieClara
+        AjustesAudio.portadaLigera -> lerp(semilla ?: primarioTema, Color.Black, 0.72f)
+        // Base oscura + velo inferior (0.65) del modo normal
+        else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
+    }
     Box(
         Modifier
             .fillMaxSize()
+            .drawBehind {
+                drawRect(fondoInferior, topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height))
+            }
             .pointerInput(Unit) {
                 var total = 0f
                 detectVerticalDragGestures(
@@ -159,6 +173,7 @@ fun PantallaReproductor(
                             if (total > 160.dp.toPx()) {
                                 onCerrarActual()
                             } else {
+                                // Regresa con rebote; translationY nunca pasa de 0 (ver abajo)
                                 bajada.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
                             }
                         }
@@ -180,7 +195,8 @@ fun PantallaReproductor(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = bajada.value
+                    // El rebote no sube la hoja por encima de su lugar: abajo no queda hueco
+                    translationY = bajada.value.coerceAtLeast(0f)
                     shape = formaHoja
                     clip = true
                 }

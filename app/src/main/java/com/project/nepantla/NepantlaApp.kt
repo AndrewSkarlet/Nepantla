@@ -263,10 +263,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // También con el reproductor principal abierto: queda tapado por completo y
             // así no se calcula el blur del vidrio (Haze) detrás de él
             val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null)
+            // Solo se deslizan (sin fundido): el vidrio de Haze no se lleva bien con la
+            // opacidad parcial de su capa y parpadeaba al reaparecer. Mini reproductor y
+            // pestañas usan el MISMO resorte y bajan hasta salir de la pantalla, así
+            // se mueven juntos y nunca queda uno a medias sobre el otro.
+            val resorteBarras = spring<androidx.compose.ui.unit.IntOffset>(dampingRatio = 0.92f, stiffness = Spring.StiffnessMediumLow)
             AnimatedVisibility(
                 visible = !ocultarBarras,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+                enter = slideInVertically(resorteBarras) { it + altoBarra },
+                exit = slideOutVertically(resorteBarras) { it + altoBarra },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
                 MiniReproductor(
@@ -285,8 +290,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // navigationBars evita que los íconos choquen con la barra de gestos.
             AnimatedVisibility(
                 visible = !ocultarBarras,
-                enter = slideInVertically { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
+                enter = slideInVertically(resorteBarras) { it },
+                exit = slideOutVertically(resorteBarras) { it },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
             NavigationBar(
@@ -389,10 +394,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             }
 
             // ----- Reproductor principal: sube desde abajo sobre toda la app -----
+            // Sin fundido: el reproductor es una superficie opaca que sube y baja entera
+            // (un fundido dejaba ver la app a través). Su rebote al abrir lo cubre el
+            // fondo extendido de PantallaReproductor (nunca se ve un hueco abajo).
             AnimatedVisibility(
                 visible = reproductorAbierto && estado.titulo != null,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(260))
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it },
+                exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
             ) {
                 PantallaReproductor(
                     estado = estado,
