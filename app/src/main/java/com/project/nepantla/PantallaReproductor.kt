@@ -1,6 +1,8 @@
 package com.project.nepantla
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -144,9 +146,21 @@ fun PantallaReproductor(
     val bajada = remember { Animatable(0f) }
     val onCerrarActual by rememberUpdatedState(onCerrar)
 
+    // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
+    // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
+    // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
+    val fondoInferior = when {
+        !temaOscuro -> superficieClara
+        AjustesAudio.portadaLigera -> lerp(semilla ?: primarioTema, Color.Black, 0.72f)
+        // Base oscura + velo inferior (0.65) del modo normal
+        else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
+    }
     Box(
         Modifier
             .fillMaxSize()
+            .drawBehind {
+                drawRect(fondoInferior, topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height))
+            }
             .pointerInput(Unit) {
                 var total = 0f
                 detectVerticalDragGestures(
@@ -182,7 +196,9 @@ fun PantallaReproductor(
             Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    translationY = bajada.value
+                    // Al regresar tras bajar un poco, el rebote no sube la hoja por
+                    // encima de su lugar: abajo nunca queda un hueco
+                    translationY = bajada.value.coerceAtLeast(0f)
                     shape = formaHoja
                     clip = true
                 }
