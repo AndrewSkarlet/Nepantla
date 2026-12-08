@@ -138,37 +138,58 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             },
             colors = sinFondo
         )
+        // ----- Motor de reproducción -----
         ListItem(
-            headlineContent = { Text("Motor de reproducción Nepantla (experimental)") },
+            headlineContent = { Text("Motor de reproducción") },
             supportingContent = {
                 Text(
                     when {
-                        !MotorNepantla.disponible -> "El motor no está incluido en esta compilación"
-                        AjustesAudio.motorNepantla -> "Toda la app suena con el motor Nepantla (Symphonia + AAudio). Sin velocidad ni tono; puede haber un pequeño silencio entre canciones"
-                        else -> "Ahora: ExoPlayer (Media3). Actívalo para usar el motor Nepantla en toda la app"
+                        !MotorNepantla.disponible -> "Nepantla Core no está incluido en esta compilación; suena ExoPlayer"
+                        AjustesAudio.motorNepantla -> "Nepantla Core: Symphonia + AAudio. Sin velocidad ni tono por ahora"
+                        else -> "ExoPlayer (Media3): con velocidad y tono"
                     }
-                )
-            },
-            trailingContent = {
-                Switch(
-                    checked = AjustesAudio.motorNepantla,
-                    enabled = MotorNepantla.disponible,
-                    onCheckedChange = { AjustesAudio.cambiarMotorNepantla(it) }
                 )
             },
             colors = sinFondo
         )
-        if (AjustesAudio.motorNepantla) {
-            Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    MotorNepantla.TipoRemuestreo.NINGUNO to "Sin remuestreo",
-                    MotorNepantla.TipoRemuestreo.SOXR to "SoXr",
-                    MotorNepantla.TipoRemuestreo.RUBATO_FFT to "Rubato FFT"
-                ).forEach { (t, n) ->
-                    FilterChip(selected = AjustesAudio.remuestreoGlobal == t, onClick = { AjustesAudio.cambiarRemuestreoGlobal(t) }, label = { Text(n) })
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            MotorReproduccion.entries.forEachIndexed { i, m ->
+                SegmentedButton(
+                    selected = AjustesAudio.motor == m,
+                    onClick = { AjustesAudio.cambiarMotor(m) },
+                    enabled = m != MotorReproduccion.NEPANTLA || MotorNepantla.disponible,
+                    shape = SegmentedButtonDefaults.itemShape(i, MotorReproduccion.entries.size)
+                ) { Text(m.nombre) }
+            }
+        }
+        if (AjustesAudio.motorNepantla && MotorNepantla.disponible) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+                val r = AjustesAudio.remuestreo
+                ControlesRemuestreo(
+                    config = r,
+                    onTipo = { AjustesAudio.cambiarRemuestreo(r.copy(tipo = it)) },
+                    onCalidad = { AjustesAudio.cambiarRemuestreo(r.copy(calidad = it)) },
+                    onFase = { AjustesAudio.cambiarRemuestreo(r.copy(fase = it)) },
+                    onEmpinado = { AjustesAudio.cambiarRemuestreo(r.copy(empinado = it)) },
+                    onLongitud = {},
+                    activo = true,
+                    // En la reproducción normal solo los de razón fija ya probados
+                    tipos = listOf(MotorNepantla.TipoRemuestreo.NINGUNO, MotorNepantla.TipoRemuestreo.SOXR, MotorNepantla.TipoRemuestreo.RUBATO_FFT),
+                    titulo = "Remuestreo"
+                )
+                if (r != REMUESTREO_PREDETERMINADO) {
+                    TextButton(onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }) { Text("Volver a SoXr Muy alta, fase lineal") }
                 }
             }
         }
+        var historialDiagnostico by remember { mutableStateOf(false) }
+        ListItem(
+            headlineContent = { Text("Diagnóstico de reproducción") },
+            supportingContent = { Text("Informes grabados. Para grabar uno, toca la etiqueta de formato en el reproductor") },
+            colors = sinFondo,
+            modifier = Modifier.clickable { historialDiagnostico = true }
+        )
+        if (historialDiagnostico) HistorialDiagnostico(onCerrar = { historialDiagnostico = false })
         // Motor y estilo de color (para comparar Clásico contra los estilos HCT)
         var eligiendoEstilo by remember { mutableStateOf(false) }
         ListItem(
@@ -263,18 +284,53 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 }
             )
         }
-        var enLaboratorio by remember { mutableStateOf(false) }
-        ListItem(
-            headlineContent = { Text("Laboratorio del motor") },
-            supportingContent = { Text("Consola de diagnóstico del motor Nepantla, informes e historial de pruebas") },
-            colors = sinFondo,
-            modifier = Modifier.clickable { enLaboratorio = true }
-        )
-        if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
+        // Laboratorio: herramienta interna, oculta tras «Opciones de desarrollador»
+        // (como en Android: tocar 7 veces la versión de la app)
+        if (AjustesAudio.opcionesDesarrollador) {
+            var enLaboratorio by remember { mutableStateOf(false) }
+            Text(
+                "Opciones de desarrollador",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
+            )
+            ListItem(
+                headlineContent = { Text("Laboratorio del motor") },
+                supportingContent = { Text("Consola de diagnóstico del motor Nepantla, informes e historial de pruebas") },
+                colors = sinFondo,
+                modifier = Modifier.clickable { enLaboratorio = true }
+            )
+            ListItem(
+                headlineContent = { Text("Ocultar opciones de desarrollador") },
+                colors = sinFondo,
+                modifier = Modifier.clickable { AjustesAudio.cambiarOpcionesDesarrollador(false) }
+            )
+            if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
+        }
+        var toquesVersion by remember { mutableIntStateOf(0) }
+        var avisoToques by remember { mutableStateOf<Toast?>(null) }
         ListItem(
             headlineContent = { Text("Versión de la app") },
             supportingContent = { Text(BuildConfig.VERSION_NAME) },
-            colors = sinFondo
+            colors = sinFondo,
+            modifier = Modifier.clickable {
+                if (AjustesAudio.opcionesDesarrollador) {
+                    avisoToques?.cancel()
+                    avisoToques = Toast.makeText(context, "Las opciones de desarrollador ya están activas", Toast.LENGTH_SHORT).also { it.show() }
+                    return@clickable
+                }
+                toquesVersion++
+                val faltan = 7 - toquesVersion
+                avisoToques?.cancel()
+                avisoToques = if (faltan <= 0) {
+                    toquesVersion = 0
+                    AjustesAudio.cambiarOpcionesDesarrollador(true)
+                    Toast.makeText(context, "Opciones de desarrollador activadas", Toast.LENGTH_SHORT)
+                } else if (faltan <= 3) {
+                    Toast.makeText(context, "Estás a $faltan ${if (faltan == 1) "paso" else "pasos"} de activar las opciones de desarrollador", Toast.LENGTH_SHORT)
+                } else null
+                avisoToques?.show()
+            }
         )
         ListItem(
             headlineContent = { Text("Versión del motor") },

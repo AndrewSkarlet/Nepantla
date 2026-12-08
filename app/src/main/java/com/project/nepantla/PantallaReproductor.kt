@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -108,6 +109,7 @@ fun PantallaReproductor(
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
+    var diagnosticoAbierto by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var creandoLista by remember { mutableStateOf<List<Cancion>?>(null) }
@@ -359,7 +361,11 @@ fun PantallaReproductor(
                         modifier = Modifier.width(52.dp)
                     )
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        info?.let { PildoraFormato(AjustesAudio.textoPildora(it)) }
+                        info?.let {
+                            PildoraFormato(AjustesAudio.textoPildora(it), grabando = DiagnosticoReproduccion.grabando) {
+                                diagnosticoAbierto = true
+                            }
+                        }
                     }
                     Text(
                         textoDuracion(estado.duracionMs),
@@ -455,6 +461,12 @@ fun PantallaReproductor(
 
     if (salidaAbierta) {
         HojaSalidaAudio(onCerrar = { salidaAbierta = false })
+    }
+    if (diagnosticoAbierto) {
+        HojaDiagnostico(
+            cancion = cancionActual,
+            onCerrar = { diagnosticoAbierto = false }
+        )
     }
     if (menuAbierto) {
         HojaOpcionesPista(
@@ -573,11 +585,14 @@ fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) 
 }
 
 @Composable
-private fun PildoraFormato(texto: String) {
+private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: () -> Unit = {}) {
     val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .clip(CircleShape)
+            // Toque: abre el diagnóstico de reproducción
+            .clickable(onClickLabel = "Diagnóstico de reproducción", onClick = onClick)
             .background(
                 if (oscuro) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
                 else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
@@ -585,7 +600,9 @@ private fun PildoraFormato(texto: String) {
             )
             .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
-        Icon(
+        // Mientras se graba un diagnóstico, un punto rojo sustituye al ícono
+        if (grabando) Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) { PuntoGrabando(10.dp) }
+        else Icon(
             painterResource(R.drawable.ic_waveform),
             contentDescription = null,
             tint = if (oscuro) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,

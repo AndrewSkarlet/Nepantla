@@ -1,0 +1,120 @@
+package com.project.nepantla
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import androidx.core.content.FileProvider
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+// ---------- Piezas comunes de los informes ----------
+//
+// Las usan dos sistemas que NO se mezclan:
+//  - el Laboratorio (herramienta interna: InformeDiagnostico + HistorialMotor)
+//  - el Diagnóstico de reproducción (público: DiagnosticoReproduccion)
+// Aquí solo vive lo técnico que ambos necesitan: datos del teléfono, nombres de
+// códigos de Android, una carpeta de informes con límite y la hoja de compartir.
+
+object ContextoInforme {
+    fun datosDispositivo() = JSONObject().apply {
+        put("fabricante", Build.MANUFACTURER)
+        put("modelo", Build.MODEL)
+        put("dispositivo", Build.DEVICE)
+        put("android", Build.VERSION.RELEASE)
+        put("sdk", Build.VERSION.SDK_INT)
+        put("compilacion_rom", Build.DISPLAY)
+        put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
+    }
+
+    fun datosAudio(context: Context) = JSONObject().apply {
+        val am = context.getSystemService(AudioManager::class.java)
+        put("frecuencia_salida_nativa", am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: JSONObject.NULL)
+        put("frames_por_bufer_nativo", am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: JSONObject.NULL)
+        put("dispositivos_salida", JSONArray().apply {
+            am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
+                put(JSONObject().apply {
+                    put("tipo", tipoDispositivo(d.type))
+                    put("frecuencias", JSONArray(d.sampleRates.toList()))
+                    put("canales", JSONArray(d.channelCounts.toList()))
+                    put("codificaciones", JSONArray(d.encodings.map(::nombreCodificacion)))
+                })
+            }
+        })
+    }
+
+    // Códigos AudioFormat.ENCODING_* → nombre
+    fun nombreCodificacion(c: Int) = when (c) {
+        2 -> "PCM_16"
+        3 -> "PCM_8"
+        4 -> "PCM_FLOTANTE"
+        21 -> "PCM_24_EMPAQUETADO"
+        22 -> "PCM_32"
+        else -> "CODIFICACION_$c"
+    }
+
+    fun tipoDispositivo(tipo: Int) = when (tipo) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "BOCINA_INTERNA"
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "AURICULAR_INTERNO"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "AUDIFONOS_CABLE"
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "DIADEMA_CABLE"
+        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB_DISPOSITIVO"
+        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB_DIADEMA"
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB_ACCESORIO"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BLUETOOTH_A2DP"
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH_SCO"
+        AudioDeviceInfo.TYPE_HDMI -> "HDMI"
+        AudioDeviceInfo.TYPE_TELEPHONY -> "TELEFONIA"
+        else -> "OTRO_$tipo"
+    }
+
+
+    // Comparte archivos de cache/informes con la hoja del sistema (FileProvider)
+    fun compartirArchivos(context: Context, archivos: List<File>, asunto: String, titulo: String) {
+        val autoridad = "${context.packageName}.archivos"
+        val uris = ArrayList(archivos.map { FileProvider.getUriForFile(context, autoridad, it) })
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = "*/*"
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            putExtra(Intent.EXTRA_SUBJECT, asunto)
+            clipData = ClipData.newRawUri("", uris[0]).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, titulo).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    // Copia temporal en cache/informes (la única carpeta que expone el FileProvider)
+    fun copiaTemporal(context: Context, nombre: String, contenido: String): File {
+        val carpeta = File(context.cacheDir, "informes").apply { mkdirs() }
+        carpeta.listFiles()?.sortedByDescending { it.lastModified() }?.drop(18)?.forEach { it.delete() }
+        return File(carpeta, nombre).apply { writeText(contenido) }
+    }
+}
+
+// Carpeta de informes en la memoria interna de la app, con un máximo de archivos
+// (al pasarse, se borran los más viejos). Cada sistema usa su propia carpeta.
+class AlmacenInformes(private val nombreCarpeta: String, private val maximo: Int, private val extension: String = "nadreport") {
+    fun carpeta(context: Context) = File(context.filesDir, nombreCarpeta).apply { mkdirs() }
+
+    @Synchronized
+    fun guardar(context: Context, nombreBase: String, contenido: String): File {
+        val dir = carpeta(context)
+        val archivo = File(dir, "$nombreBase.$extension")
+        // Se escribe aparte y se renombra: nunca queda un informe a medias en la lista
+        val temporal = File(dir, "$nombreBase.$extension.tmp")
+        temporal.writeText(contenido)
+        if (!temporal.renameTo(archivo)) { archivo.writeText(contenido); temporal.delete() }
+        listar(context).drop(maximo).forEach { it.delete() }
+        return archivo
+    }
+
+    fun listar(context: Context): List<File> =
+        carpeta(context).listFiles { f -> f.extension == extension }?.sortedByDescending { it.name } ?: emptyList()
+
+    fun borrar(archivo: File) { archivo.delete() }
+
+    fun borrarTodo(context: Context) { carpeta(context).listFiles()?.forEach { it.delete() } }
+}

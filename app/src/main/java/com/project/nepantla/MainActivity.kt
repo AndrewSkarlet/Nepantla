@@ -187,6 +187,8 @@ class MainActivity : ComponentActivity() {
                     .setTitle(cancion.titulo)
                     .setArtist(cancion.artista)
                     .setAlbumTitle(cancion.album)
+                    // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
+                    .setArtworkUri(CargadorPortadas.uriDe(cancion.id))
                     .build()
             )
             .build()

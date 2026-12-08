@@ -1,12 +1,6 @@
 package com.project.nepantla
 
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.os.Build
-import androidx.core.content.FileProvider
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -45,8 +39,8 @@ object InformeDiagnostico {
                 put("commit_git", BuildConfig.COMMIT_GIT.ifEmpty { JSONObject.NULL })
                 put("version_motor", MotorNepantla.version() ?: JSONObject.NULL)
             })
-            put("dispositivo", datosDispositivo())
-            put("audio_android", datosAudio(context))
+            put("dispositivo", ContextoInforme.datosDispositivo())
+            put("audio_android", ContextoInforme.datosAudio(context))
             put("privacidad", JSONObject().apply {
                 put("nombre_de_archivo_incluido", cancion != null)
                 put("rutas_incluidas", false)
@@ -71,56 +65,9 @@ object InformeDiagnostico {
         return Informe(copia, aTexto(copia), original.nombreBase)
     }
 
-    private fun datosDispositivo() = JSONObject().apply {
-        put("fabricante", Build.MANUFACTURER)
-        put("modelo", Build.MODEL)
-        put("dispositivo", Build.DEVICE)
-        put("android", Build.VERSION.RELEASE)
-        put("sdk", Build.VERSION.SDK_INT)
-        put("compilacion_rom", Build.DISPLAY)
-        put("abis", JSONArray(Build.SUPPORTED_ABIS.toList()))
-    }
-
-    private fun datosAudio(context: Context) = JSONObject().apply {
-        val am = context.getSystemService(AudioManager::class.java)
-        put("frecuencia_salida_nativa", am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: JSONObject.NULL)
-        put("frames_por_bufer_nativo", am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: JSONObject.NULL)
-        put("dispositivos_salida", JSONArray().apply {
-            am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
-                put(JSONObject().apply {
-                    put("tipo", tipoDispositivo(d.type))
-                    put("frecuencias", JSONArray(d.sampleRates.toList()))
-                    put("canales", JSONArray(d.channelCounts.toList()))
-                    put("codificaciones", JSONArray(d.encodings.map(::nombreCodificacion)))
-                })
-            }
-        })
-    }
-
-    // Códigos AudioFormat.ENCODING_* → nombre
-    fun nombreCodificacion(c: Int) = when (c) {
-        2 -> "PCM_16"
-        3 -> "PCM_8"
-        4 -> "PCM_FLOTANTE"
-        21 -> "PCM_24_EMPAQUETADO"
-        22 -> "PCM_32"
-        else -> "CODIFICACION_$c"
-    }
-
-    fun tipoDispositivo(tipo: Int) = when (tipo) {
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "BOCINA_INTERNA"
-        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "AURICULAR_INTERNO"
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "AUDIFONOS_CABLE"
-        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "DIADEMA_CABLE"
-        AudioDeviceInfo.TYPE_USB_DEVICE -> "USB_DISPOSITIVO"
-        AudioDeviceInfo.TYPE_USB_HEADSET -> "USB_DIADEMA"
-        AudioDeviceInfo.TYPE_USB_ACCESSORY -> "USB_ACCESORIO"
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "BLUETOOTH_A2DP"
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH_SCO"
-        AudioDeviceInfo.TYPE_HDMI -> "HDMI"
-        AudioDeviceInfo.TYPE_TELEPHONY -> "TELEFONIA"
-        else -> "OTRO_$tipo"
-    }
+    // Delegan en las piezas comunes (también las usa el diagnóstico de reproducción)
+    fun nombreCodificacion(c: Int) = ContextoInforme.nombreCodificacion(c)
+    fun tipoDispositivo(tipo: Int) = ContextoInforme.tipoDispositivo(tipo)
 
     // ---------- Texto legible ----------
 
@@ -266,31 +213,14 @@ object InformeDiagnostico {
 
     // ---------- Guardar y compartir ----------
 
-    fun guardar(context: Context, informe: Informe): Pair<File, File> {
-        val carpeta = File(context.cacheDir, "informes").apply { mkdirs() }
-        // Copias temporales para compartir: se conservan las 10 más recientes
-        carpeta.listFiles()?.sortedByDescending { it.lastModified() }?.drop(18)?.forEach { it.delete() }
-        val json = File(carpeta, "${informe.nombreBase}.nadreport").apply { writeText(informe.json.toString(2)) }
-        val txt = File(carpeta, "${informe.nombreBase}.txt").apply { writeText(informe.texto) }
-        return json to txt
-    }
+    fun guardar(context: Context, informe: Informe): Pair<File, File> =
+        ContextoInforme.copiaTemporal(context, "${informe.nombreBase}.nadreport", informe.json.toString(2)) to
+            ContextoInforme.copiaTemporal(context, "${informe.nombreBase}.txt", informe.texto)
 
     fun compartir(context: Context, original: Informe, incluirNombre: Boolean) {
         val informe = paraCompartir(original, incluirNombre)
         val (json, txt) = guardar(context, informe)
-        val autoridad = "${context.packageName}.archivos"
-        val uris = arrayListOf(
-            FileProvider.getUriForFile(context, autoridad, json),
-            FileProvider.getUriForFile(context, autoridad, txt)
-        )
-        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-            type = "*/*"
-            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-            putExtra(Intent.EXTRA_SUBJECT, "Diagnóstico de audio de Nepantla")
-            clipData = ClipData.newRawUri("", uris[0]).apply { addItem(ClipData.Item(uris[1])) }
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "Compartir informe").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        ContextoInforme.compartirArchivos(context, listOf(json, txt), "Diagnóstico de audio de Nepantla", "Compartir informe")
     }
 }
 
@@ -299,11 +229,11 @@ object InformeDiagnostico {
 // Vive en la memoria interna de la app (files/historial_motor), con el nombre de
 // la canción incluido; al compartir se quita salvo que se pida lo contrario.
 object HistorialMotor {
-    private const val MAXIMO = 60
+    // Carpeta propia del Laboratorio (files/historial_motor); no se mezcla con
+    // el historial del diagnóstico de reproducción
+    private val almacen = AlmacenInformes("historial_motor", maximo = 60)
     // Sesiones ya guardadas en este arranque del motor (para no duplicar)
     private val guardadas = mutableSetOf<Long>()
-
-    private fun carpeta(context: Context) = File(context.filesDir, "historial_motor").apply { mkdirs() }
 
     @Synchronized
     fun guardarSiFalta(context: Context, cancion: Cancion?): Boolean {
@@ -311,20 +241,18 @@ object HistorialMotor {
         val sesion = informe.json.optJSONObject("motor")?.optLong("id_sesion") ?: return false
         if (sesion in guardadas) return false
         guardadas += sesion
-        File(carpeta(context), "${informe.nombreBase}-s$sesion.nadreport").writeText(informe.json.toString(2))
-        carpeta(context).listFiles()?.sortedByDescending { it.name }?.drop(MAXIMO)?.forEach { it.delete() }
+        almacen.guardar(context, "${informe.nombreBase}-s$sesion", informe.json.toString(2))
         return true
     }
 
-    fun listar(context: Context): List<File> =
-        carpeta(context).listFiles { f -> f.extension == "nadreport" }?.sortedByDescending { it.name } ?: emptyList()
+    fun listar(context: Context): List<File> = almacen.listar(context)
 
     fun leer(archivo: File): InformeDiagnostico.Informe? = runCatching {
         val json = JSONObject(archivo.readText())
         InformeDiagnostico.Informe(json, InformeDiagnostico.aTexto(json), archivo.nameWithoutExtension)
     }.getOrNull()
 
-    fun borrar(archivo: File) { archivo.delete() }
+    fun borrar(archivo: File) { almacen.borrar(archivo) }
 
-    fun borrarTodo(context: Context) { carpeta(context).listFiles()?.forEach { it.delete() } }
+    fun borrarTodo(context: Context) { almacen.borrarTodo(context) }
 }
