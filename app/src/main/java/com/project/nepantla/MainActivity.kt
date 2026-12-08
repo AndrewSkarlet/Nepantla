@@ -21,6 +21,9 @@ import com.project.nepantla.ui.theme.NepantlaTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// Clave de los extras del MediaItem con la identidad del álbum
+const val EXTRA_ALBUM = "nepantla.album"
+
 class MainActivity : ComponentActivity() {
 
     // La pantalla no tiene el reproductor: tiene un "control remoto"
@@ -29,6 +32,8 @@ class MainActivity : ComponentActivity() {
     private var controller: MediaController? = null
 
     private val estado = EstadoReproductor()
+    // Tras soltar la barra, la posición elegida manda hasta que el motor la confirma
+    private val sincronizador = SincronizadorPosicion()
 
     // Cada vez que algo cambia en el reproductor, actualizamos el estado
     private val escucha = object : Player.Listener {
@@ -49,8 +54,11 @@ class MainActivity : ComponentActivity() {
             controller?.let { c ->
                 val duracion = c.duration
                 if (duracion > 0L) {
-                    c.seekTo((duracion * fraccion).toLong())
-                    estado.progreso = fraccion
+                    val destino = (duracion * fraccion.coerceIn(0f, 1f)).toLong()
+                    // Primero la posición visible (sin regresar a la anterior), luego el motor
+                    sincronizador.buscar(destino, android.os.SystemClock.elapsedRealtime())
+                    estado.progreso = fraccion.coerceIn(0f, 1f)
+                    c.seekTo(destino)
                 }
             }
         },
@@ -64,6 +72,8 @@ class MainActivity : ComponentActivity() {
             estado.titulo = null
             estado.artista = null
             estado.idActual = null
+            estado.idPortada = null
+            estado.claveAlbum = null
             estado.reproduciendo = false
             estado.progreso = 0f
             estado.duracionMs = 0L
@@ -117,14 +127,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    controller?.let { c ->
-                        val duracion = c.duration
-                        estado.progreso = if (duracion > 0L) {
-                            (c.currentPosition.toFloat() / duracion.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                    }
+                    controller?.let { c -> estado.progreso = progresoDe(c) }
                     delay(250L)
                 }
             }
@@ -155,11 +158,30 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    // Progreso (0..1) que se muestra: la posición del motor, o la elegida si aún no la confirma
+    private fun progresoDe(player: Player): Float {
+        val duracion = player.duration
+        if (duracion <= 0L) return 0f
+        val posicion = sincronizador.posicionVisible(player.currentPosition, android.os.SystemClock.elapsedRealtime())
+        return (posicion.toFloat() / duracion.toFloat()).coerceIn(0f, 1f)
+    }
+
     private fun actualizarEstado(player: Player) {
         estado.titulo = player.mediaMetadata.title?.toString()
         estado.artista = player.mediaMetadata.artist?.toString()
         estado.reproduciendo = player.isPlaying
-        estado.idActual = player.currentMediaItem?.mediaId?.toLongOrNull()
+        val idNuevo = player.currentMediaItem?.mediaId?.toLongOrNull()
+        if (idNuevo != estado.idActual) sincronizador.olvidar()
+        estado.idActual = idNuevo
+        // Mismo álbum que la anterior: la portada en pantalla se conserva
+        val metadatos = player.currentMediaItem?.mediaMetadata
+        val claveNueva = idNuevo?.let {
+            metadatos?.extras?.getString(EXTRA_ALBUM)
+                ?: metadatos?.let { m -> identidadAlbum(0L, m.albumTitle?.toString(), m.albumArtist?.toString(), m.artist?.toString()) }
+        }
+        val portada = PortadaContinua.decidir(estado.idPortada, estado.claveAlbum, idNuevo, claveNueva)
+        if (portada.idPortada != estado.idPortada) estado.idPortada = portada.idPortada
+        if (portada.claveAlbum != estado.claveAlbum) estado.claveAlbum = portada.claveAlbum
         estado.aleatorio = player.shuffleModeEnabled
         val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         if (ids != estado.cola) estado.cola = ids
@@ -171,11 +193,7 @@ class MainActivity : ComponentActivity() {
         }
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
-        estado.progreso = if (duracion > 0L) {
-            (player.currentPosition.toFloat() / duracion.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
+        estado.progreso = progresoDe(player)
     }
 
     private fun aMediaItems(lista: List<Cancion>): List<MediaItem> = lista.map { cancion ->
@@ -187,6 +205,9 @@ class MainActivity : ComponentActivity() {
                     .setTitle(cancion.titulo)
                     .setArtist(cancion.artista)
                     .setAlbumTitle(cancion.album)
+                    .setAlbumArtist(cancion.artistaAlbum)
+                    // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
+                    .setExtras(android.os.Bundle().apply { putString(EXTRA_ALBUM, cancion.identidadAlbum) })
                     // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
                     .setArtworkUri(CargadorPortadas.uriDe(cancion.id))
                     .build()

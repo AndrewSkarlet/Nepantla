@@ -101,6 +101,8 @@ fun PantallaReproductor(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val id = estado.idActual
+    // Portada: dentro del mismo álbum se conserva la que ya está en pantalla
+    val idPortada = estado.idPortada ?: id
     BackHandler(onBack = onCerrar)
 
     val info by produceState<InfoAudio?>(initialValue = null, id) {
@@ -117,7 +119,7 @@ fun PantallaReproductor(
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
-    val semilla = rememberSemillaPortada(id)
+    val semilla = rememberSemillaPortada(idPortada)
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro) {
         esquemaDesdeSemilla(
@@ -187,8 +189,8 @@ fun PantallaReproductor(
                 // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
                 // El color de abajo sale del borde inferior de la portada, oscurecido; así la
                 // portada se funde con el fondo sin costuras. En modo claro: blanco teñido.
-                val tonos by produceState<TonosPortada?>(initialValue = null, id) {
-                    value = id?.let { tonosDePortada(context, it) }
+                val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
+                    value = idPortada?.let { tonosDePortada(context, it) }
                 }
                 val fondoReproductor = if (temaOscuro) {
                     lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
@@ -198,7 +200,7 @@ fun PantallaReproductor(
                 Box(Modifier.fillMaxSize().background(fondoReproductor))
 
                 PortadaReproductor(
-                    id = id,
+                    id = idPortada,
                     colorSuperior = colorSuperior,
                     colorFondo = fondoReproductor,
                     modifier = Modifier
@@ -215,7 +217,7 @@ fun PantallaReproductor(
                         .background(if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                PortadaDesenfocada(id, Modifier.fillMaxSize(), radioBlur = 70.dp)
+                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -240,7 +242,7 @@ fun PantallaReproductor(
 
                 // ----- Portada de borde a borde que se desvanece hacia abajo -----
                 PortadaBordeABorde(
-                    id,
+                    idPortada,
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(0.84f)
@@ -304,27 +306,39 @@ fun PantallaReproductor(
                     .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
             ) {
                 // Título + artista a la izquierda, insignia de calidad a la derecha
+                // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            estado.titulo ?: "",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            estado.artista ?: "",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    Crossfade(
+                        targetState = Triple(id, estado.titulo ?: "", estado.artista ?: ""),
+                        animationSpec = tween(220),
+                        label = "tituloCancion",
+                        modifier = Modifier.weight(1f)
+                    ) { (_, titulo, artista) ->
+                        Column {
+                            Text(
+                                titulo,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                artista,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    info?.let {
-                        Spacer(Modifier.width(12.dp))
-                        InsigniaCalidad(it.categoria)
+                    Crossfade(targetState = info?.categoria, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
+                        if (categoria != null) {
+                            Row {
+                                Spacer(Modifier.width(12.dp))
+                                InsigniaCalidad(categoria)
+                            }
+                        }
                     }
                 }
 
@@ -476,7 +490,7 @@ fun PantallaReproductor(
             onOpcion = { opcion ->
                 menuAbierto = false
                 when (opcion) {
-                    OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.album) }
+                    OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.identidadAlbum) }
                     OpcionPista.DETALLES -> dialogo = DialogoReproductor.DETALLES
                     OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
                     OpcionPista.COMPARTIR_LETRA ->
@@ -877,8 +891,11 @@ private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
 private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
-        value = id?.let { Caratulas.cargarMiniatura(context, it) }        // rápida mientras tanto
-        value = id?.let { Caratulas.cargarGrande(context, it) } ?: value  // nítida
+        if (id == null) { value = null; return@produceState }
+        // La miniatura rápida solo si no hay nada en pantalla: al cambiar de álbum se
+        // pasa directo de la portada anterior a la nueva (sin paso borroso intermedio)
+        if (value == null) value = Caratulas.cargarMiniatura(context, id)
+        value = Caratulas.cargarGrande(context, id) ?: Caratulas.cargarMiniatura(context, id)
     }
     Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
         if (img != null && img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {

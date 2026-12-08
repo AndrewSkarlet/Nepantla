@@ -179,7 +179,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
     // Los colores de toda la interfaz se toman de la portada de la canción actual,
     // y el estado del reproductor queda disponible para cualquier pantalla.
-    TemaDesdePortada(estado.idActual) {
+    // Con la portada del álbum (no cambia entre pistas del mismo álbum: sin destellos de color)
+    TemaDesdePortada(estado.idPortada ?: estado.idActual) {
     CompositionLocalProvider(LocalEstadoReproductor provides estado) {
     // Un solo reloj para ondas y barritas: solo avanza mientras suena la música
     ProveerRelojAnimacion(activo = estado.reproduciendo) {

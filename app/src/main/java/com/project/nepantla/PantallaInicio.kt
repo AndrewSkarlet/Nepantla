@@ -146,7 +146,7 @@ private fun ContenidoInicio(
 
     // Reproducción rápida: lo más reciente, una sola canción por álbum (sin portadas repetidas)
     val quickPlay = remember(canciones) {
-        canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.album }.take(18)
+        canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.identidadAlbum }.take(18)
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

@@ -225,9 +225,9 @@ fun ListaCanciones(
 
 @Composable
 fun ListaAlbumes(
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     acciones: AccionesReproductor,
-    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } },
+    onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoLista: LazyListState = rememberLazyListState(),
     seleccion: SeleccionBiblioteca? = null
 ) {
@@ -236,15 +236,16 @@ fun ListaAlbumes(
         contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { "album_${it.first}" }, contentType = { "album" }) { (album, pistas) ->
-            val clave = claveAlbum(album)
+        items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
+            val (album, pistas) = grupo
+            val clave = claveAlbum(grupo.clave)
             val modo = seleccion?.activa == true
             FilaGrupo(
                 album, pistas.first().artista, pistas.first().id, null,
                 seleccionado = modo && seleccion?.contiene(clave) == true,
                 onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
             ) {
-                if (modo) seleccion?.alternar(clave) else onAbrir(album)
+                if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave)
             }
         }
     }
@@ -411,9 +412,9 @@ internal fun esquinasAlPresionar(interaccion: MutableInteractionSource, normal: 
 // Álbumes en 2 columnas: portada cuadrada, nombre y artista abajo
 @Composable
 fun CuadriculaAlbumes(
-    albumes: List<Pair<String, List<Cancion>>>,
+    albumes: List<GrupoAlbum>,
     acciones: AccionesReproductor,
-    onAbrir: (String) -> Unit = { nombre -> albumes.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } },
+    onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoGrid: LazyGridState = rememberLazyGridState(),
     seleccion: SeleccionBiblioteca? = null
 ) {
@@ -425,9 +426,10 @@ fun CuadriculaAlbumes(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { "album_${it.first}" }, contentType = { "album" }) { (album, pistas) ->
+        items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
+            val (album, pistas) = grupo
             val interaccion = remember { MutableInteractionSource() }
-            val clave = claveAlbum(album)
+            val clave = claveAlbum(grupo.clave)
             val modo = seleccion?.activa == true
             val elegido = modo && seleccion?.contiene(clave) == true
             val esquinas = esquinasAlPresionar(interaccion, normal = if (elegido) 30.dp else 18.dp, presionado = 36.dp)
@@ -435,7 +437,7 @@ fun CuadriculaAlbumes(
             Column(
                 Modifier.tocable(
                     interaccion,
-                    onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(album) },
+                    onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave) },
                     onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
                 )
             ) {
