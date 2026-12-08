@@ -26,8 +26,9 @@ private fun normalizar(texto: String?): String = texto?.trim()?.lowercase(Locale
 val Cancion.identidadAlbum: String
     get() = identidadAlbum(albumId, album, artistaAlbum, artista)
 
-// Un álbum de la biblioteca: su identidad, el nombre que se muestra y sus pistas
-data class GrupoAlbum(val clave: String, val nombre: String, val pistas: List<Cancion>) {
+// Un álbum de la biblioteca: su identidad, el nombre que se muestra y sus pistas.
+// (Clase normal, no data class: así component1/2 dan (nombre, pistas) sin chocar)
+class GrupoAlbum(val clave: String, val nombre: String, val pistas: List<Cancion>) {
     // Para desestructurar como antes: (nombre, pistas)
     operator fun component1() = nombre
     operator fun component2() = pistas
