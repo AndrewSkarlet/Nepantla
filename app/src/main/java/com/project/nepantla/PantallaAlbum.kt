@@ -132,9 +132,9 @@ fun PantallaAlbum(
     // Las filas, un pelito más claras que la superficie
     val colorFila = lerp(fondo, if (oscuro) Color.White else Color.Black, 0.05f)
 
-    // ----- Calidad del audio (de la primera pista) -----
-    val calidad by produceState<String?>(initialValue = null, primera?.id) {
-        value = primera?.let { calidadDeAudio(context, it) }
+    // ----- Calidad del audio: de TODAS las pistas («Mixta» si no coinciden) -----
+    val calidad by produceState<String?>(initialValue = null, pistas) {
+        value = textoCalidadAlbum(calidadDeAlbum(pistas.map { infoDeAudio(context, it.id) }))
     }
 
     // Íconos de la barra de notificaciones según el color REAL de arriba: la portada
@@ -549,13 +549,12 @@ private fun FilaPistaAlbum(
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(
-                cancion.titulo,
+            TituloConExplicito(
+                cancion = cancion,
+                titulo = cancion.titulo,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (suena) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
             )
             Text(
                 cancion.artista,
@@ -693,22 +692,3 @@ fun textoDuracionTotal(ms: Long): String {
     val min = ((ms + 30_000) / 60_000).toInt()
     return if (min >= 60) "${min / 60} h ${min % 60} min" else "$min min"
 }
-
-// "24-bit/48kHz", "44.1kHz" o null si Android no lo sabe (necesita Android 12+)
-private suspend fun calidadDeAudio(context: android.content.Context, cancion: Cancion): String? =
-    withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < 31) return@withContext null
-        val mmr = MediaMetadataRetriever()
-        try {
-            mmr.setDataSource(context, cancion.uri)
-            val tasa = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
-            val bits = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITS_PER_SAMPLE)?.toIntOrNull()
-            if (tasa == null || tasa <= 0) return@withContext null
-            val khz = if (tasa % 1000 == 0) "${tasa / 1000}" else String.format(java.util.Locale.US, "%.1f", tasa / 1000f)
-            if (bits != null && bits > 0) "$bits-bit/${khz}kHz" else "${khz}kHz"
-        } catch (e: Exception) {
-            null
-        } finally {
-            mmr.release()
-        }
-    }
