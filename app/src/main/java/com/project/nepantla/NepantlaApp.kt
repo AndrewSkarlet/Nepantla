@@ -393,8 +393,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // ----- Reproductor principal: sube desde abajo sobre toda la app -----
             AnimatedVisibility(
                 visible = reproductorAbierto && estado.titulo != null,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-                exit = slideOutVertically(tween(260)) { it } + fadeOut(tween(260))
+                // Sin fundido: el reproductor es una superficie opaca que sube y baja
+                // entera. Con fundido, a medio camino se veían a través de él el mini
+                // reproductor, las pestañas y la pantalla de atrás. Se conservan el
+                // resorte con rebote al abrir y el deslizamiento al cerrar; el rebote lo
+                // cubre el fondo extendido de PantallaReproductor
+                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it },
+                exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
             ) {
                 PantallaReproductor(
                     estado = estado,
