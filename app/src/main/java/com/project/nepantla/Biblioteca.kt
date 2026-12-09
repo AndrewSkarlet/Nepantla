@@ -106,9 +106,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.produceState
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 // Álbumes va primero porque es la vista principal
 enum class SeccionBiblioteca(val titulo: String) {
@@ -151,12 +148,14 @@ object NavegacionBiblioteca {
 
 @Composable
 fun PantallaBiblioteca(
-    cancionesEscaneadas: List<Cancion>,
+    datos: DatosBiblioteca,
     acciones: AccionesReproductor,
     colecciones: Colecciones
 ) {
+    // Todo llega ya calculado del repositorio (una vez por lectura, fuera del hilo
+    // principal): aquí no se agrupa ni se consulta MediaStore.
     // Ids únicos garantizados (las claves de las listas nunca se repiten)
-    val canciones = remember(cancionesEscaneadas) { cancionesEscaneadas.distinctBy { it.id } }
+    val canciones = datos.unicas
 
     // Estados de scroll de cada pestaña, guardados AQUÍ (no en la vista que se
     // destruye al abrir un álbum): al regresar, cada lista sigue donde estaba.
@@ -217,15 +216,11 @@ fun PantallaBiblioteca(
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
 
-    val porId = remember(canciones) { canciones.associateBy { it.id } }
-    val audiolibros by produceState(initialValue = emptyList<Cancion>(), canciones) {
-        value = withContext(Dispatchers.IO) { escanearAudiolibros(context) }
-    }
+    val porId = datos.porId
+    val audiolibros = datos.audiolibros
     // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
-    val albumes = remember(canciones) { agruparAlbumes(canciones) }
-    val artistas = remember(canciones) {
-        canciones.groupBy { it.artista }.toList().sortedBy { it.first.lowercase() }
-    }
+    val albumes = datos.albumes
+    val artistas = datos.artistas
 
     val cancelarBusqueda = {
         buscando = false

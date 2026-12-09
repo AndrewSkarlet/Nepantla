@@ -165,6 +165,10 @@ fun Caratula(
 }
 
 
+// true mientras se hace la PRIMERA lectura de la biblioteca (aún no hay datos): una
+// lista vacía todavía no significa "no hay música". Lo provee NepantlaApp.
+val LocalCargandoBiblioteca = compositionLocalOf { false }
+
 @Composable
 fun MensajeVacio() {
     Box(
@@ -176,7 +180,8 @@ fun MensajeVacio() {
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = "No encontré música, o falta el permiso para leerla.",
+            text = if (LocalCargandoBiblioteca.current) "Leyendo tu biblioteca…"
+            else "No encontré música, o falta el permiso para leerla.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
