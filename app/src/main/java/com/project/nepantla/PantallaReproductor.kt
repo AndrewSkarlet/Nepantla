@@ -98,7 +98,8 @@ fun PantallaReproductor(
     colecciones: Colecciones,
     onCerrar: () -> Unit,
     onIrAlAlbum: (String) -> Unit = {},
-    canciones: List<Cancion> = emptyList()
+    canciones: List<Cancion> = emptyList(),
+    porId: Map<Long, Cancion>  // Índice de la biblioteca (para la fila de reproducción)
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -554,6 +555,7 @@ fun PantallaReproductor(
             estado = estado,
             acciones = acciones,
             canciones = canciones,
+            porId = porId,
             onAnadirALista = {
                 dialogo = null
                 anadiendoALista = it
