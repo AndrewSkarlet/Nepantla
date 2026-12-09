@@ -36,7 +36,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
-import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -247,11 +246,12 @@ fun PantallaBiblioteca(
     LaunchedEffect(EstadoUI.seleccionActiva) { if (!EstadoUI.seleccionActiva && seleccion.activa) seleccion.salir() }
 
     // Atrás: primero sale de la selección, luego cierra la búsqueda, luego la sub-vista
-    BackHandler(enabled = seleccion.activa) { seleccion.salir() }
-    BackHandler(enabled = buscando) { cancelarBusqueda() }
+    // Solo en la pestaña activa: una Biblioteca que no se ve no se queda con el Atrás
+    AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
+    AtrasEnPestana(enabled = buscando) { cancelarBusqueda() }
     // Con una sub-vista abierta, "atrás" la cierra primero (aunque se haya abierto desde
     // la búsqueda: al volver, la búsqueda sigue con sus resultados)
-    BackHandler(enabled = subVista != null) {
+    AtrasEnPestana(enabled = subVista != null) {
         if (subVista?.startsWith(PREFIJO_LISTA) == true) subVista = VISTA_LISTAS else regresar()
     }
 

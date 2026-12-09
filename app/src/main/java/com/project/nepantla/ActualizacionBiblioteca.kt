@@ -24,6 +24,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,9 +69,10 @@ private const val UMBRAL_VISIBLE = 0.02f
 fun ActualizarAlArrastrar(modifier: Modifier = Modifier, contenido: @Composable BoxScope.() -> Unit) {
     val estado = rememberPullToRefreshState()
     val actualizando = EstadoUI.actualizandoBiblioteca
-    // Solo la pantalla donde se hizo el gesto anima la estrella: la otra (Inicio o
-    // Biblioteca, que sigue compuesta en otra pestaña) no dibuja ni anima nada
-    var pedidoAqui by remember { mutableStateOf(false) }
+    // Solo la pantalla donde se hizo el gesto anima la estrella (Inicio o Biblioteca).
+    // Guardable: si se cambia de pestaña a media actualización y se regresa, la estrella
+    // sigue girando hasta que termina
+    var pedidoAqui by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(actualizando) { if (!actualizando) pedidoAqui = false }
     PullToRefreshBox(
         isRefreshing = actualizando,
