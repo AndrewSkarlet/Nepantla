@@ -12,6 +12,12 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.State
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -167,6 +173,59 @@ fun BarraBusqueda(
     }
 }
 
+// ---------- Búsqueda en la biblioteca ----------
+
+// Lo encontrado para una consulta (artistas, álbumes y canciones)
+internal class ResultadoBusqueda(
+    val consulta: String,
+    val artistas: List<Pair<String, List<Cancion>>>,
+    val albumes: List<GrupoAlbum>,
+    val canciones: List<Cancion>,
+    // De qué datos de la biblioteca salió (si cambian, se vuelve a buscar)
+    private val origen: List<Any>
+) {
+    val vacio: Boolean get() = artistas.isEmpty() && albumes.isEmpty() && canciones.isEmpty()
+    fun esDe(canciones: List<Cancion>, albumes: List<GrupoAlbum>, artistas: List<Pair<String, List<Cancion>>>): Boolean =
+        origen[0] === canciones && origen[1] === albumes && origen[2] === artistas
+}
+
+// Los mismos criterios de siempre: sin distinguir mayúsculas; artistas por nombre,
+// álbumes por nombre y canciones por título o artista. Función pura (sin Compose).
+internal fun buscarEnBiblioteca(
+    q: String,
+    canciones: List<Cancion>,
+    albumes: List<GrupoAlbum>,
+    artistas: List<Pair<String, List<Cancion>>>
+): ResultadoBusqueda = ResultadoBusqueda(
+    consulta = q,
+    artistas = artistas.filter { it.first.contains(q, ignoreCase = true) },
+    albumes = albumes.filter { it.nombre.contains(q, ignoreCase = true) },
+    canciones = canciones.filter { it.titulo.contains(q, ignoreCase = true) || it.artista.contains(q, ignoreCase = true) },
+    origen = listOf(canciones, albumes, artistas)
+)
+
+// Espera tras la última tecla antes de buscar (solo mientras se escribe)
+internal const val ESPERA_TECLEO_MS = 120L
+
+// Busca fuera del hilo principal. Mientras se escribe, cada tecla cancela la búsqueda
+// anterior y espera un momento a que se deje de escribir; la primera búsqueda y los
+// cambios de la biblioteca no esperan. Mientras llega el resultado se conserva el
+// anterior (null = todavía no hay ninguno para mostrar).
+@Composable
+internal fun rememberResultadosBusqueda(
+    q: String,
+    canciones: List<Cancion>,
+    albumes: List<GrupoAlbum>,
+    artistas: List<Pair<String, List<Cancion>>>,
+    calculo: CoroutineDispatcher = Dispatchers.Default,
+    buscar: (String, List<Cancion>, List<GrupoAlbum>, List<Pair<String, List<Cancion>>>) -> ResultadoBusqueda = ::buscarEnBiblioteca
+): State<ResultadoBusqueda?> = produceState<ResultadoBusqueda?>(null, q, canciones, albumes, artistas) {
+    val previo = value
+    if (previo != null && previo.consulta == q && previo.esDe(canciones, albumes, artistas)) return@produceState
+    if (previo != null && previo.consulta != q) delay(ESPERA_TECLEO_MS)
+    value = withContext(calculo) { buscar(q, canciones, albumes, artistas) }
+}
+
 @Composable
 fun ResultadosBusqueda(
     canciones: List<Cancion>,
@@ -184,17 +243,15 @@ fun ResultadosBusqueda(
         MensajeSuave("Busca canciones, álbumes o artistas")
         return
     }
-    val rArtistas = remember(q, artistas) { artistas.filter { it.first.contains(q, ignoreCase = true) } }
-    val rAlbumes = remember(q, albumes) { albumes.filter { it.nombre.contains(q, ignoreCase = true) } }
-    val rCanciones = remember(q, canciones) {
-        canciones.filter {
-            it.titulo.contains(q, ignoreCase = true) || it.artista.contains(q, ignoreCase = true)
-        }
-    }
-    if (rArtistas.isEmpty() && rAlbumes.isEmpty() && rCanciones.isEmpty()) {
-        MensajeSuave("Sin resultados para \"$q\"")
+    // El filtrado ya no corre en el hilo principal en cada tecla (ver rememberResultadosBusqueda)
+    val resultado = rememberResultadosBusqueda(q, canciones, albumes, artistas).value ?: return
+    if (resultado.vacio) {
+        MensajeSuave("Sin resultados para \"${resultado.consulta}\"")
         return
     }
+    val rArtistas = resultado.artistas
+    val rAlbumes = resultado.albumes
+    val rCanciones = resultado.canciones
 
     LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
         if (rArtistas.isNotEmpty()) {
