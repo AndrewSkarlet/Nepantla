@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import android.content.Context
@@ -182,12 +181,8 @@ fun PantallaReproductor(
         // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
         // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
         // portada incluida, para que no se vea un corte recto.
-        val densidad = LocalDensity.current
-        val radioEsquinas = with(densidad) {
-            val progreso = (bajada.value / 48.dp.toPx()).coerceIn(0f, 1f)
-            (32.dp * progreso)
-        }
-        val formaHoja = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
+        // `bajada` cambia en cada cuadro del gesto: se lee SOLO dentro de graphicsLayer
+        // (desplazamiento y forma), así el reproductor no se recompone mientras se arrastra.
         Box(
             Modifier
                 .fillMaxSize()
@@ -195,7 +190,8 @@ fun PantallaReproductor(
                     // Al regresar tras bajar un poco, el rebote no sube la hoja por
                     // encima de su lugar: abajo nunca queda un hueco
                     translationY = bajada.value.coerceAtLeast(0f)
-                    shape = formaHoja
+                    val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
+                    shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
                     clip = true
                 }
         ) {
@@ -674,6 +670,11 @@ internal val FormaGalleta7: Shape by lazy {
         ).normalized()
     )
 }
+
+// Radio de las esquinas de arriba al bajar el reproductor: 0 → 32 dp durante los primeros
+// 48 dp del arrastre (`umbralPx` = 48 dp en píxeles)
+internal fun radioEsquinasHoja(bajadaPx: Float, umbralPx: Float): Dp =
+    32.dp * (bajadaPx / umbralPx).coerceIn(0f, 1f)
 
 // Una vuelta completa cada 24 s de música sonando
 internal const val SEGUNDOS_POR_VUELTA_INSIGNIA = 24f
