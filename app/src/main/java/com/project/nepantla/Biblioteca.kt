@@ -496,7 +496,7 @@ fun PantallaBiblioteca(
             onFavoritos = {
                 val lista = cancionesSeleccionadas()
                 val quitar = lista.all { colecciones.esFavorito(it.id) }
-                lista.forEach { if (colecciones.esFavorito(it.id) == quitar) colecciones.alternarFavorito(it.id) }
+                colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
                 Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
@@ -527,7 +527,7 @@ fun PantallaBiblioteca(
         DialogoAnadirALista(
             colecciones = colecciones,
             onElegir = { nombre ->
-                grupo.forEach { colecciones.agregarALista(nombre, it.id) }
+                colecciones.agregarALista(nombre, grupo.map { it.id })
                 Toast.makeText(context, "Agregado a \"$nombre\"", Toast.LENGTH_SHORT).show()
                 anadiendoALista = null
             },
@@ -547,7 +547,7 @@ fun PantallaBiblioteca(
             },
             onCrear = { nombre ->
                 if (colecciones.crearLista(nombre)) {
-                    creandoListaPara?.forEach { colecciones.agregarALista(nombre.trim(), it.id) }
+                    creandoListaPara?.let { grupo -> colecciones.agregarALista(nombre.trim(), grupo.map { it.id }) }
                 } else {
                     Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
                 }
