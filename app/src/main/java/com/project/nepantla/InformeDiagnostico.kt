@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
@@ -217,9 +219,10 @@ object InformeDiagnostico {
         ContextoInforme.copiaTemporal(context, "${informe.nombreBase}.nadreport", informe.json.toString(2)) to
             ContextoInforme.copiaTemporal(context, "${informe.nombreBase}.txt", informe.texto)
 
-    fun compartir(context: Context, original: Informe, incluirNombre: Boolean) {
-        val informe = paraCompartir(original, incluirNombre)
-        val (json, txt) = guardar(context, informe)
+    // Preparar y escribir las copias es E/S: va en Dispatchers.IO. La hoja de compartir
+    // del sistema se abre después, en el hilo de quien llama (Main).
+    suspend fun compartir(context: Context, original: Informe, incluirNombre: Boolean) {
+        val (json, txt) = withContext(Dispatchers.IO) { guardar(context, paraCompartir(original, incluirNombre)) }
         ContextoInforme.compartirArchivos(context, listOf(json, txt), "Diagnóstico de audio de Nepantla", "Compartir informe")
     }
 }

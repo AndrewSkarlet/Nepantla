@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.ContentUris
 import android.os.SystemClock
@@ -321,6 +324,7 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
     val archivos = remember(version) { DiagnosticoReproduccion.listar(context) }
     var exportando by remember { mutableStateOf<File?>(null) }
     var confirmarBorrado by remember { mutableStateOf(false) }
+    val alcance = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = onCerrar,
         title = { BarrasDeHoja(ajustarBordes = false); Text("Historial de diagnósticos") },
@@ -377,8 +381,16 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
-                    runCatching { DiagnosticoReproduccion.compartir(context, archivo, incluirNombres) }
-                        .onFailure { Toast.makeText(context, "No se pudo exportar: ${it.message}", Toast.LENGTH_LONG).show() }
+                    // La preparación del informe va fuera del hilo principal
+                    alcance.launch {
+                        try {
+                            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Throwable) {
+                            Toast.makeText(context, "No se pudo exportar: ${e.message}", Toast.LENGTH_LONG).show()
+                        }
+                    }
                     exportando = null
                 }) { Text("Compartir") }
             },
