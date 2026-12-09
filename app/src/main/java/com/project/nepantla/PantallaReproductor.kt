@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -827,10 +828,11 @@ private fun ControlVolumen() {
     var volumen by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC) / maximo.toFloat()) }
     var arrastrando by remember { mutableStateOf(false) }
 
-    // Si cambias el volumen con los botones físicos, la barra lo refleja
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(400)
+    // Si cambias el volumen con los botones físicos, la barra lo refleja. Solo con la app
+    // a la vista: en segundo plano no se consulta (al volver se refresca al instante)
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ciclo) {
+        sondearMientrasVisible(ciclo, 400) {
             if (!arrastrando) volumen = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / maximo.toFloat()
         }
     }
