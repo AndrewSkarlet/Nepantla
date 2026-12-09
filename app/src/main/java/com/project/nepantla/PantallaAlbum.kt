@@ -390,7 +390,7 @@ fun PantallaAlbum(
                     onFavoritos = {
                         val lista = elegidas()
                         val quitar = lista.all { colecciones.esFavorito(it.id) }
-                        lista.forEach { if (colecciones.esFavorito(it.id) == quitar) colecciones.alternarFavorito(it.id) }
+                        colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
                         Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                         seleccion.salir()
                     },

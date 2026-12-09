@@ -566,7 +566,7 @@ fun PantallaReproductor(
         DialogoAnadirALista(
             colecciones = colecciones,
             onElegir = { nombre ->
-                grupo.forEach { colecciones.agregarALista(nombre, it.id) }
+                colecciones.agregarALista(nombre, grupo.map { it.id })
                 Toast.makeText(context, "Agregado a \"$nombre\"", Toast.LENGTH_SHORT).show()
                 anadiendoALista = null
             },
@@ -582,7 +582,7 @@ fun PantallaReproductor(
             onCerrar = { creandoLista = null },
             onCrear = { nombre ->
                 if (colecciones.crearLista(nombre)) {
-                    grupo.forEach { colecciones.agregarALista(nombre.trim(), it.id) }
+                    colecciones.agregarALista(nombre.trim(), grupo.map { it.id })
                 } else {
                     Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
                 }
