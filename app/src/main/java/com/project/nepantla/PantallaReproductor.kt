@@ -30,13 +30,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -678,23 +673,27 @@ internal val FormaGalleta7: Shape by lazy {
     )
 }
 
+// Una vuelta completa cada 24 s de música sonando
+internal const val SEGUNDOS_POR_VUELTA_INSIGNIA = 24f
+
+// Ángulo (0..360) de la insignia según el reloj compartido (segundos de música sonando)
+internal fun anguloInsignia(segundos: Float): Float =
+    (segundos / SEGUNDOS_POR_VUELTA_INSIGNIA * 360f) % 360f
+
 // Insignia de calidad con forma de galleta festoneada (Material 3 Expressive).
 // Se tiñe con el color de la portada (primary) y gira muy despacio.
+// Gira con el reloj compartido (RelojAnimacion.kt), como las ondas y las barritas: solo
+// mientras suena la música. En pausa (o con la app en segundo plano) no pide fotogramas.
+// El reloj se lee dentro de graphicsLayer: redibuja sin recomponer.
 @Composable
 fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) {
     val forma = FormaGalleta7
-    val giro = rememberInfiniteTransition(label = "giroInsignia")
-    val angulo by giro.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "anguloInsignia"
-    )
+    val reloj = LocalRelojAnimacion.current
     Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .matchParentSize()
-                .graphicsLayer { rotationZ = angulo }
+                .graphicsLayer { rotationZ = anguloInsignia(reloj.value) }
                 .background(MaterialTheme.colorScheme.primary, forma)
         )
         Text(
