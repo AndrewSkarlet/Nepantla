@@ -187,20 +187,23 @@ class AccionesReproductor(
 private fun limpiar(texto: String?, porDefecto: String): String =
     texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
 
-// Pide a Android la lista de canciones del teléfono (MediaStore)
-fun escanearMusica(context: Context): List<Cancion> =
+// Pide a Android la lista de canciones del teléfono (MediaStore). Bloqueante: llamar
+// fuera del hilo principal (lo hace RepositorioBiblioteca).
+// null = la consulta falló (así un error no se confunde con "no hay música")
+fun leerMusica(context: Context): List<Cancion>? =
     escanear(context, "${MediaStore.Audio.Media.IS_MUSIC} != 0") // Solo música, no tonos ni notas de voz
 
 // Audiolibros marcados como tales por Android (solo existe desde Android 10)
 fun escanearAudiolibros(context: Context): List<Cancion> =
-    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") else emptyList()
+    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") ?: emptyList() else emptyList()
 
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
 private const val COLUMNA_ARTISTA_ALBUM = "album_artist"
 
-private fun escanear(context: Context, filtro: String): List<Cancion> =
+// null = la consulta falló también sin la columna del artista del álbum
+private fun escanear(context: Context, filtro: String): List<Cancion>? =
     // Si algún Android viejo no tiene la columna del artista del álbum, se lee sin ella
-    escanear(context, filtro, conArtistaAlbum = true) ?: escanear(context, filtro, conArtistaAlbum = false) ?: emptyList()
+    escanear(context, filtro, conArtistaAlbum = true) ?: escanear(context, filtro, conArtistaAlbum = false)
 
 // null = la consulta falló (sin permiso o columna inexistente)
 private fun escanear(context: Context, filtro: String, conArtistaAlbum: Boolean): List<Cancion>? {

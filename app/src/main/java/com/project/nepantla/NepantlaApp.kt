@@ -1,7 +1,7 @@
 package com.project.nepantla
 
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
@@ -16,8 +16,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -115,7 +113,12 @@ enum class Pestana(val titulo: String) {
 @Composable
 fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val context = LocalContext.current
-    var canciones by remember { mutableStateOf(emptyList<Cancion>()) }
+    // Biblioteca: vive en el repositorio (no en la Activity). Al recrearse la pantalla,
+    // collectAsState entrega desde el primer cuadro los datos ya leídos
+    val repositorio = remember { BibliotecaCompartida.de(context) }
+    val estadoBiblioteca by repositorio.estado.collectAsState()
+    val datosBiblioteca = estadoBiblioteca.datos
+    val canciones = datosBiblioteca.canciones
     val colecciones = remember { Colecciones(context) } // Favoritos y listas
 
     val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
@@ -166,33 +169,36 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     }
     val scope = rememberCoroutineScope()
 
-    val permiso = if (Build.VERSION.SDK_INT >= 33) {
-        Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
+    // La lectura de MediaStore nunca corre aquí: el repositorio la hace en segundo plano
+    // y la interfaz se pinta mientras tanto. Si ya hay datos (Activity recreada), no se lee.
     val pedirPermiso = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
-        if (concedido) canciones = escanearMusica(context)
+        if (concedido) repositorio.cargarSiHaceFalta()
     }
-    LaunchedEffect(Unit) { pedirPermiso.launch(permiso) }
-    // Tras eliminar archivos (u otro cambio), se vuelve a leer la biblioteca
+    LaunchedEffect(Unit) {
+        // Con el permiso ya concedido se empieza a leer sin esperar la respuesta del diálogo
+        if (ContextCompat.checkSelfPermission(context, permisoMusica()) == PackageManager.PERMISSION_GRANTED) {
+            repositorio.cargarSiHaceFalta()
+        }
+        pedirPermiso.launch(permisoMusica())
+    }
+    // Tras eliminar archivos o con el gesto de actualizar, se vuelve a leer la biblioteca.
+    // Cada pedido se atiende una sola vez (al recrearse la Activity no se repite)
     LaunchedEffect(EstadoUI.versionBiblioteca) {
-        if (EstadoUI.versionBiblioteca > 0) {
+        if (EstadoUI.tomarPedidoBiblioteca()) {
             val pedida = EstadoUI.actualizacionPedida
-            val antes = canciones.map { it.id }.toSet()
+            val antes = repositorio.estado.value.datos.canciones.mapTo(HashSet()) { it.id }
             val inicio = android.os.SystemClock.elapsedRealtime()
             try {
-                val nuevas = withContext(Dispatchers.IO) { escanearMusica(context) }
+                repositorio.actualizar().join()
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
                 ContenidoExplicito.olvidar()
-                canciones = nuevas
                 if (pedida) {
                     // La estrella se ve al menos un momento (el escaneo suele ser instantáneo)
                     val resto = 600 - (android.os.SystemClock.elapsedRealtime() - inicio)
                     if (resto > 0) kotlinx.coroutines.delay(resto)
-                    android.widget.Toast.makeText(context, textoResultadoActualizacion(antes, nuevas.map { it.id }.toSet()), android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, textoResultadoActualizacion(antes, repositorio.estado.value), android.widget.Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 if (pedida) EstadoUI.terminarActualizacion()
@@ -223,7 +229,11 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .fillMaxSize()
         ) {
-            CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
+            CompositionLocalProvider(
+                LocalEspacioInferior provides espacioInferior,
+                // Primera lectura en curso: las pantallas vacías dicen "leyendo", no "no hay música"
+                LocalCargandoBiblioteca provides (estadoBiblioteca.cargando && !estadoBiblioteca.cargada)
+            ) {
             HorizontalPager(
                 // Las pestañas solo cambian tocando la barra de abajo (sin deslizar)
                 userScrollEnabled = false,
@@ -250,7 +260,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                             acciones = acciones,
                             colecciones = colecciones
                         )
-                        Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
+                        Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()
                         Pestana.PLAYLIST -> PantallaPlaylist(canciones, acciones, colecciones)
                         Pestana.AJUSTES -> PantallaAjustes(acciones, canciones)
