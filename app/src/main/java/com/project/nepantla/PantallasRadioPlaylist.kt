@@ -22,7 +22,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
-import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -109,7 +108,7 @@ fun PantallaPlaylist(
     val context = LocalContext.current
     val porId = remember(canciones) { canciones.associateBy { it.id } }
 
-    BackHandler(enabled = abierta != null) { abierta = null }
+    AtrasEnPestana(enabled = abierta != null) { abierta = null }
 
     AnimatedContent(
         targetState = abierta,
