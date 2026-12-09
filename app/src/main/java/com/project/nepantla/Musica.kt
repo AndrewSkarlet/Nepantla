@@ -53,6 +53,18 @@ class EstadoReproductor {
     var indiceCola by mutableStateOf(0)                 // Posición de la canción actual en la fila
 }
 
+// Reducción en potencias de 2 que usa decodificarIncrustada(): la mayor que deja ambos
+// lados en al menos `tamano` px (el resultado puede llegar a casi el doble de lo pedido).
+// OJO (M1): esta misma decodificación (cubeta 512, o la de 1024 si ya está en memoria) es
+// la ENTRADA del análisis de color (colorDePortada: Palette y HCT a 112×112). Cambiarla
+// cambia los colores del tema. Una optimización M1 debe dejar intacta esta ruta para el
+// color (o darle su propia decodificación idéntica). Pruebas: MuestraPortadaTest.
+internal fun muestraSinBajarDe(ancho: Int, alto: Int, tamano: Int): Int {
+    var muestra = 1
+    while (ancho / (muestra * 2) >= tamano && alto / (muestra * 2) >= tamano) muestra *= 2
+    return muestra
+}
+
 // Carga las portadas incrustadas en los archivos, con memoria temporal
 // para no leerlas otra vez cada que aparecen en pantalla.
 object Caratulas {
@@ -117,8 +129,7 @@ object Caratulas {
             val bytes = incrustada ?: return null
             val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
-            var muestra = 1
-            while (limites.outWidth / (muestra * 2) >= tamano && limites.outHeight / (muestra * 2) >= tamano) muestra *= 2
+            val muestra = muestraSinBajarDe(limites.outWidth, limites.outHeight, tamano)
             val tDecodificacion = if (BuildConfig.DEBUG && m != null) m.ahora() else 0L
             val resultado = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = muestra })
             if (BuildConfig.DEBUG && m != null) {
