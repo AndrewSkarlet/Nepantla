@@ -168,6 +168,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        // Solo en depuración (P0): resumen de la instrumentación de portadas en logcat
+        if (BuildConfig.DEBUG) DiagnosticoPortadas.resumen("app_en_segundo_plano")
         // Soltamos el control remoto; la música sigue en el servicio
         controller?.removeListener(escucha)
         controllerFuture?.let { MediaController.releaseFuture(it) }
