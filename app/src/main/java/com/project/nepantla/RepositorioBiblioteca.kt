@@ -159,8 +159,13 @@ class RepositorioBiblioteca(
         return nuevo
     }
 
+    // Lecturas hechas en este proceso (para comprobar con logcat que no se repiten)
+    private var lecturas = 0
+
     private suspend fun leerYPublicar() {
         _estado.update { it.copy(cargando = true) }
+        val numero = ++lecturas
+        val t0 = System.nanoTime()
         val lectura = try {
             withContext(despachadorLectura) { fuente.leer() }
         } catch (e: CancellationException) {
@@ -168,16 +173,30 @@ class RepositorioBiblioteca(
         } catch (e: Exception) {
             LecturaBiblioteca.Fallida
         }
+        val t1 = System.nanoTime()
         when (lectura) {
             is LecturaBiblioteca.Correcta -> {
                 val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(lectura.canciones, lectura.audiolibros) }
                 _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = false, problema = null, version = it.version + 1) }
+                registrar("Lectura #$numero: ${datos.canciones.size} canciones, ${datos.albumes.size} álbumes, " +
+                    "${datos.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
+                    "MediaStore ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
             }
-            LecturaBiblioteca.SinPermiso ->
+            LecturaBiblioteca.SinPermiso -> {
                 _estado.update { it.copy(cargando = false, problema = ProblemaBiblioteca.SIN_PERMISO) }
-            LecturaBiblioteca.Fallida ->
+                registrar("Lectura #$numero: sin permiso para leer la música")
+            }
+            LecturaBiblioteca.Fallida -> {
                 _estado.update { it.copy(cargando = false, problema = ProblemaBiblioteca.ERROR_LECTURA) }
+                registrar("Lectura #$numero: falló (se conservan los datos anteriores)")
+            }
         }
+    }
+
+    // Una línea por lectura en logcat (etiqueta NepantlaBiblioteca). En las pruebas de
+    // la PC, android.util.Log no existe de verdad: se ignora.
+    private fun registrar(texto: String) {
+        runCatching { android.util.Log.i("NepantlaBiblioteca", texto) }
     }
 }
 
