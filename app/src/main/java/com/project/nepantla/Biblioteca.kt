@@ -35,6 +35,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainHeight
 import kotlin.math.roundToInt
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
@@ -125,8 +129,54 @@ internal val EspacioFinal: Dp
 internal val AltoFilaFlotante = 62.dp
 
 // Espacio extra arriba que deben dejar las listas para que su primer elemento
-// no quede tapado por algo que flota encima (como las píldoras de sección)
-internal val LocalEspacioSuperior = compositionLocalOf { 0.dp }
+// no quede tapado por algo que flota encima (como las píldoras de sección).
+// Es una función, no un valor: en Biblioteca cambia con cada cuadro mientras el
+// encabezado se pliega, y así se lee al MEDIR la lista (no al componer). El valor
+// provisto es siempre el mismo objeto, de modo que las listas no se recomponen.
+internal val LocalEspacioSuperior = compositionLocalOf<() -> Dp> { { 0.dp } }
+
+// Margen superior que la barra de estado le cede a la fila de píldoras a medida que el
+// encabezado se pliega (0 = encabezado completo, altoBarraEstado = plegado del todo)
+internal fun reservaSuperior(altoBarraEstado: Dp, plegado: Float, alturaEncabezado: Int): Dp {
+    val fraccionPlegado = if (alturaEncabezado > 0) (-plegado / alturaEncabezado).coerceIn(0f, 1f) else 0f
+    return altoBarraEstado * fraccionPlegado
+}
+
+// Relleno de una lista con el margen de arriba calculado al medir. Mismo resultado que
+// PaddingValues(start, top, end, bottom), pero `arriba` se evalúa en cada medición
+// (LazyColumn/LazyVerticalGrid leen el contentPadding en su política de medida)
+@Stable
+internal class RellenoConArribaVariable(
+    private val inicio: Dp,
+    private val fin: Dp,
+    private val abajo: Dp,
+    private val arriba: () -> Dp
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection) =
+        if (layoutDirection == LayoutDirection.Ltr) inicio else fin
+    override fun calculateTopPadding() = arriba()
+    override fun calculateRightPadding(layoutDirection: LayoutDirection) =
+        if (layoutDirection == LayoutDirection.Ltr) fin else inicio
+    override fun calculateBottomPadding() = abajo
+}
+
+// Relleno de una lista que deja libre el espacio superior (LocalEspacioSuperior + 4 dp)
+@Composable
+internal fun rellenoDeLista(inicio: Dp = 0.dp, fin: Dp, abajo: Dp): PaddingValues {
+    val espacioSuperior = LocalEspacioSuperior.current
+    return remember(inicio, fin, abajo, espacioSuperior) {
+        RellenoConArribaVariable(inicio, fin, abajo) { espacioSuperior() + 4.dp }
+    }
+}
+
+// Equivale a Modifier.padding(top = arriba()), pero `arriba` se lee al medir: si cambia,
+// solo se vuelve a medir y colocar este elemento (no se recompone)
+internal fun Modifier.rellenoSuperiorVariable(arriba: Density.() -> Dp): Modifier =
+    layout { medible, restricciones ->
+        val t = arriba().roundToPx().coerceAtLeast(0)
+        val p = medible.measure(restricciones.offset(vertical = -t))
+        layout(p.width, restricciones.constrainHeight(p.height + t)) { p.placeRelative(0, t) }
+    }
 
 internal const val VISTA_FAVORITOS = "fav"
 internal const val VISTA_LISTAS = "listas"
@@ -539,7 +589,8 @@ fun VistaPrincipalBiblioteca(
     seleccion: SeleccionBiblioteca
 ) {
     // Cuánto del encabezado está escondido: 0 = completo, -alto = escondido
-    var alturaEncabezado by remember { mutableIntStateOf(0) }
+    val alturaEncabezadoState = remember { mutableIntStateOf(0) }
+    var alturaEncabezado by alturaEncabezadoState
     var plegado by estadoPlegado
     val buscandoActual by rememberUpdatedState(buscando)
 
@@ -560,9 +611,13 @@ fun VistaPrincipalBiblioteca(
 
     // Borde a borde: la barra de estado la reserva el encabezado; al plegarlo, la
     // reservan las píldoras y la lista pasa por detrás de la barra transparente.
+    // `plegado` cambia en cada cuadro del desplazamiento: se lee al MEDIR (dentro de
+    // estas funciones), no aquí, para que la pantalla no se recomponga en cada cuadro.
     val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val fraccionPlegado = if (alturaEncabezado > 0) (-plegado / alturaEncabezado).coerceIn(0f, 1f) else 0f
-    val reservaArriba = altoBarraEstado * fraccionPlegado
+    val reservaArriba: () -> Dp = remember(altoBarraEstado) {
+        { reservaSuperior(altoBarraEstado, estadoPlegado.floatValue, alturaEncabezadoState.intValue) }
+    }
+    val espacioSuperior: () -> Dp = remember(reservaArriba) { { AltoFilaFlotante + reservaArriba() } }
     Column(
         Modifier
             .fillMaxSize()
@@ -636,7 +691,7 @@ fun VistaPrincipalBiblioteca(
             else -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 // El contenido ocupa todo el espacio y se desliza POR DEBAJO de las
                 // píldoras; solo deja un hueco arriba para que el primer elemento se vea.
-                CompositionLocalProvider(LocalEspacioSuperior provides AltoFilaFlotante + reservaArriba) {
+                CompositionLocalProvider(LocalEspacioSuperior provides espacioSuperior) {
                     // ----- Contenido con animación al cambiar de sección o de vista -----
                     AnimatedContent(
                         targetState = seccion to enCuadricula,
@@ -698,11 +753,9 @@ fun VistaPrincipalBiblioteca(
                     },
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .padding(
-                            top = AltoFilaFlotante + reservaArriba + 8.dp,
-                            bottom = EspacioFinal + 8.dp,
-                            end = 2.dp
-                        )
+                        .padding(bottom = EspacioFinal + 8.dp, end = 2.dp)
+                        // Arriba: el mismo valor de antes (un solo redondeo a píxeles), leído al medir
+                        .rellenoSuperiorVariable { AltoFilaFlotante + reservaArriba() + 8.dp }
                         .fillMaxHeight()
                 )
 
@@ -714,7 +767,7 @@ fun VistaPrincipalBiblioteca(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(top = reservaArriba)
+                        .rellenoSuperiorVariable { reservaArriba() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
                     BotonBurbuja(
