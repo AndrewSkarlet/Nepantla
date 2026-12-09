@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.ContentUris
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -30,7 +31,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -52,10 +52,12 @@ private const val NO_DISPONIBLE = "No disponible"
 fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
     val context = LocalContext.current
     var verHistorial by remember { mutableStateOf(false) }
-    val instantanea by produceState<JSONObject?>(initialValue = null) {
-        while (isActive) {
+    // Se actualiza cada segundo mientras la app está a la vista (la grabación del
+    // diagnóstico no depende de esto: sigue en su propio hilo)
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    val instantanea by produceState<JSONObject?>(initialValue = null, ciclo) {
+        sondearMientrasVisible(ciclo, 1000) {
             value = withContext(Dispatchers.IO) { DiagnosticoReproduccion.instantanea(context) }
-            delay(1000)
         }
     }
     // Nombre del archivo (sin carpeta): solo para mostrarlo aquí
@@ -254,8 +256,10 @@ fun PuntoGrabando(tamano: androidx.compose.ui.unit.Dp = 12.dp) {
 @Composable
 fun tiempoGrabacion(): String {
     val inicio = DiagnosticoReproduccion.inicioGrabacion
-    val ahora by produceState(SystemClock.elapsedRealtime(), inicio) {
-        while (isActive) { value = SystemClock.elapsedRealtime(); delay(500) }
+    // Solo con la app a la vista (es un texto en pantalla); al volver se pone al día
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    val ahora by produceState(SystemClock.elapsedRealtime(), inicio, ciclo) {
+        sondearMientrasVisible(ciclo, 500) { value = SystemClock.elapsedRealtime() }
     }
     val s = ((ahora - inicio) / 1000).coerceAtLeast(0)
     return "%02d:%02d".format(s / 60, s % 60)
