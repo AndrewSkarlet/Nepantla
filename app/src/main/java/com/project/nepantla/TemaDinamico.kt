@@ -234,6 +234,8 @@ private fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean)
 
 // Saca el color más representativo de la portada
 private suspend fun colorDePortada(context: Context, id: Long): Color? {
+    // Entrada cromática: cargar() con su tamaño por defecto (320 -> cubeta 512, o la de 1024
+    // si ya está en memoria). No cambiar sin revisar muestraSinBajarDe() (M1, Musica.kt).
     val imagen = Caratulas.cargar(context, id) ?: return null
     return withContext(Dispatchers.Default) {
         try {
