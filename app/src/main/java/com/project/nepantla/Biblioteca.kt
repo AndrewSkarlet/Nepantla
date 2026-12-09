@@ -84,6 +84,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -267,6 +268,13 @@ fun PantallaBiblioteca(
         canciones.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
         return resultado.distinctBy { it.id }
     }
+    // ¿Todo lo seleccionado ya es favorito? Recorre álbumes y canciones: se recalcula solo
+    // cuando cambia la selección o los favoritos, no en cada recomposición de la pantalla
+    val todosFavoritos by remember(albumes, canciones) {
+        derivedStateOf {
+            seleccion.activa && cancionesSeleccionadas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } }
+        }
+    }
 
     var altoPanel by remember { mutableIntStateOf(0) }
     val densidad = LocalDensity.current
@@ -290,7 +298,7 @@ fun PantallaBiblioteca(
     when {
         vista == VISTA_FAVORITOS -> VistaCanciones(
             titulo = "Favoritos",
-            lista = canciones.filter { colecciones.esFavorito(it.id) },
+            lista = remember(canciones, colecciones.favoritos) { canciones.filter { colecciones.esFavorito(it.id) } },
             vacio = "Mantén presionada una canción para agregarla a favoritos",
             acciones = acciones,
             onAtras = { regresar() },
@@ -349,7 +357,7 @@ fun PantallaBiblioteca(
             val nombre = vista.removePrefix(PREFIJO_LISTA)
             VistaCanciones(
                 titulo = nombre,
-                lista = (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] },
+                lista = remember(colecciones.listas, nombre, porId) { (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] } },
                 vacio = "Mantén presionada cualquier canción para agregarla a esta lista",
                 acciones = acciones,
                 onAtras = { subVista = VISTA_LISTAS },
@@ -434,7 +442,7 @@ fun PantallaBiblioteca(
                 Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
-            todosFavoritos = seleccion.activa && cancionesSeleccionadas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } },
+            todosFavoritos = todosFavoritos,
             onFavoritos = {
                 val lista = cancionesSeleccionadas()
                 val quitar = lista.all { colecciones.esFavorito(it.id) }

@@ -96,7 +96,7 @@ import androidx.compose.ui.unit.dp
 // sin botón de atrás en la raíz, y al abrir una lista se entra a sus canciones.
 @Composable
 fun PantallaPlaylist(
-    canciones: List<Cancion>,
+    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye aquí)
     acciones: AccionesReproductor,
     colecciones: Colecciones
 ) {
@@ -106,7 +106,6 @@ fun PantallaPlaylist(
     var creandoListaPara by remember { mutableStateOf<Cancion?>(null) }
     var creandoListaVacia by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val porId = remember(canciones) { canciones.associateBy { it.id } }
 
     AtrasEnPestana(enabled = abierta != null) { abierta = null }
 
@@ -131,7 +130,7 @@ fun PantallaPlaylist(
         } else {
             VistaCanciones(
                 titulo = nombre,
-                lista = (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] },
+                lista = remember(colecciones.listas, nombre, porId) { (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] } },
                 vacio = "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista",
                 acciones = acciones,
                 onAtras = { abierta = null },

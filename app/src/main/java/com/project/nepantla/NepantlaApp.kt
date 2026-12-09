@@ -249,7 +249,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()
-                        Pestana.PLAYLIST -> PantallaPlaylist(canciones, acciones, colecciones)
+                        Pestana.PLAYLIST -> PantallaPlaylist(datosBiblioteca.porId, acciones, colecciones)
                         Pestana.AJUSTES -> PantallaAjustes(acciones, canciones)
                     }
                 }
@@ -391,10 +391,12 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 PantallaReproductor(
                     estado = estado,
                     acciones = acciones,
-                    cancionActual = canciones.firstOrNull { it.id == estado.idActual },
+                    // Índice del repositorio: sin recorrer toda la biblioteca en cada recomposición
+                    cancionActual = estado.idActual?.let { datosBiblioteca.porId[it] },
                     colecciones = colecciones,
                     onCerrar = { reproductorAbierto = false },
                     canciones = canciones,
+                    porId = datosBiblioteca.porId,
                     onIrAlAlbum = { album ->
                         reproductorAbierto = false
                         // Biblioteca (compuesta al elegirla) abre este álbum en cuanto aparece

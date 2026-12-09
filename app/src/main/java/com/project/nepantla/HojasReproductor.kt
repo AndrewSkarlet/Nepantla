@@ -586,10 +586,10 @@ fun HojaFila(
     estado: EstadoReproductor,
     acciones: AccionesReproductor,
     canciones: List<Cancion>,
+    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye al abrir la hoja)
     onAnadirALista: (List<Cancion>) -> Unit,
     onCerrar: () -> Unit
 ) {
-    val porId = remember(canciones) { canciones.associateBy { it.id } }
     val cola = estado.cola
     val densidad = LocalDensity.current
     val altoFila = 76.dp
