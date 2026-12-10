@@ -355,6 +355,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimento
 /// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
 /// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
 /// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
+/// Bitácora de aperturas del experimento (JSON, lista de eventos con hora en ms epoch)
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoBitacora(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeExperimentoBitacora", "[]".to_string(), || experimento_salida::bitacora().to_string());
+    a_java(&mut env, texto)
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearMezclador(_env: JNIEnv, _yo: JObject) -> jint {
     protegido("nativeSondearMezclador", 0, || {

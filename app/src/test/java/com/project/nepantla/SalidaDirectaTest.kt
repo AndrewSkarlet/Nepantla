@@ -51,4 +51,18 @@ class SalidaDirectaTest {
             assertEquals(flotantes[i].toDouble(), enteros[i] / 2_147_483_648.0, 1e-6)
         }
     }
+
+    @Test
+    fun lineaDeBitacoraLlevaHoraYDatosClave() {
+        val e = org.json.JSONObject()
+            .put("ms", 1_765_367_229_188L).put("evento", "ABIERTO").put("origen", "CORE")
+            .put("apertura", 3).put("frecuencia", 384_000).put("dispositivo_id", 12).put("sesion", 1361)
+            .put("frames_por_rafaga", 3840)
+        val (hora, texto) = ExperimentoSalida.lineaBitacora(e)
+        assertTrue(hora, Regex("""\d\d:\d\d:\d\d\.\d{3}""").matches(hora))
+        assertEquals("ABIERTO · #3 · 384 kHz · disp 12 · sesión 1361 · ráfaga 3840", texto)
+        val espera = org.json.JSONObject().put("ms", 0L).put("evento", "ESPERA").put("origen", "CORE")
+            .put("apertura", 4).put("espera_ms", 950).put("frecuencia", 384_000)
+        assertEquals("ESPERA · #4 · 384 kHz · espera 950 ms", ExperimentoSalida.lineaBitacora(espera).second)
+    }
 }

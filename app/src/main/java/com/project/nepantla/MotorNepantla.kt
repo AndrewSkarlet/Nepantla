@@ -222,6 +222,10 @@ object MotorNepantla {
     fun sondearMezclador(): Int? =
         if (!disponible) null else runCatching { nativeSondearMezclador() }.getOrNull()?.takeIf { it > 0 }
 
+    // Bitácora de aperturas del experimento (Core): eventos con "ms" (epoch) y "evento"
+    fun experimentoBitacora(): org.json.JSONArray =
+        if (!disponible) org.json.JSONArray() else runCatching { org.json.JSONArray(nativeExperimentoBitacora()) }.getOrDefault(org.json.JSONArray())
+
     fun experimentoDetener() { if (disponible) runCatching { nativeExperimentoDetener() } }
 
     fun experimentoEstado(): JSONObject? =
@@ -258,6 +262,7 @@ object MotorNepantla {
     @Keep private external fun nativeExperimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): String
     @Keep private external fun nativeExperimentoDetener()
     @Keep private external fun nativeSondearMezclador(): Int
+    @Keep private external fun nativeExperimentoBitacora(): String
     @Keep private external fun nativeExperimentoEstado(): String
 }
 

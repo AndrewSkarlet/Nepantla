@@ -183,6 +183,54 @@ impl PeticionExperimento {
     }
 }
 
+// ---------- Bitácora de aperturas (0.12.0, bloque 2b) ----------
+//
+// Cada apertura, cierre, reapertura, desconexión y espera del experimento, con la hora
+// (epoch en ms, para cruzarla con las horas de dumpsys), la frecuencia y el deviceId.
+
+use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_BITACORA: usize = 120;
+static BITACORA: Mutex<Vec<serde_json::Value>> = Mutex::new(Vec::new());
+
+fn ahora_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+/// Anota un evento. Nunca falla (si el candado quedó envenenado, se usa igual).
+pub fn anotar(evento: &str, mut datos: serde_json::Value) {
+    if !datos.is_object() {
+        datos = serde_json::json!({});
+    }
+    datos["ms"] = ahora_ms().into();
+    datos["evento"] = evento.into();
+    datos["origen"] = "CORE".into();
+    let mut b = BITACORA.lock().unwrap_or_else(|e| e.into_inner());
+    b.push(datos);
+    let sobran = b.len().saturating_sub(MAX_BITACORA);
+    if sobran > 0 {
+        b.drain(..sobran);
+    }
+}
+
+pub fn bitacora() -> serde_json::Value {
+    serde_json::Value::Array(BITACORA.lock().unwrap_or_else(|e| e.into_inner()).clone())
+}
+
+/// Android libera una salida directa DESPUÉS de que el flujo se cierra (en el G8, el hilo DIRECT
+/// se cerró 614 ms después de pedir la apertura siguiente). Como direct_pcm admite una sola salida
+/// abierta, abrir antes manda el flujo nuevo al mezclador. Margen: 1 s.
+pub const ESPERA_LIBERACION_MS: u64 = 1_000;
+
+/// Cuánto esperar antes de abrir: solo si el flujo anterior o el nuevo pasan de 192 kHz
+/// (los que pueden ocupar una salida directa) y el cierre fue hace menos de la espera.
+pub fn espera_necesaria(ms_desde_cierre: Option<u64>, frecuencia_anterior: u32, frecuencia_nueva: u32) -> u64 {
+    let Some(desde) = ms_desde_cierre else { return 0 };
+    let directa = frecuencia_anterior > 192_000 || frecuencia_nueva > 192_000;
+    if directa && desde < ESPERA_LIBERACION_MS { ESPERA_LIBERACION_MS - desde } else { 0 }
+}
+
 #[cfg(target_os = "android")]
 pub use android::{detener, estado, iniciar};
 
@@ -219,6 +267,9 @@ mod android {
         frames: AtomicU64,
         callbacks: AtomicU64,
         error: AtomicI32,
+        /// Para la bitácora del callback de error
+        frecuencia: u32,
+        apertura: u64,
     }
 
     struct Experimento {
@@ -226,19 +277,39 @@ mod android {
         datos: *mut DatosCallback,
         inicio: Instant,
         info: Value,
+        frecuencia: u32,
+        sesion: Option<i32>,
+        apertura: u64,
     }
+
+    /// Último cierre (para esperar a que Android libere una salida directa)
+    static ULTIMO_CIERRE: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
+    /// Número de apertura (1, 2, 3…) desde que arrancó la app
+    static APERTURAS: AtomicU64 = AtomicU64::new(0);
 
     // El flujo y los datos se usan solo bajo el Mutex (y el callback, por AAudio)
     unsafe impl Send for Experimento {}
 
     impl Drop for Experimento {
         fn drop(&mut self) {
+            let t = Instant::now();
+            let dispositivo = unsafe { ffi::AAudioStream_getDeviceId(self.flujo) };
             unsafe {
                 ffi::AAudioStream_requestStop(self.flujo);
                 // close espera a que termine el callback: después ya se pueden soltar los datos
                 ffi::AAudioStream_close(self.flujo);
                 drop(Box::from_raw(self.datos));
             }
+            *ULTIMO_CIERRE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), self.frecuencia));
+            anotar("CERRADO", json!({
+                "apertura": self.apertura,
+                "frecuencia": self.frecuencia,
+                "dispositivo_id": dispositivo,
+                "sesion": self.sesion,
+                "ms_cerrar": t.elapsed().as_millis() as u64,
+                "segundos_abierto": self.inicio.elapsed().as_secs_f64(),
+                "nota": "AAudio cerró el flujo; Android libera la salida (DIRECT) un poco después",
+            }));
         }
     }
 
@@ -266,10 +337,18 @@ mod android {
         0 // AAUDIO_CALLBACK_RESULT_CONTINUE
     }
 
-    unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_void, error: ffi::aaudio_result_t) {
-        // Hilo de AAudio: solo se anota (cerrar aquí está prohibido por AAudio)
+    unsafe extern "C" fn al_fallar(flujo: *mut ffi::AAudioStream, usuario: *mut c_void, error: ffi::aaudio_result_t) {
+        // Hilo propio de AAudio (no el de audio): se puede anotar. Cerrar aquí está prohibido;
+        // el experimento NO reabre por su cuenta (eso lo decide el motor en otro bloque)
         let d = &*(usuario as *const DatosCallback);
         d.error.store(error, Relaxed);
+        anotar(if error == ERROR_DESCONECTADO { "DESCONECTADO" } else { "ERROR_FLUJO" }, json!({
+            "apertura": d.apertura,
+            "frecuencia": d.frecuencia,
+            "dispositivo_id": ffi::AAudioStream_getDeviceId(flujo),
+            "codigo": error,
+            "detalle": texto_resultado(error),
+        }));
     }
 
     fn texto_resultado(r: i32) -> String {
@@ -315,7 +394,35 @@ mod android {
     }
 
     pub fn iniciar(p: PeticionExperimento) -> Value {
+        let apertura = APERTURAS.fetch_add(1, Relaxed) + 1;
+        // Si había un flujo abierto, esto es una reapertura: se cierra antes (queda en la bitácora)
+        let habia = ACTUAL.lock().unwrap_or_else(|e| e.into_inner()).as_ref()
+            .map(|e| (e.apertura, e.frecuencia));
+        if let Some((anterior, frecuencia)) = habia {
+            anotar("REAPERTURA", json!({"apertura": apertura, "cierra_apertura": anterior, "frecuencia_anterior": frecuencia}));
+        }
         detener();
+        // Esperar a que Android libere la salida directa del flujo anterior
+        let cierre = *ULTIMO_CIERRE.lock().unwrap_or_else(|e| e.into_inner());
+        let espera = espera_necesaria(
+            cierre.map(|(t, _)| t.elapsed().as_millis() as u64),
+            cierre.map(|(_, f)| f).unwrap_or(0),
+            p.frecuencia,
+        );
+        if espera > 0 {
+            anotar("ESPERA", json!({
+                "apertura": apertura, "espera_ms": espera, "frecuencia": p.frecuencia,
+                "motivo": "El flujo anterior se cerró hace poco: Android aún puede tener ocupada la salida directa",
+            }));
+            std::thread::sleep(std::time::Duration::from_millis(espera));
+        }
+        anotar("APERTURA_PEDIDA", json!({
+            "apertura": apertura,
+            "frecuencia": p.frecuencia,
+            "formato": texto_formato(p.formato),
+            "rendimiento": texto_rendimiento(p.rendimiento),
+            "modo_compartido": texto_compartido(p.compartido),
+        }));
         let canales = 2usize;
         let datos = Box::into_raw(Box::new(DatosCallback {
             tono: UnsafeCell::new(Tono::nuevo(p.frecuencia)),
@@ -324,6 +431,8 @@ mod android {
             frames: AtomicU64::new(0),
             callbacks: AtomicU64::new(0),
             error: AtomicI32::new(0),
+            frecuencia: p.frecuencia,
+            apertura,
         }));
         let soltar_datos = || unsafe { drop(Box::from_raw(datos)) };
 
@@ -354,6 +463,7 @@ mod android {
             ffi::AAudioStreamBuilder_delete(constructor);
             if r != 0 || flujo.is_null() {
                 soltar_datos();
+                anotar("RECHAZADO", json!({"apertura": apertura, "frecuencia": p.frecuencia, "detalle": texto_resultado(r)}));
                 return error(
                     "FLUJO_NO_ABIERTO",
                     format!(
@@ -371,6 +481,7 @@ mod android {
             if formato != p.formato || canales_aceptados != canales as i32 {
                 ffi::AAudioStream_close(flujo);
                 soltar_datos();
+                anotar("RECHAZADO", json!({"apertura": apertura, "frecuencia": frecuencia, "detalle": "formato o canales distintos de lo pedido"}));
                 return error(
                     "FORMATO_NO_ACEPTADO",
                     format!(
@@ -393,10 +504,21 @@ mod android {
                 notas.push("Android anterior a 9: no se pudo fijar el uso MEDIA ni el contenido MUSICA".into());
             }
 
+            let sesion = if sesion_pedida { leer(flujo, c"AAudioStream_getSessionId") } else { None };
+            anotar("ABIERTO", json!({
+                "apertura": apertura,
+                "frecuencia": frecuencia,
+                "dispositivo_id": ffi::AAudioStream_getDeviceId(flujo),
+                "sesion": sesion,
+                "rendimiento": texto_rendimiento(ffi::AAudioStream_getPerformanceMode(flujo)),
+                "frames_por_rafaga": ffi::AAudioStream_getFramesPerBurst(flujo),
+                "capacidad_bufer_frames": ffi::AAudioStream_getBufferCapacityInFrames(flujo),
+            }));
             let r = ffi::AAudioStream_requestStart(flujo);
             if r != 0 {
                 ffi::AAudioStream_close(flujo);
                 soltar_datos();
+                anotar("RECHAZADO", json!({"apertura": apertura, "frecuencia": frecuencia, "detalle": format!("requestStart: {}", texto_resultado(r))}));
                 return error("FLUJO_NO_INICIADO", format!("AAudio no pudo iniciar el flujo: {}", texto_resultado(r)));
             }
 
@@ -420,30 +542,34 @@ mod android {
                     "modo_compartido": texto_compartido(ffi::AAudioStream_getSharingMode(flujo)),
                     "uso": leer(flujo, c"AAudioStream_getUsage").map(texto_uso),
                     "contenido": leer(flujo, c"AAudioStream_getContentType").map(texto_contenido),
-                    "sesion_audio": if sesion_pedida { leer(flujo, c"AAudioStream_getSessionId") } else { None },
+                    "sesion_audio": sesion,
                     "dispositivo_id": ffi::AAudioStream_getDeviceId(flujo),
                     "frames_por_rafaga": ffi::AAudioStream_getFramesPerBurst(flujo),
                     "capacidad_bufer_frames": ffi::AAudioStream_getBufferCapacityInFrames(flujo),
                     "tamano_bufer_frames": ffi::AAudioStream_getBufferSizeInFrames(flujo),
                 },
                 "senal": {"tono_hz": TONO_HZ, "nivel_dbfs": -20.0},
+                "apertura": apertura,
+                "espera_ms": espera,
                 "notas": notas,
             });
+            anotar("INICIADO", json!({"apertura": apertura, "frecuencia": frecuencia}));
 
-            if let Ok(mut a) = ACTUAL.lock() {
-                *a = Some(Experimento { flujo, datos, inicio: Instant::now(), info: info.clone() });
-            }
+            // Aunque el candado esté envenenado, el flujo queda guardado (si no, nadie lo cerraría)
+            *ACTUAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Experimento {
+                flujo, datos, inicio: Instant::now(), info: info.clone(), frecuencia: frecuencia.max(0) as u32, sesion, apertura,
+            });
             info
         }
     }
 
     pub fn detener() {
-        let anterior = ACTUAL.lock().ok().and_then(|mut a| a.take());
-        drop(anterior); // Drop: detiene, cierra y suelta los datos
+        let anterior = ACTUAL.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(anterior); // Drop: detiene, cierra, suelta los datos y lo anota
     }
 
     pub fn estado() -> Value {
-        let Ok(a) = ACTUAL.lock() else { return json!({"activo": false}) };
+        let a = ACTUAL.lock().unwrap_or_else(|e| e.into_inner());
         let Some(e) = a.as_ref() else { return json!({"activo": false}) };
         unsafe {
             let d = &*e.datos;
@@ -470,6 +596,34 @@ mod android {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn espera_solo_tras_cerrar_una_salida_que_puede_ser_directa() {
+        // Sin cierre previo: no se espera
+        assert_eq!(espera_necesaria(None, 0, 384_000), 0);
+        // Caso del G8: 352.8 kHz cerrado hace 50 ms y se pide 384 kHz
+        assert_eq!(espera_necesaria(Some(50), 352_800, 384_000), ESPERA_LIBERACION_MS - 50);
+        // Solo el nuevo es alto
+        assert_eq!(espera_necesaria(Some(200), 48_000, 384_000), ESPERA_LIBERACION_MS - 200);
+        // Ya pasó el tiempo
+        assert_eq!(espera_necesaria(Some(1_500), 384_000, 384_000), 0);
+        // Mezclador a mezclador: no hace falta
+        assert_eq!(espera_necesaria(Some(10), 48_000, 96_000), 0);
+    }
+
+    #[test]
+    fn bitacora_anota_con_hora_y_se_limita() {
+        for i in 0..(MAX_BITACORA + 5) {
+            anotar("PRUEBA", serde_json::json!({"i": i, "frecuencia": 384_000}));
+        }
+        let b = bitacora();
+        let lista = b.as_array().unwrap();
+        assert!(lista.len() <= MAX_BITACORA);
+        let ultimo = lista.last().unwrap();
+        assert_eq!(ultimo["evento"], "PRUEBA");
+        assert_eq!(ultimo["i"], MAX_BITACORA + 4);
+        assert!(ultimo["ms"].as_u64().unwrap() > 1_600_000_000_000);
+    }
 
     #[test]
     fn a_i32_escala_y_satura() {

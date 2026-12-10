@@ -169,14 +169,41 @@ object ExperimentoSalida {
 
         fun cerrar() {
             sigue = false
+            val t = System.nanoTime()
+            val sesion = runCatching { pista.audioSessionId }.getOrDefault(0)
             // pause/stop interrumpen el write() bloqueado; flush tira lo pendiente (silencio inmediato)
             runCatching { pista.pause(); pista.flush(); pista.stop() }
             hilo.join(1000)
             pista.release()
+            anotar("CERRADO", JSONObject().put("api", "AUDIOTRACK").put("frecuencia", frecuencia).put("sesion", sesion)
+                .put("ms_cerrar", (System.nanoTime() - t) / 1_000_000))
         }
     }
 
     @Volatile private var pistaActual: PistaPrueba? = null
+
+    // ---------- Bitácora (bloque 2b): lo que pide la app y lo que pasa con AudioTrack ----------
+    // Se junta con la de Core (aperturas AAudio) ordenada por hora.
+    private val bitacoraApp = ArrayDeque<JSONObject>()
+    private const val MAX_BITACORA = 120
+
+    fun anotar(evento: String, datos: JSONObject = JSONObject()) {
+        datos.put("ms", System.currentTimeMillis()).put("evento", evento).put("origen", "APP")
+        synchronized(bitacoraApp) {
+            bitacoraApp.addLast(datos)
+            while (bitacoraApp.size > MAX_BITACORA) bitacoraApp.removeFirst()
+        }
+    }
+
+    fun bitacora(): List<JSONObject> {
+        val nativa = MotorNepantla.experimentoBitacora()
+        val todas = (0 until nativa.length()).mapNotNull { nativa.optJSONObject(it) } +
+            synchronized(bitacoraApp) { bitacoraApp.toList() }
+        return todas.sortedBy { it.optLong("ms") }
+    }
+
+    // Un toque mientras otra apertura sigue en curso se ignora (antes se encolaba y reabría)
+    private val abriendo = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun error(codigo: String, mensaje: String) =
         JSONObject().put("error", JSONObject().put("codigo", codigo).put("mensaje", mensaje))
@@ -192,8 +219,25 @@ object ExperimentoSalida {
         .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
         .build()
 
-    @Synchronized
     fun iniciar(
+        context: Context, via: Via, frecuencia: Int, formato: Formato, rendimiento: Rendimiento,
+        contenido: Contenido, compartido: Compartido, origenPedido: String
+    ): JSONObject {
+        val pedido = JSONObject().put("pedido_por", origenPedido).put("via", via.name).put("frecuencia", frecuencia)
+            .put("formato", formato.name).put("rendimiento", rendimiento.name)
+        if (!abriendo.compareAndSet(false, true)) {
+            anotar("PEDIDO_IGNORADO", pedido.put("motivo", "ya hay una apertura en curso"))
+            return error("APERTURA_EN_CURSO", "Ya había una apertura en curso: se ignoró este toque")
+        }
+        anotar("PEDIDO", pedido)
+        try {
+            return synchronized(this) { iniciarSinProteger(context, via, frecuencia, formato, rendimiento, contenido, compartido) }
+        } finally {
+            abriendo.set(false)
+        }
+    }
+
+    private fun iniciarSinProteger(
         context: Context, via: Via, frecuencia: Int, formato: Formato, rendimiento: Rendimiento,
         contenido: Contenido, compartido: Compartido
     ): JSONObject {
@@ -206,6 +250,9 @@ object ExperimentoSalida {
         r.put("pistas_android", pistasAndroid(context, frecuencia, formato.codificacion, contenido))
         r.put("consultas_a_android", PropiedadesAudio.consultasReales())
         r.put("telefono", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        if (via == Via.AUDIOTRACK) r.optJSONObject("error")?.let {
+            anotar("RECHAZADO", JSONObject().put("api", "AUDIOTRACK").put("frecuencia", frecuencia).put("detalle", it.optString("mensaje")))
+        }
         return r
     }
 
@@ -263,7 +310,11 @@ object ExperimentoSalida {
         }
         val prueba = PistaPrueba(pista, cod, pista.sampleRate, info)
         pista.addOnRoutingChangedListener(
-            android.media.AudioRouting.OnRoutingChangedListener { r -> prueba.dispositivo = r.routedDevice?.let(::describir) },
+            android.media.AudioRouting.OnRoutingChangedListener { r ->
+                prueba.dispositivo = r.routedDevice?.let(::describir)
+                anotar("RUTA", JSONObject().put("api", "AUDIOTRACK").put("frecuencia", prueba.frecuencia)
+                    .put("dispositivo_id", r.routedDevice?.id ?: JSONObject.NULL))
+            },
             android.os.Handler(android.os.Looper.getMainLooper())
         )
         try {
@@ -276,6 +327,8 @@ object ExperimentoSalida {
         // Una lectura inicial; los cambios llegan por el listener de enrutamiento
         if (prueba.dispositivo == null) prueba.dispositivo = runCatching { pista.routedDevice?.let(::describir) }.getOrNull()
         pistaActual = prueba
+        anotar("ABIERTO", JSONObject().put("api", "AUDIOTRACK").put("frecuencia", pista.sampleRate)
+            .put("sesion", pista.audioSessionId).put("dispositivo_id", prueba.dispositivo?.optInt("id") ?: JSONObject.NULL))
         return JSONObject(info.toString())
     }
 
@@ -347,6 +400,29 @@ object ExperimentoSalida {
         } else put("get_direct_playback_support", JSONObject.NULL)
     }
 
+    private val formatoHora = ThreadLocal.withInitial { java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US) }
+
+    // "11:47:09.188" to "ABIERTO · #3 · 384 kHz · disp 12 · sesión 1361 · …" (hora local, como dumpsys)
+    fun lineaBitacora(e: JSONObject): Pair<String, String> {
+        val hora = formatoHora.get()!!.format(java.util.Date(e.optLong("ms")))
+        val partes = mutableListOf(e.optString("evento"))
+        if (e.optString("origen") == "APP" && e.has("api")) partes += e.optString("api")
+        if (e.has("pedido_por")) partes += "pedido por ${e.optString("pedido_por")}"
+        if (e.has("apertura")) partes += "#${e.optLong("apertura")}"
+        if (e.has("cierra_apertura")) partes += "cierra #${e.optLong("cierra_apertura")}"
+        if (e.has("frecuencia")) partes += textoKhz(e.optInt("frecuencia"))
+        if (e.has("formato")) partes += e.optString("formato")
+        if (e.has("rendimiento")) partes += e.optString("rendimiento")
+        if (e.has("dispositivo_id") && !e.isNull("dispositivo_id")) partes += "disp ${e.optInt("dispositivo_id")}"
+        if (e.has("sesion") && !e.isNull("sesion")) partes += "sesión ${e.optInt("sesion")}"
+        if (e.has("frames_por_rafaga")) partes += "ráfaga ${e.optInt("frames_por_rafaga")}"
+        if (e.has("espera_ms")) partes += "espera ${e.optLong("espera_ms")} ms"
+        if (e.has("ms_cerrar")) partes += "cerró en ${e.optLong("ms_cerrar")} ms"
+        if (e.has("detalle")) partes += e.optString("detalle")
+        if (e.has("motivo")) partes += e.optString("motivo")
+        return hora to partes.joinToString(" · ")
+    }
+
     fun textoSoporteDirecto(v: Int): String {
         if (v == AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED) return "NO_ADMITIDO"
         return buildList {
@@ -380,12 +456,14 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
     var resultado by remember { mutableStateOf<JSONObject?>(null) }
     var vivo by remember { mutableStateOf<JSONObject?>(null) }
     var trabajando by remember { mutableStateOf(false) }
+    var bitacora by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
 
     // Foto en vivo dos veces por segundo; corta sola a los 3 minutos
     LaunchedEffect(Unit) {
         while (true) {
             val v = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
             vivo = v
+            bitacora = withContext(Dispatchers.Default) { ExperimentoSalida.bitacora() }
             if ((v?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
                 withContext(Dispatchers.Default) { ExperimentoSalida.detener() }
             }
@@ -411,6 +489,8 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
         familia44 = familia44, onFamilia = { familia44 = it }, frecuenciaArchivo = frecuenciaArchivo,
         habilitado = !trabajando && MotorNepantla.disponible,
         onProbar = {
+            // El botón se deshabilita al recomponer: un segundo toque antes de eso no abre otra vez
+            if (trabajando) return@SeccionDetector
             val d = deteccion ?: return@SeccionDetector
             val p = propuesta ?: return@SeccionDetector
             // La prueba usa exactamente la propuesta (y deja los selectores de abajo igual, para repetirla a mano)
@@ -425,7 +505,7 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
             alcance.launch {
                 resultado = withContext(Dispatchers.IO) {
                     ExperimentoSalida.iniciar(context, ExperimentoSalida.Via.AAUDIO, p.frecuencia, p.formato, p.rendimiento,
-                        ExperimentoSalida.Contenido.MUSICA, ExperimentoSalida.Compartido.COMPARTIDO)
+                        ExperimentoSalida.Contenido.MUSICA, ExperimentoSalida.Compartido.COMPARTIDO, "PROPUESTA")
                         .put("detector", DetectorSalida.aJson(d, p))
                 }
                 trabajando = false
@@ -490,11 +570,12 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
         Button(
             enabled = !trabajando && (via == ExperimentoSalida.Via.AUDIOTRACK || MotorNepantla.disponible),
             onClick = {
+                if (trabajando) return@Button
                 antesDeProbar()
                 trabajando = true
                 alcance.launch {
                     resultado = withContext(Dispatchers.IO) {
-                        ExperimentoSalida.iniciar(context, via, frecuencia, formato, rendimiento, contenido, compartido)
+                        ExperimentoSalida.iniciar(context, via, frecuencia, formato, rendimiento, contenido, compartido, "MANUAL")
                     }
                     trabajando = false
                 }
@@ -502,9 +583,17 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
         ) { Text(if (activo) "Reiniciar" else "Probar") }
         FilledTonalButton(
             enabled = activo,
-            onClick = { alcance.launch(Dispatchers.IO) { ExperimentoSalida.detener() } }
+            onClick = {
+                ExperimentoSalida.anotar("DETENER", JSONObject().put("pedido_por", "BOTON"))
+                alcance.launch(Dispatchers.IO) { ExperimentoSalida.detener() }
+            }
         ) { Text("Detener") }
-        resultado?.let { r -> CopiarTexto("Copiar resultado", (vivo?.let { JSONObject(r.toString()).put("en_vivo", it) } ?: r).toString(2)) }
+        resultado?.let { r ->
+            CopiarTexto("Copiar resultado", JSONObject(r.toString()).apply {
+                vivo?.let { put("en_vivo", it) }
+                put("bitacora", org.json.JSONArray(bitacora))
+            }.toString(2))
+        }
     }
 
     resultado?.let { r ->
@@ -529,6 +618,14 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
             d?.let { "Codificaciones" to it.optString("codificaciones") },
             v.textoONulo("error")?.let { "Error" to it }
         ))
+    }
+
+    if (bitacora.isNotEmpty()) {
+        FilasExperimento(
+            "Bitácora de aperturas (últimos ${minOf(bitacora.size, 30)} de ${bitacora.size})",
+            bitacora.takeLast(30).map { ExperimentoSalida.lineaBitacora(it) }
+        )
+        CopiarTexto("Copiar bitácora", bitacora.joinToString("\n") { e -> ExperimentoSalida.lineaBitacora(e).let { "${it.first}  ${it.second}" } })
     }
 
     val pid = resultado?.optInt("pid")?.takeIf { it > 0 }
