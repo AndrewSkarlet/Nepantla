@@ -728,6 +728,7 @@ private fun Formatos(foto: JSONObject?) {
         "Formato" to salida.t("formato_aceptado"),
         "Modo" to salida.t("modo_compartido"),
         "Rendimiento" to salida.t("modo_rendimiento"),
+        "Uso / contenido" to "${salida.t("uso")} / ${salida.t("contenido")}",
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
         "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),

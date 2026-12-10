@@ -163,6 +163,9 @@ pub struct InfoSalida {
     pub latencia_estimada_ms: Option<f64>,
     /// Frecuencia del mezclador compartido de Android, medida con un flujo de sondeo
     pub frecuencia_mezclador_sondeo: Option<u32>,
+    /// Uso y tipo de contenido con que quedó el flujo (AAudio, Android 9+). Siempre se pide MEDIA / MUSICA.
+    pub uso: Option<String>,
+    pub contenido: Option<String>,
     /// Configuraciones que el backend dice soportar (si las expone)
     pub configuraciones_reportadas: Vec<String>,
     pub notas: Vec<String>,
