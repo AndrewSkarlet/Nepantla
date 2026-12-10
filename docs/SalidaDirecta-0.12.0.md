@@ -144,6 +144,36 @@ lo más probable son toques repetidos antes de que el botón se deshabilitara.
   AudioTrack) y lo detiene («Detener»), igual que la prueba del motor. Abrir una prueba detiene antes lo
   que esté sonando, con la espera de liberación DIRECT.
 
+## Bloque 3: el detector en el motor de reproducción (Core 0.5.0)
+
+- **Plan de salida.** El reproductor arma el plan con el detector
+  (`ReglaSalida.plan`) y Core lo aplica a cada pista (`salida/plan.rs`):
+  - **Directa** (audífonos con cable, línea o USB con perfil PCM 32 bits a más de
+    192 kHz): AAudio I32 a 384 kHz fijos (predeterminado, nunca reabre) o por familia
+    (352.8 / 384 kHz, reabre al cambiar de familia), rendimiento Ninguno.
+  - **Mezclador** (todo lo demás): AAudio I32 a la frecuencia del mezclador (sondeo de la
+    ruta actual), baja latencia (FAST, nunca `deep_buffer`).
+- **Procesamiento.** Decodificación en f64 (16/24/32 bits y float32 exactos), SoXR en f64
+  de calidad alta o muy alta a la frecuencia exacta de la salida y conversión final a
+  entero de 32 bits (sin dither: el redondeo queda en ~−186 dBFS). Dentro de la misma
+  frecuencia de salida nunca se reabre (gapless).
+- **Nunca fallar.** Si Android rechaza la directa, la pista se reconfigura al mezclador
+  (`RUTA_ALTERNA`); si rechaza baja latencia, se reintenta sin FAST (`SALIDA_REINTENTO`).
+  Antes de abrir se espera la liberación de la salida directa anterior
+  (`ESPERA_LIBERACION_SALIDA`).
+- **Volumen.** En las dos rutas manda el volumen del sistema (la barra del reproductor
+  mueve `STREAM_MUSIC`). Core no aplica volumen digital; hoy no hay normalización ni
+  preamp.
+- **Uso.** Todo flujo AAudio de Core (reproducción, sondeo, experimento) sale con
+  `USAGE_MEDIA` / `CONTENT_TYPE_MUSIC`. Antes, los flujos del crate `ndk` no podían fijar el
+  uso y en el G8 las pistas de baja latencia salían como `USAGE_GAME`.
+- **Cambio de dispositivo.** Si AAudio desconecta el flujo, el reproductor vuelve a
+  detectar y abre una sesión nueva en la misma posición (máximo 3 intentos en 10 s). Si
+  cambia un dispositivo sin desconexión y la salida que toca es otra, también reabre.
+  La sesión anterior se detiene y se espera su hilo antes de abrir la nueva.
+- **Ruta visible.** Píldora del reproductor (modo avanzado), Ajustes y Laboratorio:
+  «Directa 384 kHz» / «Mezclador 48 kHz» (« · alterna» si Android rechazó la directa).
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
