@@ -389,7 +389,10 @@ fun TarjetaQuickPlay(
             tamano = 120.dp,
             esquinas = esquinas,
             rellenar = true,
-            id = cancion.id
+            id = cancion.id,
+            // Como las cuadrículas: la tarjeta mide ~358 px (3 columnas a 2,81x). Sin tope
+            // pedía la cubeta 512 y las 18 portadas (~38 MB) no cabían en la caché (P0, M4).
+            resolucionMax = 256
         )
 
         Box(
