@@ -99,6 +99,8 @@ fn remuestreado(pcm: &[f64], r: Remuestreador, de: u32, a: u32) -> Vec<i32> {
 /// Una apertura de la salida y lo que consumió
 struct Apertura {
     frecuencia: u32,
+    /// AAUDIO_PERFORMANCE_MODE_* que pidió la sesión
+    rendimiento: i32,
     consumido: Vec<i32>,
     /// Veces que la sesión puso la salida en reposo / la volvió a arrancar
     reposos: usize,
@@ -143,11 +145,15 @@ impl Drop for FlujoSimulado {
 }
 
 /// Callbacks de 480 frames cada 2 ms (≈ 5 veces el tiempo real a 48 kHz)
-fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>) -> impl FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+/// `rechazar`: simula que Android rechaza esa petición (p. ej. la ruta directa)
+fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(&Peticion) -> bool) -> impl FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     move |p: Peticion, mut cons: HeapCons<i32>, comp: Arc<Compartido>| {
+        if rechazar(&p) {
+            return Err(ErrorMotor::fatal("FLUJO_NO_ABIERTO", format!("simulado: Android rechazó {} Hz", p.frecuencia)));
+        }
         let indice = {
             let mut r = reg.lock().unwrap();
-            r.push(Apertura { frecuencia: p.frecuencia, consumido: Vec::new(), reposos: 0, reanudaciones: 0 });
+            r.push(Apertura { frecuencia: p.frecuencia, rendimiento: p.rendimiento, consumido: Vec::new(), reposos: 0, reanudaciones: 0 });
             r.len() - 1
         };
         let parar = Arc::new(AtomicBool::new(false));
@@ -188,10 +194,18 @@ fn arrancar(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>) -> (Regist
 }
 
 fn arrancar_con(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, fallar_reanudar: Arc<AtomicBool>) -> (Registro, JoinHandle<()>) {
+    arrancar_simulada(s, primera, mezclador, fallar_reanudar, |_| false)
+}
+
+fn arrancar_rechazando(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, rechazar: fn(&Peticion) -> bool) -> (Registro, JoinHandle<()>) {
+    arrancar_simulada(s, primera, mezclador, Arc::new(AtomicBool::new(false)), rechazar)
+}
+
+fn arrancar_simulada(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(&Peticion) -> bool) -> (Registro, JoinHandle<()>) {
     let reg: Registro = Arc::new(Mutex::new(Vec::new()));
     let (s2, reg2) = (s.clone(), reg.clone());
     let h = std::thread::spawn(move || {
-        let mut abrir = abrir_simulada(reg2, fallar_reanudar);
+        let mut abrir = abrir_simulada(reg2, fallar_reanudar, rechazar);
         correr_cadena(s2, primera, mezclador, &mut abrir);
     });
     (reg, h)
@@ -733,4 +747,119 @@ fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
     s.parar.store(true, Relaxed);
     s.despertar();
     h.join().unwrap();
+}
+
+// ---------- Plan de salida (0.12.0, bloque 3) ----------
+
+use crate::salida::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
+use crate::salida::plan::{FrecuenciaDirecta, PlanSalida, Ruta};
+
+fn plan_directa(modo: FrecuenciaDirecta) -> PlanSalida {
+    PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), alterna: false }
+}
+
+fn plan_mezclador() -> PlanSalida {
+    PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), alterna: false }
+}
+
+fn con_plan(plan: PlanSalida) -> Arc<Sesion> {
+    // La app manda «Ninguno»: con plan el motor usa SoXR muy alta de todos modos
+    let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+    s.fijar_plan(Some(plan));
+    s
+}
+
+#[test]
+fn directa_fija_384_es_gapless_entre_familias() {
+    let (a, b) = (wav(44_100, 20_000, 5, None), wav(48_000, 20_000, 909, None));
+    let esperado = [
+        remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 384_000),
+        remuestreado(&decodificado_f64(&b, "wav"), SOXR, 48_000, 384_000),
+    ].concat();
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "con 384 kHz fijos nunca se reabre");
+    assert_eq!(r[0].frecuencia, 384_000);
+    assert_eq!(r[0].rendimiento, RENDIMIENTO_NINGUNO, "la ruta directa va sin FAST");
+    comparar(&r[0].consumido, &esperado, "A (44.1→384) + B (48→384)");
+    assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "GAPLESS");
+    assert!(!codigos(&s).contains(&"REINICIALIZACION_BACKEND"));
+    let ruta = s.ruta_salida();
+    assert_eq!(ruta["ruta"], "DIRECTA");
+    assert_eq!(ruta["frecuencia"], 384_000);
+    assert_eq!(ruta["volumen"], "HARDWARE");
+    assert_eq!(ruta["alterna"], false);
+}
+
+#[test]
+fn directa_por_familia_reabre_solo_al_cambiar_de_familia() {
+    let (a, b, c) = (wav(44_100, 15_000, 1, None), wav(88_200, 15_000, 2, None), wav(48_000, 15_000, 3, None));
+    let s = con_plan(plan_directa(FrecuenciaDirecta::PorFamilia));
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    // B (88.2) es de la misma familia que A: entra sin reabrir; C (48) obliga a reabrir
+    esperar(|| s.token_decodificando.load(Relaxed) == 2, "decodificando B");
+    s.preparar_siguiente(fuente(3, c, "wav"));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.iter().map(|x| x.frecuencia).collect::<Vec<_>>(), vec![352_800, 384_000]);
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["tipo"], "GAPLESS");
+    assert!(codigos(&s).contains(&"REINICIALIZACION_BACKEND"));
+}
+
+#[test]
+fn directa_rechazada_baja_al_mezclador_sin_fallar() {
+    let a = wav(44_100, 20_000, 7, None);
+    let esperado = remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |p| p.frecuencia > 192_000);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].frecuencia, 48_000);
+    assert_eq!(r[0].rendimiento, RENDIMIENTO_BAJA_LATENCIA, "el mezclador va por FAST");
+    comparar(&r[0].consumido, &esperado, "A convertida al mezclador");
+    assert!(codigos(&s).contains(&"RUTA_ALTERNA"));
+    let ruta = s.ruta_salida();
+    assert_eq!(ruta["ruta"], "MEZCLADOR");
+    assert_eq!(ruta["alterna"], true);
+    assert_eq!(ruta["frecuencia"], 48_000);
+}
+
+#[test]
+fn baja_latencia_rechazada_reintenta_sin_fast() {
+    let a = wav(48_000, 10_000, 11, None);
+    let s = con_plan(plan_mezclador());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), |p| p.rendimiento == RENDIMIENTO_BAJA_LATENCIA);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].rendimiento, RENDIMIENTO_NINGUNO);
+    // 48 kHz al mezclador de 48 kHz: sin conversión
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "A sin convertir");
+    assert!(codigos(&s).contains(&"SALIDA_REINTENTO"));
+}
+
+#[test]
+fn mezclador_siempre_a_su_frecuencia() {
+    let (a, b) = (wav(96_000, 20_000, 21, None), wav(44_100, 10_000, 22, None));
+    let esperado = [
+        remuestreado(&decodificado_f64(&a, "wav"), SOXR, 96_000, 48_000),
+        remuestreado(&decodificado_f64(&b, "wav"), SOXR, 44_100, 48_000),
+    ].concat();
+    let s = con_plan(plan_mezclador());
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "misma frecuencia de salida: gapless");
+    assert_eq!(r[0].frecuencia, 48_000, "la del plan, no la del sondeo de la sesión");
+    comparar(&r[0].consumido, &esperado, "A (96→48) + B (44.1→48)");
+    assert_eq!(s.ruta_salida()["volumen"], "SISTEMA_EN_EL_MEZCLADOR");
 }

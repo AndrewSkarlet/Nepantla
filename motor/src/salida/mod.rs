@@ -17,6 +17,7 @@ use crate::diagnostico::metricas::Metricas;
 
 pub mod codigos;
 pub mod liberacion;
+pub mod plan;
 #[cfg(target_os = "android")]
 pub mod aaudio_ffi;
 #[cfg(target_os = "android")]
@@ -151,6 +152,8 @@ pub struct Peticion {
     pub canales: u16,
     /// Solo AAudio: pedir modo exclusivo (Android puede negarlo)
     pub exclusivo: bool,
+    /// Solo AAudio: AAUDIO_PERFORMANCE_MODE_* (lo decide el plan de salida)
+    pub rendimiento: i32,
 }
 
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).

@@ -114,14 +114,16 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
 /// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
-/// (vacío = ninguno). `token`: con qué número identifica la app a esta pista.
+/// (vacío = ninguno). `salida`: JSON de `PlanSalida` del detector (vacío = sin plan: frecuencia
+/// del archivo o del mezclador, como antes). `token`: con qué número identifica la app a esta pista.
 /// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, token: jlong,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, salida: JString, token: jlong,
 ) -> jstring {
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
     let remuestreo: String = env.get_string(&remuestreo).map(|s| s.into()).unwrap_or_default();
+    let salida: String = env.get_string(&salida).map(|s| s.into()).unwrap_or_default();
     let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
         detener_actual();
         if fd < 0 {
@@ -135,7 +137,16 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
                 Err(e) => return error_json("REMUESTREO_INVALIDO", &format!("Configuración de remuestreo inválida: {e}")),
             }
         };
+        let plan: Option<salida::plan::PlanSalida> = if salida.trim().is_empty() {
+            None
+        } else {
+            match serde_json::from_str(&salida) {
+                Ok(p) => Some(p),
+                Err(e) => return error_json("PLAN_SALIDA_INVALIDO", &format!("Plan de salida inválido: {e}")),
+            }
+        };
         let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE, remuestreador);
+        sesion.fijar_plan(plan);
         let id = sesion.id;
         #[cfg(target_os = "android")]
         {

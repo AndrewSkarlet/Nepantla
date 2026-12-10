@@ -19,7 +19,9 @@ use crate::decodificador::{self, Abierto, Entrega, FinDecodificacion};
 use crate::diagnostico::eventos::{codigo, registro, Modulo, Nivel};
 use crate::diagnostico::informe::{self, InformeMotor, SeccionDecodificador, SeccionDsp};
 use crate::diagnostico::metricas::{frames_a_ms, CapacidadBackend, Metricas};
-use crate::remuestreo::Remuestreador;
+use crate::remuestreo::{CalidadSoxr, FaseSoxr, Remuestreador};
+use crate::salida::codigos::{texto_rendimiento, RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
+use crate::salida::plan::{PlanSalida, Ruta};
 use crate::salida::{Backend, Compartido, FlujoActivo, Peticion};
 
 /// Qué pasó con la conversión de frecuencia en esta sesión
@@ -179,6 +181,8 @@ pub struct Sesion {
     aviso_cv: Condvar,
     /// Pausa a partir de la cual la salida entra en reposo (ms); las pruebas lo acortan
     pub reposo_tras_ms: AtomicU64,
+    /// Plan de salida de la app (0.12.0). None = como antes (frecuencia del archivo o del mezclador)
+    plan: Mutex<Option<PlanSalida>>,
 }
 
 impl Sesion {
@@ -213,7 +217,50 @@ impl Sesion {
             aviso: Mutex::new(0),
             aviso_cv: Condvar::new(),
             reposo_tras_ms: AtomicU64::new(REPOSO_SALIDA_TRAS_MS),
+            plan: Mutex::new(None),
         })
+    }
+
+    /// Lo fija la app antes de arrancar (detector de salida)
+    pub fn fijar_plan(&self, plan: Option<PlanSalida>) {
+        *self.plan.lock().unwrap_or_else(|e| e.into_inner()) = plan;
+    }
+
+    pub fn plan(&self) -> Option<PlanSalida> {
+        self.plan.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Android rechazó la ruta: se baja a la siguiente (directa → mezclador). None si no hay otra.
+    fn bajar_a_alterna(&self) -> Option<PlanSalida> {
+        let mut g = self.plan.lock().unwrap_or_else(|e| e.into_inner());
+        let alterna = g.as_ref()?.alterna()?;
+        *g = Some(alterna.clone());
+        Some(alterna)
+    }
+
+    /// Ruta activa para la app y el Laboratorio («Directa 384 kHz» / «Mezclador 48 kHz»)
+    pub fn ruta_salida(&self) -> serde_json::Value {
+        let plan = self.plan();
+        let frecuencia = self.frecuencia_salida.load(Relaxed);
+        let (formato, rendimiento, dispositivo_id) = self
+            .con_datos(|d| d.salida.as_ref().map(|i| (i.formato_aceptado.clone(), i.modo_rendimiento.clone(), i.dispositivo_id)))
+            .flatten()
+            .unwrap_or_default();
+        match plan {
+            None => json!({"ruta": "SIN_PLAN", "frecuencia": frecuencia, "formato": formato, "rendimiento": rendimiento}),
+            Some(p) => json!({
+                "ruta": p.ruta,
+                "nombre": p.nombre(),
+                "frecuencia": frecuencia,
+                "formato": formato,
+                "rendimiento": rendimiento,
+                "volumen": p.volumen(),
+                "frecuencia_directa": p.frecuencia_directa,
+                "alterna": p.alterna,
+                "dispositivo": p.dispositivo,
+                "dispositivo_id": dispositivo_id,
+            }),
+        }
     }
 
     /// Despierta al hilo de la sesión si está esperando (pausa, reanudar, buscar,
@@ -551,6 +598,7 @@ impl Sesion {
             "remuestreo": remuestreo,
             "dsp": SeccionDsp::no_implementado(),
             "salida": salida,
+            "ruta_salida": self.ruta_salida(),
             "metricas": self.metricas.foto(f, fs, self.capacidad()),
         })
     }
@@ -755,6 +803,19 @@ struct PistaConfigurada {
 }
 
 impl PistaConfigurada {
+    /// La ruta cambió (Android rechazó la directa): nueva frecuencia de salida y su conversión
+    fn redestinar(&mut self, s: &Sesion, destino: u32, convertidor: Option<Box<dyn crate::remuestreo::Convertidor>>, remuestreo: InfoRemuestreo) {
+        self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")));
+        if let Some(c) = &convertidor {
+            s.metricas.fijar_razon_conversion(destino as f64 / self.frecuencia as f64);
+            let al_final = self.conversiones.len().saturating_sub(1);
+            self.conversiones.insert(al_final, format!("{} → {destino} Hz ({})", self.frecuencia, c.motor()));
+        }
+        self.destino = destino;
+        self.convertidor = convertidor;
+        self.remuestreo = remuestreo;
+    }
+
     /// Descripción corta del formato de procesamiento (para ver si cambió)
     fn procesamiento(&self) -> String {
         match &self.convertidor {
@@ -807,24 +868,64 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless }
 }
 
-/// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s
+/// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s. Con plan, el rendimiento lo
+/// decide la ruta; si Android rechaza baja latencia se reintenta sin FAST (ruta segura).
 fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
     let capacidad_frames = destino as usize;
-    let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
     s.pasar_a(EstadoPipeline::IniciandoSalida);
+    let plan = s.plan();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
-        format!("Salida predeterminada de Android con {}", s.backend.nombre()),
-        Some(json!({"frecuencia_mezclador_sondeo": mezclador})));
-    let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo };
-    let (flujo, mut info_salida) = abrir(peticion, consumidor, s.compartido.clone())?;
+        match &plan {
+            Some(p) => format!("Ruta {} a {destino} Hz con {}", p.nombre().to_lowercase(), s.backend.nombre()),
+            None => format!("Salida predeterminada de Android con {}", s.backend.nombre()),
+        },
+        Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan})));
+    // Android libera una salida directa después de cerrarla: abrir antes la mandaría al mezclador
+    let espera = crate::salida::liberacion::esperar_antes_de_abrir(destino);
+    if espera > 0 {
+        s.evento(Modulo::Salida, Nivel::Info, "ESPERA_LIBERACION_SALIDA",
+            format!("Se esperaron {espera} ms a que Android liberara la salida directa anterior"),
+            Some(json!({"ms": espera, "frecuencia": destino})));
+    }
+    let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
+    let intentos: &[i32] = if rendimiento == RENDIMIENTO_BAJA_LATENCIA {
+        &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO]
+    } else {
+        &[RENDIMIENTO_NINGUNO]
+    };
+    let mut ultimo_error = None;
+    for (n, &rend) in intentos.iter().enumerate() {
+        let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
+        let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend };
+        match abrir(peticion, consumidor, s.compartido.clone()) {
+            Ok((flujo, info_salida)) => {
+                registrar_salida_abierta(s, destino, mezclador, info_salida, plan.as_ref());
+                return Ok(SalidaAbierta { flujo, productor, frecuencia: destino });
+            }
+            Err(e) => {
+                if n + 1 < intentos.len() {
+                    s.evento(Modulo::Salida, Nivel::Advertencia, "SALIDA_REINTENTO",
+                        format!("Android rechazó la salida en {} ({}): se reintenta sin FAST", texto_rendimiento(rend), e.mensaje),
+                        Some(json!({"frecuencia": destino, "error": e.codigo})));
+                }
+                ultimo_error = Some(e);
+            }
+        }
+    }
+    Err(ultimo_error.unwrap_or_else(|| ErrorMotor::fatal("FLUJO_NO_ABIERTO", "No se pudo abrir la salida")))
+}
+
+fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mut info_salida: InfoSalida, plan: Option<&PlanSalida>) {
     info_salida.frecuencia_mezclador_sondeo = mezclador;
     s.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_ABIERTO,
         format!("Flujo abierto: pedido {} Hz, aceptado {}", destino, info_salida.frecuencia_aceptada.map(|f| format!("{f} Hz")).unwrap_or_else(|| "desconocido".into())),
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
+    let directa = plan.map(|p| p.ruta == Ruta::Directa).unwrap_or(false);
     if let Some(m) = mezclador {
-        if m != destino && compartido_android {
+        // En la ruta directa la frecuencia alta es la intención: no pasa por el mezclador
+        if m != destino && compartido_android && !directa {
             s.evento(Modulo::Salida, Nivel::Advertencia, codigo::REMUESTREO_PROBABLE,
                 format!("La salida va a {destino} Hz y el mezclador de Android trabaja a {m} Hz: Android probablemente remuestrea"),
                 Some(json!({"salida_hz": destino, "mezclador_hz": m})));
@@ -838,7 +939,23 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     }
     s.con_datos(|d| d.salida = Some(info_salida));
     s.frecuencia_salida.store(destino as u64, Relaxed);
-    Ok(SalidaAbierta { flujo, productor, frecuencia: destino })
+}
+
+/// Abre la salida para `pista`; si Android rechaza la ruta directa, baja al mezclador
+/// (regla 6: nunca fallar si hay otra ruta) y reconfigura la conversión de la pista.
+fn abrir_con_alterna(s: &Sesion, pista: &mut PistaConfigurada, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
+    match abrir_salida_para(s, pista.destino, mezclador, abrir) {
+        Ok(o) => Ok(o),
+        Err(e) => {
+            let Some(alterna) = s.bajar_a_alterna() else { return Err(e) };
+            let (destino, convertidor, remuestreo) = preparar_remuestreo(s, pista.frecuencia, mezclador);
+            s.evento_pista(pista.token, Modulo::Salida, Nivel::Advertencia, "RUTA_ALTERNA",
+                format!("Android rechazó la ruta directa ({}): se usa el mezclador a {destino} Hz", e.mensaje),
+                Some(json!({"error": e.codigo, "plan": alterna})));
+            pista.redestinar(s, destino, convertidor, remuestreo);
+            abrir_salida_para(s, pista.destino, mezclador, abrir)
+        }
+    }
 }
 
 impl Sesion {
@@ -1120,13 +1237,15 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
     };
     let mut pista = configurar_pista(&s, token0, abierto, mezclador);
     s.volver_actual(&pista);
-    let mut salida = match abrir_salida_para(&s, pista.destino, mezclador, abrir_salida) {
+    let mut salida = match abrir_con_alterna(&s, &mut pista, mezclador, abrir_salida) {
         Ok(o) => o,
         Err(e) => {
             s.anotar_error_pista(ErrorPista::de(token0, &e, "SALIDA"));
             return s.fallar(e);
         }
     };
+    // Si bajó a la ruta alterna, la conversión de la pista cambió
+    s.volver_actual(&pista);
     s.metricas.ms_inicializacion.store(t0.elapsed().as_millis().max(1) as u64, Relaxed);
     s.pasar_a(EstadoPipeline::LlenandoBufer);
     let mut vigia = Vigia::nuevo();
@@ -1170,7 +1289,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
         };
         let anterior = (pista.token, pista.info.codec.clone(), pista.procesamiento());
         s.token_decodificando.store(sig.token, Relaxed);
-        let nueva = configurar_pista(&s, sig.token, sig.abierto, mezclador);
+        let mut nueva = configurar_pista(&s, sig.token, sig.abierto, mezclador);
         s.evento(Modulo::Decodificador, Nivel::Info, codigo::CAMBIO_DECODIFICADOR,
             format!("Decodificador: {} → {}", anterior.1.clone().unwrap_or_else(|| "?".into()), nueva.info.codec.clone().unwrap_or_else(|| "?".into())),
             Some(json!({"token_anterior": anterior.0, "token": nueva.token, "ms_preparacion": sig.ms_preparacion})));
@@ -1231,7 +1350,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
             drop(salida);
             s.compartido.listo.store(false, Relaxed);
             s.compartido.sin_mas_audio.store(false, Relaxed);
-            salida = match abrir_salida_para(&s, nueva.destino, mezclador, abrir_salida) {
+            salida = match abrir_con_alterna(&s, &mut nueva, mezclador, abrir_salida) {
                 Ok(o) => o,
                 Err(e) => {
                     // Falla de la salida, no de la pista
@@ -1335,6 +1454,9 @@ fn preparar_remuestreo(
         vaciado: None,
         frames_vaciado: None,
     };
+    if let Some(plan) = s.plan() {
+        return remuestreo_del_plan(s, &plan, frecuencia, mezclador, info);
+    }
     let (destino, estado) = crate::remuestreo::decidir(r, frecuencia, mezclador);
     match estado {
         "NO_SOLICITADO" => return (frecuencia, None, info),
@@ -1368,6 +1490,55 @@ fn preparar_remuestreo(
             info.estado = "ERROR";
             info.nota = Some(e.clone());
             s.evento(Modulo::Pcm, Nivel::Error, "REMUESTREO_ERROR", format!("No se pudo crear el remuestreador: {e}; se envía la frecuencia del archivo"), None);
+            (frecuencia, None, info)
+        }
+    }
+}
+
+/// Con plan: SoXR de calidad alta o muy alta (lo que pida la app); si pidió otra cosa, muy alta
+pub fn soxr_del_plan(r: Remuestreador) -> Remuestreador {
+    match r {
+        Remuestreador::Soxr { calidad: CalidadSoxr::Alta | CalidadSoxr::MuyAlta, .. } => r,
+        Remuestreador::Soxr { fase, empinado, .. } => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase, empinado },
+        _ => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false },
+    }
+}
+
+/// El plan fija la frecuencia de salida; el motor convierte con SoXR a esa frecuencia exacta
+fn remuestreo_del_plan(
+    s: &Sesion,
+    plan: &PlanSalida,
+    frecuencia: u32,
+    mezclador: Option<u32>,
+    mut info: InfoRemuestreo,
+) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
+    let destino = plan.destino(frecuencia, mezclador);
+    let r = soxr_del_plan(s.remuestreador);
+    info.solicitado = r;
+    info.descripcion = r.descripcion();
+    info.salida_hz = destino;
+    if destino == frecuencia {
+        info.estado = "NO_NECESARIO";
+        info.nota = Some(format!("El archivo ya está a {destino} Hz, la frecuencia de la ruta {}", plan.nombre().to_lowercase()));
+        s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
+        return (destino, None, info);
+    }
+    match crate::remuestreo::crear(r, frecuencia, destino) {
+        Ok(Some(c)) => {
+            info.estado = "ACTIVO";
+            info.motor = Some(c.motor());
+            info.retardo_frames = c.retardo_frames();
+            s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
+                format!("Ruta {}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.nombre().to_lowercase(), r.descripcion()),
+                serde_json::to_value(&info).ok());
+            (destino, Some(c), info)
+        }
+        Ok(None) => (destino, None, info),
+        Err(e) => {
+            info.estado = "ERROR";
+            info.salida_hz = frecuencia;
+            info.nota = Some(e.clone());
+            s.evento(Modulo::Pcm, Nivel::Error, "REMUESTREO_ERROR", format!("No se pudo crear SoXR: {e}; se envía la frecuencia del archivo"), None);
             (frecuencia, None, info)
         }
     }
