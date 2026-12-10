@@ -1,0 +1,80 @@
+package com.project.nepantla
+
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// Nepantla 0.12.0 · bloque 4: ReplayGain del lado de la app (la decisión y la ganancia
+// viven en Core: motor/src/replaygain.rs y sus pruebas)
+class ReplayGainTest {
+    @Test
+    fun peticion_lleva_modo_preamp_referencia_y_analisis() {
+        val analisis = JSONObject().put("pista_lufs", -12.5)
+        val j = JSONObject(peticionGanancia(ModoRg.PISTA, 2.5, -16.0, analisis))
+        assertEquals("PISTA", j.getString("modo"))
+        assertEquals(2.5, j.getDouble("preamp_db"), 1e-9)
+        assertEquals(-16.0, j.getDouble("referencia_lufs"), 1e-9)
+        assertEquals(-12.5, j.getJSONObject("analisis").getDouble("pista_lufs"), 1e-9)
+    }
+
+    @Test
+    fun peticion_sin_analisis_y_preamp_acotado() {
+        val j = JSONObject(peticionGanancia(ModoRg.ALBUM, 9.0, -18.0, null))
+        assertEquals("ALBUM", j.getString("modo"))
+        assertEquals(PREAMP_RG_MAX, j.getDouble("preamp_db"), 1e-9)
+        assertFalse(j.has("analisis"))
+        assertEquals(PREAMP_RG_MIN, JSONObject(peticionGanancia(ModoRg.APAGADO, -20.0, -18.0, null)).getDouble("preamp_db"), 1e-9)
+    }
+
+    @Test
+    fun modo_desconocido_vuelve_a_album() {
+        assertEquals(ModoRg.ALBUM, ModoRg.desdeClave(null))
+        assertEquals(ModoRg.ALBUM, ModoRg.desdeClave("RARO"))
+        assertEquals(ModoRg.APAGADO, ModoRg.desdeClave("APAGADO"))
+    }
+
+    @Test
+    fun sonoridad_de_album_es_media_de_potencia_por_duracion() {
+        // Dos pistas iguales: la misma sonoridad
+        assertEquals(-14.0, sonoridadAlbum(listOf(-14.0 to 1000L, -14.0 to 3000L))!!, 1e-9)
+        // −10 y −20 LUFS con la misma duración: 10·log10((0.1 + 0.01)/2) ≈ −12.596
+        assertEquals(-12.596, sonoridadAlbum(listOf(-10.0 to 1000L, -20.0 to 1000L))!!, 1e-3)
+        // La pista larga pesa más
+        val larga = sonoridadAlbum(listOf(-10.0 to 9000L, -20.0 to 1000L))!!
+        assertTrue(larga > -11.0)
+        assertNull(sonoridadAlbum(emptyList()))
+        assertNull(sonoridadAlbum(listOf(-10.0 to 0L)))
+    }
+
+    @Test
+    fun texto_de_la_ganancia_por_origen() {
+        fun g(origen: String, db: Double = 0.0, limitada: Boolean = false, etiquetas: Boolean = false) =
+            JSONObject().put("origen", origen).put("ganancia_db", db)
+                .put("limitada_por_pico", limitada).put("tiene_etiquetas", etiquetas)
+        assertEquals("−6.20 dB · etiqueta de álbum", textoGanancia(g("ETIQUETA_ALBUM", -6.2)))
+        assertEquals("+1.50 dB · etiqueta de pista (limitada por el pico)", textoGanancia(g("ETIQUETA_PISTA", 1.5, true)))
+        assertEquals("−5.00 dB · análisis de pista", textoGanancia(g("ANALISIS_PISTA", -5.0)))
+        assertEquals("Ninguna: sin etiquetas (se analiza en segundo plano)", textoGanancia(g("NINGUNO")))
+        assertEquals("Apagado", textoGanancia(g("APAGADO")))
+        assertEquals("Sin datos (sesión sin ReplayGain)", textoGanancia(null))
+    }
+
+    @Test
+    fun activa_solo_con_ganancia_de_etiqueta_o_analisis() {
+        assertTrue(gananciaActiva(JSONObject().put("origen", "ETIQUETA_ALBUM")))
+        assertTrue(gananciaActiva(JSONObject().put("origen", "ANALISIS_ALBUM")))
+        assertFalse(gananciaActiva(JSONObject().put("origen", "NINGUNO")))
+        assertFalse(gananciaActiva(JSONObject().put("origen", "APAGADO")))
+        assertFalse(gananciaActiva(null))
+    }
+
+    @Test
+    fun la_pildora_indica_rg_cuando_esta_activo() {
+        assertEquals("BitPerfect · 24 bits / 96 kHz · RG", unirPildora("BitPerfect", "24 bits / 96 kHz", true))
+        assertEquals("BitPerfect · 24 bits / 96 kHz", unirPildora("BitPerfect", "24 bits / 96 kHz", false))
+        assertEquals("FLAC · RG", unirPildora("FLAC", "", true))
+    }
+}

@@ -283,7 +283,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                     val plan = if (backend == MotorNepantla.Backend.AAUDIO)
                                         runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
                                     else ""
-                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan)
+                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan,
+                                        ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
                                         .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
                                 }
                             }
@@ -411,6 +412,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             // Nivel antes de convertir a 32 bits: pista que suena y total de la sesión
             val remPista = foto.optJSONObject("remuestreo")
             val nivelSesion = m?.optJSONObject("nivel")
+            add("ReplayGain" to textoGanancia(foto.optJSONObject("ganancia")))
             add("Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion))
             add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
         }
@@ -548,7 +550,10 @@ private fun Pipeline(foto: JSONObject?) {
                 r?.optString("estado") ?: "—"
             )
         },
-        Triple("DSP", "No implementado: el audio pasa sin procesar", "SIN_DSP"),
+        foto?.optJSONObject("ganancia").let { g ->
+            // La única ganancia de Core además del margen: ReplayGain en f64
+            Triple("ReplayGain", textoGanancia(g), if (gananciaActiva(g)) "ACTIVO" else "SIN_GANANCIA")
+        },
         Triple("Búfer", "${numero(buf?.decimalONulo("ocupacion_porcentaje"), 0, " %")} · ${buf?.largoONulo("audio_ms")?.let { "$it ms de audio" } ?: DESCONOCIDO}", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else "—"),
         Triple("Salida", "${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
         Triple("Android", "Modo ${salida.t("modo_compartido")} · mezclador ${hz(salida, "frecuencia_mezclador_sondeo")}", if (salida != null) "LISTO" else "—")

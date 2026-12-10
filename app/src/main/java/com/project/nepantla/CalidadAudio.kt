@@ -133,12 +133,16 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
 object RutaSalidaActual {
     var texto by mutableStateOf<String?>(null)
         private set
+    // ReplayGain aplicado a la pista que suena (la píldora muestra «RG»)
+    var replayGain by mutableStateOf(false)
+        private set
 
-    fun actualizar(ruta: org.json.JSONObject?) {
+    fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null) {
         texto = textoRuta(ruta)
+        replayGain = gananciaActiva(ganancia)
     }
 
-    fun limpiar() { texto = null }
+    fun limpiar() { texto = null; replayGain = false }
 }
 
 // «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
@@ -202,6 +206,39 @@ object AjustesAudio {
     var frecuenciaDirecta by mutableStateOf(ReglaSalida.FrecuenciaDirecta.FIJA_384)
         private set
 
+    // ----- ReplayGain (bloque 4) -----
+    var modoRg by mutableStateOf(ModoRg.ALBUM)
+        private set
+    var preampRg by mutableStateOf(0.0)
+        private set
+    var referenciaRg by mutableStateOf(REFERENCIA_RG_PREDETERMINADA)
+        private set
+
+    // El reproductor se registra para aplicar el cambio en la canción que suena
+    var alCambiarGanancia: (() -> Unit)? = null
+
+    fun cambiarModoRg(valor: ModoRg) {
+        if (valor == modoRg) return
+        modoRg = valor
+        prefs?.edit()?.putString("rg_modo", valor.clave)?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarPreampRg(valor: Double) {
+        val v = (Math.round(valor * 2) / 2.0).coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
+        if (v == preampRg) return
+        preampRg = v
+        prefs?.edit()?.putFloat("rg_preamp", v.toFloat())?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarReferenciaRg(valor: Double) {
+        if (valor == referenciaRg) return
+        referenciaRg = valor
+        prefs?.edit()?.putFloat("rg_referencia", valor.toFloat())?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
     fun cambiarFrecuenciaDirecta(valor: ReglaSalida.FrecuenciaDirecta) {
         if (valor == frecuenciaDirecta) return
         frecuenciaDirecta = valor
@@ -258,6 +295,10 @@ object AjustesAudio {
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
         ))
         frecuenciaDirecta = ReglaSalida.FrecuenciaDirecta.desdeClave(p.getString(CLAVE_FRECUENCIA_DIRECTA, null))
+        modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
+        preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
+        referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
+            .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
         opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
     }
 
@@ -282,9 +323,13 @@ object AjustesAudio {
             // Con Nepantla Core, la ruta real; si no, el texto de prueba del interruptor
             RutaSalidaActual.texto ?: if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
         } else info.formato
-        return listOf(inicio, info.detalle).filter { it.isNotEmpty() }.joinToString(" · ")
+        return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
     }
 }
+
+// «BitPerfect · 24 bits / 96 kHz · RG»: «RG» solo con ReplayGain aplicado
+fun unirPildora(inicio: String, detalle: String, replayGain: Boolean): String =
+    listOf(inicio, detalle, if (replayGain) "RG" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 
 // ---------- Calidad de un álbum o sencillo ----------
 //

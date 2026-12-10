@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
         AjustesAudio.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)
+        Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(
