@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.HorizontalDivider
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
@@ -102,33 +101,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 // ---------- Filas (vista de lista) ----------
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun FilaCancion(
-    cancion: Cancion,
-    onClick: () -> Unit,
-    onMantener: () -> Unit,
-    favorito: Boolean = false
-) {
-    ListItem(
-        headlineContent = { TituloConExplicito(cancion, cancion.titulo, style = LocalTextStyle.current) },
-        supportingContent = { Text(cancion.artista, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id, resolucionMax = 144) },
-        trailingContent = if (favorito) {
-            {
-                Icon(
-                    painterResource(R.drawable.ic_favorite),
-                    contentDescription = "Favorita",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        } else null,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onMantener)
-    )
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
