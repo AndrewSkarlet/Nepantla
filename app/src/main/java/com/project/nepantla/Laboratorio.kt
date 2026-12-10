@@ -405,6 +405,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add("Avance" to "${textoDuracion(foto.optLong("posicion_ms"))} / ${duracion?.let(::textoDuracion) ?: DESCONOCIDO}")
             add("Origen" to "${origen.t("codec")} · ${hz(origen, "frecuencia")} · ${origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO}")
             add("Salida" to "${hz(salida, "frecuencia_aceptada")} aceptados · ${salida.t("modo_compartido")}")
+            add("Dispositivo" to nombreSalida(foto))
             add("Ruta de salida" to (textoRuta(foto.optJSONObject("ruta_salida")) ?: "Sin plan (frecuencia del archivo o del mezclador)"))
             add("Búfer" to numero(m?.optJSONObject("bufer")?.decimalONulo("ocupacion_porcentaje"), 0, " %"))
             add("Subdesb. del motor" to "${sal?.optLong("subdesbordamientos_motor") ?: 0}")
@@ -555,7 +556,7 @@ private fun Pipeline(foto: JSONObject?) {
             Triple("ReplayGain", textoGanancia(g), if (gananciaActiva(g)) "ACTIVO" else "SIN_GANANCIA")
         },
         Triple("Búfer", "${numero(buf?.decimalONulo("ocupacion_porcentaje"), 0, " %")} · ${buf?.largoONulo("audio_ms")?.let { "$it ms de audio" } ?: DESCONOCIDO}", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else "—"),
-        Triple("Salida", "${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
+        Triple("Salida", "${nombreSalida(foto)} · ${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
         Triple("Android", "Modo ${salida.t("modo_compartido")} · mezclador ${hz(salida, "frecuencia_mezclador_sondeo")}", if (salida != null) "LISTO" else "—")
     )
     Filas("Estado: ${NOMBRE_ESTADO[estado] ?: estado}", etapas.map { (n, d, e) -> "$n  ·  ${e.lowercase().replaceFirstChar { it.uppercase() }}" to d })
@@ -757,7 +758,7 @@ private fun Formatos(foto: JSONObject?) {
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
         "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),
-        "Dispositivo (id)" to salida.t("dispositivo_id"),
+        "Dispositivo" to "${nombreSalida(foto)} (id ${salida.t("dispositivo_id")})",
         "MMAP" to (salida?.let { if (it.isNull("mmap_en_uso")) "No consultable (API pública)" else if (it.optBoolean("mmap_en_uso")) "Sí" else "No" } ?: DESCONOCIDO)
     ))
     Filas("Android", listOf(
@@ -993,3 +994,8 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
         }
     )
 }
+
+// Nombre del dispositivo que suena: el del detector (se actualiza al cambiar de salida)
+// o el que Core recibió en el plan al abrir
+private fun nombreSalida(foto: JSONObject?): String =
+    DetectorSalida.nombreEnCache() ?: foto?.optJSONObject("ruta_salida")?.textoONulo("dispositivo") ?: DESCONOCIDO

@@ -136,14 +136,18 @@ object RutaSalidaActual {
     // ReplayGain aplicado a la pista que suena (la píldora muestra «RG»)
     var replayGain by mutableStateOf(false)
         private set
+    // Nombre del dispositivo de salida («FiiO KA3», «Audífonos USB»…)
+    var dispositivo by mutableStateOf<String?>(null)
+        private set
 
     // dispositivo: nombre para mostrar del detector (si cambia sin reabrir la salida, el de Core queda viejo)
     fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null, dispositivo: String? = null) {
-        texto = textoRuta(ruta, dispositivo ?: ruta?.textoONulo("dispositivo"))
+        this.dispositivo = dispositivo ?: ruta?.textoONulo("dispositivo")
+        texto = textoRuta(ruta, this.dispositivo)
         replayGain = gananciaActiva(ganancia)
     }
 
-    fun limpiar() { texto = null; replayGain = false }
+    fun limpiar() { texto = null; replayGain = false; dispositivo = null }
 }
 
 // «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
@@ -324,7 +328,7 @@ object AjustesAudio {
         val inicio = if (modoAvanzado) {
             // Con Nepantla Core, la ruta real; si no, el texto de prueba del interruptor
             RutaSalidaActual.texto ?: if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
-        } else info.formato
+        } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")
         return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
     }
 }

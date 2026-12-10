@@ -250,8 +250,8 @@ object DiagnosticoReproduccion {
         if (AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA) {
             val am = context.getSystemService(AudioManager::class.java)
             InstantaneaAudio.desdeNepantla(MotorNepantla.estado(), BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT) { id ->
-                // Solo el tipo (bocina, USB…); el nombre comercial puede ser personal (Bluetooth)
-                am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.id == id }?.let { ContextoInforme.tipoDispositivo(it.type) }
+                // Nombre mostrado y tipo («FiiO KA3 · USB_DIADEMA»)
+                am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.id == id }?.let { ContextoInforme.describirSalida(it) }
             }
         } else {
             InstantaneaAudio.desdeExo(datosExo, versionMedia3(), BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT, duracionMs)
@@ -454,9 +454,12 @@ object DiagnosticoReproduccion {
         private fun avisar(lista: Array<out AudioDeviceInfo>, conectado: Boolean) {
             lista.filter { it.isSink }.forEach { d ->
                 registrar("DISPOSITIVO", NivelDiag.INFO, if (conectado) "DISPOSITIVO_CONECTADO" else "DISPOSITIVO_DESCONECTADO",
-                    "${ContextoInforme.tipoDispositivo(d.type)} ${if (conectado) "conectado" else "desconectado"}", OrigenDiag.SISTEMA,
+                    "${ContextoInforme.describirSalida(d)} ${if (conectado) "conectado" else "desconectado"}", OrigenDiag.SISTEMA,
                     JSONObject().apply {
                         put("tipo", ContextoInforme.tipoDispositivo(d.type))
+                        put("tipo_codigo", d.type)
+                        put("nombre", d.productName?.toString() ?: JSONObject.NULL)
+                        put("nombre_mostrado", ContextoInforme.nombreMostrado(d))
                         put("id", d.id)
                         put("frecuencias", org.json.JSONArray(d.sampleRates.toList()))
                     })
