@@ -174,6 +174,12 @@ object InformeDiagnostico {
         if (mrem?.optBoolean("activo") == true) {
             appendLine("Remuestreo: ${v(mrem, "frames_entrada")} → ${v(mrem, "frames_salida")} frames en ${v(mrem, "ms", " ms")} de CPU · ${v(mrem, "factor_tiempo_real", "×")} tiempo real · desviación ${v(mrem, "desviacion_frames", " frames")} [medido]")
         }
+        // Nivel antes de convertir a 32 bits (f64, después de SoXR y del margen si hay remuestreo)
+        val nivel = m?.optJSONObject("nivel")
+        appendLine("Nivel antes de 32 bits [medido en f64]:")
+        appendLine("  ${etiquetaPicoSalida(rem)}: ${textoPicoSalida(rem, nivel)}")
+        appendLine("  Muestras saturadas: ${textoMuestrasSaturadas(rem, nivel)}")
+        rem?.decimalONulo("margen_db")?.let { appendLine("  Margen antes de SoXR: ${textoDbfs(it).replace(" dBFS", " dB")}") }
         appendLine("Callbacks de salida: ${v(sal, "callbacks")} (${v(sal, "callbacks_en_silencio")} en silencio) [medido por el motor]")
         appendLine("  Frames por callback: mín ${v(sal, "frames_por_callback_min")} · máx ${v(sal, "frames_por_callback_max")} · prom ${v(sal, "frames_por_callback_promedio")}")
         appendLine("  Frames pedidos ${v(sal, "frames_solicitados")} · escritos ${v(sal, "frames_escritos")} · audio ${v(sal, "frames_consumidos")} · silencio ${v(sal, "frames_silencio")}")

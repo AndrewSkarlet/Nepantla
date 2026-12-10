@@ -123,6 +123,10 @@ pub struct Metricas {
     pub ms_inicializacion: AtomicU64,
     pub errores_recuperables: AtomicU64,
     pub errores_fatales: AtomicU64,
+    // Nivel antes de convertir a entero de 32 bits (toda la sesión)
+    pub muestras_saturadas: AtomicU64,
+    /// Pico absoluto en f64 (bits de un f64 positivo: su orden como entero es el mismo)
+    pub pico_salida_bits: AtomicU64,
 }
 
 impl Default for Metricas {
@@ -149,6 +153,17 @@ impl Metricas {
             subdesbordamientos_backend: AtomicI64::new(-1),
             frames_pendientes_al_final: AtomicI64::new(-1),
             ms_inicializacion: z(), errores_recuperables: z(), errores_fatales: z(),
+            muestras_saturadas: z(), pico_salida_bits: z(),
+        }
+    }
+
+    /// Lo medido en un bloque justo antes de convertir a 32 bits
+    pub fn registrar_nivel(&self, saturadas: u64, pico: f64) {
+        if saturadas > 0 {
+            self.muestras_saturadas.fetch_add(saturadas, Relaxed);
+        }
+        if pico.is_finite() && pico > 0.0 {
+            self.pico_salida_bits.fetch_max(pico.to_bits(), Relaxed);
         }
     }
 
@@ -322,6 +337,14 @@ impl Metricas {
                 errores_recuperables: self.errores_recuperables.load(Relaxed),
                 errores_fatales: self.errores_fatales.load(Relaxed),
             },
+            nivel: {
+                let pico = f64::from_bits(self.pico_salida_bits.load(Relaxed));
+                FotoNivel {
+                    muestras_saturadas: self.muestras_saturadas.load(Relaxed),
+                    pico: if pico > 0.0 { Some(pico) } else { None },
+                    pico_dbfs: a_dbfs(pico),
+                }
+            },
         }
     }
 }
@@ -336,6 +359,22 @@ pub struct FotoMetricas {
     pub backend: FotoBackend,
     pub cierre: FotoCierre,
     pub general: FotoGeneral,
+    pub nivel: FotoNivel,
+}
+
+/// Nivel justo antes de convertir a entero de 32 bits (después de SoXR y del margen si hay
+/// remuestreo). Toda la sesión; lo de la pista que suena va en `remuestreo`.
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoNivel {
+    pub muestras_saturadas: u64,
+    /// Pico absoluto (1.0 = escala completa); null si aún no hay audio
+    pub pico: Option<f64>,
+    pub pico_dbfs: Option<f64>,
+}
+
+/// 20·log10(pico); None si no hay pico (silencio o sin audio todavía)
+pub fn a_dbfs(pico: f64) -> Option<f64> {
+    if pico.is_finite() && pico > 0.0 { Some(20.0 * pico.log10()) } else { None }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -435,6 +474,21 @@ mod pruebas {
     use super::*;
 
     fn foto(m: &Metricas) -> FotoMetricas { m.foto(Some(48_000), None, CapacidadBackend::AAudio) }
+
+    #[test]
+    fn nivel_acumula_saturadas_y_guarda_el_pico_maximo() {
+        let m = Metricas::nuevas();
+        assert_eq!(foto(&m).nivel.pico, None);
+        assert_eq!(foto(&m).nivel.pico_dbfs, None);
+        m.registrar_nivel(0, 0.5);
+        m.registrar_nivel(3, 1.1);
+        m.registrar_nivel(2, 0.9);
+        let n = foto(&m).nivel;
+        assert_eq!(n.muestras_saturadas, 5);
+        assert_eq!(n.pico, Some(1.1));
+        assert!((n.pico_dbfs.unwrap() - 0.8279).abs() < 1e-3);
+        assert!((a_dbfs(0.5).unwrap() + 6.0206).abs() < 1e-3);
+    }
 
     #[test]
     fn calculos_basicos() {

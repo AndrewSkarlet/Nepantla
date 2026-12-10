@@ -408,6 +408,11 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add("Búfer" to numero(m?.optJSONObject("bufer")?.decimalONulo("ocupacion_porcentaje"), 0, " %"))
             add("Subdesb. del motor" to "${sal?.optLong("subdesbordamientos_motor") ?: 0}")
             add("Subdesb. del sistema" to (bkSub?.largoONulo("valor")?.toString() ?: "No disponible en este backend"))
+            // Nivel antes de convertir a 32 bits: pista que suena y total de la sesión
+            val remPista = foto.optJSONObject("remuestreo")
+            val nivelSesion = m?.optJSONObject("nivel")
+            add("Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion))
+            add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
         }
         errorInicio?.let { add("Error al iniciar" to it) }
     }
@@ -549,6 +554,15 @@ private fun Pipeline(foto: JSONObject?) {
         Triple("Android", "Modo ${salida.t("modo_compartido")} · mezclador ${hz(salida, "frecuencia_mezclador_sondeo")}", if (salida != null) "LISTO" else "—")
     )
     Filas("Estado: ${NOMBRE_ESTADO[estado] ?: estado}", etapas.map { (n, d, e) -> "$n  ·  ${e.lowercase().replaceFirstChar { it.uppercase() }}" to d })
+    if (hay) {
+        val remPista = foto?.optJSONObject("remuestreo")
+        val nivelSesion = metricas?.optJSONObject("nivel")
+        Filas("Nivel antes de convertir a 32 bits (medido en f64)", listOf(
+            "Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion),
+            etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion),
+            "Margen" to (remPista?.decimalONulo("margen_db")?.let { textoDbfs(it).replace(" dBFS", " dB") + " antes de SoXR" } ?: "Sin remuestreo: sin margen")
+        ))
+    }
     foto?.optJSONArray("conversiones")?.takeIf { it.length() > 0 }?.let { c ->
         Filas("Conversiones aplicadas", (0 until c.length()).map { "${it + 1}" to c.getString(it) })
     }

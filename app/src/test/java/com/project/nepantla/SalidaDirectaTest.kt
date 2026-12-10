@@ -65,4 +65,21 @@ class SalidaDirectaTest {
             .put("apertura", 4).put("espera_ms", 950).put("frecuencia", 384_000)
         assertEquals("ESPERA · #4 · 384 kHz · espera 950 ms", ExperimentoSalida.lineaBitacora(espera).second)
     }
+
+    // Bloque 3c: nivel antes de convertir a 32 bits (Laboratorio e informe)
+    @Test
+    fun textosDeNivelAntesDe32Bits() {
+        assertEquals("−0.71 dBFS", textoDbfs(-0.7123))
+        assertEquals("+0.83 dBFS", textoDbfs(0.828))
+        assertEquals("sin audio aún", textoDbfs(null))
+        val pista = org.json.JSONObject().put("estado", "ACTIVO").put("muestras_saturadas", 12).put("pico_dbfs", -0.71)
+        val sesion = org.json.JSONObject().put("muestras_saturadas", 40).put("pico_dbfs", 0.5)
+        assertEquals("Pista: 12 · Sesión: 40", textoMuestrasSaturadas(pista, sesion))
+        assertEquals("Pista: −0.71 dBFS · Sesión: +0.50 dBFS", textoPicoSalida(pista, sesion))
+        assertEquals("Pico tras remuestreo", etiquetaPicoSalida(pista))
+        assertEquals("Pico (sin remuestreo)", etiquetaPicoSalida(org.json.JSONObject().put("estado", "NO_NECESARIO")))
+        val sinAudio = org.json.JSONObject().put("estado", "ACTIVO").put("muestras_saturadas", 0).put("pico_dbfs", org.json.JSONObject.NULL)
+        assertEquals("Pista: sin audio aún · Sesión: sin audio aún", textoPicoSalida(sinAudio, null))
+        assertEquals("Pista: 0 · Sesión: 0", textoMuestrasSaturadas(sinAudio, null))
+    }
 }

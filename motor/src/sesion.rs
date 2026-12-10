@@ -42,6 +42,11 @@ pub struct InfoRemuestreo {
     pub frames_vaciado: Option<u64>,
     /// Ganancia aplicada antes de remuestrear (dB); null si no hay remuestreo
     pub margen_db: Option<f64>,
+    /// De esta pista, medido en f64 justo antes de convertir a 32 bits (después de SoXR y del
+    /// margen si hay remuestreo): muestras que se recortaron y pico
+    pub muestras_saturadas: u64,
+    pub pico: Option<f64>,
+    pub pico_dbfs: Option<f64>,
 }
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
@@ -1028,6 +1033,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     // Salida final de cada bloque: entero de 32 bits (lo que lleva el búfer)
     let mut enteros: Vec<i32> = Vec::with_capacity(16384);
     let mut saturadas = 0u64;
+    // Pico de la pista en f64 antes de convertir a 32 bits (solo lectura: no cambia nada)
+    let mut pico_pista = 0f64;
     let mut error_conversion: Option<String> = None;
     let mut retardo_medido = false;
     // Con remuestreo: margen en f64 antes de SoXR para que los picos entre muestras no se recorten
@@ -1094,7 +1101,19 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 None => &estereo,
             };
             sesion.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
-            saturadas += crate::contratos::cuantizar_i32(datos, &mut enteros);
+            let (sat, pico) = crate::contratos::cuantizar_i32_con_pico(datos, &mut enteros);
+            sesion.metricas.registrar_nivel(sat, pico);
+            if sat > 0 || pico > pico_pista {
+                // Solo cuando cambia (el pico deja de subir pronto): un candado por cambio, no por bloque
+                saturadas += sat;
+                pico_pista = pico_pista.max(pico);
+                let (total, p) = (saturadas, pico_pista);
+                sesion.con_remuestreo_de(token, |r| {
+                    r.muestras_saturadas = total;
+                    r.pico = Some(p);
+                    r.pico_dbfs = crate::diagnostico::metricas::a_dbfs(p);
+                });
+            }
             empujar(&enteros, productor, &sesion, vigia, flujo, umbral)
         },
         |codigo_aviso, nivel, texto| {
@@ -1133,7 +1152,18 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     s.metricas.conversion_salida.fetch_add(frames, Relaxed);
                     s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
                     s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
-                    saturadas += crate::contratos::cuantizar_i32(&convertido, &mut enteros);
+                    let (sat, pico) = crate::contratos::cuantizar_i32_con_pico(&convertido, &mut enteros);
+                    s.metricas.registrar_nivel(sat, pico);
+                    if sat > 0 || pico > pico_pista {
+                        saturadas += sat;
+                        pico_pista = pico_pista.max(pico);
+                        let (total, p) = (saturadas, pico_pista);
+                        s.con_remuestreo_de(token, |r| {
+                            r.muestras_saturadas = total;
+                            r.pico = Some(p);
+                            r.pico_dbfs = crate::diagnostico::metricas::a_dbfs(p);
+                        });
+                    }
                     empujar(&enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
                 }
                 Err(e) => {
@@ -1483,6 +1513,9 @@ fn preparar_remuestreo(
         vaciado: None,
         frames_vaciado: None,
         margen_db: None,
+        muestras_saturadas: 0,
+        pico: None,
+        pico_dbfs: None,
     };
     if let Some(plan) = s.plan() {
         return remuestreo_del_plan(s, &plan, frecuencia, mezclador, info);
