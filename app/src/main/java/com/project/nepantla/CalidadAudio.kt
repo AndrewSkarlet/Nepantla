@@ -137,8 +137,9 @@ object RutaSalidaActual {
     var replayGain by mutableStateOf(false)
         private set
 
-    fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null) {
-        texto = textoRuta(ruta)
+    // dispositivo: nombre para mostrar del detector (si cambia sin reabrir la salida, el de Core queda viejo)
+    fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null, dispositivo: String? = null) {
+        texto = textoRuta(ruta, dispositivo ?: ruta?.textoONulo("dispositivo"))
         replayGain = gananciaActiva(ganancia)
     }
 
@@ -146,7 +147,7 @@ object RutaSalidaActual {
 }
 
 // «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
-fun textoRuta(ruta: org.json.JSONObject?): String? {
+fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONulo("dispositivo")): String? {
     if (ruta == null) return null
     val nombre = when (ruta.optString("ruta")) {
         "DIRECTA" -> "Directa"
@@ -158,6 +159,7 @@ fun textoRuta(ruta: org.json.JSONObject?): String? {
         append(nombre)
         if (hz > 0) append(" ").append(textoKhz(hz))
         if (ruta.optBoolean("alterna")) append(" · alterna")
+        if (!dispositivo.isNullOrBlank()) append(" · ").append(dispositivo)
     }
 }
 

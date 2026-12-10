@@ -54,6 +54,43 @@ object ReglaSalida {
         USB_DISPOSITIVO, USB_ACCESORIO, USB_DIADEMA -> "USB"
         else -> "este tipo de dispositivo ($tipo)"
     }
+
+    // ---------- Nombre del dispositivo para la interfaz (bloque 4) ----------
+    // Tipo traducido: se usa cuando Android no da un nombre útil
+    fun nombreTipo(tipo: Int?) = when (tipo) {
+        ALTAVOZ, 24 -> "Altavoz"                            // BUILTIN_SPEAKER(_SAFE)
+        AURICULAR -> "Auricular"
+        DIADEMA_CABLE, AUDIFONOS_CABLE -> "Audífonos con cable"
+        LINEA_ANALOGICA, LINEA_DIGITAL -> "Salida de línea"
+        USB_DISPOSITIVO, USB_ACCESORIO, USB_DIADEMA -> "Audífonos USB"
+        7, 8, 26, 27, 30 -> "Bluetooth"                     // SCO, A2DP, BLE_HEADSET/SPEAKER/BROADCAST
+        9, 10, 29 -> "HDMI"                                 // HDMI, HDMI_ARC, HDMI_EARC
+        23 -> "Prótesis auditiva"                           // HEARING_AID
+        13 -> "Base"                                        // DOCK
+        else -> "Salida de audio"
+    }
+
+    // Prefijos que añade el kernel o el HAL al nombre USB («USB-Audio - FiiO KA3»)
+    private val PREFIJOS_NOMBRE = listOf("USB-Audio - ", "USB Audio - ", "USB-Audio-", "USB-Audio: ", "USB Audio: ")
+    // Nombres que no dicen nada (comparados sin mayúsculas)
+    private val NOMBRES_GENERICOS = setOf(
+        "h2w", "usb audio", "usb-audio", "usb audio device", "usb-audio device", "usb2.0 device",
+        "usb audio dac", "generic", "generic usb audio", "generic usb audio device", "audio", "headset", "headphones"
+    )
+
+    /**
+     * Nombre para la píldora, Ajustes y el Laboratorio.
+     * @param crudo AudioDeviceInfo.getProductName()
+     * @param modelo Build.MODEL (Android pone el modelo del teléfono en el altavoz y el auricular)
+     */
+    fun nombreMostrado(crudo: String?, tipo: Int?, modelo: String?): String {
+        var n = crudo?.trim().orEmpty()
+        PREFIJOS_NOMBRE.firstOrNull { n.startsWith(it, ignoreCase = true) }?.let { n = n.substring(it.length).trim() }
+        val generico = n.isEmpty() || n.lowercase() in NOMBRES_GENERICOS ||
+            (!modelo.isNullOrBlank() && n.equals(modelo.trim(), ignoreCase = true))
+        return if (generico) nombreTipo(tipo) else n
+    }
+
     const val ALTA_44 = 352_800
     const val ALTA_48 = 384_000
 
@@ -269,6 +306,7 @@ object DetectorSalida {
             dispositivo = dispositivo?.let { d ->
                 JSONObject().put("id", d.id).put("tipo", ContextoInforme.tipoDispositivo(d.type))
                     .put("tipo_codigo", d.type).put("nombre", d.productName?.toString() ?: "")
+                    .put("nombre_mostrado", ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, Build.MODEL))
             },
             tipoDispositivo = dispositivo?.type,
             perfiles = perfiles,
@@ -282,14 +320,20 @@ object DetectorSalida {
     // El plan solo si la detección ya está en caché (no toca Android: seguro en el hilo principal)
     fun planEnCache(frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan? =
         PropiedadesAudio.enCache<Deteccion>("deteccion")?.let { d ->
-            ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, d.dispositivo?.optString("tipo"))
+            ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
         }
+
+    // Nombre del dispositivo actual para la interfaz (null = no se sabe)
+    fun nombreMostrado(d: Deteccion?): String? = d?.dispositivo?.textoONulo("nombre_mostrado")
+
+    // Nombre en caché (no toca Android: seguro en el hilo principal)
+    fun nombreEnCache(): String? = nombreMostrado(PropiedadesAudio.enCache<Deteccion>("deteccion"))
 
     // Plan para el motor con lo detectado (del caché: se vuelve a leer al cambiar de dispositivo).
     // Puede preguntar a Android y abrir un flujo de sondeo: llamar FUERA del hilo principal.
     fun plan(context: Context, frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan {
         val d = detectar(context)
-        return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, d.dispositivo?.optString("tipo"))
+        return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
     }
 
     fun aJson(d: Deteccion, p: ReglaSalida.Propuesta) = JSONObject().apply {
