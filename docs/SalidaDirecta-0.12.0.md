@@ -99,6 +99,38 @@ Límites conocidos:
   float, la conversión desde 32 bits no pierde nada audible.
 - En el mezclador, Android sigue aplicando el volumen del sistema además del de Core.
 
+## Pruebas del detector (bloque 2) y la caída a `deep_buffer`
+
+Dumps `docs/DumpsAudio/g8_det_aud_*` y `moto_det_aud_*`. Línea de tiempo del G8 sacada del historial
+de hilos de `media.audio_flinger` (pistas de Nepantla):
+
+| Hora | Prueba | Aperturas | Resultado |
+|---|---|---|---|
+| 11:47:09 | altavoz, 384 kHz | **4 en 530 ms** (sesiones 1361, 1369, 1377, 1385) | la 1.ª abrió `AudioOut_22D` DIRECT; las otras 3 cayeron en `deep_buffer`; el hilo DIRECT se cerró a las 09.950 tras escribir un búfer (30 724 frames) |
+| 11:48:18 | altavoz, 352.8 kHz | 1 | DIRECT (`AudioOut_23D`) |
+| 11:49:33 | audífonos, 352.8 kHz | 1 | DIRECT (`AudioOut_26D`) |
+| 11:49:56.900 | audífonos, 384 kHz | 1 | `deep_buffer`: `AudioOut_26D` (el de 352.8) **se cerró a las 11:49:57.514**, 0.6 s después de pedir la nueva |
+
+Motorola: en las cuatro pruebas (USB y altavoz, ambas familias), pista FAST en `AudioOut_1D` a 48 kHz / `PCM_32_BIT`, sin remuestreo.
+
+**Causa:** el experimento cierra el flujo AAudio anterior (`requestStop` + `close`, síncronos) antes de
+abrir el nuevo, pero Android libera la salida directa **después**. Como `direct_pcm` admite una sola
+salida abierta (`maxOpenCount: 1`), `openDirectOutput` no puede abrir otra y la política manda el flujo
+al mezclador (`non_direct_output`). A las 11:47:09 pasó lo mismo cuatro veces seguidas. Cuatro aperturas
+en medio segundo solo pueden venir de cuatro llamadas a `iniciar` (el experimento nunca reabre solo):
+lo más probable son toques repetidos antes de que el botón se deshabilitara.
+
+**Corrección (bloque 2b, solo el experimento):**
+
+- Core espera a que Android libere la salida: si el flujo anterior o el nuevo pasan de 192 kHz y el
+  cierre fue hace menos de 1 s, espera el resto antes de abrir (`espera_necesaria`). Medido: 614 ms.
+- Un toque mientras hay una apertura en curso se ignora y queda anotado.
+- Bitácora en el Laboratorio: cada pedido, apertura (frecuencia aceptada, deviceId, sesión, ráfaga),
+  arranque, rechazo, cierre (con lo que tardó), reapertura, desconexión/error (desde el callback de
+  error de AAudio) y espera, con hora local en milisegundos para cruzarla con dumpsys.
+- Para el motor (bloques 3 y 4): todo cambio de frecuencia en ruta DIRECT tiene que esperar a que se
+  libere la salida, o reutilizar la misma salida si la frecuencia no cambia.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
