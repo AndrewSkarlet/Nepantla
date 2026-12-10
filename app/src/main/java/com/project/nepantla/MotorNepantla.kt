@@ -226,6 +226,10 @@ object MotorNepantla {
     fun experimentoBitacora(): org.json.JSONArray =
         if (!disponible) org.json.JSONArray() else runCatching { org.json.JSONArray(nativeExperimentoBitacora()) }.getOrDefault(org.json.JSONArray())
 
+    // Pausa (true) o reanuda (false) el flujo del experimento. false = no hay flujo o se rechazó
+    fun experimentoPausar(pausa: Boolean): Boolean =
+        disponible && runCatching { nativeExperimentoPausar(pausa) }.getOrDefault(false)
+
     fun experimentoDetener() { if (disponible) runCatching { nativeExperimentoDetener() } }
 
     fun experimentoEstado(): JSONObject? =
@@ -263,6 +267,7 @@ object MotorNepantla {
     @Keep private external fun nativeExperimentoDetener()
     @Keep private external fun nativeSondearMezclador(): Int
     @Keep private external fun nativeExperimentoBitacora(): String
+    @Keep private external fun nativeExperimentoPausar(pausa: Boolean): Boolean
     @Keep private external fun nativeExperimentoEstado(): String
 }
 

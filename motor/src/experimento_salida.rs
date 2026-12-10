@@ -232,7 +232,7 @@ pub fn espera_necesaria(ms_desde_cierre: Option<u64>, frecuencia_anterior: u32, 
 }
 
 #[cfg(target_os = "android")]
-pub use android::{detener, estado, iniciar};
+pub use android::{detener, estado, iniciar, pausar};
 
 /// En la PC no hay AAudio: el experimento solo existe en el teléfono
 #[cfg(not(target_os = "android"))]
@@ -241,6 +241,8 @@ pub fn iniciar(_p: PeticionExperimento) -> serde_json::Value {
 }
 #[cfg(not(target_os = "android"))]
 pub fn detener() {}
+#[cfg(not(target_os = "android"))]
+pub fn pausar(_pausa: bool) -> bool { false }
 #[cfg(not(target_os = "android"))]
 pub fn estado() -> serde_json::Value {
     serde_json::json!({"activo": false})
@@ -280,6 +282,7 @@ mod android {
         frecuencia: u32,
         sesion: Option<i32>,
         apertura: u64,
+        pausado: bool,
     }
 
     /// Último cierre (para esperar a que Android libere una salida directa)
@@ -557,7 +560,7 @@ mod android {
 
             // Aunque el candado esté envenenado, el flujo queda guardado (si no, nadie lo cerraría)
             *ACTUAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(Experimento {
-                flujo, datos, inicio: Instant::now(), info: info.clone(), frecuencia: frecuencia.max(0) as u32, sesion, apertura,
+                flujo, datos, inicio: Instant::now(), info: info.clone(), frecuencia: frecuencia.max(0) as u32, sesion, apertura, pausado: false,
             });
             info
         }
@@ -568,6 +571,34 @@ mod android {
         drop(anterior); // Drop: detiene, cierra, suelta los datos y lo anota
     }
 
+    /// Pausa o reanuda el flujo del experimento (la misma barra del Laboratorio que pausa el motor).
+    /// false si no hay flujo o AAudio lo rechazó (queda en la bitácora).
+    pub fn pausar(pausa: bool) -> bool {
+        let mut a = ACTUAL.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(e) = a.as_mut() else { return false };
+        if e.pausado == pausa {
+            return true;
+        }
+        let r = unsafe {
+            if pausa { ffi::AAudioStream_requestPause(e.flujo) } else { ffi::AAudioStream_requestStart(e.flujo) }
+        };
+        let datos = json!({
+            "apertura": e.apertura,
+            "frecuencia": e.frecuencia,
+            "dispositivo_id": unsafe { ffi::AAudioStream_getDeviceId(e.flujo) },
+        });
+        if r == 0 {
+            e.pausado = pausa;
+            anotar(if pausa { "PAUSA" } else { "REANUDA" }, datos);
+            true
+        } else {
+            let mut datos = datos;
+            datos["detalle"] = texto_resultado(r).into();
+            anotar(if pausa { "PAUSA_RECHAZADA" } else { "REANUDA_RECHAZADA" }, datos);
+            false
+        }
+    }
+
     pub fn estado() -> Value {
         let a = ACTUAL.lock().unwrap_or_else(|e| e.into_inner());
         let Some(e) = a.as_ref() else { return json!({"activo": false}) };
@@ -576,6 +607,7 @@ mod android {
             let error = d.error.load(Relaxed);
             json!({
                 "activo": true,
+                "pausado": e.pausado,
                 "segundos": e.inicio.elapsed().as_secs_f64(),
                 "estado_flujo": ffi::AAudioStream_getState(e.flujo),
                 "frames": d.frames.load(Relaxed),

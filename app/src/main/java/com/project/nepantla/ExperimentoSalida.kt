@@ -128,6 +128,7 @@ object ExperimentoSalida {
 
     private class PistaPrueba(val pista: AudioTrack, val codificacion: Int, val frecuencia: Int, val info: JSONObject) {
         @Volatile var sigue = true
+        @Volatile var pausado = false
         @Volatile var error: String? = null
         // Lo avisa Android al enrutar (no se consulta en cada sondeo)
         @Volatile var dispositivo: JSONObject? = null
@@ -143,6 +144,7 @@ object ExperimentoSalida {
                 if (codificacion == AudioFormat.ENCODING_PCM_FLOAT) {
                     val datos = FloatArray(bloque * 2)
                     while (sigue) {
+                        if (pausado) { Thread.sleep(20); continue } // sin escribir mientras está en pausa
                         tono.llenarFlotante(datos)
                         val n = pista.write(datos, 0, datos.size, AudioTrack.WRITE_BLOCKING)
                         if (n < 0) { error = "write() devolvió $n"; break }
@@ -152,6 +154,7 @@ object ExperimentoSalida {
                     val enteros = IntArray(bloque * 2)
                     val bytes = ByteBuffer.allocateDirect(enteros.size * 4).order(ByteOrder.nativeOrder())
                     while (sigue) {
+                        if (pausado) { Thread.sleep(20); continue }
                         tono.llenarEntero32(enteros)
                         bytes.clear()
                         bytes.asIntBuffer().put(enteros)
@@ -332,6 +335,20 @@ object ExperimentoSalida {
         return JSONObject(info.toString())
     }
 
+    // Pausa o reanuda la prueba que esté sonando (AudioTrack aquí, AAudio en Core)
+    @Synchronized
+    fun pausar(pausa: Boolean): Boolean {
+        pistaActual?.let { p ->
+            return runCatching {
+                if (pausa) p.pista.pause() else p.pista.play()
+                p.pausado = pausa
+                anotar(if (pausa) "PAUSA" else "REANUDA", JSONObject().put("api", "AUDIOTRACK").put("frecuencia", p.frecuencia))
+                true
+            }.getOrDefault(false)
+        }
+        return MotorNepantla.experimentoPausar(pausa)
+    }
+
     @Synchronized
     fun detener() {
         pistaActual?.cerrar()
@@ -347,6 +364,7 @@ object ExperimentoSalida {
         pistaActual?.let { p ->
             return JSONObject().apply {
                 put("activo", true)
+                put("pausado", p.pausado)
                 put("segundos", (System.nanoTime() - p.inicio) / 1e9)
                 put("frames", p.frames.get())
                 put("subdesbordamientos", p.pista.underrunCount)
@@ -444,7 +462,14 @@ object ExperimentoSalida {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
+// vivo: la foto del experimento que lee el Laboratorio (la barra inferior lo pausa y lo detiene).
+// antesDeProbar (hilo principal) y detenerLoQueSuena (fuera de él, antes de abrir): un solo flujo a la vez.
+fun PestanaSalidaDirecta(
+    frecuenciaArchivo: Int?,
+    vivo: JSONObject?,
+    antesDeProbar: () -> Unit,
+    detenerLoQueSuena: () -> Unit
+) {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     var via by rememberSaveable { mutableStateOf(ExperimentoSalida.Via.AAUDIO) }
@@ -454,19 +479,13 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
     var contenido by rememberSaveable { mutableStateOf(ExperimentoSalida.Contenido.MUSICA) }
     var compartido by rememberSaveable { mutableStateOf(ExperimentoSalida.Compartido.COMPARTIDO) }
     var resultado by remember { mutableStateOf<JSONObject?>(null) }
-    var vivo by remember { mutableStateOf<JSONObject?>(null) }
     var trabajando by remember { mutableStateOf(false) }
     var bitacora by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
 
-    // Foto en vivo dos veces por segundo; corta sola a los 3 minutos
+    // La bitácora se lee dos veces por segundo mientras la pestaña está abierta
     LaunchedEffect(Unit) {
         while (true) {
-            val v = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
-            vivo = v
             bitacora = withContext(Dispatchers.Default) { ExperimentoSalida.bitacora() }
-            if ((v?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
-                withContext(Dispatchers.Default) { ExperimentoSalida.detener() }
-            }
             delay(500)
         }
     }
@@ -482,7 +501,7 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
     val deteccion by produceState<DetectorSalida.Deteccion?>(null, generacion) {
         value = withContext(Dispatchers.IO) { runCatching { DetectorSalida.detectar(context) }.getOrNull() }
     }
-    val propuesta = deteccion?.let { ReglaSalida.proponer(it.perfiles, it.mezcladorHz, familia44) }
+    val propuesta = deteccion?.let { ReglaSalida.proponer(it.perfiles, it.mezcladorHz, familia44, it.tipoDispositivo) }
     val consultas = remember(generacion, resultado, deteccion) { PropiedadesAudio.consultasReales() }
     SeccionDetector(
         deteccion = deteccion, propuesta = propuesta,
@@ -504,6 +523,8 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
             trabajando = true
             alcance.launch {
                 resultado = withContext(Dispatchers.IO) {
+                    // Lo que esté sonando se detiene antes (el experimento anterior, con la espera de liberación DIRECT)
+                    detenerLoQueSuena()
                     ExperimentoSalida.iniciar(context, ExperimentoSalida.Via.AAUDIO, p.frecuencia, p.formato, p.rendimiento,
                         ExperimentoSalida.Contenido.MUSICA, ExperimentoSalida.Compartido.COMPARTIDO, "PROPUESTA")
                         .put("detector", DetectorSalida.aJson(d, p))
@@ -513,6 +534,12 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
         }
     )
     Text("Prueba manual", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp, top = 20.dp, bottom = 4.dp))
+    Text(
+        "La propuesta y la prueba manual usan el mismo flujo: se pausa y se detiene con la barra de abajo.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
+    )
 
     Text(
         "Abre una salida aparte del motor (no lo toca) con un tono de 440 Hz a −20 dBFS y uso MEDIA. " +
@@ -575,19 +602,13 @@ fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
                 trabajando = true
                 alcance.launch {
                     resultado = withContext(Dispatchers.IO) {
+                        detenerLoQueSuena()
                         ExperimentoSalida.iniciar(context, via, frecuencia, formato, rendimiento, contenido, compartido, "MANUAL")
                     }
                     trabajando = false
                 }
             }
         ) { Text(if (activo) "Reiniciar" else "Probar") }
-        FilledTonalButton(
-            enabled = activo,
-            onClick = {
-                ExperimentoSalida.anotar("DETENER", JSONObject().put("pedido_por", "BOTON"))
-                alcance.launch(Dispatchers.IO) { ExperimentoSalida.detener() }
-            }
-        ) { Text("Detener") }
         resultado?.let { r ->
             CopiarTexto("Copiar resultado", JSONObject(r.toString()).apply {
                 vivo?.let { put("en_vivo", it) }

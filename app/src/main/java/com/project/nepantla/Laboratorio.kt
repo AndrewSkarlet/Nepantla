@@ -128,6 +128,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
     val historiaFaltantes = remember { mutableStateListOf<Float>() }
+    // Experimento de salida (propuesta o manual): un solo flujo, que la barra pausa y detiene
+    var experimento by remember { mutableStateOf<JSONObject?>(null) }
 
     // Consulta al motor 4 veces por segundo (el motor responde con una foto atómica)
     LaunchedEffect(Unit) {
@@ -136,6 +138,12 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 MotorNepantla.estado() to MotorNepantla.eventos(ultimoEvento)
             }
             foto = f
+            val exp = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
+            experimento = exp
+            // Seguridad: el tono no suena para siempre si uno se olvida
+            if ((exp?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
+                withContext(Dispatchers.IO) { ExperimentoSalida.detener() }
+            }
             for (i in 0 until nuevos.length()) nuevos.optJSONObject(i)?.let { e ->
                 eventos.add(e)
                 ultimoEvento = maxOf(ultimoEvento, e.optLong("id"))
@@ -173,6 +181,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val estadoMotor = foto?.optString("estado") ?: "INACTIVO"
     val activo = estadoMotor in ESTADOS_ACTIVOS
     val pausado = estadoMotor == "EN_PAUSA"
+    // La barra controla lo que esté sonando: el experimento si lo hay, si no la prueba del motor
+    val experimentoActivo = experimento != null
+    val hayFlujo = activo || experimentoActivo
+    val enPausa = if (experimentoActivo) experimento?.optBoolean("pausado") == true else pausado
 
     // Colores fijos del sistema (Material You de Android), no los de la portada:
     // el tema de la portada usa superficies transparentes y aquí se leen datos
@@ -232,11 +244,13 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
                         3 -> Desplazable { Formatos(foto) }
                         4 -> Desplazable {
-                            PestanaSalidaDirecta(frecuenciaArchivo = frecuenciaCancion, antesDeProbar = {
-                                acciones?.pausar() // Que el reproductor no suene encima
-                                val propia = sesionLab
-                                alcance.launch(Dispatchers.IO) { MotorNepantla.detenerSi(propia) }
-                            })
+                            PestanaSalidaDirecta(
+                                frecuenciaArchivo = frecuenciaCancion,
+                                vivo = experimento,
+                                antesDeProbar = { acciones?.pausar() }, // Que el reproductor no suene encima
+                                // Fuera del hilo principal y antes de abrir: la prueba del motor del Laboratorio
+                                detenerLoQueSuena = { MotorNepantla.detenerSi(sesionLab) }
+                            )
                         }
                         5 -> Eventos(eventos, onLimpiar = { eventos.clear() })
                         else -> Historial(versionHistorial, onAbrir = { informeAbierto = it }, onCambio = { versionHistorial++ })
@@ -275,20 +289,33 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         Text(if (activo) "Reiniciar" else "Probar")
                     }
                     FilledTonalIconButton(
-                        enabled = activo,
-                        onClick = { MotorNepantla.pausar(!pausado) },
+                        enabled = hayFlujo,
+                        onClick = {
+                            if (experimentoActivo) alcance.launch(Dispatchers.IO) { ExperimentoSalida.pausar(!enPausa) }
+                            else MotorNepantla.pausar(!pausado)
+                        },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Icon(painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause), if (pausado) "Reanudar" else "Pausa")
+                        Icon(painterResource(if (enPausa) R.drawable.ic_play else R.drawable.ic_pause), if (enPausa) "Reanudar" else "Pausa")
                     }
-                    FilledTonalIconButton(
-                        enabled = activo,
-                        onClick = { alcance.launch(Dispatchers.IO) { MotorNepantla.detener() } },
+                    FilledTonalButton(
+                        enabled = hayFlujo,
+                        onClick = {
+                            if (experimentoActivo) ExperimentoSalida.anotar("DETENER", JSONObject().put("pedido_por", "BARRA"))
+                            val motorActivo = activo
+                            alcance.launch(Dispatchers.IO) {
+                                ExperimentoSalida.detener()
+                                if (motorActivo) MotorNepantla.detener() // como antes hacía la X
+                            }
+                        },
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.size(52.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(52.dp)
                     ) {
-                        Icon(painterResource(R.drawable.ic_close), "Detener")
+                        Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Detener")
                     }
                     FilledTonalIconButton(
                         enabled = foto?.has("sesion") == true,

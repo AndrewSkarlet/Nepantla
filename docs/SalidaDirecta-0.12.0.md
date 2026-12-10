@@ -131,6 +131,19 @@ lo más probable son toques repetidos antes de que el botón se deshabilitara.
 - Para el motor (bloques 3 y 4): todo cambio de frecuencia en ruta DIRECT tiene que esperar a que se
   libere la salida, o reutilizar la misma salida si la frecuencia no cambia.
 
+## Bloque 2c: altavoz del G8 y controles del Laboratorio
+
+- **Altavoz del G8 en DIRECT:** con 352.8 o 384 kHz el hilo DIRECT al altavoz se abre (latencia
+  `unavail`), pero no suena. Empieza a sonar solo al bloquear el teléfono (`screen_state=off` hacia el
+  HAL) y se corta otra vez al cambiar la prueba. Es un fallo del HAL. **Regla del detector:** la ruta
+  directa solo se propone para `TYPE_WIRED_HEADPHONES`, `TYPE_WIRED_HEADSET`, `TYPE_LINE_ANALOG`,
+  `TYPE_LINE_DIGITAL` y `TYPE_USB_*`. Altavoz, auricular, Bluetooth y dispositivo desconocido van
+  siempre al mezclador, aunque haya perfiles directos, y «Por qué» lo explica.
+- **Un solo flujo en el Laboratorio:** la propuesta y la prueba manual comparten el flujo del
+  experimento. La barra inferior lo pausa (`requestPause`/`requestStart` en AAudio, `pause`/`play` en
+  AudioTrack) y lo detiene («Detener»), igual que la prueba del motor. Abrir una prueba detiene antes lo
+  que esté sonando, con la espera de liberación DIRECT.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
