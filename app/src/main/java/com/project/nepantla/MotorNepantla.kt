@@ -207,11 +207,12 @@ object MotorNepantla {
 
     // ---------- Experimento de salida directa (0.12.0, bloque 1) ----------
     // Flujo AAudio aparte del motor de reproducción. formato: AAUDIO_FORMAT_*
-    // (4 entero 32, 2 flotante); rendimiento: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 12 baja latencia).
-    fun experimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int): JSONObject {
+    // (4 entero 32, 2 flotante); rendimiento: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 12 baja latencia);
+    // contenido: AAUDIO_CONTENT_TYPE_* (2 música, 0 sin fijar); compartido: 1 compartido, 0 exclusivo.
+    fun experimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): JSONObject {
         if (!disponible) return JSONObject().put("error", JSONObject().put("codigo", "SIN_MOTOR").put("mensaje", "El motor no está incluido en esta compilación"))
         return try {
-            JSONObject(nativeExperimentoSalida(frecuencia, formato, rendimiento))
+            JSONObject(nativeExperimentoSalida(frecuencia, formato, rendimiento, contenido, compartido))
         } catch (e: Throwable) {
             JSONObject().put("error", JSONObject().put("codigo", "JNI").put("mensaje", e.message ?: "Error desconocido"))
         }
@@ -250,7 +251,7 @@ object MotorNepantla {
     @Keep private external fun nativeVersion(): String
     @Keep private external fun nativeGenerarPrueba(fd: Int, formato: Int): String
     @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
-    @Keep private external fun nativeExperimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int): String
+    @Keep private external fun nativeExperimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): String
     @Keep private external fun nativeExperimentoDetener()
     @Keep private external fun nativeExperimentoEstado(): String
 }

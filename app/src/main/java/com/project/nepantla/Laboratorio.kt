@@ -2,7 +2,6 @@ package com.project.nepantla
 
 import kotlinx.coroutines.CancellationException
 import android.content.ClipData
-import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.graphics.luminance
 import android.widget.Toast
@@ -146,7 +145,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 historiaFaltantes.agregar((m.optJSONObject("salida")?.optLong("subdesbordamientos_motor") ?: 0L).toFloat())
             }
             // Al terminar una prueba, su informe va solo al historial
-            if (estado in ESTADOS_FINALES && f?.has("sesion") == true) {
+            // (antes armaba el informe completo en cada vuelta solo para descubrir que ya estaba guardado)
+            if (estado in ESTADOS_FINALES && f?.has("sesion") == true && !HistorialMotor.yaGuardada(f?.optLong("sesion") ?: -1L)) {
                 val nuevo = withContext(Dispatchers.IO) { HistorialMotor.guardarSiFalta(context, cancionSesion) }
                 if (nuevo) versionHistorial++
             }
@@ -640,7 +640,13 @@ private fun Formatos(foto: JSONObject?) {
     val origen = foto?.optJSONObject("origen")
     val pcm = foto?.optJSONObject("pcm")
     val salida = foto?.optJSONObject("salida")
-    val am = remember { context.getSystemService(AudioManager::class.java) }
+    // Del caché: se pregunta a Android al abrir la pestaña y si cambia un dispositivo,
+    // no en cada recomposición (antes eran 2 llamadas binder 4 veces por segundo)
+    LaunchedEffect(Unit) { PropiedadesAudio.refrescar() }
+    val generacion by PropiedadesAudio.generacion.collectAsState()
+    val mezclador by produceState<PropiedadesAudio.Mezclador?>(null, generacion) {
+        value = withContext(Dispatchers.IO) { PropiedadesAudio.mezclador(context) }
+    }
     Filas("Archivo de origen", listOf(
         "Contenedor" to origen.t("contenedor"),
         "Códec" to origen.t("codec"),
@@ -699,8 +705,8 @@ private fun Formatos(foto: JSONObject?) {
     ))
     Filas("Android", listOf(
         "Mezclador (sondeo)" to hz(salida, "frecuencia_mezclador_sondeo"),
-        "Frecuencia nativa" to (am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let { textoKhz(it) } ?: DESCONOCIDO),
-        "Frames por búfer" to (am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: DESCONOCIDO),
+        "Frecuencia nativa" to (mezclador?.hz?.let { textoKhz(it) } ?: DESCONOCIDO),
+        "Frames por búfer" to (mezclador?.framesPorBufer?.toString() ?: DESCONOCIDO),
         "Al DAC" to "No verificado: Android no da evidencia de lo que recibe el DAC"
     ))
     salida?.optJSONArray("notas")?.takeIf { it.length() > 0 }?.let { n ->

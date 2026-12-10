@@ -326,13 +326,14 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAdvertencia
 
 /// `formato`: código AAUDIO_FORMAT_* (4 = entero 32, 2 = flotante).
 /// `rendimiento`: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 11 ahorro, 12 baja latencia).
+/// `contenido`: AAUDIO_CONTENT_TYPE_* (2 música; 0 = no fijarlo). `compartido`: 1 compartido, 0 exclusivo.
 /// Devuelve lo que Android aceptó o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoSalida(
-    mut env: JNIEnv, _yo: JObject, frecuencia: jint, formato: jint, rendimiento: jint,
+    mut env: JNIEnv, _yo: JObject, frecuencia: jint, formato: jint, rendimiento: jint, contenido: jint, compartido: jint,
 ) -> jstring {
     let texto = protegido("nativeExperimentoSalida", error_json("PANICO", "Error interno del motor"), || {
-        match experimento_salida::PeticionExperimento::desde(frecuencia, formato, rendimiento) {
+        match experimento_salida::PeticionExperimento::desde(frecuencia, formato, rendimiento, contenido, compartido) {
             Ok(p) => experimento_salida::iniciar(p).to_string(),
             Err(e) => error_json("PETICION_INVALIDA", &e),
         }

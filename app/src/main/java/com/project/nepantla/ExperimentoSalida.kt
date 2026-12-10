@@ -11,6 +11,8 @@ import android.os.Build
 import android.os.Process
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -39,8 +41,8 @@ import kotlin.math.sin
 // ---------- Nepantla 0.12.0 · bloque 1: experimento de salida directa ----------
 //
 // Abre una salida APARTE del motor de reproducción (no lo toca) con un tono de
-// prueba, siempre con USAGE_MEDIA + CONTENT_TYPE_MUSIC, para ver con dumpsys si
-// Android la manda a una salida DIRECT o al mezclador. Dos vías:
+// prueba, siempre con USAGE_MEDIA (contenido MUSIC o UNKNOWN), para ver con
+// dumpsys si Android la manda a una salida DIRECT o al mezclador. Dos vías:
 //  - AAudio (en Nepantla Core, Rust): PCM_I32 o flotante.
 //  - AudioTrack (aquí, Kotlin): ENCODING_PCM_32BIT o flotante.
 // Sin alternativas automáticas: si Android rechaza algo, se muestra tal cual.
@@ -60,7 +62,22 @@ object ExperimentoSalida {
         BAJA_LATENCIA("Baja latencia", 12, AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
     }
 
-    val FRECUENCIAS = listOf(44_100, 48_000, 96_000, 192_000)
+    // aaudio: AAUDIO_CONTENT_TYPE_* (0 = no fijarlo: AAudio no tiene UNKNOWN y usa MUSIC);
+    // pista: AudioAttributes.CONTENT_TYPE_*
+    enum class Contenido(val nombre: String, val aaudio: Int, val pista: Int) {
+        MUSICA("MUSIC", 2, AudioAttributes.CONTENT_TYPE_MUSIC),
+        DESCONOCIDO("UNKNOWN", 0, AudioAttributes.CONTENT_TYPE_UNKNOWN)
+    }
+
+    // Solo AAudio: AAUDIO_SHARING_MODE_* (exclusivo = MMAP si Android lo concede)
+    enum class Compartido(val nombre: String, val aaudio: Int) {
+        COMPARTIDO("Compartido", 1),
+        EXCLUSIVO("Exclusivo (MMAP)", 0)
+    }
+
+    // Por encima de 192 kHz la política de Android busca una salida directa aunque no
+    // se pida el flag DIRECT (AudioPolicyManager::openDirectOutput, SAMPLE_RATE_HZ_MAX)
+    val FRECUENCIAS = listOf(44_100, 48_000, 96_000, 192_000, 352_800, 384_000)
 
     // Seguridad: el tono no suena para siempre si uno se olvida
     const val SEGUNDOS_MAXIMOS = 180.0
@@ -112,6 +129,8 @@ object ExperimentoSalida {
     private class PistaPrueba(val pista: AudioTrack, val codificacion: Int, val frecuencia: Int, val info: JSONObject) {
         @Volatile var sigue = true
         @Volatile var error: String? = null
+        // Lo avisa Android al enrutar (no se consulta en cada sondeo)
+        @Volatile var dispositivo: JSONObject? = null
         val frames = AtomicLong(0)
         val inicio = System.nanoTime()
         val hilo = Thread({ bucle() }, "NepantlaExperimentoSalida")
@@ -162,9 +181,9 @@ object ExperimentoSalida {
     private fun error(codigo: String, mensaje: String) =
         JSONObject().put("error", JSONObject().put("codigo", codigo).put("mensaje", mensaje))
 
-    private fun atributos() = AudioAttributes.Builder()
+    private fun atributos(contenido: Contenido) = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
-        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .setContentType(contenido.pista)
         .build()
 
     private fun formatoAndroid(frecuencia: Int, codificacion: Int) = AudioFormat.Builder()
@@ -174,19 +193,23 @@ object ExperimentoSalida {
         .build()
 
     @Synchronized
-    fun iniciar(context: Context, via: Via, frecuencia: Int, formato: Formato, rendimiento: Rendimiento): JSONObject {
+    fun iniciar(
+        context: Context, via: Via, frecuencia: Int, formato: Formato, rendimiento: Rendimiento,
+        contenido: Contenido, compartido: Compartido
+    ): JSONObject {
         detener()
         val r = when (via) {
-            Via.AAUDIO -> MotorNepantla.experimentoSalida(frecuencia, formato.aaudio, rendimiento.aaudio)
-            Via.AUDIOTRACK -> iniciarAudioTrack(frecuencia, formato, rendimiento)
+            Via.AAUDIO -> MotorNepantla.experimentoSalida(frecuencia, formato.aaudio, rendimiento.aaudio, contenido.aaudio, compartido.aaudio)
+            Via.AUDIOTRACK -> iniciarAudioTrack(frecuencia, formato, rendimiento, contenido)
         }
         r.put("via", via.name)
-        r.put("pistas_android", pistasAndroid(context, frecuencia, formato.codificacion))
+        r.put("pistas_android", pistasAndroid(context, frecuencia, formato.codificacion, contenido))
+        r.put("consultas_a_android", PropiedadesAudio.consultasReales())
         r.put("telefono", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
         return r
     }
 
-    private fun iniciarAudioTrack(frecuencia: Int, formato: Formato, rendimiento: Rendimiento): JSONObject {
+    private fun iniciarAudioTrack(frecuencia: Int, formato: Formato, rendimiento: Rendimiento, contenido: Contenido): JSONObject {
         if (formato == Formato.ENTERO_32 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             return error("REQUIERE_ANDROID_12", "ENCODING_PCM_32BIT existe desde Android 12")
         }
@@ -196,7 +219,7 @@ object ExperimentoSalida {
         val bytes = maxOf(if (minimo > 0) minimo * 2 else 0, frecuencia / 5 * 8)
         val pista = try {
             AudioTrack.Builder()
-                .setAudioAttributes(atributos())
+                .setAudioAttributes(atributos(contenido))
                 .setAudioFormat(formatoAndroid(frecuencia, cod))
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .setBufferSizeInBytes(bytes)
@@ -218,7 +241,7 @@ object ExperimentoSalida {
                 put("canales", 2)
                 put("rendimiento", rendimiento.name)
                 put("uso", "MEDIA")
-                put("contenido", "MUSICA")
+                put("contenido", contenido.nombre)
                 put("bufer_bytes", bytes)
                 put("bufer_minimo_bytes", minimo)
             })
@@ -239,6 +262,10 @@ object ExperimentoSalida {
             put("senal", JSONObject().put("tono_hz", TONO_HZ).put("nivel_dbfs", -20.0))
         }
         val prueba = PistaPrueba(pista, cod, pista.sampleRate, info)
+        pista.addOnRoutingChangedListener(
+            android.media.AudioRouting.OnRoutingChangedListener { r -> prueba.dispositivo = r.routedDevice?.let(::describir) },
+            android.os.Handler(android.os.Looper.getMainLooper())
+        )
         try {
             pista.play()
         } catch (e: Throwable) {
@@ -246,6 +273,8 @@ object ExperimentoSalida {
             return error("PISTA_NO_INICIADA", "play() falló: ${e.message}")
         }
         prueba.hilo.start()
+        // Una lectura inicial; los cambios llegan por el listener de enrutamiento
+        if (prueba.dispositivo == null) prueba.dispositivo = runCatching { pista.routedDevice?.let(::describir) }.getOrNull()
         pistaActual = prueba
         return JSONObject(info.toString())
     }
@@ -268,15 +297,19 @@ object ExperimentoSalida {
                 put("segundos", (System.nanoTime() - p.inicio) / 1e9)
                 put("frames", p.frames.get())
                 put("subdesbordamientos", p.pista.underrunCount)
-                put("dispositivo", p.pista.routedDevice?.let(::describir) ?: JSONObject.NULL)
+                put("dispositivo", p.dispositivo ?: JSONObject.NULL)
                 put("error", p.error ?: JSONObject.NULL)
             }
         }
         val nativo = MotorNepantla.experimentoEstado() ?: return null
         if (!nativo.optBoolean("activo")) return null
+        // La descripción del dispositivo se pide a Android una vez por id (y otra si cambia un dispositivo)
         nativo.optInt("dispositivo_id").takeIf { it > 0 }?.let { id ->
-            context.getSystemService(AudioManager::class.java)?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                ?.firstOrNull { it.id == id }?.let { nativo.put("dispositivo", describir(it)) }
+            val d = PropiedadesAudio.recordar(context, "dispositivo:$id") {
+                context.getSystemService(AudioManager::class.java)?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                    ?.firstOrNull { it.id == id }?.let(::describir)?.toString() ?: ""
+            }
+            if (d.isNotEmpty()) nativo.put("dispositivo", JSONObject(d))
         }
         return nativo
     }
@@ -291,21 +324,26 @@ object ExperimentoSalida {
 
     // Lo que Android dice ANTES de abrir (sirve para el detector del bloque 2;
     // la prueba real es el dump)
-    private fun pistasAndroid(context: Context, frecuencia: Int, codificacion: Int) = JSONObject().apply {
-        val am = context.getSystemService(AudioManager::class.java)
-        put("mezclador_hz", am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: JSONObject.NULL)
-        put("mezclador_frames_por_bufer", am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: JSONObject.NULL)
+    private fun pistasAndroid(context: Context, frecuencia: Int, codificacion: Int, contenido: Contenido) = JSONObject().apply {
+        // Todo sale del caché: a Android solo se le pregunta la primera vez por cada
+        // configuración, y otra vez si cambia un dispositivo de salida
+        val mezclador = PropiedadesAudio.mezclador(context)
+        put("mezclador_hz", mezclador.hz ?: JSONObject.NULL)
+        put("mezclador_frames_por_bufer", mezclador.framesPorBufer ?: JSONObject.NULL)
         val utilizable = codificacion != 22 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        val clave = "$frecuencia/$codificacion/${contenido.name}"
         if (utilizable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            @Suppress("DEPRECATION")
-            put("is_direct_playback_supported", runCatching {
-                AudioTrack.isDirectPlaybackSupported(formatoAndroid(frecuencia, codificacion), atributos())
-            }.getOrNull() ?: JSONObject.NULL)
+            put("is_direct_playback_supported", PropiedadesAudio.recordar(context, "directo:$clave") {
+                @Suppress("DEPRECATION")
+                runCatching { AudioTrack.isDirectPlaybackSupported(formatoAndroid(frecuencia, codificacion), atributos(contenido)).toString() }
+                    .getOrDefault("ERROR")
+            })
         } else put("is_direct_playback_supported", JSONObject.NULL)
         if (utilizable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            put("get_direct_playback_support", runCatching {
-                textoSoporteDirecto(AudioManager.getDirectPlaybackSupport(formatoAndroid(frecuencia, codificacion), atributos()))
-            }.getOrNull() ?: JSONObject.NULL)
+            put("get_direct_playback_support", PropiedadesAudio.recordar(context, "soporte:$clave") {
+                runCatching { textoSoporteDirecto(AudioManager.getDirectPlaybackSupport(formatoAndroid(frecuencia, codificacion), atributos(contenido))) }
+                    .getOrDefault("ERROR")
+            })
         } else put("get_direct_playback_support", JSONObject.NULL)
     }
 
@@ -337,6 +375,8 @@ fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
     var formato by rememberSaveable { mutableStateOf(ExperimentoSalida.Formato.ENTERO_32) }
     var rendimiento by rememberSaveable { mutableStateOf(ExperimentoSalida.Rendimiento.NINGUNO) }
     var frecuencia by rememberSaveable { mutableIntStateOf(96_000) }
+    var contenido by rememberSaveable { mutableStateOf(ExperimentoSalida.Contenido.MUSICA) }
+    var compartido by rememberSaveable { mutableStateOf(ExperimentoSalida.Compartido.COMPARTIDO) }
     var resultado by remember { mutableStateOf<JSONObject?>(null) }
     var vivo by remember { mutableStateOf<JSONObject?>(null) }
     var trabajando by remember { mutableStateOf(false) }
@@ -353,9 +393,13 @@ fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
         }
     }
     val activo = vivo != null
+    // Al abrir la pestaña se vuelve a preguntar a Android (una vez); después, solo si cambia un dispositivo
+    LaunchedEffect(Unit) { PropiedadesAudio.refrescar() }
+    val generacion by PropiedadesAudio.generacion.collectAsState()
+    val consultas = remember(generacion, resultado) { PropiedadesAudio.consultasReales() }
 
     Text(
-        "Abre una salida aparte del motor (no lo toca) con un tono de 440 Hz a −20 dBFS, uso MEDIA y contenido MÚSICA. " +
+        "Abre una salida aparte del motor (no lo toca) con un tono de 440 Hz a −20 dBFS y uso MEDIA. " +
             "Mientras suena, corre el comando de abajo para ver si Android la mandó a DIRECT o al mezclador.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -370,12 +414,42 @@ fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, top = 6.dp)
     )
+    Selector("Contenido", ExperimentoSalida.Contenido.entries, contenido, { contenido = it }) { it.nombre }
+    if (via == ExperimentoSalida.Via.AAUDIO) {
+        if (contenido == ExperimentoSalida.Contenido.DESCONOCIDO) Text(
+            "AAudio no tiene UNKNOWN: se deja sin fijar y Android usa MUSIC.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+        )
+        Selector("Modo (solo AAudio)", ExperimentoSalida.Compartido.entries, compartido, { compartido = it }) { it.nombre }
+        if (compartido == ExperimentoSalida.Compartido.EXCLUSIVO) Text(
+            "MMAP exclusivo solo se concede con Baja latencia y suele estar fijo en 48 kHz / 16 bits.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+        )
+    }
     Text("Frecuencia", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ExperimentoSalida.FRECUENCIAS.forEach { f ->
             FilterChip(selected = frecuencia == f, onClick = { frecuencia = f }, label = { Text(textoKhz(f)) })
         }
     }
+    if (frecuencia == 352_800) Text(
+        "Ojo en el G8 con audífonos: el perfil «dop» también acepta PCM 32 bits a 352.8 kHz. " +
+            "En AOSP gana el primer perfil compatible (direct_pcm va antes), pero empieza con volumen bajo.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.error,
+        modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+    )
+    Text(
+        "Consultas a Android desde que abrió la app: $consultas (frecuencia y búfer del mezclador, soporte directo, dispositivo). " +
+            "Solo suben al abrir esta pestaña, al probar una configuración nueva o al cambiar de dispositivo.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 8.dp)
+    )
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(
             enabled = !trabajando && (via == ExperimentoSalida.Via.AUDIOTRACK || MotorNepantla.disponible),
@@ -384,7 +458,7 @@ fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
                 trabajando = true
                 alcance.launch {
                     resultado = withContext(Dispatchers.IO) {
-                        ExperimentoSalida.iniciar(context, via, frecuencia, formato, rendimiento)
+                        ExperimentoSalida.iniciar(context, via, frecuencia, formato, rendimiento, contenido, compartido)
                     }
                     trabajando = false
                 }

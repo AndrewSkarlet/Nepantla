@@ -238,6 +238,10 @@ object HistorialMotor {
     // Sesiones ya guardadas en este arranque del motor (para no duplicar)
     private val guardadas = mutableSetOf<Long>()
 
+    // Sin armar el informe: el sondeo del Laboratorio lo pregunta 4 veces por segundo
+    @Synchronized
+    fun yaGuardada(sesion: Long): Boolean = sesion in guardadas
+
     @Synchronized
     fun guardarSiFalta(context: Context, cancion: Cancion?): Boolean {
         val informe = InformeDiagnostico.crear(context, cancion) ?: return false
