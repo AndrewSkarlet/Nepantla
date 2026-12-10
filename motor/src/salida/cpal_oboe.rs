@@ -18,6 +18,12 @@ impl FlujoActivo for FlujoCpal {
     fn subdesbordamientos_backend(&self) -> Option<i32> {
         None
     }
+    fn pausar_salida(&self) -> Result<(), String> {
+        self._flujo.pause().map_err(|e| e.to_string())
+    }
+    fn reanudar_salida(&self) -> Result<(), String> {
+        self._flujo.play().map_err(|e| e.to_string())
+    }
 }
 
 pub fn abrir(

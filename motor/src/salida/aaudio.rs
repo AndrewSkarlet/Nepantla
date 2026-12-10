@@ -21,6 +21,12 @@ impl FlujoActivo for FlujoAAudio {
     fn subdesbordamientos_backend(&self) -> Option<i32> {
         Some(self.flujo.x_run_count())
     }
+    fn pausar_salida(&self) -> Result<(), String> {
+        self.flujo.request_pause().map_err(|e| format!("{e:?}"))
+    }
+    fn reanudar_salida(&self) -> Result<(), String> {
+        self.flujo.request_start().map_err(|e| format!("{e:?}"))
+    }
 }
 
 impl Drop for FlujoAAudio {

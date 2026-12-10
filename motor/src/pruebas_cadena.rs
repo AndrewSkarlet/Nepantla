@@ -91,6 +91,9 @@ fn remuestreado(pcm: &[f32], r: Remuestreador, de: u32, a: u32) -> Vec<f32> {
 struct Apertura {
     frecuencia: u32,
     consumido: Vec<f32>,
+    /// Veces que la sesión puso la salida en reposo / la volvió a arrancar
+    reposos: usize,
+    reanudaciones: usize,
 }
 
 type Registro = Arc<Mutex<Vec<Apertura>>>;
@@ -98,10 +101,29 @@ type Registro = Arc<Mutex<Vec<Apertura>>>;
 struct FlujoSimulado {
     parar: Arc<AtomicBool>,
     hilo: Option<JoinHandle<()>>,
+    /// En reposo: como AAudio pausado, no hay callbacks
+    pausada: Arc<AtomicBool>,
+    /// Simula que Android no vuelve a arrancar la salida
+    fallar_reanudar: Arc<AtomicBool>,
+    reg: Registro,
+    indice: usize,
 }
 
 impl FlujoActivo for FlujoSimulado {
     fn subdesbordamientos_backend(&self) -> Option<i32> { None }
+    fn pausar_salida(&self) -> Result<(), String> {
+        self.pausada.store(true, Relaxed);
+        self.reg.lock().unwrap()[self.indice].reposos += 1;
+        Ok(())
+    }
+    fn reanudar_salida(&self) -> Result<(), String> {
+        if self.fallar_reanudar.load(Relaxed) {
+            return Err("simulado: la salida no arranca".into());
+        }
+        self.reg.lock().unwrap()[self.indice].reanudaciones += 1;
+        self.pausada.store(false, Relaxed);
+        Ok(())
+    }
 }
 
 impl Drop for FlujoSimulado {
@@ -112,18 +134,23 @@ impl Drop for FlujoSimulado {
 }
 
 /// Callbacks de 480 frames cada 2 ms (≈ 5 veces el tiempo real a 48 kHz)
-fn abrir_simulada(reg: Registro) -> impl FnMut(Peticion, HeapCons<f32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>) -> impl FnMut(Peticion, HeapCons<f32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     move |p: Peticion, mut cons: HeapCons<f32>, comp: Arc<Compartido>| {
         let indice = {
             let mut r = reg.lock().unwrap();
-            r.push(Apertura { frecuencia: p.frecuencia, consumido: Vec::new() });
+            r.push(Apertura { frecuencia: p.frecuencia, consumido: Vec::new(), reposos: 0, reanudaciones: 0 });
             r.len() - 1
         };
         let parar = Arc::new(AtomicBool::new(false));
-        let (parar_h, reg_h) = (parar.clone(), reg.clone());
+        let pausada = Arc::new(AtomicBool::new(false));
+        let (parar_h, reg_h, pausada_h) = (parar.clone(), reg.clone(), pausada.clone());
         let hilo = std::thread::spawn(move || {
             let mut d = vec![0.0f32; 480 * 2];
             while !parar_h.load(Relaxed) {
+                if pausada_h.load(Relaxed) {
+                    std::thread::sleep(Duration::from_millis(2));
+                    continue;
+                }
                 let antes = comp.posicion_frames.load(Relaxed);
                 llenar(&mut d, &mut cons, &comp);
                 let leidos = (comp.posicion_frames.load(Relaxed) - antes) as usize;
@@ -141,16 +168,21 @@ fn abrir_simulada(reg: Registro) -> impl FnMut(Peticion, HeapCons<f32>, Arc<Comp
             modo_compartido: Some("COMPARTIDO".into()),
             ..Default::default()
         };
-        Ok((Box::new(FlujoSimulado { parar, hilo: Some(hilo) }) as Box<dyn FlujoActivo>, info))
+        let flujo = FlujoSimulado { parar, hilo: Some(hilo), pausada, fallar_reanudar: fallar_reanudar.clone(), reg: reg.clone(), indice };
+        Ok((Box::new(flujo) as Box<dyn FlujoActivo>, info))
     }
 }
 
 /// Corre la sesión en un hilo con la salida simulada
 fn arrancar(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>) -> (Registro, JoinHandle<()>) {
+    arrancar_con(s, primera, mezclador, Arc::new(AtomicBool::new(false)))
+}
+
+fn arrancar_con(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, fallar_reanudar: Arc<AtomicBool>) -> (Registro, JoinHandle<()>) {
     let reg: Registro = Arc::new(Mutex::new(Vec::new()));
     let (s2, reg2) = (s.clone(), reg.clone());
     let h = std::thread::spawn(move || {
-        let mut abrir = abrir_simulada(reg2);
+        let mut abrir = abrir_simulada(reg2, fallar_reanudar);
         correr_cadena(s2, primera, mezclador, &mut abrir);
     });
     (reg, h)
@@ -559,4 +591,137 @@ fn busqueda_reproduciendo_sigue_igual() {
     let n = referencia.len() - 308_700 * 2;
     let total = r[0].consumido.len();
     comparar(&r[0].consumido[total - n..], &referencia[308_700 * 2..], "cola tras buscar sonando");
+}
+
+
+// ---------- Pausa larga (0.4.2): esperas con condición y salida en reposo ----------
+
+/// Pausa como lo hace la app (nativePausar): marca y despierta al hilo
+fn pausar(s: &Sesion, pausa: bool) {
+    s.compartido.pausa.store(pausa, Relaxed);
+    s.despertar();
+}
+
+fn reposos(reg: &Registro) -> (usize, usize) {
+    let r = reg.lock().unwrap();
+    (r[0].reposos, r[0].reanudaciones)
+}
+
+#[test]
+fn en_pausa_el_hilo_de_la_sesion_casi_no_despierta() {
+    // Antes: con el búfer lleno en pausa, el hilo despertaba cada 3 ms (~330 veces/s)
+    let a = wav(44_100, 441_000, 21, None);
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar_con_bufer_lleno(&s, &reg);
+    let antes = s.metricas.esperas_bufer_lleno.load(Relaxed);
+    std::thread::sleep(Duration::from_millis(1_000));
+    let en_un_segundo = s.metricas.esperas_bufer_lleno.load(Relaxed) - antes;
+    assert!(en_un_segundo <= 6, "en 1 s de pausa el hilo despertó {en_un_segundo} veces");
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+}
+
+#[test]
+fn pausa_larga_pone_la_salida_en_reposo_y_al_reanudar_sigue_exacta() {
+    let (a, b) = (wav(44_100, 150_000, 22, None), wav(44_100, 60_000, 23, None));
+    let esperado = [decodificado(&a, "wav"), decodificado(&b, "wav")].concat();
+    let s = sin_remuestreo();
+    s.reposo_tras_ms.store(150, Relaxed);
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar(&s, true);
+    esperar(|| reposos(&reg).0 == 1, "la salida entra en reposo");
+    let al_reposar = consumidos(&reg);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(consumidos(&reg), al_reposar, "en reposo no hay callbacks");
+    assert!(codigos(&s).contains(&"SALIDA_EN_REPOSO"));
+
+    pausar(&s, false);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "reanudar no reabre la salida");
+    assert_eq!((r[0].reposos, r[0].reanudaciones), (1, 1));
+    // Exactamente A seguido de B: nada perdido ni repetido por el reposo, gapless intacto
+    comparar(&r[0].consumido, &esperado, "A+B con una pausa larga");
+    assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+    assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "GAPLESS");
+    assert!(codigos(&s).contains(&"SALIDA_REANUDADA"));
+}
+
+#[test]
+fn pausa_corta_no_toca_la_salida() {
+    let a = wav(44_100, 60_000, 24, None);
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar(&s, true);
+    std::thread::sleep(Duration::from_millis(300)); // reposo predeterminado: 10 s
+    pausar(&s, false);
+    esperar_fin(&s, h);
+    assert_eq!(reposos(&reg), (0, 0));
+}
+
+#[test]
+fn busqueda_en_reposo_tira_el_bufer_y_suena_desde_la_posicion_nueva() {
+    let a = wav(44_100, 441_000, 25, None); // 10 s
+    let referencia = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    s.reposo_tras_ms.store(150, Relaxed);
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar(&s, true);
+    esperar(|| reposos(&reg).0 == 1, "la salida entra en reposo");
+    let al_reposar = consumidos(&reg);
+
+    assert!(s.buscar(6_000));
+    esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida en reposo");
+    esperar(|| s.posicion_ms() == 6_000, "posición nueva");
+    assert_eq!(consumidos(&reg), al_reposar, "buscar en pausa no hace sonar nada");
+    // Tras buscar, la pausa sigue y la salida vuelve al reposo
+    esperar(|| reposos(&reg).0 == 2, "vuelve al reposo");
+
+    pausar(&s, false);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    comparar(&r[0].consumido[al_reposar * 2..], &referencia[264_600 * 2..], "audio tras buscar en reposo");
+}
+
+#[test]
+fn detener_en_reposo_termina_enseguida() {
+    let a = wav(44_100, 441_000, 26, None);
+    let s = sin_remuestreo();
+    s.reposo_tras_ms.store(100, Relaxed);
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar(&s, true);
+    esperar(|| reposos(&reg).0 == 1, "la salida entra en reposo");
+    let t = Instant::now();
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+    assert!(t.elapsed() < Duration::from_millis(200), "tardó {:?} en detenerse", t.elapsed());
+}
+
+#[test]
+fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
+    let a = wav(44_100, 441_000, 27, None);
+    let s = sin_remuestreo();
+    s.reposo_tras_ms.store(100, Relaxed);
+    let fallar = Arc::new(AtomicBool::new(false));
+    let (reg, h) = arrancar_con(&s, fuente(1, a, "wav"), Some(44_100), fallar.clone());
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar(&s, true);
+    esperar(|| reposos(&reg).0 == 1, "la salida entra en reposo");
+    fallar.store(true, Relaxed);
+    pausar(&s, false);
+    // La app ve salida_desconectada y abre una sesión nueva en la misma posición
+    esperar(|| s.foto()["salida_desconectada"] == true, "salida marcada desconectada");
+    assert!(s.metricas.errores_salida.load(Relaxed) >= 1);
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
 }
