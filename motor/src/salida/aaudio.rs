@@ -87,7 +87,8 @@ pub fn abrir(
     let datos = Box::into_raw(Box::new(DatosFlujo { consumidor: UnsafeCell::new(consumidor), compartido, canales }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
     let formato_pedido = FORMATO_I32;
-    let rendimiento_pedido = RENDIMIENTO_BAJA_LATENCIA;
+    // Directa: Ninguno (sin FAST). Mezclador: baja latencia (FAST, nunca deep_buffer)
+    let rendimiento_pedido = peticion.rendimiento;
 
     unsafe {
         let mut constructor: *mut ffi::AAudioStreamBuilder = std::ptr::null_mut();
