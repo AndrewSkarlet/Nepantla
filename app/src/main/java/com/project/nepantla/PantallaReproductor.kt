@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawBehind
@@ -15,7 +16,6 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import android.content.Context
@@ -30,13 +30,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -103,7 +98,8 @@ fun PantallaReproductor(
     colecciones: Colecciones,
     onCerrar: () -> Unit,
     onIrAlAlbum: (String) -> Unit = {},
-    canciones: List<Cancion> = emptyList()
+    canciones: List<Cancion> = emptyList(),
+    porId: Map<Long, Cancion>  // Índice de la biblioteca (para la fila de reproducción)
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -186,12 +182,8 @@ fun PantallaReproductor(
         // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
         // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
         // portada incluida, para que no se vea un corte recto.
-        val densidad = LocalDensity.current
-        val radioEsquinas = with(densidad) {
-            val progreso = (bajada.value / 48.dp.toPx()).coerceIn(0f, 1f)
-            (32.dp * progreso)
-        }
-        val formaHoja = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
+        // `bajada` cambia en cada cuadro del gesto: se lee SOLO dentro de graphicsLayer
+        // (desplazamiento y forma), así el reproductor no se recompone mientras se arrastra.
         Box(
             Modifier
                 .fillMaxSize()
@@ -199,7 +191,8 @@ fun PantallaReproductor(
                     // Al regresar tras bajar un poco, el rebote no sube la hoja por
                     // encima de su lugar: abajo nunca queda un hueco
                     translationY = bajada.value.coerceAtLeast(0f)
-                    shape = formaHoja
+                    val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
+                    shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
                     clip = true
                 }
         ) {
@@ -559,6 +552,7 @@ fun PantallaReproductor(
             estado = estado,
             acciones = acciones,
             canciones = canciones,
+            porId = porId,
             onAnadirALista = {
                 dialogo = null
                 anadiendoALista = it
@@ -572,7 +566,7 @@ fun PantallaReproductor(
         DialogoAnadirALista(
             colecciones = colecciones,
             onElegir = { nombre ->
-                grupo.forEach { colecciones.agregarALista(nombre, it.id) }
+                colecciones.agregarALista(nombre, grupo.map { it.id })
                 Toast.makeText(context, "Agregado a \"$nombre\"", Toast.LENGTH_SHORT).show()
                 anadiendoALista = null
             },
@@ -588,7 +582,7 @@ fun PantallaReproductor(
             onCerrar = { creandoLista = null },
             onCrear = { nombre ->
                 if (colecciones.crearLista(nombre)) {
-                    grupo.forEach { colecciones.agregarALista(nombre.trim(), it.id) }
+                    colecciones.agregarALista(nombre.trim(), grupo.map { it.id })
                 } else {
                     Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
                 }
@@ -678,23 +672,32 @@ internal val FormaGalleta7: Shape by lazy {
     )
 }
 
+// Radio de las esquinas de arriba al bajar el reproductor: 0 → 32 dp durante los primeros
+// 48 dp del arrastre (`umbralPx` = 48 dp en píxeles)
+internal fun radioEsquinasHoja(bajadaPx: Float, umbralPx: Float): Dp =
+    32.dp * (bajadaPx / umbralPx).coerceIn(0f, 1f)
+
+// Una vuelta completa cada 24 s de música sonando
+internal const val SEGUNDOS_POR_VUELTA_INSIGNIA = 24f
+
+// Ángulo (0..360) de la insignia según el reloj compartido (segundos de música sonando)
+internal fun anguloInsignia(segundos: Float): Float =
+    (segundos / SEGUNDOS_POR_VUELTA_INSIGNIA * 360f) % 360f
+
 // Insignia de calidad con forma de galleta festoneada (Material 3 Expressive).
 // Se tiñe con el color de la portada (primary) y gira muy despacio.
+// Gira con el reloj compartido (RelojAnimacion.kt), como las ondas y las barritas: solo
+// mientras suena la música. En pausa (o con la app en segundo plano) no pide fotogramas.
+// El reloj se lee dentro de graphicsLayer: redibuja sin recomponer.
 @Composable
 fun InsigniaCalidad(categoria: CategoriaCalidad, modifier: Modifier = Modifier) {
     val forma = FormaGalleta7
-    val giro = rememberInfiniteTransition(label = "giroInsignia")
-    val angulo by giro.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-        label = "anguloInsignia"
-    )
+    val reloj = LocalRelojAnimacion.current
     Box(modifier.size(58.dp), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .matchParentSize()
-                .graphicsLayer { rotationZ = angulo }
+                .graphicsLayer { rotationZ = anguloInsignia(reloj.value) }
                 .background(MaterialTheme.colorScheme.primary, forma)
         )
         Text(
@@ -825,10 +828,11 @@ private fun ControlVolumen() {
     var volumen by remember { mutableFloatStateOf(audio.getStreamVolume(AudioManager.STREAM_MUSIC) / maximo.toFloat()) }
     var arrastrando by remember { mutableStateOf(false) }
 
-    // Si cambias el volumen con los botones físicos, la barra lo refleja
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(400)
+    // Si cambias el volumen con los botones físicos, la barra lo refleja. Solo con la app
+    // a la vista: en segundo plano no se consulta (al volver se refresca al instante)
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ciclo) {
+        sondearMientrasVisible(ciclo, 400) {
             if (!arrastrando) volumen = audio.getStreamVolume(AudioManager.STREAM_MUSIC) / maximo.toFloat()
         }
     }
@@ -897,7 +901,6 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
     }
     val proporcion = imagen?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
     val panoramica = proporcion > 1.15f
-    val altoEncabezado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
 
     Box(
         modifier.background(

@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -20,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -144,8 +144,9 @@ fun PantallaPerfil(
 ) {
     val context = LocalContext.current
     val foco = LocalFocusManager.current
-    BackHandler(onBack = onAtras)
-    var nombre by remember { mutableStateOf(PerfilUsuario.nombre) }
+    AtrasEnPestana(onBack = onAtras)
+    // Guardable: lo escrito y aún no confirmado sigue ahí al volver a la pestaña
+    var nombre by rememberSaveable { mutableStateOf(PerfilUsuario.nombre) }
     var guardandoFoto by remember { mutableStateOf<Uri?>(null) }
     val elegirFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         guardandoFoto = uri

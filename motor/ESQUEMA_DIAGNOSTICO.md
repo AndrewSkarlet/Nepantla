@@ -38,3 +38,12 @@ significado en la 0.3.1. Lo desconocido siempre es `null` (nunca 0).
 `siguiente` (`estado`, `token`, `ms_preparacion`, `error`), `errores_pistas` (últimos 8: `token`, `categoria`,
 `codigo`, `mensaje`, `fase`), `transiciones` (últimas 8) y `gapless_pista` (encoder delay/padding declarados).
 Los eventos del registro llevan `pista` (token) cuando se refieren a una pista. Ver `GAPLESS.md`.
+
+## Motor 0.4.2: pausa larga
+
+Eventos nuevos (los existentes no cambian): `SALIDA_EN_REPOSO` (tras `REPOSO_SALIDA_TRAS_MS` = 10 s en
+pausa se detiene la salida de Android: sin callbacks de silencio) y `SALIDA_REANUDADA` (vuelve a arrancar
+al reanudar o al buscar). Si Android no la vuelve a arrancar: `ERROR_SALIDA` y `salida_desconectada = true`
+(la app abre una sesión nueva en la misma posición). El hilo de la sesión ya no sondea cada 2–3 ms: espera
+con condición (20 ms sonando con el búfer lleno, 250 ms en pausa; lo despiertan pausa, reanudar, buscar,
+detener y la pista siguiente lista).

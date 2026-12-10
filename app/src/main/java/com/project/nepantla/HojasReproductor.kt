@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -585,15 +586,19 @@ fun HojaFila(
     estado: EstadoReproductor,
     acciones: AccionesReproductor,
     canciones: List<Cancion>,
+    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye al abrir la hoja)
     onAnadirALista: (List<Cancion>) -> Unit,
     onCerrar: () -> Unit
 ) {
-    val porId = remember(canciones) { canciones.associateBy { it.id } }
     val cola = estado.cola
     val densidad = LocalDensity.current
     val altoFila = 76.dp
     val altoFilaPx = with(densidad) { (altoFila + 3.dp).toPx() }
     val estadoLista = rememberLazyListState(initialFirstVisibleItemIndex = (estado.indiceCola - 1).coerceAtLeast(0))
+    // Claves estables: al mover una canción, las demás filas no se destruyen ni se vuelven a
+    // crear (antes la clave llevaba la posición y cambiaba para todas las del tramo movido)
+    val claves = remember(cola) { clavesCola(cola) }
+    ConservarPosicionPorIndice(estadoLista, cola)
 
     // Reordenar arrastrando el ícono ═ de la derecha
     var arrastrada by remember { mutableStateOf<Int?>(null) }
@@ -634,7 +639,7 @@ fun HojaFila(
                 contentPadding = WindowInsets.navigationBars.asPaddingValues(),
                 modifier = Modifier.fillMaxHeight(0.62f)
             ) {
-                itemsIndexed(cola, key = { i, id -> "cola_${i}_$id" }) { i, id ->
+                itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
                     val c = porId[id]
                     val actual = i == estado.indiceCola
                     val desde = arrastrada
@@ -763,5 +768,37 @@ fun abrirEcualizador(context: Context) {
         context.startActivity(intent)
     } catch (e: Exception) {
         Toast.makeText(context, "No encontré un ecualizador en el teléfono", Toast.LENGTH_SHORT).show()
+    }
+}
+
+// ---------- Claves de la fila de reproducción ----------
+
+// Una clave por elemento que NO depende de su posición: el id de la canción y, si la
+// misma canción está varias veces en la fila, qué aparición es (1.ª, 2.ª…). Así, al
+// reordenar, cada fila conserva su clave (y su estado: portada cargada, color animado).
+internal fun clavesCola(cola: List<Long>): List<String> {
+    val vistas = HashMap<Long, Int>(cola.size)
+    return cola.map { id ->
+        val n = vistas.getOrDefault(id, 0)
+        vistas[id] = n + 1
+        "$id#$n"
+    }
+}
+
+// Con claves estables, LazyColumn mantiene a la vista la fila que estaba arriba aunque se
+// mueva a otra posición (la lista "la seguiría"). Para no cambiar el comportamiento, cuando
+// la fila cambia se conserva la posición por índice, como antes. Corre en SideEffect: después
+// de aplicar el cambio y antes de medir la lista en ese mismo cuadro. Si el usuario está
+// desplazando la lista no se interviene (requestScrollToItem cancelaría su desplazamiento).
+@Composable
+internal fun ConservarPosicionPorIndice(estadoLista: LazyListState, datos: Any) {
+    val ultimos = remember { arrayOf(datos) }
+    SideEffect {
+        if (ultimos[0] !== datos) {
+            ultimos[0] = datos
+            if (!estadoLista.isScrollInProgress) {
+                estadoLista.requestScrollToItem(estadoLista.firstVisibleItemIndex, estadoLista.firstVisibleItemScrollOffset)
+            }
+        }
     }
 }

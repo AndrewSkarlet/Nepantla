@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.CancellationException
 import android.content.ClipData
 import android.media.AudioManager
 import android.os.Build
@@ -278,7 +279,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                     }
                     FilledTonalIconButton(
                         enabled = foto?.has("sesion") == true,
-                        onClick = { informeAbierto = InformeDiagnostico.crear(context, cancionSesion) },
+                        // El informe (motor por JNI + JSON) se arma fuera del hilo principal
+                        onClick = { alcance.launch { informeAbierto = withContext(Dispatchers.IO) { InformeDiagnostico.crear(context, cancionSesion) } } },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
@@ -808,7 +810,10 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
         LazyColumn(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             items(archivos.size, key = { archivos[it].name }) { i ->
                 val archivo = archivos[i]
-                val informe = remember(archivo) { HistorialMotor.leer(archivo) }
+                // Cada informe se lee y se interpreta fuera del hilo principal
+                val informe by produceState<InformeDiagnostico.Informe?>(null, archivo) {
+                    value = withContext(Dispatchers.IO) { HistorialMotor.leer(archivo) }
+                }
                 val j = informe?.json
                 val motor = j?.optJSONObject("motor")
                 val origen = motor?.optJSONObject("origen")
@@ -862,6 +867,7 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
 private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: () -> Unit) {
     val context = LocalContext.current
     var incluirNombre by rememberSaveable { mutableStateOf(false) }
+    val alcance = rememberCoroutineScope()
     val informe = remember(original, incluirNombre) { InformeDiagnostico.paraCompartir(original, incluirNombre) }
     AlertDialog(
         onDismissRequest = onCerrar,
@@ -895,8 +901,15 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
         },
         confirmButton = {
             TextButton(onClick = {
-                runCatching { InformeDiagnostico.compartir(context, original, incluirNombre) }.onFailure { e ->
-                    Toast.makeText(context, "No se pudo compartir: ${e.message}", Toast.LENGTH_LONG).show()
+                // La preparación de las copias va fuera del hilo principal
+                alcance.launch {
+                    try {
+                        InformeDiagnostico.compartir(context, original, incluirNombre)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Toast.makeText(context, "No se pudo compartir: ${e.message}", Toast.LENGTH_LONG).show()
+                    }
                 }
             }) { Text("Compartir") }
         },

@@ -53,6 +53,18 @@ class EstadoReproductor {
     var indiceCola by mutableStateOf(0)                 // Posición de la canción actual en la fila
 }
 
+// Reducción en potencias de 2 que usa decodificarIncrustada(): la mayor que deja ambos
+// lados en al menos `tamano` px (el resultado puede llegar a casi el doble de lo pedido).
+// OJO (M1): esta misma decodificación (cubeta 512, o la de 1024 si ya está en memoria) es
+// la ENTRADA del análisis de color (colorDePortada: Palette y HCT a 112×112). Cambiarla
+// cambia los colores del tema. Una optimización M1 debe dejar intacta esta ruta para el
+// color (o darle su propia decodificación idéntica). Pruebas: MuestraPortadaTest.
+internal fun muestraSinBajarDe(ancho: Int, alto: Int, tamano: Int): Int {
+    var muestra = 1
+    while (ancho / (muestra * 2) >= tamano && alto / (muestra * 2) >= tamano) muestra *= 2
+    return muestra
+}
+
 // Carga las portadas incrustadas en los archivos, con memoria temporal
 // para no leerlas otra vez cada que aparecen en pantalla.
 object Caratulas {
@@ -85,25 +97,48 @@ object Caratulas {
     suspend fun cargar(context: Context, id: Long, tamano: Int = 320): ImageBitmap? =
         withContext(lector) {
             val c = cubeta(tamano)
-            enMemoria(id, c)?.let { return@withContext it }
-            if (id in sinCaratula) return@withContext null
-            val imagen = leer(context, id, c)
+            enMemoria(id, c)?.let {
+                if (BuildConfig.DEBUG) DiagnosticoPortadas.acierto(DiagnosticoPortadas.VIA_CARGAR, c)
+                return@withContext it
+            }
+            if (id in sinCaratula) {
+                if (BuildConfig.DEBUG) DiagnosticoPortadas.consultaSinCaratula(DiagnosticoPortadas.VIA_CARGAR)
+                return@withContext null
+            }
+            if (BuildConfig.DEBUG) DiagnosticoPortadas.fallo(DiagnosticoPortadas.VIA_CARGAR, c)
+            val imagen = leer(context, id, c, DiagnosticoPortadas.VIA_CARGAR)
             if (imagen != null) cache.put("$id:$c", imagen) else sinCaratula.add(id)
             imagen
         }
 
     // Decodifica la carátula incrustada reduciéndola en potencias de 2 solo mientras
     // siga siendo al menos del tamaño pedido (nunca más chica que lo que se ve)
-    private fun decodificarIncrustada(context: Context, uri: android.net.Uri, tamano: Int): android.graphics.Bitmap? {
+    private fun decodificarIncrustada(
+        context: Context, uri: android.net.Uri, tamano: Int,
+        m: DiagnosticoPortadas.Medicion? = null // Solo en depuración (P0): no cambia nada
+    ): android.graphics.Bitmap? {
         val mmr = MediaMetadataRetriever()
         return try {
+            val tArchivo = if (BuildConfig.DEBUG && m != null) m.ahora() else 0L
             mmr.setDataSource(context, uri)
-            val bytes = mmr.embeddedPicture ?: return null
+            val incrustada = mmr.embeddedPicture
+            if (BuildConfig.DEBUG && m != null) {
+                m.archivoLeido(incrustada)
+                m.msArchivo = m.ms(tArchivo)
+            }
+            val bytes = incrustada ?: return null
             val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
-            var muestra = 1
-            while (limites.outWidth / (muestra * 2) >= tamano && limites.outHeight / (muestra * 2) >= tamano) muestra *= 2
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = muestra })
+            val muestra = muestraSinBajarDe(limites.outWidth, limites.outHeight, tamano)
+            val tDecodificacion = if (BuildConfig.DEBUG && m != null) m.ahora() else 0L
+            val resultado = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = muestra })
+            if (BuildConfig.DEBUG && m != null) {
+                m.original = "${limites.outWidth}x${limites.outHeight}"
+                m.muestra = muestra
+                m.msDecodificacion = m.ms(tDecodificacion)
+                if (resultado != null) m.fuente = "incrustada"
+            }
+            resultado
         } catch (e: Exception) {
             null
         } finally {
@@ -116,9 +151,16 @@ object Caratulas {
     private val cacheMini = LruCache<Long, ImageBitmap>(60)
     suspend fun cargarMiniatura(context: Context, id: Long): ImageBitmap? =
         withContext(Dispatchers.IO) {
-            cacheMini.get(id)?.let { return@withContext it }
-            if (id in sinCaratula) return@withContext null
-            val imagen = leer(context, id, 80)
+            cacheMini.get(id)?.let {
+                if (BuildConfig.DEBUG) DiagnosticoPortadas.acierto(DiagnosticoPortadas.VIA_MINI, 80)
+                return@withContext it
+            }
+            if (id in sinCaratula) {
+                if (BuildConfig.DEBUG) DiagnosticoPortadas.consultaSinCaratula(DiagnosticoPortadas.VIA_MINI)
+                return@withContext null
+            }
+            if (BuildConfig.DEBUG) DiagnosticoPortadas.fallo(DiagnosticoPortadas.VIA_MINI, 80)
+            val imagen = leer(context, id, 80, DiagnosticoPortadas.VIA_MINI)
             if (imagen != null) cacheMini.put(id, imagen)
             imagen
         }
@@ -127,29 +169,53 @@ object Caratulas {
     private val cacheGrande = LruCache<Long, ImageBitmap>(3)
     suspend fun cargarGrande(context: Context, id: Long): ImageBitmap? =
         withContext(Dispatchers.IO) {
-            cacheGrande.get(id)?.let { return@withContext it }
-            if (id in sinCaratula) return@withContext null
+            cacheGrande.get(id)?.let {
+                if (BuildConfig.DEBUG) DiagnosticoPortadas.acierto(DiagnosticoPortadas.VIA_GRANDE, 1440)
+                return@withContext it
+            }
+            if (id in sinCaratula) {
+                if (BuildConfig.DEBUG) DiagnosticoPortadas.consultaSinCaratula(DiagnosticoPortadas.VIA_GRANDE)
+                return@withContext null
+            }
+            if (BuildConfig.DEBUG) DiagnosticoPortadas.fallo(DiagnosticoPortadas.VIA_GRANDE, 1440)
             // Resolución original (solo se reduce si pasa de ~1440 px, para no gastar de más)
-            val imagen = leer(context, id, 1440)
+            val imagen = leer(context, id, 1440, DiagnosticoPortadas.VIA_GRANDE)
             if (imagen != null) cacheGrande.put(id, imagen)
             imagen
         }
 
-    private fun leer(context: Context, id: Long, tamano: Int): ImageBitmap? {
+    // `via`: por dónde se pidió (solo para la instrumentación de depuración, P0)
+    private fun leer(context: Context, id: Long, tamano: Int, via: String): ImageBitmap? {
+        val m = if (BuildConfig.DEBUG) DiagnosticoPortadas.empezar(via, id, tamano) else null
+        val imagen = leer(context, id, tamano, m)
+        if (BuildConfig.DEBUG && m != null) {
+            val b = imagen?.asAndroidBitmap()
+            DiagnosticoPortadas.terminar(m, b?.width, b?.height, b?.allocationByteCount)
+        }
+        return imagen
+    }
+
+    private fun leer(context: Context, id: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
         // Tamaños grandes: la carátula incrustada en el archivo, a su resolución real.
         // (La miniatura de Android suele venir limitada a ~512 px y se veía pixelada)
         if (tamano >= 512) {
-            decodificarIncrustada(context, uri, tamano)?.let { return it.asImageBitmap() }
+            decodificarIncrustada(context, uri, tamano, m)?.let { return it.asImageBitmap() }
         }
         return try {
             if (Build.VERSION.SDK_INT >= 29) {
-                context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null)
+                val tMiniatura = if (BuildConfig.DEBUG && m != null) { m.miniaturaPedida(); m.ahora() } else 0L
+                context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null).also {
+                    if (BuildConfig.DEBUG && m != null) {
+                        m.msMiniatura = m.ms(tMiniatura)
+                        m.fuente = "miniatura"
+                    }
+                }
             } else {
                 val mmr = MediaMetadataRetriever()
                 try {
                     mmr.setDataSource(context, uri)
-                    mmr.embeddedPicture?.let {
+                    mmr.embeddedPicture.also { if (BuildConfig.DEBUG && m != null) { m.archivoLeido(it); if (it != null) m.fuente = "incrustada" } }?.let {
                         val opciones = BitmapFactory.Options().apply {
                             inSampleSize = if (tamano <= 120) 8 else 1
                         }
@@ -162,6 +228,19 @@ object Caratulas {
         } catch (e: Exception) {
             null
         }?.asImageBitmap()
+    }
+
+    // Solo en depuración (P0): ocupación de las tres cachés para los resúmenes
+    init {
+        if (BuildConfig.DEBUG) {
+            DiagnosticoPortadas.estadoCaches = {
+                fun bytes(c: LruCache<*, ImageBitmap>) = c.snapshot().values.sumOf { it.asAndroidBitmap().allocationByteCount.toLong() }
+                "principal_kb=${cache.size()}/${cache.maxSize()} principal_entradas=${cache.snapshot().size} " +
+                    "mini_entradas=${cacheMini.size()}/${cacheMini.maxSize()} mini_bytes=${bytes(cacheMini)} " +
+                    "grande_entradas=${cacheGrande.size()}/${cacheGrande.maxSize()} grande_bytes=${bytes(cacheGrande)} " +
+                    "sin_caratula=${sinCaratula.size}"
+            }
+        }
     }
 }
 
@@ -187,20 +266,23 @@ class AccionesReproductor(
 private fun limpiar(texto: String?, porDefecto: String): String =
     texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
 
-// Pide a Android la lista de canciones del teléfono (MediaStore)
-fun escanearMusica(context: Context): List<Cancion> =
+// Pide a Android la lista de canciones del teléfono (MediaStore). Bloqueante: llamar
+// fuera del hilo principal (lo hace RepositorioBiblioteca).
+// null = la consulta falló (así un error no se confunde con "no hay música")
+fun leerMusica(context: Context): List<Cancion>? =
     escanear(context, "${MediaStore.Audio.Media.IS_MUSIC} != 0") // Solo música, no tonos ni notas de voz
 
 // Audiolibros marcados como tales por Android (solo existe desde Android 10)
 fun escanearAudiolibros(context: Context): List<Cancion> =
-    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") else emptyList()
+    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") ?: emptyList() else emptyList()
 
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
 private const val COLUMNA_ARTISTA_ALBUM = "album_artist"
 
-private fun escanear(context: Context, filtro: String): List<Cancion> =
+// null = la consulta falló también sin la columna del artista del álbum
+private fun escanear(context: Context, filtro: String): List<Cancion>? =
     // Si algún Android viejo no tiene la columna del artista del álbum, se lee sin ella
-    escanear(context, filtro, conArtistaAlbum = true) ?: escanear(context, filtro, conArtistaAlbum = false) ?: emptyList()
+    escanear(context, filtro, conArtistaAlbum = true) ?: escanear(context, filtro, conArtistaAlbum = false)
 
 // null = la consulta falló (sin permiso o columna inexistente)
 private fun escanear(context: Context, filtro: String, conArtistaAlbum: Boolean): List<Cancion>? {

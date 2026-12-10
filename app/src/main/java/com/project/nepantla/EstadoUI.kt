@@ -20,6 +20,17 @@ object EstadoUI {
     // Se incrementa cuando hay que volver a leer la biblioteca (p. ej. tras eliminar)
     var versionBiblioteca by mutableStateOf(0)
 
+    // Último pedido de lectura ya atendido. Vive con el proceso, no con la Activity: si
+    // Android recrea la pantalla, el pedido que ya se atendió no se repite.
+    private var versionAtendida = 0
+
+    // true (una sola vez por pedido) si hay un pedido de lectura sin atender
+    fun tomarPedidoBiblioteca(): Boolean {
+        if (versionBiblioteca <= versionAtendida) return false
+        versionAtendida = versionBiblioteca
+        return true
+    }
+
     // Actualización pedida con el gesto de arrastrar (muestra el indicador y el resultado)
     var actualizandoBiblioteca by mutableStateOf(false)
         private set

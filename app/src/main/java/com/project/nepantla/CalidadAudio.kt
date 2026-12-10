@@ -165,7 +165,6 @@ object AjustesAudio {
     // Predeterminado: SoXr Muy alta, fase lineal (se puede cambiar en Ajustes).
     var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
         private set
-    val remuestreoGlobal: MotorNepantla.TipoRemuestreo get() = remuestreo.tipo
 
     // Opciones de desarrollador (dan acceso al Laboratorio)
     var opcionesDesarrollador by mutableStateOf(false)
@@ -181,8 +180,6 @@ object AjustesAudio {
         alCambiarMotor?.invoke()
     }
 
-    fun cambiarMotorNepantla(valor: Boolean) =
-        cambiarMotor(if (valor) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER)
 
     fun cambiarRemuestreo(config: MotorNepantla.ConfigRemuestreo) {
         remuestreo = config

@@ -334,7 +334,8 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
         )
         ListItem(
             headlineContent = { Text("Versión del motor") },
-            supportingContent = { Text(MotorNepantla.version() ?: "No incluido en esta compilación") },
+            // Llamada al motor (JNI): una sola vez, no en cada recomposición
+            supportingContent = { Text(remember { MotorNepantla.version() } ?: "No incluido en esta compilación") },
             colors = sinFondo
         )
         ListItem(
