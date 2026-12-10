@@ -1,4 +1,4 @@
-//! Remuestreo propio del motor (estéreo entrelazado, Float32).
+//! Remuestreo propio del motor (estéreo entrelazado, f64 desde 0.12.0).
 //!
 //! Para que la conversión de frecuencia la haga el motor con un algoritmo
 //! conocido y medible, en lugar de dejarla al mezclador de Android:
@@ -74,9 +74,9 @@ impl Remuestreador {
 /// Un convertidor de frecuencia en marcha
 pub trait Convertidor: Send {
     /// Convierte `entrada` (estéreo entrelazado) y AGREGA el resultado a `salida`
-    fn procesar(&mut self, entrada: &[f32], salida: &mut Vec<f32>) -> Result<(), String>;
+    fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String>;
     /// Fin del audio: entrega lo que quede dentro del filtro
-    fn vaciar(&mut self, salida: &mut Vec<f32>) -> Result<(), String>;
+    fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String>;
     /// Retardo del filtro, en frames de salida (si se conoce)
     fn retardo_frames(&self) -> Option<f64>;
     fn motor(&self) -> String;
@@ -137,7 +137,8 @@ mod soxr {
         fn soxr_runtime_spec(hilos: c_uint) -> RuntimeSpec;
     }
 
-    const FLOAT32_I: c_uint = 0;
+    /// soxr_datatype_t: SOXR_FLOAT64_I (entrelazado, doble precisión)
+    const FLOAT64_I: c_uint = 1;
     const SOXR_LINEAR_PHASE: c_ulong = 0x00;
     const SOXR_INTERMEDIATE_PHASE: c_ulong = 0x10;
     const SOXR_MINIMUM_PHASE: c_ulong = 0x30;
@@ -151,7 +152,7 @@ mod soxr {
         s: SoxrT,
         razon: f64,
         motor: String,
-        temporal: Vec<f32>,
+        temporal: Vec<f64>,
     }
 
     // El puntero solo lo usa el hilo de la sesión
@@ -175,7 +176,7 @@ mod soxr {
             let mut error: ErrorT = null();
             let s = unsafe {
                 let q = soxr_quality_spec(receta, banderas);
-                let io = soxr_io_spec(FLOAT32_I, FLOAT32_I);
+                let io = soxr_io_spec(FLOAT64_I, FLOAT64_I);
                 let rt = soxr_runtime_spec(1);
                 soxr_create(entrada as f64, salida as f64, CANALES as c_uint, &mut error, &io, &q, &rt)
             };
@@ -185,7 +186,7 @@ mod soxr {
             Ok(Self { s, razon: salida as f64 / entrada as f64, motor, temporal: Vec::new() })
         }
 
-        fn correr(&mut self, entrada: Option<&[f32]>, salida: &mut Vec<f32>) -> Result<(), String> {
+        fn correr(&mut self, entrada: Option<&[f64]>, salida: &mut Vec<f64>) -> Result<(), String> {
             let mut pos = 0usize;
             let frames_in = entrada.map_or(0, |e| e.len() / CANALES);
             loop {
@@ -210,10 +211,10 @@ mod soxr {
     }
 
     impl Convertidor for Soxr {
-        fn procesar(&mut self, entrada: &[f32], salida: &mut Vec<f32>) -> Result<(), String> {
+        fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String> {
             self.correr(Some(entrada), salida)
         }
-        fn vaciar(&mut self, salida: &mut Vec<f32>) -> Result<(), String> {
+        fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String> {
             self.correr(None, salida)
         }
         fn retardo_frames(&self) -> Option<f64> { Some(unsafe { soxr_delay(self.s) }) }
@@ -235,11 +236,11 @@ mod rubato_conv {
     const BLOQUE: usize = 1024;
 
     pub struct Rubato {
-        r: Box<dyn Resampler<f32> + Send>,
+        r: Box<dyn Resampler<f64> + Send>,
         nombre: &'static str,
         /// Entrada pendiente (aún no completa un bloque)
-        pendiente: Vec<f32>,
-        temporal: Vec<f32>,
+        pendiente: Vec<f64>,
+        temporal: Vec<f64>,
         /// Frames de salida que hay que descartar al inicio (retardo del filtro)
         por_descartar: usize,
         entrada_total: u64,
@@ -249,7 +250,7 @@ mod rubato_conv {
 
     impl Rubato {
         pub fn fft(entrada: u32, salida: u32) -> Result<Self, String> {
-            let r = Fft::<f32>::new(entrada as usize, salida as usize, BLOQUE, CANALES, FixedSync::Input)
+            let r = Fft::<f64>::new(entrada as usize, salida as usize, BLOQUE, CANALES, FixedSync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
             Ok(Self::armar(Box::new(r), "rubato 5.1 · FFT", entrada, salida))
         }
@@ -262,12 +263,12 @@ mod rubato_conv {
                 interpolation: SincInterpolationType::Cubic,
                 window: WindowFunction::BlackmanHarris2,
             };
-            let r = Async::<f32>::new_sinc(salida as f64 / entrada as f64, 1.1, &p, BLOQUE, CANALES, FixedAsync::Input)
+            let r = Async::<f64>::new_sinc(salida as f64 / entrada as f64, 1.1, &p, BLOQUE, CANALES, FixedAsync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
             Ok(Self::armar(Box::new(r), "rubato 5.1 · Sinc", entrada, salida))
         }
 
-        fn armar(r: Box<dyn Resampler<f32> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
+        fn armar(r: Box<dyn Resampler<f64> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
             let por_descartar = r.output_delay();
             Self {
                 r, nombre, pendiente: Vec::with_capacity(BLOQUE * CANALES * 2), temporal: Vec::new(),
@@ -276,7 +277,7 @@ mod rubato_conv {
         }
 
         /// Procesa un bloque; `parcial` = frames reales si es el último (resto con silencio)
-        fn bloque(&mut self, datos: &[f32], parcial: Option<usize>, salida: &mut Vec<f32>) -> Result<usize, String> {
+        fn bloque(&mut self, datos: &[f64], parcial: Option<usize>, salida: &mut Vec<f64>) -> Result<usize, String> {
             let n_in = self.r.input_frames_next();
             let n_out = self.r.output_frames_next();
             self.temporal.resize(n_out * CANALES, 0.0);
@@ -293,18 +294,18 @@ mod rubato_conv {
     }
 
     impl Convertidor for Rubato {
-        fn procesar(&mut self, entrada: &[f32], salida: &mut Vec<f32>) -> Result<(), String> {
+        fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String> {
             self.entrada_total += (entrada.len() / CANALES) as u64;
             self.pendiente.extend_from_slice(entrada);
             loop {
                 let n_in = self.r.input_frames_next();
                 if self.pendiente.len() < n_in * CANALES { return Ok(()); }
-                let bloque: Vec<f32> = self.pendiente.drain(..n_in * CANALES).collect();
+                let bloque: Vec<f64> = self.pendiente.drain(..n_in * CANALES).collect();
                 self.bloque(&bloque, None, salida)?;
             }
         }
 
-        fn vaciar(&mut self, salida: &mut Vec<f32>) -> Result<(), String> {
+        fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String> {
             // Lo esperado exacto: entrada × razón. Se alimenta silencio hasta alcanzarlo y se recorta.
             let esperado = (self.entrada_total as f64 * self.razon).round() as u64;
             let mut resto = std::mem::take(&mut self.pendiente);
@@ -337,11 +338,11 @@ mod rubato_conv {
 mod pruebas {
     use super::*;
 
-    fn seno(hz: f64, frecuencia: u32, segundos: f64) -> Vec<f32> {
+    fn seno(hz: f64, frecuencia: u32, segundos: f64) -> Vec<f64> {
         let n = (frecuencia as f64 * segundos) as usize;
         let mut v = Vec::with_capacity(n * 2);
         for i in 0..n {
-            let x = (2.0 * std::f64::consts::PI * hz * i as f64 / frecuencia as f64).sin() as f32 * 0.5;
+            let x = (2.0 * std::f64::consts::PI * hz * i as f64 / frecuencia as f64).sin() * 0.5;
             v.push(x);
             v.push(x);
         }
@@ -349,7 +350,7 @@ mod pruebas {
     }
 
     /// Convierte en bloques irregulares (como llegan los paquetes) y devuelve la salida
-    fn convertir(r: Remuestreador, de: u32, a: u32, entrada: &[f32]) -> (Vec<f32>, String) {
+    fn convertir(r: Remuestreador, de: u32, a: u32, entrada: &[f64]) -> (Vec<f64>, String) {
         let mut c = crear(r, de, a).unwrap().expect("debe crear convertidor");
         let mut salida = Vec::new();
         for trozo in entrada.chunks(4096 * 2 + 6) {
@@ -359,8 +360,8 @@ mod pruebas {
         (salida, c.motor())
     }
 
-    fn rms(v: &[f32]) -> f64 {
-        (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / v.len().max(1) as f64).sqrt()
+    fn rms(v: &[f64]) -> f64 {
+        (v.iter().map(|x| x.powi(2)).sum::<f64>() / v.len().max(1) as f64).sqrt()
     }
 
     fn todos() -> Vec<Remuestreador> {

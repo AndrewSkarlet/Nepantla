@@ -1,6 +1,6 @@
 //! Motor de audio de Nepantla 0.3 — diagnóstico, remuestreo y base del pipeline.
 //!
-//! Pipeline: archivo → lector → Symphonia → PCM Float32 → remuestreo (opcional) → búfer SPSC → salida
+//! Pipeline: archivo → lector → Symphonia → PCM Float64 → remuestreo SoXR (f64) → entero 32 bits → búfer SPSC → salida AAudio I32
 //! (AAudio directo o cpal/Oboe, a elegir) → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
