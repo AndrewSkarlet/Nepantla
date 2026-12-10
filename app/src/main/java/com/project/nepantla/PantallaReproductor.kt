@@ -901,7 +901,6 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
     }
     val proporcion = imagen?.let { it.width.toFloat() / it.height.coerceAtLeast(1) } ?: 1f
     val panoramica = proporcion > 1.15f
-    val altoEncabezado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp
 
     Box(
         modifier.background(

@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,11 +22,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
@@ -41,15 +38,8 @@ import kotlinx.coroutines.withContext
 // ---------- Colores de la interfaz tomados de la portada ----------
 //
 // Flujo: canción actual -> su portada -> color principal (Palette) ->
-// esquema de colores -> se aplica según el modo elegido en Ajustes.
+// esquema de colores -> botones con su color y la portada borrosa de fondo.
 
-enum class ModoColor(val titulo: String, val descripcion: String) {
-    DIFUMINADA("Portada difuminada", "Botones con el color de la portada y la portada borrosa de fondo"),
-    SUTIL("Sutil", "Solo botones, píldora y mini reproductor toman el color de la portada"),
-    DEGRADADO("Degradado", "El color de la portada baja desde arriba y se desvanece"),
-    COMPLETO("Completo", "Toda la interfaz se tiñe con el color de la portada"),
-    APAGADO("Apagado", "Solo los colores de Material You de tu fondo de pantalla")
-}
 
 // Motor y estilo con el que se arma el esquema a partir de la portada
 enum class EstiloColor(val titulo: String, val descripcion: String) {
@@ -63,8 +53,6 @@ enum class EstiloColor(val titulo: String, val descripcion: String) {
 
 // Ajustes visuales; el modo se guarda en el teléfono
 object PreferenciasVisuales {
-    var modo by mutableStateOf(ModoColor.DIFUMINADA)
-        private set
     var estilo by mutableStateOf(EstiloColor.CLASICO)
         private set
     var duracionTransicionMs = 450
@@ -75,9 +63,6 @@ object PreferenciasVisuales {
         if (prefs != null) return
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
-        p.getString("modoColor", null)
-            ?.let { nombre -> ModoColor.entries.firstOrNull { it.name == nombre } }
-            ?.let { modo = it }
         p.getString("estiloColor", null)
             ?.let { nombre -> EstiloColor.entries.firstOrNull { it.name == nombre } }
             ?.let { estilo = it }
@@ -90,10 +75,6 @@ object PreferenciasVisuales {
         prefs?.edit()?.putString("estiloColor", nuevo.name)?.apply()
     }
 
-    fun cambiarModo(nuevo: ModoColor) {
-        modo = nuevo
-        prefs?.edit()?.putString("modoColor", nuevo.name)?.apply()
-    }
 }
 
 // Colores ya calculados por canción, para no volver a analizar la misma portada
@@ -104,14 +85,13 @@ private const val SIN_COLOR = 0
 fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     val context = LocalContext.current
     remember { PreferenciasVisuales.iniciar(context) }
-    val modo = PreferenciasVisuales.modo
     val base = MaterialTheme.colorScheme
     val oscuro = base.background.luminance() < 0.5f
 
     // Color "semilla" de la portada; null = usar los colores normales del tema
     val estilo = PreferenciasVisuales.estilo
-    val semilla by produceState<Color?>(initialValue = null, idCancion, modo, estilo) {
-        value = if (modo != ModoColor.APAGADO && idCancion != null) {
+    val semilla by produceState<Color?>(initialValue = null, idCancion, estilo) {
+        value = if (idCancion != null) {
             val guardado = semillasCalculadas[idCancion]
             if (guardado != null) {
                 if (guardado == SIN_COLOR) null else Color(guardado)
@@ -125,33 +105,10 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
 
     // El tema cambia UNA sola vez por canción (animar los colores del tema cuadro por
     // cuadro reconstruía toda la app y la trababa).
-    val esquema = remember(semilla, base, modo, estilo) {
+    // Botones con el color de la portada y la portada borrosa de fondo (el único modo)
+    val esquema = remember(semilla, base, estilo) {
         val s = semilla
-        when {
-            s == null || modo == ModoColor.APAGADO -> base
-            modo == ModoColor.COMPLETO -> esquemaDesdeSemilla(s, base, oscuro)
-            modo == ModoColor.DIFUMINADA -> superficiesTranslucidas(soloAcentos(s, base, oscuro))
-            else -> soloAcentos(s, base, oscuro) // SUTIL y DEGRADADO
-        }
-    }
-
-    // Color que se anima en el fondo (solo en la etapa de dibujo: muy barato)
-    val colorFondo = when (modo) {
-        ModoColor.COMPLETO -> esquema.background
-        ModoColor.DEGRADADO -> semilla?.let { acentoDeFondo(it, oscuro) } ?: base.background
-        else -> base.background
-    }
-    var fondoAnterior by remember { mutableStateOf(colorFondo) }
-    var fondoNuevo by remember { mutableStateOf(colorFondo) }
-    val avance = remember { Animatable(1f) }
-
-    LaunchedEffect(colorFondo) {
-        if (colorFondo == fondoNuevo) return@LaunchedEffect
-        // Si llega un cambio a media transición, parte del color que se ve ahora
-        fondoAnterior = lerp(fondoAnterior, fondoNuevo, avance.value)
-        fondoNuevo = colorFondo
-        avance.snapTo(0f)
-        avance.animateTo(1f, tween(PreferenciasVisuales.duracionTransicionMs))
+        if (s == null) base else superficiesTranslucidas(soloAcentos(s, base, oscuro))
     }
 
     val fondoBase = base.background
@@ -163,25 +120,9 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
         Box(
             Modifier
                 .fillMaxSize()
-                .drawBehind {
-                    val actual = lerp(fondoAnterior, fondoNuevo, avance.value)
-                    when (modo) {
-                        ModoColor.DEGRADADO -> {
-                            drawRect(fondoBase)
-                            drawRect(
-                                Brush.verticalGradient(
-                                    0f to actual,
-                                    0.55f to fondoBase
-                                )
-                            )
-                        }
-                        else -> drawRect(if (modo == ModoColor.COMPLETO) actual else fondoBase)
-                    }
-                }
+                .drawBehind { drawRect(fondoBase) }
         ) {
-            if (modo == ModoColor.DIFUMINADA) {
-                FondoDifuminado(idCancion, fondoBase, oscuro)
-            }
+            FondoDifuminado(idCancion, fondoBase, oscuro)
             contenido()
         }
     }
@@ -306,12 +247,6 @@ private fun hslDe(semilla: Color): FloatArray {
     return hsl
 }
 
-// Color de la parte alta del degradado
-private fun acentoDeFondo(semilla: Color, oscuro: Boolean): Color {
-    val hsl = hslDe(semilla)
-    val s = hsl[1].coerceIn(0.35f, 0.85f)
-    return if (oscuro) tono(hsl, s * 0.8f, 0.22f) else tono(hsl, s * 0.6f, 0.85f)
-}
 
 // Solo los colores de acento (botones, píldora, mini reproductor); superficies normales
 fun soloAcentos(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme {
