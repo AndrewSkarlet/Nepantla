@@ -42,6 +42,8 @@ pub struct InfoRemuestreo {
     pub frames_vaciado: Option<u64>,
     /// Ganancia aplicada antes de remuestrear (dB); null si no hay remuestreo
     pub margen_db: Option<f64>,
+    /// ReplayGain de esta pista (se aplica en f64 antes del margen y del remuestreo)
+    pub ganancia: Option<crate::replaygain::InfoGanancia>,
     /// De esta pista, medido en f64 justo antes de convertir a 32 bits (después de SoXR y del
     /// margen si hay remuestreo): muestras que se recortaron y pico
     pub muestras_saturadas: u64,
@@ -57,6 +59,15 @@ pub struct Fuente {
     pub token: u64,
     pub lector: Box<dyn MediaSource>,
     pub extension: String,
+    /// Ajustes de ReplayGain y análisis guardado para esta pista (None = sin ReplayGain)
+    pub ganancia: Option<crate::replaygain::PeticionGanancia>,
+}
+
+impl Fuente {
+    pub fn con_ganancia(mut self, ganancia: Option<crate::replaygain::PeticionGanancia>) -> Self {
+        self.ganancia = ganancia;
+        self
+    }
 }
 
 /// Error de UNA pista (no de la sesión): la app decide si salta, reintenta o reabre
@@ -619,6 +630,7 @@ impl Sesion {
             "origen": origen,
             "pcm": pcm,
             "conversiones": conversiones,
+            "ganancia": remuestreo.as_ref().and_then(|r| r.ganancia.clone()),
             "remuestreo": remuestreo,
             "dsp": SeccionDsp::no_implementado(),
             "salida": salida,
@@ -779,7 +791,8 @@ pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
-    let a = decodificador::abrir(fuente.lector, &fuente.extension)?;
+    let mut a = decodificador::abrir(fuente.lector, &fuente.extension)?;
+    a.peticion_ganancia = fuente.ganancia;
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
@@ -789,7 +802,7 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
 /// Fuente a partir de un archivo (lectura contada en las métricas de la sesión)
 pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, token: u64) -> Fuente {
     let tamano = archivo.metadata().ok().map(|m| m.len());
-    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension }
+    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None }
 }
 
 /// Encoder delay / padding tal como los declara el contenedor (nunca inventados)
@@ -824,11 +837,13 @@ struct PistaConfigurada {
     convertidor: Option<Box<dyn crate::remuestreo::Convertidor>>,
     remuestreo: InfoRemuestreo,
     gapless: serde_json::Value,
+    ganancia: crate::replaygain::InfoGanancia,
 }
 
 impl PistaConfigurada {
     /// La ruta cambió (Android rechazó la directa): nueva frecuencia de salida y su conversión
-    fn redestinar(&mut self, s: &Sesion, destino: u32, convertidor: Option<Box<dyn crate::remuestreo::Convertidor>>, remuestreo: InfoRemuestreo) {
+    fn redestinar(&mut self, s: &Sesion, destino: u32, convertidor: Option<Box<dyn crate::remuestreo::Convertidor>>, mut remuestreo: InfoRemuestreo) {
+        remuestreo.ganancia = Some(self.ganancia.clone());
         let margen = crate::remuestreo::texto_margen();
         self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")) && *c != margen);
         if let Some(c) = &convertidor {
@@ -854,6 +869,16 @@ impl PistaConfigurada {
 fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<u32>) -> PistaConfigurada {
     let info = abierto.info.clone();
     let gapless = datos_gapless(&abierto);
+    // ReplayGain: etiquetas del archivo, o el análisis que mandó la app
+    let ganancia = crate::replaygain::decidir(&abierto.replaygain, abierto.peticion_ganancia.as_ref());
+    s.evento_pista(token, Modulo::Pcm, Nivel::Info, "GANANCIA_APLICADA",
+        if ganancia.activa() {
+            format!("ReplayGain {:+.2} dB ({}){}", ganancia.ganancia_db, ganancia.describir_origen(),
+                if ganancia.limitada_por_pico { ", limitada por el pico" } else { "" })
+        } else {
+            format!("ReplayGain: ninguna ({})", ganancia.describir_origen())
+        },
+        serde_json::to_value(&ganancia).ok());
     s.evento(Modulo::Lector, Nivel::Info, codigo::FORMATO_DETECTADO,
         format!("{} · {}", info.contenedor.clone().unwrap_or_else(|| "contenedor desconocido".into()), info.codec.clone().unwrap_or_else(|| "códec desconocido".into())),
         serde_json::to_value(&info).ok());
@@ -885,14 +910,18 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     }
     s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO, "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
         serde_json::to_value(&pcm).ok());
-    let (destino, convertidor, remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
+    if ganancia.activa() {
+        conversiones.push(format!("ReplayGain {:+.2} dB en f64 ({})", ganancia.ganancia_db, ganancia.describir_origen()).replace('-', "−"));
+    }
+    let (destino, convertidor, mut remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
+    remuestreo.ganancia = Some(ganancia.clone());
     if let Some(c) = &convertidor {
         s.metricas.fijar_razon_conversion(destino as f64 / frecuencia as f64);
         conversiones.push(crate::remuestreo::texto_margen());
         conversiones.push(format!("{frecuencia} → {destino} Hz ({})", c.motor()));
     }
     conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
-    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless }
+    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia }
 }
 
 /// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s. Con plan, el rendimiento lo
@@ -1037,6 +1066,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let mut pico_pista = 0f64;
     let mut error_conversion: Option<String> = None;
     let mut retardo_medido = false;
+    // ReplayGain en f64 (antes del margen y del remuestreo); 1.0 = ninguna
+    let rg = p.ganancia.factor();
     // Con remuestreo: margen en f64 antes de SoXR para que los picos entre muestras no se recorten
     let margen = crate::remuestreo::factor_margen();
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, s.remuestreador);
@@ -1077,6 +1108,11 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 }
             };
             a_estereo(muestras, canales, &mut estereo);
+            if rg != 1.0 {
+                for v in estereo.iter_mut() {
+                    *v *= rg;
+                }
+            }
             sesion.metricas.conversion_entrada.fetch_add((estereo.len() / 2) as u64, Relaxed);
             let datos: &[f64] = match convertidor.as_mut() {
                 Some(c) => {
@@ -1485,8 +1521,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
 
 /// Corre la sesión en Android (AAudio o cpal)
 #[cfg(target_os = "android")]
-pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64) {
-    let fuente = fuente_de_archivo(&s, archivo, extension, token);
+pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>) {
+    let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia);
     // El mezclador se sondea una vez por sesión: es el destino natural del remuestreo
     let mezclador = crate::salida::sondear_mezclador();
     let backend = s.backend;
@@ -1513,6 +1549,7 @@ fn preparar_remuestreo(
         vaciado: None,
         frames_vaciado: None,
         margen_db: None,
+        ganancia: None,
         muestras_saturadas: 0,
         pico: None,
         pico_dbfs: None,

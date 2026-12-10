@@ -56,6 +56,10 @@ impl<R: Read + Seek + Send + Sync> MediaSource for LectorContado<R> {
 }
 
 pub struct Abierto {
+    /// ReplayGain que declara el archivo (0.12.0, bloque 4)
+    pub replaygain: crate::replaygain::EtiquetasRg,
+    /// Lo que pidió la app para esta pista (ajustes de ReplayGain y su análisis guardado)
+    pub peticion_ganancia: Option<crate::replaygain::PeticionGanancia>,
     pub formato: Box<dyn FormatReader + 'static>,
     pub decodificador: Box<dyn AudioDecoder>,
     pub info: InfoOrigen,
@@ -81,13 +85,15 @@ pub enum Entrega<'a> {
 pub const SIN_BUSQUEDA: u64 = u64::MAX;
 
 /// Abre el archivo, detecta el formato y crea el decodificador
-pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+    // WAV: Symphonia no expone su bloque id3 (ReplayGain); se lee antes y se vuelve al inicio
+    let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     let flujo = MediaSourceStream::new(fuente, Default::default());
     let mut pista = Hint::new();
     if !extension.is_empty() {
         pista.with_extension(extension);
     }
-    let formato = symphonia::default::get_probe()
+    let mut formato = symphonia::default::get_probe()
         .probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default())
         .map_err(|e| match e {
             // No se pudo leer: problema de almacenamiento, no del archivo
@@ -150,10 +156,29 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
         pistas_totales,
         decodificador: format!("Symphonia {VERSION_SYMPHONIA}"),
     };
+    let replaygain = crate::replaygain::combinar(etiquetas_replaygain(&mut formato), rg_extra);
     Ok(Abierto {
+        replaygain, peticion_ganancia: None,
         formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
     })
+}
+
+/// ReplayGain de todas las revisiones de metadatos que leyó el contenedor (ID3v2 al inicio,
+/// comentarios Vorbis, átomos MP4, APEv2 al final…). No vuelve a leer el archivo.
+fn etiquetas_replaygain(formato: &mut Box<dyn FormatReader + 'static>) -> crate::replaygain::EtiquetasRg {
+    let mut tags = Vec::new();
+    let mut m = formato.metadata();
+    loop {
+        if let Some(r) = m.current() {
+            tags.extend(r.media.tags.iter().cloned());
+            tags.extend(r.per_track.iter().flat_map(|p| p.metadata.tags.iter().cloned()));
+        }
+        if m.pop().is_none() {
+            break;
+        }
+    }
+    crate::replaygain::de_etiquetas(tags.iter())
 }
 
 /// Nombre legible de un códec conocido que Symphonia no puede decodificar

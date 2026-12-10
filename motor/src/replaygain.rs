@@ -304,6 +304,18 @@ pub struct InfoGanancia {
 }
 
 impl InfoGanancia {
+    /// "etiqueta de álbum", "análisis de pista"… (para eventos y conversiones)
+    pub fn describir_origen(&self) -> &'static str {
+        match self.origen {
+            Origen::EtiquetaAlbum => "etiqueta de álbum",
+            Origen::EtiquetaPista => "etiqueta de pista",
+            Origen::AnalisisAlbum => "análisis de álbum",
+            Origen::AnalisisPista => "análisis de pista",
+            Origen::Ninguno => "sin etiquetas ni análisis",
+            Origen::Apagado => "apagado",
+        }
+    }
+
     pub fn activa(&self) -> bool {
         !matches!(self.origen, Origen::Ninguno | Origen::Apagado)
     }

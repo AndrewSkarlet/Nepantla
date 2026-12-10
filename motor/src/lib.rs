@@ -86,6 +86,14 @@ fn a_java(env: &mut JNIEnv, texto: String) -> jstring {
     env.new_string(texto).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
+/// Petición de ReplayGain que manda la app por pista (vacío o inválido = sin ReplayGain)
+fn peticion_ganancia(texto: &str) -> Option<replaygain::PeticionGanancia> {
+    if texto.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str(texto).ok()
+}
+
 fn error_json(codigo: &str, mensaje: &str) -> String {
     json!({"error": {"codigo": codigo, "mensaje": mensaje}}).to_string()
 }
@@ -122,8 +130,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 /// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, salida: JString, token: jlong,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, salida: JString,
+    ganancia: JString, token: jlong,
 ) -> jstring {
+    let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
     let remuestreo: String = env.get_string(&remuestreo).map(|s| s.into()).unwrap_or_default();
     let salida: String = env.get_string(&salida).map(|s| s.into()).unwrap_or_default();
@@ -163,7 +173,8 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
             let para_hilo = sesion.clone();
             let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
                 let s = para_hilo.clone();
-                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64))).is_err() {
+                let ganancia = peticion_ganancia(&ganancia);
+                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64, ganancia))).is_err() {
                     s.metricas.errores_fatales.fetch_add(1, Relaxed);
                     s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
                     s.pasar_a(EstadoPipeline::ErrorFatal);
@@ -181,7 +192,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         }
         #[cfg(not(target_os = "android"))]
         {
-            let _ = (sesion, extension, token);
+            let _ = (sesion, extension, token, ganancia);
             error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
         }
     });
@@ -243,9 +254,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(_env
 /// queda con `fd`. Devuelve {"ok": true} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSiguiente(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, token: jlong,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, ganancia: JString, token: jlong,
 ) -> jstring {
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
     let respuesta = protegido("nativePrepararSiguiente", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
         if fd < 0 {
             return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
@@ -258,12 +270,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSig
             let Some(s) = sesion_actual().filter(|s| !s.estado().es_final()) else {
                 return error_json("SIN_SESION", "No hay una sesión sonando");
             };
-            let fuente = sesion::fuente_de_archivo(&s, archivo, extension, token.max(0) as u64);
+            let fuente = sesion::fuente_de_archivo(&s, archivo, extension, token.max(0) as u64)
+                .con_ganancia(peticion_ganancia(&ganancia));
             s.preparar_siguiente(fuente);
             json!({"ok": true, "sesion": s.id}).to_string()
         }
         #[cfg(not(unix))]
-        { let _ = (extension, token); error_json("SOLO_ANDROID", "Solo en Android") }
+        { let _ = (extension, token, ganancia); error_json("SOLO_ANDROID", "Solo en Android") }
     });
     a_java(&mut env, respuesta)
 }

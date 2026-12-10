@@ -54,7 +54,7 @@ fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32
 
 fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
     let tam = bytes.len() as u64;
-    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into() }
+    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None }
 }
 
 /// Lo que entrega el decodificador para un archivo (f64 estéreo, antes de cuantizar)
@@ -1013,4 +1013,108 @@ fn si_el_plan_no_llega_sigue_sin_plan() {
     comparar(&r[0].consumido, &decodificado(&a, "wav"), "A sin convertir");
     assert!(codigos(&s).contains(&"PLAN_NO_LLEGO"));
     assert_eq!(s.ruta_salida()["ruta"], "SIN_PLAN");
+}
+
+// ---------- ReplayGain (bloque 4) ----------
+
+use crate::replaygain::{Analisis, ModoRg, PeticionGanancia};
+
+fn archivo_rg(nombre: &str) -> Vec<u8> {
+    std::fs::read(format!("{}/pruebas/replaygain/{nombre}", env!("CARGO_MANIFEST_DIR"))).unwrap()
+}
+
+fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis })
+}
+
+/// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
+fn con_ganancia(pcm: &[f64], db: f64) -> Vec<i32> {
+    let f = 10f64.powf(db / 20.0);
+    let mut v = Vec::new();
+    crate::contratos::cuantizar_i32(&pcm.iter().map(|x| x * f).collect::<Vec<_>>(), &mut v);
+    v
+}
+
+fn sonar(bytes: Vec<u8>, ext: &str, ganancia: Option<PeticionGanancia>) -> (Arc<Sesion>, Vec<i32>) {
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, bytes, ext).con_ganancia(ganancia), Some(44_100));
+    esperar_fin(&s, h);
+    let consumido = reg.lock().unwrap()[0].consumido.clone();
+    (s, consumido)
+}
+
+#[test]
+fn rg_etiquetas_de_album_y_de_pista() {
+    let flac = archivo_rg("rg.flac");
+    let pcm = decodificado_f64(&flac, "flac");
+    let (s, sono) = sonar(flac.clone(), "flac", pedir_rg(ModoRg::Album, None));
+    comparar(&sono, &con_ganancia(&pcm, -7.5), "álbum −7.5 dB");
+    let g = &s.foto()["ganancia"];
+    assert_eq!(g["origen"], "ETIQUETA_ALBUM");
+    assert_eq!(g["tiene_etiquetas"], true);
+    assert!(codigos(&s).contains(&"GANANCIA_APLICADA"));
+    let (s, sono) = sonar(flac, "flac", pedir_rg(ModoRg::Pista, None));
+    comparar(&sono, &con_ganancia(&pcm, -6.2), "pista −6.2 dB");
+    assert_eq!(s.foto()["ganancia"]["origen"], "ETIQUETA_PISTA");
+    assert!(s.foto()["conversiones"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("ReplayGain −6.20 dB")));
+}
+
+#[test]
+fn rg_sin_etiquetas_ni_analisis_no_cambia_nada() {
+    let flac = archivo_rg("sin_rg.flac");
+    let (s, sono) = sonar(flac.clone(), "flac", pedir_rg(ModoRg::Album, None));
+    comparar(&sono, &decodificado(&flac, "flac"), "sin cambios");
+    let g = &s.foto()["ganancia"];
+    assert_eq!(g["origen"], "NINGUNO");
+    assert_eq!(g["tiene_etiquetas"], false, "la app debe pedir el análisis");
+    // Apagado: tampoco con etiquetas
+    let (s, sono) = sonar(archivo_rg("rg.flac"), "flac", pedir_rg(ModoRg::Apagado, None));
+    comparar(&sono, &decodificado(&archivo_rg("rg.flac"), "flac"), "apagado");
+    assert_eq!(s.foto()["ganancia"]["origen"], "APAGADO");
+}
+
+#[test]
+fn rg_sin_etiquetas_usa_el_analisis_guardado() {
+    let flac = archivo_rg("sin_rg.flac");
+    let analisis = Analisis { pista_lufs: -12.0, pista_pico: Some(0.51), album_lufs: None, album_pico: None };
+    let (s, sono) = sonar(flac.clone(), "flac", pedir_rg(ModoRg::Album, Some(analisis)));
+    comparar(&sono, &con_ganancia(&decodificado_f64(&flac, "flac"), -6.0), "análisis −6 dB");
+    assert_eq!(s.foto()["ganancia"]["origen"], "ANALISIS_PISTA");
+}
+
+#[test]
+fn rg_proteccion_de_pico_en_la_sesion() {
+    // Patrón con pico de muestra 0.6408 y un análisis que pide +22 dB: se limita a +3.86 dB
+    let a = wav(44_100, 15_000, 3, None);
+    let pcm = decodificado_f64(&a, "wav");
+    let pico = pcm.iter().fold(0f64, |m, v| m.max(v.abs()));
+    let analisis = Analisis { pista_lufs: -40.0, pista_pico: Some(pico), album_lufs: None, album_pico: None };
+    let (s, sono) = sonar(a, "wav", pedir_rg(ModoRg::Pista, Some(analisis)));
+    let g = s.foto()["ganancia"].clone();
+    assert_eq!(g["limitada_por_pico"], true);
+    let db = g["ganancia_db"].as_f64().unwrap();
+    assert!((db - (-20.0 * pico.log10())).abs() < 1e-9, "ganancia {db}");
+    comparar(&sono, &con_ganancia(&pcm, db), "limitada por el pico");
+    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"), "con el pico conocido no se recorta");
+    let pico_salida = s.foto()["metricas"]["nivel"]["pico"].as_f64().unwrap();
+    assert!(pico_salida <= 1.0 + 1e-12, "pico de salida {pico_salida}");
+}
+
+#[test]
+fn rg_va_antes_del_margen_y_del_remuestreo() {
+    let a = wav(44_100, 12_000, 8, None);
+    let pcm = decodificado_f64(&a, "wav");
+    let rg = 10f64.powf(-4.0 / 20.0);
+    let con_rg: Vec<f64> = pcm.iter().map(|v| v * rg).collect();
+    let s = con_plan(plan_mezclador());
+    let analisis = Analisis { pista_lufs: -14.0, pista_pico: Some(0.7), album_lufs: None, album_pico: None };
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav").con_ganancia(pedir_rg(ModoRg::Pista, Some(analisis))), Some(48_000));
+    esperar_fin(&s, h);
+    // ReplayGain → margen −1 dB → SoXR 44.1 → 48 kHz → 32 bits
+    comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&con_rg, SOXR, 44_100, 48_000), "RG antes del margen y de SoXR");
+    let c = s.foto()["conversiones"].clone();
+    let textos: Vec<&str> = c.as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    let i_rg = textos.iter().position(|t| t.starts_with("ReplayGain")).unwrap();
+    let i_margen = textos.iter().position(|t| t.starts_with("Margen")).unwrap();
+    assert!(i_rg < i_margen, "{textos:?}");
 }
