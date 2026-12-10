@@ -40,6 +40,7 @@ object ContextoInforme {
             am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
                 put(JSONObject().apply {
                     put("tipo", tipoDispositivo(d.type))
+                    put("nombre", nombreMostrado(d))
                     put("frecuencias", JSONArray(d.sampleRates.toList()))
                     put("canales", JSONArray(d.channelCounts.toList()))
                     put("codificaciones", JSONArray(d.encodings.map(::nombreCodificacion)))
@@ -61,6 +62,12 @@ object ContextoInforme {
         22 -> "PCM_32"
         else -> "CODIFICACION_$c"
     }
+
+    // Nombre para la interfaz: getProductName() limpio, o el tipo traducido si es genérico
+    fun nombreMostrado(d: AudioDeviceInfo) = ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, Build.MODEL)
+
+    // «FiiO KA3 · USB_DIADEMA»
+    fun describirSalida(d: AudioDeviceInfo) = "${nombreMostrado(d)} · ${tipoDispositivo(d.type)}"
 
     fun tipoDispositivo(tipo: Int) = when (tipo) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "BOCINA_INTERNA"

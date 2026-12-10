@@ -125,7 +125,7 @@ object InformeDiagnostico {
         appendLine("Mezclador de Android: ${v(audio, "frecuencia_salida_nativa", " Hz")} · ${v(audio, "frames_por_bufer_nativo")} frames por búfer")
         audio?.optJSONArray("dispositivos_salida")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { d ->
-                appendLine("  Salida ${d.optString("tipo")}: ${d.optJSONArray("frecuencias")?.join(", ")} Hz · ${d.optJSONArray("codificaciones")?.join(", ")?.replace("\"", "")}")
+                appendLine("  Salida ${d.textoONulo("nombre")?.let { "$it · " } ?: ""}${d.optString("tipo")}: ${d.optJSONArray("frecuencias")?.join(", ")} Hz · ${d.optJSONArray("codificaciones")?.join(", ")?.replace("\"", "")}")
             }
         }
         j.optJSONObject("cancion")?.let { appendLine("Canción: ${it.optString("titulo")} — ${it.optString("artista")}") }
