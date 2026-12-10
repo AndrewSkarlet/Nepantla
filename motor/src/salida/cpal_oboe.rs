@@ -104,6 +104,9 @@ pub fn abrir(
         capacidad_bufer_frames: None,
         latencia_estimada_ms: None,
         frecuencia_mezclador_sondeo: None,
+        // Oboe pide MEDIA / MUSIC por defecto, pero cpal no deja consultarlo
+        uso: None,
+        contenido: None,
         configuraciones_reportadas: reportadas,
         notas: vec!["cpal no permite consultar la configuración aceptada: esos valores quedan como desconocidos".into()],
     };

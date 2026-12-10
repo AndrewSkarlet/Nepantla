@@ -15,6 +15,10 @@ use serde::Serialize;
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
 
+pub mod codigos;
+pub mod liberacion;
+#[cfg(target_os = "android")]
+pub mod aaudio_ffi;
 #[cfg(target_os = "android")]
 pub mod aaudio;
 #[cfg(target_os = "android")]

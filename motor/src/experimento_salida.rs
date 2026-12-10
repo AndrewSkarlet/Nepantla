@@ -18,74 +18,15 @@
 
 use std::f64::consts::TAU;
 
-// ---------- Constantes de AAudio (aaudio/AAudio.h) ----------
-pub const FORMATO_I16: i32 = 1;
-pub const FORMATO_FLOTANTE: i32 = 2;
-pub const FORMATO_I32: i32 = 4;
-pub const RENDIMIENTO_NINGUNO: i32 = 10;
-pub const RENDIMIENTO_AHORRO: i32 = 11;
-pub const RENDIMIENTO_BAJA_LATENCIA: i32 = 12;
-pub const COMPARTIDO_EXCLUSIVO: i32 = 0;
-pub const COMPARTIDO_COMPARTIDO: i32 = 1;
-pub const USO_MEDIA: i32 = 1;
-pub const CONTENIDO_MUSICA: i32 = 2;
-pub const ERROR_DESCONECTADO: i32 = -899;
+// Constantes y nombres de AAudio: compartidos con el motor
+pub use crate::salida::codigos::*;
+pub use crate::salida::liberacion::{espera_necesaria, ESPERA_LIBERACION_MS};
 
 /// Frecuencia del tono de prueba (La 440 Hz) y su nivel (−20 dBFS)
 pub const TONO_HZ: f64 = 440.0;
 pub const TONO_AMPLITUD: f64 = 0.1;
 /// Subida suave al empezar, para que no truene
 const RAMPA_MS: f64 = 50.0;
-
-pub fn texto_formato(f: i32) -> String {
-    match f {
-        FORMATO_I16 => "ENTERO_16".into(),
-        FORMATO_FLOTANTE => "FLOTANTE_32".into(),
-        3 => "ENTERO_24_EMPACADO".into(),
-        FORMATO_I32 => "ENTERO_32".into(),
-        5 => "IEC61937".into(),
-        0 => "SIN_ESPECIFICAR".into(),
-        otro => format!("DESCONOCIDO_{otro}"),
-    }
-}
-
-pub fn texto_rendimiento(p: i32) -> String {
-    match p {
-        RENDIMIENTO_NINGUNO => "NINGUNO".into(),
-        RENDIMIENTO_AHORRO => "AHORRO_DE_ENERGIA".into(),
-        RENDIMIENTO_BAJA_LATENCIA => "BAJA_LATENCIA".into(),
-        otro => format!("DESCONOCIDO_{otro}"),
-    }
-}
-
-pub fn texto_compartido(m: i32) -> String {
-    match m {
-        COMPARTIDO_EXCLUSIVO => "EXCLUSIVO".into(),
-        COMPARTIDO_COMPARTIDO => "COMPARTIDO".into(),
-        otro => format!("DESCONOCIDO_{otro}"),
-    }
-}
-
-/// Nombre de AAUDIO_USAGE_* (los que importan aquí; el resto, con su número)
-pub fn texto_uso(u: i32) -> String {
-    match u {
-        USO_MEDIA => "MEDIA".into(),
-        14 => "GAME".into(),
-        0 => "SIN_ESPECIFICAR".into(),
-        otro => format!("USO_{otro}"),
-    }
-}
-
-pub fn texto_contenido(c: i32) -> String {
-    match c {
-        1 => "VOZ".into(),
-        CONTENIDO_MUSICA => "MUSICA".into(),
-        3 => "PELICULA".into(),
-        4 => "SONIFICACION".into(),
-        0 => "SIN_ESPECIFICAR".into(),
-        otro => format!("CONTENIDO_{otro}"),
-    }
-}
 
 /// Tono senoidal en f64 con subida suave. Lo usa solo el callback de audio.
 pub struct Tono {
@@ -218,19 +159,6 @@ pub fn bitacora() -> serde_json::Value {
     serde_json::Value::Array(BITACORA.lock().unwrap_or_else(|e| e.into_inner()).clone())
 }
 
-/// Android libera una salida directa DESPUÉS de que el flujo se cierra (en el G8, el hilo DIRECT
-/// se cerró 614 ms después de pedir la apertura siguiente). Como direct_pcm admite una sola salida
-/// abierta, abrir antes manda el flujo nuevo al mezclador. Margen: 1 s.
-pub const ESPERA_LIBERACION_MS: u64 = 1_000;
-
-/// Cuánto esperar antes de abrir: solo si el flujo anterior o el nuevo pasan de 192 kHz
-/// (los que pueden ocupar una salida directa) y el cierre fue hace menos de la espera.
-pub fn espera_necesaria(ms_desde_cierre: Option<u64>, frecuencia_anterior: u32, frecuencia_nueva: u32) -> u64 {
-    let Some(desde) = ms_desde_cierre else { return 0 };
-    let directa = frecuencia_anterior > 192_000 || frecuencia_nueva > 192_000;
-    if directa && desde < ESPERA_LIBERACION_MS { ESPERA_LIBERACION_MS - desde } else { 0 }
-}
-
 #[cfg(target_os = "android")]
 pub use android::{detener, estado, iniciar, pausar};
 
@@ -251,15 +179,16 @@ pub fn estado() -> serde_json::Value {
 #[cfg(target_os = "android")]
 mod android {
     use std::cell::UnsafeCell;
-    use std::ffi::{c_void, CStr};
+    use std::ffi::c_void;
     use std::sync::atomic::{AtomicI32, AtomicU64, Ordering::Relaxed};
     use std::sync::Mutex;
     use std::time::Instant;
 
-    use ndk_sys as ffi;
     use serde_json::{json, Value};
 
     use super::*;
+    use crate::salida::aaudio_ffi::{ffi, fijar, leer, texto_resultado};
+    use crate::salida::liberacion;
 
     /// Lo que comparte el callback con el resto. El tono solo lo toca el callback.
     struct DatosCallback {
@@ -285,8 +214,6 @@ mod android {
         pausado: bool,
     }
 
-    /// Último cierre (para esperar a que Android libere una salida directa)
-    static ULTIMO_CIERRE: Mutex<Option<(Instant, u32)>> = Mutex::new(None);
     /// Número de apertura (1, 2, 3…) desde que arrancó la app
     static APERTURAS: AtomicU64 = AtomicU64::new(0);
 
@@ -303,7 +230,7 @@ mod android {
                 ffi::AAudioStream_close(self.flujo);
                 drop(Box::from_raw(self.datos));
             }
-            *ULTIMO_CIERRE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), self.frecuencia));
+            liberacion::registrar_cierre(self.frecuencia);
             anotar("CERRADO", json!({
                 "apertura": self.apertura,
                 "frecuencia": self.frecuencia,
@@ -354,44 +281,6 @@ mod android {
         }));
     }
 
-    fn texto_resultado(r: i32) -> String {
-        unsafe {
-            let p = ffi::AAudio_convertResultToText(r);
-            if p.is_null() {
-                format!("{r}")
-            } else {
-                format!("{} ({r})", CStr::from_ptr(p).to_string_lossy())
-            }
-        }
-    }
-
-    /// Busca una función de libaaudio que puede no existir en este Android
-    unsafe fn simbolo(nombre: &CStr) -> *mut c_void {
-        libc::dlsym(libc::RTLD_DEFAULT, nombre.as_ptr())
-    }
-
-    type FijarEntero = unsafe extern "C" fn(*mut ffi::AAudioStreamBuilder, i32);
-    type LeerEntero = unsafe extern "C" fn(*mut ffi::AAudioStream) -> i32;
-
-    unsafe fn fijar(constructor: *mut ffi::AAudioStreamBuilder, nombre: &CStr, valor: i32) -> bool {
-        let f = simbolo(nombre);
-        if f.is_null() {
-            return false;
-        }
-        let f: FijarEntero = std::mem::transmute(f);
-        f(constructor, valor);
-        true
-    }
-
-    unsafe fn leer(flujo: *mut ffi::AAudioStream, nombre: &CStr) -> Option<i32> {
-        let f = simbolo(nombre);
-        if f.is_null() {
-            return None;
-        }
-        let f: LeerEntero = std::mem::transmute(f);
-        Some(f(flujo))
-    }
-
     fn error(codigo: &str, mensaje: String) -> Value {
         json!({"error": {"codigo": codigo, "mensaje": mensaje}})
     }
@@ -406,18 +295,14 @@ mod android {
         }
         detener();
         // Esperar a que Android libere la salida directa del flujo anterior
-        let cierre = *ULTIMO_CIERRE.lock().unwrap_or_else(|e| e.into_inner());
-        let espera = espera_necesaria(
-            cierre.map(|(t, _)| t.elapsed().as_millis() as u64),
-            cierre.map(|(_, f)| f).unwrap_or(0),
-            p.frecuencia,
-        );
+        // (vale también si el flujo anterior era del motor de reproducción)
+        let espera = liberacion::pendiente_para(p.frecuencia);
         if espera > 0 {
             anotar("ESPERA", json!({
                 "apertura": apertura, "espera_ms": espera, "frecuencia": p.frecuencia,
                 "motivo": "El flujo anterior se cerró hace poco: Android aún puede tener ocupada la salida directa",
             }));
-            std::thread::sleep(std::time::Duration::from_millis(espera));
+            liberacion::esperar_antes_de_abrir(p.frecuencia);
         }
         anotar("APERTURA_PEDIDA", json!({
             "apertura": apertura,
@@ -628,20 +513,6 @@ mod android {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-
-    #[test]
-    fn espera_solo_tras_cerrar_una_salida_que_puede_ser_directa() {
-        // Sin cierre previo: no se espera
-        assert_eq!(espera_necesaria(None, 0, 384_000), 0);
-        // Caso del G8: 352.8 kHz cerrado hace 50 ms y se pide 384 kHz
-        assert_eq!(espera_necesaria(Some(50), 352_800, 384_000), ESPERA_LIBERACION_MS - 50);
-        // Solo el nuevo es alto
-        assert_eq!(espera_necesaria(Some(200), 48_000, 384_000), ESPERA_LIBERACION_MS - 200);
-        // Ya pasó el tiempo
-        assert_eq!(espera_necesaria(Some(1_500), 384_000, 384_000), 0);
-        // Mezclador a mezclador: no hace falta
-        assert_eq!(espera_necesaria(Some(10), 48_000, 96_000), 0);
-    }
 
     #[test]
     fn bitacora_anota_con_hora_y_se_limita() {
