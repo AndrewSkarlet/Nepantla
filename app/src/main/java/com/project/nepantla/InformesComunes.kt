@@ -32,8 +32,10 @@ object ContextoInforme {
 
     fun datosAudio(context: Context) = JSONObject().apply {
         val am = context.getSystemService(AudioManager::class.java)
-        put("frecuencia_salida_nativa", am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: JSONObject.NULL)
-        put("frames_por_bufer_nativo", am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: JSONObject.NULL)
+        // Del caché: no se pregunta a Android en cada informe
+        val mezclador = PropiedadesAudio.mezclador(context)
+        put("frecuencia_salida_nativa", mezclador.hz ?: JSONObject.NULL)
+        put("frames_por_bufer_nativo", mezclador.framesPorBufer ?: JSONObject.NULL)
         put("dispositivos_salida", JSONArray().apply {
             am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
                 put(JSONObject().apply {

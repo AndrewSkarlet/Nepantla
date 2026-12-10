@@ -155,11 +155,15 @@ pub struct PeticionExperimento {
     pub frecuencia: u32,
     pub formato: i32,
     pub rendimiento: i32,
+    /// AAUDIO_CONTENT_TYPE_*; 0 = no se fija (AAudio usa MUSIC: no existe UNKNOWN en AAudio)
+    pub contenido: i32,
+    /// AAUDIO_SHARING_MODE_* (exclusivo = MMAP si Android lo concede; pide baja latencia)
+    pub compartido: i32,
 }
 
 impl PeticionExperimento {
     /// Valida lo que llega por JNI. Solo se aceptan los formatos del experimento.
-    pub fn desde(frecuencia: i32, formato: i32, rendimiento: i32) -> Result<Self, String> {
+    pub fn desde(frecuencia: i32, formato: i32, rendimiento: i32, contenido: i32, compartido: i32) -> Result<Self, String> {
         if !(8_000..=768_000).contains(&frecuencia) {
             return Err(format!("Frecuencia fuera de rango: {frecuencia} Hz"));
         }
@@ -169,7 +173,13 @@ impl PeticionExperimento {
         if ![RENDIMIENTO_NINGUNO, RENDIMIENTO_AHORRO, RENDIMIENTO_BAJA_LATENCIA].contains(&rendimiento) {
             return Err(format!("Modo de rendimiento no previsto: {rendimiento}"));
         }
-        Ok(Self { frecuencia: frecuencia as u32, formato, rendimiento })
+        if contenido != 0 && contenido != CONTENIDO_MUSICA {
+            return Err(format!("Tipo de contenido no previsto: {contenido}"));
+        }
+        if compartido != COMPARTIDO_COMPARTIDO && compartido != COMPARTIDO_EXCLUSIVO {
+            return Err(format!("Modo compartido no previsto: {compartido}"));
+        }
+        Ok(Self { frecuencia: frecuencia as u32, formato, rendimiento, contenido, compartido })
     }
 }
 
@@ -328,11 +338,13 @@ mod android {
             ffi::AAudioStreamBuilder_setFormat(constructor, p.formato);
             ffi::AAudioStreamBuilder_setSampleRate(constructor, p.frecuencia as i32);
             ffi::AAudioStreamBuilder_setChannelCount(constructor, canales as i32);
-            ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
+            ffi::AAudioStreamBuilder_setSharingMode(constructor, p.compartido);
             ffi::AAudioStreamBuilder_setPerformanceMode(constructor, p.rendimiento);
             // API 28: uso y contenido (regla 1) y una sesión propia para hallar la pista en el dump
             let uso_fijado = fijar(constructor, c"AAudioStreamBuilder_setUsage", USO_MEDIA);
-            let contenido_fijado = fijar(constructor, c"AAudioStreamBuilder_setContentType", CONTENIDO_MUSICA);
+            // contenido 0: no se llama (AAudio lo toma como MUSIC; UNKNOWN no existe en AAudio)
+            let contenido_fijado = p.contenido == 0
+                || fijar(constructor, c"AAudioStreamBuilder_setContentType", p.contenido);
             let sesion_pedida = fijar(constructor, c"AAudioStreamBuilder_setSessionId", 0 /* ALLOCATE */);
             ffi::AAudioStreamBuilder_setDataCallback(constructor, Some(al_pedir_datos), datos as *mut c_void);
             ffi::AAudioStreamBuilder_setErrorCallback(constructor, Some(al_fallar), datos as *mut c_void);
@@ -371,6 +383,12 @@ mod android {
                 notas.push(format!("Se pidieron {} Hz y AAudio aceptó {frecuencia} Hz: el tono se genera a esa frecuencia", p.frecuencia));
                 (*(*datos).tono.get()) = Tono::nuevo(frecuencia.max(1) as u32);
             }
+            if p.contenido == 0 {
+                notas.push("AAudio no tiene contenido UNKNOWN: sin fijarlo, Android usa MUSIC".into());
+            }
+            if p.compartido == COMPARTIDO_EXCLUSIVO && ffi::AAudioStream_getSharingMode(flujo) != COMPARTIDO_EXCLUSIVO {
+                notas.push("Se pidió modo exclusivo (MMAP) y Android lo negó: va compartido".into());
+            }
             if !uso_fijado || !contenido_fijado {
                 notas.push("Android anterior a 9: no se pudo fijar el uso MEDIA ni el contenido MUSICA".into());
             }
@@ -390,9 +408,9 @@ mod android {
                     "formato": texto_formato(p.formato),
                     "canales": canales,
                     "rendimiento": texto_rendimiento(p.rendimiento),
-                    "modo_compartido": "COMPARTIDO",
+                    "modo_compartido": texto_compartido(p.compartido),
                     "uso": if uso_fijado { Value::from("MEDIA") } else { Value::Null },
-                    "contenido": if contenido_fijado { Value::from("MUSICA") } else { Value::Null },
+                    "contenido": if p.contenido == 0 { Value::from("SIN_FIJAR") } else if contenido_fijado { Value::from(texto_contenido(p.contenido)) } else { Value::Null },
                 },
                 "aceptado": {
                     "frecuencia": frecuencia,
@@ -515,10 +533,16 @@ mod pruebas {
 
     #[test]
     fn peticion_valida_lo_que_llega_por_jni() {
-        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, RENDIMIENTO_NINGUNO).is_ok());
-        assert!(PeticionExperimento::desde(44_100, FORMATO_FLOTANTE, RENDIMIENTO_BAJA_LATENCIA).is_ok());
-        assert!(PeticionExperimento::desde(0, FORMATO_I32, RENDIMIENTO_NINGUNO).is_err());
-        assert!(PeticionExperimento::desde(96_000, FORMATO_I16, RENDIMIENTO_NINGUNO).is_err());
-        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, 99).is_err());
+        let m = CONTENIDO_MUSICA;
+        let c = COMPARTIDO_COMPARTIDO;
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, RENDIMIENTO_NINGUNO, m, c).is_ok());
+        assert!(PeticionExperimento::desde(44_100, FORMATO_FLOTANTE, RENDIMIENTO_BAJA_LATENCIA, m, c).is_ok());
+        assert!(PeticionExperimento::desde(352_800, FORMATO_I32, RENDIMIENTO_NINGUNO, 0, c).is_ok());
+        assert!(PeticionExperimento::desde(384_000, FORMATO_I32, RENDIMIENTO_BAJA_LATENCIA, m, COMPARTIDO_EXCLUSIVO).is_ok());
+        assert!(PeticionExperimento::desde(0, FORMATO_I32, RENDIMIENTO_NINGUNO, m, c).is_err());
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I16, RENDIMIENTO_NINGUNO, m, c).is_err());
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, 99, m, c).is_err());
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, RENDIMIENTO_NINGUNO, 3, c).is_err());
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, RENDIMIENTO_NINGUNO, m, 7).is_err());
     }
 }
