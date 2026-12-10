@@ -81,14 +81,15 @@ object MotorNepantla {
     @Volatile var ultimaSesion: Long = -1
         private set
 
-    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = ""): String? =
-        reproducirUri(context, cancion.uri, backend, exclusivo, remuestreo, plan = plan)
+    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
+        reproducirUri(context, cancion.uri, backend, exclusivo, remuestreo, plan = plan, ganancia = ganancia)
 
     // `token`: número con el que la app reconoce esta pista en la foto del motor (0 = sin token).
     // `plan`: JSON del plan de salida del detector (ReglaSalida.Plan.aJson); vacío = sin plan.
+    // `ganancia`: petición de ReplayGain de la pista (Sonoridad.peticion); vacío = sin ReplayGain.
     fun reproducirUri(
         context: Context, uri: android.net.Uri, backend: Backend, exclusivo: Boolean,
-        remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = ""
+        remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = "", ganancia: String = ""
     ): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
@@ -97,7 +98,7 @@ object MotorNepantla {
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
             // El modo exclusivo solo existe en AAudio directo
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson(), plan, token))
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson(), plan, ganancia, token))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -115,12 +116,12 @@ object MotorNepantla {
 
     // Gapless: el motor abre la pista siguiente en segundo plano mientras suena la actual.
     // Devuelve null si se pidió, o el motivo si no se pudo ni pedir.
-    fun prepararSiguiente(context: Context, uri: android.net.Uri, token: Long): String? {
+    fun prepararSiguiente(context: Context, uri: android.net.Uri, token: Long, ganancia: String = ""): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
             val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: return "Android no pudo abrir el archivo"
-            val r = JSONObject(nativePrepararSiguiente(descriptor.detachFd(), extensionDeUri(context, uri), token))
+            val r = JSONObject(nativePrepararSiguiente(descriptor.detachFd(), extensionDeUri(context, uri), ganancia, token))
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
             e.message ?: "Error desconocido"
@@ -129,6 +130,13 @@ object MotorNepantla {
 
     // false = el decodificador ya entró en la pista siguiente (hay que reiniciar la sesión)
     fun cancelarSiguiente(): Boolean = !disponible || runCatching { nativeCancelarSiguiente() }.getOrDefault(true)
+
+    // Análisis EBU R128 de un archivo sin etiquetas (llamar en un hilo de fondo: decodifica
+    // todo el archivo). JSON de replaygain::ResultadoAnalisis o {"error": …}. Nunca escribe.
+    fun analizarSonoridad(fd: Int, extension: String): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeAnalizarSonoridad(fd, extension)) }.getOrNull()
+
+    fun extensionDeArchivo(context: Context, uri: android.net.Uri): String = extensionDeUri(context, uri)
 
     private fun extensionDeUri(context: Context, uri: android.net.Uri): String {
         val mime = context.contentResolver.getType(uri)?.substringAfter('/') ?: ""
@@ -259,9 +267,10 @@ object MotorNepantla {
     }
 
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, token: Long): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, ganancia: String, token: Long): String
+    @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
-    @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, token: Long): String
+    @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()

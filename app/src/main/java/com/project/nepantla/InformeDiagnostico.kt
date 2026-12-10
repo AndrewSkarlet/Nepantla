@@ -150,7 +150,11 @@ object InformeDiagnostico {
             }
             rem.textoONulo("nota")?.let { appendLine("  Nota: $it") }
         }
-        appendLine("DSP: no implementado (sin procesamiento)")
+        appendLine("ReplayGain: ${textoGanancia(motor.optJSONObject("remuestreo")?.optJSONObject("ganancia"))}")
+        motor.optJSONObject("remuestreo")?.optJSONObject("ganancia")?.let { g ->
+            appendLine("  Modo ${g.optString("modo")} · preamp ${g.optDouble("preamp_db")} dB · referencia ${g.optDouble("referencia_lufs")} LUFS · pico ${if (g.isNull("pico")) "desconocido" else g.optDouble("pico").toString()}")
+            g.textoONulo("fuente")?.let { appendLine("  Fuente: $it") }
+        }
         appendLine("Salida (${v(salida, "backend")}):")
         appendLine("  Frecuencia pedida ${v(salida, "frecuencia_solicitada", " Hz")} · aceptada ${v(salida, "frecuencia_aceptada", " Hz")}")
         appendLine("  Formato pedido ${v(salida, "formato_solicitado")} · aceptado ${v(salida, "formato_aceptado")}")

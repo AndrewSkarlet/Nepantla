@@ -107,6 +107,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun calcularPlan(): ReglaSalida.Plan? =
         runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta) }.getOrNull()
 
+    // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal)
+    private fun ganancia(el: Elemento): String =
+        Sonoridad.peticion(el.item.mediaId.toLongOrNull(), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+
+    // Core dijo que la pista que suena no trae etiquetas: se analiza (y su álbum) en segundo plano
+    private fun revisarGanancia(g: org.json.JSONObject?) {
+        if (g == null || g.optString("origen") != "NINGUNO" || g.optBoolean("tiene_etiquetas")) return
+        val el = tokens[tokenActual] ?: return
+        val id = el.item.mediaId.toLongOrNull() ?: return
+        val uri = el.item.localConfiguration?.uri ?: return
+        Sonoridad.pedirAnalisis(id, uri, el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+    }
+
     private fun registrarPlan(plan: ReglaSalida.Plan) {
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
             "Ruta ${plan.ruta.name.lowercase()}: ${plan.motivo}", OrigenDiag.AUTOMATICO,
@@ -159,6 +172,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         )
         principal.post(sondeo)
         DiagnosticoReproduccion.resolverToken = { t -> tokens[t]?.item?.mediaId }
+        // Cambiar ReplayGain en Ajustes se oye ya: la canción se reabre donde va
+        AjustesAudio.alCambiarGanancia = { principal.post { if (sesionPropia >= 0 && !liberado) reiniciarActual("AJUSTE_REPLAYGAIN") } }
     }
 
     private fun revisarMotor() {
@@ -178,7 +193,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
-        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"))
+        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"))
+        revisarGanancia(e.optJSONObject("ganancia"))
         // ¿Cambió un dispositivo de salida (o el ajuste de frecuencia directa)? Si la salida que
         // toca es otra, se reabre en la misma posición (respetando la pausa)
         val generacion = PropiedadesAudio.generacion.value
@@ -253,7 +269,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (esperado == null) return
         val uri = esperado.item.localConfiguration?.uri ?: return
         val token = nuevoToken(esperado)
-        val error = MotorNepantla.prepararSiguiente(context, uri, token)
+        val error = MotorNepantla.prepararSiguiente(context, uri, token, ganancia(esperado))
         if (error == null) {
             siguientePedido = token to esperado
         } else {
@@ -501,7 +517,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         generacionPlan = generacion
         enCache?.let { registrarPlan(it) }
         val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO, exclusivo = false,
-            remuestreo = configRemuestreo(), token = token, plan = enCache?.aJson() ?: MotorNepantla.PLAN_PENDIENTE)
+            remuestreo = configRemuestreo(), token = token, plan = enCache?.aJson() ?: MotorNepantla.PLAN_PENDIENTE,
+            ganancia = ganancia(el))
         if (error != null) {
             // Ni siquiera se pudo pasar el archivo al motor (Android no lo abrió)
             RegistroErrores.anotar(context, "Motor Nepantla no pudo abrir «${el.item.mediaMetadata.title}»: $error")
@@ -705,6 +722,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         principal.removeCallbacks(sondeo)
         DiagnosticoReproduccion.resolverToken = null
         liberado = true
+        AjustesAudio.alCambiarGanancia = null
         hiloPlan.shutdown()
         cerrarSesion("LIBERADO")
         RutaSalidaActual.limpiar()

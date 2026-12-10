@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.ClipData
 import androidx.compose.ui.platform.ClipEntry
@@ -208,6 +209,58 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 RutaSalidaActual.texto?.let {
                     Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+                }
+                // ----- ReplayGain (bloque 4) -----
+                Text("ReplayGain", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val modosRg = ModoRg.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modosRg.forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = AjustesAudio.modoRg == m,
+                            onClick = { AjustesAudio.cambiarModoRg(m) },
+                            shape = SegmentedButtonDefaults.itemShape(i, modosRg.size)
+                        ) { Text(m.nombre) }
+                    }
+                }
+                Text(
+                    when (AjustesAudio.modoRg) {
+                        ModoRg.ALBUM -> "Ganancia del álbum (si falta, la de la pista): respeta las diferencias entre canciones"
+                        ModoRg.PISTA -> "Ganancia de cada pista: todas suenan parejo"
+                        ModoRg.APAGADO -> "Sin ReplayGain: Core no aplica ninguna ganancia"
+                    } + ". Sin etiquetas, Core mide la sonoridad (EBU R128) en segundo plano y la usa desde la siguiente reproducción; nunca se escribe en tus archivos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                if (AjustesAudio.modoRg != ModoRg.APAGADO) {
+                    val preamp = AjustesAudio.preampRg
+                    Text(
+                        "Preamp: " + String.format(java.util.Locale.US, "%+.1f dB", preamp).replace('-', '−'),
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 10.dp)
+                    )
+                    Slider(
+                        value = preamp.toFloat(),
+                        onValueChange = { AjustesAudio.cambiarPreampRg(it.toDouble()) },
+                        valueRange = PREAMP_RG_MIN.toFloat()..PREAMP_RG_MAX.toFloat(),
+                        steps = 23 // pasos de 0.5 dB
+                    )
+                    Text("Nivel de referencia", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        REFERENCIAS_RG.forEach { r ->
+                            FilterChip(
+                                selected = AjustesAudio.referenciaRg == r,
+                                onClick = { AjustesAudio.cambiarReferenciaRg(r) },
+                                label = { Text(String.format(java.util.Locale.US, "%.0f LUFS", r).replace('-', '−')) }
+                            )
+                        }
+                    }
+                    Text(
+                        "−18 LUFS es el de ReplayGain 2.0 (el de las etiquetas). Con la protección de pico, la ganancia nunca hace pasar de 0 dBFS. El volumen del sistema no cambia.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp, top = 4.dp)
+                    )
                 }
             }
         }

@@ -187,6 +187,48 @@ lo más probable son toques repetidos antes de que el botón se deshabilitara.
   aparte detecta y lo entrega con `nativeFijarPlan`. La revisión al cambiar de dispositivo
   también corre en ese hilo.
 
+## Bloque 4: ReplayGain en Core
+
+**Etiquetas.** Core las lee al abrir la pista (`motor/src/replaygain.rs`):
+
+| Contenedor | Etiquetas |
+|---|---|
+| FLAC, Ogg Vorbis | `REPLAYGAIN_TRACK_GAIN/PEAK`, `REPLAYGAIN_ALBUM_GAIN/PEAK` |
+| MP3 | ID3v2 `TXXX:REPLAYGAIN_*` o APEv2 |
+| M4A | átomos libres `----:com.apple.iTunes:REPLAYGAIN_*` |
+| Ogg Opus | `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` (Q7.8, referencia −23 LUFS) |
+| WAV | bloque RIFF `id3 ` con `TXXX:REPLAYGAIN_*` |
+
+La ganancia de una etiqueta se lleva de su referencia a la elegida: `g + ref − ref_etiqueta`. RG 2.0 usa −18 LUFS y R128 usa −23 LUFS.
+
+**Modos.**
+- Álbum (predeterminado): usa el valor de álbum y, si falta, el de pista.
+- Pista.
+- Apagado.
+
+El preamp va de −6 a +6 dB y la referencia puede ser −23, −18, −16 o −14 LUFS.
+
+**Sin etiquetas.**
+- La app pide a Core un análisis EBU R128 (crate `ebur128`: integrada, pico real y pico de muestra) en un hilo de prioridad mínima.
+- Guarda el resultado en su propia base `nepantla_sonoridad.db`, por id de MediaStore. Nunca escribe en los archivos del usuario.
+- El análisis se usa desde la siguiente reproducción.
+- El valor de álbum existe solo cuando están analizadas todas las pistas del álbum que conoce MediaStore. Se calcula como la media de potencia ponderada por duración, una aproximación de la integrada del álbum que no repite el compuerteo sobre todos los bloques juntos.
+
+**Dónde se aplica.**
+- La ganancia va en f64, justo después de la decodificación y antes del margen de −1 dB y de SoXR.
+- Protección de pico: si se conoce el pico (de la etiqueta o del análisis), la ganancia se limita para que el pico no supere 0 dBFS.
+- El volumen del sistema no cambia. ReplayGain es la única ganancia de Core además del margen.
+- En la ruta directa también se aplica: es una ganancia por pista, no un control de volumen.
+
+**Dónde se ve.**
+- La píldora añade «RG» cuando hay ganancia aplicada.
+- Ajustes tiene la sección ReplayGain.
+- El Laboratorio muestra la fila «ReplayGain» en Resumen y la etapa ReplayGain en Pipeline.
+- El informe exportado incluye la línea «ReplayGain» con modo, preamp, referencia, pico y fuente.
+- La bitácora registra el evento `GANANCIA_APLICADA`.
+
+**Límite conocido.** Core todavía no decodifica Opus. Las etiquetas R128 se leen y tienen pruebas, pero reproducir `.opus` queda para un bloque siguiente.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,

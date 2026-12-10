@@ -28,6 +28,7 @@ class PlaybackService : MediaSessionService() {
         super.onCreate()
         AjustesAudio.iniciar(this)
         MotorNepantla.iniciar(this)
+        Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
         DiagnosticoReproduccion.iniciar(this)
         val player = crearReproductor()
         mediaSession = MediaSession.Builder(this, player)
