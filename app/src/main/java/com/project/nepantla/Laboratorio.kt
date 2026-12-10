@@ -120,6 +120,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     // Sesión que lanzó el Laboratorio (al salir solo se detiene esa, no la del reproductor)
     var sesionLab by remember { mutableLongStateOf(-1L) }
     val eventos = remember { mutableStateListOf<JSONObject>() }
+    // Frecuencia de la canción actual (la familia 44.1/48 del detector de salida)
+    val frecuenciaCancion by produceState<Int?>(null, cancion?.id) {
+        value = cancion?.let { runCatching { infoDeAudio(context, it.id)?.tasaHz }.getOrNull() }
+    }
     var ultimoEvento by remember { mutableLongStateOf(0L) }
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
@@ -228,7 +232,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
                         3 -> Desplazable { Formatos(foto) }
                         4 -> Desplazable {
-                            PestanaSalidaDirecta(antesDeProbar = {
+                            PestanaSalidaDirecta(frecuenciaArchivo = frecuenciaCancion, antesDeProbar = {
                                 acciones?.pausar() // Que el reproductor no suene encima
                                 val propia = sesionLab
                                 alcance.launch(Dispatchers.IO) { MotorNepantla.detenerSi(propia) }

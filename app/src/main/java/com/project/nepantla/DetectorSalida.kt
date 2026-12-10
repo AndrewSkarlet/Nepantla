@@ -1,0 +1,204 @@
+package com.project.nepantla
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import org.json.JSONArray
+import org.json.JSONObject
+
+// ---------- Nepantla 0.12.0 · bloque 2: detector de salida ----------
+//
+// Decide ANTES de abrir la salida (abrir AAudio a más de 192 kHz no garantiza
+// DIRECT: el Motorola lo acepta y lo remuestrea en el mezclador). Lee:
+//  - AudioManager.getDirectProfilesForAttributes(MEDIA/MUSIC) (Android 13+)
+//  - la frecuencia del mezclador (propiedad del primario y sondeo AAudio de la ruta actual)
+//  - el dispositivo de salida
+// Todo va por PropiedadesAudio: se consulta una vez y otra si cambia un dispositivo.
+// Todavía no toca el motor de reproducción: la propuesta se prueba en el Laboratorio.
+
+// Regla pura (sin Android): la usan el Laboratorio y las pruebas unitarias
+object ReglaSalida {
+    // Códigos de AudioFormat.ENCODING_* (constantes públicas de Android)
+    const val PCM_16 = 2
+    const val PCM_8 = 3
+    const val PCM_FLOTANTE = 4
+    const val PCM_24_EMPACADO = 21
+    const val PCM_32 = 22
+
+    const val MAX_SIN_FLAG_DIRECT = 192_000 // SAMPLE_RATE_HZ_MAX de AudioPolicyManager
+    const val ALTA_44 = 352_800
+    const val ALTA_48 = 384_000
+
+    data class Perfil(val codificacion: Int, val frecuencias: List<Int>, val mascarasCanales: List<Int>)
+
+    enum class Ruta { DIRECTA, MEZCLADOR }
+
+    data class Propuesta(
+        val ruta: Ruta,
+        val frecuencia: Int,
+        val formato: ExperimentoSalida.Formato,
+        val rendimiento: ExperimentoSalida.Rendimiento,
+        val volumenEnCore: Boolean,
+        val motivos: List<String>,
+        val advertencias: List<String>
+    )
+
+    fun esPcm(c: Int) = c == PCM_16 || c == PCM_8 || c == PCM_FLOTANTE || c == PCM_24_EMPACADO || c == PCM_32
+
+    // Familia por la frecuencia del archivo: 44.1 kHz y sus múltiplos (11025 Hz) frente a la de 48
+    fun esFamilia44(frecuenciaArchivo: Int) = frecuenciaArchivo > 0 && frecuenciaArchivo % 11_025 == 0
+
+    /**
+     * @param perfiles lo que devolvió getDirectProfilesForAttributes; null si no se pudo consultar (Android < 13)
+     * @param mezcladorHz frecuencia del mezclador de la ruta actual (null = desconocida)
+     * @param familia44 true si el archivo es de la familia de 44.1 kHz
+     */
+    fun proponer(perfiles: List<Perfil>?, mezcladorHz: Int?, familia44: Boolean): Propuesta {
+        val motivos = mutableListOf<String>()
+        val advertencias = mutableListOf<String>()
+        val objetivo = if (familia44) ALTA_44 else ALTA_48
+
+        // Solo cuenta PCM de 32 bits: es lo que se comprobó en el dump (AAudio I32)
+        val altas = perfiles.orEmpty()
+            .filter { it.codificacion == PCM_32 }
+            .flatMap { it.frecuencias }
+            .filter { it > MAX_SIN_FLAG_DIRECT }
+            .toSortedSet()
+
+        when {
+            perfiles == null -> motivos += "Android anterior a 13: no se pueden consultar los perfiles directos"
+            perfiles.isEmpty() -> {
+                motivos += "Android no anuncia perfiles directos para MEDIA/MÚSICA en este dispositivo"
+                advertencias += "La lista también sale vacía si hay un efecto activo que no se puede descargar al hardware (p. ej. un ecualizador)"
+            }
+            altas.isEmpty() -> motivos += "Hay perfiles directos, pero ninguno PCM de 32 bits a más de 192 kHz"
+        }
+
+        if (altas.isNotEmpty()) {
+            val frecuencia = when {
+                objetivo in altas -> objetivo
+                // Si la de la familia no está, la más alta disponible hasta 384 kHz
+                else -> altas.filter { it <= ALTA_48 }.maxOrNull() ?: altas.first()
+            }
+            motivos += "Perfil directo PCM 32 bits a ${altas.joinToString { textoKhz(it) }}: por encima de 192 kHz Android busca salida directa sin pedir el flag DIRECT"
+            motivos += "Core sobremuestrea con SoXR a ${textoKhz(frecuencia)}" +
+                if (frecuencia == objetivo) " (familia de ${if (familia44) "44.1" else "48"} kHz)" else " (no hay ${textoKhz(objetivo)} en el perfil)"
+            motivos += "Sin volumen digital en Core: el volumen lo aplica el hardware"
+            // La lista mezcla los perfiles de todas las salidas directas. Un perfil PCM 32 que solo
+            // tiene 176.4/352.8 kHz es la firma de una salida DoP (en el G8, «dop»)
+            val pareceDop = perfiles.orEmpty().any { p ->
+                p.codificacion == PCM_32 && p.frecuencias.isNotEmpty() && p.frecuencias.all { it == 176_400 || it == ALTA_44 }
+            }
+            if (frecuencia == ALTA_44 && pareceDop) {
+                advertencias += "352.8 kHz también lo anuncia un perfil tipo DoP; en el G8 gana direct_pcm (verificado con dumpsys)"
+            }
+            return Propuesta(Ruta.DIRECTA, frecuencia, ExperimentoSalida.Formato.ENTERO_32,
+                ExperimentoSalida.Rendimiento.NINGUNO, volumenEnCore = false, motivos, advertencias)
+        }
+
+        val frecuencia = mezcladorHz ?: 48_000
+        if (mezcladorHz == null) advertencias += "No se pudo leer la frecuencia del mezclador: se supone 48 kHz"
+        motivos += "Mezclador a ${textoKhz(frecuencia)}: Core remuestrea con SoXR a esa frecuencia exacta"
+        motivos += "Entero de 32 bits: es el formato del mezclador del Motorola (HAL y procesamiento PCM_32); " +
+            "si el mezclador procesa en float, la conversión desde 32 bits no pierde nada audible"
+        motivos += "Baja latencia (FAST): nunca deep_buffer"
+        motivos += "Volumen en Core (f64); Android aplica además el volumen del sistema en el mezclador"
+        return Propuesta(Ruta.MEZCLADOR, frecuencia, ExperimentoSalida.Formato.ENTERO_32,
+            ExperimentoSalida.Rendimiento.BAJA_LATENCIA, volumenEnCore = true, motivos, advertencias)
+    }
+
+    fun textoPerfil(p: Perfil): String {
+        val frecuencias = if (p.frecuencias.isEmpty()) "cualquier frecuencia" else p.frecuencias.joinToString { textoKhz(it) }
+        val canales = p.mascarasCanales.map { m ->
+            when (m) { 0x4 -> "mono"; 0xC -> "estéreo"; else -> "máscara 0x${Integer.toHexString(m)}" }
+        }.distinct().ifEmpty { listOf("canales sin especificar") }.joinToString()
+        return "$frecuencias · $canales"
+    }
+}
+
+object DetectorSalida {
+    // Lo que se leyó de Android (se vuelve a leer al cambiar de dispositivo)
+    data class Deteccion(
+        val sdk: Int,
+        val dispositivo: JSONObject?,
+        val perfiles: List<ReglaSalida.Perfil>?,
+        val mezcladorPropiedadHz: Int?,
+        val mezcladorSondeoHz: Int?,
+        val framesPorBufer: Int?,
+        val mezclaUsb: List<String>?
+    ) {
+        val mezcladorHz: Int? get() = mezcladorSondeoHz ?: mezcladorPropiedadHz
+    }
+
+    private fun atributos() = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+
+    // Llamar fuera del hilo principal (binder y un flujo AAudio de sondeo)
+    fun detectar(context: Context): Deteccion = PropiedadesAudio.recordar(context, "deteccion") {
+        val am = context.getSystemService(AudioManager::class.java)
+        val mezclador = PropiedadesAudio.mezclador(context)
+        // El dispositivo al que va MEDIA ahora (Android 13+)
+        val dispositivo: AudioDeviceInfo? = when {
+            am == null -> null
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
+                runCatching { am.getAudioDevicesForAttributes(atributos()).firstOrNull()?.let { d ->
+                    am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == d.type && it.address == d.address }
+                } }.getOrNull()
+            else -> null
+        }
+        val perfiles = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && am != null) {
+            runCatching {
+                am.getDirectProfilesForAttributes(atributos()).map { p ->
+                    ReglaSalida.Perfil(p.format, p.sampleRates.toList(), p.channelMasks.toList())
+                }
+            }.getOrNull()
+        } else null
+        val mezclaUsb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && am != null && dispositivo != null &&
+            (dispositivo.type == AudioDeviceInfo.TYPE_USB_HEADSET || dispositivo.type == AudioDeviceInfo.TYPE_USB_DEVICE)
+        ) {
+            runCatching {
+                am.getSupportedMixerAttributes(dispositivo).map { m ->
+                    "${ContextoInforme.nombreCodificacion(m.format.encoding)} · ${textoKhz(m.format.sampleRate)}" +
+                        if (m.mixerBehavior == android.media.AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT) " · bit-perfect" else ""
+                }.distinct()
+            }.getOrNull()
+        } else null
+        Deteccion(
+            sdk = Build.VERSION.SDK_INT,
+            dispositivo = dispositivo?.let { d ->
+                JSONObject().put("id", d.id).put("tipo", ContextoInforme.tipoDispositivo(d.type))
+                    .put("nombre", d.productName?.toString() ?: "")
+            },
+            perfiles = perfiles,
+            mezcladorPropiedadHz = mezclador.hz,
+            mezcladorSondeoHz = MotorNepantla.sondearMezclador(),
+            framesPorBufer = mezclador.framesPorBufer,
+            mezclaUsb = mezclaUsb
+        )
+    }
+
+    fun aJson(d: Deteccion, p: ReglaSalida.Propuesta) = JSONObject().apply {
+        put("sdk", d.sdk)
+        put("dispositivo", d.dispositivo ?: JSONObject.NULL)
+        put("perfiles_directos", d.perfiles?.let { lista ->
+            JSONArray(lista.map { JSONObject().put("formato", ContextoInforme.nombreCodificacion(it.codificacion))
+                .put("frecuencias", JSONArray(it.frecuencias)).put("mascaras_canales", JSONArray(it.mascarasCanales)) })
+        } ?: JSONObject.NULL)
+        put("mezclador_propiedad_hz", d.mezcladorPropiedadHz ?: JSONObject.NULL)
+        put("mezclador_sondeo_hz", d.mezcladorSondeoHz ?: JSONObject.NULL)
+        put("mezcla_usb", d.mezclaUsb?.let { JSONArray(it) } ?: JSONObject.NULL)
+        put("propuesta", JSONObject().apply {
+            put("ruta", p.ruta.name)
+            put("frecuencia", p.frecuencia)
+            put("formato", p.formato.name)
+            put("rendimiento", p.rendimiento.name)
+            put("volumen_en_core", p.volumenEnCore)
+            put("motivos", JSONArray(p.motivos))
+            put("advertencias", JSONArray(p.advertencias))
+        })
+    }
+}
