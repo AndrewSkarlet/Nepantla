@@ -1,0 +1,1549 @@
+Start begin: 12-09 17:33:02.988
+Start end:   12-09 17:33:09.412
+Now:         12-10 00:03:25.541
+Notification Clients:
+   pid    uid  name
+  1594   1041  audioserver
+  1826   1013  media
+  2108   1000  android.uid.system
+  2657  10365  android.uid.systemui
+  2773   1001  android.uid.phone
+  2784  10367  com.dolby.daxservice
+  4238  10423  com.openai.chatgpt
+  6426  99000  com.google.android.googlequicksearchbox
+ 13616  10465  org.telegram.messenger
+ 19373  10445  com.duolingo
+ 29317  10513  com.project.nepantla
+Global session refs:
+  session  cnt     pid    uid  name
+     1913    1   13616  10465  org.telegram.messenger
+     4913    1    2657  10365  android.uid.systemui
+     5489    1   19373  10445  com.duolingo
+     5513    1   19373  10445  com.duolingo
+     5521    1   19373  10445  com.duolingo
+     5553    1   19373  10445  com.duolingo
+     5561    1   19373  10445  com.duolingo
+     5569    1   19373  10445  com.duolingo
+     5577    1   19373  10445  com.duolingo
+     5585    1   19373  10445  com.duolingo
+     5593    1   19373  10445  com.duolingo
+     5705    1   29317  10513  com.project.nepantla
+     5705    1    1594   1041  audioserver
+Hardware status: 0
+Vibrator infos(size=1):
+  - AudioVibratorInfo{id: 1, resonantFrequency: nan, qFactor: nan, maxAmplitude: nan}
+Bluetooth latency modes are enabled
+
+ ## BEGIN thread dump 
+
+Output thread 0xb4000075799636b0, name AudioOut_D, tid 1792, type 0 (MIXER):
+  I/O handle: 13
+  Standby: yes
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 1024
+  HAL format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  HAL buffer size: 8192 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  Processing frame size: 8 bytes
+  Pending config events: none
+  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=2269 disc=14 cold=0 nRdy=0 err=12 rate=1.00001 jitterMs(ave=-5.99431e-05 std=0.218886 min=-0.759487 max=0.848282) localSR(47999.1, 8.26973e-08) correctedJitterMs(ave=-0.000466784 std=0.030429 min=-0.296192 max=0.555898)
+  Timestamp corrected: no
+  Last write occurred (msecs): 565597
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 1024
+  Total writes: 1813
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Fast track availMask=0xfe
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55ee1b0 flags 0x2 (AUDIO_OUTPUT_FLAG_PRIMARY)
+  Frames written: 1856512
+  Suspended frames: 0
+  Hal stream dump:
+      Signal power history (resolution: 1000.0 ms):
+       12-09 23:53:02.248: [  -47.6  -47.6  -49.9  -48.3  -50.6  -51.3  -56.3  -48.3  -49.6  -52.1
+       12-09 23:53:12.236:   -105.5 ] sum(10.2)
+       12-09 23:53:18.624: [  -49.4  -50.0  -49.9  -49.4  -49.0  -51.3  -46.9  -50.2  -51.8  -46.7
+       12-09 23:53:28.619:    -61.3  -90.8  -51.5  -48.8  -51.8  -68.3 ] sum(11.6)
+       12-09 23:53:50.801: [  -48.4  -48.5  -52.7  -64.7 ] sum(5.2)
+       12-09 23:53:56.876: [  -51.8  -58.2 ] sum(-1.1)
+      Signal power history (resolution: 50.0 ms):
+       12-09 23:53:30.544:   -102.6  -49.9  -48.0  -52.2  -60.8  -62.5  -46.1  -69.1  -74.4  -47.3
+       12-09 23:53:31.045:    -53.5  -58.4  -65.8  -68.2  -65.9  -63.0  -64.5  -68.4  -79.2 -104.2
+       12-09 23:53:31.544:    -48.5  -42.2  -47.9  -53.3  -54.6  -51.8  -51.0  -43.5  -44.4  -50.6
+       12-09 23:53:32.044:    -78.4  -61.0  -44.7  -47.8  -53.3  -71.6  -92.6  -69.5  -47.2  -44.1
+       12-09 23:53:32.544:    -59.1  -85.3  -49.4  -44.0  -47.2  -71.5  -63.4  -48.0  -51.4  -57.7
+       12-09 23:53:33.044:    -75.6  -77.0  -52.9  -50.3  -51.2  -75.4  -69.5  -53.8  -58.0  -56.1
+       12-09 23:53:33.545:    -54.7  -54.1  -62.4  -67.2  -68.0  -70.0  -72.7  -76.1  -86.2 -121.3 ] sum(4.1)
+       12-09 23:53:50.801: [  -46.2  -43.8  -46.1  -49.7  -50.8  -54.1  -57.5  -61.6  -63.8  -63.5
+       12-09 23:53:51.292:    -76.0  -98.7 ] sum(-2.5)
+       12-09 23:53:51.462: [ -124.0  -53.8  -41.5  -43.1  -44.5  -48.2  -59.6  -43.6  -43.0  -50.8
+       12-09 23:53:51.954:    -47.0  -45.9  -52.7  -58.8  -55.4  -54.4  -52.9  -46.9  -46.0  -50.3
+       12-09 23:53:52.454:    -62.7  -54.1  -45.4  -51.8  -62.6  -62.1  -46.1  -50.8  -52.9  -52.4
+       12-09 23:53:52.953:    -48.8  -61.2  -72.3  -46.6  -52.3  -56.2  -68.7  -69.8  -50.0  -54.2
+       12-09 23:53:53.453:    -56.5  -51.2  -49.7  -61.1  -60.9  -65.5  -53.9  -54.7  -59.2  -65.0
+       12-09 23:53:53.954:    -66.8  -71.8  -74.2  -71.7  -71.9  -71.9  -73.3  -74.0  -73.9  -72.7
+       12-09 23:53:54.454:    -77.8  -87.9 -131.0 ] sum(4.4)
+       12-09 23:53:56.876: [  -48.4  -46.6  -47.6  -52.8  -57.9  -59.0  -63.5  -63.8  -66.5  -64.2
+       12-09 23:53:57.371:    -68.5  -65.6  -63.3  -60.8  -53.3  -47.6  -47.5  -47.4  -55.6  -51.5
+       12-09 23:53:57.872:    -47.3  -50.5  -55.1 ] sum(-1.1)
+
+    -32.5 -|                                                                      |            |                                                               |
+    -41.5 -|                     *     **   *      *   *                          | *          |  ***  **  *          *                                        |
+    -50.4 -| ***  *  **         * *****  *   **   *   * *  **   ***  *  **        |* ****      | *   *   ** *  ***** * *  *****  **   ** **   **               |****          **** ***
+    -59.4 -|    **     *   *               *        *     *  *        **  *       |      ****  |      *      **     *   **     *   *    *  **   *              |    ****    **    *   *
+    -68.3 -|       *    *** **                 * *       *          *      ****   |            |                                *   **       *   *** ***   *   |        ****
+    -77.3 -|        *         *           *                   **   *           *  |          * |                                                    *   *** *  |
+    -86.3 -|                                         *                          * |            |                                                             * |
+    -95.2 -|                                    *                                 |           *|                                                               |
+   -104.2 -|*                  *                                                  |            |                                                               |
+   -113.1 -|                                                                      |            |                                                               |
+   -122.1 -|                                                                     *|            |*                                                              |
+   -131.0 -|                                                                      |            |                                                              *|
+   -140.0 -|                                                                      |            |                                                               |
+   -149.0 -|                                                                      |            |                                                               |
+           |___________________________________________________________________________________________________________________________________________________________________________
+
+
+  Thread throttle time (msecs): 16
+  AudioMixer tracks: 
+  Master mono: off
+  Master balance: 0.000000 (balance 0 channelCount 2 volumes: 1 1)
+  No FastMixer
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+
+  Normal mixer raw underrun counters: partial=0 empty=0
+  1 Tracks of which 0 are active
+    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+            746     no    1594/   1041       0       0 I  0x000 00000005 00000003  48000 13   f  0  -inf     0     0     0            0      false 00000000   4104       0 I         0        0      false        false       new
+  1 Effect Chains
+    1 effects for session 0
+	In buffer                         Out buffer                           Active tracks:
+	0xb4000074455e2640 -> 0x7579de7000   0x7579de7000 -> 0xb4000074455e2640   0
+	Effect ID 11:
+		Session State Registered Internal Enabled Suspended:
+		00000   004   y          n        n       n
+		Descriptor:
+		- UUID: 9d4921da-8225-4f29-aefa-39537a04bcaa
+		- TYPE: 46d279d9-9be7-453d-9d7c-ef937f675587
+		- apiVersion: 00000000
+		- flags: 00040288 (conn. mode: insert, insert pref: first, volume mgmt: requires indication, device indication: requires updates, input mode: not set, output mode: not set, mode indication: required)
+		- name: DAP
+		- implementor: Dolby Laboratories
+		2 Clients:
+			  Pid Priority Ctrl Locked client server
+			 2784        0  yes    yes      0      0
+			 2784       -1   no    yes      0      0
+		Status Engine:
+		000    0xb4000074055e60e0
+		- data: float
+		- Input configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0x7579de7000 01024   48000    00000003      5 (AUDIO_FORMAT_PCM_FLOAT)
+		- Output configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0x7579de7000 01024   48000    00000003      5 (AUDIO_FORMAT_PCM_FLOAT)
+		- HAL buffers:
+			In(0xb4000074455e2640 -> 0x7579de7000) InConversion(nullptr) Out(0x7579de7000 -> 0xb4000074455e2640) OutConversion(nullptr)
+	Effect ID 11 HAL dump:
+EffectHal::threadLoop n=116601 ave=5.49715 std=3.05002 min=0.002461 max=22.9695
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+   12-09 17:33:03.398 threadLoop_standby
+   12-09 17:33:03.422 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+   12-09 18:07:19.173 removeTrack_l (0xb4000073855de760)         205     no   13975/  10513    1153     184 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 18:07:57.415 removeTrack_l (0xb4000073855e4c00)         208     no   13975/  10513    1257     187 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 18:59:55.656 removeTrack_l (0xb4000073855e0fa0)         234     no    1233/  10513    1585     219 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 19:00:02.261 removeTrack_l (0xb4000073855e0fa0)         236     no    1233/  10513    1681     221 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 20:05:58.827 removeTrack_l (0xb4000073855e41f0)         284     no   14906/  10513    1977     317 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 20:15:05.473 removeTrack_l (0xb4000073855e6a30)         292     no   17234/  10513    2137     327 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 20:16:06.014 removeTrack_l (0xb4000073855db510)         295     no   17234/  10513    2233     332 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 21:21:48.490 removeTrack_l (0xb4000073855e4c00)         449     no   17307/  10513    2849     494 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 21:21:54.804 removeTrack_l (0xb4000073855db510)         451     no   17307/  10513    2945     496 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 21:21:57.327 removeTrack_l (0xb4000073855e41f0)         453     no   17307/  10513    3041     498 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 21:22:00.210 removeTrack_l (0xb4000073855db510)         455     no   17307/  10513    3137     500 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 22:41:52.875 removeTrack_l (0xb4000073855e0fa0)         617     no   10403/  10513    4489     680 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 22:46:49.758 removeTrack_l (0xb4000073855e0fa0)         624     no   11721/  10513    4617     689 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 22:57:36.052 removeTrack_l (0xb4000073855e0fa0)         635     no   17295/  10513    4809     700 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+   12-09 23:53:02.160 AT::add       (0xb4000073855dab00)         663     no   19373/  10445    5017     730 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050     751 f         0        0      false        false       new
+   12-09 23:53:08.360 AT::remove    (0xb4000073855dab00)         663     no   19373/  10445    5017     730 S  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 0004142F  22050       0 f         0        0      false        false   83.98 k
+   12-09 23:53:08.376 removeTrack_l (0xb4000073855dab00)         663     no   19373/  10445    5017     730 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 0004142F  22050       0 f         0        0      false        false   83.98 k
+   12-09 23:53:08.970 AT::add       (0xb4000073855dd340)         673     no   19373/  10445    5017     740 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    2159 f         0        0      false        false       new
+   12-09 23:53:12.562 AT::remove    (0xb4000073855dd340)         673     no   19373/  10445    5017     740 S  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 00025B2F  22050       0 f         0        0      false        false   83.66 k
+   12-09 23:53:12.571 removeTrack_l (0xb4000073855dd340)         673     no   19373/  10445    5017     740 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 00025B2F  22050       0 f         0        0      false        false   83.66 k
+   12-09 23:53:14.481 threadLoop_standby
+   12-09 23:53:18.593 AT::add       (0xb4000073855e23c0)         682     no   19373/  10445    5017     749 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    2671 f         0        0      false        false       new
+   12-09 23:53:24.167 AT::remove    (0xb4000073855e23c0)         682     no   19373/  10445    5017     749 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 0003B12F  22050       0 f         0        0      false        false   83.98 k
+   12-09 23:53:24.167 removeTrack_l (0xb4000073855e23c0)         682     no   19373/  10445    5017     749 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 0003B12F  22050       0 f         0        0      false        false   83.98 k
+   12-09 23:53:24.199 AT::add       (0xb4000073855e23c0)         692     no   19373/  10445    5017     759 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    2415 f         0        0      false        false       new
+   12-09 23:53:25.084 AT::remove    (0xb4000073855e23c0)         692     no   19373/  10445    5017     759 T  0x600 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00008BA6  22050       0 f         0    15464      false        false   83.74 k
+   12-09 23:53:25.084 removeTrack_l (0xb4000073855e23c0)         692     no   19373/  10445    5017     759 T  0x600 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00008BA6  22050       0 f         0    15464      false        false   83.74 k
+   12-09 23:53:25.097 AT::add       (0xb4000073855dab00)         693     no   19373/  10445    5017     760 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    2543 f         0        0      false        false       new
+   12-09 23:53:29.650 AT::remove    (0xb4000073855dab00)         693     no   19373/  10445    5017     760 S  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 000301AF  22050       0 f         0        0      false        false   84.16 k
+   12-09 23:53:29.673 removeTrack_l (0xb4000073855dab00)         693     no   19373/  10445    5017     760 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 000301AF  22050       0 f         0        0      false        false   84.16 k
+   12-09 23:53:30.503 AT::add       (0xb4000073855dab00)         697     no   19373/  10445    5017     764 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    2159 f         0        0      false        false       new
+   12-09 23:53:34.110 AT::remove    (0xb4000073855dab00)         697     no   19373/  10445    5017     764 S  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 00025B2F  22050       0 f         0        0      false        false   81.55 k
+   12-09 23:53:34.141 removeTrack_l (0xb4000073855dab00)         697     no   19373/  10445    5017     764 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 00025B2F  22050       0 f         0        0      false        false   81.55 k
+   12-09 23:53:36.028 threadLoop_standby
+   12-09 23:53:50.762 AT::add       (0xb4000073855e37e0)         717     no   19373/  10445    5017     784 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050     879 f         0        0      false        false       new
+   12-09 23:53:51.413 AT::add       (0xb4000073855e41f0)         718     no   19373/  10445    5017     785 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    1903 f         0        0      false        false       new
+   12-09 23:53:51.434 AT::remove    (0xb4000073855e37e0)         717     no   19373/  10445    5017     784 T  0x600 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 000066E6  22050       0 f         0    11701      false        false   83.86 k
+   12-09 23:53:51.434 removeTrack_l (0xb4000073855e37e0)         717     no   19373/  10445    5017     784 T  0x600 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 000066E6  22050       0 f         0    11701      false        false   83.86 k
+   12-09 23:53:54.635 AT::remove    (0xb4000073855e41f0)         718     no   19373/  10445    5017     785 S  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 00021C2F  22050       0 f         0        0      false        false   82.15 k
+   12-09 23:53:54.681 removeTrack_l (0xb4000073855e41f0)         718     no   19373/  10445    5017     785 T  0x600 00000001 00000001  44100  3   e  2   -30     0     0     0          -30      false 00021C2F  22050       0 f         0        0      false        false   82.15 k
+   12-09 23:53:56.552 threadLoop_standby
+   12-09 23:53:56.843 AT::add       (0xb4000073855e23c0)         725     no   19373/  10445    5017     792 A  0x000 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 00000000  22050    2799 f         0        0      false        false       new
+   12-09 23:53:58.047 AT::remove    (0xb4000073855e23c0)         725     no   19373/  10445    5017     792 T  0x600 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 0000C2C6  22050       0 f         0    17346      false        false   84.29 k
+   12-09 23:53:58.047 removeTrack_l (0xb4000073855e23c0)         725     no   19373/  10445    5017     792 T  0x600 00000001 00000001  44100  3   e  2  -inf     0     0     0          -30      false 0000C2C6  22050       0 f         0    17346      false        false   84.29 k
+   12-09 23:53:59.965 threadLoop_standby
+   12-10 00:03:15.680 removeTrack_l (0xb4000073855e2dd0)         747     no   29317/  10513    5657     823 T  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0         -inf      false 00000000   2056       0 I         0        0      false        false       new
+
+Output thread 0xb4000075790966b0, name AudioOut_15, tid 1800, type 0 (MIXER):
+  I/O handle: 21
+  Standby: yes
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 2048
+  HAL format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  HAL buffer size: 16384 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  Processing frame size: 8 bytes
+  Pending config events: none
+  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=123935 disc=568 cold=0 nRdy=0 err=173 rate=1.00077 jitterMs(ave=-0.00210056 std=0.307585 min=-42.6011 max=50.8231) localSR(48003.5, 1.41556e-07) correctedJitterMs(ave=-0.00230356 std=0.0585494 min=-42.6011 max=50.8022)
+  Timestamp corrected: no
+  Last write occurred (msecs): 464346
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 2048
+  Total writes: 117407
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Fast track availMask=0xfe
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55ee200 flags 0x8 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+  Frames written: 240449536
+  Suspended frames: 0
+  Hal stream dump:
+      Signal power history (resolution: 1000.0 ms):
+       12-09 23:49:53.709:    -45.5  -38.6  -45.5  -48.0  -41.2  -44.4  -43.4  -40.2  -45.9  -42.2
+       12-09 23:50:03.709:    -39.5  -43.0  -47.7  -41.2  -51.0  -41.6  -39.9  -42.3  -48.7  -44.2
+       12-09 23:50:13.709:    -43.4  -46.2  -42.0  -42.2  -45.3  -43.5  -39.7  -41.6  -44.9  -42.5
+       12-09 23:50:23.709:    -41.7  -43.3  -46.6  -43.5  -41.6  -46.3  -46.3  -42.9  -41.6  -45.4
+       12-09 23:50:33.709:    -42.4  -42.6  -43.2  -40.4  -43.8  -46.2  -46.7  -40.7  -42.9  -49.8
+       12-09 23:50:43.710:    -46.7  -46.3  -45.3  -44.2  -44.0  -43.4  -43.8  -41.0  -41.9  -43.1
+       12-09 23:50:53.709:    -41.2  -41.3  -41.9  -42.6  -55.9  -40.2  -53.1  -45.2  -44.6  -46.5
+       12-09 23:51:03.709:    -41.9  -55.9  -42.0  -45.2  -41.3  -43.8  -44.2  -45.6  -40.6  -42.5
+       12-09 23:51:13.710:    -42.5  -43.3  -45.4  -43.0  -43.8  -47.6  -25.3  -53.2  -50.4  -40.2
+       12-09 23:51:23.709:    -48.0  -42.2  -44.3  -41.4  -47.3  -43.0  -40.4  -48.8  -48.1  -38.7
+       12-09 23:51:33.709:    -41.6  -40.4  -41.1  -43.8  -43.8  -51.5  -42.8  -42.3  -40.7  -44.3
+       12-09 23:51:43.709:    -45.1  -42.7  -48.5  -45.2  -43.5  -46.5  -40.3  -45.3  -39.9  -45.3
+       12-09 23:51:53.709:    -42.8  -41.0  -49.2  -41.0  -44.2  -41.9  -50.1  -43.7  -40.3  -50.7
+       12-09 23:52:03.709:    -39.6  -44.3  -52.9  -40.4  -42.1  -49.6  -43.4  -42.5  -40.9  -43.6
+       12-09 23:52:13.709:    -46.3  -41.4  -50.0  -44.9  -39.8  -40.9  -43.2  -46.6  -48.7  -41.8
+       12-09 23:52:23.709:    -47.9  -42.6  -40.3  -42.6  -52.4  -39.8  -49.4  -38.6  -41.4  -47.6
+       12-09 23:52:33.708:    -43.2  -40.0  -45.9  -43.2  -40.6  -50.2  -42.2  -40.8  -42.4  -44.6
+       12-09 23:52:43.709:    -44.9  -42.4  -41.0  -51.1  -39.4  -44.4  -44.2  -39.4  -42.4  -50.2 ] sum(30.6)
+       12-09 23:55:38.168: [  -41.5 -110.0 ] sum(8.3)
+      Signal power history (resolution: 50.0 ms):
+       12-09 23:52:45.109:    -49.6  -56.1  -41.9  -45.1  -44.4  -51.0  -45.8  -40.6  -37.9  -42.3
+       12-09 23:52:45.609:    -49.6  -36.3  -38.6  -38.3  -36.7  -35.1  -38.0  -37.0  -40.1  -56.0
+       12-09 23:52:46.109:    -45.5  -43.2  -46.9  -45.4  -43.8  -55.8  -50.0  -54.7  -43.7  -46.1
+       12-09 23:52:46.609:    -43.6  -43.5  -44.1  -46.5  -50.7  -65.2  -44.4  -44.9  -53.1  -59.1
+       12-09 23:52:47.108:    -55.9  -59.3  -69.6  -71.6  -71.2  -71.6  -70.5  -68.3  -69.9  -71.4
+       12-09 23:52:47.609:    -69.3  -53.7  -51.3  -53.8  -47.2  -41.5  -48.6  -39.1  -33.8  -44.7
+       12-09 23:52:48.109:    -58.3  -36.9  -34.3  -40.1  -56.2  -36.7  -34.5  -39.9  -41.8  -38.8
+       12-09 23:52:48.609:    -42.1  -46.5  -37.4  -37.0  -41.0  -43.5  -44.3  -46.7  -51.7  -47.1
+       12-09 23:52:49.109:    -54.6  -46.4  -42.7  -46.3  -53.4  -54.3  -63.2  -64.3  -65.8  -51.7
+       12-09 23:52:49.608:    -49.7  -61.0  -61.5  -62.8  -53.4  -50.9  -39.5  -38.3  -42.8  -52.6
+       12-09 23:52:50.109:    -62.8  -56.8  -69.3  -46.5  -49.1  -57.2  -63.0  -60.2  -40.5  -41.2
+       12-09 23:52:50.609:    -38.1  -41.2  -55.4  -41.3  -44.4  -48.2  -38.6  -38.5  -37.0  -38.0
+       12-09 23:52:51.108:    -37.6  -35.9  -35.8  -34.9  -38.4  -36.7  -45.3  -56.4  -58.5  -44.9
+       12-09 23:52:51.609:    -43.7  -42.2  -42.0  -44.6  -65.8  -50.4  -43.9  -57.0  -46.2  -40.5
+       12-09 23:52:52.109:    -41.2  -43.9  -44.9  -41.4  -41.1  -40.6  -42.5  -52.9  -39.6  -39.5
+       12-09 23:52:52.608:    -39.4  -39.4  -40.1  -41.9  -48.0  -49.1  -66.1  -89.7 -104.2 -117.7 ] sum(16.8)
+       12-09 23:55:38.168: [  -34.5  -41.9  -96.3  -30.2  -50.6  -50.6  -51.5  -53.1  -55.4  -57.3
+       12-09 23:55:38.624:    -59.3  -61.4  -63.3  -66.9  -68.4  -71.7  -74.7  -77.3  -83.3  -88.4
+       12-09 23:55:39.124:   -100.1 -103.0 -104.8 -106.6 ] sum(8.3)
+
+    -21.4 -|                                                                                                                                                                |
+    -30.2 -|                                                          *   *   *                                                                                             |*  *
+    -38.9 -|  *    *** ********  *                                 * *   * * * **** ***       *             ***         **** *  **********     **      **  **** ******      | *
+    -47.7 -|*  ****   *         * *** * ******* **              * * *  *           *   ***** * *     **    *       **         **          *  **  * ** *  **           **    |    ***
+    -56.4 -| *                 *     * *          ****         * *      *   *               *   **        *    * *   * *    *              **        *         *            |       ****
+    -65.2 -|                                   *           *  *                                   ***  ***      * *   *                           *                     *   |           ****
+    -73.9 -|                                          ***** **                                                                                                              |               ***
+    -82.7 -|                                                                                                                                                                |                  *
+    -91.4 -|                                                                                                                                                             *  |                   *
+   -100.2 -|                                                                                                                                                              * |  *                 **
+   -108.9 -|                                                                                                                                                                |                      **
+   -117.7 -|                                                                                                                                                               *|
+   -126.4 -|                                                                                                                                                                |
+   -135.2 -|                                                                                                                                                                |
+           |_________________________________________________________________________________________________________________________________________________________________________________________
+
+
+  Thread throttle time (msecs): 4621
+  AudioMixer tracks: 
+  Master mono: off
+  Master balance: 0.000000 (balance 0 channelCount 2 volumes: 1 1)
+  No FastMixer
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+
+  Normal mixer raw underrun counters: partial=0 empty=0
+  0 Tracks
+  0 Effect Chains
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+   12-09 22:40:59.327 removeTrack_l (0xb4000073855db510)         614     no    2657/  10365    4425     677 T  0x600 00000001 00000001  44100  1   d  4    -3     0     0     0           -3      false 00010E09  22560       0 f         0        0      false        false  147.93 k
+   12-09 22:41:00.731 AT::add       (0xb4000073855db510)         616     no    2657/  10365    4441     679 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:41:02.027 AT::remove    (0xb4000073855db510)         616     no    2657/  10365    4441     679 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.45 k
+   12-09 22:41:02.027 removeTrack_l (0xb4000073855db510)         616     no    2657/  10365    4441     679 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.45 k
+   12-09 22:41:03.859 threadLoop_standby
+   12-09 22:42:57.549 AT::add       (0xb4000073855dab00)         620     no    2657/  10365    4553     683 A  0x000 00000001 00000001  48000  5   5  4  -inf     0     0     0           -8      false 00000000  24576       0 f         0        0      false        false       new
+   12-09 22:42:59.832 AT::remove    (0xb4000073855dab00)         620     no    2657/  10365    4553     683 T  0x600 00000001 00000001  48000  5   5  4    -8     0     0     0           -8      false 00019640  24576       0 f         0        0      false        false  147.12 k
+   12-09 22:42:59.833 removeTrack_l (0xb4000073855dab00)         620     no    2657/  10365    4553     683 T  0x600 00000001 00000001  48000  5   5  4    -8     0     0     0           -8      false 00019640  24576       0 f         0        0      false        false  147.12 k
+   12-09 22:43:01.665 threadLoop_standby
+   12-09 22:44:17.555 AT::add       (0xb4000073855e7e50)         622     no    2657/  10365    4569     685 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:44:18.862 AT::remove    (0xb4000073855e7e50)         622     no    2657/  10365    4569     685 I  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  144.56 k
+   12-09 22:44:18.866 removeTrack_l (0xb4000073855e7e50)         622     no    2657/  10365    4569     685 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  144.56 k
+   12-09 22:44:20.695 threadLoop_standby
+   12-09 22:49:47.844 AT::add       (0xb4000073855dab00)         627     no    2657/  10365    4681     692 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:49:49.170 AT::remove    (0xb4000073855dab00)         627     no    2657/  10365    4681     692 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.78 k
+   12-09 22:49:49.171 removeTrack_l (0xb4000073855dab00)         627     no    2657/  10365    4681     692 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.78 k
+   12-09 22:49:50.996 threadLoop_standby
+   12-09 22:50:51.938 AT::add       (0xb4000073855e0fa0)         629     no    2657/  10365    4697     694 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:50:53.282 AT::remove    (0xb4000073855e0fa0)         629     no    2657/  10365    4697     694 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.41 k
+   12-09 22:50:53.283 removeTrack_l (0xb4000073855e0fa0)         629     no    2657/  10365    4697     694 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.41 k
+   12-09 22:50:55.113 threadLoop_standby
+   12-09 22:51:52.872 AT::add       (0xb4000073855e2dd0)         630     no    2657/  10365    4705     695 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:51:54.169 AT::remove    (0xb4000073855e2dd0)         630     no    2657/  10365    4705     695 I  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.08 k
+   12-09 22:51:54.173 removeTrack_l (0xb4000073855e2dd0)         630     no    2657/  10365    4705     695 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.08 k
+   12-09 22:51:56.002 threadLoop_standby
+   12-09 22:54:16.299 AT::add       (0xb4000073855e7e50)         631     no    9336/  10408    4713     696 A  0x000 00000001 00000001  44100  5   5  0  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:54:16.456 AT::remove    (0xb4000073855e7e50)         631     no    9336/  10408    4713     696 S  0x600 00000001 00000001  44100  5   5  0    -8     0     0     0           -8      false 000006FA  22560       0 f         0        0      false        false  102.09 k
+   12-09 22:54:18.367 threadLoop_standby
+   12-09 22:54:22.323 removeTrack_l (0xb4000073855e7e50)         631     no    9336/  10408    4713     696 T  0x600 00000001 00000001  44100  5   5  0    -8     0     0     0           -8      false 000006FA  22560       0 f         0        0      false        false  102.09 k
+   12-09 22:54:23.815 AT::add       (0xb4000073855e7e50)         632     no    9336/  10408    4721     697 A  0x000 00000001 00000001  44100  5   5  0  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:54:23.989 AT::remove    (0xb4000073855e7e50)         632     no    9336/  10408    4721     697 S  0x600 00000001 00000001  44100  5   5  0    -8     0     0     0           -8      false 000006FA  22560       0 f         0        0      false        false   83.42 k
+   12-09 22:54:25.873 threadLoop_standby
+   12-09 22:54:33.841 removeTrack_l (0xb4000073855e7e50)         632     no    9336/  10408    4721     697 T  0x600 00000001 00000001  44100  5   5  0    -8     0     0     0           -8      false 000006FA  22560       0 f         0        0      false        false   83.42 k
+   12-09 22:56:28.100 AT::add       (0xb4000073855e7e50)         633     no    2657/  10365    4729     698 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:56:29.417 AT::remove    (0xb4000073855e7e50)         633     no    2657/  10365    4729     698 I  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.62 k
+   12-09 22:56:29.427 removeTrack_l (0xb4000073855e7e50)         633     no    2657/  10365    4729     698 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.62 k
+   12-09 22:56:31.247 threadLoop_standby
+   12-09 22:57:37.574 AT::add       (0xb4000073855e2dd0)         637     no    2657/  10365    4865     702 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 22:57:38.880 AT::remove    (0xb4000073855e2dd0)         637     no    2657/  10365    4865     702 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  148.23 k
+   12-09 22:57:38.880 removeTrack_l (0xb4000073855e2dd0)         637     no    2657/  10365    4865     702 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  148.23 k
+   12-09 22:57:40.714 threadLoop_standby
+   12-09 22:59:08.010 removeTrack_l (0xb4000073855e0590)         468     no    5343/  10406    3265     517 T  0x000 00000001 00000003  44100  3   1  0  -inf   -60   -60     0         -inf      false 00000000   7540    7540 I         0        0      false        false       new
+   12-09 22:59:08.010 removeTrack_l (0xb4000073855de760)         443     no    5343/  10406    2745     488 T  0x000 00000001 00000001  48000  3   1  0  -inf     0     0     0          -24      false 0001B000   8208    8208 A         0        0      false        false  316.96 k
+   12-09 22:59:08.023 removeTrack_l (0xb4000073855e7e50)         634     no    5343/  10406    4761     699 T  0x000 00000001 00000003  44100  3   1  0  -inf   -60   -60     0         -inf      false 00000000   7540    7540 I         0        0      false        false       new
+   12-09 23:00:01.673 AT::add       (0xb4000073855e7e50)         638     no    2657/  10365    4873     703 A  0x000 00000001 00000003  48000  5   a  0  -inf     0     0     0           -8      false 00000000  24576       0 f         0        0      false        false       new
+   12-09 23:00:03.786 AT::remove    (0xb4000073855e7e50)         638     no    2657/  10365    4873     703 T  0x600 00000001 00000003  48000  5   a  0    -8     0     0     0           -8      false 00015F54  24576       0 f         0        0      false        false  148.41 k
+   12-09 23:00:03.787 removeTrack_l (0xb4000073855e7e50)         638     no    2657/  10365    4873     703 T  0x600 00000001 00000003  48000  5   a  0    -8     0     0     0           -8      false 00015F54  24576       0 f         0        0      false        false  148.41 k
+   12-09 23:00:05.621 threadLoop_standby
+   12-09 23:06:01.299 AT::add       (0xb4000073855e7e50)         639     no   16150/  10309    4753     704 A  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:07:07.411 AT::add       (0xb4000073855de760)         640     no   16150/  10309    4753     705 A  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:07:07.553 AT::remove    (0xb4000073855e7e50)         639     no   16150/  10309    4753     704 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 00307800  24000   21952 f         0        0      false        false  601.14 k
+   12-09 23:07:07.553 removeTrack_l (0xb4000073855e7e50)         639     no   16150/  10309    4753     704 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 00307800  24000   21952 f         0        0      false        false  601.14 k
+   12-09 23:07:08.561 AT::add       (0xb4000073855e0590)         641     no   16150/  10309    4753     706 A  0x000 00000001 00000003  48000  3   1  2  -inf -0.36 -0.36     0          -35      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:07:08.705 AT::remove    (0xb4000073855de760)         640     no   16150/  10309    4753     705 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 0000D800  24000   21952 f         0        0      false        false  602.00 k
+   12-09 23:07:08.706 removeTrack_l (0xb4000073855de760)         640     no   16150/  10309    4753     705 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 0000D800  24000   21952 f         0        0      false        false  602.00 k
+   12-09 23:07:14.624 AT::add       (0xb4000073855de760)         642     no   16150/  10309    4753     707 A  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:07:14.764 AT::remove    (0xb4000073855e0590)         641     no   16150/  10309    4753     706 T  0x600 00000001 00000003  48000  3   1  2  -inf  -3.3  -3.3     0          -35      false 00047000  24000   21952 f         0        0      false        false  600.77 k
+   12-09 23:07:14.764 removeTrack_l (0xb4000073855e0590)         641     no   16150/  10309    4753     706 T  0x600 00000001 00000003  48000  3   1  2  -inf  -3.3  -3.3     0          -35      false 00047000  24000   21952 f         0        0      false        false  600.77 k
+   12-09 23:07:18.817 AT::remove    (0xb4000073855de760)         642     no   16150/  10309    4753     707 T  0x600 00000001 00000003  48000  3   1  2   -35     0     0     0          -35      false 0002F800  24000   24000 f         0        0      false        false  647.78 k
+   12-09 23:07:18.817 removeTrack_l (0xb4000073855de760)         642     no   16150/  10309    4753     707 T  0x600 00000001 00000003  48000  3   1  2   -35     0     0     0          -35      false 0002F800  24000   24000 f         0        0      false        false  647.78 k
+   12-09 23:07:20.651 threadLoop_standby
+   12-09 23:07:22.424 AT::add       (0xb4000073855de760)         643     no   16150/  10309    4753     708 A  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:09:09.926 AT::remove    (0xb4000073855de760)         643     no   16150/  10309    4753     708 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 004EB000  24000   21952 f         0        0      false        false  600.27 k
+   12-09 23:09:09.926 removeTrack_l (0xb4000073855de760)         643     no   16150/  10309    4753     708 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -35      false 004EB000  24000   21952 f         0        0      false        false  600.27 k
+   12-09 23:09:11.761 threadLoop_standby
+   12-09 23:24:34.766 AT::add       (0xb4000073855e7440)         648     no    2657/  10365    4905     715 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:24:36.064 AT::remove    (0xb4000073855e7440)         648     no    2657/  10365    4905     715 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.62 k
+   12-09 23:24:36.065 removeTrack_l (0xb4000073855e7440)         648     no    2657/  10365    4905     715 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.62 k
+   12-09 23:24:37.898 threadLoop_standby
+   12-09 23:29:13.047 AT::add       (0xb4000073855de760)         650     no    2657/  10365    4921     717 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:29:14.348 AT::remove    (0xb4000073855de760)         650     no    2657/  10365    4921     717 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  146.27 k
+   12-09 23:29:14.349 removeTrack_l (0xb4000073855de760)         650     no    2657/  10365    4921     717 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  146.27 k
+   12-09 23:29:16.179 threadLoop_standby
+   12-09 23:29:20.901 AT::add       (0xb4000073855e0590)         651     no   21795/  10410    4929     718 A  0x000 00000001 00000001  48000  3   1  1  -inf     0     0     0          -35      false 00000000   6156       0 f         0        0      false        false       new
+   12-09 23:30:00.991 AT::remove    (0xb4000073855e0590)         651     no   21795/  10410    4929     718 P  0x400 00000001 00000001  48000  3   1  1  -inf     0     0     0          -21      false 001C4800   6156    6156 A         0        0      false        false  271.08 k
+   12-09 23:30:01.421 AT::add       (0xb4000073855e2dd0)         652     no    2657/  10365    4937     719 A  0x000 00000001 00000003  48000  5   a  0  -inf     0     0     0           -8      false 00000000  24576       0 f         0        0      false        false       new
+   12-09 23:30:03.637 AT::remove    (0xb4000073855e2dd0)         652     no    2657/  10365    4937     719 I  0x600 00000001 00000003  48000  5   a  0    -8     0     0     0           -8      false 00015F54  24576       0 f         0        0      false        false  145.50 k
+   12-09 23:30:03.646 AT::add       (0xb4000073855e0590)         651     no   21795/  10410    4929     718 r  0x000 00000001 00000001  48000  3   1  1  -inf     0     0     0          -21      false 001C4800   6156    6156 f         0        0      false        false  271.08 k
+   12-09 23:30:03.648 removeTrack_l (0xb4000073855e2dd0)         652     no    2657/  10365    4937     719 T  0x600 00000001 00000003  48000  5   a  0    -8     0     0     0           -8      false 00015F54  24576       0 f         0        0      false        false  145.50 k
+   12-09 23:32:27.896 AT::remove    (0xb4000073855e0590)         651     no   21795/  10410    4929     718 S  0x601 00000001 00000001  48000  3   1  1   -21     0     0     0          -21      false 0085C8C0   6156       0 f      1856        0      false        false  124.94 k
+   12-09 23:32:27.966 removeTrack_l (0xb4000073855e0590)         651     no   21795/  10410    4929     718 T  0x601 00000001 00000001  48000  3   1  1   -21     0     0     0          -21      false 0085C8C0   6156       0 f      1856        0      false        false  124.94 k
+   12-09 23:32:29.769 threadLoop_standby
+   12-09 23:34:44.925 AT::add       (0xb4000073855e0590)         653     no    2657/  10365    4969     720 A  0x000 00000001 00000001  44100  1   d  4  -inf     0     0     0           -3      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:34:46.601 AT::remove    (0xb4000073855e0590)         653     no    2657/  10365    4969     720 S  0x600 00000001 00000001  44100  1   d  4    -3     0     0     0           -3      false 00010E09  22560       0 f         0        0      false        false  148.09 k
+   12-09 23:34:46.747 AT::add       (0xb4000073855de760)         654     no    2657/  10365    4977     721 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:34:48.096 AT::remove    (0xb4000073855de760)         654     no    2657/  10365    4977     721 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.34 k
+   12-09 23:34:48.096 removeTrack_l (0xb4000073855de760)         654     no    2657/  10365    4977     721 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.34 k
+   12-09 23:34:49.857 removeTrack_l (0xb4000073855e0590)         653     no    2657/  10365    4969     720 T  0x600 00000001 00000001  44100  1   d  4    -3     0     0     0           -3      false 00010E09  22560       0 f         0        0      false        false  148.09 k
+   12-09 23:34:49.929 threadLoop_standby
+   12-09 23:34:51.135 AT::add       (0xb4000073855e0590)         655     no    2657/  10365    4985     722 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:34:52.453 AT::remove    (0xb4000073855e0590)         655     no    2657/  10365    4985     722 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.82 k
+   12-09 23:34:52.454 removeTrack_l (0xb4000073855e0590)         655     no    2657/  10365    4985     722 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  147.82 k
+   12-09 23:34:54.288 threadLoop_standby
+   12-09 23:41:38.560 AT::add       (0xb4000073855e7440)         656     no   16150/  10309    4753     723 A  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:41:39.355 AT::remove    (0xb4000073855e7440)         656     no   16150/  10309    4753     723 P  0x400 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 00008800  24000   24000 A         0        0      false        false  645.33 k
+   12-09 23:41:40.003 AT::add       (0xb4000073855e7440)         656     no   16150/  10309    4753     723 r  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 00008800  24000   24000 f         0        0      false        false  645.33 k
+   12-09 23:41:40.593 AT::remove    (0xb4000073855e7440)         656     no   16150/  10309    4753     723 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 0000D800  24000   24000 f         0        0      false        false  647.29 k
+   12-09 23:41:40.593 removeTrack_l (0xb4000073855e7440)         656     no   16150/  10309    4753     723 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 0000D800  24000   24000 f         0        0      false        false  647.29 k
+   12-09 23:41:42.426 threadLoop_standby
+   12-09 23:41:44.161 AT::add       (0xb4000073855e7440)         657     no   16150/  10309    4753     724 A  0x000 00000001 00000003  48000  3   1  2  -inf  -inf  -inf     0          -21      false 00000000  24000       0 f         0        0      false        false       new
+   12-09 23:41:44.718 AT::remove    (0xb4000073855e7440)         657     no   16150/  10309    4753     724 T  0x600 00000001 00000003  48000  3   1  2  -inf  -inf  -inf     0          -21      false 00005000  24000   19904 f         0        0      false        false  559.01 k
+   12-09 23:41:44.719 removeTrack_l (0xb4000073855e7440)         657     no   16150/  10309    4753     724 T  0x600 00000001 00000003  48000  3   1  2  -inf  -inf  -inf     0          -21      false 00005000  24000   19904 f         0        0      false        false  559.01 k
+   12-09 23:41:45.135 AT::add       (0xb4000073855db510)         658     no   16150/  10309    4753     725 A  0x000 00000001 00000003  48000  3   1  2  -inf  -inf  -inf     0          -21      false 00000000  24000   24000 f         0        0      false        false       new
+   12-09 23:41:51.076 AT::remove    (0xb4000073855db510)         658     no   16150/  10309    4753     725 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 00044000  24000   21952 f         0        0      false        false  601.54 k
+   12-09 23:41:51.076 removeTrack_l (0xb4000073855db510)         658     no   16150/  10309    4753     725 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 00044000  24000   21952 f         0        0      false        false  601.54 k
+   12-09 23:41:51.202 AT::add       (0xb4000073855e7e50)         659     no   16150/  10309    4753     726 A  0x000 00000001 00000003  48000  3   1  2  -inf     0     0     0          -21      false 00000000  24000       0 f         0        0      false        false       new
+   12-09 23:45:01.331 AT::add       (0xb4000073855e23c0)         660     no    2657/  10365    4993     727 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:45:02.695 AT::remove    (0xb4000073855e23c0)         660     no    2657/  10365    4993     727 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  139.07 k
+   12-09 23:45:02.695 removeTrack_l (0xb4000073855e23c0)         660     no    2657/  10365    4993     727 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  139.07 k
+   12-09 23:51:19.882 AT::add       (0xb4000073855dab00)         662     no    2657/  10365    5001     729 A  0x000 00000001 00000001  48000  5   5  4  -inf     0     0     0           -8      false 00000000  24576       0 f         0        0      false        false       new
+   12-09 23:51:22.211 AT::remove    (0xb4000073855dab00)         662     no    2657/  10365    5001     729 T  0x600 00000001 00000001  48000  5   5  4    -8     0     0     0           -8      false 00019640  24576       0 f         0        0      false        false  142.80 k
+   12-09 23:51:22.211 removeTrack_l (0xb4000073855dab00)         662     no    2657/  10365    5001     729 T  0x600 00000001 00000001  48000  5   5  4    -8     0     0     0           -8      false 00019640  24576       0 f         0        0      false        false  142.80 k
+   12-09 23:52:53.006 AT::remove    (0xb4000073855e7e50)         659     no   16150/  10309    4753     726 P  0x400 00000001 00000003  48000  3   1  2  -inf     0     0     0          -30      false 01E4A000  24000   24000 A         0        0      false        false  644.56 k
+   12-09 23:52:54.647 removeTrack_l (0xb4000073855e7e50)         659     no   16150/  10309    4753     726 T  0x600 00000001 00000003  48000  3   1  2  -inf     0     0     0          -30      false 01E4A000  24000   24000 f         0        0      false        false  644.56 k
+   12-09 23:52:54.839 threadLoop_standby
+   12-09 23:55:38.063 AT::add       (0xb4000073855e2dd0)         744     no    2657/  10365    5601     811 A  0x000 00000001 00000003  44100  5   5  4  -inf     0     0     0           -8      false 00000000  22560       0 f         0        0      false        false       new
+   12-09 23:55:39.408 AT::remove    (0xb4000073855e2dd0)         744     no    2657/  10365    5601     811 I  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.43 k
+   12-09 23:55:39.417 removeTrack_l (0xb4000073855e2dd0)         744     no    2657/  10365    5601     811 T  0x600 00000001 00000003  44100  5   5  4    -8     0     0     0           -8      false 0000CB94  22560       0 f         0        0      false        false  145.43 k
+   12-09 23:55:41.240 threadLoop_standby
+   12-10 00:00:37.459 removeTrack_l (0xb4000073855d96e0)         661     no   19637/  10406    5009     728 T  0x000 00000001 00000003  44100  3   1  0  -inf   -60   -60     0         -inf      false 00000000   7540    7540 I         0        0      false        false       new
+
+Output thread 0xb400007578f276b0, name AudioOut_1D, tid 1806, type 0 (MIXER):
+  I/O handle: 29
+  Standby: no
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 256
+  HAL format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  HAL buffer size: 2048 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x5 (AUDIO_FORMAT_PCM_FLOAT)
+  Processing frame size: 8 bytes
+  Pending config events: none
+  Output devices: 0x4000000 (AUDIO_DEVICE_OUT_USB_HEADSET)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=174799 disc=184 cold=20 nRdy=244 err=631 rate=1.10059 jitterMs(ave=-0.797597 std=5.60637 min=-22.8862 max=151.677) localSR(53054.4, 2.84989e-05) correctedJitterMs(ave=-0.792771 std=1.39051 min=-5.5547 max=151.677)
+  Timestamp corrected: no
+  Last write occurred (msecs): 15
+  Process time ms stats: ave=0.266554 std=0.10616 min=0.057539 max=1.017
+  Hal write jitter ms stats: ave=-1.53096 std=2.04956 min=-8.09046 max=2.357
+  Threadloop write latency stats: ave=-301.956 std=13762.2 min=-526528 max=71.9511
+  Monopipe write pipe depth stats: ave=436.468 std=133.194 min=0 max=1280
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 768
+  Total writes: 166783
+  Delayed writes: 0
+  Blocked in write: yes
+  Suspend count: 0
+  Fast track availMask=0x18
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55ee3e0 flags 0x4 (AUDIO_OUTPUT_FLAG_FAST)
+  Frames written: 128089344
+  Suspended frames: 0
+  PipeSink frames written: 128089344
+  Hal stream dump:
+      Signal power history (resolution: 1000.0 ms):
+       12-09 23:19:51.850: [  -48.1 ] sum(1.7)
+       12-09 23:21:07.488: [  -48.3 ] sum(1.6)
+       12-09 23:22:51.517: [  -48.1 ] sum(1.7)
+       12-09 23:25:13.971: [  -48.3 ] sum(1.6)
+       12-09 23:34:43.827: [  -48.3 ] sum(1.6)
+       12-09 23:53:04.865: [  -68.8  -90.6  -68.5  -75.5  -54.8  -76.5  -69.5 ] sum(-4.4)
+       12-09 23:53:14.997: [  -68.5 ] sum(-18.7)
+       12-09 23:53:17.440: [  -54.4  -76.8  -72.0  -70.4  -55.3  -67.4  -55.4  -66.2 -104.2  -69.9
+       12-09 23:53:27.440:    -55.6  -73.6  -54.7  -74.5  -56.6  -58.4  -77.2 ] sum(2.8)
+       12-09 23:53:36.551: [  -66.3 ] sum(-16.5)
+       12-09 23:53:39.240: [  -70.4 ] sum(-20.6)
+       12-09 23:53:41.341: [  -72.7  -70.9  -75.6 ] sum(-18.1)
+       12-09 23:53:45.831: [  -69.8  -71.1  -72.7 ] sum(-16.5)
+       12-09 23:53:50.365: [  -56.8  -88.2  -77.2  -54.7  -84.6  -72.7  -54.5  -58.2  -52.0  -56.8
+       12-09 23:54:00.365:    -64.7  -94.2 ] sum(2.7)
+       12-09 23:54:07.274: [  -48.4  -47.0  -55.0  -59.6  -71.3 -133.9  -46.6  -48.9  -60.3  -94.5
+       12-09 23:54:17.274:   -115.8 ] sum(8.5)
+       12-09 23:54:22.502: [  -48.2  -63.8  -52.4  -65.8  -99.4 ] sum(3.1)
+       12-10 00:03:15.895: [  -49.7  -48.3  -37.9  -41.0  -37.6  -37.8  -39.0  -37.0  -36.5  -40.1
+      Signal power history (resolution: 50.0 ms):
+       12-10 00:03:16.931:    -45.3  -52.7  -70.6  -45.0  -45.3  -47.7  -53.0  -62.5  -71.7  -70.6
+       12-10 00:03:17.399:    -51.1  -47.1  -48.3  -46.1  -44.8  -52.7  -65.6  -45.8  -43.3  -38.8
+       12-10 00:03:17.865:    -35.7  -35.3  -36.5  -36.3  -36.8  -37.2  -37.8  -38.4  -38.6  -39.5
+       12-10 00:03:18.325:    -40.2  -40.2  -39.8  -39.5  -36.8  -36.2  -38.7  -40.6  -43.4  -45.6
+       12-10 00:03:18.769:    -49.0  -39.8  -38.3  -47.2  -45.5  -48.4  -48.7  -48.6  -51.7  -52.6
+       12-10 00:03:19.204:    -49.5  -41.0  -38.1  -41.4  -40.1  -36.5  -34.3  -38.6  -38.4  -41.4
+       12-10 00:03:19.659:    -50.0  -56.7  -40.9  -36.6  -35.6  -38.0  -37.3  -37.9  -38.2  -37.4
+       12-10 00:03:20.100:    -33.7  -37.8  -38.2  -37.2  -36.9  -37.7  -37.9  -34.2  -37.9  -38.4
+       12-10 00:03:20.537:    -39.4  -42.0  -56.8  -47.5  -33.3  -36.0  -37.7  -37.5  -37.5  -37.6
+       12-10 00:03:20.995:    -37.5  -32.8  -35.8  -38.0  -39.4  -41.4  -43.8  -46.6  -36.8  -42.9
+       12-10 00:03:21.450:    -46.2  -41.4  -39.0  -41.1  -42.6  -37.5  -43.9  -46.1  -37.9  -41.6
+       12-10 00:03:21.890:    -44.7  -43.6  -31.6  -34.7  -39.5  -40.7  -40.8  -44.3  -45.6  -32.9
+       12-10 00:03:22.348:    -34.7  -38.1  -37.7  -37.8  -36.0  -42.9  -33.7  -34.6  -38.1  -40.2
+       12-10 00:03:22.811:    -39.9  -42.1  -50.8  -34.2  -36.3  -38.6  -36.9  -36.9  -36.0  -50.6
+       12-10 00:03:23.270:    -36.0  -33.8  -34.6  -37.2  -33.5  -37.7  -38.2  -34.2  -34.6  -37.4
+       12-10 00:03:23.723:    -38.2  -38.5  -38.7  -38.7  -35.7  -36.5  -38.0  -38.0  -38.0  -38.3
+       12-10 00:03:24.180:    -38.9  -39.8  -42.1  -44.2  -50.3  -44.7  -41.4  -45.6  -38.1  -35.5
+       12-10 00:03:24.618:    -44.5  -47.6  -37.6  -45.9  -53.6  -39.4  -39.0  -36.4  -38.2  -39.2
+       12-10 00:03:25.084:    -42.5  -62.9  -39.8  -33.0  -38.2  -39.2  -36.5  -38.1  -42.0  -39.2
+
+    -27.6 -|
+    -31.6 -|                                                                                    *      *                    *      *                        *                                      *
+    -35.6 -|                    ******        **                   **      ** *  **  **  *       * **** *     *      *       *      *   * **     ** *** ****   ***    **             *  *    *        *
+    -39.6 -|                   *      ********  **   **        ****  ***  *  * **  **  ** ***     *      ***     ***    **    ***    ***    ***    *         **   ****  ******    * *      ** **  * ** *
+    -43.7 -|*  **         *   *                   **    *                                    *              *  *    * *   **     **      *     *                              ** * *  *         *       *
+    -47.7 -|     *     ***   *                      *  * ***  *                                *             *  *      *                                                               * *
+    -51.7 -| *    *   *    *                                **          *                                                                       *      *                        *         *
+    -55.7 -|                                                             *                    *
+    -59.7 -|
+    -63.7 -|       *        *                                                                                                                                                                    *
+    -67.7 -|
+    -71.7 -|  *     **
+    -75.7 -|
+    -79.8 -|
+           |_____________________________________________________________________________________________________________________________________________________________________________________________
+
+
+  Thread throttle time (msecs): 1
+  AudioMixer tracks: 278 734 738 739 741 742 743 
+  Master mono: off
+  Master balance: 0.000000 (0.000000)
+  FastMixer thread 0xb4000075788a6f50 tid=1805  FastMixer command=MIX_WRITE writeSequence=1001440 framesWritten=128184320
+            numTracks=2 writeErrors=0 underruns=2 overruns=1449
+            sampleRate=48000 frameCount=256 measuredWarmup=18.7 ms, warmupCycles=10
+            mixPeriod=5.33 ms latency=32.00 ms
+  FastMixer Timestamp stats: n=499504 disc=58 cold=0 nRdy=0 err=847 rate=1.10167 jitterMs(ave=-0.598789 std=6.88824 min=-12.1265 max=17.7974) localSR(53048.2, 7.78549e-05) correctedJitterMs(ave=-0.588775 std=0.818759 min=-7.84759 max=13.2692)
+  Simple moving statistics over last 10.7 seconds:
+    wall clock time in ms per mix cycle:
+      mean=2.64 min=0.47 max=8.49 stddev=1.39
+    raw CPU load in us per mix cycle:
+      mean=481 min=0 max=943 stddev=131
+  Distribution of mix cycle times in ms for the tails (> ~3 stddev outliers):
+    left tail: mean=0.51 min=0.47 max=0.55 stddev=0.06
+    right tail: mean=8.32 min=8.15 max=8.49 stddev=0.24
+  Fast tracks: sMaxFastTracks=8 activeMask=0x5
+  Index Active Full Partial Empty  Recent Ready    Written
+      0    yes  636       0     3    full  1280  128088832
+      1     no 1015      29   268   empty     0      18130
+      2    yes  964      23   279    full  2048     512256
+      3     no  307       5   119   empty     0      39168
+      4     no  977       0    31   empty     0      39168
+      5     no  930       1     6   empty     0     238221
+      6     no  385       1    10   empty     0      98696
+      7     no   49       1    19   empty     0       8064
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+
+  Normal mixer raw underrun counters: partial=0 empty=3
+  12 Tracks of which 1 are active
+    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+       S    741     no   19373/  10445    5577     808 S  0x600 00000001 00000001  32000  3   1  4   -30     0     0     0          -30      false 0000EA00  59904       0 f         0        0      false        false   72.79 k
+       S    734     no   19373/  10445    5521     801 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00033780 210816       0 f         0        0      false        false   72.95 k
+       S    278     no   13616/  10465    1913     305 S  0x600 00000001 00000001  44100  1   d  4    -3     0     0     0           -3      false 00001880   6272       0 f         0        0      false        false   69.26 k
+       S    739     no   19373/  10445    5561     806 S  0x600 00000001 00000001  32000  3   1  4   -30     0     0     0          -30      false 0000CF00  52992       0 f         0        0      false        false   72.11 k
+       S    742     no   19373/  10445    5585     809 S  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00020C00 134144       0 f         0        0      false        false   69.65 k
+    F1 S    649     no    2657/  10365    4913     716 S  0x600 00000001 00000003  48000  1   d  4    -9    -6    -6     0           -3      false 000046D2   9065       0 f         0        0      false        false   32.00 t
+    F5 S    731     no   19373/  10445    5489     798 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 0003A28D 238221       0 f         0        0      false        false   32.00 t
+    F2      748    yes   29317/  10513    5705     824 A  0x000 00000005 00000003  48000  3   1  2   -24     0     0     0          -24      false 0007D200   2048    2048 f         0        0      false        false   74.67 t
+    F6 S    733     no   19373/  10445    5513     800 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00018188  98696       0 f         0        0      false        false   32.00 t
+       S    743     no   19373/  10445    5593     810 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00024900 149760       0 f         0        0      false        false   68.09 k
+       S    738     no   19373/  10445    5553     805 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 0001D400 119808       0 f         0        0      false        false   72.68 k
+    F7 S    740     no   19373/  10445    5569     807 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00001F80   8064       0 f         0        0      false        false   32.00 t
+  1 Effect Chains
+    1 effects for session 5705
+	In buffer    Out buffer                           Active tracks:
+	0x7579acf000   0x7579c10000 -> 0xb4000074a55e1b20   1
+	Effect ID 4675:
+		Session State Registered Internal Enabled Suspended:
+		05705   003   y          n        y       n
+		Descriptor:
+		- UUID: 40f66c8b-5aa5-4345-8919-53ec431aaa98
+		- TYPE: 40f66c8b-5aa5-4345-8919-53ec431aaa98
+		- apiVersion: 00000000
+		- flags: 00C00290 (conn. mode: insert, insert pref: last, volume mgmt: requires indication, device indication: requires updates, input mode: not set, output mode: not set, offloadable)
+		- name: Music Listener
+		- implementor: Dolby Laboratories
+		1 Clients:
+			  Pid Priority Ctrl Locked client server
+			 1594        0  yes    yes      0      0
+		Status Engine:
+		000    0xb4000074055e8550
+		- data: float
+		- Input configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0x7579acf000 00768   48000    00000003      5 (AUDIO_FORMAT_PCM_FLOAT)
+		- Output configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0x7579c10000 00768   48000    00000003      5 (AUDIO_FORMAT_PCM_FLOAT)
+		- HAL buffers:
+			In(0x7579acf000) InConversion(nullptr) Out(0x7579c10000 -> 0xb4000074a55e1b20) OutConversion(nullptr)
+	Effect ID 4675 HAL dump:
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+   12-09 23:53:42.382 removeTrack_l (0xb4000073855dd340)    S    694     no   19373/  10445    5233     761 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003600   4608       0 f         0        0      false        false   69.51 k
+   12-09 23:53:42.444 AT::remove    (0xb4000073855e7440)    S    707     no   19373/  10445    5329     774 S  0x601 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.57 k
+   12-09 23:53:42.556 AT::remove    (0xb4000073855dab00)    S    708     no   19373/  10445    5337     775 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   70.35 k
+   12-09 23:53:42.714 AT::add       (0xb4000073855e7440)    S    707     no   19373/  10445    5329     774 A  0x201 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 F         0        0      false        false   70.57 k
+   12-09 23:53:43.068 AT::remove    (0xb4000073855e7440)    S    707     no   19373/  10445    5329     774 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00006300  12672       0 f         0        0      false        false   68.88 k
+   12-09 23:53:43.275 AT::add       (0xb4000073855dd340)    S    709     no   19373/  10445    5345     776 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:43.278 removeTrack_l (0xb4000073855e7440)    S    707     no   19373/  10445    5329     774 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00006300  12672       0 f         0        0      false        false   68.88 k
+   12-09 23:53:43.599 AT::add       (0xb4000073855e7440)    S    710     no   19373/  10445    5353     777 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:43.628 AT::remove    (0xb4000073855dd340)    S    709     no   19373/  10445    5345     776 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   68.96 k
+   12-09 23:53:43.628 removeTrack_l (0xb4000073855dd340)    S    709     no   19373/  10445    5345     776 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   68.96 k
+   12-09 23:53:43.970 AT::remove    (0xb4000073855e7440)    S    710     no   19373/  10445    5353     777 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   67.73 k
+   12-09 23:53:45.799 AT::add       (0xb4000073855dab00)    S    708     no   19373/  10445    5337     775 A  0x200 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 F         0        0      false        false   70.35 k
+   12-09 23:53:45.980 AT::remove    (0xb4000073855dab00)    S    708     no   19373/  10445    5337     775 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00002400   4608       0 f         0        0      false        false   70.02 k
+   12-09 23:53:46.440 AT::add       (0xb4000073855de760)    S    711     no   19373/  10445    5361     778 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000   4608    4608 F         0        0      false        false       new
+   12-09 23:53:46.442 removeTrack_l (0xb4000073855e7440)    S    710     no   19373/  10445    5353     777 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   67.73 k
+   12-09 23:53:46.620 AT::remove    (0xb4000073855de760)    S    711     no   19373/  10445    5361     778 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   70.45 k
+   12-09 23:53:46.944 AT::add       (0xb4000073855de760)    S    711     no   19373/  10445    5361     778 A  0x200 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 F         0        0      false        false   70.45 k
+   12-09 23:53:47.134 AT::remove    (0xb4000073855de760)    S    711     no   19373/  10445    5361     778 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00002400   4608       0 f         0        0      false        false   68.20 k
+   12-09 23:53:48.053 AT::add       (0xb4000073855e7440)    S    712     no   19373/  10445    5369     779 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:48.056 removeTrack_l (0xb4000073855de760)    S    711     no   19373/  10445    5361     778 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00002400   4608       0 f         0        0      false        false   68.20 k
+   12-09 23:53:48.415 AT::remove    (0xb4000073855e7440)    S    712     no   19373/  10445    5369     779 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.59 k
+   12-09 23:53:48.621 AT::add       (0xb4000073855de760)    S    713     no   19373/  10445    5377     780 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:48.624 removeTrack_l (0xb4000073855e7440)    S    712     no   19373/  10445    5369     779 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.59 k
+   12-09 23:53:48.972 AT::remove    (0xb4000073855de760)    S    713     no   19373/  10445    5377     780 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   69.85 k
+   12-09 23:53:50.332 AT::add       (0xb4000073855e7440)    S    714     no   19373/  10445    5385     781 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:50.334 removeTrack_l (0xb4000073855de760)    S    713     no   19373/  10445    5377     780 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   69.85 k
+   12-09 23:53:50.689 AT::remove    (0xb4000073855e7440)    S    714     no   19373/  10445    5385     781 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.81 k
+   12-09 23:53:50.691 AT::add       (0xb4000073855de760)    S    715     no   19373/  10445    5393     782 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000   4608    4608 F         0        0      false        false       new
+   12-09 23:53:50.694 removeTrack_l (0xb4000073855e7440)    S    714     no   19373/  10445    5385     781 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.81 k
+   12-09 23:53:50.706 AT::add       (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 A  0x000 00000001 00000001  44100  3   1  4  -inf    -6    -6     0          -30      false 00000000  51428   51428 F         0        0      false        false       new
+   12-09 23:53:50.707 removeTrack_l (0xb4000073855e41f0) F2 S    702     no   19373/  10445    5289     769 T  0x600 00000001 00000003  48000  3   1  4   -36    -6    -6     0          -30      false 000043C0  17344       0 f         0        0      false        false   32.00 t
+   12-09 23:53:50.877 AT::remove    (0xb4000073855de760)    S    715     no   19373/  10445    5393     782 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   70.39 k
+   12-09 23:53:51.950 AT::remove    (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 S  0x600 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 0000C8E4  51428       0 f         0        0      false        false   68.75 k
+   12-09 23:53:52.780 AT::add       (0xb4000073855e7440)    S    719     no   19373/  10445    5409     786 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000   5760    5760 F         0        0      false        false       new
+   12-09 23:53:52.783 removeTrack_l (0xb4000073855de760)    S    715     no   19373/  10445    5393     782 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   70.39 k
+   12-09 23:53:52.988 AT::remove    (0xb4000073855e7440)    S    719     no   19373/  10445    5409     786 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001680   5760       0 f         0        0      false        false   70.97 k
+   12-09 23:53:53.360 AT::add       (0xb4000073855de760)    S    720     no   19373/  10445    5417     787 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000   4608    4608 F         0        0      false        false       new
+   12-09 23:53:53.364 removeTrack_l (0xb4000073855e7440)    S    719     no   19373/  10445    5409     786 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001680   5760       0 f         0        0      false        false   70.97 k
+   12-09 23:53:53.365 AT::add       (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 A  0x200 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 0000C8E4  51428       0 F         0        0      false        false   68.75 k
+   12-09 23:53:53.378 AT::add       (0xb4000073855dd340) F2 S    721     no   19373/  10445    5425     788 A  0x000 00000001 00000003  48000  3   1  4  -inf     0     0     0          -30      false 00000000  79872   79872 F         0*       0      false        false       new
+   12-09 23:53:53.381 removeTrack_l (0xb4000073855e23c0) F4 S    695     no   19373/  10445    5241     762 T  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00021C00 138240       0 f         0        0      false        false   32.00 t
+   12-09 23:53:53.548 AT::remove    (0xb4000073855de760)    S    720     no   19373/  10445    5417     787 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   70.77 k
+   12-09 23:53:54.608 AT::remove    (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 S  0x600 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 000191C8  51428       0 f         0        0      false        false   69.63 k
+   12-09 23:53:55.121 AT::remove    (0xb4000073855dd340) F2 S    721     no   19373/  10445    5425     788 S  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00013800  79872       0 f         0        0      false        false   32.00 t
+   12-09 23:53:55.439 AT::add       (0xb4000073855e41f0)    S    722     no   19373/  10445    5433     789 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:55.442 removeTrack_l (0xb4000073855de760)    S    720     no   19373/  10445    5417     787 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   70.77 k
+   12-09 23:53:55.787 AT::remove    (0xb4000073855e41f0)    S    722     no   19373/  10445    5433     789 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.75 k
+   12-09 23:53:56.088 AT::add       (0xb4000073855de760)    S    723     no   19373/  10445    5441     790 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  12672   12672 F         0        0      false        false       new
+   12-09 23:53:56.092 removeTrack_l (0xb4000073855e41f0)    S    722     no   19373/  10445    5433     789 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.75 k
+   12-09 23:53:56.424 AT::add       (0xb4000073855dab00)    S    708     no   19373/  10445    5337     775 A  0x200 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00002400   4608       0 F         0        0      false        false   70.02 k
+   12-09 23:53:56.443 AT::remove    (0xb4000073855de760)    S    723     no   19373/  10445    5441     790 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.21 k
+   12-09 23:53:56.604 AT::remove    (0xb4000073855dab00)    S    708     no   19373/  10445    5337     775 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003600   4608       0 f         0        0      false        false   70.90 k
+   12-09 23:53:56.779 AT::add       (0xb4000073855e41f0)    S    724     no   19373/  10445    5449     791 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000   4608    4608 F         0        0      false        false       new
+   12-09 23:53:56.786 AT::add       (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 A  0x200 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 000191C8  51428       0 F         0        0      false        false   69.63 k
+   12-09 23:53:56.793 removeTrack_l (0xb4000073855dab00)    S    708     no   19373/  10445    5337     775 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003600   4608       0 f         0        0      false        false   70.90 k
+   12-09 23:53:56.793 AT::add       (0xb4000073855e2dd0) F3 S    698     no   19373/  10445    5257     765 A  0x200 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00013400  78848       0 F         0*       0      false        false   32.00 t
+   12-09 23:53:56.956 AT::remove    (0xb4000073855e41f0)    S    724     no   19373/  10445    5449     791 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   71.11 k
+   12-09 23:53:57.910 removeTrack_l (0xb4000073855e41f0)    S    724     no   19373/  10445    5449     791 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   71.11 k
+   12-09 23:53:57.913 removeTrack_l (0xb4000073855de760)    S    723     no   19373/  10445    5441     790 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00003180  12672       0 f         0        0      false        false   70.21 k
+   12-09 23:53:57.986 AT::add       (0xb4000073855de760)    S    726     no   19373/  10445    5457     793 A  0x000 00000001 00000001  44100  3   1  4  -inf    -6    -6     0          -30      false 00000000 105088  105088 F         0        0      false        false       new
+   12-09 23:53:57.988 removeTrack_l (0xb4000073855dd340) F2 S    721     no   19373/  10445    5425     788 T  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00013800  79872       0 f         0        0      false        false   32.00 t
+   12-09 23:53:58.027 AT::remove    (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 S  0x601 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 00025AAC  51428       0 f         0        0      false        false   70.86 k
+   12-09 23:53:58.494 AT::remove    (0xb4000073855e2dd0) F3 S    698     no   19373/  10445    5257     765 S  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00026800  78848       0 f         0        0      false        false   32.00 t
+   12-09 23:53:59.559 AT::add       (0xb4000073855dd340) F2 S    727     no   19373/  10445    5465     794 A  0x000 00000001 00000001  48000  3   1  4  -inf    -6    -6     0          -30      false 00000000  39168   39168 F         0*       0      false        false       new
+   12-09 23:53:59.561 removeTrack_l (0xb4000073855e2dd0) F3 S    698     no   19373/  10445    5257     765 T  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00026800  78848       0 f         0        0      false        false   32.00 t
+   12-09 23:54:00.247 AT::add       (0xb4000073855e2dd0) F3 S    728     no   19373/  10445    5473     795 A  0x000 00000001 00000001  48000  3   1  4  -inf    -6    -6     0          -30      false 00000000  39168   39168 F         0*       0      false        false       new
+   12-09 23:54:00.249 removeTrack_l (0xb4000073855e6020)    S    716     no   19373/  10445    5401     783 T  0x601 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 00025AAC  51428       0 f         0        0      false        false   70.86 k
+   12-09 23:54:00.446 AT::remove    (0xb4000073855dd340) F2 S    727     no   19373/  10445    5465     794 S  0x600 00000001 00000001  48000  3   1  4   -36    -6    -6     0          -30      false 00009900  39168       0 f         0        0      false        false   32.00 t
+   12-09 23:54:00.447 AT::remove    (0xb4000073855de760)    S    726     no   19373/  10445    5457     793 S  0x600 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 00019A80 105088       0 f         0        0      false        false   71.67 k
+   12-09 23:54:00.971 AT::add       (0xb4000073855e6020) F4 S    729     no   19373/  10445    5481     796 A  0x000 00000001 00000001  48000  3   1  4  -inf    -6    -6     0          -30      false 00000000  39168   39168 F         0*       0      false        false       new
+   12-09 23:54:00.974 removeTrack_l (0xb4000073855de760)    S    726     no   19373/  10445    5457     793 T  0x600 00000001 00000001  44100  3   1  4   -36    -6    -6     0          -30      false 00019A80 105088       0 f         0        0      false        false   71.67 k
+   12-09 23:54:01.135 AT::remove    (0xb4000073855e2dd0) F3 S    728     no   19373/  10445    5473     795 S  0x600 00000001 00000001  48000  3   1  4   -36    -6    -6     0          -30      false 00009900  39168       0 f         0        0      false        false   32.00 t
+   12-09 23:54:01.870 AT::remove    (0xb4000073855e6020) F4 S    729     no   19373/  10445    5481     796 S  0x600 00000001 00000001  48000  3   1  4   -36    -6    -6     0          -30      false 00009900  39168       0 f         0        0      false        false   32.00 t
+   12-09 23:54:03.858 threadLoop_standby: framesWritten:126634752  suspendedFrames:0  monoPipeWritten:126634752  monoPipeLeft:512
+   12-09 23:54:03.858 threadLoop_standby: BOOTTIME offset 3820957750943: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 126634752  time: 19051311772596), ([2]  position: 126632448  time: 19051327078442), ([3]  position: 126634752  time: 19051311772596), ([4]  position: 126631936  time: 19051316563749)
+   12-09 23:54:03.864 threadLoop_standby
+   12-09 23:54:07.180 AT::add       (0xb4000073855de760)    S    730     no   19373/  10445    5497     797 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  74880   74880 F         0        0      false        false       new
+   12-09 23:54:07.190 AT::add       (0xb4000073855e23c0) F5 S    731     no   19373/  10445    5489     798 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000 238221  238221 F         0        0      false        false       new
+   12-09 23:54:08.638 AT::add       (0xb4000073855e7e50)    S    732     no   19373/  10445    5505     799 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000  96768   96768 F         0        0      false        false       new
+   12-09 23:54:09.031 AT::remove    (0xb4000073855de760)    S    730     no   19373/  10445    5497     797 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00012480  74880       0 f         0        0      false        false   72.84 k
+   12-09 23:54:10.919 AT::remove    (0xb4000073855e7e50)    S    732     no   19373/  10445    5505     799 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00017A00  96768       0 f         0        0      false        false   73.15 k
+   12-09 23:54:10.974 AT::add       (0xb4000073855e41f0) F6 S    733     no   19373/  10445    5513     800 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000  98696   98696 F         0        0      false        false       new
+   12-09 23:54:10.975 removeTrack_l (0xb4000073855e7e50)    S    732     no   19373/  10445    5505     799 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00017A00  96768       0 f         0        0      false        false   73.15 k
+   12-09 23:54:12.270 AT::remove    (0xb4000073855e23c0) F5 S    731     no   19373/  10445    5489     798 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 0003A28D 238221       0 f         0        0      false        false   32.00 t
+   12-09 23:54:13.101 AT::remove    (0xb4000073855e41f0) F6 S    733     no   19373/  10445    5513     800 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00018188  98696       0 f         0        0      false        false   32.00 t
+   12-09 23:54:13.442 AT::add       (0xb4000073855db510)    S    734     no   19373/  10445    5521     801 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000 210816  210816 F         0        0      false        false       new
+   12-09 23:54:13.445 removeTrack_l (0xb4000073855de760)    S    730     no   19373/  10445    5497     797 T  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00012480  74880       0 f         0        0      false        false   72.84 k
+   12-09 23:54:14.454 AT::add       (0xb4000073855de760) F7 S    735     no   19373/  10445    5529     802 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000   4608    4608 F         0        0      false        false       new
+   12-09 23:54:14.522 AT::add       (0xb4000073855e7e50)    S    736     no   19373/  10445    5537     803 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000   4608    4608 F         0        0      false        false       new
+   12-09 23:54:14.637 AT::remove    (0xb4000073855de760) F7 S    735     no   19373/  10445    5529     802 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   32.00 t
+   12-09 23:54:14.695 AT::remove    (0xb4000073855e7e50)    S    736     no   19373/  10445    5537     803 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   72.87 k
+   12-09 23:54:14.935 AT::add       (0xb4000073855dab00)    S    737     no   19373/  10445    5545     804 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000  10368   10368 F         0        0      false        false       new
+   12-09 23:54:14.940 removeTrack_l (0xb4000073855de760) F7 S    735     no   19373/  10445    5529     802 T  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   32.00 t
+   12-09 23:54:14.940 AT::add       (0xb4000073855e7440)    S    738     no   19373/  10445    5553     805 A  0x000 00000001 00000001  44100  3   1  4  -inf     0     0     0          -30      false 00000000 119808  119808 F         0        0      false        false       new
+   12-09 23:54:14.993 AT::add       (0xb4000073855de760)    S    739     no   19373/  10445    5561     806 A  0x000 00000001 00000001  32000  3   1  4  -inf     0     0     0          -30      false 00000000  52992   52992 F         0        0      false        false       new
+   12-09 23:54:14.995 removeTrack_l (0xb4000073855e7e50)    S    736     no   19373/  10445    5537     803 T  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00001200   4608       0 f         0        0      false        false   72.87 k
+   12-09 23:54:15.239 AT::remove    (0xb4000073855dab00)    S    737     no   19373/  10445    5545     804 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00002880  10368       0 f         0        0      false        false   72.70 k
+   12-09 23:54:15.598 AT::add       (0xb4000073855e7e50) F7 S    740     no   19373/  10445    5569     807 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000   8064    8064 F         0*       0      false        false       new
+   12-09 23:54:15.601 removeTrack_l (0xb4000073855dab00)    S    737     no   19373/  10445    5545     804 T  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00002880  10368       0 f         0        0      false        false   72.70 k
+   12-09 23:54:15.662 AT::add       (0xb4000073855dab00)    S    741     no   19373/  10445    5577     808 A  0x000 00000001 00000001  32000  3   1  4  -inf     0     0     0          -30      false 00000000  59904   59904 F         0        0      false        false       new
+   12-09 23:54:15.821 AT::remove    (0xb4000073855e7e50) F7 S    740     no   19373/  10445    5569     807 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00001F80   8064       0 f         0        0      false        false   32.00 t
+   12-09 23:54:16.728 AT::remove    (0xb4000073855de760)    S    739     no   19373/  10445    5561     806 S  0x600 00000001 00000001  32000  3   1  4   -30     0     0     0          -30      false 0000CF00  52992       0 f         0        0      false        false   72.11 k
+   12-09 23:54:17.607 AT::remove    (0xb4000073855dab00)    S    741     no   19373/  10445    5577     808 S  0x600 00000001 00000001  32000  3   1  4   -30     0     0     0          -30      false 0000EA00  59904       0 f         0        0      false        false   72.79 k
+   12-09 23:54:17.736 AT::remove    (0xb4000073855e7440)    S    738     no   19373/  10445    5553     805 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 0001D400 119808       0 f         0        0      false        false   72.68 k
+   12-09 23:54:18.295 AT::remove    (0xb4000073855db510)    S    734     no   19373/  10445    5521     801 S  0x600 00000001 00000001  44100  3   1  4   -30     0     0     0          -30      false 00033780 210816       0 f         0        0      false        false   72.95 k
+   12-09 23:54:20.222 threadLoop_standby: framesWritten:127256832  suspendedFrames:0  monoPipeWritten:127256832  monoPipeLeft:768
+   12-09 23:54:20.222 threadLoop_standby: BOOTTIME offset 3820957750943: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 127256832  time: 19067674984597), ([2]  position: 127254272  time: 19067687361520), ([3]  position: 127256832  time: 19067674984597), ([4]  position: 127254016  time: 19067681672058)
+   12-09 23:54:20.225 threadLoop_standby
+   12-09 23:54:22.403 AT::add       (0xb4000073855e0590)    S    742     no   19373/  10445    5585     809 A  0x000 00000001 00000003  48000  3   1  4  -inf     0     0     0          -30      false 00000000 134144  134144 F         0        0      false        false       new
+   12-09 23:54:24.032 AT::add       (0xb4000073855e4c00)    S    743     no   19373/  10445    5593     810 A  0x000 00000001 00000001  48000  3   1  4  -inf     0     0     0          -30      false 00000000 149760  149760 F         0        0      false        false       new
+   12-09 23:54:25.337 AT::remove    (0xb4000073855e0590)    S    742     no   19373/  10445    5585     809 S  0x600 00000001 00000003  48000  3   1  4   -30     0     0     0          -30      false 00020C00 134144       0 f         0        0      false        false   69.65 k
+   12-09 23:54:27.223 AT::remove    (0xb4000073855e4c00)    S    743     no   19373/  10445    5593     810 S  0x600 00000001 00000001  48000  3   1  4   -30     0     0     0          -30      false 00024900 149760       0 f         0        0      false        false   68.09 k
+   12-09 23:54:29.149 threadLoop_standby: framesWritten:127577088  suspendedFrames:0  monoPipeWritten:127577088  monoPipeLeft:512
+   12-09 23:54:29.149 threadLoop_standby: BOOTTIME offset 3820957750943: ExtendedTimestamp: ([0]  position: 0  time: -1), ([1]  position: 127577088  time: 19076602344366), ([2]  position: 127574784  time: 19076616786212), ([3]  position: 127577088  time: 19076602344366), ([4]  position: 127574272  time: 19076606141520)
+   12-09 23:54:29.156 threadLoop_standby
+   12-09 23:54:34.915 removeTrack_l (0xb4000073855e6020) F4 S    729     no   19373/  10445    5481     796 T  0x600 00000001 00000001  48000  3   1  4   -36    -6    -6     0          -30      false 00009900  39168       0 f         0        0      false        false   32.00 t
+   12-09 23:54:34.924 removeTrack_l (0xb4000073855dd340) F2 S    727     no   19373/  10445    5465     794 T  0x600 00000001 00000001  48000  3   1  4   -36    -6    -6     0          -30      false 00009900  39168       0 f         0        0      false        false   32.00 t
+   12-09 23:54:34.929 removeTrack_l (0xb4000073855e2dd0) F3 S    728     no   19373/  10445    5473     795 T  0x600 00000001 00000001  48000  3   1  4   -36    -6    -6     0          -30      false 00009900  39168       0 f         0        0      false        false   32.00 t
+   12-10 00:03:15.726 CFG_EVENT_CREATE_AUDIO_PATCH: old device 0x2 (AUDIO_DEVICE_OUT_SPEAKER) new device 0x4000000 (AUDIO_DEVICE_OUT_USB_HEADSET)
+   12-10 00:03:15.737 AT::add       (0xb4000073855e2dd0) F2      748     no   29317/  10513    5705     824 A  0x000 00000005 00000003  48000  3   1  2  -inf     0     0     0          -24      false 00000000   2048       0 f         0*       0      false        false       new
+
+Output thread 0xb4000075786a76b0, name AudioOut_2D, tid 1827, type 0 (MIXER):
+  I/O handle: 45
+  Standby: yes
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 1024
+  HAL format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  HAL buffer size: 8192 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  Processing frame size: 8 bytes
+  Pending config events: none
+  Output devices: 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=1 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+  Timestamp corrected: no
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 1024
+  Total writes: 0
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Fast track availMask=0xfe
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55edda0 flags 0x8000 (AUDIO_OUTPUT_FLAG_VOIP_RX)
+  Frames written: 0
+  Suspended frames: 0
+  Hal stream dump:
+      Signal power history: (none)
+      Signal power history: (none)
+  Thread throttle time (msecs): 0
+  AudioMixer tracks: 
+  Master mono: off
+  Master balance: 0.000000 (balance 0 channelCount 2 volumes: 1 1)
+  No FastMixer
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+
+  Normal mixer raw underrun counters: partial=0 empty=0
+  0 Tracks
+  0 Effect Chains
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+   12-09 17:33:03.510 threadLoop_standby
+   12-09 17:33:03.516 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x2 (AUDIO_DEVICE_OUT_SPEAKER)
+
+Output thread 0xb40000757840d6b0, name AudioOut_35, tid 1830, type 0 (MIXER):
+  I/O handle: 53
+  Standby: yes
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 1024
+  HAL format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  HAL buffer size: 8192 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+  Processing frame size: 8 bytes
+  Pending config events: none
+  Output devices: 0x10000 (AUDIO_DEVICE_OUT_TELEPHONY_TX)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=1 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+  Timestamp corrected: no
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 1024
+  Total writes: 0
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Fast track availMask=0xfe
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55ee110 flags 0x10000 (AUDIO_OUTPUT_FLAG_INCALL_MUSIC)
+  Frames written: 0
+  Suspended frames: 0
+  Hal stream dump:
+      Signal power history: (none)
+      Signal power history: (none)
+  Thread throttle time (msecs): 0
+  AudioMixer tracks: 
+  Master mono: off
+  Master balance: 0.000000 (balance 0 channelCount 2 volumes: 1 1)
+  No FastMixer
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+
+  Normal mixer raw underrun counters: partial=0 empty=0
+  0 Tracks
+  0 Effect Chains
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+   12-09 17:33:03.533 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x10000 (AUDIO_DEVICE_OUT_TELEPHONY_TX)
+   12-09 17:33:03.534 threadLoop_standby
+
+Output thread 0xb400007570e036b0, name AudioOut_4D, tid 29103, type 0 (MIXER):
+  I/O handle: 77
+  Standby: yes
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 2048
+  HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+  HAL buffer size: 12288 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+  Processing frame size: 6 bytes
+  Pending config events: none
+  Output devices:  (Empty device types)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=1 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+  Timestamp corrected: no
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 2048
+  Total writes: 0
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Fast track availMask=0xfe
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55f9b50 flags 0 (AUDIO_OUTPUT_FLAG_NONE)
+  Frames written: 0
+  Suspended frames: 0
+  Hal stream dump:
+      Signal power history: (none)
+      Signal power history: (none)
+  Thread throttle time (msecs): 0
+  AudioMixer tracks: 
+  Master mono: off
+  Master balance: 0.000000 (balance 0 channelCount 2 volumes: 1 1)
+  No FastMixer
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+
+  Normal mixer raw underrun counters: partial=0 empty=0
+  1 Tracks of which 0 are active
+    Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+            745     no    1594/   1041       0       0 I  0x000 00000005 00000003  48000 13   f  0  -inf     0     0     0            0      false 00000000   8200       0 I         0        0      false        false       new
+  0 Effect Chains
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+   12-09 23:59:10.265 threadLoop_standby
+
+Output thread 0xb40000756e61a670, name AudioOut_55, tid 29104, type 2 (DUPLICATING):
+  I/O handle: 85
+  Standby: yes
+  RT thread: yes
+  Sample rate: 48000 Hz
+  HAL frame count: 2048
+  HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+  HAL buffer size: 16384 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x5 (AUDIO_FORMAT_PCM_FLOAT)
+  Processing frame size: 8 bytes
+  Pending config events: none
+  Output devices:  (Empty device types)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+  Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=1 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+  Timestamp corrected: no
+  Master volume: 1.000000
+  Volume factor: 1.000000, 1.000000
+  Volume max limit: 0.000000, 0.000000
+  Speaker Volume balance: 0.000000
+  Master mute: off
+  Mixer channel Mask: 0x3 (front-left, front-right)
+  Normal frame count: 2048
+  Total writes: 0
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Fast track availMask=0xfe
+  Standby delay ns=2000000000
+  Hw supports pause: no
+  Hw paused: no
+  Flush pending: no
+  AudioStreamOut: 0xb4000073e55f9b50 flags 0 (AUDIO_OUTPUT_FLAG_NONE)
+  Frames written: 0
+  Suspended frames: 0
+  Hal stream dump:
+      Signal power history: (none)
+      Signal power history: (none)
+  Thread throttle time (msecs): 0
+  AudioMixer tracks: 
+  Master mono: off
+  Master balance: 0.000000 (balance 0 channelCount 2 volumes: 1 1)
+  No FastMixer
+Bluetooth latency modes are not enabled
+HAL does not support Bluetooth latency modes
+Supported latency modes: { FREE LOW }
+  2 OutputTracks: (746 : 0xb4000075799a7fe8, 13) (745 : 0xb400007570e47fe8, 77)
+
+  Normal mixer raw underrun counters: partial=0 empty=0
+  0 Tracks
+  0 Effect Chains
+  Local log:
+                                                         Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+Historical Thread Log 12-09 23:59:10.258 - 
+- Output thread 0xb4000074955ef840, name AudioOut_45, tid 29101, type 1 (DIRECT):
+-   I/O handle: 69
+-   Standby: yes
+-   RT thread: yes
+-   Sample rate: 48000 Hz
+-   HAL frame count: 2048
+-   HAL format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+-   HAL buffer size: 16384 bytes
+-   Channel count: 2
+-   Channel mask: 0x00000003 (front-left, front-right)
+-   Processing format: 0x3 (AUDIO_FORMAT_PCM_32_BIT)
+-   Processing frame size: 8 bytes
+-   Pending config events: none
+-   Output devices:  (Empty device types)
+-   Input device: 0 (AUDIO_DEVICE_NONE)
+-   Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+-   Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=1 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+-   Timestamp corrected: no
+-   Master volume: 1.000000
+-   Volume factor: 1.000000, 1.000000
+-   Volume max limit: 0.000000, 0.000000
+-   Speaker Volume balance: 0.000000
+-   Master mute: off
+-   Mixer channel Mask: 0x3 (front-left, front-right)
+-   Normal frame count: 2048
+-   Total writes: 0
+-   Delayed writes: 0
+-   Blocked in write: no
+-   Suspend count: 0
+-   Fast track availMask=0xfe
+-   Standby delay ns=84000000
+-   Hw supports pause: no
+-   Hw paused: no
+-   Flush pending: no
+-   AudioStreamOut: 0xb4000073e55fbdb0 flags 0 (AUDIO_OUTPUT_FLAG_NONE)
+-   Frames written: 0
+-   Suspended frames: 0
+-   Hal stream dump:
+-       Signal power history: (none)
+-       Signal power history: (none)
+-   Master balance: 0.000000  Left: 1.000000  Right: 1.000000
+- 
+-   Normal mixer raw underrun counters: partial=0 empty=0
+-   0 Tracks
+-   0 Effect Chains
+-   Local log:
+-                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+-    12-09 23:59:10.250 threadLoop_standby
+
+Historical Thread Log 12-09 23:59:10.297 - 
+- Output thread 0xb4000074955fd070, name AudioOut_3D, tid 29100, type 4 (OFFLOAD):
+-   I/O handle: 61
+-   Standby: yes
+-   RT thread: no
+-   Sample rate: 8000 Hz
+-   HAL frame count: 32768
+-   HAL format: 0x1000000 (AUDIO_FORMAT_MP3)
+-   HAL buffer size: 32768 bytes
+-   Channel count: 1
+-   Channel mask: 0x00000001 (front-left)
+-   Processing format: 0x1000000 (AUDIO_FORMAT_MP3)
+-   Processing frame size: 1 bytes
+-   Pending config events: none
+-   Output devices:  (Empty device types)
+-   Input device: 0 (AUDIO_DEVICE_NONE)
+-   Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+-   Timestamp stats: n=0 disc=1 cold=0 nRdy=0 err=0 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+-   Timestamp corrected: no
+-   Master volume: 1.000000
+-   Volume factor: 1.000000, 1.000000
+-   Volume max limit: 0.000000, 0.000000
+-   Speaker Volume balance: 0.000000
+-   Master mute: off
+-   Mixer channel Mask: 0x1 (front-left)
+-   Normal frame count: 32768
+-   Total writes: 0
+-   Delayed writes: 0
+-   Blocked in write: no
+-   Suspend count: 0
+-   Fast track availMask=0xfe
+-   Standby delay ns=1000000000
+-   Hw supports pause: yes
+-   Hw paused: no
+-   Flush pending: no
+-   AudioStreamOut: 0xb4000073e55f7c60 flags 0x20031 (AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_COMPRESS_OFFLOAD|AUDIO_OUTPUT_FLAG_NON_BLOCKING|AUDIO_OUTPUT_FLAG_GAPLESS_OFFLOAD)
+-   Frames written: 0
+-   Suspended frames: 0
+-   Hal stream dump:
+-   Master balance: 0.000000  Left: 1.000000  Right: 1.000000
+- 
+-   Normal mixer raw underrun counters: partial=0 empty=0
+-   0 Tracks
+-   0 Effect Chains
+-   Local log:
+-                                                          Type     Id Active Client(pid/uid) Session Port Id S  Flags   Format Chn mask  SRate ST Usg CT  G db  L dB  R dB  VS dB  PortVol dB  PortMuted   Server FrmCnt  FrmRdy F Underruns  Flushed BitPerfect InternalMute   Latency
+-    12-09 23:59:10.236 CFG_EVENT_CREATE_AUDIO_PATCH: old device  (Empty device types) new device 0x4000000 (AUDIO_DEVICE_OUT_USB_HEADSET)
+-    12-09 23:59:10.292 CFG_EVENT_RELEASE_AUDIO_PATCH: old device 0x4000000 (AUDIO_DEVICE_OUT_USB_HEADSET) new device  (Empty device types)
+
+Historical Thread Log 12-09 23:59:10.417 - 
+- Input thread 0xb4000075776129c8, name AudioIn_66, tid 29130, type 3 (RECORD):
+-   I/O handle: 102
+-   Standby: yes
+-   RT thread: yes
+-   Sample rate: 48000 Hz
+-   HAL frame count: 960
+-   HAL format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+-   HAL buffer size: 2880 bytes
+-   Channel count: 1
+-   Channel mask: 0x00000010 (front)
+-   Processing format: 0x6 (AUDIO_FORMAT_PCM_24_BIT_PACKED)
+-   Processing frame size: 3 bytes
+-   Pending config events: none
+-   Output devices:  (Empty device types)
+-   Input device: 0 (AUDIO_DEVICE_NONE)
+-   Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+-   Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=0 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+-   Timestamp corrected: no
+-   AudioStreamIn: 0xb4000073e55f7c60 flags 0 (AUDIO_INPUT_FLAG_NONE)
+-   Frames read: 0
+-   No active record clients
+-   Hal stream dump:
+-       Signal power history: (none)
+-       Signal power history: (none)
+-   Fast capture thread: no
+-   Fast track available: no
+-   Hw silenced: no
+-   FastCapture not initialized
+-   0 Tracks
+-   0 Effect Chains
+-   Local log:
+-                                                          Active     Id Client(pid/uid) Session Port Id  S  Flags   Format Chn mask  SRate Source   Server FrmCnt FrmRdy Sil   Latency
+-    12-09 23:59:10.412 standby
+
+Historical Thread Log 12-09 23:59:10.424 - 
+- Input thread 0xb4000075776129c8, name AudioIn_6E, tid 29132, type 3 (RECORD):
+-   I/O handle: 110
+-   Standby: yes
+-   RT thread: yes
+-   Sample rate: 48000 Hz
+-   HAL frame count: 960
+-   HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+-   HAL buffer size: 3840 bytes
+-   Channel count: 2
+-   Channel mask: 0x0000000c (left, right)
+-   Processing format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+-   Processing frame size: 4 bytes
+-   Pending config events: none
+-   Output devices:  (Empty device types)
+-   Input device: 0 (AUDIO_DEVICE_NONE)
+-   Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+-   Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=0 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+-   Timestamp corrected: no
+-   AudioStreamIn: 0xb4000073e55faa00 flags 0 (AUDIO_INPUT_FLAG_NONE)
+-   Frames read: 0
+-   No active record clients
+-   Hal stream dump:
+-       Signal power history: (none)
+-       Signal power history: (none)
+-   Fast capture thread: no
+-   Fast track available: no
+-   Hw silenced: no
+-   FastCapture not initialized
+-   0 Tracks
+-   0 Effect Chains
+-   Local log:
+-                                                          Active     Id Client(pid/uid) Session Port Id  S  Flags   Format Chn mask  SRate Source   Server FrmCnt FrmRdy Sil   Latency
+-    12-09 23:59:10.423 standby
+
+Historical Thread Log 12-09 23:59:10.433 - 
+- Input thread 0xb4000075776129c8, name AudioIn_76, tid 29135, type 3 (RECORD):
+-   I/O handle: 118
+-   Standby: yes
+-   RT thread: yes
+-   Sample rate: 48000 Hz
+-   HAL frame count: 960
+-   HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+-   HAL buffer size: 3840 bytes
+-   Channel count: 2
+-   Channel mask: 0x0000000c (left, right)
+-   Processing format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+-   Processing frame size: 4 bytes
+-   Pending config events: none
+-   Output devices:  (Empty device types)
+-   Input device: 0 (AUDIO_DEVICE_NONE)
+-   Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+-   Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=0 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+-   Timestamp corrected: no
+-   AudioStreamIn: 0xb4000073e55faeb0 flags 0x20 (AUDIO_INPUT_FLAG_VOIP_TX)
+-   Frames read: 0
+-   No active record clients
+-   Hal stream dump:
+-       Signal power history: (none)
+-       Signal power history: (none)
+-   Fast capture thread: no
+-   Fast track available: no
+-   Hw silenced: no
+-   FastCapture not initialized
+-   0 Tracks
+-   0 Effect Chains
+-   Local log:
+-                                                          Active     Id Client(pid/uid) Session Port Id  S  Flags   Format Chn mask  SRate Source   Server FrmCnt FrmRdy Sil   Latency
+-    12-09 23:59:10.430 standby
+
+Historical Thread Log 12-09 23:59:10.442 - 
+- Input thread 0xb4000075776129c8, name AudioIn_7E, tid 29139, type 3 (RECORD):
+-   I/O handle: 126
+-   Standby: yes
+-   RT thread: yes
+-   Sample rate: 48000 Hz
+-   HAL frame count: 128
+-   HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+-   HAL buffer size: 512 bytes
+-   Channel count: 2
+-   Channel mask: 0x0000000c (left, right)
+-   Processing format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+-   Processing frame size: 4 bytes
+-   Pending config events: none
+-   Output devices:  (Empty device types)
+-   Input device: 0 (AUDIO_DEVICE_NONE)
+-   Audio source: 0 (AUDIO_SOURCE_DEFAULT)
+-   Timestamp stats: n=0 disc=0 cold=0 nRdy=0 err=0 jitterMs(unavail) localSR(nan, nan) correctedJitterMs(unavail)
+-   Timestamp corrected: no
+-   AudioStreamIn: 0xb4000073e55faa00 flags 0x1 (AUDIO_INPUT_FLAG_FAST)
+-   Frames read: 0
+-   No active record clients
+-   Hal stream dump:
+-       Signal power history: (none)
+-       Signal power history: (none)
+-   Fast capture thread: yes
+-   Fast track available: yes
+-   Hw silenced: no
+-   FastCapture command=COLD_IDLE readSequence=0 framesRead=0
+-               readErrors=0 sampleRate=0 frameCount=0
+-               measuredWarmup=0 ms, warmupCycles=0 period=nan ms
+-               silenced: false
+-   0 Tracks
+-   0 Effect Chains
+-   Local log:
+-                                                          Active     Id Client(pid/uid) Session Port Id  S  Flags   Format Chn mask  SRate Source   Server FrmCnt FrmRdy Sil   Latency
+-    12-09 23:59:10.440 standby
+
+
+ ## BEGIN setParameters dump 
+
+  Rejected setParameters:
+
+  App setParameters:
+    12-09 22:12:11.766 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:12:12.778 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:15:59.624 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:16:13.239 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:16:18.333 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:16:50.171 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:17:03.473 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:17:28.397 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:17:41.814 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:17:54.109 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:17:59.961 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:21:01.924 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:21:07.571 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:22:33.513 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:22:48.355 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:23:11.895 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:23:25.785 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:23:42.032 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30878
+    12-09 22:23:42.681 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:23:43.434 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29733
+    12-09 22:23:43.992 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:26:54.737 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29733
+    12-09 22:26:55.620 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:26:56.929 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29733
+    12-09 22:26:59.830 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:29:06.953 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29733
+    12-09 22:31:14.983 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:31:16.908 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29733
+    12-09 22:31:29.506 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:31:30.213 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29737
+    12-09 22:31:30.737 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:31:35.544 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:31:35.995 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:31:36.488 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:32:26.862 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:32:33.749 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:34:17.822 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:34:46.563 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:34:49.478 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:34:53.484 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:35:12.532 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:35:14.959 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:35:54.048 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:36:00.529 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:36:04.941 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:36:11.436 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:36:16.898 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29738
+    12-09 22:36:29.656 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:36:31.031 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30101
+    12-09 22:36:32.738 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=8897
+    12-09 22:36:42.650 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:36:44.022 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29740
+    12-09 22:36:45.648 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:36:47.310 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29740
+    12-09 22:37:12.349 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:37:23.225 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29740
+    12-09 22:37:28.620 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:37:31.768 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=29920
+    12-09 22:37:32.703 UID 10407, 2 KVP received: AudioTrack-Process=29445;AudioTrack-AudioThread=30881
+    12-09 22:57:22.960 UID 10406, 2 KVP received: AudioTrack-Process=5343;AudioTrack-AudioThread=17164
+    12-09 23:06:01.272 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:07:07.406 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:07:08.553 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:07:14.607 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:07:22.386 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:29:22.074 UID 10410, 2 KVP received: AudioTrack-Process=21795;AudioTrack-AudioThread=21824
+    12-09 23:41:38.520 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:41:44.162 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:41:45.106 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:41:51.203 UID 10309, 2 KVP received: AudioTrack-Process=16150;AudioTrack-AudioThread=16621
+    12-09 23:51:19.565 UID 10406, 2 KVP received: AudioTrack-Process=19637;AudioTrack-AudioThread=27442
+    12-09 23:53:02.145 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:08.948 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:18.582 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:24.184 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:25.080 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:30.491 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:50.752 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:51.409 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+    12-09 23:53:56.837 UID 10445, 2 KVP received: AudioTrack-Process=19373;AudioTrack-AudioThread=27892
+
+  System setParameters:
+    12-09 21:27:39.565 UID  1000, 1 KVP received: screen_state=off
+    12-09 21:28:50.933 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=21015
+    12-09 21:29:57.176 UID  1000, 1 KVP received: screen_state=on
+    12-09 21:34:07.770 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=22357
+    12-09 21:37:44.463 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=23335
+    12-09 21:38:02.180 UID  1000, 1 KVP received: screen_state=off
+    12-09 21:38:46.783 UID  1000, 1 KVP received: screen_state=on
+    12-09 21:38:59.124 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=24290
+    12-09 21:39:24.149 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=24414
+    12-09 21:39:48.659 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=24562
+    12-09 21:39:53.284 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=24597
+    12-09 21:45:23.418 UID  1001, 1 KVP received: ims_rtt_capability=1
+    12-09 21:45:23.434 UID  1001, 1 KVP received: ims_rtt_capability=1
+    12-09 21:47:23.756 UID  1001, 1 KVP received: ims_rtt_capability=1
+    12-09 21:47:23.765 UID  1001, 1 KVP received: ims_rtt_capability=1
+    12-09 21:55:31.880 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=27843
+    12-09 21:55:44.357 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=27863
+    12-09 22:01:19.685 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:01:20.466 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:01:47.210 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:01:47.728 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:10:46.474 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:10:47.188 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:10:52.339 UID  1000, 1 KVP received: volume_boost=0
+    12-09 22:13:28.267 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=3905
+    12-09 22:34:34.374 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=8543
+    12-09 22:37:08.739 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=9085
+    12-09 22:38:00.202 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=9483
+    12-09 22:38:23.173 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=9604
+    12-09 22:39:24.735 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=9765
+    12-09 22:39:31.985 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=9834
+    12-09 22:40:54.385 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=10085
+    12-09 22:40:55.674 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=10199
+    12-09 22:41:00.733 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=10249
+    12-09 22:42:09.740 UID  1000, 1 KVP received: screen_state=off
+    12-09 22:42:57.463 UID  1000, 1 KVP received: screen_state=on
+    12-09 22:42:57.551 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=10609
+    12-09 22:43:02.463 UID  1000, 1 KVP received: screen_state=off
+    12-09 22:43:33.704 UID  1000, 1 KVP received: screen_state=on
+    12-09 22:44:17.562 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=10940
+    12-09 22:47:41.776 UID  1000, 1 KVP received: screen_state=off
+    12-09 22:49:47.550 UID  1000, 1 KVP received: screen_state=on
+    12-09 22:49:47.847 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=12048
+    12-09 22:50:51.940 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=12540
+    12-09 22:51:52.874 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=12889
+    12-09 22:54:16.300 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=14100
+    12-09 22:54:23.817 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=14396
+    12-09 22:56:28.103 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=14619
+    12-09 22:57:37.575 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=17391
+    12-09 23:00:01.676 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=17672
+    12-09 23:19:52.191 UID  1000, 1 KVP received: screen_state=off
+    12-09 23:21:05.550 UID  1000, 1 KVP received: screen_state=on
+    12-09 23:22:51.903 UID  1000, 1 KVP received: screen_state=off
+    12-09 23:24:34.520 UID  1000, 1 KVP received: screen_state=on
+    12-09 23:24:34.770 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=23648
+    12-09 23:24:39.508 UID  1000, 1 KVP received: screen_state=off
+    12-09 23:25:12.067 UID  1000, 1 KVP received: screen_state=on
+    12-09 23:29:13.049 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=24882
+    12-09 23:29:22.213 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:29:22.682 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:29:23.118 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:29:23.449 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:30:01.426 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=24932
+    12-09 23:34:13.338 UID  1000, 1 KVP received: cameraFacing=front
+    12-09 23:34:23.999 UID  1000, 1 KVP received: screen_state=off
+    12-09 23:34:42.030 UID  1000, 1 KVP received: screen_state=on
+    12-09 23:34:44.926 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=25327
+    12-09 23:34:46.749 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=25453
+    12-09 23:34:51.139 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=25473
+    12-09 23:41:51.548 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:41:51.782 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:41:51.831 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:41:51.878 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:41:51.927 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:41:52.898 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:41:53.278 UID  1000, 1 KVP received: volume_boost=0
+    12-09 23:45:01.335 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=26555
+    12-09 23:51:19.883 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=27489
+    12-09 23:55:38.069 UID  1013, 2 KVP received: AudioTrack-Process=1826;AudioTrack-AudioThread=28997
+    12-09 23:59:10.531 UID  1000, 1 KVP received: volume_boost=0
+
+ ## BEGIN misc af dump 
+
+Patches:
+  Patch 12: No software bridge (thread 0x0 => thread 0x0) thread 0xb4000075799a7fe8 num sinks (1) first device type 00000002
+  Patch 20: No software bridge (thread 0x0 => thread 0x0) thread 0xb4000075790dafe8 num sinks (1) first device type 00000002
+  Patch 36: No software bridge (thread 0x0 => thread 0x0) thread 0xb4000075786ebfe8 num sinks (1) first device type 00000002
+  Patch 44: No software bridge (thread 0x0 => thread 0x0) thread 0xb400007578451fe8 num sinks (1) first device type 00010000
+  Patch 428: No software bridge (thread 0x0 => thread 0x0) thread 0xb400007578f6bfe8 num sinks (1) first device type 04000000
+  12-09 17:33:03.423 add patch 12 srcs {mix 13 id 1} sinks {dev 0x2 id 3} hal create
+  12-09 17:33:03.445 add patch 20 srcs {mix 21 id 5} sinks {dev 0x2 id 3} hal create
+  12-09 17:33:03.468 add patch 28 srcs {mix 29 id 7} sinks {dev 0x2 id 3} hal create
+  12-09 17:33:03.517 add patch 36 srcs {mix 45 id 10} sinks {dev 0x2 id 3} hal create
+  12-09 17:33:03.534 add patch 44 srcs {mix 53 id 12} sinks {dev 0x10000 id 13} hal create
+  12-09 17:53:25.803 add patch 52 srcs {dev 0x80000004 id 16} sinks {mix 78 id 120} hal create
+  12-09 17:53:26.746 del patch 52 srcs {dev 0x80000004 id 16} sinks {mix 78 id 120} reused false
+  12-09 17:55:21.747 add patch 60 srcs {dev 0x80000004 id 16} sinks {mix 78 id 126} hal create
+  12-09 17:55:22.654 del patch 60 srcs {dev 0x80000004 id 16} sinks {mix 78 id 126} reused false
+  12-09 18:23:32.497 add patch 68 srcs {dev 0x80000004 id 16} sinks {mix 78 id 196} hal create
+  12-09 18:23:33.433 del patch 68 srcs {dev 0x80000004 id 16} sinks {mix 78 id 196} reused false
+  12-09 18:52:26.962 add patch 76 srcs {dev 0x80000004 id 16} sinks {mix 78 id 206} hal create
+  12-09 18:52:28.034 del patch 76 srcs {dev 0x80000004 id 16} sinks {mix 78 id 206} reused false
+  12-09 18:55:22.833 add patch 84 srcs {dev 0x80000004 id 16} sinks {mix 78 id 213} hal create
+  12-09 18:55:23.834 del patch 84 srcs {dev 0x80000004 id 16} sinks {mix 78 id 213} reused false
+  12-09 19:02:58.788 add patch 92 srcs {dev 0x80000004 id 16} sinks {mix 78 id 224} hal create
+  12-09 19:02:59.717 del patch 92 srcs {dev 0x80000004 id 16} sinks {mix 78 id 224} reused false
+  12-09 19:07:47.048 add patch 100 srcs {dev 0x80000004 id 16} sinks {mix 78 id 230} hal create
+  12-09 19:07:48.046 del patch 100 srcs {dev 0x80000004 id 16} sinks {mix 78 id 230} reused false
+  12-09 19:08:11.795 add patch 108 srcs {dev 0x80000004 id 16} sinks {mix 78 id 233} hal create
+  12-09 19:08:12.718 del patch 108 srcs {dev 0x80000004 id 16} sinks {mix 78 id 233} reused false
+  12-09 19:08:25.367 add patch 116 srcs {dev 0x80000004 id 16} sinks {mix 78 id 236} hal create
+  12-09 19:08:26.285 del patch 116 srcs {dev 0x80000004 id 16} sinks {mix 78 id 236} reused false
+  12-09 19:08:39.214 add patch 124 srcs {dev 0x80000004 id 16} sinks {mix 78 id 239} hal create
+  12-09 19:08:40.130 del patch 124 srcs {dev 0x80000004 id 16} sinks {mix 78 id 239} reused false
+  12-09 19:11:31.973 add patch 132 srcs {dev 0x80000004 id 16} sinks {mix 78 id 245} hal create
+  12-09 19:11:32.894 del patch 132 srcs {dev 0x80000004 id 16} sinks {mix 78 id 245} reused false
+  12-09 19:16:38.342 add patch 140 srcs {dev 0x80000004 id 16} sinks {mix 78 id 250} hal create
+  12-09 19:16:39.269 del patch 140 srcs {dev 0x80000004 id 16} sinks {mix 78 id 250} reused false
+  12-09 19:16:53.371 add patch 148 srcs {dev 0x80000004 id 16} sinks {mix 78 id 253} hal create
+  12-09 19:16:54.287 del patch 148 srcs {dev 0x80000004 id 16} sinks {mix 78 id 253} reused false
+  12-09 19:19:25.261 add patch 156 srcs {dev 0x80000004 id 16} sinks {mix 78 id 257} hal create
+  12-09 19:19:26.179 del patch 156 srcs {dev 0x80000004 id 16} sinks {mix 78 id 257} reused false
+  12-09 19:23:43.846 add patch 164 srcs {dev 0x80000004 id 16} sinks {mix 78 id 261} hal create
+  12-09 19:23:44.764 del patch 164 srcs {dev 0x80000004 id 16} sinks {mix 78 id 261} reused false
+  12-09 19:23:45.297 add patch 172 srcs {dev 0x80000004 id 16} sinks {mix 78 id 264} hal create
+  12-09 19:23:46.298 del patch 172 srcs {dev 0x80000004 id 16} sinks {mix 78 id 264} reused false
+  12-09 19:24:58.822 add patch 180 srcs {dev 0x80000004 id 16} sinks {mix 78 id 267} hal create
+  12-09 19:24:59.742 del patch 180 srcs {dev 0x80000004 id 16} sinks {mix 78 id 267} reused false
+  12-09 19:28:05.316 add patch 188 srcs {dev 0x80000004 id 16} sinks {mix 78 id 270} hal create
+  12-09 19:28:06.238 del patch 188 srcs {dev 0x80000004 id 16} sinks {mix 78 id 270} reused false
+  12-09 19:41:10.776 add patch 196 srcs {dev 0x80000004 id 16} sinks {mix 78 id 277} hal create
+  12-09 19:41:11.786 del patch 196 srcs {dev 0x80000004 id 16} sinks {mix 78 id 277} reused false
+  12-09 19:45:53.978 add patch 204 srcs {dev 0x80000004 id 16} sinks {mix 78 id 280} hal create
+  12-09 19:45:54.895 del patch 204 srcs {dev 0x80000004 id 16} sinks {mix 78 id 280} reused false
+  12-09 19:45:56.157 add patch 212 srcs {dev 0x80000004 id 16} sinks {mix 78 id 283} hal create
+  12-09 19:45:57.164 del patch 212 srcs {dev 0x80000004 id 16} sinks {mix 78 id 283} reused false
+  12-09 19:46:11.105 add patch 220 srcs {dev 0x80000004 id 16} sinks {mix 78 id 286} hal create
+  12-09 19:46:12.018 del patch 220 srcs {dev 0x80000004 id 16} sinks {mix 78 id 286} reused false
+  12-09 19:47:10.685 add patch 228 srcs {dev 0x80000004 id 16} sinks {mix 78 id 289} hal create
+  12-09 19:47:11.603 del patch 228 srcs {dev 0x80000004 id 16} sinks {mix 78 id 289} reused false
+  12-09 19:50:58.682 add patch 236 srcs {dev 0x80000004 id 16} sinks {mix 78 id 293} hal create
+  12-09 19:50:59.597 del patch 236 srcs {dev 0x80000004 id 16} sinks {mix 78 id 293} reused false
+  12-09 19:59:12.879 add patch 244 srcs {dev 0x80000004 id 16} sinks {mix 78 id 298} hal create
+  12-09 19:59:13.789 del patch 244 srcs {dev 0x80000004 id 16} sinks {mix 78 id 298} reused false
+  12-09 20:02:06.774 add patch 252 srcs {dev 0x80000004 id 16} sinks {mix 78 id 302} hal create
+  12-09 20:02:07.674 del patch 252 srcs {dev 0x80000004 id 16} sinks {mix 78 id 302} reused false
+  12-09 20:02:52.205 add patch 260 srcs {dev 0x80000004 id 16} sinks {mix 78 id 306} hal create
+  12-09 20:02:53.118 del patch 260 srcs {dev 0x80000004 id 16} sinks {mix 78 id 306} reused false
+  12-09 20:04:09.426 add patch 268 srcs {dev 0x80000004 id 16} sinks {mix 78 id 311} hal create
+  12-09 20:04:10.424 del patch 268 srcs {dev 0x80000004 id 16} sinks {mix 78 id 311} reused false
+  12-09 20:05:24.816 add patch 276 srcs {dev 0x80000004 id 16} sinks {mix 78 id 314} hal create
+  12-09 20:05:25.714 del patch 276 srcs {dev 0x80000004 id 16} sinks {mix 78 id 314} reused false
+  12-09 20:13:58.086 add patch 284 srcs {dev 0x80000004 id 16} sinks {mix 78 id 324} hal create
+  12-09 20:13:59.000 del patch 284 srcs {dev 0x80000004 id 16} sinks {mix 78 id 324} reused false
+  12-09 20:15:14.911 add patch 292 srcs {dev 0x80000004 id 16} sinks {mix 78 id 329} hal create
+  12-09 20:15:15.909 del patch 292 srcs {dev 0x80000004 id 16} sinks {mix 78 id 329} reused false
+  12-09 20:18:29.989 add patch 300 srcs {dev 0x80000004 id 16} sinks {mix 78 id 335} hal create
+  12-09 20:18:30.996 del patch 300 srcs {dev 0x80000004 id 16} sinks {mix 78 id 335} reused false
+  12-09 20:18:40.618 add patch 308 srcs {dev 0x80000004 id 16} sinks {mix 94 id 338} hal create
+  12-09 20:18:42.837 del patch 308 srcs {dev 0x80000004 id 16} sinks {mix 94 id 338} reused false
+  12-09 20:20:43.453 add patch 316 srcs {dev 0x80000004 id 16} sinks {mix 78 id 343} hal create
+  12-09 20:20:44.367 del patch 316 srcs {dev 0x80000004 id 16} sinks {mix 78 id 343} reused false
+  12-09 21:08:34.881 add patch 324 srcs {dev 0x80000004 id 16} sinks {mix 78 id 471} hal create
+  12-09 21:08:35.800 del patch 324 srcs {dev 0x80000004 id 16} sinks {mix 78 id 471} reused false
+  12-09 21:23:28.199 add patch 332 srcs {dev 0x80000004 id 16} sinks {mix 78 id 502} hal create
+  12-09 21:23:29.361 del patch 332 srcs {dev 0x80000004 id 16} sinks {mix 78 id 502} reused false
+  12-09 21:24:32.486 add patch 340 srcs {dev 0x80000004 id 16} sinks {mix 78 id 506} hal create
+  12-09 21:24:33.401 del patch 340 srcs {dev 0x80000004 id 16} sinks {mix 78 id 506} reused false
+  12-09 21:30:15.423 add patch 348 srcs {dev 0x80000004 id 16} sinks {mix 78 id 518} hal create
+  12-09 21:30:16.334 del patch 348 srcs {dev 0x80000004 id 16} sinks {mix 78 id 518} reused false
+  12-09 21:30:21.351 add patch 356 srcs {dev 0x80000004 id 16} sinks {mix 78 id 521} hal create
+  12-09 21:30:22.262 del patch 356 srcs {dev 0x80000004 id 16} sinks {mix 78 id 521} reused false
+  12-09 21:30:23.586 add patch 364 srcs {dev 0x80000004 id 16} sinks {mix 78 id 524} hal create
+  12-09 21:30:24.475 del patch 364 srcs {dev 0x80000004 id 16} sinks {mix 78 id 524} reused false
+  12-09 21:31:28.330 add patch 372 srcs {dev 0x80000004 id 16} sinks {mix 78 id 527} hal create
+  12-09 21:31:29.225 del patch 372 srcs {dev 0x80000004 id 16} sinks {mix 78 id 527} reused false
+  12-09 21:32:55.121 add patch 380 srcs {dev 0x80000004 id 16} sinks {mix 78 id 530} hal create
+  12-09 21:32:56.032 del patch 380 srcs {dev 0x80000004 id 16} sinks {mix 78 id 530} reused false
+  12-09 22:02:07.221 add patch 388 srcs {dev 0x80000004 id 16} sinks {mix 78 id 550} hal create
+  12-09 22:02:08.152 del patch 388 srcs {dev 0x80000004 id 16} sinks {mix 78 id 550} reused false
+  12-09 22:12:16.683 add patch 396 srcs {dev 0x80000004 id 16} sinks {mix 78 id 604} hal create
+  12-09 22:12:17.602 del patch 396 srcs {dev 0x80000004 id 16} sinks {mix 78 id 604} reused false
+  12-09 22:44:34.540 add patch 404 srcs {dev 0x80000004 id 16} sinks {mix 78 id 686} hal create
+  12-09 22:44:35.469 del patch 404 srcs {dev 0x80000004 id 16} sinks {mix 78 id 686} reused false
+  12-09 23:13:56.554 add patch 412 srcs {dev 0x80000004 id 16} sinks {mix 78 id 709} hal create
+  12-09 23:13:57.500 del patch 412 srcs {dev 0x80000004 id 16} sinks {mix 78 id 709} reused false
+  12-09 23:59:10.238 add patch 420 srcs {mix 61 id 813} sinks {dev 0x4000000 id 812} hal create
+  12-09 23:59:10.296 del patch 420 srcs {mix 61 id 813} sinks {dev 0x4000000 id 812} reused false
+  12-10 00:03:15.728 add patch 428 srcs {mix 29 id 7} sinks {dev 0x4000000 id 812} hal create
+
+Device Effects:
+
+Sound Dose:
+CSD is disabled
+ ## BEGIN power dump
+A171VCH.41-15
+Power Tokens:
+  Client-0:  start: 17:33:03.009 pid: 1594
+  Client-11:  start: 17:40:07.842 pid: 13616
+  Client-19:  start: 18:06:40.203 pid: 4238
+  Client-2:  start: 17:33:10.285 pid: 2108
+  Client-3:  start: 17:33:13.201 pid: 2773
+  Client-4:  start: 17:33:13.401 pid: 2784
+  Client-56:  start: 23:53:01.007 pid: 19373
+  Client-58:  start: 00:03:15.667 pid: 29317
+  Client-5:  start: 17:38:36.029 pid: 2657
+  Client-6:  start: 17:38:51.230 pid: 6426
+  Client-7:  start: 17:39:13.498 pid: 1826
+  Thread-1933:  start: 00:03:15.667 ThreadBase-tid: 1806 wakeLockName: AudioMix wakeFlag: 
+  Track-654:  start: 00:03:15.738 (active) uid: 10513 com.project.nepantla  sessions: 12  actual_seconds: 2472.440427 { 29317 } { frozen-while-active: 1  last: 22:46:09.700 } 
+
+Power Clients: (some snapshots quantized in time)
+  (idle) uid: 1000 android.uid.system  sessions: 0  actual_seconds: 0.000000 { 2108 }{ }
+  (idle) uid: 1001 android.uid.phone  sessions: 0  actual_seconds: 0.000000 { 2773 }{ }
+  (idle) uid: 1013 media  sessions: 0  actual_seconds: 0.000000 { 1826 }{ }
+  (idle) uid: 1041 audioserver  sessions: 0  actual_seconds: 0.000000 { 1594 }{ }
+  (idle) uid: 10365 android.uid.systemui  sessions: 122  actual_seconds: 117.493142 { 2657 }{ { 23:25:13.895, ~:14.219} { ~:29:13.047, ~:14.348} { ~:30:01.421, ~:03.637} { ~:34:43.747, ~:44.073} { ~:44.925, ~:46.601} { ~:46.747, ~:48.096} { ~:51.136, ~:52.453} { ~:45:01.331, ~:02.695} { ~:51:19.882, ~:22.211} { ~:55:38.064, ~:39.408} }
+    Sum:    12-09 17:38:36.060 duration_boottime: 117.499008 duration_monotonic: 117.496002
+    Max:    12-09 22:40:54.384 duration_boottime: 2.617000 duration_monotonic: 2.618000
+  (idle) uid: 10367 com.dolby.daxservice  sessions: 0  actual_seconds: 0.000000 { 2784 }{ }
+  (idle) uid: 10423 com.openai.chatgpt  sessions: 0  actual_seconds: 0.000000 { 4238 }{ }
+  (idle) uid: 10445 com.duolingo  sessions: 29  actual_seconds: 58.554911 { 19373 }{ { 23:53:48.053, ~.416} { ~.621, ~.972} { ~:50.332, ~.690} { ~:50.692, ~:55.122} { ~:55.439, ~.788} { ~:56.089, ~.604} { ~:53:56.779, ~:54:01.870} { ~:54:07.180, ~:13.101} { ~:13.442, ~:18.295} { ~:22.403, ~:27.223} }
+    Sum:    12-09 23:53:02.161 duration_boottime: 58.558002 duration_monotonic: 58.555004
+    Max:    12-09 23:53:17.723 duration_boottime: 16.387001 duration_monotonic: 16.387001
+  (idle) uid: 10465 org.telegram.messenger  sessions: 1  actual_seconds: 0.280221 { 13616 }{ { 20:02:10.055, ~.335} }
+    Sum:    12-09 20:02:10.055 duration_boottime: 0.280000 duration_monotonic: 0.281000
+    Max:    12-09 20:02:10.055 duration_boottime: 0.280000 duration_monotonic: 0.281000
+  (active) uid: 10513 com.project.nepantla  sessions: 12  actual_seconds: 2472.440523 { 29317 } { frozen-while-active: 1  last: 22:46:09.700 } { { 18:59:55.684, 19:03:38.880} { 20:05:58.895, ~:06:08.168} { ~:15:05.505, ~:17:53.680} { 21:21:48.508, ~:35:06.397} { 22:41:52.910, ~:46:09.827} { ~:46:49.781, ~:47:48.967} { ~:57:36.121, ~:58:21.809} { ~:58:21.874, ~:38.102} { ~:39.424, ~:56.497} { 00:03:15.738, ~} }
+    Sum:    12-09 18:07:19.189 duration_boottime: 2472.441162 duration_monotonic: 2472.440186
+    Max:    12-09 18:07:57.440 duration_boottime: 856.922058 duration_monotonic: 856.922058
+  (idle) uid: 99000 com.google.android.googlequicksearchbox  sessions: 45  actual_seconds: 38.547564 { 6426 }{ { 21:24:32.480, ~:33.308} { ~:30:15.413, ~:16.247} { ~:21.341, ~:22.164} { ~:23.579, ~:24.392} { ~:31:28.323, ~:29.139} { ~:32:55.117, ~.934} { 22:02:07.206, ~:08.049} { ~:12:16.669, ~:17.513} { ~:44:34.528, ~:35.371} { 23:13:56.533, ~:57.390} }
+    Sum:    12-09 17:53:25.782 duration_boottime: 38.547001 duration_monotonic: 38.546001
+    Max:    12-09 21:23:28.189 duration_boottime: 1.075000 duration_monotonic: 1.075000
+Power Client History:
+  (idle) uid: 10281 com.android.chrome  sessions: 0  actual_seconds: 0.000000 { }{ }
+  (idle) uid: 10447 com.maxmpz.audioplayer  sessions: 0  actual_seconds: 0.000000 { }{ }
+  (idle) uid: 10406 com.facebook.katana  sessions: 58  actual_seconds: 1227.570621 { }{ { 18:05:48.635, ~:56.050} { ~:05:56.604, ~:06:36.200} { 21:08:31.093, ~:09:23.313} { ~:09:23.391, ~:10:15.662} { ~:11:39.678, ~:55.497} { ~:11:55.956, ~:13:34.782} { ~:13:38.505, ~:39.375} { ~:39.957, ~:44.708} { ~:45.844, ~:56.570} { ~:13:56.603, ~:14:00.068} }
+    Sum:    12-09 17:40:31.072 duration_boottime: 1227.562012 duration_monotonic: 1227.558105
+    Max:    12-09 21:11:55.956 duration_boottime: 98.826004 duration_monotonic: 98.826004
+  (idle) uid: 10309 com.google.android.youtube  sessions: 9  actual_seconds: 1049.238683 { }{ { 20:28:26.245, ~:29:03.177} { ~:29:07.515, ~:31:45.116} { 23:06:01.299, ~:07:18.817} { ~:07:22.424, ~:09:09.926} { ~:41:38.560, ~:39.355} { ~:40.004, ~.593} { ~:44.161, ~.719} { ~:45.135, ~:51.076} { ~:41:51.202, ~:52:53.006} }
+    Sum:    12-09 20:28:26.245 duration_boottime: 1049.238037 duration_monotonic: 1049.239990
+    Max:    12-09 23:41:51.202 duration_boottime: 661.803040 duration_monotonic: 661.804016
+  (idle) uid: 10300 com.google.android.tts  sessions: 0  actual_seconds: 0.000000 { }{ }
