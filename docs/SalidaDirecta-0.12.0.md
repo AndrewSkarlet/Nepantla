@@ -59,6 +59,46 @@ cae en `deep_buffer`, como Nepantla. El dump no permite saber cómo carga `libau
   (libaudioclient). No se implementa sin una decisión explícita.
 - Regla de diseño vigente: en ruta DIRECT, Core no aplica volumen digital.
 
+## Resultados del Laboratorio (bloque 1b)
+
+Dumps en `docs/DumpsAudio/` (`g8_*`, `moto_*`, `policy_*_3528/384`, `*_g8_pa2`).
+
+| Prueba | Resultado |
+|---|---|
+| G8 audífonos · AAudio I32 · 384 kHz | Hilo `type 1 (DIRECT)` a 384000 Hz, HAL `PCM_32_BIT`, flags `DIRECT\|DEEP_BUFFER` (el `DEEP_BUFFER` lo añade la política por `audio.deep_buffer.media`; no impide DIRECT). Volumen por hardware. |
+| G8 audífonos · AAudio I32 · 352.8 kHz | Igual, a 352800 Hz. Cae en `direct_pcm`, no en `dop`. Tono limpio. |
+| G8 · AudioTrack Java · 352.8 / 384 kHz | Rechazado: no hay pista activa en `g8_at_*` (Java no pasa de 192 kHz). |
+| Motorola · EarPods USB · AAudio I32 · 352.8 / 384 kHz | Se abre, pero cae en el mezclador primario (48 kHz, HAL y procesamiento `PCM_32_BIT`, salida `USB_HEADSET`). Android remuestrea a 48 kHz y aplica −24 dB por software. |
+| G8 · Poweramp (`*_g8_pa2`) | `direct_pcm` a 96 kHz / `PCM_32`; la pista pide el flag DIRECT (`Flags: 00000001`) con `CT UNKNOWN`. |
+
+**Conclusión:** abrir a más de 192 kHz no garantiza DIRECT. Hay que decidir antes de abrir.
+
+## Detector de salida (bloque 2)
+
+`AudioManager.getDirectProfilesForAttributes(MEDIA/MUSIC)` (Android 13+). Regla
+(`ReglaSalida.proponer`, con pruebas en `DetectorSalidaTest`):
+
+1. Si algún perfil **PCM de 32 bits** anuncia más de 192 kHz → **AAudio I32** a 352.8 kHz (familia
+   44.1) o 384 kHz (familia 48), rendimiento *Ninguno*, sobremuestreo en Core con SoXR y **sin volumen
+   digital**. Si falta la de la familia, se usa la otra frecuencia alta.
+2. Si no → **mezclador**: la frecuencia de la ruta actual (sondeo AAudio; si falla, la propiedad del
+   primario), **I32**, **baja latencia** (FAST, nunca `deep_buffer`), volumen en Core.
+
+Límites conocidos:
+
+- La lista **junta** los perfiles de todas las salidas DIRECT del dispositivo
+  (`getProfilesForDevices`): en el G8 trae `direct_pcm`, `dop`, offload, voip… sin decir de cuál viene
+  cada uno. Un perfil PCM 32 que solo tiene 176.4/352.8 kHz es la firma de DoP; el detector avisa, y en
+  el G8 el dump confirma que gana `direct_pcm`.
+- La lista sale **vacía** si hay un efecto activo que no se puede descargar al hardware
+  (`isNonOffloadableEffectEnabled`), p. ej. un ecualizador del sistema. Entonces la regla elige el
+  mezclador.
+- El **formato** del mezclador no se puede consultar con API pública (AAudio por la vía clásica abre en
+  float si no se pide formato; `getSupportedMixerAttributes` solo existe para USB en Android 14+). Se
+  elige I32: coincide con el Motorola (HAL y procesamiento `PCM_32_BIT`), y si el mezclador procesa en
+  float, la conversión desde 32 bits no pierde nada audible.
+- En el mezclador, Android sigue aplicando el volumen del sistema además del de Core.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
@@ -80,5 +120,13 @@ cae en `deep_buffer`, como Nepantla. El dump no permite saber cómo carga `libau
 - Cambios de Android 7 (apps no pueden enlazar librerías privadas):
   https://developer.android.com/about/versions/nougat/android-7.0-changes#ndk
 - APIs nativas estables del NDK: https://developer.android.com/ndk/guides/stable_apis
+- `getDirectProfilesForAttributes` → `getProfilesForDevices` (AudioPolicyManager.cpp, mismo enlace de
+  arriba) y `IOProfile::isCompatibleProfileForFlags` (excluye MMAP y HW A/V sync):
+  https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-14.0.0_r1/services/audiopolicy/common/managerdefinitions/src/IOProfile.cpp
+- AAudio por la vía clásica usa float si no se pide formato (AudioStreamTrack.cpp, l. 101–103, mismo
+  enlace de arriba).
+- Pistas FAST: cualquier PCM lineal a la frecuencia del hilo, si tiene FastMixer (Threads.cpp,
+  `createTrack_l`):
+  https://android.googlesource.com/platform/frameworks/av/+/refs/tags/android-14.0.0_r1/services/audioflinger/Threads.cpp
 - Atributos de mezclador preferidos / bit-perfect (API 34):
   https://developer.android.com/reference/android/media/AudioManager#setPreferredMixerAttributes(android.media.AudioAttributes,%20android.media.AudioDeviceInfo,%20android.media.AudioMixerAttributes)

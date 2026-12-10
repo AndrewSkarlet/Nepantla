@@ -218,6 +218,10 @@ object MotorNepantla {
         }
     }
 
+    // Detector de salida (bloque 2): frecuencia del mezclador de la ruta actual (sondeo AAudio). null = desconocida
+    fun sondearMezclador(): Int? =
+        if (!disponible) null else runCatching { nativeSondearMezclador() }.getOrNull()?.takeIf { it > 0 }
+
     fun experimentoDetener() { if (disponible) runCatching { nativeExperimentoDetener() } }
 
     fun experimentoEstado(): JSONObject? =
@@ -253,6 +257,7 @@ object MotorNepantla {
     @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
     @Keep private external fun nativeExperimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): String
     @Keep private external fun nativeExperimentoDetener()
+    @Keep private external fun nativeSondearMezclador(): Int
     @Keep private external fun nativeExperimentoEstado(): String
 }
 

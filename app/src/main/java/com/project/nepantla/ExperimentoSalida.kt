@@ -368,7 +368,7 @@ object ExperimentoSalida {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
+fun PestanaSalidaDirecta(frecuenciaArchivo: Int?, antesDeProbar: () -> Unit) {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     var via by rememberSaveable { mutableStateOf(ExperimentoSalida.Via.AAUDIO) }
@@ -393,10 +393,46 @@ fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
         }
     }
     val activo = vivo != null
-    // Al abrir la pestaña se vuelve a preguntar a Android (una vez); después, solo si cambia un dispositivo
-    LaunchedEffect(Unit) { PropiedadesAudio.refrescar() }
+    // Al abrir la pestaña se vuelve a preguntar a Android (una vez, antes de leer); después, solo si cambia un dispositivo
+    remember { PropiedadesAudio.refrescar(); true }
     val generacion by PropiedadesAudio.generacion.collectAsState()
-    val consultas = remember(generacion, resultado) { PropiedadesAudio.consultasReales() }
+
+    // ---------- Detector (bloque 2): decide antes de abrir ----------
+    var familia44 by rememberSaveable(frecuenciaArchivo) {
+        mutableStateOf(frecuenciaArchivo?.let(ReglaSalida::esFamilia44) ?: false)
+    }
+    val deteccion by produceState<DetectorSalida.Deteccion?>(null, generacion) {
+        value = withContext(Dispatchers.IO) { runCatching { DetectorSalida.detectar(context) }.getOrNull() }
+    }
+    val propuesta = deteccion?.let { ReglaSalida.proponer(it.perfiles, it.mezcladorHz, familia44) }
+    val consultas = remember(generacion, resultado, deteccion) { PropiedadesAudio.consultasReales() }
+    SeccionDetector(
+        deteccion = deteccion, propuesta = propuesta,
+        familia44 = familia44, onFamilia = { familia44 = it }, frecuenciaArchivo = frecuenciaArchivo,
+        habilitado = !trabajando && MotorNepantla.disponible,
+        onProbar = {
+            val d = deteccion ?: return@SeccionDetector
+            val p = propuesta ?: return@SeccionDetector
+            // La prueba usa exactamente la propuesta (y deja los selectores de abajo igual, para repetirla a mano)
+            via = ExperimentoSalida.Via.AAUDIO
+            formato = p.formato
+            rendimiento = p.rendimiento
+            frecuencia = p.frecuencia
+            contenido = ExperimentoSalida.Contenido.MUSICA
+            compartido = ExperimentoSalida.Compartido.COMPARTIDO
+            antesDeProbar()
+            trabajando = true
+            alcance.launch {
+                resultado = withContext(Dispatchers.IO) {
+                    ExperimentoSalida.iniciar(context, ExperimentoSalida.Via.AAUDIO, p.frecuencia, p.formato, p.rendimiento,
+                        ExperimentoSalida.Contenido.MUSICA, ExperimentoSalida.Compartido.COMPARTIDO)
+                        .put("detector", DetectorSalida.aJson(d, p))
+                }
+                trabajando = false
+            }
+        }
+    )
+    Text("Prueba manual", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp, top = 20.dp, bottom = 4.dp))
 
     Text(
         "Abre una salida aparte del motor (no lo toca) con un tono de 440 Hz a −20 dBFS y uso MEDIA. " +
@@ -517,6 +553,80 @@ fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
     )
     BloqueComando(ExperimentoSalida.comandoPolicy())
     Spacer(Modifier.height(24.dp))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SeccionDetector(
+    deteccion: DetectorSalida.Deteccion?,
+    propuesta: ReglaSalida.Propuesta?,
+    familia44: Boolean,
+    onFamilia: (Boolean) -> Unit,
+    frecuenciaArchivo: Int?,
+    habilitado: Boolean,
+    onProbar: () -> Unit
+) {
+    Text("Detector de salida", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+    Text(
+        "Decide antes de abrir: abrir a más de 192 kHz no garantiza DIRECT. Se actualiza al cambiar de dispositivo.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 4.dp)
+    )
+    if (deteccion == null) {
+        Text("Consultando a Android…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+        return
+    }
+    val d = deteccion.dispositivo
+    FilasExperimento("Dispositivo actual (MEDIA)", listOf(
+        "Dispositivo" to (d?.let { "${it.optString("tipo")} · ${it.optString("nombre")} (id ${it.optInt("id")})" } ?: "Desconocido (requiere Android 13)"),
+        "Android" to "SDK ${deteccion.sdk}"
+    ))
+    val perfiles = deteccion.perfiles
+    FilasExperimento(
+        "Perfiles directos (getDirectProfilesForAttributes · MEDIA/MUSIC)",
+        when {
+            perfiles == null -> listOf("—" to "No disponible: requiere Android 13")
+            perfiles.isEmpty() -> listOf("—" to "Ninguno")
+            else -> perfiles.map { ContextoInforme.nombreCodificacion(it.codificacion) to ReglaSalida.textoPerfil(it) }
+        }
+    )
+    FilasExperimento("Mezclador", listOfNotNull(
+        "Ruta actual (sondeo AAudio)" to (deteccion.mezcladorSondeoHz?.let { textoKhz(it) } ?: "Desconocido"),
+        "Primario (propiedad)" to (deteccion.mezcladorPropiedadHz?.let { textoKhz(it) } ?: "Desconocido"),
+        "Frames por búfer" to (deteccion.framesPorBufer?.toString() ?: "Desconocido"),
+        "Formato" to "No se puede consultar con API pública (salvo USB en Android 14+)",
+        deteccion.mezclaUsb?.let { "Mezclas USB (API 34)" to it.joinToString("\n").ifEmpty { "Ninguna" } }
+    ))
+    Text("Familia del archivo", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        listOf(true to "44.1 kHz", false to "48 kHz").forEachIndexed { i, (valor, nombre) ->
+            SegmentedButton(selected = familia44 == valor, onClick = { onFamilia(valor) }, shape = SegmentedButtonDefaults.itemShape(i, 2)) { Text(nombre) }
+        }
+    }
+    Text(
+        frecuenciaArchivo?.let { "Canción actual: ${textoKhz(it)}" } ?: "Sin canción actual: elige la familia",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+    )
+    propuesta?.let { p ->
+        FilasExperimento("Salida óptima propuesta", listOf(
+            "Ruta" to if (p.ruta == ReglaSalida.Ruta.DIRECTA) "Directa (direct_pcm u otra salida DIRECT)" else "Mezclador de Android",
+            "Abrir" to "AAudio · ${p.formato.nombre} · ${textoKhz(p.frecuencia)} · rendimiento ${p.rendimiento.nombre}",
+            "Uso" to "MEDIA / MUSIC",
+            "Volumen" to if (p.volumenEnCore) "En Core" else "Hardware (sin volumen digital en Core)"
+        ))
+        FilasExperimento("Por qué", p.motivos.mapIndexed { i, m -> "${i + 1}" to m })
+        if (p.advertencias.isNotEmpty()) FilasExperimento("Advertencias", p.advertencias.mapIndexed { i, m -> "${i + 1}" to m })
+        Text(
+            "La prueba suena con el tono a esa frecuencia; el sobremuestreo con SoXR y el volumen en Core entran al motor en los bloques siguientes.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 6.dp, top = 8.dp)
+        )
+        Button(enabled = habilitado, onClick = onProbar, modifier = Modifier.padding(top = 10.dp)) { Text("Probar la propuesta") }
+    }
 }
 
 private fun filasDe(o: JSONObject): List<Pair<String, String>> =
