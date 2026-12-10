@@ -30,6 +30,10 @@ ndk-context = "0.1"
 cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
 # AAudio directo (sin C++): expone la configuración que Android aceptó de verdad
 ndk = { version = "0.9", features = ["audio", "api-level-26"] }
+# Experimento de salida directa (0.12.0): AAudio en crudo, porque `ndk` 0.9 no
+# conoce PCM_I32; dlsym (libc) para las funciones de API 28 sin exigir Android 9
+ndk-sys = { version = "0.6", features = ["audio"] }
+libc = "0.2"
 
 [profile.release]
 opt-level = 3

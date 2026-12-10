@@ -1,0 +1,524 @@
+//! Nepantla 0.12.0 · bloque 1: experimento de salida directa (Laboratorio).
+//!
+//! Abre una salida AAudio APARTE del motor de reproducción (no lo toca: ni la
+//! sesión, ni el búfer, ni `salida::aaudio`) con el formato y la frecuencia
+//! pedidos y hace sonar un tono de prueba. La salida va siempre con
+//! USAGE_MEDIA + CONTENT_TYPE_MUSIC, en modo compartido, y por defecto sin
+//! baja latencia (sin flag FAST), que es como Poweramp cae en DIRECT en el G8.
+//!
+//! Sirve para ver con `dumpsys media.audio_flinger` / `media.audio_policy`
+//! si Android manda la pista a una salida DIRECT o al mezclador. No hay
+//! alternativas automáticas: si Android rechaza la configuración, se informa
+//! tal cual (las alternativas son trabajo de los bloques siguientes).
+//!
+//! Se usa `ndk-sys` directo (y no el crate `ndk`) porque `ndk` 0.9 no conoce
+//! AAUDIO_FORMAT_PCM_I32. Las funciones de API 28 (uso, tipo de contenido,
+//! sesión) se buscan con `dlsym`: enlazarlas directo impediría cargar el
+//! motor en Android 8.
+
+use std::f64::consts::TAU;
+
+// ---------- Constantes de AAudio (aaudio/AAudio.h) ----------
+pub const FORMATO_I16: i32 = 1;
+pub const FORMATO_FLOTANTE: i32 = 2;
+pub const FORMATO_I32: i32 = 4;
+pub const RENDIMIENTO_NINGUNO: i32 = 10;
+pub const RENDIMIENTO_AHORRO: i32 = 11;
+pub const RENDIMIENTO_BAJA_LATENCIA: i32 = 12;
+pub const COMPARTIDO_EXCLUSIVO: i32 = 0;
+pub const COMPARTIDO_COMPARTIDO: i32 = 1;
+pub const USO_MEDIA: i32 = 1;
+pub const CONTENIDO_MUSICA: i32 = 2;
+pub const ERROR_DESCONECTADO: i32 = -899;
+
+/// Frecuencia del tono de prueba (La 440 Hz) y su nivel (−20 dBFS)
+pub const TONO_HZ: f64 = 440.0;
+pub const TONO_AMPLITUD: f64 = 0.1;
+/// Subida suave al empezar, para que no truene
+const RAMPA_MS: f64 = 50.0;
+
+pub fn texto_formato(f: i32) -> String {
+    match f {
+        FORMATO_I16 => "ENTERO_16".into(),
+        FORMATO_FLOTANTE => "FLOTANTE_32".into(),
+        3 => "ENTERO_24_EMPACADO".into(),
+        FORMATO_I32 => "ENTERO_32".into(),
+        5 => "IEC61937".into(),
+        0 => "SIN_ESPECIFICAR".into(),
+        otro => format!("DESCONOCIDO_{otro}"),
+    }
+}
+
+pub fn texto_rendimiento(p: i32) -> String {
+    match p {
+        RENDIMIENTO_NINGUNO => "NINGUNO".into(),
+        RENDIMIENTO_AHORRO => "AHORRO_DE_ENERGIA".into(),
+        RENDIMIENTO_BAJA_LATENCIA => "BAJA_LATENCIA".into(),
+        otro => format!("DESCONOCIDO_{otro}"),
+    }
+}
+
+pub fn texto_compartido(m: i32) -> String {
+    match m {
+        COMPARTIDO_EXCLUSIVO => "EXCLUSIVO".into(),
+        COMPARTIDO_COMPARTIDO => "COMPARTIDO".into(),
+        otro => format!("DESCONOCIDO_{otro}"),
+    }
+}
+
+/// Nombre de AAUDIO_USAGE_* (los que importan aquí; el resto, con su número)
+pub fn texto_uso(u: i32) -> String {
+    match u {
+        USO_MEDIA => "MEDIA".into(),
+        14 => "GAME".into(),
+        0 => "SIN_ESPECIFICAR".into(),
+        otro => format!("USO_{otro}"),
+    }
+}
+
+pub fn texto_contenido(c: i32) -> String {
+    match c {
+        1 => "VOZ".into(),
+        CONTENIDO_MUSICA => "MUSICA".into(),
+        3 => "PELICULA".into(),
+        4 => "SONIFICACION".into(),
+        0 => "SIN_ESPECIFICAR".into(),
+        otro => format!("CONTENIDO_{otro}"),
+    }
+}
+
+/// Tono senoidal en f64 con subida suave. Lo usa solo el callback de audio.
+pub struct Tono {
+    fase: f64,
+    paso: f64,
+    amplitud: f64,
+    rampa_total: u32,
+    rampa_hecha: u32,
+}
+
+impl Tono {
+    pub fn nuevo(frecuencia_salida: u32) -> Self {
+        let fs = frecuencia_salida.max(1) as f64;
+        Self {
+            fase: 0.0,
+            paso: TAU * TONO_HZ / fs,
+            amplitud: TONO_AMPLITUD,
+            rampa_total: ((RAMPA_MS / 1000.0) * fs).round().max(1.0) as u32,
+            rampa_hecha: 0,
+        }
+    }
+
+    #[inline]
+    pub fn siguiente(&mut self) -> f64 {
+        let ganancia = if self.rampa_hecha < self.rampa_total {
+            self.rampa_hecha += 1;
+            self.rampa_hecha as f64 / self.rampa_total as f64
+        } else {
+            1.0
+        };
+        let v = self.amplitud * ganancia * self.fase.sin();
+        self.fase += self.paso;
+        if self.fase >= TAU {
+            self.fase -= TAU;
+        }
+        v
+    }
+}
+
+/// f64 en [-1, 1] → entero de 32 bits (escala completa 2^31). A 32 bits el
+/// error de redondeo queda ~−186 dBFS: no hace falta dither.
+#[inline]
+pub fn a_i32(v: f64) -> i32 {
+    (v * 2_147_483_648.0).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+}
+
+/// Llena frames entrelazados con el mismo valor en todos los canales
+pub fn llenar_i32(tono: &mut Tono, destino: &mut [i32], canales: usize) {
+    let canales = canales.max(1);
+    for frame in destino.chunks_exact_mut(canales) {
+        let v = a_i32(tono.siguiente());
+        frame.fill(v);
+    }
+}
+
+pub fn llenar_f32(tono: &mut Tono, destino: &mut [f32], canales: usize) {
+    let canales = canales.max(1);
+    for frame in destino.chunks_exact_mut(canales) {
+        let v = tono.siguiente() as f32;
+        frame.fill(v);
+    }
+}
+
+/// Petición del experimento (lo que manda la app)
+#[derive(Clone, Copy, Debug)]
+pub struct PeticionExperimento {
+    pub frecuencia: u32,
+    pub formato: i32,
+    pub rendimiento: i32,
+}
+
+impl PeticionExperimento {
+    /// Valida lo que llega por JNI. Solo se aceptan los formatos del experimento.
+    pub fn desde(frecuencia: i32, formato: i32, rendimiento: i32) -> Result<Self, String> {
+        if !(8_000..=768_000).contains(&frecuencia) {
+            return Err(format!("Frecuencia fuera de rango: {frecuencia} Hz"));
+        }
+        if formato != FORMATO_I32 && formato != FORMATO_FLOTANTE {
+            return Err(format!("Formato no previsto en el experimento: {}", texto_formato(formato)));
+        }
+        if ![RENDIMIENTO_NINGUNO, RENDIMIENTO_AHORRO, RENDIMIENTO_BAJA_LATENCIA].contains(&rendimiento) {
+            return Err(format!("Modo de rendimiento no previsto: {rendimiento}"));
+        }
+        Ok(Self { frecuencia: frecuencia as u32, formato, rendimiento })
+    }
+}
+
+#[cfg(target_os = "android")]
+pub use android::{detener, estado, iniciar};
+
+/// En la PC no hay AAudio: el experimento solo existe en el teléfono
+#[cfg(not(target_os = "android"))]
+pub fn iniciar(_p: PeticionExperimento) -> serde_json::Value {
+    serde_json::json!({"error": {"codigo": "SOLO_ANDROID", "mensaje": "El experimento de salida solo corre en Android"}})
+}
+#[cfg(not(target_os = "android"))]
+pub fn detener() {}
+#[cfg(not(target_os = "android"))]
+pub fn estado() -> serde_json::Value {
+    serde_json::json!({"activo": false})
+}
+
+#[cfg(target_os = "android")]
+mod android {
+    use std::cell::UnsafeCell;
+    use std::ffi::{c_void, CStr};
+    use std::sync::atomic::{AtomicI32, AtomicU64, Ordering::Relaxed};
+    use std::sync::Mutex;
+    use std::time::Instant;
+
+    use ndk_sys as ffi;
+    use serde_json::{json, Value};
+
+    use super::*;
+
+    /// Lo que comparte el callback con el resto. El tono solo lo toca el callback.
+    struct DatosCallback {
+        tono: UnsafeCell<Tono>,
+        formato: i32,
+        canales: usize,
+        frames: AtomicU64,
+        callbacks: AtomicU64,
+        error: AtomicI32,
+    }
+
+    struct Experimento {
+        flujo: *mut ffi::AAudioStream,
+        datos: *mut DatosCallback,
+        inicio: Instant,
+        info: Value,
+    }
+
+    // El flujo y los datos se usan solo bajo el Mutex (y el callback, por AAudio)
+    unsafe impl Send for Experimento {}
+
+    impl Drop for Experimento {
+        fn drop(&mut self) {
+            unsafe {
+                ffi::AAudioStream_requestStop(self.flujo);
+                // close espera a que termine el callback: después ya se pueden soltar los datos
+                ffi::AAudioStream_close(self.flujo);
+                drop(Box::from_raw(self.datos));
+            }
+        }
+    }
+
+    static ACTUAL: Mutex<Option<Experimento>> = Mutex::new(None);
+
+    unsafe extern "C" fn al_pedir_datos(
+        _flujo: *mut ffi::AAudioStream,
+        usuario: *mut c_void,
+        audio: *mut c_void,
+        num_frames: i32,
+    ) -> ffi::aaudio_data_callback_result_t {
+        let d = &*(usuario as *const DatosCallback);
+        let frames = num_frames.max(0) as usize;
+        let muestras = frames * d.canales;
+        // SAFETY: solo este callback toca el tono; AAudio entrega num_frames × canales
+        // muestras del formato que se aceptó (se comprobó al abrir)
+        let tono = &mut *d.tono.get();
+        if d.formato == FORMATO_I32 {
+            llenar_i32(tono, std::slice::from_raw_parts_mut(audio as *mut i32, muestras), d.canales);
+        } else {
+            llenar_f32(tono, std::slice::from_raw_parts_mut(audio as *mut f32, muestras), d.canales);
+        }
+        d.frames.fetch_add(frames as u64, Relaxed);
+        d.callbacks.fetch_add(1, Relaxed);
+        0 // AAUDIO_CALLBACK_RESULT_CONTINUE
+    }
+
+    unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_void, error: ffi::aaudio_result_t) {
+        // Hilo de AAudio: solo se anota (cerrar aquí está prohibido por AAudio)
+        let d = &*(usuario as *const DatosCallback);
+        d.error.store(error, Relaxed);
+    }
+
+    fn texto_resultado(r: i32) -> String {
+        unsafe {
+            let p = ffi::AAudio_convertResultToText(r);
+            if p.is_null() {
+                format!("{r}")
+            } else {
+                format!("{} ({r})", CStr::from_ptr(p).to_string_lossy())
+            }
+        }
+    }
+
+    /// Busca una función de libaaudio que puede no existir en este Android
+    unsafe fn simbolo(nombre: &CStr) -> *mut c_void {
+        libc::dlsym(libc::RTLD_DEFAULT, nombre.as_ptr())
+    }
+
+    type FijarEntero = unsafe extern "C" fn(*mut ffi::AAudioStreamBuilder, i32);
+    type LeerEntero = unsafe extern "C" fn(*mut ffi::AAudioStream) -> i32;
+
+    unsafe fn fijar(constructor: *mut ffi::AAudioStreamBuilder, nombre: &CStr, valor: i32) -> bool {
+        let f = simbolo(nombre);
+        if f.is_null() {
+            return false;
+        }
+        let f: FijarEntero = std::mem::transmute(f);
+        f(constructor, valor);
+        true
+    }
+
+    unsafe fn leer(flujo: *mut ffi::AAudioStream, nombre: &CStr) -> Option<i32> {
+        let f = simbolo(nombre);
+        if f.is_null() {
+            return None;
+        }
+        let f: LeerEntero = std::mem::transmute(f);
+        Some(f(flujo))
+    }
+
+    fn error(codigo: &str, mensaje: String) -> Value {
+        json!({"error": {"codigo": codigo, "mensaje": mensaje}})
+    }
+
+    pub fn iniciar(p: PeticionExperimento) -> Value {
+        detener();
+        let canales = 2usize;
+        let datos = Box::into_raw(Box::new(DatosCallback {
+            tono: UnsafeCell::new(Tono::nuevo(p.frecuencia)),
+            formato: p.formato,
+            canales,
+            frames: AtomicU64::new(0),
+            callbacks: AtomicU64::new(0),
+            error: AtomicI32::new(0),
+        }));
+        let soltar_datos = || unsafe { drop(Box::from_raw(datos)) };
+
+        unsafe {
+            let mut constructor: *mut ffi::AAudioStreamBuilder = std::ptr::null_mut();
+            let r = ffi::AAudio_createStreamBuilder(&mut constructor);
+            if r != 0 || constructor.is_null() {
+                soltar_datos();
+                return error("AAUDIO_NO_DISPONIBLE", format!("No se pudo crear el constructor: {}", texto_resultado(r)));
+            }
+            ffi::AAudioStreamBuilder_setDirection(constructor, ffi::AAUDIO_DIRECTION_OUTPUT as i32);
+            ffi::AAudioStreamBuilder_setFormat(constructor, p.formato);
+            ffi::AAudioStreamBuilder_setSampleRate(constructor, p.frecuencia as i32);
+            ffi::AAudioStreamBuilder_setChannelCount(constructor, canales as i32);
+            ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
+            ffi::AAudioStreamBuilder_setPerformanceMode(constructor, p.rendimiento);
+            // API 28: uso y contenido (regla 1) y una sesión propia para hallar la pista en el dump
+            let uso_fijado = fijar(constructor, c"AAudioStreamBuilder_setUsage", USO_MEDIA);
+            let contenido_fijado = fijar(constructor, c"AAudioStreamBuilder_setContentType", CONTENIDO_MUSICA);
+            let sesion_pedida = fijar(constructor, c"AAudioStreamBuilder_setSessionId", 0 /* ALLOCATE */);
+            ffi::AAudioStreamBuilder_setDataCallback(constructor, Some(al_pedir_datos), datos as *mut c_void);
+            ffi::AAudioStreamBuilder_setErrorCallback(constructor, Some(al_fallar), datos as *mut c_void);
+
+            let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();
+            let r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
+            ffi::AAudioStreamBuilder_delete(constructor);
+            if r != 0 || flujo.is_null() {
+                soltar_datos();
+                return error(
+                    "FLUJO_NO_ABIERTO",
+                    format!(
+                        "Android rechazó {} a {} Hz ({}): {}",
+                        texto_formato(p.formato), p.frecuencia, texto_rendimiento(p.rendimiento), texto_resultado(r)
+                    ),
+                );
+            }
+
+            let frecuencia = ffi::AAudioStream_getSampleRate(flujo);
+            let formato = ffi::AAudioStream_getFormat(flujo);
+            let canales_aceptados = ffi::AAudioStream_getChannelCount(flujo);
+            let mut notas: Vec<String> = vec![];
+            // El callback escribe en el formato pedido: si Android aceptó otro, no se arranca
+            if formato != p.formato || canales_aceptados != canales as i32 {
+                ffi::AAudioStream_close(flujo);
+                soltar_datos();
+                return error(
+                    "FORMATO_NO_ACEPTADO",
+                    format!(
+                        "Se pidió {} estéreo y AAudio aceptó {} con {} canales",
+                        texto_formato(p.formato), texto_formato(formato), canales_aceptados
+                    ),
+                );
+            }
+            if frecuencia != p.frecuencia as i32 {
+                notas.push(format!("Se pidieron {} Hz y AAudio aceptó {frecuencia} Hz: el tono se genera a esa frecuencia", p.frecuencia));
+                (*(*datos).tono.get()) = Tono::nuevo(frecuencia.max(1) as u32);
+            }
+            if !uso_fijado || !contenido_fijado {
+                notas.push("Android anterior a 9: no se pudo fijar el uso MEDIA ni el contenido MUSICA".into());
+            }
+
+            let r = ffi::AAudioStream_requestStart(flujo);
+            if r != 0 {
+                ffi::AAudioStream_close(flujo);
+                soltar_datos();
+                return error("FLUJO_NO_INICIADO", format!("AAudio no pudo iniciar el flujo: {}", texto_resultado(r)));
+            }
+
+            let info = json!({
+                "api": "AAUDIO",
+                "pid": std::process::id(),
+                "solicitado": {
+                    "frecuencia": p.frecuencia,
+                    "formato": texto_formato(p.formato),
+                    "canales": canales,
+                    "rendimiento": texto_rendimiento(p.rendimiento),
+                    "modo_compartido": "COMPARTIDO",
+                    "uso": if uso_fijado { Value::from("MEDIA") } else { Value::Null },
+                    "contenido": if contenido_fijado { Value::from("MUSICA") } else { Value::Null },
+                },
+                "aceptado": {
+                    "frecuencia": frecuencia,
+                    "formato": texto_formato(formato),
+                    "canales": canales_aceptados,
+                    "rendimiento": texto_rendimiento(ffi::AAudioStream_getPerformanceMode(flujo)),
+                    "modo_compartido": texto_compartido(ffi::AAudioStream_getSharingMode(flujo)),
+                    "uso": leer(flujo, c"AAudioStream_getUsage").map(texto_uso),
+                    "contenido": leer(flujo, c"AAudioStream_getContentType").map(texto_contenido),
+                    "sesion_audio": if sesion_pedida { leer(flujo, c"AAudioStream_getSessionId") } else { None },
+                    "dispositivo_id": ffi::AAudioStream_getDeviceId(flujo),
+                    "frames_por_rafaga": ffi::AAudioStream_getFramesPerBurst(flujo),
+                    "capacidad_bufer_frames": ffi::AAudioStream_getBufferCapacityInFrames(flujo),
+                    "tamano_bufer_frames": ffi::AAudioStream_getBufferSizeInFrames(flujo),
+                },
+                "senal": {"tono_hz": TONO_HZ, "nivel_dbfs": -20.0},
+                "notas": notas,
+            });
+
+            if let Ok(mut a) = ACTUAL.lock() {
+                *a = Some(Experimento { flujo, datos, inicio: Instant::now(), info: info.clone() });
+            }
+            info
+        }
+    }
+
+    pub fn detener() {
+        let anterior = ACTUAL.lock().ok().and_then(|mut a| a.take());
+        drop(anterior); // Drop: detiene, cierra y suelta los datos
+    }
+
+    pub fn estado() -> Value {
+        let Ok(a) = ACTUAL.lock() else { return json!({"activo": false}) };
+        let Some(e) = a.as_ref() else { return json!({"activo": false}) };
+        unsafe {
+            let d = &*e.datos;
+            let error = d.error.load(Relaxed);
+            json!({
+                "activo": true,
+                "segundos": e.inicio.elapsed().as_secs_f64(),
+                "estado_flujo": ffi::AAudioStream_getState(e.flujo),
+                "frames": d.frames.load(Relaxed),
+                "callbacks": d.callbacks.load(Relaxed),
+                "subdesbordamientos": ffi::AAudioStream_getXRunCount(e.flujo),
+                "dispositivo_id": ffi::AAudioStream_getDeviceId(e.flujo),
+                "error": if error == 0 { Value::Null } else if error == ERROR_DESCONECTADO {
+                    Value::from("DESCONECTADO: cambió el dispositivo de salida")
+                } else {
+                    Value::from(texto_resultado(error))
+                },
+                "info": e.info,
+            })
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn a_i32_escala_y_satura() {
+        assert_eq!(a_i32(0.0), 0);
+        assert_eq!(a_i32(1.0), i32::MAX);
+        assert_eq!(a_i32(-1.0), i32::MIN);
+        assert_eq!(a_i32(2.0), i32::MAX);
+        assert_eq!(a_i32(0.5), 1 << 30);
+    }
+
+    #[test]
+    fn tono_sube_suave_y_respeta_nivel() {
+        let fs = 96_000;
+        let mut t = Tono::nuevo(fs);
+        let rampa = (RAMPA_MS / 1000.0 * fs as f64) as usize;
+        let mut maximo_rampa: f64 = 0.0;
+        for _ in 0..rampa / 10 {
+            maximo_rampa = maximo_rampa.max(t.siguiente().abs());
+        }
+        assert!(maximo_rampa < TONO_AMPLITUD * 0.11, "la rampa empieza baja: {maximo_rampa}");
+        for _ in 0..rampa {
+            t.siguiente();
+        }
+        let maximo = (0..fs).map(|_| t.siguiente().abs()).fold(0.0, f64::max);
+        assert!((maximo - TONO_AMPLITUD).abs() < 1e-6, "pico a −20 dBFS: {maximo}");
+    }
+
+    #[test]
+    fn tono_tiene_la_frecuencia_correcta() {
+        // Cruces por cero ascendentes en 1 s = 440
+        let fs = 44_100;
+        let mut t = Tono::nuevo(fs);
+        let muestras: Vec<f64> = (0..fs).map(|_| t.siguiente()).collect();
+        let cruces = muestras.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        assert!((cruces as i64 - 440).abs() <= 1, "cruces: {cruces}");
+    }
+
+    #[test]
+    fn llenar_i32_copia_en_ambos_canales() {
+        let mut t = Tono::nuevo(48_000);
+        let mut d = vec![0i32; 2 * 4800];
+        llenar_i32(&mut t, &mut d, 2);
+        assert!(d.chunks_exact(2).all(|f| f[0] == f[1]));
+        assert!(d.iter().any(|&v| v != 0));
+        let pico = d.iter().map(|v| (*v as i64).abs()).max().unwrap();
+        assert!(pico <= (TONO_AMPLITUD * 2_147_483_648.0) as i64 + 1);
+    }
+
+    #[test]
+    fn llenar_f32_y_i32_dan_la_misma_senal() {
+        let mut a = Tono::nuevo(96_000);
+        let mut b = Tono::nuevo(96_000);
+        let mut fi = vec![0i32; 2 * 1000];
+        let mut ff = vec![0f32; 2 * 1000];
+        llenar_i32(&mut a, &mut fi, 2);
+        llenar_f32(&mut b, &mut ff, 2);
+        for (i, f) in fi.iter().zip(&ff) {
+            assert!((*i as f64 / 2_147_483_648.0 - *f as f64).abs() < 1e-6);
+        }
+    }
+
+    #[test]
+    fn peticion_valida_lo_que_llega_por_jni() {
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, RENDIMIENTO_NINGUNO).is_ok());
+        assert!(PeticionExperimento::desde(44_100, FORMATO_FLOTANTE, RENDIMIENTO_BAJA_LATENCIA).is_ok());
+        assert!(PeticionExperimento::desde(0, FORMATO_I32, RENDIMIENTO_NINGUNO).is_err());
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I16, RENDIMIENTO_NINGUNO).is_err());
+        assert!(PeticionExperimento::desde(96_000, FORMATO_I32, 99).is_err());
+    }
+}
