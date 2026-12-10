@@ -125,14 +125,17 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             headlineContent = { Text("Salida directa (prueba)") },
             supportingContent = {
                 Text(
-                    if (AjustesAudio.salidaDirecta) "BitPerfect: directo al DAC, sin remuestreo"
-                    else "BitPerfect × Mixed: pasa por el mezclador de Android"
+                    when {
+                        AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA -> "Con Nepantla Core el reproductor muestra la ruta real (Directa o Mezclador)"
+                        AjustesAudio.salidaDirecta -> "BitPerfect: directo al DAC, sin remuestreo"
+                        else -> "BitPerfect × Mixed: pasa por el mezclador de Android"
+                    }
                 )
             },
             trailingContent = {
                 Switch(
                     checked = AjustesAudio.salidaDirecta,
-                    enabled = AjustesAudio.modoAvanzado,
+                    enabled = AjustesAudio.modoAvanzado && AjustesAudio.motorEfectivo != MotorReproduccion.NEPANTLA,
                     onCheckedChange = { AjustesAudio.cambiarSalidaDirecta(it) }
                 )
             },
@@ -173,12 +176,38 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     onEmpinado = { AjustesAudio.cambiarRemuestreo(r.copy(empinado = it)) },
                     onLongitud = {},
                     activo = true,
-                    // En la reproducción normal solo los de razón fija ya probados
-                    tipos = listOf(MotorNepantla.TipoRemuestreo.NINGUNO, MotorNepantla.TipoRemuestreo.SOXR, MotorNepantla.TipoRemuestreo.RUBATO_FFT),
-                    titulo = "Remuestreo"
+                    // Con el plan de salida siempre SoXR, calidad alta o muy alta
+                    tipos = listOf(MotorNepantla.TipoRemuestreo.SOXR),
+                    calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA),
+                    titulo = "Remuestreo (SoXR)",
+                    destino = "Convierte a la frecuencia exacta de la salida: la directa (352.8 o 384 kHz) o la del mezclador"
                 )
                 if (r != REMUESTREO_PREDETERMINADO) {
                     TextButton(onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }) { Text("Volver a SoXr Muy alta, fase lineal") }
+                }
+                // ----- Frecuencia en salida directa -----
+                Text("Frecuencia en salida directa", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val opcionesDirecta = ReglaSalida.FrecuenciaDirecta.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opcionesDirecta.forEachIndexed { i, f ->
+                        SegmentedButton(
+                            selected = AjustesAudio.frecuenciaDirecta == f,
+                            onClick = { AjustesAudio.cambiarFrecuenciaDirecta(f) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opcionesDirecta.size)
+                        ) { Text(f.nombre) }
+                    }
+                }
+                Text(
+                    AjustesAudio.frecuenciaDirecta.descripcion +
+                        ". Solo con audífonos con cable, línea o USB con salida directa; en el resto, el mezclador.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                RutaSalidaActual.texto?.let {
+                    Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
                 }
             }
         }

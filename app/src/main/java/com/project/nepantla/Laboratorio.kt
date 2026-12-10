@@ -248,8 +248,9 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                 frecuenciaArchivo = frecuenciaCancion,
                                 vivo = experimento,
                                 antesDeProbar = { acciones?.pausar() }, // Que el reproductor no suene encima
-                                // Fuera del hilo principal y antes de abrir: la prueba del motor del Laboratorio
-                                detenerLoQueSuena = { MotorNepantla.detenerSi(sesionLab) }
+                                // Fuera del hilo principal y antes de abrir: cualquier sesión de Core (también
+                                // la del reproductor en pausa, que puede tener ocupada la salida directa)
+                                detenerLoQueSuena = { MotorNepantla.detener() }
                             )
                         }
                         5 -> Eventos(eventos, onLimpiar = { eventos.clear() })
@@ -278,7 +279,11 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                     ExperimentoSalida.detener()
                                     MotorNepantla.detener()
                                     if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
-                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem)
+                                    // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
+                                    val plan = if (backend == MotorNepantla.Backend.AAUDIO)
+                                        runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
+                                    else ""
+                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan)
                                         .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
                                 }
                             }
@@ -399,6 +404,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add("Avance" to "${textoDuracion(foto.optLong("posicion_ms"))} / ${duracion?.let(::textoDuracion) ?: DESCONOCIDO}")
             add("Origen" to "${origen.t("codec")} · ${hz(origen, "frecuencia")} · ${origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO}")
             add("Salida" to "${hz(salida, "frecuencia_aceptada")} aceptados · ${salida.t("modo_compartido")}")
+            add("Ruta de salida" to (textoRuta(foto.optJSONObject("ruta_salida")) ?: "Sin plan (frecuencia del archivo o del mezclador)"))
             add("Búfer" to numero(m?.optJSONObject("bufer")?.decimalONulo("ocupacion_porcentaje"), 0, " %"))
             add("Subdesb. del motor" to "${sal?.optLong("subdesbordamientos_motor") ?: 0}")
             add("Subdesb. del sistema" to (bkSub?.largoONulo("valor")?.toString() ?: "No disponible en este backend"))

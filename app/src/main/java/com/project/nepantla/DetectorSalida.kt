@@ -145,6 +145,66 @@ object ReglaSalida {
             ExperimentoSalida.Rendimiento.BAJA_LATENCIA, volumenEnCore = true, motivos, advertencias)
     }
 
+    // ---------- Plan para el motor (bloque 3) ----------
+    // La misma regla que la propuesta del Laboratorio, pero la frecuencia de cada pista la
+    // decide Core (384 fijos o por familia): aquí solo van la ruta y lo que anuncia el perfil.
+
+    enum class FrecuenciaDirecta(val clave: String, val nombre: String, val descripcion: String) {
+        FIJA_384("FIJA_384", "Fija 384 kHz", "Nunca reabre la salida: gapless entre todas las pistas"),
+        POR_FAMILIA("POR_FAMILIA", "Por familia", "352.8 kHz para 44.1/88.2/176.4 y 384 kHz para 48/96/192; reabre al cambiar de familia");
+
+        companion object {
+            fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: FIJA_384
+        }
+    }
+
+    data class Plan(
+        val ruta: Ruta,
+        val directas: List<Int>,
+        val mezcladorHz: Int?,
+        val dispositivo: String?,
+        val frecuenciaDirecta: FrecuenciaDirecta,
+        val motivo: String
+    ) {
+        // ¿Misma salida? (el dispositivo y el motivo son solo informativos: no obligan a reabrir)
+        fun mismaSalidaQue(o: Plan?) = o != null && ruta == o.ruta && directas == o.directas &&
+            mezcladorHz == o.mezcladorHz && frecuenciaDirecta == o.frecuenciaDirecta
+
+        // JSON de PlanSalida (motor/src/salida/plan.rs)
+        fun aJson(): String = org.json.JSONObject().apply {
+            put("ruta", ruta.name)
+            put("frecuencia_directa", frecuenciaDirecta.clave)
+            put("directas", org.json.JSONArray(directas))
+            put("mezclador_hz", mezcladorHz ?: org.json.JSONObject.NULL)
+            put("dispositivo", dispositivo ?: org.json.JSONObject.NULL)
+        }.toString()
+    }
+
+    fun altasPcm32(perfiles: List<Perfil>?): List<Int> = perfiles.orEmpty()
+        .filter { it.codificacion == PCM_32 }
+        .flatMap { it.frecuencias }
+        .filter { it > MAX_SIN_FLAG_DIRECT }
+        .distinct().sorted()
+
+    fun plan(
+        perfiles: List<Perfil>?,
+        mezcladorHz: Int?,
+        tipoDispositivo: Int?,
+        frecuenciaDirecta: FrecuenciaDirecta,
+        nombreDispositivo: String? = null
+    ): Plan {
+        val altas = altasPcm32(perfiles)
+        val admite = tipoDispositivo != null && tipoDispositivo in DISPOSITIVOS_DIRECTA
+        return when {
+            altas.isNotEmpty() && admite -> Plan(Ruta.DIRECTA, altas, mezcladorHz, nombreDispositivo, frecuenciaDirecta,
+                "Perfil directo PCM 32 bits a ${altas.joinToString { textoKhz(it) }} en ${nombreDispositivo(tipoDispositivo)}")
+            altas.isNotEmpty() -> Plan(Ruta.MEZCLADOR, emptyList(), mezcladorHz, nombreDispositivo, frecuenciaDirecta,
+                "Hay perfil directo, pero la salida es ${nombreDispositivo(tipoDispositivo)}: solo con cable, línea o USB")
+            else -> Plan(Ruta.MEZCLADOR, emptyList(), mezcladorHz, nombreDispositivo, frecuenciaDirecta,
+                "Sin perfil directo PCM 32 bits a más de 192 kHz")
+        }
+    }
+
     fun textoPerfil(p: Perfil): String {
         val frecuencias = if (p.frecuencias.isEmpty()) "cualquier frecuencia" else p.frecuencias.joinToString { textoKhz(it) }
         val canales = p.mascarasCanales.map { m ->
@@ -217,6 +277,12 @@ object DetectorSalida {
             framesPorBufer = mezclador.framesPorBufer,
             mezclaUsb = mezclaUsb
         )
+    }
+
+    // Plan para el motor con lo detectado (del caché: se vuelve a leer al cambiar de dispositivo)
+    fun plan(context: Context, frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan {
+        val d = detectar(context)
+        return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, d.dispositivo?.optString("tipo"))
     }
 
     fun aJson(d: Deteccion, p: ReglaSalida.Propuesta) = JSONObject().apply {

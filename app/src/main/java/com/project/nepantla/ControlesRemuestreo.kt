@@ -25,16 +25,19 @@ fun ControlesRemuestreo(
     onLongitud: (Int) -> Unit,
     activo: Boolean,
     tipos: List<MotorNepantla.TipoRemuestreo> = MotorNepantla.TipoRemuestreo.entries,
-    titulo: String = "Remuestreo del motor"
+    titulo: String = "Remuestreo del motor",
+    calidades: List<MotorNepantla.CalidadSoxr> = MotorNepantla.CalidadSoxr.entries,
+    // Reemplaza la explicación de a dónde convierte (p. ej. en Ajustes, con el plan de salida)
+    destino: String = "Convierte a la frecuencia del mezclador de Android"
 ) {
     Text(titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (tipos.size > 1) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         tipos.forEach { t ->
             FilterChip(selected = config.tipo == t, onClick = { onTipo(t) }, label = { Text(t.nombre) })
         }
     }
     Text(
-        config.tipo.descripcion + (if (config.tipo != MotorNepantla.TipoRemuestreo.NINGUNO) ". Convierte a la frecuencia del mezclador de Android" else "") +
+        config.tipo.descripcion + (if (config.tipo != MotorNepantla.TipoRemuestreo.NINGUNO) ". $destino" else "") +
             if (activo) " · aplica al reiniciar" else "",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -44,7 +47,7 @@ fun ControlesRemuestreo(
         MotorNepantla.TipoRemuestreo.SOXR -> {
             Text("Calidad", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MotorNepantla.CalidadSoxr.entries.forEach { q ->
+                calidades.forEach { q ->
                     FilterChip(selected = config.calidad == q, onClick = { onCalidad(q) }, label = { Text(q.nombre) })
                 }
             }
