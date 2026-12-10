@@ -355,6 +355,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimento
 /// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
 /// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
 /// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
+/// Pausa (true) o reanuda (false) el flujo del experimento. false = no hay flujo o AAudio lo rechazó.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoPausar(_env: JNIEnv, _yo: JObject, pausa: jboolean) -> jboolean {
+    let hecho = protegido("nativeExperimentoPausar", false, || experimento_salida::pausar(pausa != JNI_FALSE));
+    if hecho { JNI_TRUE } else { JNI_FALSE }
+}
+
 /// Bitácora de aperturas del experimento (JSON, lista de eventos con hora en ms epoch)
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoBitacora(mut env: JNIEnv, _yo: JObject) -> jstring {

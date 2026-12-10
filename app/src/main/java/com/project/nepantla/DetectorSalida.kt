@@ -28,6 +28,32 @@ object ReglaSalida {
     const val PCM_32 = 22
 
     const val MAX_SIN_FLAG_DIRECT = 192_000 // SAMPLE_RATE_HZ_MAX de AudioPolicyManager
+
+    // Códigos de AudioDeviceInfo.TYPE_* (constantes públicas de Android)
+    const val AURICULAR = 1          // TYPE_BUILTIN_EARPIECE
+    const val ALTAVOZ = 2            // TYPE_BUILTIN_SPEAKER
+    const val DIADEMA_CABLE = 3      // TYPE_WIRED_HEADSET
+    const val AUDIFONOS_CABLE = 4    // TYPE_WIRED_HEADPHONES
+    const val LINEA_ANALOGICA = 5    // TYPE_LINE_ANALOG
+    const val LINEA_DIGITAL = 6      // TYPE_LINE_DIGITAL
+    const val USB_DISPOSITIVO = 11   // TYPE_USB_DEVICE
+    const val USB_ACCESORIO = 12     // TYPE_USB_ACCESSORY
+    const val USB_DIADEMA = 22       // TYPE_USB_HEADSET
+
+    // La ruta directa solo se usa en salidas para escuchar con cable: en el altavoz del G8 el HAL
+    // abre el hilo DIRECT pero no suena hasta que se apaga la pantalla (fallo del HAL)
+    val DISPOSITIVOS_DIRECTA = setOf(DIADEMA_CABLE, AUDIFONOS_CABLE, LINEA_ANALOGICA, LINEA_DIGITAL,
+        USB_DISPOSITIVO, USB_ACCESORIO, USB_DIADEMA)
+
+    fun nombreDispositivo(tipo: Int?) = when (tipo) {
+        null -> "dispositivo desconocido"
+        AURICULAR -> "el auricular de llamadas"
+        ALTAVOZ -> "el altavoz"
+        DIADEMA_CABLE, AUDIFONOS_CABLE -> "audífonos con cable"
+        LINEA_ANALOGICA, LINEA_DIGITAL -> "la salida de línea"
+        USB_DISPOSITIVO, USB_ACCESORIO, USB_DIADEMA -> "USB"
+        else -> "este tipo de dispositivo ($tipo)"
+    }
     const val ALTA_44 = 352_800
     const val ALTA_48 = 384_000
 
@@ -54,8 +80,9 @@ object ReglaSalida {
      * @param perfiles lo que devolvió getDirectProfilesForAttributes; null si no se pudo consultar (Android < 13)
      * @param mezcladorHz frecuencia del mezclador de la ruta actual (null = desconocida)
      * @param familia44 true si el archivo es de la familia de 44.1 kHz
+     * @param tipoDispositivo AudioDeviceInfo.TYPE_* del dispositivo actual (null = no se sabe)
      */
-    fun proponer(perfiles: List<Perfil>?, mezcladorHz: Int?, familia44: Boolean): Propuesta {
+    fun proponer(perfiles: List<Perfil>?, mezcladorHz: Int?, familia44: Boolean, tipoDispositivo: Int?): Propuesta {
         val motivos = mutableListOf<String>()
         val advertencias = mutableListOf<String>()
         val objetivo = if (familia44) ALTA_44 else ALTA_48
@@ -76,7 +103,16 @@ object ReglaSalida {
             altas.isEmpty() -> motivos += "Hay perfiles directos, pero ninguno PCM de 32 bits a más de 192 kHz"
         }
 
-        if (altas.isNotEmpty()) {
+        val dispositivoAdmite = tipoDispositivo != null && tipoDispositivo in DISPOSITIVOS_DIRECTA
+        if (altas.isNotEmpty() && !dispositivoAdmite) {
+            motivos += "Hay perfil directo PCM 32 bits a ${altas.joinToString { textoKhz(it) }}, pero la salida es " +
+                "${nombreDispositivo(tipoDispositivo)}: la ruta directa solo se usa con audífonos con cable, línea y USB"
+            if (tipoDispositivo == ALTAVOZ) {
+                motivos += "En el altavoz del G8 el hilo DIRECT se abre pero no suena hasta que se apaga la pantalla (fallo del HAL)"
+            }
+            if (tipoDispositivo == null) motivos += "No se pudo saber el dispositivo (requiere Android 13): por seguridad, el mezclador"
+        }
+        if (altas.isNotEmpty() && dispositivoAdmite) {
             val frecuencia = when {
                 objetivo in altas -> objetivo
                 // Si la de la familia no está, la más alta disponible hasta 384 kHz
@@ -123,6 +159,7 @@ object DetectorSalida {
     data class Deteccion(
         val sdk: Int,
         val dispositivo: JSONObject?,
+        val tipoDispositivo: Int?,
         val perfiles: List<ReglaSalida.Perfil>?,
         val mezcladorPropiedadHz: Int?,
         val mezcladorSondeoHz: Int?,
@@ -171,8 +208,9 @@ object DetectorSalida {
             sdk = Build.VERSION.SDK_INT,
             dispositivo = dispositivo?.let { d ->
                 JSONObject().put("id", d.id).put("tipo", ContextoInforme.tipoDispositivo(d.type))
-                    .put("nombre", d.productName?.toString() ?: "")
+                    .put("tipo_codigo", d.type).put("nombre", d.productName?.toString() ?: "")
             },
+            tipoDispositivo = dispositivo?.type,
             perfiles = perfiles,
             mezcladorPropiedadHz = mezclador.hz,
             mezcladorSondeoHz = MotorNepantla.sondearMezclador(),
