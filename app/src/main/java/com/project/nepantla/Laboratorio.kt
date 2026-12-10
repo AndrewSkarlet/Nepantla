@@ -54,7 +54,7 @@ import java.util.Locale
 // modifica) y muestra en vivo qué pasa en cada etapa del pipeline.
 // Lo que el motor no sabe se muestra como "Desconocido", nunca como 0.
 
-private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Eventos", "Historial")
+private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Salida directa", "Eventos", "Historial")
 private val NIVELES = listOf("RASTREO", "DEPURACION", "INFO", "ADVERTENCIA", "ERROR")
 private val NOMBRE_NIVEL = mapOf(
     "RASTREO" to "Rastreo", "DEPURACION" to "Depuración", "INFO" to "Info",
@@ -159,6 +159,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
             val c = cancionSesion
             val propia = sesionLab
             Thread {
+                ExperimentoSalida.detener()
                 MotorNepantla.detenerSi(propia)
                 if (propia >= 0) HistorialMotor.guardarSiFalta(context.applicationContext, c)
             }.start()
@@ -226,7 +227,14 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         1 -> Desplazable { Pipeline(foto) }
                         2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
                         3 -> Desplazable { Formatos(foto) }
-                        4 -> Eventos(eventos, onLimpiar = { eventos.clear() })
+                        4 -> Desplazable {
+                            PestanaSalidaDirecta(antesDeProbar = {
+                                acciones?.pausar() // Que el reproductor no suene encima
+                                val propia = sesionLab
+                                alcance.launch(Dispatchers.IO) { MotorNepantla.detenerSi(propia) }
+                            })
+                        }
+                        5 -> Eventos(eventos, onLimpiar = { eventos.clear() })
                         else -> Historial(versionHistorial, onAbrir = { informeAbierto = it }, onCambio = { versionHistorial++ })
                     }
                 }
@@ -249,6 +257,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             alcance.launch {
                                 errorInicio = withContext(Dispatchers.IO) {
                                     // Si había una prueba a medias, su informe se guarda antes de reiniciar
+                                    ExperimentoSalida.detener()
                                     MotorNepantla.detener()
                                     if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
                                     MotorNepantla.reproducir(context, c, backend, exclusivo, configRem)

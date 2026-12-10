@@ -1,0 +1,512 @@
+package com.project.nepantla
+
+import android.content.ClipData
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioTrack
+import android.os.Build
+import android.os.Process
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.PI
+import kotlin.math.roundToLong
+import kotlin.math.sin
+
+// ---------- Nepantla 0.12.0 · bloque 1: experimento de salida directa ----------
+//
+// Abre una salida APARTE del motor de reproducción (no lo toca) con un tono de
+// prueba, siempre con USAGE_MEDIA + CONTENT_TYPE_MUSIC, para ver con dumpsys si
+// Android la manda a una salida DIRECT o al mezclador. Dos vías:
+//  - AAudio (en Nepantla Core, Rust): PCM_I32 o flotante.
+//  - AudioTrack (aquí, Kotlin): ENCODING_PCM_32BIT o flotante.
+// Sin alternativas automáticas: si Android rechaza algo, se muestra tal cual.
+
+object ExperimentoSalida {
+    enum class Via(val nombre: String) { AAUDIO("AAudio (Core)"), AUDIOTRACK("AudioTrack") }
+
+    // aaudio: AAUDIO_FORMAT_*; codificacion: AudioFormat.ENCODING_*
+    enum class Formato(val nombre: String, val aaudio: Int, val codificacion: Int) {
+        ENTERO_32("Entero 32", 4, 22 /* ENCODING_PCM_32BIT, API 31 */),
+        FLOTANTE("Flotante 32", 2, AudioFormat.ENCODING_PCM_FLOAT)
+    }
+
+    // aaudio: AAUDIO_PERFORMANCE_MODE_*; pista: AudioTrack.PERFORMANCE_MODE_*
+    enum class Rendimiento(val nombre: String, val aaudio: Int, val pista: Int) {
+        NINGUNO("Ninguno", 10, AudioTrack.PERFORMANCE_MODE_NONE),
+        BAJA_LATENCIA("Baja latencia", 12, AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+    }
+
+    val FRECUENCIAS = listOf(44_100, 48_000, 96_000, 192_000)
+
+    // Seguridad: el tono no suena para siempre si uno se olvida
+    const val SEGUNDOS_MAXIMOS = 180.0
+
+    private const val TONO_HZ = 440.0
+    private const val AMPLITUD = 0.1 // −20 dBFS
+    private const val RAMPA_MS = 50.0
+
+    // Mismo tono que en Core (experimento_salida.rs): f64, subida suave de 50 ms
+    class Tono(frecuencia: Int) {
+        private val paso = 2 * PI * TONO_HZ / frecuencia.coerceAtLeast(1)
+        private val rampaTotal = (RAMPA_MS / 1000.0 * frecuencia).toLong().coerceAtLeast(1)
+        private var rampaHecha = 0L
+        private var fase = 0.0
+
+        fun siguiente(): Double {
+            val ganancia = if (rampaHecha < rampaTotal) { rampaHecha++; rampaHecha.toDouble() / rampaTotal } else 1.0
+            val v = AMPLITUD * ganancia * sin(fase)
+            fase += paso
+            if (fase >= 2 * PI) fase -= 2 * PI
+            return v
+        }
+
+        fun llenarEntero32(destino: IntArray, canales: Int = 2) {
+            var i = 0
+            while (i + canales <= destino.size) {
+                val v = aEntero32(siguiente())
+                for (c in 0 until canales) destino[i + c] = v
+                i += canales
+            }
+        }
+
+        fun llenarFlotante(destino: FloatArray, canales: Int = 2) {
+            var i = 0
+            while (i + canales <= destino.size) {
+                val v = siguiente().toFloat()
+                for (c in 0 until canales) destino[i + c] = v
+                i += canales
+            }
+        }
+    }
+
+    // A 32 bits el redondeo queda ~−186 dBFS: no hace falta dither
+    fun aEntero32(v: Double): Int =
+        (v * 2_147_483_648.0).roundToLong().coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
+    // ---------- Vía AudioTrack ----------
+
+    private class PistaPrueba(val pista: AudioTrack, val codificacion: Int, val frecuencia: Int, val info: JSONObject) {
+        @Volatile var sigue = true
+        @Volatile var error: String? = null
+        val frames = AtomicLong(0)
+        val inicio = System.nanoTime()
+        val hilo = Thread({ bucle() }, "NepantlaExperimentoSalida")
+
+        private fun bucle() {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
+            val tono = Tono(frecuencia)
+            val bloque = 1024 // frames por escritura
+            try {
+                if (codificacion == AudioFormat.ENCODING_PCM_FLOAT) {
+                    val datos = FloatArray(bloque * 2)
+                    while (sigue) {
+                        tono.llenarFlotante(datos)
+                        val n = pista.write(datos, 0, datos.size, AudioTrack.WRITE_BLOCKING)
+                        if (n < 0) { error = "write() devolvió $n"; break }
+                        frames.addAndGet(n / 2L)
+                    }
+                } else {
+                    val enteros = IntArray(bloque * 2)
+                    val bytes = ByteBuffer.allocateDirect(enteros.size * 4).order(ByteOrder.nativeOrder())
+                    while (sigue) {
+                        tono.llenarEntero32(enteros)
+                        bytes.clear()
+                        bytes.asIntBuffer().put(enteros)
+                        while (sigue && bytes.hasRemaining()) {
+                            val n = pista.write(bytes, bytes.remaining(), AudioTrack.WRITE_BLOCKING)
+                            if (n < 0) { error = "write() devolvió $n"; sigue = false; break }
+                            frames.addAndGet(n / 8L)
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                error = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+
+        fun cerrar() {
+            sigue = false
+            // pause/stop interrumpen el write() bloqueado; flush tira lo pendiente (silencio inmediato)
+            runCatching { pista.pause(); pista.flush(); pista.stop() }
+            hilo.join(1000)
+            pista.release()
+        }
+    }
+
+    @Volatile private var pistaActual: PistaPrueba? = null
+
+    private fun error(codigo: String, mensaje: String) =
+        JSONObject().put("error", JSONObject().put("codigo", codigo).put("mensaje", mensaje))
+
+    private fun atributos() = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+        .build()
+
+    private fun formatoAndroid(frecuencia: Int, codificacion: Int) = AudioFormat.Builder()
+        .setEncoding(codificacion)
+        .setSampleRate(frecuencia)
+        .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+        .build()
+
+    @Synchronized
+    fun iniciar(context: Context, via: Via, frecuencia: Int, formato: Formato, rendimiento: Rendimiento): JSONObject {
+        detener()
+        val r = when (via) {
+            Via.AAUDIO -> MotorNepantla.experimentoSalida(frecuencia, formato.aaudio, rendimiento.aaudio)
+            Via.AUDIOTRACK -> iniciarAudioTrack(frecuencia, formato, rendimiento)
+        }
+        r.put("via", via.name)
+        r.put("pistas_android", pistasAndroid(context, frecuencia, formato.codificacion))
+        r.put("telefono", "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+        return r
+    }
+
+    private fun iniciarAudioTrack(frecuencia: Int, formato: Formato, rendimiento: Rendimiento): JSONObject {
+        if (formato == Formato.ENTERO_32 && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            return error("REQUIERE_ANDROID_12", "ENCODING_PCM_32BIT existe desde Android 12")
+        }
+        val cod = formato.codificacion
+        val minimo = AudioTrack.getMinBufferSize(frecuencia, AudioFormat.CHANNEL_OUT_STEREO, cod)
+        // Al menos 200 ms (8 bytes por frame en ambos formatos)
+        val bytes = maxOf(if (minimo > 0) minimo * 2 else 0, frecuencia / 5 * 8)
+        val pista = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(atributos())
+                .setAudioFormat(formatoAndroid(frecuencia, cod))
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(bytes)
+                .setPerformanceMode(rendimiento.pista)
+                .build()
+        } catch (e: Throwable) {
+            return error("PISTA_NO_CREADA", "Android rechazó ${formato.nombre} a $frecuencia Hz: ${e.javaClass.simpleName}: ${e.message}")
+        }
+        if (pista.state != AudioTrack.STATE_INITIALIZED) {
+            pista.release()
+            return error("PISTA_NO_INICIALIZADA", "La pista quedó en estado ${pista.state}")
+        }
+        val info = JSONObject().apply {
+            put("api", "AUDIOTRACK")
+            put("pid", Process.myPid())
+            put("solicitado", JSONObject().apply {
+                put("frecuencia", frecuencia)
+                put("formato", ContextoInforme.nombreCodificacion(cod))
+                put("canales", 2)
+                put("rendimiento", rendimiento.name)
+                put("uso", "MEDIA")
+                put("contenido", "MUSICA")
+                put("bufer_bytes", bytes)
+                put("bufer_minimo_bytes", minimo)
+            })
+            put("aceptado", JSONObject().apply {
+                put("frecuencia", pista.sampleRate)
+                put("formato", ContextoInforme.nombreCodificacion(pista.audioFormat))
+                put("canales", pista.channelCount)
+                put("rendimiento", when (pista.performanceMode) {
+                    AudioTrack.PERFORMANCE_MODE_NONE -> "NINGUNO"
+                    AudioTrack.PERFORMANCE_MODE_LOW_LATENCY -> "BAJA_LATENCIA"
+                    AudioTrack.PERFORMANCE_MODE_POWER_SAVING -> "AHORRO_DE_ENERGIA"
+                    else -> "DESCONOCIDO_${pista.performanceMode}"
+                })
+                put("sesion_audio", pista.audioSessionId)
+                put("tamano_bufer_frames", pista.bufferSizeInFrames)
+                put("capacidad_bufer_frames", pista.bufferCapacityInFrames)
+            })
+            put("senal", JSONObject().put("tono_hz", TONO_HZ).put("nivel_dbfs", -20.0))
+        }
+        val prueba = PistaPrueba(pista, cod, pista.sampleRate, info)
+        try {
+            pista.play()
+        } catch (e: Throwable) {
+            pista.release()
+            return error("PISTA_NO_INICIADA", "play() falló: ${e.message}")
+        }
+        prueba.hilo.start()
+        pistaActual = prueba
+        return JSONObject(info.toString())
+    }
+
+    @Synchronized
+    fun detener() {
+        pistaActual?.cerrar()
+        pistaActual = null
+        MotorNepantla.experimentoDetener()
+    }
+
+    // Foto en vivo de la prueba que esté sonando (null = ninguna). Nunca lanza:
+    // la pista puede liberarse desde otro hilo mientras se lee.
+    fun estado(context: Context): JSONObject? = runCatching { estadoSinProteger(context) }.getOrNull()
+
+    private fun estadoSinProteger(context: Context): JSONObject? {
+        pistaActual?.let { p ->
+            return JSONObject().apply {
+                put("activo", true)
+                put("segundos", (System.nanoTime() - p.inicio) / 1e9)
+                put("frames", p.frames.get())
+                put("subdesbordamientos", p.pista.underrunCount)
+                put("dispositivo", p.pista.routedDevice?.let(::describir) ?: JSONObject.NULL)
+                put("error", p.error ?: JSONObject.NULL)
+            }
+        }
+        val nativo = MotorNepantla.experimentoEstado() ?: return null
+        if (!nativo.optBoolean("activo")) return null
+        nativo.optInt("dispositivo_id").takeIf { it > 0 }?.let { id ->
+            context.getSystemService(AudioManager::class.java)?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                ?.firstOrNull { it.id == id }?.let { nativo.put("dispositivo", describir(it)) }
+        }
+        return nativo
+    }
+
+    private fun describir(d: AudioDeviceInfo) = JSONObject().apply {
+        put("id", d.id)
+        put("tipo", ContextoInforme.tipoDispositivo(d.type))
+        put("nombre", d.productName?.toString() ?: JSONObject.NULL)
+        put("frecuencias", d.sampleRates.joinToString { it.toString() }.ifEmpty { "cualquiera" })
+        put("codificaciones", d.encodings.joinToString { ContextoInforme.nombreCodificacion(it) }.ifEmpty { "cualquiera" })
+    }
+
+    // Lo que Android dice ANTES de abrir (sirve para el detector del bloque 2;
+    // la prueba real es el dump)
+    private fun pistasAndroid(context: Context, frecuencia: Int, codificacion: Int) = JSONObject().apply {
+        val am = context.getSystemService(AudioManager::class.java)
+        put("mezclador_hz", am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: JSONObject.NULL)
+        put("mezclador_frames_por_bufer", am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: JSONObject.NULL)
+        val utilizable = codificacion != 22 || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        if (utilizable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            @Suppress("DEPRECATION")
+            put("is_direct_playback_supported", runCatching {
+                AudioTrack.isDirectPlaybackSupported(formatoAndroid(frecuencia, codificacion), atributos())
+            }.getOrNull() ?: JSONObject.NULL)
+        } else put("is_direct_playback_supported", JSONObject.NULL)
+        if (utilizable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && am != null) {
+            put("get_direct_playback_support", runCatching {
+                textoSoporteDirecto(am.getDirectPlaybackSupport(formatoAndroid(frecuencia, codificacion), atributos()))
+            }.getOrNull() ?: JSONObject.NULL)
+        } else put("get_direct_playback_support", JSONObject.NULL)
+    }
+
+    fun textoSoporteDirecto(v: Int): String {
+        if (v == AudioManager.DIRECT_PLAYBACK_NOT_SUPPORTED) return "NO_ADMITIDO"
+        return buildList {
+            if (v and AudioManager.DIRECT_PLAYBACK_OFFLOAD_SUPPORTED != 0) add("OFFLOAD")
+            if (v and AudioManager.DIRECT_PLAYBACK_OFFLOAD_GAPLESS_SUPPORTED == AudioManager.DIRECT_PLAYBACK_OFFLOAD_GAPLESS_SUPPORTED) add("OFFLOAD_GAPLESS")
+            if (v and AudioManager.DIRECT_PLAYBACK_BITSTREAM_SUPPORTED != 0) add("BITSTREAM")
+        }.ifEmpty { listOf("VALOR_$v") }.joinToString("+")
+    }
+
+    // Comando para comprobar la ruta: en el propio teléfono (toybox grep), así sirve igual en Windows
+    fun comandoFlinger() =
+        "adb shell \"dumpsys media.audio_flinger | grep -E 'Output thread|Standby:|Sample rate:|HAL format:|AudioStreamOut:| Type +Id|^ +[A-Z0-9]* +[0-9]+ +yes '\""
+
+    fun comandoPolicy() =
+        "adb shell \"dumpsys media.audio_policy | sed -n '/ Outputs (/,/ Inputs (/p' | grep -E 'IOProfile name|AUDIO_FORMAT|Session ID|Attributes'\""
+}
+
+// ---------- Pestaña del Laboratorio ----------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PestanaSalidaDirecta(antesDeProbar: () -> Unit) {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var via by rememberSaveable { mutableStateOf(ExperimentoSalida.Via.AAUDIO) }
+    var formato by rememberSaveable { mutableStateOf(ExperimentoSalida.Formato.ENTERO_32) }
+    var rendimiento by rememberSaveable { mutableStateOf(ExperimentoSalida.Rendimiento.NINGUNO) }
+    var frecuencia by rememberSaveable { mutableIntStateOf(96_000) }
+    var resultado by remember { mutableStateOf<JSONObject?>(null) }
+    var vivo by remember { mutableStateOf<JSONObject?>(null) }
+    var trabajando by remember { mutableStateOf(false) }
+
+    // Foto en vivo dos veces por segundo; corta sola a los 3 minutos
+    LaunchedEffect(Unit) {
+        while (true) {
+            val v = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
+            vivo = v
+            if ((v?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
+                withContext(Dispatchers.Default) { ExperimentoSalida.detener() }
+            }
+            delay(500)
+        }
+    }
+    val activo = vivo != null
+
+    Text(
+        "Abre una salida aparte del motor (no lo toca) con un tono de 440 Hz a −20 dBFS, uso MEDIA y contenido MÚSICA. " +
+            "Mientras suena, corre el comando de abajo para ver si Android la mandó a DIRECT o al mezclador.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 10.dp)
+    )
+    Selector("Vía", ExperimentoSalida.Via.entries, via, { via = it }) { it.nombre }
+    Selector("Formato", ExperimentoSalida.Formato.entries, formato, { formato = it }) { it.nombre }
+    Selector("Rendimiento", ExperimentoSalida.Rendimiento.entries, rendimiento, { rendimiento = it }) { it.nombre }
+    Text(
+        "Ninguno: sin flag FAST, como Poweramp cuando cae en DIRECT. Baja latencia pide FAST (control: debería ir al mezclador).",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+    )
+    Text("Frecuencia", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ExperimentoSalida.FRECUENCIAS.forEach { f ->
+            FilterChip(selected = frecuencia == f, onClick = { frecuencia = f }, label = { Text(textoKhz(f)) })
+        }
+    }
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(
+            enabled = !trabajando && (via == ExperimentoSalida.Via.AUDIOTRACK || MotorNepantla.disponible),
+            onClick = {
+                antesDeProbar()
+                trabajando = true
+                alcance.launch {
+                    resultado = withContext(Dispatchers.IO) {
+                        ExperimentoSalida.iniciar(context, via, frecuencia, formato, rendimiento)
+                    }
+                    trabajando = false
+                }
+            }
+        ) { Text(if (activo) "Reiniciar" else "Probar") }
+        FilledTonalButton(
+            enabled = activo,
+            onClick = { alcance.launch(Dispatchers.IO) { ExperimentoSalida.detener() } }
+        ) { Text("Detener") }
+        resultado?.let { r -> CopiarTexto("Copiar resultado", (vivo?.let { JSONObject(r.toString()).put("en_vivo", it) } ?: r).toString(2)) }
+    }
+
+    resultado?.let { r ->
+        r.optJSONObject("error")?.let { e ->
+            FilasExperimento("Android rechazó la prueba", listOf("Código" to e.optString("codigo"), "Detalle" to e.optString("mensaje")))
+        }
+        r.optJSONObject("solicitado")?.let { s -> FilasExperimento("Pedido", filasDe(s)) }
+        r.optJSONObject("aceptado")?.let { a -> FilasExperimento("Aceptado por Android", filasDe(a)) }
+        r.optJSONArray("notas")?.takeIf { it.length() > 0 }?.let { n ->
+            FilasExperimento("Notas", (0 until n.length()).map { "${it + 1}" to n.getString(it) })
+        }
+        r.optJSONObject("pistas_android")?.let { p -> FilasExperimento("Lo que Android anuncia (pistas, no prueba)", filasDe(p)) }
+    }
+    vivo?.let { v ->
+        val d = v.optJSONObject("dispositivo")
+        FilasExperimento("Sonando", listOfNotNull(
+            "Tiempo" to String.format(java.util.Locale.US, "%.0f s de %.0f", v.optDouble("segundos"), ExperimentoSalida.SEGUNDOS_MAXIMOS),
+            "Frames" to v.optLong("frames").toString(),
+            "Subdesbordamientos" to v.optLong("subdesbordamientos").toString(),
+            "Dispositivo" to (d?.let { "${it.optString("tipo")} · ${it.optString("nombre")} (id ${it.optInt("id")})" } ?: "Desconocido"),
+            d?.let { "Frecuencias del dispositivo" to it.optString("frecuencias") },
+            d?.let { "Codificaciones" to it.optString("codificaciones") },
+            v.textoONulo("error")?.let { "Error" to it }
+        ))
+    }
+
+    val pid = resultado?.optInt("pid")?.takeIf { it > 0 }
+    val sesion = resultado?.optJSONObject("aceptado")?.optInt("sesion_audio")?.takeIf { it > 0 }
+    Text("Comprobar en la PC (con la prueba sonando)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 16.dp, bottom = 4.dp))
+    Text(
+        "Busca la pista activa (columna Active = yes) con Client = ${pid ?: "el PID de Nepantla"}" +
+            (sesion?.let { " y Session = $it" } ?: "") +
+            ". Está en DIRECT si su hilo dice «type 1 (DIRECT)», «AudioStreamOut … AUDIO_OUTPUT_FLAG_DIRECT», " +
+            "y Sample rate / HAL format iguales a lo pedido (p. ej. 96000 Hz y AUDIO_FORMAT_PCM_32_BIT). " +
+            "Si cae en «type 0 (MIXER)» a 48000 Hz, Android la remuestrea.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)
+    )
+    BloqueComando(ExperimentoSalida.comandoFlinger())
+    Text(
+        "Confirmación en la política: el perfil (IOProfile name, p. ej. direct_pcm) que tiene a la sesión" + (sesion?.let { " $it" } ?: "") + ".",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 6.dp)
+    )
+    BloqueComando(ExperimentoSalida.comandoPolicy())
+    Spacer(Modifier.height(24.dp))
+}
+
+private fun filasDe(o: JSONObject): List<Pair<String, String>> =
+    o.keys().asSequence().map { k -> k.replace('_', ' ').replaceFirstChar { it.uppercase() } to (o.textoONulo(k) ?: "Desconocido") }.toList()
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun <T> Selector(titulo: String, opciones: List<T>, elegido: T, onElegir: (T) -> Unit, nombre: (T) -> String) {
+    Text(titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 4.dp))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        opciones.forEachIndexed { i, o ->
+            SegmentedButton(
+                selected = o == elegido,
+                onClick = { onElegir(o) },
+                shape = SegmentedButtonDefaults.itemShape(i, opciones.size)
+            ) { Text(nombre(o)) }
+        }
+    }
+}
+
+@Composable
+private fun FilasExperimento(titulo: String, filas: List<Pair<String, String>>) {
+    Text(titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 6.dp))
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            filas.forEachIndexed { i, (k, v) ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(formaEnGrupo(i, filas.size))
+                        .background(colorTarjeta())
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                ) {
+                    Text(k, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(150.dp))
+                    Text(v, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BloqueComando(comando: String) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colorTarjeta())
+            .padding(12.dp)
+    ) {
+        SelectionContainer {
+            Text(comando, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+        CopiarTexto("Copiar comando", comando)
+    }
+}
+
+@Composable
+private fun CopiarTexto(texto: String, contenido: String) {
+    val context = LocalContext.current
+    val portapapeles = LocalClipboard.current
+    val alcance = rememberCoroutineScope()
+    TextButton(onClick = {
+        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", contenido))) }
+        Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
+    }) { Text(texto) }
+}
