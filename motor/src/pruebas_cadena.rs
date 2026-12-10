@@ -948,6 +948,14 @@ fn margen_de_1_db_evita_recortar_los_picos_entre_muestras() {
     comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&pcm, SOXR, fs, 384_000), "con margen");
     let foto = s.foto();
     assert_eq!(foto["remuestreo"]["margen_db"], -1.0);
+    // Pico medido en f64 tras SoXR y el margen: el de antes menos 1 dB, sin recortes
+    let esperado_db = 20.0 * pico.log10() - 1.0;
+    let medido = foto["remuestreo"]["pico_dbfs"].as_f64().unwrap();
+    assert!((medido - esperado_db).abs() < 0.01, "pico {medido:.3} dBFS, se esperaba {esperado_db:.3}");
+    assert!(medido < 0.0);
+    assert_eq!(foto["remuestreo"]["muestras_saturadas"], 0);
+    assert_eq!(foto["metricas"]["nivel"]["muestras_saturadas"], 0);
+    assert!((foto["metricas"]["nivel"]["pico_dbfs"].as_f64().unwrap() - medido).abs() < 1e-9, "una sola pista: sesión = pista");
     assert!(foto["conversiones"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("Margen de −1.0 dB")));
 }
 
@@ -964,6 +972,12 @@ fn si_aun_se_recorta_queda_registrado() {
     esperar_fin(&s, h);
     assert!(codigos(&s).contains(&"MUESTRAS_SATURADAS"));
     assert_eq!(s.estado(), EstadoPipeline::Completado, "recortar no interrumpe la reproducción");
+    let foto = s.foto();
+    let en_pista = foto["remuestreo"]["muestras_saturadas"].as_u64().unwrap();
+    assert!(en_pista > 0);
+    assert_eq!(foto["metricas"]["nivel"]["muestras_saturadas"].as_u64().unwrap(), en_pista);
+    let pico_db = foto["remuestreo"]["pico_dbfs"].as_f64().unwrap();
+    assert!((pico_db - (20.0 * pico.log10() - 1.0)).abs() < 0.01, "pico {pico_db:.2} dBFS");
 }
 
 // ---------- Plan calculado en segundo plano (la app no bloquea su interfaz) ----------

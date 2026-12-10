@@ -279,16 +279,26 @@ pub fn a_i32(v: f64) -> i32 {
 /// Conversión final del motor (f64 → entero de 32 bits). Reemplaza `salida`.
 /// Devuelve cuántas muestras pasaban de escala completa (se saturaron).
 pub fn cuantizar_i32(entrada: &[f64], salida: &mut Vec<i32>) -> u64 {
+    cuantizar_i32_con_pico(entrada, salida).0
+}
+
+/// Igual, y además el pico absoluto del bloque medido en f64 (antes de recortar)
+pub fn cuantizar_i32_con_pico(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64) {
     salida.clear();
     salida.reserve(entrada.len());
     let mut saturadas = 0u64;
+    let mut pico = 0f64;
     for &v in entrada {
-        if !(-1.0..=1.0).contains(&v) {
+        let a = v.abs();
+        if a > pico {
+            pico = a;
+        }
+        if a > 1.0 {
             saturadas += 1;
         }
         salida.push(a_i32(v));
     }
-    saturadas
+    (saturadas, pico)
 }
 
 pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> PoliticaCanales {
@@ -362,6 +372,9 @@ mod pruebas {
 
     #[test]
     fn cuantizacion_a_32_bits_escala_redondea_y_satura() {
+        let mut v = Vec::new();
+        assert_eq!(cuantizar_i32_con_pico(&[0.1, -0.75, 0.5], &mut v), (0, 0.75));
+        assert_eq!(cuantizar_i32_con_pico(&[1.2, -1.0], &mut v), (1, 1.2));
         assert_eq!(a_i32(0.0), 0);
         assert_eq!(a_i32(0.5), 1 << 30);
         assert_eq!(a_i32(-0.5), -(1 << 30));

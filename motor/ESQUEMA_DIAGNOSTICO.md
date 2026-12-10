@@ -62,3 +62,5 @@ detener y la pista siguiente lista).
 | `remuestreo.margen_db` | Ganancia en f64 antes de remuestrear (−1.0 dB, constante `MARGEN_REMUESTREO_DB`): evita recortar los picos entre muestras que genera SoXR. null si no hay remuestreo. También aparece en `conversiones`. |
 | `PLAN_RECIBIDO` | La app calculó el plan en segundo plano y la sesión lo recibió (ms de espera) antes de abrir la salida. |
 | `PLAN_NO_LLEGO` | El plan no llegó en 3 s: la sesión siguió sin plan (frecuencia del archivo o del mezclador). |
+| `remuestreo.muestras_saturadas`, `remuestreo.pico`, `remuestreo.pico_dbfs` | De la pista que suena: muestras recortadas y pico, medidos en f64 justo antes de convertir a 32 bits (después de SoXR y del margen si hay remuestreo). Solo lectura. |
+| `metricas.nivel` | Lo mismo para toda la sesión: `muestras_saturadas` (suma), `pico` y `pico_dbfs` (máximo). Va en el informe exportado. |

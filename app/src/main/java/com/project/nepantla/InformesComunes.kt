@@ -124,3 +124,20 @@ class AlmacenInformes(private val nombreCarpeta: String, private val maximo: Int
 
     fun borrarTodo(context: Context) { carpeta(context).listFiles()?.forEach { it.delete() } }
 }
+
+// ---------- Nivel antes de convertir a 32 bits (0.12.0) ----------
+// `pista` = el bloque "remuestreo" de la pista que suena; `sesion` = metricas.nivel.
+// Solo lectura: lo mide el motor en f64 (después de SoXR y del margen si hay remuestreo).
+
+fun textoDbfs(v: Double?): String =
+    v?.let { String.format(java.util.Locale.US, "%+.2f dBFS", it).replace('-', '−') } ?: "sin audio aún"
+
+fun textoMuestrasSaturadas(pista: JSONObject?, sesion: JSONObject?): String =
+    "Pista: ${pista?.optLong("muestras_saturadas") ?: 0} · Sesión: ${sesion?.optLong("muestras_saturadas") ?: 0}"
+
+fun textoPicoSalida(pista: JSONObject?, sesion: JSONObject?): String =
+    "Pista: ${textoDbfs(pista?.decimalONulo("pico_dbfs"))} · Sesión: ${textoDbfs(sesion?.decimalONulo("pico_dbfs"))}"
+
+// Con remuestreo el pico es el que sale de SoXR (con el margen); sin él, el del archivo
+fun etiquetaPicoSalida(pista: JSONObject?): String =
+    if (pista?.optString("estado") == "ACTIVO") "Pico tras remuestreo" else "Pico (sin remuestreo)"
