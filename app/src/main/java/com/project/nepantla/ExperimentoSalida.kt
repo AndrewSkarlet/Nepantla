@@ -388,7 +388,9 @@ object ExperimentoSalida {
     private fun describir(d: AudioDeviceInfo) = JSONObject().apply {
         put("id", d.id)
         put("tipo", ContextoInforme.tipoDispositivo(d.type))
+        put("tipo_codigo", d.type)
         put("nombre", d.productName?.toString() ?: JSONObject.NULL)
+        put("nombre_mostrado", ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, android.os.Build.MODEL))
         put("frecuencias", d.sampleRates.joinToString { it.toString() }.ifEmpty { "cualquiera" })
         put("codificaciones", d.encodings.joinToString { ContextoInforme.nombreCodificacion(it) }.ifEmpty { "cualquiera" })
     }
@@ -634,7 +636,7 @@ fun PestanaSalidaDirecta(
             "Tiempo" to String.format(java.util.Locale.US, "%.0f s de %.0f", v.optDouble("segundos"), ExperimentoSalida.SEGUNDOS_MAXIMOS),
             "Frames" to v.optLong("frames").toString(),
             "Subdesbordamientos" to v.optLong("subdesbordamientos").toString(),
-            "Dispositivo" to (d?.let { "${it.optString("tipo")} · ${it.optString("nombre")} (id ${it.optInt("id")})" } ?: "Desconocido"),
+            "Dispositivo" to (d?.let(::textoDispositivo) ?: "Desconocido"),
             d?.let { "Frecuencias del dispositivo" to it.optString("frecuencias") },
             d?.let { "Codificaciones" to it.optString("codificaciones") },
             v.textoONulo("error")?.let { "Error" to it }
@@ -697,7 +699,7 @@ private fun SeccionDetector(
     }
     val d = deteccion.dispositivo
     FilasExperimento("Dispositivo actual (MEDIA)", listOf(
-        "Dispositivo" to (d?.let { "${it.optString("tipo")} · ${it.optString("nombre")} (id ${it.optInt("id")})" } ?: "Desconocido (requiere Android 13)"),
+        "Dispositivo" to (d?.let(::textoDispositivo) ?: "Desconocido (requiere Android 13)"),
         "Android" to "SDK ${deteccion.sdk}"
     ))
     val perfiles = deteccion.perfiles
@@ -811,4 +813,11 @@ private fun CopiarTexto(texto: String, contenido: String) {
         alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", contenido))) }
         Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
     }) { Text(texto) }
+}
+
+// «Audífonos USB · USB_DIADEMA · Android: «USB-Audio - Generic» (id 12)»
+fun textoDispositivo(d: JSONObject): String {
+    val crudo = d.textoONulo("nombre").orEmpty()
+    val mostrado = d.textoONulo("nombre_mostrado") ?: crudo.ifEmpty { "?" }
+    return "$mostrado · ${d.optString("tipo")} · Android: «$crudo» (id ${d.optInt("id")})"
 }

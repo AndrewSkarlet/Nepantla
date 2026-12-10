@@ -229,6 +229,25 @@ El preamp va de −6 a +6 dB y la referencia puede ser −23, −18, −16 o −
 
 **Límite conocido.** Core todavía no decodifica Opus. Las etiquetas R128 se leen y tienen pruebas, pero reproducir `.opus` queda para un bloque siguiente.
 
+## Bloque 4b: nombre del dispositivo de salida
+
+La píldora, «Ahora:» en Ajustes y el Laboratorio muestran `AudioDeviceInfo.getProductName()` después de quitarle prefijos como «USB-Audio - ».
+
+Se muestra el tipo traducido en lugar del nombre cuando el nombre:
+- está vacío;
+- es igual a `Build.MODEL`, que Android usa para el altavoz y el auricular;
+- es «h2w», el conector de 3.5 mm;
+- es genérico («USB Audio», «Generic»…).
+
+| Tipo de Android | Se muestra |
+|---|---|
+| USB | «Audífonos USB» |
+| Cable | «Audífonos con cable» |
+| Altavoz | «Altavoz» |
+| Bluetooth | «Bluetooth» |
+
+La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SALIDA` (campo `dispositivo_android`) y en `DISPOSITIVO_SALIDA`, que se emite cada vez que cambia el nombre mostrado.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,

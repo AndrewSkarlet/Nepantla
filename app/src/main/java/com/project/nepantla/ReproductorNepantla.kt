@@ -121,9 +121,22 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     private fun registrarPlan(plan: ReglaSalida.Plan) {
+        val datos = org.json.JSONObject(plan.aJson())
+        // Nombre crudo de Android y tipo, además del nombre que se muestra
+        PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.dispositivo?.let { datos.put("dispositivo_android", it) }
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
-            "Ruta ${plan.ruta.name.lowercase()}: ${plan.motivo}", OrigenDiag.AUTOMATICO,
-            org.json.JSONObject(plan.aJson()))
+            "Ruta ${plan.ruta.name.lowercase()}: ${plan.motivo}", OrigenDiag.AUTOMATICO, datos)
+    }
+
+    // Cada vez que cambia el dispositivo de salida: nombre crudo, tipo y nombre mostrado
+    private var ultimoDispositivo: String? = null
+    private fun registrarDispositivo(nombre: String?) {
+        if (nombre == null || nombre == ultimoDispositivo) return
+        ultimoDispositivo = nombre
+        val d = PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.dispositivo ?: return
+        DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "DISPOSITIVO_SALIDA",
+            "Salida: $nombre (Android: «${d.optString("nombre")}», tipo ${d.optString("tipo")} ${d.optInt("tipo_codigo")})",
+            OrigenDiag.AUTOMATICO, d)
     }
 
     // ----- Foco de audio y audífonos desconectados -----
@@ -193,7 +206,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
-        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"))
+        val nombreSalida = DetectorSalida.nombreEnCache()
+        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida)
+        registrarDispositivo(nombreSalida)
         revisarGanancia(e.optJSONObject("ganancia"))
         // ¿Cambió un dispositivo de salida (o el ajuste de frecuencia directa)? Si la salida que
         // toca es otra, se reabre en la misma posición (respetando la pausa)
