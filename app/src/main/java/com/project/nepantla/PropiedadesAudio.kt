@@ -74,6 +74,10 @@ object PropiedadesAudio {
         ).also { mezclador = it }
     }
 
+    // Lo ya consultado, sin preguntar a Android (null = hay que consultar). Seguro en el hilo principal.
+    @Suppress("UNCHECKED_CAST")
+    fun <T : Any> enCache(clave: String): T? = cache[clave] as? T
+
     // Cualquier otra consulta a Android con su clave (p. ej. soporte directo de un formato)
     @Suppress("UNCHECKED_CAST")
     fun <T : Any> recordar(context: Context, clave: String, consultar: () -> T): T {

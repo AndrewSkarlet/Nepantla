@@ -81,11 +81,14 @@ fn decodificado(bytes: &[u8], extension: &str) -> Vec<i32> {
     v
 }
 
-/// Lo que produce el remuestreador para una pista completa (con su vaciado), en 32 bits
+/// Lo que produce el remuestreador para una pista completa (con su vaciado), en 32 bits.
+/// Como la sesión: con el margen de −1 dB antes de remuestrear.
 fn remuestreado(pcm: &[f64], r: Remuestreador, de: u32, a: u32) -> Vec<i32> {
     let mut c = crate::remuestreo::crear(r, de, a).unwrap().unwrap();
+    let margen = crate::remuestreo::factor_margen();
+    let con_margen: Vec<f64> = pcm.iter().map(|v| v * margen).collect();
     let mut out = Vec::new();
-    for bloque in pcm.chunks(4096) {
+    for bloque in con_margen.chunks(4096) {
         c.procesar(bloque, &mut out).unwrap();
     }
     c.vaciar(&mut out).unwrap();
@@ -862,4 +865,138 @@ fn mezclador_siempre_a_su_frecuencia() {
     assert_eq!(r[0].frecuencia, 48_000, "la del plan, no la del sondeo de la sesión");
     comparar(&r[0].consumido, &esperado, "A (96→48) + B (44.1→48)");
     assert_eq!(s.ruta_salida()["volumen"], "SISTEMA_EN_EL_MEZCLADOR");
+}
+
+/// WAV PCM 16 bits estéreo con una onda cuadrada a escala completa (±32767): al
+/// remuestrearla aparecen picos entre muestras sobre 0 dBFS (Gibbs, ~+0.8 dB)
+fn wav_cuadrada(frecuencia: u32, frames: u32, periodo: u32) -> Vec<u8> {
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + frames * 4).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&frecuencia.to_le_bytes());
+    v.extend_from_slice(&(frecuencia * 4).to_le_bytes());
+    v.extend_from_slice(&4u16.to_le_bytes());
+    v.extend_from_slice(&16u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(frames * 4).to_le_bytes());
+    for i in 0..frames {
+        let x: i16 = if (i / (periodo / 2)) % 2 == 0 { 32_767 } else { -32_767 };
+        v.extend_from_slice(&x.to_le_bytes());
+        v.extend_from_slice(&x.to_le_bytes());
+    }
+    v
+}
+
+/// WAV PCM 24 bits estéreo a partir de muestras f64 (mismo valor en los dos canales)
+fn wav_24(frecuencia: u32, muestras: &[f64]) -> Vec<u8> {
+    let frames = muestras.len() as u32;
+    let mut v = Vec::new();
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + frames * 6).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&frecuencia.to_le_bytes());
+    v.extend_from_slice(&(frecuencia * 6).to_le_bytes());
+    v.extend_from_slice(&6u16.to_le_bytes());
+    v.extend_from_slice(&24u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(frames * 6).to_le_bytes());
+    for x in muestras {
+        let n = (x * 8_388_607.0).round() as i32;
+        for _ in 0..2 { v.extend_from_slice(&n.to_le_bytes()[..3]); }
+    }
+    v
+}
+
+/// Pico (valor absoluto máximo) tras remuestrear SIN margen
+fn pico_sin_margen(pcm: &[f64], de: u32, a: u32) -> f64 {
+    let mut c = crate::remuestreo::crear(SOXR, de, a).unwrap().unwrap();
+    let mut out = Vec::new();
+    c.procesar(pcm, &mut out).unwrap();
+    c.vaciar(&mut out).unwrap();
+    out.iter().fold(0f64, |m, v| m.max(v.abs()))
+}
+
+#[test]
+fn margen_de_1_db_evita_recortar_los_picos_entre_muestras() {
+    // Cuadrada de 1 kHz limitada en banda (armónicos impares bajo 20 kHz) normalizada a un
+    // pico de muestra de −0.01 dBFS: como un master muy comprimido. Entre muestras pasa de 0 dBFS.
+    let fs = 44_100u32;
+    let crudo: Vec<f64> = (0..20_000).map(|i| {
+        let t = i as f64 / fs as f64;
+        (1..20).step_by(2).map(|k| (2.0 * std::f64::consts::PI * 1_000.0 * k as f64 * t).sin() / k as f64).sum::<f64>()
+    }).collect();
+    let max = crudo.iter().fold(0f64, |m, v| m.max(v.abs()));
+    let senal: Vec<f64> = crudo.iter().map(|v| v / max * 0.998_85).collect();
+    let a = wav_24(fs, &senal);
+    let pcm = decodificado_f64(&a, "wav");
+    let pico = pico_sin_margen(&pcm, fs, 384_000);
+    eprintln!("Pico entre muestras sin margen: {:+.2} dBFS", 20.0 * pico.log10());
+    assert!(pico > 1.0, "la prueba necesita picos sobre 0 dBFS (pico {pico})");
+    assert!(pico < 10f64.powf(1.0 / 20.0), "el margen de 1 dB debe alcanzar (pico {pico})");
+    // Con el margen de la sesión (ruta directa fija a 384 kHz): nada se recorta
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"), "con −1 dB no debe recortarse");
+    comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&pcm, SOXR, fs, 384_000), "con margen");
+    let foto = s.foto();
+    assert_eq!(foto["remuestreo"]["margen_db"], -1.0);
+    assert!(foto["conversiones"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("Margen de −1.0 dB")));
+}
+
+#[test]
+fn si_aun_se_recorta_queda_registrado() {
+    // Cuadrada SIN limitar en banda a escala completa: el peor caso sintético (+3 dBFS
+    // entre muestras). −1 dB no alcanza y el recorte debe quedar en el diagnóstico.
+    let a = wav_cuadrada(44_100, 20_000, 44);
+    let pico = pico_sin_margen(&decodificado_f64(&a, "wav"), 44_100, 384_000);
+    eprintln!("Pico de la cuadrada sin limitar: {:+.2} dBFS", 20.0 * pico.log10());
+    assert!(pico > 10f64.powf(1.0 / 20.0));
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(codigos(&s).contains(&"MUESTRAS_SATURADAS"));
+    assert_eq!(s.estado(), EstadoPipeline::Completado, "recortar no interrumpe la reproducción");
+}
+
+// ---------- Plan calculado en segundo plano (la app no bloquea su interfaz) ----------
+
+#[test]
+fn plan_pendiente_se_espera_antes_de_abrir_la_salida() {
+    let a = wav(44_100, 10_000, 31, None);
+    let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+    s.marcar_plan_pendiente();
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(44_100));
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(reg.lock().unwrap().is_empty(), "sin plan todavía: la salida no se abre");
+    s.fijar_plan(Some(plan_mezclador()));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].frecuencia, 48_000, "la del plan que llegó tarde, no la del archivo");
+    comparar(&r[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000), "A al mezclador");
+    assert!(codigos(&s).contains(&"PLAN_RECIBIDO"));
+}
+
+#[test]
+fn si_el_plan_no_llega_sigue_sin_plan() {
+    let a = wav(44_100, 10_000, 32, None);
+    let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+    s.espera_plan_ms.store(100, Relaxed);
+    s.marcar_plan_pendiente();
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].frecuencia, 44_100, "sin plan ni remuestreo: la frecuencia del archivo");
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "A sin convertir");
+    assert!(codigos(&s).contains(&"PLAN_NO_LLEGO"));
+    assert_eq!(s.ruta_salida()["ruta"], "SIN_PLAN");
 }

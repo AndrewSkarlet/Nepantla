@@ -14,6 +14,21 @@ use serde::{Deserialize, Serialize};
 
 pub const CANALES: usize = 2;
 
+/// Margen antes de remuestrear (dB, en f64). SoXR reconstruye la señal entre muestras y
+/// puede dar picos sobre 0 dBFS (también en FLAC de masters muy comprimidos); en entero de
+/// 32 bits eso se recortaría. Ajustable cuando se mida cuánto hace falta.
+pub const MARGEN_REMUESTREO_DB: f64 = -1.0;
+
+/// Factor lineal del margen (−1 dB ≈ 0.891)
+pub fn factor_margen() -> f64 {
+    10f64.powf(MARGEN_REMUESTREO_DB / 20.0)
+}
+
+/// Texto para las conversiones de la pista
+pub fn texto_margen() -> String {
+    format!("Margen de {:.1} dB antes de remuestrear (picos entre muestras)", MARGEN_REMUESTREO_DB).replace('-', "−")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CalidadSoxr {
     #[serde(rename = "RAPIDA")] Rapida,
@@ -431,5 +446,11 @@ mod pruebas {
         assert_eq!(r, Remuestreador::RubatoSinc { longitud: 128 });
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"NINGUNO"}"#).unwrap();
         assert_eq!(r, Remuestreador::Ninguno);
+    }
+
+    #[test]
+    fn margen_de_menos_1_db() {
+        assert!((factor_margen() - 0.891_250_938).abs() < 1e-9);
+        assert_eq!(texto_margen(), "Margen de −1.0 dB antes de remuestrear (picos entre muestras)");
     }
 }

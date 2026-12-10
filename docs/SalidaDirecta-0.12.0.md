@@ -174,6 +174,19 @@ lo más probable son toques repetidos antes de que el botón se deshabilitara.
 - **Ruta visible.** Píldora del reproductor (modo avanzado), Ajustes y Laboratorio:
   «Directa 384 kHz» / «Mezclador 48 kHz» (« · alterna» si Android rechazó la directa).
 
+## Bloque 3b: margen anti-saturación y detección en segundo plano
+
+- **Margen de −1 dB** en f64 antes de remuestrear (siempre en la directa fija a 384 kHz),
+  constante `MARGEN_REMUESTREO_DB` en `motor/src/remuestreo.rs`. Medido con SoXR muy alta
+  44.1 → 384 kHz: una cuadrada limitada en banda con pico de muestra de −0.01 dBFS da
+  **+0.29 dBFS** entre muestras (−1 dB alcanza); una cuadrada sin limitar a escala completa
+  (peor caso sintético) da **+3.0 dBFS** (−1 dB no alcanza y queda `MUESTRAS_SATURADAS`).
+- **Detección fuera del hilo principal.** Si la detección está en caché, el plan va con la
+  sesión. Si no, el reproductor arranca la sesión con el plan pendiente: Core abre el archivo
+  y lo espera antes de abrir la salida (máximo 3 s; después sigue sin plan), mientras un hilo
+  aparte detecta y lo entrega con `nativeFijarPlan`. La revisión al cambiar de dispositivo
+  también corre en ese hilo.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
