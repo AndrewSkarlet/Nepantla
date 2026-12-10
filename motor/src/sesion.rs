@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use ringbuf::traits::{Observer, Producer, Split};
@@ -115,6 +115,15 @@ struct CortePendiente {
 }
 
 const SIN_FRONTERA: u64 = u64::MAX;
+/// Pausa más larga que esto: se detiene la salida de Android (sin callbacks de silencio)
+pub const REPOSO_SALIDA_TRAS_MS: u64 = 10_000;
+/// Esperas del hilo de la sesión (antes: sondeo fijo de 2–3 ms, también en pausa).
+/// Un aviso (pausa, reanudar, buscar, detener, pista siguiente lista) lo despierta antes.
+const ESPERA_EN_PAUSA: Duration = Duration::from_millis(250);
+/// Sonando con el búfer (~1 s) lleno o esperando la pista siguiente
+const ESPERA_SONANDO: Duration = Duration::from_millis(20);
+/// Vaciado antes de reabrir la salida: se mantiene fino para medir bien el corte
+const ESPERA_DRENADO: Duration = Duration::from_millis(2);
 /// Transiciones y errores recientes que se guardan para la foto
 const MAX_RECIENTES: usize = 8;
 
@@ -165,6 +174,11 @@ pub struct Sesion {
     pub errores_pistas: Mutex<VecDeque<ErrorPista>>,
     pub transiciones: Mutex<VecDeque<serde_json::Value>>,
     corte_pendiente: Mutex<Option<CortePendiente>>,
+    // ---- Esperas con condición y pausa larga ----
+    aviso: Mutex<u64>,
+    aviso_cv: Condvar,
+    /// Pausa a partir de la cual la salida entra en reposo (ms); las pruebas lo acortan
+    pub reposo_tras_ms: AtomicU64,
 }
 
 impl Sesion {
@@ -196,7 +210,37 @@ impl Sesion {
             errores_pistas: Mutex::new(VecDeque::new()),
             transiciones: Mutex::new(VecDeque::new()),
             corte_pendiente: Mutex::new(None),
+            aviso: Mutex::new(0),
+            aviso_cv: Condvar::new(),
+            reposo_tras_ms: AtomicU64::new(REPOSO_SALIDA_TRAS_MS),
         })
+    }
+
+    /// Despierta al hilo de la sesión si está esperando (pausa, reanudar, buscar,
+    /// detener, pista siguiente lista o cancelada). Nunca lo llama el callback de audio.
+    pub fn despertar(&self) {
+        if let Ok(mut g) = self.aviso.lock() {
+            *g = g.wrapping_add(1);
+        }
+        self.aviso_cv.notify_all();
+    }
+
+    /// Marca del último aviso: se toma ANTES de revisar las condiciones, para que un
+    /// aviso que llegue entre la revisión y la espera no se pierda.
+    fn marca_aviso(&self) -> u64 {
+        self.aviso.lock().map(|g| *g).unwrap_or(0)
+    }
+
+    /// Espera hasta un aviso posterior a `marca` o hasta `max`
+    fn esperar_aviso(&self, marca: u64, max: Duration) {
+        if let Ok(g) = self.aviso.lock() {
+            let _ = self.aviso_cv.wait_timeout_while(g, max, |g| *g == marca);
+        }
+    }
+
+    /// `sonando` si se está reproduciendo; en pausa, una espera larga (despierta un aviso)
+    fn espera_en(&self, sonando: Duration) -> Duration {
+        if self.compartido.pausa.load(Relaxed) { ESPERA_EN_PAUSA } else { sonando }
     }
 
     /// Evento sobre una pista concreta
@@ -255,6 +299,8 @@ impl Sesion {
                             "gapless": datos_gapless(&abierto),
                         })));
                     *sig = Siguiente::Lista(Box::new(PistaLista { token, abierto, ms_preparacion: ms }));
+                    drop(sig);
+                    s.despertar();
                 }
                 Err(e) => {
                     let ep = ErrorPista::de(token, &e, "PREPARACION");
@@ -263,6 +309,8 @@ impl Sesion {
                         serde_json::to_value(&ep).ok());
                     s.anotar_error_pista(ep.clone());
                     *sig = Siguiente::Fallida(ep);
+                    drop(sig);
+                    s.despertar();
                 }
             }
         });
@@ -287,6 +335,7 @@ impl Sesion {
         if let Some(t) = token {
             self.evento_pista(t, Modulo::Motor, Nivel::Info, codigo::PREPARACION_CANCELADA, "Preparación de la pista siguiente cancelada", None);
         }
+        self.despertar();
         !self.transicion_pendiente()
     }
 
@@ -302,6 +351,7 @@ impl Sesion {
             return false;
         }
         self.buscar_ms.store(ms, Relaxed);
+        self.despertar();
         true
     }
 
@@ -547,11 +597,17 @@ struct Vigia {
     xruns: i32,
     errores_salida: u64,
     ultimo: Instant,
+    /// Desde cuándo está en pausa (None = sonando)
+    pausa_desde: Option<Instant>,
+    /// La salida de Android está detenida por una pausa larga
+    reposo: bool,
+    /// Android no aceptó pausar la salida: no se reintenta en esta pausa
+    reposo_fallido: bool,
 }
 
 impl Vigia {
     fn nuevo() -> Self {
-        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now() }
+        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false }
     }
 
     /// `ocupado_frames`: ocupación actual del búfer (la ve el productor)
@@ -588,6 +644,53 @@ impl Vigia {
                 if desconectado { "El dispositivo de salida se desconectó".to_string() } else { "El backend de salida reportó un error".to_string() },
                 Some(json!({"total": err})));
             self.errores_salida = err;
+        }
+    }
+
+    /// Pausa larga: tras `reposo_tras_ms` en pausa se detiene la salida de Android (el
+    /// callback deja de entregar silencio); al reanudar se vuelve a arrancar. El búfer y
+    /// la posición se conservan: lo que sigue sonando es exactamente lo que faltaba.
+    fn atender_reposo(&mut self, s: &Sesion, flujo: &dyn crate::salida::FlujoActivo) {
+        if s.compartido.pausa.load(Relaxed) {
+            let desde = *self.pausa_desde.get_or_insert_with(Instant::now);
+            if !self.reposo && !self.reposo_fallido && desde.elapsed() >= Duration::from_millis(s.reposo_tras_ms.load(Relaxed)) {
+                match flujo.pausar_salida() {
+                    Ok(()) => {
+                        self.reposo = true;
+                        s.evento(Modulo::Salida, Nivel::Info, codigo::SALIDA_EN_REPOSO,
+                            "Pausa larga: la salida de audio se detiene hasta reanudar",
+                            Some(json!({"ms_en_pausa": desde.elapsed().as_millis() as u64})));
+                    }
+                    Err(e) => {
+                        // Sin reposo: la salida sigue con silencio, como antes. No se reintenta.
+                        self.reposo_fallido = true;
+                        s.evento(Modulo::Salida, Nivel::Advertencia, codigo::ERROR_SALIDA,
+                            format!("No se pudo poner la salida en reposo: {e}"), None);
+                    }
+                }
+            }
+        } else {
+            self.pausa_desde = None;
+            self.reposo_fallido = false;
+            if self.reposo {
+                self.despertar_salida(s, flujo);
+            }
+        }
+    }
+
+    /// Vuelve a arrancar la salida en reposo. Si Android no la arranca, se trata como
+    /// salida perdida: la app abre una sesión nueva en la misma posición (recuperación).
+    fn despertar_salida(&mut self, s: &Sesion, flujo: &dyn crate::salida::FlujoActivo) {
+        self.reposo = false;
+        match flujo.reanudar_salida() {
+            Ok(()) => s.evento(Modulo::Salida, Nivel::Info, codigo::SALIDA_REANUDADA,
+                "La salida de audio vuelve a arrancar", None),
+            Err(e) => {
+                s.metricas.errores_salida.fetch_add(1, Relaxed);
+                s.compartido.error_backend.store(1, Relaxed);
+                s.evento(Modulo::Salida, Nivel::Error, codigo::ERROR_SALIDA,
+                    format!("La salida no volvió a arrancar tras la pausa: {e}"), Some(json!({"salida_desconectada": true})));
+            }
         }
     }
 
@@ -801,7 +904,13 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     if convertidor.is_some() {
                         *convertidor = crate::remuestreo::crear(remuestreador, frecuencia, destino).ok().flatten();
                     }
-                    // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga
+                    // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga.
+                    // En reposo el callback no corre: se arranca la salida (sigue en pausa,
+                    // entrega silencio) y la pausa larga vuelve a contar desde ahora.
+                    if vigia.reposo {
+                        vigia.despertar_salida(&sesion, flujo);
+                        vigia.pausa_desde = Some(Instant::now());
+                    }
                     sesion.compartido.descartar.store(true, Relaxed);
                     let limite = Instant::now() + Duration::from_millis(500);
                     while sesion.compartido.descartar.load(Relaxed) && Instant::now() < limite {
@@ -907,6 +1016,7 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
         s.pasar_a(if s.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
     }
     loop {
+        let marca = s.marca_aviso();
         s.revisar_frontera();
         vigia.revisar(s, Some(salida.flujo.as_ref()), (salida.productor.occupied_len() / 2) as u64);
         if s.parar.load(Relaxed) {
@@ -947,7 +1057,9 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(3));
+        vigia.atender_reposo(s, salida.flujo.as_ref());
+        // La pista siguiente lista, una búsqueda o reanudar despiertan antes
+        s.esperar_aviso(marca, s.espera_en(ESPERA_SONANDO));
     }
 }
 
@@ -957,13 +1069,15 @@ fn drenar(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia, plazo: Dura
     while (salida.productor.occupied_len() > 1 || s.frontera_en.load(Relaxed) != SIN_FRONTERA)
         && !s.parar.load(Relaxed) && Instant::now() < limite
     {
+        let marca = s.marca_aviso();
         if s.compartido.pausa.load(Relaxed) {
             // En pausa el plazo no corre
             limite = Instant::now() + plazo;
         }
         s.revisar_frontera();
         vigia.revisar(s, Some(salida.flujo.as_ref()), (salida.productor.occupied_len() / 2) as u64);
-        std::thread::sleep(Duration::from_millis(2));
+        vigia.atender_reposo(s, salida.flujo.as_ref());
+        s.esperar_aviso(marca, s.espera_en(ESPERA_DRENADO));
     }
     s.revisar_frontera();
 }
@@ -1112,6 +1226,9 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
                     return s.fallar(e);
                 }
             };
+            // Flujo nuevo, ya arrancado: sin reposo pendiente
+            vigia.reposo = false;
+            vigia.pausa_desde = None;
             s.volver_actual(&nueva);
             s.evento_pista(nueva.token, Modulo::Salida, Nivel::Advertencia, codigo::REINICIALIZACION_BACKEND,
                 format!("Salida reabierta: {frecuencia_anterior} → {} Hz (transición no gapless)", nueva.destino),
@@ -1254,6 +1371,7 @@ fn empujar(
 ) -> bool {
     let mut resto: &[f32] = datos;
     loop {
+        let marca = sesion.marca_aviso();
         // Una búsqueda tiene prioridad sobre la espera de espacio: lo que falta por
         // escribir es audio de la posición anterior y ya no debe sonar. Se omite y el
         // decodificador atiende la búsqueda en su siguiente vuelta (también en pausa,
@@ -1289,7 +1407,10 @@ fn empujar(
             sesion.compartido.listo.store(true, Relaxed);
             sesion.pasar_a(EstadoPipeline::Reproduciendo);
         }
-        std::thread::sleep(Duration::from_millis(3));
+        vigia.atender_reposo(sesion, flujo);
+        // Con ~1 s en el búfer, 20 ms sobran; en pausa no hay nada que llenar hasta un
+        // aviso (reanudar, buscar, detener)
+        sesion.esperar_aviso(marca, sesion.espera_en(ESPERA_SONANDO));
     }
 }
 

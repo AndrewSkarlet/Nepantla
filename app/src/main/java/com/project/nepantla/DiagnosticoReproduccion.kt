@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.content.ContentUris
 import android.content.Context
 import android.media.AudioDeviceCallback
@@ -473,18 +475,19 @@ object DiagnosticoReproduccion {
 
     fun borrarTodo(context: Context) { almacen.borrarTodo(context); versionHistorial++ }
 
-    fun compartir(context: Context, archivo: File, incluirNombres: Boolean) {
-        val original = leer(archivo) ?: error("El informe está dañado")
-        val copia = InformeReproduccion.paraCompartir(original, incluirNombres)
-        val base = archivo.nameWithoutExtension
-        ContextoInforme.compartirArchivos(
-            context,
+    // Leer, quitar nombres y escribir las copias es E/S: va en Dispatchers.IO. La hoja
+    // de compartir del sistema se abre después, en el hilo de quien llama (Main).
+    suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean) {
+        val archivos = withContext(Dispatchers.IO) {
+            val original = leer(archivo) ?: error("El informe está dañado")
+            val copia = InformeReproduccion.paraCompartir(original, incluirNombres)
+            val base = archivo.nameWithoutExtension
             listOf(
                 ContextoInforme.copiaTemporal(context, "$base.${InformeReproduccion.EXTENSION}", copia.toString(2)),
                 ContextoInforme.copiaTemporal(context, "$base.txt", InformeReproduccion.aTexto(copia))
-            ),
-            "Diagnóstico de reproducción de Nepantla", "Exportar informe"
-        )
+            )
+        }
+        ContextoInforme.compartirArchivos(context, archivos, "Diagnóstico de reproducción de Nepantla", "Exportar informe")
     }
 }
 

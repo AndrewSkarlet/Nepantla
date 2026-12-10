@@ -21,6 +21,7 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var oyente: OyenteReproduccion? = null
+    private var cargadorPortadas: CargadorPortadas? = null
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -33,7 +34,7 @@ class PlaybackService : MediaSessionService() {
             // Portadas de la notificación: nepantla://portada/<id> se lee de la caché
             // de portadas de la app (sin decodificar dos veces); lo demás, como siempre.
             // CacheBitmapLoader evita repetir la carga de la misma portada.
-            .setBitmapLoader(CacheBitmapLoader(CargadorPortadas(this, DataSourceBitmapLoader.Builder(this).setMaximumOutputDimension(CargadorPortadas.TAMANO).build())))
+            .setBitmapLoader(CacheBitmapLoader(CargadorPortadas(this, DataSourceBitmapLoader.Builder(this).setMaximumOutputDimension(CargadorPortadas.TAMANO).build()).also { cargadorPortadas = it }))
             // Tocar la notificación (o el acceso desde la pantalla de bloqueo) abre la app
             // con el reproductor principal. Los botones de la notificación NO usan esto:
             // Media3 los manda directo al servicio, sin abrir la app.
@@ -136,6 +137,8 @@ class PlaybackService : MediaSessionService() {
             release()
         }
         mediaSession = null
+        cargadorPortadas?.liberar()
+        cargadorPortadas = null
         super.onDestroy()
     }
 }

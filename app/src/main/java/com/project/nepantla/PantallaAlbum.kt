@@ -6,7 +6,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.SizeTransform
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.unit.Dp
@@ -99,7 +98,7 @@ fun PantallaAlbum(
         EstadoUI.seleccionActiva = seleccion.activa
     }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
-    BackHandler(enabled = seleccion.activa) { seleccion.salir() }
+    AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
     val ordenadas = remember(pistas, orden) {
         when (orden) {
@@ -142,9 +141,12 @@ fun PantallaAlbum(
     // en modo claro); si es clara → oscuros. Al salir se regresa a los del tema.
     val colorArriba = lerp(semilla ?: fondo, Color.Black, 0.28f)
     val iconosClaros = colorArriba.luminance() <= 0.5f
-    DisposableEffect(iconosClaros) {
-        EstadoUI.iconosClarosPedidos = iconosClaros
-        onDispose { EstadoUI.iconosClarosPedidos = null }
+    // Solo con la pestaña activa: al salir de Biblioteca (o durante la transición hacia
+    // otra pestaña) se devuelven los íconos del tema
+    val pestanaActiva = LocalPestanaActiva.current
+    DisposableEffect(iconosClaros, pestanaActiva) {
+        if (pestanaActiva) EstadoUI.iconosClarosPedidos = iconosClaros
+        onDispose { if (pestanaActiva) EstadoUI.iconosClarosPedidos = null }
     }
 
     MaterialTheme(colorScheme = esquema) {
@@ -388,7 +390,7 @@ fun PantallaAlbum(
                     onFavoritos = {
                         val lista = elegidas()
                         val quitar = lista.all { colecciones.esFavorito(it.id) }
-                        lista.forEach { if (colecciones.esFavorito(it.id) == quitar) colecciones.alternarFavorito(it.id) }
+                        colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
                         Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                         seleccion.salir()
                     },

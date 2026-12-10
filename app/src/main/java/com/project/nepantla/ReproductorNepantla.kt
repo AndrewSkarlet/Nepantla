@@ -110,12 +110,22 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
     }
 
-    // ----- Sondeo del motor (4 veces por segundo) -----
+    // ----- Sondeo del motor -----
+    // 4 veces por segundo mientras suena; 1 vez por segundo en pausa (solo vigila que
+    // la salida siga viva: la posición no avanza); nada si no hay sesión propia. Se
+    // reactiva al arrancar una sesión y al reanudar (activarSondeo).
     private val sondeo: Runnable = object : Runnable {
         override fun run() {
             revisarMotor()
-            principal.postDelayed(this, 250)
+            // revisarMotor pudo arrancar otra sesión (y activar el sondeo): una sola cadena
+            principal.removeCallbacks(this)
+            intervaloSondeo(sesionPropia, playWhenReady)?.let { principal.postDelayed(this, it) }
         }
+    }
+
+    private fun activarSondeo() {
+        principal.removeCallbacks(sondeo)
+        principal.post(sondeo)
     }
 
     init {
@@ -449,6 +459,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         tokenActual = token
         sesionPropia = MotorNepantla.ultimaSesion
+        activarSondeo()
         sincronizador.buscar(desdeMs, ahora())
         if (desdeMs > 0) MotorNepantla.buscar(desdeMs)
         if (!playWhenReady) MotorNepantla.pausar(true) else pedirFoco()
@@ -571,7 +582,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
         if (playWhenReady) {
             if (terminado) { indice = 0; posicionMs = 0; terminado = false }
-            if (preparado && sesionViva()) { MotorNepantla.pausar(false); pedirFoco() }
+            if (preparado && sesionViva()) { MotorNepantla.pausar(false); pedirFoco(); activarSondeo() }
             else if (preparado && lista.isNotEmpty()) arrancar(posicionMs)
         } else {
             MotorNepantla.pausar(true)
@@ -628,4 +639,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         audioManager?.abandonAudioFocusRequest(solicitudFoco)
         return Futures.immediateVoidFuture()
     }
+}
+
+// Cada cuánto se consulta al motor: 250 ms sonando, 1 s en pausa, nunca sin sesión propia
+internal const val SONDEO_SONANDO_MS = 250L
+internal const val SONDEO_PAUSA_MS = 1_000L
+internal fun intervaloSondeo(sesionPropia: Long, playWhenReady: Boolean): Long? = when {
+    sesionPropia < 0 -> null
+    playWhenReady -> SONDEO_SONANDO_MS
+    else -> SONDEO_PAUSA_MS
 }

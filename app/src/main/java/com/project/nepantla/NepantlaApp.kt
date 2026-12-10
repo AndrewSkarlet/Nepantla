@@ -1,7 +1,7 @@
 package com.project.nepantla
 
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.luminance
@@ -16,8 +16,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
-import android.Manifest
-import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -49,8 +47,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -94,15 +90,14 @@ import androidx.graphics.shapes.CornerRounding
 import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
-import kotlinx.coroutines.launch
 import java.util.Calendar
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
 
-// Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Playlist, Ajustes) con deslizamiento,
-// barra de navegación con íconos animados y el mini reproductor flotante.
+// Estructura de la app: pestañas (Inicio, Biblioteca, Radio, Playlist, Ajustes) que se eligen
+// en la barra de navegación (con íconos animados), y el mini reproductor flotante.
+// Solo la pestaña elegida está compuesta; el estado de las demás se guarda (NavegacionPestanas.kt).
 
 enum class Pestana(val titulo: String) {
     INICIO("Inicio"),
@@ -115,10 +110,16 @@ enum class Pestana(val titulo: String) {
 @Composable
 fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val context = LocalContext.current
-    var canciones by remember { mutableStateOf(emptyList<Cancion>()) }
+    // Biblioteca: vive en el repositorio (no en la Activity). Al recrearse la pantalla,
+    // collectAsState entrega desde el primer cuadro los datos ya leídos
+    val repositorio = remember { BibliotecaCompartida.de(context) }
+    val estadoBiblioteca by repositorio.estado.collectAsState()
+    val datosBiblioteca = estadoBiblioteca.datos
+    val canciones = datosBiblioteca.canciones
     val colecciones = remember { Colecciones(context) } // Favoritos y listas
 
-    val pagerState = rememberPagerState(pageCount = { Pestana.entries.size })
+    // Pestaña elegida: una sola fuente para la barra (y para una futura navegación lateral)
+    var pestana by rememberSaveable { mutableStateOf(Pestana.INICIO) }
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
     // Temporizador "Fin de la canción": al pasar a otra canción, pausa
@@ -131,8 +132,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     }
 
     // Si se cambia de pestaña, termina la selección de Biblioteca
-    LaunchedEffect(pagerState.currentPage) {
-        if (pagerState.currentPage != Pestana.BIBLIOTECA.ordinal) EstadoUI.seleccionActiva = false
+    LaunchedEffect(pestana) {
+        if (pestana != Pestana.BIBLIOTECA) EstadoUI.seleccionActiva = false
     }
     // Alturas medidas (px) de la barra de pestañas y del mini reproductor
     var altoBarra by remember { mutableIntStateOf(0) }
@@ -164,35 +165,37 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             }
         }
     }
-    val scope = rememberCoroutineScope()
 
-    val permiso = if (Build.VERSION.SDK_INT >= 33) {
-        Manifest.permission.READ_MEDIA_AUDIO
-    } else {
-        Manifest.permission.READ_EXTERNAL_STORAGE
-    }
+    // La lectura de MediaStore nunca corre aquí: el repositorio la hace en segundo plano
+    // y la interfaz se pinta mientras tanto. Si ya hay datos (Activity recreada), no se lee.
     val pedirPermiso = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { concedido ->
-        if (concedido) canciones = escanearMusica(context)
+        if (concedido) repositorio.cargarSiHaceFalta()
     }
-    LaunchedEffect(Unit) { pedirPermiso.launch(permiso) }
-    // Tras eliminar archivos (u otro cambio), se vuelve a leer la biblioteca
+    LaunchedEffect(Unit) {
+        // Con el permiso ya concedido se empieza a leer sin esperar la respuesta del diálogo
+        if (ContextCompat.checkSelfPermission(context, permisoMusica()) == PackageManager.PERMISSION_GRANTED) {
+            repositorio.cargarSiHaceFalta()
+        }
+        pedirPermiso.launch(permisoMusica())
+    }
+    // Tras eliminar archivos o con el gesto de actualizar, se vuelve a leer la biblioteca.
+    // Cada pedido se atiende una sola vez (al recrearse la Activity no se repite)
     LaunchedEffect(EstadoUI.versionBiblioteca) {
-        if (EstadoUI.versionBiblioteca > 0) {
+        if (EstadoUI.tomarPedidoBiblioteca()) {
             val pedida = EstadoUI.actualizacionPedida
-            val antes = canciones.map { it.id }.toSet()
+            val antes = repositorio.estado.value.datos.canciones.mapTo(HashSet()) { it.id }
             val inicio = android.os.SystemClock.elapsedRealtime()
             try {
-                val nuevas = withContext(Dispatchers.IO) { escanearMusica(context) }
+                repositorio.actualizar().join()
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
                 ContenidoExplicito.olvidar()
-                canciones = nuevas
                 if (pedida) {
                     // La estrella se ve al menos un momento (el escaneo suele ser instantáneo)
                     val resto = 600 - (android.os.SystemClock.elapsedRealtime() - inicio)
                     if (resto > 0) kotlinx.coroutines.delay(resto)
-                    android.widget.Toast.makeText(context, textoResultadoActualizacion(antes, nuevas.map { it.id }.toSet()), android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(context, textoResultadoActualizacion(antes, repositorio.estado.value), android.widget.Toast.LENGTH_SHORT).show()
                 }
             } finally {
                 if (pedida) EstadoUI.terminarActualizacion()
@@ -223,36 +226,30 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                 .fillMaxSize()
         ) {
-            CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
-            HorizontalPager(
-                // Las pestañas solo cambian tocando la barra de abajo (sin deslizar)
-                userScrollEnabled = false,
-                state = pagerState,
-                beyondViewportPageCount = 4,
+            CompositionLocalProvider(
+                LocalEspacioInferior provides espacioInferior,
+                // Primera lectura en curso: las pantallas vacías dicen "leyendo", no "no hay música"
+                LocalCargandoBiblioteca provides (estadoBiblioteca.cargando && !estadoBiblioteca.cargada)
+            ) {
+            // Las pestañas solo cambian tocando la barra de abajo (sin gesto horizontal que
+            // choque con el Atrás de Android). Una sola fuente de Haze para TODAS: envuelve el
+            // contenedor externo, así el vidrio no parpadea ni duplica contenido en la transición
+            ContenedorPestanas(
+                pestana = pestana,
                 modifier = Modifier
                     .fillMaxSize()
                     .hazeSource(estadoDesenfoque)
-            ) { pagina ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val desplazamiento = abs(pagerState.getOffsetDistanceInPages(pagina)).coerceIn(0f, 1f)
-                            val escalaPagina = 1f - (0.03f * desplazamiento)
-                            scaleX = escalaPagina
-                            scaleY = escalaPagina
-                            alpha = 1f - (0.20f * desplazamiento)
-                        }
-                ) {
-                    when (Pestana.entries[pagina]) {
+            ) { p ->
+                Box(Modifier.fillMaxSize()) {
+                    when (p) {
                         Pestana.INICIO -> PantallaInicio(
                             canciones = canciones,
                             acciones = acciones,
                             colecciones = colecciones
                         )
-                        Pestana.BIBLIOTECA -> PantallaBiblioteca(canciones, acciones, colecciones)
+                        Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()
-                        Pestana.PLAYLIST -> PantallaPlaylist(canciones, acciones, colecciones)
+                        Pestana.PLAYLIST -> PantallaPlaylist(datosBiblioteca.porId, acciones, colecciones)
                         Pestana.AJUSTES -> PantallaAjustes(acciones, canciones)
                     }
                 }
@@ -299,8 +296,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     .onSizeChanged { altoBarra = it.height }
                     .vidrioEsmerilado(estadoDesenfoque)
             ) {
-                Pestana.entries.forEachIndexed { index, p ->
-                    val seleccionado = pagerState.targetPage == index
+                Pestana.entries.forEach { p ->
+                    val seleccionado = pestana == p
 
                     val escalaTexto by animateFloatAsState(
                         targetValue = if (seleccionado) 1.08f else 1.0f,
@@ -333,17 +330,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
                     NavigationBarItem(
                         selected = seleccionado,
-                        onClick = {
-                            scope.launch {
-                                pagerState.animateScrollToPage(
-                                    page = index,
-                                    animationSpec = spring(
-                                        dampingRatio = 0.88f,
-                                        stiffness = Spring.StiffnessMedium
-                                    )
-                                )
-                            }
-                        },
+                        onClick = { pestana = p },
                         colors = NavigationBarItemDefaults.colors(
                             // Tono neutro translúcido: no choca con el color de ningún álbum
                             indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -404,14 +391,17 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 PantallaReproductor(
                     estado = estado,
                     acciones = acciones,
-                    cancionActual = canciones.firstOrNull { it.id == estado.idActual },
+                    // Índice del repositorio: sin recorrer toda la biblioteca en cada recomposición
+                    cancionActual = estado.idActual?.let { datosBiblioteca.porId[it] },
                     colecciones = colecciones,
                     onCerrar = { reproductorAbierto = false },
                     canciones = canciones,
+                    porId = datosBiblioteca.porId,
                     onIrAlAlbum = { album ->
                         reproductorAbierto = false
+                        // Biblioteca (compuesta al elegirla) abre este álbum en cuanto aparece
                         EstadoUI.albumPorAbrir = album
-                        scope.launch { pagerState.animateScrollToPage(Pestana.BIBLIOTECA.ordinal) }
+                        pestana = Pestana.BIBLIOTECA
                     }
                 )
             }

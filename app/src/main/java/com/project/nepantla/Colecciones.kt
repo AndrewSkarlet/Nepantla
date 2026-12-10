@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,9 +11,9 @@ import org.json.JSONObject
 // Favoritos y listas de reproducción del usuario.
 // Se guardan en el teléfono (SharedPreferences) y la interfaz se actualiza sola
 // cada vez que cambian, porque son estados de Compose.
-class Colecciones(context: Context) {
+class Colecciones internal constructor(private val prefs: SharedPreferences) {
 
-    private val prefs = context.getSharedPreferences("nepantla_colecciones", Context.MODE_PRIVATE)
+    constructor(context: Context) : this(context.getSharedPreferences("nepantla_colecciones", Context.MODE_PRIVATE))
 
     // Ids de las canciones favoritas
     var favoritos by mutableStateOf(cargarFavoritos())
@@ -28,7 +29,17 @@ class Colecciones(context: Context) {
 
     fun alternarFavorito(id: Long) {
         favoritos = if (id in favoritos) favoritos - id else favoritos + id
-        prefs.edit().putStringSet("favoritos", favoritos.map { it.toString() }.toSet()).apply()
+        guardarFavoritos()
+    }
+
+    // Varias a la vez (selección, álbum): favoritas todas (true) o ninguna (false).
+    // Mismo resultado que alternar una por una las que no tienen ya ese estado, pero con
+    // UNA sola escritura (antes: una copia del conjunto y una escritura por canción).
+    fun fijarFavoritos(ids: Collection<Long>, favorito: Boolean) {
+        val nuevo = if (favorito) favoritos + ids else favoritos - ids.toHashSet()
+        if (nuevo == favoritos) return
+        favoritos = nuevo
+        guardarFavoritos()
     }
 
     // ---------- Listas ----------
@@ -50,6 +61,19 @@ class Colecciones(context: Context) {
         val actual = listas[nombre] ?: return
         if (id in actual) return
         listas = listas + (nombre to actual + id)
+        guardarListas()
+    }
+
+    // Varias a la vez (un álbum, una selección, la fila completa). Mismo resultado que
+    // agregarALista() una por una: se añaden al final, en orden, sin repetir las que ya
+    // están (ni las repetidas en `ids`). Antes: cada canción recorría la lista, la copiaba
+    // y volvía a escribir TODAS las listas (O(n²)); ahora una pasada y una escritura.
+    fun agregarALista(nombre: String, ids: List<Long>) {
+        val actual = listas[nombre] ?: return
+        val presentes = actual.toHashSet()
+        val nuevos = ids.filter { presentes.add(it) }
+        if (nuevos.isEmpty()) return
+        listas = listas + (nombre to actual + nuevos)
         guardarListas()
     }
 
@@ -77,6 +101,10 @@ class Colecciones(context: Context) {
         } catch (e: Exception) {
             emptyMap()
         }
+    }
+
+    private fun guardarFavoritos() {
+        prefs.edit().putStringSet("favoritos", favoritos.map { it.toString() }.toSet()).apply()
     }
 
     private fun guardarListas() {

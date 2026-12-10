@@ -99,6 +99,11 @@ pub mod codigo {
     pub const PISTA_CON_ERROR: &str = "PISTA_CON_ERROR";
     /// Búsqueda rechazada: el decodificador ya va en la pista siguiente
     pub const BUSQUEDA_RECHAZADA: &str = "BUSQUEDA_RECHAZADA";
+    // ---- Pausa larga (0.4.2) ----
+    /// Tras unos segundos en pausa se detiene la salida de Android (sin callbacks)
+    pub const SALIDA_EN_REPOSO: &str = "SALIDA_EN_REPOSO";
+    /// La salida en reposo vuelve a arrancar (reanudar o buscar)
+    pub const SALIDA_REANUDADA: &str = "SALIDA_REANUDADA";
 }
 
 #[derive(Clone, Debug, Serialize)]

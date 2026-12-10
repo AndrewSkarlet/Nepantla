@@ -7,7 +7,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.HorizontalDivider
 import android.widget.Toast
 import androidx.compose.ui.graphics.Color
@@ -48,7 +47,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -103,33 +101,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 // ---------- Filas (vista de lista) ----------
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun FilaCancion(
-    cancion: Cancion,
-    onClick: () -> Unit,
-    onMantener: () -> Unit,
-    favorito: Boolean = false
-) {
-    ListItem(
-        headlineContent = { TituloConExplicito(cancion, cancion.titulo, style = LocalTextStyle.current) },
-        supportingContent = { Text(cancion.artista, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = { Caratula(cancion.titulo, tamano = 50.dp, esquinas = 14.dp, id = cancion.id, resolucionMax = 144) },
-        trailingContent = if (favorito) {
-            {
-                Icon(
-                    painterResource(R.drawable.ic_favorite),
-                    contentDescription = "Favorita",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-        } else null,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onMantener)
-    )
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -206,7 +177,7 @@ fun ListaCanciones(
 ) {
     LazyColumn(
         state = estadoLista,
-        contentPadding = PaddingValues(end = if (conIndice) 28.dp else 0.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = rellenoDeLista(fin = if (conIndice) 28.dp else 0.dp, abajo = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -244,7 +215,7 @@ fun ListaAlbumes(
 ) {
     LazyColumn(
         state = estadoLista,
-        contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = rellenoDeLista(fin = 28.dp, abajo = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
         items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
@@ -274,7 +245,7 @@ fun ListaArtistas(
     val letras = remember(artistas) { artistas.map { letraIndice(it.first) } }
     LazyColumn(
         state = estadoLista,
-        contentPadding = PaddingValues(end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = rellenoDeLista(fin = 28.dp, abajo = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -520,7 +491,7 @@ fun CuadriculaAlbumes(
     LazyVerticalGrid(
         state = estadoGrid,
         columns = GridCells.Fixed(2),
-        contentPadding = PaddingValues(start = 16.dp, end = if (conIndice) 28.dp else 16.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = rellenoDeLista(inicio = 16.dp, fin = if (conIndice) 28.dp else 16.dp, abajo = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
@@ -603,7 +574,7 @@ fun CuadriculaCanciones(
     LazyVerticalGrid(
         state = estadoGrid,
         columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 16.dp, end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 28.dp, abajo = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = Modifier.fillMaxSize()
@@ -661,7 +632,7 @@ fun CuadriculaArtistas(
     LazyVerticalGrid(
         state = estadoGrid,
         columns = GridCells.Fixed(3),
-        contentPadding = PaddingValues(start = 16.dp, end = 28.dp, top = LocalEspacioSuperior.current + 4.dp, bottom = EspacioFinal),
+        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 28.dp, abajo = EspacioFinal),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()

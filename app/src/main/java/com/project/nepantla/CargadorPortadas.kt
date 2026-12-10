@@ -12,6 +12,7 @@ import com.google.common.util.concurrent.SettableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 // ---------- Portadas para la notificación y la pantalla de bloqueo ----------
@@ -38,9 +39,15 @@ class CargadorPortadas(context: Context, private val respaldo: BitmapLoader) : B
             runCatching { Caratulas.cargar(app, id, TAMANO)?.asAndroidBitmap() }
                 .onSuccess { b -> if (b != null) futuro.set(b) else futuro.setException(IllegalStateException("Sin portada")) }
                 .onFailure { futuro.setException(it) }
+        }.invokeOnCompletion { causa ->
+            // Cancelado antes de empezar (servicio liberado): el futuro no queda colgado
+            if (causa != null) futuro.setException(causa)
         }
         return futuro
     }
+
+    // El servicio se destruye: se cancelan las cargas pendientes (RP8)
+    fun liberar() = alcance.cancel()
 
     companion object {
         // 512 px: nítida en la notificación y en la pantalla de bloqueo, y pequeña

@@ -22,7 +22,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import kotlin.math.roundToInt
-import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -97,7 +96,7 @@ import androidx.compose.ui.unit.dp
 // sin botón de atrás en la raíz, y al abrir una lista se entra a sus canciones.
 @Composable
 fun PantallaPlaylist(
-    canciones: List<Cancion>,
+    porId: Map<Long, Cancion>,   // Índice de la biblioteca (del repositorio: no se reconstruye aquí)
     acciones: AccionesReproductor,
     colecciones: Colecciones
 ) {
@@ -107,9 +106,8 @@ fun PantallaPlaylist(
     var creandoListaPara by remember { mutableStateOf<Cancion?>(null) }
     var creandoListaVacia by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val porId = remember(canciones) { canciones.associateBy { it.id } }
 
-    BackHandler(enabled = abierta != null) { abierta = null }
+    AtrasEnPestana(enabled = abierta != null) { abierta = null }
 
     AnimatedContent(
         targetState = abierta,
@@ -132,7 +130,7 @@ fun PantallaPlaylist(
         } else {
             VistaCanciones(
                 titulo = nombre,
-                lista = (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] },
+                lista = remember(colecciones.listas, nombre, porId) { (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] } },
                 vacio = "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista",
                 acciones = acciones,
                 onAtras = { abierta = null },

@@ -129,7 +129,7 @@ fun PantallaArtista(
                 modifier = Modifier.fillMaxSize()
             ) { s ->
                 // Un poco de aire arriba para que las portadas no queden pegadas al selector
-                CompositionLocalProvider(LocalEspacioSuperior provides 6.dp) {
+                CompositionLocalProvider(LocalEspacioSuperior provides { 6.dp }) {
                     if (s == 0) {
                         CuadriculaAlbumes(albumes, acciones, onAbrir = onAbrirAlbum, estadoGrid = gridAlbumes, conIndice = false)
                     } else {
