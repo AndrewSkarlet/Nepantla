@@ -302,9 +302,9 @@ object ExperimentoSalida {
                 AudioTrack.isDirectPlaybackSupported(formatoAndroid(frecuencia, codificacion), atributos())
             }.getOrNull() ?: JSONObject.NULL)
         } else put("is_direct_playback_supported", JSONObject.NULL)
-        if (utilizable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && am != null) {
+        if (utilizable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             put("get_direct_playback_support", runCatching {
-                textoSoporteDirecto(am.getDirectPlaybackSupport(formatoAndroid(frecuencia, codificacion), atributos()))
+                textoSoporteDirecto(AudioManager.getDirectPlaybackSupport(formatoAndroid(frecuencia, codificacion), atributos()))
             }.getOrNull() ?: JSONObject.NULL)
         } else put("get_direct_playback_support", JSONObject.NULL)
     }
