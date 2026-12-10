@@ -115,7 +115,9 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
 /// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
 /// (vacío = ninguno). `salida`: JSON de `PlanSalida` del detector (vacío = sin plan: frecuencia
-/// del archivo o del mezclador, como antes). `token`: con qué número identifica la app a esta pista.
+/// del archivo o del mezclador, como antes; "PENDIENTE" = la app lo manda después con
+/// nativeFijarPlan y la sesión lo espera antes de abrir la salida). `token`: con qué número
+/// identifica la app a esta pista.
 /// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
@@ -137,7 +139,8 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
                 Err(e) => return error_json("REMUESTREO_INVALIDO", &format!("Configuración de remuestreo inválida: {e}")),
             }
         };
-        let plan: Option<salida::plan::PlanSalida> = if salida.trim().is_empty() {
+        let pendiente = salida.trim() == "PENDIENTE";
+        let plan: Option<salida::plan::PlanSalida> = if salida.trim().is_empty() || pendiente {
             None
         } else {
             match serde_json::from_str(&salida) {
@@ -147,6 +150,9 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         };
         let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE, remuestreador);
         sesion.fijar_plan(plan);
+        if pendiente {
+            sesion.marcar_plan_pendiente();
+        }
         let id = sesion.id;
         #[cfg(target_os = "android")]
         {
@@ -179,6 +185,30 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         }
     });
     a_java(&mut env, respuesta)
+}
+
+/// Entrega el plan de salida que la app calculó en segundo plano (vacío = sin plan). Solo
+/// para la sesión `sesion` si sigue siendo la actual. true si se entregó.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarPlan(mut env: JNIEnv, _yo: JObject, sesion: jlong, salida: JString) -> jboolean {
+    let salida: String = env.get_string(&salida).map(|s| s.into()).unwrap_or_default();
+    let hecho = protegido("nativeFijarPlan", false, || {
+        let Some(s) = sesion_actual().filter(|s| s.id as i64 == sesion) else { return false };
+        let plan = if salida.trim().is_empty() {
+            None
+        } else {
+            match serde_json::from_str::<salida::plan::PlanSalida>(&salida) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    s.evento(Modulo::Salida, Nivel::Error, "PLAN_SALIDA_INVALIDO", format!("Plan de salida inválido: {e}"), None);
+                    None
+                }
+            }
+        };
+        s.fijar_plan(plan);
+        true
+    });
+    if hecho { JNI_TRUE } else { JNI_FALSE }
 }
 
 #[no_mangle]

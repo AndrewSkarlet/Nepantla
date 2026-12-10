@@ -279,7 +279,14 @@ object DetectorSalida {
         )
     }
 
-    // Plan para el motor con lo detectado (del caché: se vuelve a leer al cambiar de dispositivo)
+    // El plan solo si la detección ya está en caché (no toca Android: seguro en el hilo principal)
+    fun planEnCache(frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan? =
+        PropiedadesAudio.enCache<Deteccion>("deteccion")?.let { d ->
+            ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, d.dispositivo?.optString("tipo"))
+        }
+
+    // Plan para el motor con lo detectado (del caché: se vuelve a leer al cambiar de dispositivo).
+    // Puede preguntar a Android y abrir un flujo de sondeo: llamar FUERA del hilo principal.
     fun plan(context: Context, frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan {
         val d = detectar(context)
         return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, d.dispositivo?.optString("tipo"))

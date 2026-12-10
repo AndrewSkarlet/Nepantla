@@ -105,6 +105,14 @@ object MotorNepantla {
         }
     }
 
+    // Plan de salida que se manda después (lo calcula un hilo aparte): la sesión lo espera antes
+    // de abrir la salida, sin bloquear la interfaz
+    const val PLAN_PENDIENTE = "PENDIENTE"
+
+    // Entrega el plan a la sesión `sesion` (si sigue siendo la actual). "" = sin plan.
+    fun fijarPlan(sesion: Long, plan: String): Boolean =
+        disponible && runCatching { nativeFijarPlan(sesion, plan) }.getOrDefault(false)
+
     // Gapless: el motor abre la pista siguiente en segundo plano mientras suena la actual.
     // Devuelve null si se pidió, o el motivo si no se pudo ni pedir.
     fun prepararSiguiente(context: Context, uri: android.net.Uri, token: Long): String? {
@@ -252,6 +260,7 @@ object MotorNepantla {
 
     @Keep private external fun nativeIniciar(contexto: Context)
     @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, token: Long): String
+    @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativePausar(pausa: Boolean)

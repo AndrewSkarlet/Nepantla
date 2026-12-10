@@ -40,6 +40,8 @@ pub struct InfoRemuestreo {
     pub vaciado: Option<&'static str>,
     /// Frames que entregó el vaciado final
     pub frames_vaciado: Option<u64>,
+    /// Ganancia aplicada antes de remuestrear (dB); null si no hay remuestreo
+    pub margen_db: Option<f64>,
 }
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
@@ -183,7 +185,15 @@ pub struct Sesion {
     pub reposo_tras_ms: AtomicU64,
     /// Plan de salida de la app (0.12.0). None = como antes (frecuencia del archivo o del mezclador)
     plan: Mutex<Option<PlanSalida>>,
+    /// La app todavía lo está calculando (detección en segundo plano): la sesión abre el
+    /// archivo y lo espera antes de abrir la salida
+    plan_pendiente: AtomicBool,
+    /// Cuánto se espera el plan como máximo (ms); después sigue sin plan. Las pruebas lo acortan.
+    pub espera_plan_ms: AtomicU64,
 }
+
+/// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
+pub const ESPERA_PLAN_MS: u64 = 3_000;
 
 impl Sesion {
     pub fn nueva(backend: Backend, exclusivo: bool, remuestreador: Remuestreador) -> Arc<Self> {
@@ -218,12 +228,21 @@ impl Sesion {
             aviso_cv: Condvar::new(),
             reposo_tras_ms: AtomicU64::new(REPOSO_SALIDA_TRAS_MS),
             plan: Mutex::new(None),
+            plan_pendiente: AtomicBool::new(false),
+            espera_plan_ms: AtomicU64::new(ESPERA_PLAN_MS),
         })
+    }
+
+    /// La app lo mandará con `fijar_plan` (desde su hilo de detección)
+    pub fn marcar_plan_pendiente(&self) {
+        self.plan_pendiente.store(true, Relaxed);
     }
 
     /// Lo fija la app antes de arrancar (detector de salida)
     pub fn fijar_plan(&self, plan: Option<PlanSalida>) {
         *self.plan.lock().unwrap_or_else(|e| e.into_inner()) = plan;
+        self.plan_pendiente.store(false, Relaxed);
+        self.despertar();
     }
 
     pub fn plan(&self) -> Option<PlanSalida> {
@@ -805,11 +824,13 @@ struct PistaConfigurada {
 impl PistaConfigurada {
     /// La ruta cambió (Android rechazó la directa): nueva frecuencia de salida y su conversión
     fn redestinar(&mut self, s: &Sesion, destino: u32, convertidor: Option<Box<dyn crate::remuestreo::Convertidor>>, remuestreo: InfoRemuestreo) {
-        self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")));
+        let margen = crate::remuestreo::texto_margen();
+        self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")) && *c != margen);
         if let Some(c) = &convertidor {
             s.metricas.fijar_razon_conversion(destino as f64 / self.frecuencia as f64);
             let al_final = self.conversiones.len().saturating_sub(1);
             self.conversiones.insert(al_final, format!("{} → {destino} Hz ({})", self.frecuencia, c.motor()));
+            self.conversiones.insert(al_final, margen);
         }
         self.destino = destino;
         self.convertidor = convertidor;
@@ -862,6 +883,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     let (destino, convertidor, remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
     if let Some(c) = &convertidor {
         s.metricas.fijar_razon_conversion(destino as f64 / frecuencia as f64);
+        conversiones.push(crate::remuestreo::texto_margen());
         conversiones.push(format!("{frecuencia} → {destino} Hz ({})", c.motor()));
     }
     conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
@@ -1008,6 +1030,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let mut saturadas = 0u64;
     let mut error_conversion: Option<String> = None;
     let mut retardo_medido = false;
+    // Con remuestreo: margen en f64 antes de SoXR para que los picos entre muestras no se recorten
+    let margen = crate::remuestreo::factor_margen();
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, s.remuestreador);
     let sesion = s.clone();
     let convertidor = &mut p.convertidor;
@@ -1051,6 +1075,9 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 Some(c) => {
                     convertido.clear();
                     let t = Instant::now();
+                    for v in estereo.iter_mut() {
+                        *v *= margen;
+                    }
                     if let Err(e) = c.procesar(&estereo, &mut convertido) {
                         error_conversion = Some(e);
                         return false;
@@ -1235,6 +1262,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
             return s.fallar(e);
         }
     };
+    // El archivo ya está abierto: si la app sigue detectando la salida, se espera su plan
+    esperar_plan(&s);
     let mut pista = configurar_pista(&s, token0, abierto, mezclador);
     s.volver_actual(&pista);
     let mut salida = match abrir_con_alterna(&s, &mut pista, mezclador, abrir_salida) {
@@ -1453,6 +1482,7 @@ fn preparar_remuestreo(
         nota: None,
         vaciado: None,
         frames_vaciado: None,
+        margen_db: None,
     };
     if let Some(plan) = s.plan() {
         return remuestreo_del_plan(s, &plan, frecuencia, mezclador, info);
@@ -1479,6 +1509,7 @@ fn preparar_remuestreo(
             info.estado = "ACTIVO";
             info.salida_hz = destino;
             info.motor = Some(c.motor());
+            info.margen_db = Some(crate::remuestreo::MARGEN_REMUESTREO_DB);
             info.retardo_frames = c.retardo_frames();
             s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
                 format!("El motor convierte {frecuencia} → {destino} Hz con {}", r.descripcion()),
@@ -1492,6 +1523,33 @@ fn preparar_remuestreo(
             s.evento(Modulo::Pcm, Nivel::Error, "REMUESTREO_ERROR", format!("No se pudo crear el remuestreador: {e}; se envía la frecuencia del archivo"), None);
             (frecuencia, None, info)
         }
+    }
+}
+
+/// Espera el plan que la app calcula en segundo plano (sin bloquear su interfaz). Si no llega
+/// a tiempo, la sesión sigue sin plan (como antes): nunca se queda muda esperando.
+fn esperar_plan(s: &Sesion) {
+    if !s.plan_pendiente.load(Relaxed) {
+        return;
+    }
+    let t = Instant::now();
+    let limite = t + Duration::from_millis(s.espera_plan_ms.load(Relaxed));
+    while s.plan_pendiente.load(Relaxed) && !s.parar.load(Relaxed) && Instant::now() < limite {
+        let marca = s.marca_aviso();
+        if !s.plan_pendiente.load(Relaxed) {
+            break;
+        }
+        s.esperar_aviso(marca, Duration::from_millis(50));
+    }
+    let ms = t.elapsed().as_millis() as u64;
+    if s.plan_pendiente.swap(false, Relaxed) {
+        s.evento(Modulo::Salida, Nivel::Advertencia, "PLAN_NO_LLEGO",
+            format!("El plan de salida no llegó en {ms} ms: se sigue sin plan (frecuencia del archivo o del mezclador)"),
+            Some(json!({"ms": ms})));
+    } else {
+        s.evento(Modulo::Salida, Nivel::Info, "PLAN_RECIBIDO",
+            format!("Plan de salida recibido tras {ms} ms de espera"),
+            Some(json!({"ms": ms, "plan": s.plan()})));
     }
 }
 
@@ -1528,6 +1586,7 @@ fn remuestreo_del_plan(
             info.estado = "ACTIVO";
             info.motor = Some(c.motor());
             info.retardo_frames = c.retardo_frames();
+            info.margen_db = Some(crate::remuestreo::MARGEN_REMUESTREO_DB);
             s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
                 format!("Ruta {}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.nombre().to_lowercase(), r.descripcion()),
                 serde_json::to_value(&info).ok());

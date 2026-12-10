@@ -59,3 +59,6 @@ detener y la pista siguiente lista).
 | `SALIDA_REINTENTO` | Android rechazó baja latencia: se reintentó sin FAST. |
 | `ESPERA_LIBERACION_SALIDA` | Se esperó (ms) a que Android liberara la salida directa anterior antes de abrir otra. |
 | `MUESTRAS_SATURADAS` | Una pista traía muestras sobre escala completa: se recortaron al convertir a 32 bits. |
+| `remuestreo.margen_db` | Ganancia en f64 antes de remuestrear (−1.0 dB, constante `MARGEN_REMUESTREO_DB`): evita recortar los picos entre muestras que genera SoXR. null si no hay remuestreo. También aparece en `conversiones`. |
+| `PLAN_RECIBIDO` | La app calculó el plan en segundo plano y la sesión lo recibió (ms de espera) antes de abrir la salida. |
+| `PLAN_NO_LLEGO` | El plan no llegó en 3 s: la sesión siguió sin plan (frecuencia del archivo o del mezclador). |

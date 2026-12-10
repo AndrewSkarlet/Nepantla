@@ -94,9 +94,24 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var planSesion: ReglaSalida.Plan? = null
     private var generacionPlan = -1
 
-    // Lo detectado está en caché: solo pregunta a Android la primera vez y tras un cambio de dispositivo
-    private fun planActual(): ReglaSalida.Plan? =
+    // La detección (binder y un flujo de sondeo) corre aquí, nunca en el hilo principal
+    private val hiloPlan = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-plan-salida") }
+    @Volatile private var liberado = false
+
+    // Tras liberar el reproductor el hilo ya no acepta tareas: se ignoran (Core sigue sin plan)
+    private fun enSegundoPlano(tarea: () -> Unit) {
+        runCatching { hiloPlan.execute(tarea) }
+    }
+
+    // Llamar solo desde hiloPlan
+    private fun calcularPlan(): ReglaSalida.Plan? =
         runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta) }.getOrNull()
+
+    private fun registrarPlan(plan: ReglaSalida.Plan) {
+        DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
+            "Ruta ${plan.ruta.name.lowercase()}: ${plan.motivo}", OrigenDiag.AUTOMATICO,
+            org.json.JSONObject(plan.aJson()))
+    }
 
     // ----- Foco de audio y audífonos desconectados -----
     private val alCambiarFoco = AudioManager.OnAudioFocusChangeListener { cambio ->
@@ -171,11 +186,16 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             e.optString("estado") in setOf("REPRODUCIENDO", "EN_PAUSA", "LLENANDO_BUFER")
         ) {
             generacionPlan = generacion
-            val nuevo = planActual()
-            if (nuevo != null && !nuevo.mismaSalidaQue(planSesion)) {
-                reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.ruta ?: "?"} → ${nuevo.ruta}")
-                invalidateState()
-                return
+            // Se vuelve a detectar en segundo plano; el resultado se revisa en el hilo principal
+            val sesion = sesionPropia
+            enSegundoPlano {
+                val nuevo = calcularPlan()
+                principal.post {
+                    if (!liberado && sesionPropia == sesion && nuevo != null && !nuevo.mismaSalidaQue(planSesion)) {
+                        reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.ruta ?: "?"} → ${nuevo.ruta}")
+                        invalidateState()
+                    }
+                }
             }
         }
         val dur = e.largoONulo("duracion_ms")
@@ -472,18 +492,16 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         terminado = false
         siguientePedido = null
         val token = nuevoToken(el)
-        // Plan de salida del detector: directa (cable, línea, USB con perfil > 192 kHz) o mezclador
+        // Plan de salida del detector: directa (cable, línea, USB con perfil > 192 kHz) o mezclador.
+        // Si la detección está en caché va ya; si no, la sesión arranca (abre el archivo) y lo
+        // espera mientras un hilo aparte detecta: la interfaz nunca se bloquea.
         val generacion = PropiedadesAudio.generacion.value
-        val plan = planActual()
-        planSesion = plan
+        val enCache = DetectorSalida.planEnCache(AjustesAudio.frecuenciaDirecta)
+        planSesion = enCache
         generacionPlan = generacion
-        plan?.let {
-            DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
-                "Ruta ${it.ruta.name.lowercase()}: ${it.motivo}", OrigenDiag.AUTOMATICO,
-                org.json.JSONObject(it.aJson()))
-        }
+        enCache?.let { registrarPlan(it) }
         val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO, exclusivo = false,
-            remuestreo = configRemuestreo(), token = token, plan = plan?.aJson() ?: "")
+            remuestreo = configRemuestreo(), token = token, plan = enCache?.aJson() ?: MotorNepantla.PLAN_PENDIENTE)
         if (error != null) {
             // Ni siquiera se pudo pasar el archivo al motor (Android no lo abrió)
             RegistroErrores.anotar(context, "Motor Nepantla no pudo abrir «${el.item.mediaMetadata.title}»: $error")
@@ -496,6 +514,20 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         tokenActual = token
         sesionPropia = MotorNepantla.ultimaSesion
+        if (enCache == null) {
+            val sesion = sesionPropia
+            enSegundoPlano {
+                val plan = calcularPlan()
+                // "" = sin plan (la detección falló): Core sigue como antes
+                MotorNepantla.fijarPlan(sesion, plan?.aJson() ?: "")
+                principal.post {
+                    if (!liberado && sesionPropia == sesion) {
+                        planSesion = plan
+                        plan?.let { registrarPlan(it) }
+                    }
+                }
+            }
+        }
         activarSondeo()
         sincronizador.buscar(desdeMs, ahora())
         if (desdeMs > 0) MotorNepantla.buscar(desdeMs)
@@ -672,6 +704,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleRelease(): ListenableFuture<*> {
         principal.removeCallbacks(sondeo)
         DiagnosticoReproduccion.resolverToken = null
+        liberado = true
+        hiloPlan.shutdown()
         cerrarSesion("LIBERADO")
         RutaSalidaActual.limpiar()
         runCatching { context.unregisterReceiver(receptorRuido) }
