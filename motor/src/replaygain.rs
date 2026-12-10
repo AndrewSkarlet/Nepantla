@@ -379,6 +379,98 @@ pub fn decidir(etiquetas: &EtiquetasRg, peticion: Option<&PeticionGanancia>) -> 
     }
 }
 
+// ---------- Análisis EBU R128 (archivos sin etiquetas) ----------
+
+/// Versión del analizador: si cambia, la app vuelve a analizar lo guardado
+pub const VERSION_ANALISIS: u32 = 1;
+
+/// Sonoridad de un archivo: lo que la app guarda en su base de datos
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ResultadoAnalisis {
+    /// Sonoridad integrada EBU R128 (LUFS)
+    pub lufs: f64,
+    /// Pico real (true peak, sobremuestreado) y pico de muestra, lineales
+    pub pico_real: f64,
+    pub pico_muestra: f64,
+    pub frecuencia: u32,
+    pub canales: u16,
+    pub duracion_ms: u64,
+    pub ms_analisis: u64,
+    pub version: u32,
+}
+
+/// Decodifica el archivo completo (el mismo decodificador del motor, en f64) y mide su
+/// sonoridad. Solo lee: nunca escribe en el archivo. Para correr en un hilo de fondo.
+pub fn analizar(
+    fuente: Box<dyn symphonia::core::io::MediaSource>,
+    extension: &str,
+    parar: &std::sync::atomic::AtomicBool,
+) -> Result<ResultadoAnalisis, crate::contratos::ErrorMotor> {
+    use crate::contratos::ErrorMotor;
+    use crate::decodificador::{self, Entrega, FinDecodificacion};
+    use ebur128::{EbuR128, Mode};
+
+    let t = std::time::Instant::now();
+    let mut abierto = decodificador::abrir(fuente, extension)?;
+    let frecuencia = abierto.info.frecuencia.unwrap_or(0);
+    if frecuencia == 0 {
+        return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
+    }
+    let metricas = crate::diagnostico::metricas::Metricas::nuevas();
+    let buscar = std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA);
+    let mut medidor: Option<EbuR128> = None;
+    let mut canales = 0usize;
+    let mut frames = 0u64;
+    let mut error: Option<String> = None;
+    let fin = decodificador::decodificar(&mut abierto, &metricas, parar, &buscar, |e| {
+        let Entrega::Audio(m, c) = e else { return true };
+        if medidor.is_none() {
+            canales = c;
+            match EbuR128::new(c as u32, frecuencia, Mode::I | Mode::TRUE_PEAK | Mode::SAMPLE_PEAK) {
+                Ok(x) => medidor = Some(x),
+                Err(e) => { error = Some(format!("{e:?}")); return false; }
+            }
+        }
+        if c != canales {
+            error = Some("El número de canales cambió a mitad del archivo".into());
+            return false;
+        }
+        frames += (m.len() / c.max(1)) as u64;
+        if let Some(x) = medidor.as_mut() {
+            if let Err(e) = x.add_frames_f64(m) {
+                error = Some(format!("{e:?}"));
+                return false;
+            }
+        }
+        true
+    }, |_, _, _| {});
+    if let Some(e) = error {
+        return Err(ErrorMotor::fatal("ANALISIS_FALLIDO", format!("EBU R128: {e}")));
+    }
+    match fin {
+        FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. } => {}
+        FinDecodificacion::Detenido => return Err(ErrorMotor::fatal("ANALISIS_CANCELADO", "Se canceló el análisis")),
+        FinDecodificacion::ErrorLectura(m) => return Err(ErrorMotor::fatal("ERROR_LECTURA", m)),
+        FinDecodificacion::ErrorFatal(m) => return Err(ErrorMotor::fatal("ERROR_DECODIFICACION", m)),
+    }
+    let m = medidor.ok_or_else(|| ErrorMotor::fatal("ANALISIS_FALLIDO", "El archivo no tiene audio"))?;
+    let lufs = m.loudness_global().map_err(|e| ErrorMotor::fatal("ANALISIS_FALLIDO", format!("{e:?}")))?;
+    if !lufs.is_finite() {
+        return Err(ErrorMotor::fatal("SIN_SONORIDAD", "El archivo es silencio (o muy corto): no hay sonoridad que medir"));
+    }
+    let pico = |f: &dyn Fn(u32) -> Result<f64, ebur128::Error>| (0..canales as u32).filter_map(|c| f(c).ok()).fold(0f64, f64::max);
+    Ok(ResultadoAnalisis {
+        lufs,
+        pico_real: pico(&|c| m.true_peak(c)),
+        pico_muestra: pico(&|c| m.sample_peak(c)),
+        frecuencia,
+        canales: canales as u16,
+        duracion_ms: frames * 1000 / frecuencia as u64,
+        ms_analisis: t.elapsed().as_millis() as u64,
+        version: VERSION_ANALISIS,
+    })
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -570,5 +662,64 @@ mod pruebas {
         assert_eq!(p.analisis.unwrap().album_lufs, None);
         let d: PeticionGanancia = serde_json::from_str("{}").unwrap();
         assert_eq!((d.modo, d.preamp_db, d.referencia_lufs), (ModoRg::Album, 0.0, -18.0));
+    }
+
+    /// WAV PCM 24 bits estéreo con un seno de 1 kHz de pico `amplitud` en ambos canales
+    fn wav_seno(frecuencia: u32, segundos: u32, amplitud: f64) -> Vec<u8> {
+        let frames = frecuencia * segundos;
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + frames * 6).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&2u16.to_le_bytes());
+        v.extend_from_slice(&frecuencia.to_le_bytes());
+        v.extend_from_slice(&(frecuencia * 6).to_le_bytes());
+        v.extend_from_slice(&6u16.to_le_bytes());
+        v.extend_from_slice(&24u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(frames * 6).to_le_bytes());
+        for i in 0..frames {
+            let x = amplitud * (2.0 * std::f64::consts::PI * 1000.0 * i as f64 / frecuencia as f64).sin();
+            let n = (x * 8_388_607.0).round() as i32;
+            for _ in 0..2 { v.extend_from_slice(&n.to_le_bytes()[..3]); }
+        }
+        v
+    }
+
+    #[test]
+    fn analisis_ebu_r128_de_un_seno_calibrado() {
+        // EBU Tech 3341: seno estéreo de 1 kHz con pico de −23 dBFS = −23 LUFS
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        for (amplitud, esperado) in [(10f64.powf(-23.0 / 20.0), -23.0), (0.5, -6.02)] {
+            let r = analizar(Box::new(Cursor::new(wav_seno(48_000, 3, amplitud))), "wav", &parar).unwrap();
+            assert!((r.lufs - esperado).abs() < 0.1, "{amplitud}: {} LUFS (se esperaban {esperado})", r.lufs);
+            assert!((r.pico_muestra - amplitud).abs() < 1e-3, "pico de muestra {}", r.pico_muestra);
+            assert!(r.pico_real >= r.pico_muestra - 1e-9 && r.pico_real < amplitud * 1.01, "pico real {}", r.pico_real);
+            assert_eq!((r.frecuencia, r.canales, r.duracion_ms, r.version), (48_000, 2, 3_000, VERSION_ANALISIS));
+        }
+    }
+
+    #[test]
+    fn analisis_del_flac_sin_etiquetas_y_su_ganancia() {
+        let bytes = std::fs::read(format!("{}/pruebas/replaygain/sin_rg.flac", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        let r = analizar(Box::new(Cursor::new(bytes)), "flac", &parar).unwrap();
+        assert!(r.lufs > -40.0 && r.lufs < -10.0, "{} LUFS", r.lufs);
+        // Con ese análisis, la ganancia lleva el archivo a −18 LUFS
+        let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0,
+            analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }) };
+        let g = decidir(&EtiquetasRg::vacias(), Some(&p));
+        assert_eq!(g.origen, Origen::AnalisisPista);
+        let esperado = (-18.0 - r.lufs).min(-20.0 * r.pico_real.log10());
+        assert!((g.ganancia_db - esperado).abs() < 1e-9);
+    }
+
+    #[test]
+    fn analisis_de_silencio_no_inventa_sonoridad() {
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        let e = analizar(Box::new(Cursor::new(wav_seno(48_000, 1, 0.0))), "wav", &parar).unwrap_err();
+        assert_eq!(e.codigo, "SIN_SONORIDAD");
     }
 }

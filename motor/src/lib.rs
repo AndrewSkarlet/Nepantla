@@ -407,6 +407,33 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimento
     a_java(&mut env, texto)
 }
 
+/// Análisis EBU R128 de un archivo sin etiquetas ReplayGain (bloque 4). Lo llama la app en
+/// un hilo de fondo; decodifica el archivo completo sin tocar la sesión ni la salida, y nunca
+/// escribe en él. Devuelve el ResultadoAnalisis en JSON o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSonoridad(mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeAnalizarSonoridad", error_json("PANICO", "Error interno del motor"), || {
+        if fd < 0 {
+            return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor (se cierra al soltar el File)
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            let parar = std::sync::atomic::AtomicBool::new(false);
+            match replaygain::analizar(Box::new(archivo), &extension, &parar) {
+                Ok(r) => serde_json::to_string(&r).unwrap_or_else(|e| error_json("JSON", &e.to_string())),
+                Err(e) => error_json(e.codigo, &e.mensaje),
+            }
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
+    });
+    a_java(&mut env, texto)
+}
+
 /// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
 /// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
 /// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
