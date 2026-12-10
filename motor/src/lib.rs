@@ -52,6 +52,8 @@ fn detener_actual() {
     let hilo = match ACTUAL.lock() {
         Ok(mut a) => a.as_mut().and_then(|a| {
             a.sesion.parar.store(true, Relaxed);
+            // Si el hilo espera (pausa, búfer lleno), que se entere ya
+            a.sesion.despertar();
             if !a.sesion.estado().es_final() {
                 a.sesion.pasar_a(EstadoPipeline::Deteniendo);
             }
@@ -175,6 +177,8 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePausar(_env
             if s.estado().es_final() || s.compartido.pausa.swap(pausar, Relaxed) == pausar {
                 return;
             }
+            // Al reanudar tras una pausa larga, el hilo vuelve a arrancar la salida ya
+            s.despertar();
             if s.compartido.listo.load(Relaxed) {
                 s.pasar_a(if pausar { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
             }

@@ -115,6 +115,11 @@ pub struct Peticion {
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
     fn subdesbordamientos_backend(&self) -> Option<i32>;
+    /// Pausa larga: detiene la salida de Android (deja de pedir audio) sin cerrarla.
+    /// Lo que hay en el búfer se conserva. Lo llama solo el hilo de la sesión.
+    fn pausar_salida(&self) -> Result<(), String> { Ok(()) }
+    /// Vuelve a arrancar una salida pausada con `pausar_salida`
+    fn reanudar_salida(&self) -> Result<(), String> { Ok(()) }
 }
 
 #[cfg(target_os = "android")]
