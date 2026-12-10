@@ -118,17 +118,32 @@ fun Caratula(
     resolucionMax: Int = 1024 // Tope en px: listas 144, cuadrículas 256 (scroll fluido)
 ) {
     val context = LocalContext.current
-    // Tamaño real en pantalla (px): con él se pide la portada a la resolución justa
+    // Tamaño real en pantalla (px): con él se pide la portada a la resolución justa.
+    // Con `rellenar` el real solo se conoce al medir; mientras tanto se estima con
+    // `tamano` (M4b) para mirar la RAM YA en la composición: si la portada está en
+    // memoria se ve desde el primer fotograma, sin pasar por la inicial.
     val densidad = LocalDensity.current
-    var px by remember { mutableIntStateOf(if (rellenar) 0 else with(densidad) { tamano.roundToPx() }) }
+    val pxEstimado = with(densidad) { tamano.roundToPx() }
+    var pxMedido by remember { mutableIntStateOf(if (rellenar) 0 else pxEstimado) }
+    val medido = pxMedido > 0
+    val px = if (medido) pxMedido else pxEstimado
     val cubeta = if (px > 0) minOf(Caratulas.cubeta(px), Caratulas.cubeta(resolucionMax)) else 0
     val portada by produceState(
         initialValue = if (id != null && cubeta > 0) Caratulas.enMemoria(id, cubeta) else null,
-        id, cubeta
+        id, cubeta, medido
     ) {
-        if (id != null && cubeta > 0) {
-            Caratulas.cargar(context, id, cubeta)?.let { value = it }
+        if (id == null || cubeta <= 0) return@produceState
+        // Ya en RAM (esta cubeta o una mayor): se usa sin pasar por el hilo de lectura
+        val enRam = Caratulas.enMemoria(id, cubeta)
+        if (enRam != null) {
+            value = enRam
+            // P0: un acierto por petición real (la estimada sin medir no cuenta)
+            if (BuildConfig.DEBUG && medido) DiagnosticoPortadas.acierto(DiagnosticoPortadas.VIA_CARGAR, cubeta)
+            return@produceState
         }
+        // No está: con `rellenar` se lee solo con el tamaño real (la cubeta estimada
+        // puede no ser la buena y sería una lectura de más)
+        if (medido) Caratulas.cargar(context, id, cubeta)?.let { value = it }
     }
     val colores = MaterialTheme.colorScheme
     val (fondo, frente) = when (abs(texto.hashCode()) % 3) {
@@ -138,7 +153,7 @@ fun Caratula(
     }
     Box(
         modifier = (if (rellenar) Modifier.fillMaxSize() else Modifier.size(tamano))
-            .onSizeChanged { px = maxOf(it.width, it.height) }
+            .onSizeChanged { pxMedido = maxOf(it.width, it.height) }
             .clip(forma ?: RoundedCornerShape(esquinas))
             .background(fondo),
         contentAlignment = Alignment.Center
