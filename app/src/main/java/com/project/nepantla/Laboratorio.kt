@@ -684,13 +684,13 @@ private fun Formatos(foto: JSONObject?) {
         "Formato de muestra" to origen.t("formato_muestra"),
         "Frecuencia" to hz(origen, "frecuencia"),
         "Profundidad" to (origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO),
-        "A Float32" to origen.t("conversion_pcm"),
+        "A Float64" to origen.t("conversion_pcm"),
         "Canales" to "${origen.t("canales")} · ${origen.t("distribucion")}",
         "Pista" to "${origen.t("pista_seleccionada")} de ${origen?.optInt("pistas_totales") ?: DESCONOCIDO}"
     ))
     Filas("Decodificador", listOf(
         "Biblioteca" to origen.t("decodificador"),
-        "Entrega" to "Muestras FLOTANTE_32 entrelazadas"
+        "Entrega" to "Muestras FLOTANTE_64 entrelazadas"
     ))
     Filas("PCM interno", listOf(
         "Frecuencia" to hz(pcm, "frecuencia"),

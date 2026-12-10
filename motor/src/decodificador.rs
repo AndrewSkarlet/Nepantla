@@ -70,8 +70,9 @@ pub struct Abierto {
 
 /// Lo que el decodificador entrega a la sesión
 pub enum Entrega<'a> {
-    /// Muestras Float32 entrelazadas y número de canales
-    Audio(&'a [f32], usize),
+    /// Muestras f64 entrelazadas y número de canales (0.12.0: el motor procesa en f64;
+    /// entero de 16/24/32 bits y float32 caben exactos en f64)
+    Audio(&'a [f64], usize),
     /// Se buscó una posición: lo que siga empieza en `ms` (descartar lo anterior)
     Busqueda { ms: u64 },
 }
@@ -201,28 +202,28 @@ fn formato_de_bufer(b: &symphonia::core::audio::GenericAudioBufferRef<'_>) -> &'
     }
 }
 
-/// Formato de muestra del archivo y cómo llega a Float32
+/// Formato de muestra del archivo y cómo llega a f64 (precisión de procesamiento del motor)
 pub fn describir_formato(f: Option<symphonia::core::audio::sample::SampleFormat>, bits: Option<u32>) -> (Option<String>, Option<String>) {
     use symphonia::core::audio::sample::SampleFormat as F;
     let Some(f) = f else {
         return (None, Some(match bits {
-            Some(b) => format!("Decodificado a Float32 (el archivo declara {b} bits)"),
-            None => "Decodificado a Float32 (el códec no declara profundidad)".into(),
+            Some(b) => format!("Decodificado a Float64 (el archivo declara {b} bits)"),
+            None => "Decodificado a Float64 (el códec no declara profundidad)".into(),
         }));
     };
     let (nombre, conversion) = match f {
-        F::S16 => ("ENTERO_16", "Entero 16 → Float32 (÷32768: exacta, sin pérdida ni ganancia de resolución)"),
-        F::S24 => ("ENTERO_24", "Entero 24 → Float32 (÷8388608: exacta, sin pérdida ni ganancia de resolución)"),
-        F::S32 => ("ENTERO_32", "Entero 32 → Float32 (se redondea a 24 bits de mantisa)"),
-        F::S8 => ("ENTERO_8", "Entero 8 → Float32 (exacta)"),
-        F::U8 => ("SIN_SIGNO_8", "Sin signo 8 → Float32 (exacta)"),
-        F::U16 => ("SIN_SIGNO_16", "Sin signo 16 → Float32 (exacta)"),
-        F::U24 => ("SIN_SIGNO_24", "Sin signo 24 → Float32 (exacta)"),
-        F::U32 => ("SIN_SIGNO_32", "Sin signo 32 → Float32 (se redondea)"),
-        F::F32 => ("FLOTANTE_32", "Float32 → Float32 (copia directa, sin conversión de valor)"),
-        F::F64 => ("FLOTANTE_64", "Float64 → Float32 (se redondea)"),
+        F::S16 => ("ENTERO_16", "Entero 16 → Float64 (÷32768: exacta)"),
+        F::S24 => ("ENTERO_24", "Entero 24 → Float64 (÷8388608: exacta)"),
+        F::S32 => ("ENTERO_32", "Entero 32 → Float64 (exacta: 53 bits de mantisa)"),
+        F::S8 => ("ENTERO_8", "Entero 8 → Float64 (exacta)"),
+        F::U8 => ("SIN_SIGNO_8", "Sin signo 8 → Float64 (exacta)"),
+        F::U16 => ("SIN_SIGNO_16", "Sin signo 16 → Float64 (exacta)"),
+        F::U24 => ("SIN_SIGNO_24", "Sin signo 24 → Float64 (exacta)"),
+        F::U32 => ("SIN_SIGNO_32", "Sin signo 32 → Float64 (exacta)"),
+        F::F32 => ("FLOTANTE_32", "Float32 → Float64 (exacta)"),
+        F::F64 => ("FLOTANTE_64", "Float64 → Float64 (copia directa)"),
         #[allow(unreachable_patterns)]
-        _ => ("OTRO", "Convertido a Float32"),
+        _ => ("OTRO", "Convertido a Float64"),
     };
     (Some(nombre.into()), Some(conversion.into()))
 }
@@ -249,7 +250,7 @@ impl FinDecodificacion {
     }
 }
 
-/// Decodifica hasta el final. `entregar` recibe cada bloque Float32 (o el aviso de una
+/// Decodifica hasta el final. `entregar` recibe cada bloque f64 (o el aviso de una
 /// búsqueda) y devuelve false para detener. `buscar`: ms a buscar (SIN_BUSQUEDA = nada).
 pub fn decodificar(
     abierto: &mut Abierto,
@@ -260,7 +261,7 @@ pub fn decodificar(
     mut aviso: impl FnMut(&'static str, Nivel, String),
 ) -> FinDecodificacion {
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
-    let mut muestras: Vec<f32> = Vec::with_capacity(16 * 1024);
+    let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
     // Posición (en frames del archivo) del siguiente frame que se entregará
     let mut posicion: u64 = 0;
@@ -515,7 +516,7 @@ mod pruebas {
         assert_eq!(busquedas, vec![1_000]);
         assert_eq!(frames, 44_100);
         // La primera muestra entregada es la del frame 44100 del archivo
-        let esperada = ((((44_100u32 * 2) % 200) as i16 - 100) * 100) as f32 / 32_768.0;
+        let esperada = ((((44_100u32 * 2) % 200) as i16 - 100) * 100) as f64 / 32_768.0;
         assert_eq!(primera, Some(esperada));
     }
 

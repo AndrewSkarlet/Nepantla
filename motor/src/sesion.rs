@@ -703,7 +703,7 @@ impl Vigia {
 
 /// Abre la salida: (petición, consumidor del búfer, estado compartido) → flujo + lo que aceptó.
 /// En Android es AAudio/cpal; en las pruebas, una salida simulada.
-pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<f32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
+pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
@@ -735,7 +735,8 @@ pub fn datos_gapless(a: &Abierto) -> serde_json::Value {
 /// La salida abierta y su búfer: sobreviven entre pistas mientras la frecuencia no cambie
 struct SalidaAbierta {
     flujo: Box<dyn FlujoActivo>,
-    productor: ringbuf::HeapProd<f32>,
+    /// El búfer lleva la salida final: entero de 32 bits
+    productor: ringbuf::HeapProd<i32>,
     frecuencia: u32,
 }
 
@@ -777,13 +778,13 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         frecuencia: Some(frecuencia),
         canales: Some(2),
         distribucion: DistribucionCanales::Estereo,
-        codificacion: Some(Codificacion::Pcm(FormatoMuestra::F32)),
+        codificacion: Some(Codificacion::Pcm(FormatoMuestra::F64)),
         entrelazado: Some(Entrelazado::Entrelazado),
         bits_originales: info.bits,
-        precision_procesamiento: Some(FormatoMuestra::F32),
+        precision_procesamiento: Some(FormatoMuestra::F64),
         duracion_frames: info.duracion_frames,
     };
-    let mut conversiones = vec![info.conversion_pcm.clone().unwrap_or_else(|| "Decodificado a Float32".into())];
+    let mut conversiones = vec![info.conversion_pcm.clone().unwrap_or_else(|| "Decodificado a Float64".into())];
     match PoliticaCanales::para(canales_origen) {
         PoliticaCanales::MonoDuplicado => conversiones.push("Mono → estéreo (canal duplicado)".into()),
         PoliticaCanales::MulticanalReducido => {
@@ -795,20 +796,21 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         }
         PoliticaCanales::EstereoDirecto => {}
     }
-    s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO, "PCM interno: FLOTANTE_32 estéreo entrelazado",
+    s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO, "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
         serde_json::to_value(&pcm).ok());
     let (destino, convertidor, remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
     if let Some(c) = &convertidor {
         s.metricas.fijar_razon_conversion(destino as f64 / frecuencia as f64);
         conversiones.push(format!("{frecuencia} → {destino} Hz ({})", c.motor()));
     }
+    conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
     PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless }
 }
 
 /// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s
 fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
     let capacidad_frames = destino as usize;
-    let (productor, consumidor) = HeapRb::<f32>::new(capacidad_frames * 2).split();
+    let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
     s.pasar_a(EstadoPipeline::IniciandoSalida);
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
@@ -882,8 +884,11 @@ impl Sesion {
 
 /// Decodifica UNA pista hacia el búfer (con su remuestreador) y vacía su filtro al final
 fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> FinDecodificacion {
-    let mut estereo: Vec<f32> = Vec::with_capacity(8192);
-    let mut convertido: Vec<f32> = Vec::with_capacity(16384);
+    let mut estereo: Vec<f64> = Vec::with_capacity(8192);
+    let mut convertido: Vec<f64> = Vec::with_capacity(16384);
+    // Salida final de cada bloque: entero de 32 bits (lo que lleva el búfer)
+    let mut enteros: Vec<i32> = Vec::with_capacity(16384);
+    let mut saturadas = 0u64;
     let mut error_conversion: Option<String> = None;
     let mut retardo_medido = false;
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, s.remuestreador);
@@ -925,7 +930,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             };
             a_estereo(muestras, canales, &mut estereo);
             sesion.metricas.conversion_entrada.fetch_add((estereo.len() / 2) as u64, Relaxed);
-            let datos: &[f32] = match convertidor.as_mut() {
+            let datos: &[f64] = match convertidor.as_mut() {
                 Some(c) => {
                     convertido.clear();
                     let t = Instant::now();
@@ -945,7 +950,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 None => &estereo,
             };
             sesion.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
-            empujar(datos, productor, &sesion, vigia, flujo, umbral)
+            saturadas += crate::contratos::cuantizar_i32(datos, &mut enteros);
+            empujar(&enteros, productor, &sesion, vigia, flujo, umbral)
         },
         |codigo_aviso, nivel, texto| {
             if codigo_aviso == codigo::FORMATO_DECODIFICADO {
@@ -954,7 +960,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 sesion.con_origen_de(token, |o| {
                     if o.formato_muestra.is_none() {
                         o.formato_muestra = Some(t.clone());
-                        o.conversion_pcm = Some(format!("Decodificado como {t} → Float32"));
+                        o.conversion_pcm = Some(format!("Decodificado como {t} → Float64"));
                     }
                 });
                 sesion.evento(Modulo::Decodificador, nivel, codigo_aviso, format!("El decodificador entrega muestras {texto}"), Some(json!({"formato": texto})));
@@ -983,7 +989,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     s.metricas.conversion_salida.fetch_add(frames, Relaxed);
                     s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
                     s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
-                    empujar(&convertido, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
+                    saturadas += crate::contratos::cuantizar_i32(&convertido, &mut enteros);
+                    empujar(&enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
                 }
                 Err(e) => {
                     s.con_remuestreo_de(token, |r| r.vaciado = Some("ERROR"));
@@ -991,6 +998,12 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 }
             }
         }
+    }
+    if saturadas > 0 {
+        // Pasaban de escala completa (p. ej. un MP3 con picos sobre 0 dBFS): en entero se recortan
+        s.evento_pista(token, Modulo::Pcm, Nivel::Advertencia, "MUESTRAS_SATURADAS",
+            format!("{saturadas} muestras pasaban de escala completa y se recortaron al convertir a 32 bits"),
+            Some(json!({"muestras": saturadas})));
     }
     fin
 }
@@ -1299,7 +1312,7 @@ pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: 
     // El mezclador se sondea una vez por sesión: es el destino natural del remuestreo
     let mezclador = crate::salida::sondear_mezclador();
     let backend = s.backend;
-    let mut abrir = move |p: Peticion, c: HeapCons<f32>, comp: Arc<Compartido>| crate::salida::abrir(backend, p, c, comp);
+    let mut abrir = move |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(backend, p, c, comp);
     correr_cadena(s, fuente, mezclador, &mut abrir);
 }
 
@@ -1362,14 +1375,14 @@ fn preparar_remuestreo(
 
 /// Escribe en el búfer circular esperando si está lleno. false si la sesión se detuvo.
 fn empujar(
-    datos: &[f32],
-    productor: &mut ringbuf::HeapProd<f32>,
+    datos: &[i32],
+    productor: &mut ringbuf::HeapProd<i32>,
     sesion: &Sesion,
     vigia: &mut Vigia,
     flujo: &dyn crate::salida::FlujoActivo,
     umbral_inicio: usize,
 ) -> bool {
-    let mut resto: &[f32] = datos;
+    let mut resto: &[i32] = datos;
     loop {
         let marca = sesion.marca_aviso();
         // Una búsqueda tiene prioridad sobre la espera de espacio: lo que falta por

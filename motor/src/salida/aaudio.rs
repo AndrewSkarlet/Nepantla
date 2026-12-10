@@ -3,6 +3,7 @@
 //!
 //! Regla 1: todo flujo sale con USAGE_MEDIA + CONTENT_TYPE_MUSIC (sin fijarlo, el G8
 //! dejaba las pistas de baja latencia como USAGE_GAME).
+//! Formato: entero de 32 bits (0.12.0), el mismo del búfer del motor.
 
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
@@ -18,7 +19,7 @@ use crate::contratos::{ErrorMotor, InfoSalida};
 
 /// Lo que comparte el callback de datos. El consumidor solo lo toca el callback.
 struct DatosFlujo {
-    consumidor: UnsafeCell<HeapCons<f32>>,
+    consumidor: UnsafeCell<HeapCons<i32>>,
     compartido: Arc<Compartido>,
     canales: usize,
 }
@@ -65,7 +66,7 @@ unsafe extern "C" fn al_pedir_datos(
     let d = &*(usuario as *const DatosFlujo);
     // SAFETY: AAudio entrega num_frames × canales muestras del formato aceptado (se
     // comprobó al abrir) y solo este callback toca el consumidor
-    let destino = std::slice::from_raw_parts_mut(audio as *mut f32, num_frames.max(0) as usize * d.canales);
+    let destino = std::slice::from_raw_parts_mut(audio as *mut i32, num_frames.max(0) as usize * d.canales);
     llenar(destino, &mut *d.consumidor.get(), &d.compartido);
     0 // AAUDIO_CALLBACK_RESULT_CONTINUE
 }
@@ -79,13 +80,13 @@ unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_v
 
 pub fn abrir(
     peticion: Peticion,
-    consumidor: HeapCons<f32>,
+    consumidor: HeapCons<i32>,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     let canales = peticion.canales.max(1) as usize;
     let datos = Box::into_raw(Box::new(DatosFlujo { consumidor: UnsafeCell::new(consumidor), compartido, canales }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
-    let formato_pedido = FORMATO_FLOTANTE;
+    let formato_pedido = FORMATO_I32;
     let rendimiento_pedido = RENDIMIENTO_BAJA_LATENCIA;
 
     unsafe {

@@ -101,7 +101,7 @@ pub struct DescriptorFlujo {
 /// Un bloque de PCM que viaja entre etapas. Préstamo (sin copiar): no asigna memoria.
 pub struct BloqueAudio<'a> {
     /// Muestras entrelazadas
-    pub muestras: &'a [f32],
+    pub muestras: &'a [f64],
     pub canales: u16,
     pub formato: FormatoMuestra,
     /// Posición del primer frame del bloque, en frames desde el inicio
@@ -269,7 +269,29 @@ impl PoliticaCanales {
 
 /// Convierte muestras entrelazadas de `canales` canales a estéreo entrelazado
 /// según la política. Reusa `salida` (sin asignar si ya tiene capacidad).
-pub fn a_estereo(entrada: &[f32], canales: usize, salida: &mut Vec<f32>) -> PoliticaCanales {
+/// f64 en [-1, 1] → entero de 32 bits (escala completa 2^31, satura en los extremos).
+/// A 32 bits el error de redondeo queda en ~−186 dBFS: no hace falta dither.
+#[inline]
+pub fn a_i32(v: f64) -> i32 {
+    (v * 2_147_483_648.0).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
+}
+
+/// Conversión final del motor (f64 → entero de 32 bits). Reemplaza `salida`.
+/// Devuelve cuántas muestras pasaban de escala completa (se saturaron).
+pub fn cuantizar_i32(entrada: &[f64], salida: &mut Vec<i32>) -> u64 {
+    salida.clear();
+    salida.reserve(entrada.len());
+    let mut saturadas = 0u64;
+    for &v in entrada {
+        if !(-1.0..=1.0).contains(&v) {
+            saturadas += 1;
+        }
+        salida.push(a_i32(v));
+    }
+    saturadas
+}
+
+pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> PoliticaCanales {
     let politica = PoliticaCanales::para(canales);
     salida.clear();
     let c = canales.max(1);
@@ -299,7 +321,7 @@ mod pruebas {
 
     #[test]
     fn frames_y_bytes_de_un_bloque() {
-        let m = [0.0f32; 8];
+        let m = [0.0f64; 8];
         let b = BloqueAudio { muestras: &m, canales: 2, formato: FormatoMuestra::F32, posicion_frames: 0, discontinuidad: false };
         assert_eq!(b.frames(), 4);
         assert_eq!(b.bytes(), 32);
@@ -336,5 +358,20 @@ mod pruebas {
     fn distribucion_desconocida_no_es_cero() {
         assert_eq!(DistribucionCanales::desde_cantidad(None), DistribucionCanales::Desconocida);
         assert_eq!(DistribucionCanales::desde_cantidad(Some(6)), DistribucionCanales::Multicanal(6));
+    }
+
+    #[test]
+    fn cuantizacion_a_32_bits_escala_redondea_y_satura() {
+        assert_eq!(a_i32(0.0), 0);
+        assert_eq!(a_i32(0.5), 1 << 30);
+        assert_eq!(a_i32(-0.5), -(1 << 30));
+        assert_eq!(a_i32(1.0), i32::MAX);
+        assert_eq!(a_i32(-1.0), i32::MIN);
+        // 16 y 24 bits pasan exactos: un valor de 16 bits ocupa los 16 bits altos
+        assert_eq!(a_i32(12_345.0 / 32_768.0), 12_345 << 16);
+        assert_eq!(a_i32(-4_000_000.0 / 8_388_608.0), -4_000_000 << 8);
+        let mut s = Vec::new();
+        assert_eq!(cuantizar_i32(&[0.25, 1.5, -2.0, -1.0], &mut s), 2);
+        assert_eq!(s, vec![1 << 29, i32::MAX, i32::MIN, i32::MIN]);
     }
 }

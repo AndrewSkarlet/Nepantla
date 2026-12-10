@@ -72,9 +72,47 @@ impl Compartido {
     }
 }
 
+/// Tipo de muestra que pide un backend. El búfer del motor siempre lleva entero de 32
+/// bits (0.12.0): AAudio lo recibe tal cual; cpal/Oboe (float) lo convierte aquí.
+pub trait MuestraSalida: Copy {
+    const SILENCIO: Self;
+    fn desde_i32(v: i32) -> Self;
+}
+
+impl MuestraSalida for i32 {
+    const SILENCIO: Self = 0;
+    #[inline]
+    fn desde_i32(v: i32) -> Self { v }
+}
+
+impl MuestraSalida for f32 {
+    const SILENCIO: Self = 0.0;
+    #[inline]
+    fn desde_i32(v: i32) -> Self { v as f32 / 2_147_483_648.0 }
+}
+
+/// Copia del búfer al destino convirtiendo por tramos (sin asignar memoria). Devuelve las muestras copiadas.
+#[inline]
+fn copiar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>) -> usize {
+    let mut tramo = [0i32; 256];
+    let mut hechas = 0;
+    while hechas < destino.len() {
+        let n = (destino.len() - hechas).min(tramo.len());
+        let leidas = consumidor.pop_slice(&mut tramo[..n]);
+        for (d, v) in destino[hechas..hechas + leidas].iter_mut().zip(&tramo[..leidas]) {
+            *d = T::desde_i32(*v);
+        }
+        hechas += leidas;
+        if leidas < n {
+            break;
+        }
+    }
+    hechas
+}
+
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
 /// `destino.len() / 2` es el tamaño REAL de esta llamada (puede variar).
-pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartido) {
+pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>, c: &Compartido) {
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
     if c.descartar.load(Relaxed) {
@@ -82,22 +120,22 @@ pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartid
         let tirados = consumidor.skip(consumidor.occupied_len() & !1);
         m.frames_descartados_busqueda.fetch_add((tirados / 2) as u64, Relaxed);
         c.descartar.store(false, Relaxed);
-        destino.fill(0.0);
+        destino.fill(T::SILENCIO);
         m.registrar_callback(solicitados, 0);
         return;
     }
     if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
-        destino.fill(0.0);
+        destino.fill(T::SILENCIO);
         m.registrar_callback(solicitados, 0);
         return;
     }
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
     let a_leer = disponibles.min(destino.len() & !1);
-    let leidos = consumidor.pop_slice(&mut destino[..a_leer]);
+    let leidos = copiar(&mut destino[..a_leer], consumidor);
     if leidos < destino.len() {
-        destino[leidos..].fill(0.0);
+        destino[leidos..].fill(T::SILENCIO);
         if !c.sin_mas_audio.load(Relaxed) {
             m.subdesbordamientos_motor.fetch_add(1, Relaxed);
         }
@@ -130,7 +168,7 @@ pub trait FlujoActivo {
 pub fn abrir(
     backend: Backend,
     peticion: Peticion,
-    consumidor: HeapCons<f32>,
+    consumidor: HeapCons<i32>,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     match backend {
@@ -151,18 +189,18 @@ mod pruebas {
     use ringbuf::traits::{Producer, Split};
     use ringbuf::HeapRb;
 
-    fn preparar(cap: usize) -> (ringbuf::HeapProd<f32>, HeapCons<f32>, Compartido) {
-        let (p, c) = HeapRb::<f32>::new(cap).split();
+    fn preparar(cap: usize) -> (ringbuf::HeapProd<i32>, HeapCons<i32>, Compartido) {
+        let (p, c) = HeapRb::<i32>::new(cap).split();
         (p, c, Compartido::nuevo(Arc::new(Metricas::nuevas())))
     }
 
     #[test]
     fn llenando_entrega_silencio_sin_contar() {
         let (mut p, mut c, comp) = preparar(64);
-        p.push_slice(&[0.5; 8]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 8]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.0; 8]);
+        assert_eq!(d, [0; 8]);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 0);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         assert_eq!(c.occupied_len(), 8); // no consumió
@@ -173,10 +211,10 @@ mod pruebas {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
         comp.pausa.store(true, Relaxed);
-        p.push_slice(&[0.5; 8]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 8]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.0; 8]);
+        assert_eq!(d, [0; 8]);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 0);
     }
 
@@ -184,11 +222,11 @@ mod pruebas {
     fn faltante_cuenta_subdesbordamiento_y_completa_con_ceros() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.5; 4]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 4]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(&d[..4], &[0.5; 4]);
-        assert_eq!(&d[4..], &[0.0; 4]);
+        assert_eq!(&d[..4], &[5; 4]);
+        assert_eq!(&d[4..], &[0; 4]);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 2);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 1);
     }
@@ -198,8 +236,8 @@ mod pruebas {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
         comp.sin_mas_audio.store(true, Relaxed);
-        p.push_slice(&[0.5; 2]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 2]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
@@ -209,8 +247,8 @@ mod pruebas {
     fn nunca_lee_medio_frame() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.5; 3]); // 1.5 frames
-        let mut d = [1.0f32; 4];
+        p.push_slice(&[5; 3]); // 1.5 frames
+        let mut d = [1i32; 4];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(c.occupied_len(), 1);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
@@ -220,9 +258,9 @@ mod pruebas {
     fn callbacks_variables_se_cuentan_uno_por_uno() {
         let (mut p, mut c, comp) = preparar(8192);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.1; 4000]);
+        p.push_slice(&[1; 4000]);
         for frames in [192usize, 960, 2004] {
-            let mut d = vec![0.0f32; frames * 2];
+            let mut d = vec![0i32; frames * 2];
             llenar(&mut d, &mut c, &comp);
         }
         let f = comp.metricas.foto(Some(48_000), None, crate::diagnostico::metricas::CapacidadBackend::Cpal).salida;
@@ -238,17 +276,39 @@ mod pruebas {
     fn descartar_vacia_el_bufer_una_vez() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.5; 20]);
+        p.push_slice(&[5; 20]);
         comp.descartar.store(true, Relaxed);
-        let mut d = [1.0f32; 8];
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.0; 8]);
+        assert_eq!(d, [0; 8]);
         assert_eq!(c.occupied_len(), 0);
         assert!(!comp.descartar.load(Relaxed));
         assert_eq!(comp.metricas.frames_descartados_busqueda.load(Relaxed), 10);
         assert_eq!(comp.posicion_frames.load(Relaxed), 0);
-        p.push_slice(&[0.25; 8]);
+        p.push_slice(&[3; 8]);
         llenar(&mut d, &mut c, &comp);
         assert_eq!(comp.posicion_frames.load(Relaxed), 4);
+    }
+
+    #[test]
+    fn copia_en_tramos_largos_sin_perder_orden() {
+        // Más de un tramo interno (256): el orden y los valores se conservan
+        let (mut p, mut c, comp) = preparar(4096);
+        comp.listo.store(true, Relaxed);
+        let datos: Vec<i32> = (0..1000).map(|i| i * 7 - 3000).collect();
+        p.push_slice(&datos);
+        let mut d = vec![0i32; 1000];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, datos);
+    }
+
+    #[test]
+    fn cpal_recibe_float_escalado() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[1 << 30, -(1 << 30), i32::MAX, i32::MIN]);
+        let mut d = [9.0f32; 4];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [0.5, -0.5, 1.0, -1.0]);
     }
 }

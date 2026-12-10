@@ -244,7 +244,7 @@ mod pruebas {
     struct Resultado {
         info: crate::contratos::InfoOrigen,
         fin: FinDecodificacion,
-        muestras: Vec<f32>,
+        muestras: Vec<f64>,
         metricas: Arc<Metricas>,
         ms_decodificacion: f64,
     }
@@ -296,7 +296,7 @@ mod pruebas {
     }
 
     /// Convierte con la misma decisión que la sesión (mezclador a 48 kHz)
-    fn remuestrear(muestras: &[f32], de: u32) -> (Option<Vec<f32>>, &'static str, f64, usize) {
+    fn remuestrear(muestras: &[f64], de: u32) -> (Option<Vec<f64>>, &'static str, f64, usize) {
         let (destino, estado) = crate::remuestreo::decidir(soxr_muy_alta(), de, Some(48_000));
         let Some(mut c) = crear(soxr_muy_alta(), de, destino).unwrap() else { return (None, estado, 0.0, 0) };
         let mut salida = Vec::new();
@@ -330,11 +330,12 @@ mod pruebas {
             assert_eq!((r.muestras.len() / 2) as u64, f as u64 * 30, "{f}: frames");
             assert_eq!(r.metricas.paquetes_danados.load(Relaxed) + r.metricas.errores_decodificacion.load(Relaxed), 0);
             let mut distintas = 0;
-            let (mut el, mut der, mut pico) = (0f64, 0f64, 0f32);
+            let (mut el, mut der, mut pico) = (0f64, 0f64, 0f64);
             for (k, s) in r.muestras.iter().enumerate() {
                 let (i, c) = ((k / 2) as u64, (k % 2) as u16);
-                if s.to_bits() != a.formato.esperado_f32(a.ideal(i, c)).to_bits() { distintas += 1; }
-                if c == 0 { el += (*s as f64).powi(2) } else { der += (*s as f64).powi(2) }
+                // f64 representa exacto lo que entrega el archivo (16/24 bits o float32)
+                if *s != a.formato.esperado_f32(a.ideal(i, c)) as f64 { distintas += 1; }
+                if c == 0 { el += s.powi(2) } else { der += s.powi(2) }
                 pico = pico.max(s.abs());
             }
             assert_eq!(distintas, 0, "{f}: muestras distintas a lo escrito");
@@ -342,7 +343,7 @@ mod pruebas {
             assert!(pico < 1.0 && pico > 0.94, "{f}: pico {pico}");
             // −60 dBFS: RMS del tono ≈ 0.001/√2 (24 bits lo representa con holgura)
             let (ini, fin) = ((23 * f) as usize, (25 * f) as usize);
-            let rms = (r.muestras[ini * 2..fin * 2].iter().step_by(2).map(|x| (*x as f64).powi(2)).sum::<f64>() / (fin - ini) as f64).sqrt();
+            let rms = (r.muestras[ini * 2..fin * 2].iter().step_by(2).map(|x| x.powi(2)).sum::<f64>() / (fin - ini) as f64).sqrt();
             assert!((rms - BAJA_AMPLITUD / 2f64.sqrt()).abs() < 1e-6, "{f}: RMS baja amplitud {rms}");
         }
     }
@@ -363,12 +364,12 @@ mod pruebas {
             assert!((frames - 1_440_000).abs() <= 2, "{f}: {frames} frames");
             assert!(vaciado > 0, "{f}: el vaciado final debe entregar audio");
             // El tono de 1 kHz cerca del límite sigue a 1 kHz y con su nivel (26.5–29.5 s a 48 kHz)
-            let tramo: Vec<f32> = salida[(26_500 * 48) * 2..(29_500 * 48) * 2].iter().step_by(2).copied().collect();
+            let tramo: Vec<f64> = salida[(26_500 * 48) * 2..(29_500 * 48) * 2].iter().step_by(2).copied().collect();
             let cruces = tramo.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count() as i64;
             assert!((cruces - 6_000).abs() <= 4, "{f}: {cruces} cruces por cero (se esperaban 6000)");
-            let rms = (tramo.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / tramo.len() as f64).sqrt();
+            let rms = (tramo.iter().map(|x| x.powi(2)).sum::<f64>() / tramo.len() as f64).sqrt();
             assert!((rms - CASI_LIMITE / 2f64.sqrt()).abs() < 0.005, "{f}: RMS {rms}");
-            let pico = salida.iter().fold(0f32, |m, x| m.max(x.abs()));
+            let pico = salida.iter().fold(0f64, |m, x| m.max(x.abs()));
             assert!(pico < 1.0, "{f}: el remuestreo saturó (pico {pico})");
         }
     }
@@ -441,7 +442,7 @@ mod pruebas {
             let mut distintas = 0usize;
             for (k, s) in r.muestras.iter().enumerate() {
                 let (i, c) = ((k / 2) as u64, (k % 2) as u16);
-                if s.to_bits() != f.esperado_f32(senal_canal(i, c, FRECUENCIA)).to_bits() { distintas += 1; }
+                if *s != f.esperado_f32(senal_canal(i, c, FRECUENCIA)) as f64 { distintas += 1; }
             }
             assert_eq!(distintas, 0, "{f:?}: {distintas} muestras distintas a lo escrito");
         }
@@ -454,7 +455,7 @@ mod pruebas {
             let mut max = 0f64;
             for (k, s) in r.muestras.iter().enumerate() {
                 let ideal = senal_canal((k / 2) as u64, (k % 2) as u16, FRECUENCIA);
-                max = max.max((*s as f64 - ideal).abs());
+                max = max.max((*s - ideal).abs());
             }
             let limite = match f {
                 FormatoPrueba::Pcm16 => 0.5 / 32_768.0,
@@ -470,10 +471,10 @@ mod pruebas {
         for f in FORMATOS {
             let r = decodificar_formato(f);
             let (mut el, mut der) = (0f64, 0f64);
-            let mut pico = 0f32;
+            let mut pico = 0f64;
             for par in r.muestras.chunks_exact(2) {
-                el += (par[0] as f64).powi(2);
-                der += (par[1] as f64).powi(2);
+                el += par[0].powi(2);
+                der += par[1].powi(2);
                 pico = pico.max(par[0].abs()).max(par[1].abs());
             }
             let razon = (der / el).sqrt();
@@ -521,7 +522,7 @@ mod pruebas {
         fila("Códec detectado", celda(&|k| col[k].0.info.codec.clone().unwrap_or_default()));
         fila("Formato de muestra", celda(&|k| col[k].0.info.formato_muestra.clone().unwrap_or_default()));
         fila("Bits originales", celda(&|k| format!("{:?}", col[k].0.info.bits.unwrap_or(0))));
-        fila("PCM interno", celda(&|_| "FLOTANTE_32 estéreo".into()));
+        fila("PCM interno", celda(&|_| "FLOTANTE_64 estéreo".into()));
         fila("Frames decodificados", celda(&|k| (col[k].0.muestras.len() / 2).to_string()));
         fila("Tiempo de decodificación (PC)", celda(&|k| format!("{:.1} ms", col[k].0.ms_decodificacion)));
         fila("Remuestreo", celda(&|k| col[k].4.clone()));

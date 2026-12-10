@@ -57,8 +57,8 @@ fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
     Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into() }
 }
 
-/// Lo que entrega el decodificador para un archivo (Float32 estéreo): la referencia
-fn decodificado(bytes: &[u8], extension: &str) -> Vec<f32> {
+/// Lo que entrega el decodificador para un archivo (f64 estéreo, antes de cuantizar)
+fn decodificado_f64(bytes: &[u8], extension: &str) -> Vec<f64> {
     let f = fuente(0, bytes.to_vec(), extension);
     let mut a = decodificador::abrir(f.lector, extension).unwrap();
     let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA));
@@ -74,15 +74,24 @@ fn decodificado(bytes: &[u8], extension: &str) -> Vec<f32> {
     salida
 }
 
-/// Lo que produce el remuestreador para una pista completa (con su vaciado)
-fn remuestreado(pcm: &[f32], r: Remuestreador, de: u32, a: u32) -> Vec<f32> {
+/// La referencia: lo decodificado convertido a entero de 32 bits como lo hace el motor
+fn decodificado(bytes: &[u8], extension: &str) -> Vec<i32> {
+    let mut v = Vec::new();
+    crate::contratos::cuantizar_i32(&decodificado_f64(bytes, extension), &mut v);
+    v
+}
+
+/// Lo que produce el remuestreador para una pista completa (con su vaciado), en 32 bits
+fn remuestreado(pcm: &[f64], r: Remuestreador, de: u32, a: u32) -> Vec<i32> {
     let mut c = crate::remuestreo::crear(r, de, a).unwrap().unwrap();
     let mut out = Vec::new();
     for bloque in pcm.chunks(4096) {
         c.procesar(bloque, &mut out).unwrap();
     }
     c.vaciar(&mut out).unwrap();
-    out
+    let mut v = Vec::new();
+    crate::contratos::cuantizar_i32(&out, &mut v);
+    v
 }
 
 // ---------- Salida simulada ----------
@@ -90,7 +99,7 @@ fn remuestreado(pcm: &[f32], r: Remuestreador, de: u32, a: u32) -> Vec<f32> {
 /// Una apertura de la salida y lo que consumió
 struct Apertura {
     frecuencia: u32,
-    consumido: Vec<f32>,
+    consumido: Vec<i32>,
     /// Veces que la sesión puso la salida en reposo / la volvió a arrancar
     reposos: usize,
     reanudaciones: usize,
@@ -134,8 +143,8 @@ impl Drop for FlujoSimulado {
 }
 
 /// Callbacks de 480 frames cada 2 ms (≈ 5 veces el tiempo real a 48 kHz)
-fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>) -> impl FnMut(Peticion, HeapCons<f32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
-    move |p: Peticion, mut cons: HeapCons<f32>, comp: Arc<Compartido>| {
+fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>) -> impl FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    move |p: Peticion, mut cons: HeapCons<i32>, comp: Arc<Compartido>| {
         let indice = {
             let mut r = reg.lock().unwrap();
             r.push(Apertura { frecuencia: p.frecuencia, consumido: Vec::new(), reposos: 0, reanudaciones: 0 });
@@ -145,7 +154,7 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>) -> impl FnMut
         let pausada = Arc::new(AtomicBool::new(false));
         let (parar_h, reg_h, pausada_h) = (parar.clone(), reg.clone(), pausada.clone());
         let hilo = std::thread::spawn(move || {
-            let mut d = vec![0.0f32; 480 * 2];
+            let mut d = vec![0i32; 480 * 2];
             while !parar_h.load(Relaxed) {
                 if pausada_h.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(2));
@@ -215,7 +224,7 @@ fn sin_remuestreo() -> Arc<Sesion> {
 
 const SOXR: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false };
 
-fn comparar(obtenido: &[f32], esperado: &[f32], que: &str) {
+fn comparar(obtenido: &[i32], esperado: &[i32], que: &str) {
     assert_eq!(obtenido.len(), esperado.len(), "{que}: {} frames obtenidos, {} esperados", obtenido.len() / 2, esperado.len() / 2);
     if let Some(i) = obtenido.iter().zip(esperado).position(|(a, b)| a != b) {
         panic!("{que}: difiere en la muestra {i} (frame {}): {} ≠ {}", i / 2, obtenido[i], esperado[i]);
@@ -238,7 +247,7 @@ fn gapless_misma_frecuencia_es_continuo_muestra_por_muestra() {
     assert_eq!(r[0].frecuencia, 44_100);
     comparar(&r[0].consumido, &esperado, "A+B");
     // Ningún cero: el patrón nunca vale 0, así que no hubo silencio agregado
-    assert!(r[0].consumido.iter().all(|x| *x != 0.0));
+    assert!(r[0].consumido.iter().all(|x| *x != 0));
     assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
     assert_eq!(s.estado(), EstadoPipeline::Completado);
     assert_eq!(s.token_actual.load(Relaxed), 2);
@@ -258,7 +267,7 @@ fn gapless_misma_frecuencia_es_continuo_muestra_por_muestra() {
 fn tres_pistas_cortas_seguidas_sin_huecos() {
     // Pistas más cortas que el búfer: varias fronteras pendientes a la vez
     let pistas: Vec<Vec<u8>> = (0..3).map(|i| wav(48_000, 9_000 + i * 1_000, i as i32 * 101, None)).collect();
-    let esperado: Vec<f32> = pistas.iter().flat_map(|p| decodificado(p, "wav")).collect();
+    let esperado: Vec<i32> = pistas.iter().flat_map(|p| decodificado(p, "wav")).collect();
     let s = sin_remuestreo();
     s.preparar_siguiente(fuente(2, pistas[1].clone(), "wav"));
     let (reg, h) = arrancar(&s, fuente(1, pistas[0].clone(), "wav"), Some(48_000));
@@ -301,7 +310,7 @@ fn con_remuestreo_las_frecuencias_distintas_siguen_siendo_gapless() {
     // A ya está a 48 kHz (no se convierte); B está a 44.1 kHz y SoXr la lleva a 48 kHz
     let (a, b) = (wav(48_000, 30_000, 3, None), wav(44_100, 30_000, 4, None));
     let ea = decodificado(&a, "wav");
-    let eb = remuestreado(&decodificado(&b, "wav"), SOXR, 44_100, 48_000);
+    let eb = remuestreado(&decodificado_f64(&b, "wav"), SOXR, 44_100, 48_000);
     let s = Sesion::nueva(Backend::AAudio, false, SOXR);
     s.preparar_siguiente(fuente(2, b, "wav"));
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
