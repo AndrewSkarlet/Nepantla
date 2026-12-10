@@ -64,3 +64,5 @@ detener y la pista siguiente lista).
 | `PLAN_NO_LLEGO` | El plan no llegó en 3 s: la sesión siguió sin plan (frecuencia del archivo o del mezclador). |
 | `remuestreo.muestras_saturadas`, `remuestreo.pico`, `remuestreo.pico_dbfs` | De la pista que suena: muestras recortadas y pico, medidos en f64 justo antes de convertir a 32 bits (después de SoXR y del margen si hay remuestreo). Solo lectura. |
 | `metricas.nivel` | Lo mismo para toda la sesión: `muestras_saturadas` (suma), `pico` y `pico_dbfs` (máximo). Va en el informe exportado. |
+| `ganancia` (foto) / `remuestreo.ganancia` | ReplayGain de la pista que suena: `modo` (`ALBUM`/`PISTA`/`APAGADO`), `origen` (`ETIQUETA_ALBUM`, `ETIQUETA_PISTA`, `ANALISIS_ALBUM`, `ANALISIS_PISTA`, `NINGUNO`, `APAGADO`), `ganancia_db` aplicada, `base_db` (fuente llevada a la referencia), `preamp_db`, `referencia_lufs`, `pico` conocido, `limitada_por_pico`, `tiene_etiquetas`, `fuente`. Se aplica en f64 antes del margen y del remuestreo. |
+| `GANANCIA_APLICADA` | Al configurar cada pista: la ganancia de ReplayGain y su origen (o por qué no hay). |
