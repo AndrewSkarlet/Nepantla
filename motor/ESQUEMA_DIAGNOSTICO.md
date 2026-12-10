@@ -47,3 +47,15 @@ al reanudar o al buscar). Si Android no la vuelve a arrancar: `ERROR_SALIDA` y `
 (la app abre una sesión nueva en la misma posición). El hilo de la sesión ya no sondea cada 2–3 ms: espera
 con condición (20 ms sonando con el búfer lleno, 250 ms en pausa; lo despiertan pausa, reanudar, buscar,
 detener y la pista siguiente lista).
+
+## Motor 0.5.0: plan de salida, f64 y salida en 32 bits
+
+| Campo / evento | Qué es |
+|---|---|
+| `ruta_salida` (foto) | Ruta activa: `ruta` (`DIRECTA`, `MEZCLADOR` o `SIN_PLAN`), `frecuencia` de salida, `formato` aceptado (`ENTERO_32`), `rendimiento`, `volumen` (`HARDWARE` en la directa, `SISTEMA_EN_EL_MEZCLADOR` en el mezclador), `frecuencia_directa` (`FIJA_384` / `POR_FAMILIA`), `alterna` (true si Android rechazó la directa), `dispositivo`, `dispositivo_id`. |
+| `salida.uso`, `salida.contenido` | Uso y tipo de contenido con que quedó el flujo AAudio (se pide siempre `MEDIA` / `MUSICA`). null en Android < 9 o con cpal. |
+| `pcm.precision_procesamiento` | `FLOTANTE_64`. La conversión final a `ENTERO_32` aparece en `conversiones`. |
+| `RUTA_ALTERNA` | Android rechazó la ruta directa: la pista se reconfiguró al mezclador. |
+| `SALIDA_REINTENTO` | Android rechazó baja latencia: se reintentó sin FAST. |
+| `ESPERA_LIBERACION_SALIDA` | Se esperó (ms) a que Android liberara la salida directa anterior antes de abrir otra. |
+| `MUESTRAS_SATURADAS` | Una pista traía muestras sobre escala completa: se recortaron al convertir a 32 bits. |
