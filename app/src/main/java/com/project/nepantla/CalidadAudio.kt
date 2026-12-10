@@ -126,10 +126,41 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
         .also { cacheInfo[id] = it }
 }
 
+// ---------- Ruta de salida activa (0.12.0, bloque 3) ----------
+//
+// La escribe el reproductor con lo que informa Nepantla Core (foto «ruta_salida»).
+// null = no se sabe (ExoPlayer, o sin sesión de Core).
+object RutaSalidaActual {
+    var texto by mutableStateOf<String?>(null)
+        private set
+
+    fun actualizar(ruta: org.json.JSONObject?) {
+        texto = textoRuta(ruta)
+    }
+
+    fun limpiar() { texto = null }
+}
+
+// «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
+fun textoRuta(ruta: org.json.JSONObject?): String? {
+    if (ruta == null) return null
+    val nombre = when (ruta.optString("ruta")) {
+        "DIRECTA" -> "Directa"
+        "MEZCLADOR" -> "Mezclador"
+        else -> return null
+    }
+    val hz = ruta.optInt("frecuencia")
+    return buildString {
+        append(nombre)
+        if (hz > 0) append(" ").append(textoKhz(hz))
+        if (ruta.optBoolean("alterna")) append(" · alterna")
+    }
+}
+
 // ---------- Ajustes del motor de audio ----------
 //
-// Por ahora se cambian a mano en Ajustes para probar la interfaz. Cuando exista
-// el motor (decodificador propio), él escribirá salidaDirecta según la ruta real.
+// «Salida directa (prueba)» solo cambia el texto de la píldora cuando suena ExoPlayer:
+// con Nepantla Core la píldora muestra la ruta real (RutaSalidaActual).
 object AjustesAudio {
     // Muestra la ruta de salida (BitPerfect…) en vez del formato del archivo
     var modoAvanzado by mutableStateOf(false)
@@ -162,9 +193,22 @@ object AjustesAudio {
         get() = if (motor == MotorReproduccion.NEPANTLA && MotorNepantla.disponible) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER
 
     // Remuestreo del motor Nepantla cuando reproduce para toda la app.
-    // Predeterminado: SoXr Muy alta, fase lineal (se puede cambiar en Ajustes).
+    // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR
+    // de calidad alta o muy alta (se elige en Ajustes).
     var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
         private set
+
+    // «Frecuencia en salida directa»: 384 kHz fijos (predeterminado) o por familia
+    var frecuenciaDirecta by mutableStateOf(ReglaSalida.FrecuenciaDirecta.FIJA_384)
+        private set
+
+    fun cambiarFrecuenciaDirecta(valor: ReglaSalida.FrecuenciaDirecta) {
+        if (valor == frecuenciaDirecta) return
+        frecuenciaDirecta = valor
+        prefs?.edit()?.putString(CLAVE_FRECUENCIA_DIRECTA, valor.clave)?.apply()
+        // El reproductor vuelve a calcular el plan y, si cambió, reabre en la misma posición
+        PropiedadesAudio.refrescar()
+    }
 
     // Opciones de desarrollador (dan acceso al Laboratorio)
     var opcionesDesarrollador by mutableStateOf(false)
@@ -209,10 +253,11 @@ object AjustesAudio {
         // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
         // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
         motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))
-        remuestreo = leerRemuestreo(
+        remuestreo = soxrParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
-        )
+        ))
+        frecuenciaDirecta = ReglaSalida.FrecuenciaDirecta.desdeClave(p.getString(CLAVE_FRECUENCIA_DIRECTA, null))
         opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
     }
 
@@ -234,7 +279,8 @@ object AjustesAudio {
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
         val inicio = if (modoAvanzado) {
-            if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
+            // Con Nepantla Core, la ruta real; si no, el texto de prueba del interruptor
+            RutaSalidaActual.texto ?: if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
         } else info.formato
         return listOf(inicio, info.detalle).filter { it.isNotEmpty() }.joinToString(" · ")
     }

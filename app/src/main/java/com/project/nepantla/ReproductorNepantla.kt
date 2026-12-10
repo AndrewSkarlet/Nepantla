@@ -89,6 +89,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Recuperaciones por salida perdida en los últimos segundos (para no entrar en bucle)
     private val recuperaciones = ArrayDeque<Long>()
 
+    // ----- Plan de salida (0.12.0, bloque 3) -----
+    // Con qué plan arrancó la sesión propia y con qué versión de los dispositivos se calculó
+    private var planSesion: ReglaSalida.Plan? = null
+    private var generacionPlan = -1
+
+    // Lo detectado está en caché: solo pregunta a Android la primera vez y tras un cambio de dispositivo
+    private fun planActual(): ReglaSalida.Plan? =
+        runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta) }.getOrNull()
+
     // ----- Foco de audio y audífonos desconectados -----
     private val alCambiarFoco = AudioManager.OnAudioFocusChangeListener { cambio ->
         if (cambio == AudioManager.AUDIOFOCUS_LOSS || cambio == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
@@ -154,6 +163,21 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
+        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"))
+        // ¿Cambió un dispositivo de salida (o el ajuste de frecuencia directa)? Si la salida que
+        // toca es otra, se reabre en la misma posición (respetando la pausa)
+        val generacion = PropiedadesAudio.generacion.value
+        if (generacion != generacionPlan && !e.optBoolean("salida_desconectada") &&
+            e.optString("estado") in setOf("REPRODUCIENDO", "EN_PAUSA", "LLENANDO_BUFER")
+        ) {
+            generacionPlan = generacion
+            val nuevo = planActual()
+            if (nuevo != null && !nuevo.mismaSalidaQue(planSesion)) {
+                reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.ruta ?: "?"} → ${nuevo.ruta}")
+                invalidateState()
+                return
+            }
+        }
         val dur = e.largoONulo("duracion_ms")
         lista.getOrNull(indice)?.let { if (dur != null && it.duracionMs != dur) it.duracionMs = dur }
         // 2) Errores de pista nuevos (preparación o decodificación)
@@ -399,6 +423,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             return
         }
         recuperaciones.addLast(ahora)
+        // El dispositivo cambió: lo detectado antes ya no vale (el plan se vuelve a calcular)
+        PropiedadesAudio.refrescar()
         // La desconexión la produce el sistema; la reapertura la hace el reproductor solo
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.ADVERTENCIA, "RECUPERACION_SALIDA",
             "La salida de audio se perdió; se reabre en ${posicionMs} ms", OrigenDiag.AUTOMATICO,
@@ -446,7 +472,18 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         terminado = false
         siguientePedido = null
         val token = nuevoToken(el)
-        val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO, exclusivo = false, remuestreo = configRemuestreo(), token = token)
+        // Plan de salida del detector: directa (cable, línea, USB con perfil > 192 kHz) o mezclador
+        val generacion = PropiedadesAudio.generacion.value
+        val plan = planActual()
+        planSesion = plan
+        generacionPlan = generacion
+        plan?.let {
+            DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
+                "Ruta ${it.ruta.name.lowercase()}: ${it.motivo}", OrigenDiag.AUTOMATICO,
+                org.json.JSONObject(it.aJson()))
+        }
+        val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO, exclusivo = false,
+            remuestreo = configRemuestreo(), token = token, plan = plan?.aJson() ?: "")
         if (error != null) {
             // Ni siquiera se pudo pasar el archivo al motor (Android no lo abrió)
             RegistroErrores.anotar(context, "Motor Nepantla no pudo abrir «${el.item.mediaMetadata.title}»: $error")
@@ -626,6 +663,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun handleStop(): ListenableFuture<*> {
         cerrarSesion("DETENIDO")
+        RutaSalidaActual.limpiar()
         preparado = false
         playWhenReady = false
         return Futures.immediateVoidFuture()
@@ -635,6 +673,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         principal.removeCallbacks(sondeo)
         DiagnosticoReproduccion.resolverToken = null
         cerrarSesion("LIBERADO")
+        RutaSalidaActual.limpiar()
         runCatching { context.unregisterReceiver(receptorRuido) }
         audioManager?.abandonAudioFocusRequest(solicitudFoco)
         return Futures.immediateVoidFuture()
