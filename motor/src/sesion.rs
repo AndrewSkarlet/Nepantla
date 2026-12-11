@@ -1053,6 +1053,8 @@ struct PistaConfigurada {
     tramo_previo: Option<TramoPrevio>,
     /// Limitador, nivel y paso a 32 bits; puede venir de la pista anterior (gapless)
     nivelador: Option<Nivelador>,
+    /// Salida de 16 bits (perfil eficiente) con dither TPDF
+    dither_16: bool,
     /// Terminó bien y su remuestreador aún guarda la cola del filtro: se vacía cuando se
     /// sepa qué sigue (si la siguiente continúa con el mismo remuestreador, no se vacía)
     vaciado_pendiente: bool,
@@ -1196,7 +1198,10 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         }
         PoliticaCanales::EstereoDirecto => {}
     }
-    s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO, "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+    // Perfil eficiente: la salida es de 16 bits
+    let salida_16 = s.plan().is_some_and(|p| p.formato() == crate::salida::codigos::FORMATO_I16);
+    s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO,
+        format!("PCM interno: FLOTANTE_64 estéreo entrelazado; salida {}", if salida_16 { "ENTERO_16" } else { "ENTERO_32" }),
         serde_json::to_value(&pcm).ok());
     if ganancia.activa() {
         conversiones.push(format!("ReplayGain {:+.2} dB en f64 ({})", ganancia.ganancia_db, ganancia.describir_origen()).replace('-', "−"));
@@ -1210,8 +1215,16 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     if let Some(c) = &convertidor {
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
-    conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
-    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false }
+    // A 16 bits hace falta dither salvo que el audio ya sea de 16 bits y nada lo cambie
+    // (entonces el paso es exacto y el dither solo agregaría ruido)
+    let exacto_16 = info.bits.is_some_and(|b| b <= 16) && convertidor.is_none() && downmix.is_none() && !ganancia.activa();
+    let dither_16 = salida_16 && !exacto_16;
+    conversiones.push(match (salida_16, dither_16) {
+        (false, _) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
+        (true, true) => "Float64 → Entero 16 con dither TPDF (perfil eficiente; piso de ruido ~−98 dBFS)".into(),
+        (true, false) => "Float64 → Entero 16 exacto, sin dither (el audio ya es de 16 bits y no se procesa)".into(),
+    });
+    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16 }
 }
 
 /// Margen y limitador (corrección 3): solo con remuestreo. Si ReplayGain ya baja la
@@ -1427,6 +1440,8 @@ struct Nivelador {
     pico_previo: f64,
     /// Suma de cuadrados, muestras y muestras a la última publicación (RMS de la pista)
     energia: (f64, u64, u64),
+    /// Salida de 16 bits con dither TPDF (perfil eficiente, si el audio se procesa)
+    dither: Option<crate::contratos::DitherTpdf>,
 }
 
 impl Nivelador {
@@ -1444,6 +1459,7 @@ impl Nivelador {
             limitadas_reportadas: 0,
             pico_previo: 0.0,
             energia: (0.0, 0, 0),
+            dither: p.dither_16.then(crate::contratos::DitherTpdf::default),
         }
     }
 
@@ -1498,7 +1514,10 @@ impl Nivelador {
             None => datos,
         };
         s.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
-        let (sat, pico, cuadrados) = crate::contratos::cuantizar_i32_con_nivel(datos, &mut self.enteros);
+        let (sat, pico, cuadrados) = match self.dither.as_mut() {
+            Some(d) => crate::contratos::cuantizar_i16_tpdf_con_nivel(datos, &mut self.enteros, d),
+            None => crate::contratos::cuantizar_i32_con_nivel(datos, &mut self.enteros),
+        };
         s.metricas.registrar_nivel(sat, pico);
         s.metricas.registrar_energia(cuadrados, datos.len() as u64);
         self.energia.0 += cuadrados;
