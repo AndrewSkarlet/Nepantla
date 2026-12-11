@@ -180,9 +180,21 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             if (!pantallaApagada) activarSondeo()
         }
     }
+    // Reconexión del mismo dispositivo (pruebas de la #7.20)
+    private val reconexion = ReconexionSalida()
+    private fun dispositivoEnCache(): Pair<String?, Int?> =
+        PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.dispositivo
+            ?.let { it.optString("nombre_mostrado").ifBlank { it.optString("nombre") } to it.optInt("tipo_codigo") } ?: (null to null)
+
     private val receptorRuido = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
-            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                // Todavía en caché: el que se va (la detección se refresca después)
+                val (nombre, tipo) = dispositivoEnCache()
+                val sonaba = playWhenReady
+                pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
+                if (sonaba) reconexion.desconectado(nombre, tipo, ahora())
+            }
         }
     }
 
@@ -285,6 +297,21 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 val nuevo = calcularPlan()
                 principal.post {
                     if (!liberado && sesionPropia == sesion && nuevo != null && !nuevo.mismaSalidaQue(planSesion)) {
+                        // ¿Volvió el mismo dispositivo que se acababa de ir? Se reabre en él y, si
+                        // la pausa fue por la desconexión, sigue sonando
+                        val (nombre, tipo) = dispositivoEnCache()
+                        val seguir = reconexion.pausaPorDesconexion
+                        if (reconexion.reconectado(nombre, tipo, ahora())) {
+                            avisar("Reconectado: $nombre")
+                            DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "RECONEXION_SALIDA",
+                                "El mismo dispositivo volvió: $nombre", OrigenDiag.AUTOMATICO)
+                            if (seguir && !playWhenReady) {
+                                reconexion.ordenDelUsuario()
+                                motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+                                playWhenReady = true
+                                pedirFoco()
+                            }
+                        }
                         reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.ruta ?: "?"} → ${nuevo.ruta}")
                         invalidateState()
                     }
@@ -810,6 +837,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return MedidorHiloPrincipal.medir("reproducir_pausar") {
             this.playWhenReady = playWhenReady
             motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
+            reconexion.ordenDelUsuario()
+            // Sonará por el altavoz porque se acaban de ir los audífonos: que no sea sorpresa
+            if (playWhenReady && reconexion.avisarAltavoz(dispositivoEnCache().second, ahora())) avisar("Sonando por el altavoz")
             if (playWhenReady) {
                 if (terminado) { indice = 0; posicionMs = 0; terminado = false }
                 if (preparado && sesionViva()) { MotorNepantla.pausar(false); pedirFoco(); activarSondeo() }

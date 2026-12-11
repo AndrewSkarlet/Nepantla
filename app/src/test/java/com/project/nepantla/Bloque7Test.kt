@@ -172,3 +172,50 @@ class PerfilEficienteTest {
         assertEquals(ReglaSalida.PerfilSalida.CALIDAD, ReglaSalida.PerfilSalida.desdeClave(null))
     }
 }
+
+// Pruebas de la #7.20: el mismo dispositivo vuelve antes de 30 s; play en el altavoz
+class ReconexionSalidaTest {
+    @Test
+    fun elMismoVuelveATiempo() {
+        val r = ReconexionSalida()
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 1_000)
+        org.junit.Assert.assertTrue(r.pausaPorDesconexion)
+        org.junit.Assert.assertFalse("otro dispositivo", r.reconectado("Galaxy Buds", 8, 5_000))
+        org.junit.Assert.assertTrue(r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 20_000))
+        org.junit.Assert.assertFalse("solo una vez", r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 21_000))
+    }
+
+    @Test
+    fun despuesDe30sYaNo() {
+        val r = ReconexionSalida()
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
+        org.junit.Assert.assertFalse(r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 31_000))
+    }
+
+    @Test
+    fun playEnElAltavozAvisaUnaVez() {
+        val r = ReconexionSalida()
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
+        r.ordenDelUsuario()
+        org.junit.Assert.assertFalse(r.pausaPorDesconexion)
+        org.junit.Assert.assertFalse("en otros audífonos no", r.avisarAltavoz(ReglaSalida.AUDIFONOS_CABLE, 2_000))
+        org.junit.Assert.assertTrue(r.avisarAltavoz(ReglaSalida.ALTAVOZ, 2_000))
+        org.junit.Assert.assertFalse(r.avisarAltavoz(ReglaSalida.ALTAVOZ, 3_000))
+    }
+
+    @Test
+    fun elAltavozNoCuentaComoDesconexion() {
+        val r = ReconexionSalida()
+        r.desconectado("Altavoz", ReglaSalida.ALTAVOZ, 0)
+        org.junit.Assert.assertNull(r.ido)
+    }
+
+    @Test
+    fun elPlanLlevaElDispositivo() {
+        val p = ReglaSalida.plan(emptyList(), 48_000, ReglaSalida.USB_DIADEMA, ReglaSalida.FrecuenciaDirecta.FIJA_384)
+        val earpods = p.copy(dispositivoId = 255)
+        assertEquals(255, JSONObject(earpods.aJson()).getInt("dispositivo_id"))
+        org.junit.Assert.assertFalse("otro dispositivo reabre", earpods.mismaSalidaQue(p.copy(dispositivoId = 2)))
+        org.junit.Assert.assertTrue(earpods.mismaSalidaQue(p.copy(dispositivoId = 255)))
+    }
+}
