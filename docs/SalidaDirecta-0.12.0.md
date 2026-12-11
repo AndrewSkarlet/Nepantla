@@ -407,6 +407,17 @@ portada, se usa la de su carpeta (cover, folder, front…) donde la app la puede
 **Motor (#7.9).** El limitador tiene un camino rápido en reposo (idéntico muestra por
 muestra): de 249× a 884× en la PC a 384 kHz, donde costaba tanto como SoXR.
 
+**Revisiones del motor (#7.11–#7.19).** El vigilante ya no cuenta la espera de la pista
+siguiente; libsoxr tiene candados de verdad (su caché global de FFT se corrompía con dos
+remuestreadores en hilos distintos: era la falla intermitente de las pruebas); pistas con la
+misma frecuencia siguen con el mismo SoXR y limitador (frontera continua); descriptores que no
+se fugan; vigilante, hilo de la sesión y decodificador despiertan mucho menos; ReplayGain de APE
+y WavPack sin extensión; análisis de sonoridad cancelable y en espera mientras suena DSD o APE.
+Nuevo perfil «Eficiente» (Ajustes › Perfil de salida): siempre el mezclador, 16 bits, modo de
+ahorro de energía y Android remuestrea (Core solo baja lo que pasa de 192 kHz). Sin grabar una
+sesión, el sondeo usa un estado ligero y baja a 1 vez por segundo con la pantalla apagada;
+grabando, todo sigue como antes.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
