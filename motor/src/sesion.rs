@@ -1141,11 +1141,8 @@ fn preparar_tramo(s: &Sesion, abierto: &mut Abierto, seguir: &dyn Fn() -> bool) 
         if !seguir() {
             return (None, metricas);
         }
-        a_estereo_con_ganancia(m, *c, downmix.as_ref(), rg, &mut estereo);
+        a_estereo_con_ganancia(m, *c, downmix.as_ref(), rg, margen, &mut estereo);
         frames_entrada += (estereo.len() / 2) as u64;
-        for v in estereo.iter_mut() {
-            *v *= margen;
-        }
         if convertidor.procesar(&estereo, &mut salida).is_err() {
             return (None, metricas);
         }
@@ -1398,15 +1395,18 @@ fn pico_abs(v: &[f64]) -> f64 {
 
 /// Antes de convertir: a estéreo (downmix ITU o duplicado) y ReplayGain en f64. La usan la
 /// sesión y el hilo que prepara la pista siguiente (bloque 7, punto 2): mismo resultado.
-fn a_estereo_con_ganancia(muestras: &[f64], canales: usize, downmix: Option<&crate::contratos::Downmix>, rg: f64, estereo: &mut Vec<f64>) {
+/// `margen`: el de antes de remuestrear (1.0 sin remuestreo). ReplayGain y margen van en una
+/// sola pasada, en el mismo orden de siempre ((x·rg)·margen: el resultado no cambia)
+fn a_estereo_con_ganancia(muestras: &[f64], canales: usize, downmix: Option<&crate::contratos::Downmix>, rg: f64, margen: f64, estereo: &mut Vec<f64>) {
     match downmix {
         Some(d) if canales == d.canales() => d.aplicar(muestras, estereo),
         _ => { a_estereo(muestras, canales, estereo); }
     }
-    if rg != 1.0 {
-        for v in estereo.iter_mut() {
-            *v *= rg;
-        }
+    match (rg != 1.0, margen != 1.0) {
+        (true, true) => for v in estereo.iter_mut() { *v = *v * rg * margen; },
+        (true, false) => for v in estereo.iter_mut() { *v *= rg; },
+        (false, true) => for v in estereo.iter_mut() { *v *= margen; },
+        (false, false) => {}
     }
 }
 
@@ -1630,15 +1630,14 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     return true;
                 }
             };
-            a_estereo_con_ganancia(muestras, canales, downmix, rg, &mut estereo);
+            // El margen solo con remuestreo
+            let m = if convertidor.is_some() { margen } else { 1.0 };
+            a_estereo_con_ganancia(muestras, canales, downmix, rg, m, &mut estereo);
             sesion.metricas.conversion_entrada.fetch_add((estereo.len() / 2) as u64, Relaxed);
             let datos: &[f64] = match convertidor.as_mut() {
                 Some(c) => {
                     convertido.clear();
                     let t = Instant::now();
-                    for v in estereo.iter_mut() {
-                        *v *= margen;
-                    }
                     if let Err(e) = c.procesar(&estereo, &mut convertido) {
                         error_conversion = Some(e);
                         return false;

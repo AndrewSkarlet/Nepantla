@@ -89,6 +89,11 @@ pub trait MuestraSalida: Copy {
     fn desde_i32(v: i32) -> Self;
     /// Multiplica por una ganancia entre 0 y 1 (fundidos de una búsqueda)
     fn escalar(self, g: f64) -> Self;
+    /// Saca del búfer y convierte; devuelve las muestras copiadas
+    #[inline]
+    fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
+        copiar(destino, consumidor)
+    }
 }
 
 impl MuestraSalida for i32 {
@@ -97,6 +102,11 @@ impl MuestraSalida for i32 {
     fn desde_i32(v: i32) -> Self { v }
     #[inline]
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as i32 }
+    /// Mismo formato que el búfer: directo, sin tramo intermedio
+    #[inline]
+    fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
+        consumidor.pop_slice(destino)
+    }
 }
 
 /// Perfil eficiente: entero de 16 bits (redondeo de los 16 bits altos, con saturación)
@@ -159,7 +169,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
             let n = (c.fundido_frames.load(Relaxed) as usize)
                 .min(consumidor.occupied_len() / 2)
                 .min(destino.len() / 2);
-            fundidos = copiar(&mut destino[..n * 2], consumidor) / 2;
+            fundidos = T::copiar_desde(&mut destino[..n * 2], consumidor) / 2;
             fundir(&mut destino[..fundidos * 2], |i| 1.0 - (i + 1) as f64 / fundidos as f64);
         }
         destino[fundidos * 2..].fill(T::SILENCIO);
@@ -182,7 +192,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
     let a_leer = disponibles.min(destino.len() & !1);
-    let leidos = copiar(&mut destino[..a_leer], consumidor);
+    let leidos = T::copiar_desde(&mut destino[..a_leer], consumidor);
     // Fundido de entrada tras una búsqueda
     let rampa = c.rampa_entrada.load(Relaxed) as usize;
     if rampa > 0 && leidos > 0 {
