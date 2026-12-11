@@ -1445,3 +1445,20 @@ fn el_evento_del_decodificador_dice_cual_es() {
         }
     }
 }
+
+/// Bloque 6, punto 12: nivel RMS de la salida (pista y sesión), además del pico
+#[test]
+fn nivel_rms_de_la_salida() {
+    // Seno de 1 kHz a 0.25 (−12.04 dBFS de pico): RMS = 0.25/√2 → −15.05 dBFS
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, crate::propios::pruebas::archivo_lento(48_000, 48_000, 2, 0), "prueba"), Some(48_000));
+    esperar_fin(&s, h);
+    let f = s.foto();
+    let esperado = 20.0 * (0.25f64 / 2f64.sqrt()).log10();
+    let pista = f["remuestreo"]["rms_dbfs"].as_f64().unwrap();
+    let sesion = f["metricas"]["nivel"]["rms_dbfs"].as_f64().unwrap();
+    assert!((pista - esperado).abs() < 0.01, "pista {pista:.3}");
+    assert!((sesion - esperado).abs() < 0.01, "sesión {sesion:.3}");
+    assert!((f["remuestreo"]["pico_dbfs"].as_f64().unwrap() - 20.0 * 0.25f64.log10()).abs() < 0.01);
+    assert_eq!(crate::diagnostico::metricas::rms_dbfs(0.0, 10), None, "silencio");
+}

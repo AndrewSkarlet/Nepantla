@@ -284,3 +284,7 @@ fun textoUsoAndroid(lista: List<JSONObject>, dispositivoId: Int?): String {
 fun textoFormatoNoCompatible(mensaje: String): String =
     mensaje.lineSequence().firstOrNull { it.startsWith("Formato no compatible") }?.substringBefore(" (Symphonia")?.trim()
         ?: "Formato no compatible"
+
+// Nivel RMS de la salida (bloque 6), medido en el mismo punto que el pico
+fun textoRmsSalida(pista: JSONObject?, sesion: JSONObject?): String =
+    "Pista: ${textoDbfs(pista?.decimalONulo("rms_dbfs"))} · Sesión: ${textoDbfs(sesion?.decimalONulo("rms_dbfs"))}"

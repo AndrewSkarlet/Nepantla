@@ -78,3 +78,5 @@ detener y la pista siguiente lista).
 | `origen.posiciones_canales` | Posiciones que declara el archivo («FL FR FC LFE BL BR»); null si solo se conoce la cantidad. |
 | `DOWNMIX_MULTICANAL` | Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (centro y envolventes −3 dB, centro trasero −6 dB, LFE descartado), normalizado para no saturar (5.1: −7.66 dB). Reemplaza a `MULTICANAL_REDUCIDO`. |
 | DSD | `origen.frecuencia` es la del PCM tras el diezmado (352.8 o 384 kHz); `origen.formato_muestra` dice el DSD y su frecuencia de 1 bit. |
+| `remuestreo.rms_dbfs`, `metricas.nivel.rms_dbfs` | Bloque 6: nivel RMS de la salida de la pista y de toda la sesión, medido en el mismo punto que el pico (justo antes de 32 bits). 10·log10 de la media de los cuadrados: un seno a escala completa da −3.01 dBFS. |
+| `SESION_ATORADA`, `HILO_NO_TERMINO` | Bloque 6: la sesión no avanzó en 8 s fuera de pausa y se canceló; el hilo de una sesión no terminó en 3 s al detenerla. |
