@@ -60,8 +60,8 @@ pub struct Abierto {
     pub replaygain: crate::replaygain::EtiquetasRg,
     /// Lo que pidió la app para esta pista (ajustes de ReplayGain y su análisis guardado)
     pub peticion_ganancia: Option<crate::replaygain::PeticionGanancia>,
-    pub formato: Box<dyn FormatReader + 'static>,
-    pub decodificador: Box<dyn AudioDecoder>,
+    /// Symphonia (contenedor + códec) o un decodificador propio (APE, WavPack, DSD)
+    pub lector: Lector,
     pub info: InfoOrigen,
     pub pista: u32,
     pub base_tiempo: Option<TimeBase>,
@@ -70,6 +70,11 @@ pub struct Abierto {
     /// el motor nunca los inventa.
     pub retardo_codificador: Option<u32>,
     pub relleno_codificador: Option<u32>,
+}
+
+pub enum Lector {
+    Symphonia { formato: Box<dyn FormatReader + 'static>, decodificador: Box<dyn AudioDecoder> },
+    Propio(Box<dyn crate::propios::FuentePropia>),
 }
 
 /// Lo que el decodificador entrega a la sesión
@@ -86,6 +91,10 @@ pub const SIN_BUSQUEDA: u64 = u64::MAX;
 
 /// Abre el archivo, detecta el formato y crea el decodificador
 pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+    // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
+    if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
+        return abrir_propio(tipo, fuente, extension);
+    }
     // WAV: Symphonia no expone su bloque id3 (ReplayGain); se lee antes y se vuelve al inicio
     let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     let flujo = MediaSourceStream::new(fuente, Default::default());
@@ -160,7 +169,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
     let replaygain = crate::replaygain::combinar(etiquetas_replaygain(&mut formato), rg_extra);
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
-        formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base,
+        lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
     })
 }
@@ -173,6 +182,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("wav", "WAV (PCM / float / ADPCM)"), ("wave", "WAV"), ("aif", "AIFF"), ("aiff", "AIFF"), ("aifc", "AIFF-C"), ("caf", "CAF"),
     ("ogg", "Ogg Vorbis / Opus / FLAC"), ("oga", "Ogg Vorbis / Opus / FLAC"), ("opus", "Opus (libopus)"),
     ("mka", "Matroska (FLAC, Vorbis, Opus, AAC…)"), ("webm", "WebM (Vorbis / Opus)"),
+    ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack (libwavpack)"),
 ];
 
 pub fn formatos_soportados() -> serde_json::Value {
@@ -197,6 +207,30 @@ fn biblioteca_de(codec: Option<&str>) -> String {
         Some(c) if c.eq_ignore_ascii_case("opus") || c.contains("libopus") => "libopus (adaptador de Symphonia)".into(),
         _ => format!("Symphonia {VERSION_SYMPHONIA}"),
     }
+}
+
+fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+    let (propio, d) = crate::propios::abrir(tipo, fuente)?;
+    let info = InfoOrigen {
+        contenedor: Some(if extension.is_empty() { d.contenedor.to_string() } else { extension.to_uppercase() }),
+        codec: Some(d.codec.to_string()),
+        formato_muestra: Some(d.formato_muestra),
+        conversion_pcm: Some(d.conversion),
+        frecuencia: Some(d.frecuencia),
+        bits: d.bits,
+        canales: Some(d.canales),
+        distribucion: DistribucionCanales::desde_cantidad(Some(d.canales)),
+        duracion_ms: d.duracion_frames.filter(|_| d.frecuencia > 0).map(|n| n * 1000 / d.frecuencia as u64),
+        duracion_frames: d.duracion_frames,
+        pista_seleccionada: None,
+        pistas_totales: 1,
+        decodificador: d.decodificador,
+    };
+    Ok(Abierto {
+        replaygain: Default::default(), peticion_ganancia: None,
+        lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
+        retardo_codificador: None, relleno_codificador: None,
+    })
 }
 
 /// ReplayGain de todas las revisiones de metadatos que leyó el contenedor (ID3v2 al inicio,
@@ -324,7 +358,11 @@ pub fn decodificar(
     mut entregar: impl FnMut(Entrega<'_>) -> bool,
     mut aviso: impl FnMut(&'static str, Nivel, String),
 ) -> FinDecodificacion {
+    if matches!(abierto.lector, Lector::Propio(_)) {
+        return decodificar_propio(abierto, metricas, parar, buscar, entregar, aviso);
+    }
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
+    let Lector::Symphonia { formato, decodificador } = &mut abierto.lector else { unreachable!() };
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
     // Posición (en frames del archivo) del siguiente frame que se entregará
@@ -341,9 +379,9 @@ pub fn decodificar(
         let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
         if objetivo != SIN_BUSQUEDA {
             let destino = SeekTo::Time { time: Time::from_millis_u64(objetivo), track_id: Some(abierto.pista) };
-            match abierto.formato.seek(SeekMode::Accurate, destino) {
+            match formato.seek(SeekMode::Accurate, destino) {
                 Ok(s) => {
-                    abierto.decodificador.reset();
+                    decodificador.reset();
                     let req = s.required_ts.get().max(0) as u64;
                     let act = s.actual_ts.get().max(0) as u64;
                     recortar = req.saturating_sub(act);
@@ -363,7 +401,7 @@ pub fn decodificar(
             continue;
         }
         let t_lectura = Instant::now();
-        let paquete = match abierto.formato.next_packet() {
+        let paquete = match formato.next_packet() {
             Ok(Some(p)) => p,
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
@@ -389,7 +427,7 @@ pub fn decodificar(
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
             Err(ErrorSym::ResetRequired) => {
-                abierto.decodificador.reset();
+                decodificador.reset();
                 metricas.recuperaciones.fetch_add(1, Relaxed);
                 aviso(codigo::DECODIFICADOR_REINICIADO, Nivel::Advertencia, "El formato pidió reiniciar el decodificador".into());
                 continue;
@@ -402,7 +440,7 @@ pub fn decodificar(
         }
 
         let t_decodificacion = Instant::now();
-        let decodificado = match abierto.decodificador.decode(&paquete) {
+        let decodificado = match decodificador.decode(&paquete) {
             Ok(d) => d,
             Err(ErrorSym::DecodeError(m)) => {
                 metricas.paquetes_danados.fetch_add(1, Relaxed);
@@ -417,7 +455,7 @@ pub fn decodificar(
                 continue;
             }
             Err(ErrorSym::ResetRequired) => {
-                abierto.decodificador.reset();
+                decodificador.reset();
                 metricas.recuperaciones.fetch_add(1, Relaxed);
                 continue;
             }
@@ -460,6 +498,93 @@ pub fn decodificar(
         }
         posicion += frames - (inicio / canales) as u64;
         if inicio < muestras.len() && !entregar(Entrega::Audio(&muestras[inicio..], canales)) {
+            return FinDecodificacion::Detenido;
+        }
+    }
+}
+
+/// Lo mismo para los formatos propios (APE, WavPack, DSD): bloques f64, búsqueda por frame
+fn decodificar_propio(
+    abierto: &mut Abierto,
+    metricas: &Metricas,
+    parar: &AtomicBool,
+    buscar: &AtomicU64,
+    mut entregar: impl FnMut(Entrega<'_>) -> bool,
+    mut aviso: impl FnMut(&'static str, Nivel, String),
+) -> FinDecodificacion {
+    let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
+    let canales = abierto.info.canales.unwrap_or(2).max(1) as usize;
+    let declarados = abierto.info.duracion_frames;
+    let formato_muestra = abierto.info.formato_muestra.clone().unwrap_or_default();
+    let Lector::Propio(fuente) = &mut abierto.lector else { unreachable!() };
+    let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
+    let mut formato_avisado = false;
+    let mut posicion: u64 = 0;
+    let (mut ventana_frames, mut ventana_ns) = (0u64, 0u64);
+    loop {
+        if parar.load(Relaxed) {
+            return FinDecodificacion::Detenido;
+        }
+        let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
+        if objetivo != SIN_BUSQUEDA {
+            let frame = if frecuencia > 0 { objetivo * frecuencia / 1000 } else { 0 };
+            match fuente.buscar(frame) {
+                Ok(real) => {
+                    posicion = real;
+                    let ms = if frecuencia > 0 { real * 1000 / frecuencia } else { objetivo };
+                    aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms"));
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        return FinDecodificacion::Detenido;
+                    }
+                }
+                Err(e) => aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}")),
+            }
+            continue;
+        }
+        let t = Instant::now();
+        match fuente.siguiente(&mut muestras) {
+            Ok(true) => {}
+            Ok(false) => {
+                return match declarados {
+                    Some(esperados) if posicion + esperados / 200 < esperados => {
+                        FinDecodificacion::ArchivoIncompleto { esperados, obtenidos: posicion }
+                    }
+                    _ => FinDecodificacion::FinNormal,
+                };
+            }
+            Err(e) => {
+                // Un bloque ilegible al final se trata como archivo cortado; antes, como error
+                return match declarados {
+                    Some(esperados) if posicion > 0 && posicion < esperados => {
+                        aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Bloque ilegible: {e}"));
+                        FinDecodificacion::ArchivoIncompleto { esperados, obtenidos: posicion }
+                    }
+                    _ => {
+                        metricas.errores_decodificacion.fetch_add(1, Relaxed);
+                        FinDecodificacion::ErrorFatal(e)
+                    }
+                };
+            }
+        }
+        let ns = t.elapsed().as_nanos() as u64;
+        if !formato_avisado {
+            formato_avisado = true;
+            aviso(codigo::FORMATO_DECODIFICADO, Nivel::Info, formato_muestra.clone());
+        }
+        let frames = (muestras.len() / canales) as u64;
+        metricas.registrar_paquete(ns, frames);
+        ventana_frames += frames;
+        ventana_ns += ns;
+        if frecuencia > 0 && ventana_frames >= frecuencia {
+            let audio_ns = ventana_frames * 1_000_000_000 / frecuencia;
+            if let Some(rtf) = crate::diagnostico::metricas::factor_tiempo_real(audio_ns, ventana_ns) {
+                metricas.registrar_ventana_rtf(rtf);
+            }
+            ventana_frames = 0;
+            ventana_ns = 0;
+        }
+        posicion += frames;
+        if !muestras.is_empty() && !entregar(Entrega::Audio(&muestras, canales)) {
             return FinDecodificacion::Detenido;
         }
     }

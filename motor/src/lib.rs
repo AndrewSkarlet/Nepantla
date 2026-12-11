@@ -11,6 +11,8 @@
 
 pub mod contratos;
 pub mod decodificador;
+pub mod dsd;
+pub mod propios;
 pub mod etiquetas;
 pub mod experimento_salida;
 pub mod generador;

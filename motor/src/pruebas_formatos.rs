@@ -121,3 +121,50 @@ fn el_opus_de_las_pruebas_anteriores_tambien_suena() {
     let (m, _) = decodificar(&mut a);
     assert!(m.iter().any(|x| x.abs() > 0.01), "no es silencio");
 }
+
+#[test]
+fn ape_16_y_24_bits_son_exactos() {
+    igual_a_referencia("ape16.ape", "ape16_ref.wav");
+    igual_a_referencia("ape24.ape", "ape24_ref.wav");
+    let a = abrir("ape16.ape");
+    assert!(a.info.decodificador.starts_with("ape-decoder"), "{}", a.info.decodificador);
+    assert_eq!(a.info.codec.as_deref(), Some("Monkey's Audio"));
+}
+
+#[test]
+fn wavpack_16_y_24_bits_son_exactos() {
+    igual_a_referencia("wavpack16.wv", "fuente16.wav");
+    igual_a_referencia("wavpack24.wv", "fuente24.wav");
+    let a = abrir("wavpack16.wv");
+    assert!(a.info.decodificador.starts_with("libwavpack 5."), "{}", a.info.decodificador);
+    assert_eq!(a.info.bits, Some(16));
+    assert_eq!(a.info.duracion_frames, Some(44_100));
+}
+
+/// Busca a 500 ms y compara con la referencia desde ese punto
+fn busqueda_exacta(nombre: &str, referencia: &str) {
+    let (r, c, b) = todo(referencia);
+    let frecuencia = b.info.frecuencia.unwrap() as usize;
+    let mut a = abrir(nombre);
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(500));
+    let mut salida = Vec::new();
+    let mut ms_busqueda = None;
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        match e {
+            Entrega::Audio(x, _) => salida.extend_from_slice(x),
+            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+        }
+        true
+    }, |_, _, _| {});
+    assert_eq!(ms_busqueda, Some(500), "{nombre}");
+    let desde = frecuencia / 2 * c;
+    assert_eq!(salida.len(), r.len() - desde, "{nombre}: largo tras buscar");
+    assert!(salida == r[desde..], "{nombre}: muestras tras buscar");
+}
+
+#[test]
+fn ape_y_wavpack_buscan_exacto() {
+    busqueda_exacta("ape16.ape", "ape16_ref.wav");
+    busqueda_exacta("wavpack16.wv", "fuente16.wav");
+    busqueda_exacta("wavpack24.wv", "fuente24.wav");
+}
