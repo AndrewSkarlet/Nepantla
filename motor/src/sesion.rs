@@ -45,7 +45,7 @@ pub struct InfoRemuestreo {
     pub margen_db: Option<f64>,
     /// Margen pedido en Ajustes (0..−9 dB)
     pub margen_pedido_db: Option<f64>,
-    /// Limitador suave de pico real después del remuestreo (null si no hay remuestreo)
+    /// Limitador suave con anticipación después del remuestreo (null si no hay remuestreo)
     pub limitador: Option<bool>,
     /// Muestras (por canal) a las que el limitador bajó la ganancia
     pub muestras_limitadas: u64,
@@ -983,7 +983,7 @@ fn textos_etapa(r: &InfoRemuestreo, de: u32, a: u32, motor: String) -> Vec<Strin
     });
     v.push(format!("{de} → {a} Hz ({motor})"));
     if r.limitador == Some(true) {
-        v.push(format!("Limitador suave de pico real (techo {:.1} dBFS)", crate::limitador::TECHO_DBFS).replace('-', "−"));
+        v.push(format!("Limitador suave con anticipación (techo {:.1} dBFS de pico de muestra, sin rodilla)", crate::limitador::TECHO_DBFS).replace('-', "−"));
     }
     v
 }

@@ -61,8 +61,8 @@ detener y la pista siguiente lista).
 | `MUESTRAS_SATURADAS` | Una pista traía muestras sobre escala completa: se recortaron al convertir a 32 bits. |
 | `remuestreo.margen_db` | Margen efectivo en f64 antes de remuestrear (dB). Se ajusta de 0 a −9 dB, −3 por defecto (`margen_db` de la petición de ganancia). Si ReplayGain ya baja la señal, es solo lo que falte del pedido. null si no hay remuestreo. También aparece en `conversiones`. |
 | `remuestreo.margen_pedido_db` | El margen pedido en Ajustes. |
-| `remuestreo.limitador` | Limitador suave de pico real después del remuestreo (techo −0.3 dBFS, anticipación 1.5 ms; a menos de 176.4 kHz también detecta picos entre muestras con interpolación 4×). null sin remuestreo. |
-| `remuestreo.muestras_limitadas`, `remuestreo.pico_previo_dbfs` | Muestras (por canal) a las que el limitador bajó la ganancia, y el pico tras el remuestreo antes del limitador. |
+| `remuestreo.limitador` | Limitador suave con anticipación después del remuestreo: techo −0.3 dBFS de pico de muestra, sin rodilla, anticipación 1.5 ms (bloque 6: ya no estima picos entre muestras). null sin remuestreo. |
+| `remuestreo.muestras_limitadas`, `remuestreo.pico_previo_dbfs` | Muestras a las que el limitador bajó la ganancia más de 0.001 dB, y el pico tras el remuestreo antes del limitador. |
 | `PLAN_RECIBIDO` | La app calculó el plan en segundo plano y la sesión lo recibió (ms de espera) antes de abrir la salida. |
 | `PLAN_NO_LLEGO` | El plan no llegó en 3 s: la sesión siguió sin plan (frecuencia del archivo o del mezclador). |
 | `remuestreo.muestras_saturadas`, `remuestreo.pico`, `remuestreo.pico_dbfs` | De la pista que suena: muestras recortadas y pico, medidos en f64 justo antes de convertir a 32 bits (después de SoXR y del margen si hay remuestreo). Solo lectura. |

@@ -258,7 +258,7 @@ La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SAL
    - Un cambio de dispositivo, un error o el Laboratorio lo descartan.
 3. **Margen ajustable y limitador.**
    - «Margen antes de remuestrear»: de 0 a −9 dB, −3 dB por defecto. Si ReplayGain ya baja la señal, se aplica solo lo que falta.
-   - Limitador suave de pico real después de SoXR: techo −0.3 dBFS, anticipación 1.5 ms, detección entre muestras (4×) a menos de 176.4 kHz.
+   - Limitador suave después de SoXR: techo −0.3 dBFS de pico de muestra sin rodilla, anticipación 1.5 ms. (Bloque 6: ya no estima picos entre muestras; con un pico de −0.62 dBFS limitaba 178 056 muestras en el Motorola. Solo cuentan las muestras cuya ganancia bajó más de 0.001 dB.)
    - Ambos actúan solo con remuestreo.
 4. **Nombre del backend.** El backend se llama «AAudio nativo» (`AAUDIO_NATIVO`).
 5. **Privacidad al exportar.** En lo exportado, los nombres Bluetooth (y de prótesis auditivas) se cambian por el tipo, salvo con «Incluir nombres de dispositivos al exportar». Los nombres de chips USB se quedan.

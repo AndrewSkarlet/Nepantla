@@ -378,7 +378,7 @@ pub struct PeticionGanancia {
     /// Margen antes de remuestrear (corrección 3 de 0.12.0): 0..−9 dB, −3 por defecto
     #[serde(default = "margen_por_defecto")]
     pub margen_db: f64,
-    /// Limitador suave de pico real después del remuestreo (en lugar de recortar)
+    /// Limitador suave con anticipación después del remuestreo (en lugar de recortar)
     #[serde(default = "si")]
     pub limitador: bool,
 }
