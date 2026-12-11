@@ -139,7 +139,7 @@ object InformeDiagnostico {
             }
         }
         j.optJSONObject("cancion")?.let { appendLine("Canción: ${it.optString("titulo")} — ${it.optString("artista")}") }
-            ?: appendLine("Canción: (nombre oculto por privacidad)")
+            ?: appendLine("Canción: (no incluida al exportar)")
         appendLine()
         if (motor == null) { appendLine("Sin datos del motor"); return@buildString }
         appendLine("== Sesión ${motor.optLong("id_sesion")} ==")

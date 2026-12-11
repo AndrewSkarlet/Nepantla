@@ -366,7 +366,8 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
         )
     }
     exportando?.let { archivo ->
-        var incluirNombres by remember(archivo) { mutableStateOf(false) }
+        // Bloque 6: títulos incluidos por defecto; solo se anonimizan los nombres Bluetooth
+        var incluirNombres by remember(archivo) { mutableStateOf(true) }
         var incluirDispositivos by remember(archivo) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { exportando = null },
