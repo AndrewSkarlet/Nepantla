@@ -498,6 +498,22 @@ private fun CarpetasDeMusica(colores: ListItemColors) {
                     }) { Text("Quitar") }
                 }
             }
+            if (carpetas.isNotEmpty()) {
+                var solo by remember { mutableStateOf(CarpetasMusica.soloEstas(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Solo estas carpetas", style = MaterialTheme.typography.bodyLarge)
+                        Text(if (solo) "La biblioteca muestra solo lo que está dentro de estas carpetas"
+                             else "Toda la música que Android conoce, más lo que Core encuentra en estas carpetas",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = solo, onCheckedChange = {
+                        solo = it
+                        CarpetasMusica.fijarSoloEstas(context, it)
+                        BibliotecaCompartida.de(context).actualizar()
+                    })
+                }
+            }
             Text(
                 "Se agregan los archivos que Core lee y que Android no tiene en su biblioteca; " +
                     "lo que ya está en MediaStore se toma de ahí. Etiquetas y portadas las lee Core. Solo lectura: nada se escribe en tus archivos.",
