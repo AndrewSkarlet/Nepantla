@@ -77,3 +77,18 @@ class BibliotecaPropiaTest {
         assertEquals(listOf(1L, -5L, 2L), unidas.map { it.id })
     }
 }
+
+// Bloque 6, punto 6: «Solo estas carpetas»
+class CarpetasTest {
+    @Test
+    fun dentro_de_la_carpeta_elegida() {
+        assertTrue(dentroDeArbol("external_primary", "Music/Hi-Res/Álbum/", "primary:Music/Hi-Res"))
+        assertTrue(dentroDeArbol("external_primary", "music/hi-res/", "primary:Music/Hi-Res"))
+        assertTrue("otra carpeta con el mismo inicio", !dentroDeArbol("external_primary", "Music/Hi-ResOtra/", "primary:Music/Hi-Res"))
+        assertTrue(!dentroDeArbol("external_primary", "WhatsApp/Media/Audio/", "primary:Music"))
+        assertTrue("raíz del volumen", dentroDeArbol("external_primary", "Download/", "primary:"))
+        assertTrue("tarjeta SD", dentroDeArbol("1234-abcd", "Music/", "1234-ABCD:Music"))
+        assertTrue("otro volumen", !dentroDeArbol("1234-abcd", "Music/", "primary:Music"))
+        assertTrue(!dentroDeArbol("external_primary", null, "primary:Music"))
+    }
+}

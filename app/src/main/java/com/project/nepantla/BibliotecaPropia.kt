@@ -117,11 +117,38 @@ object CarpetasMusica {
         guardar(context, lista(context).map { it.toString() }.toSet() - arbol.toString())
     }
 
+    // «Solo estas carpetas» (bloque 6): la biblioteca no incluye nada de fuera de ellas
+    fun soloEstas(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("solo_estas", false)
+
+    fun fijarSoloEstas(context: Context, valor: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("solo_estas", valor).apply()
+
+    fun idsDeArboles(context: Context): List<String> =
+        lista(context).mapNotNull { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
+
     private fun guardar(context: Context, s: Set<String>) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putStringSet(CLAVE, s).apply()
 
     // «Música» para «primary:Music», «Tarjeta SD › Música» para otros volúmenes
     fun nombre(arbol: Uri): String = nombreCarpeta(runCatching { DocumentsContract.getTreeDocumentId(arbol) }.getOrNull())
+}
+
+// ¿Un archivo de MediaStore (volumen y ruta relativa) está dentro del árbol de SAF `idArbol`
+// («primary:Music/Hi-Res»)? El volumen principal es «external_primary» en MediaStore y
+// «primary» en SAF; las tarjetas usan su id en minúsculas («1234-abcd») en MediaStore.
+fun dentroDeArbol(volumen: String?, rutaRelativa: String?, idArbol: String): Boolean {
+    val volArbol = idArbol.substringBefore(':')
+    val rutaArbol = idArbol.substringAfter(':', "").trim('/')
+    val v = volumen?.lowercase()
+    val vol = when (v) {
+        null, "external", "external_primary" -> "primary"
+        else -> v
+    }
+    if (!vol.equals(volArbol, ignoreCase = true)) return false
+    if (rutaArbol.isEmpty()) return true
+    val ruta = (rutaRelativa ?: "").trim('/') + "/"
+    return ruta.startsWith("$rutaArbol/", ignoreCase = true)
 }
 
 fun nombreCarpeta(idDocumento: String?): String {
@@ -158,7 +185,10 @@ object EscaneoPropio {
         val t0 = System.nanoTime()
         val encontrados = mutableListOf<ArchivoEncontrado>()
         CarpetasMusica.lista(context).forEach { arbol -> runCatching { recorrerArbol(context, arbol, encontrados) } }
-        carpetasPredeterminadas().forEach { runCatching { recorrerArchivos(it, 0, encontrados) } }
+        // Con «Solo estas carpetas», las predeterminadas no cuentan
+        if (!CarpetasMusica.soloEstas(context)) {
+            carpetasPredeterminadas().forEach { runCatching { recorrerArchivos(it, 0, encontrados) } }
+        }
         val nuevos = archivosNuevos(encontrados, soportadas, enMediaStore)
         val db = runCatching { base(context).writableDatabase }.getOrNull()
         var leidos = 0
@@ -268,4 +298,25 @@ fun cancionDeUri(context: Context, uri: Uri): Cancion {
     }
     val a = ArchivoEncontrado(uri.toString(), nombre, tamano, System.currentTimeMillis())
     return cancionPropia(a, MotorNepantla.metadatos(context, uri)).also { UrisCanciones.registrar(it.id, it.uri) }
+}
+
+// Ids de MediaStore dentro de las carpetas elegidas (para «Solo estas carpetas»).
+// null = no se puede saber (Android 9 o anterior: sin ruta relativa): no se filtra.
+fun idsMediaStoreEnCarpetas(context: Context, arboles: List<String>): Set<Long>? {
+    if (android.os.Build.VERSION.SDK_INT < 29) return null
+    val ids = HashSet<Long>()
+    runCatching {
+        context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.VOLUME_NAME, MediaStore.Audio.Media.RELATIVE_PATH),
+            null, null, null
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val vol = c.getString(1)
+                val ruta = c.getString(2)
+                if (arboles.any { dentroDeArbol(vol, ruta, it) }) ids += c.getLong(0)
+            }
+        }
+    }.onFailure { return null }
+    return ids
 }
