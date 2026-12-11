@@ -103,6 +103,10 @@ pub struct Metricas {
     pub ns_conversion: AtomicU64,
     /// Razón salida/entrada (f64 en bits; u64::MAX = sin remuestreador)
     razon_conversion: AtomicU64,
+    /// Entrada y salida de la conversión al empezar la pista que se convierte (bloque 7:
+    /// la desviación se cuenta por pista, con la razón de esa pista)
+    base_conversion_entrada: AtomicU64,
+    base_conversion_salida: AtomicU64,
     // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
     pub callbacks_en_silencio: AtomicU64,
@@ -157,6 +161,7 @@ impl Metricas {
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
             frames_descartados_busqueda: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
+            base_conversion_entrada: z(), base_conversion_salida: z(),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
             subdesbordamientos_motor: z(), errores_salida: z(),
@@ -229,6 +234,19 @@ impl Metricas {
 
     /// Marca que hay remuestreador activo con esta razón (salida/entrada)
     pub fn fijar_razon_conversion(&self, razon: f64) { guardar_f64(&self.razon_conversion, razon) }
+
+    /// Empieza la conversión de otra pista (con su razón, o sin remuestreo): la desviación
+    /// vuelve a contar desde aquí. Antes se calculaba con la entrada de toda la sesión y la
+    /// razón de la última pista: al pasar de 48 → 384 kHz (×8) a DSD 352.8 → 384 kHz daba
+    /// −491 004 622 frames.
+    pub fn nueva_pista_conversion(&self, razon: Option<f64>) {
+        self.base_conversion_entrada.store(self.conversion_entrada.load(Relaxed), Relaxed);
+        self.base_conversion_salida.store(self.conversion_salida.load(Relaxed), Relaxed);
+        match razon {
+            Some(r) => guardar_f64(&self.razon_conversion, r),
+            None => self.razon_conversion.store(u64::MAX, Relaxed),
+        }
+    }
 
     /// Ocupación actual (se actualiza en cada escritura; no entra al promedio)
     pub fn actualizar_ocupacion(&self, frames: u64) {
@@ -352,11 +370,17 @@ impl Metricas {
                 razon,
                 frames_entrada: conv_in,
                 frames_salida: conv_out,
+                frames_entrada_pista: conv_in.saturating_sub(self.base_conversion_entrada.load(Relaxed)),
+                frames_salida_pista: conv_out.saturating_sub(self.base_conversion_salida.load(Relaxed)),
                 ms: ns_conv / 1_000_000,
                 // Cuántas veces más rápido que el tiempo real convierte (solo si está activo)
                 factor_tiempo_real: if razon.is_some() { audio_salida_ns.and_then(|a| factor_tiempo_real(a, ns_conv)) } else { None },
-                // Diferencia entre lo producido y lo ideal (entrada × razón); útil al terminar
-                desviacion_frames: razon.map(|r| conv_out as i64 - (conv_in as f64 * r).round() as i64),
+                // Diferencia entre lo producido y lo ideal (entrada × razón) en la pista que se
+                // convierte; útil al terminarla (a media pista falta el retardo del filtro)
+                desviacion_frames: razon.map(|r| {
+                    let (e, s) = (conv_in.saturating_sub(self.base_conversion_entrada.load(Relaxed)), conv_out.saturating_sub(self.base_conversion_salida.load(Relaxed)));
+                    s as i64 - (e as f64 * r).round() as i64
+                }),
             },
             backend: FotoBackend { subdesbordamientos: sub_backend, desbordamientos: desb_backend },
             cierre: FotoCierre {
@@ -507,10 +531,15 @@ pub struct FotoSalida {
 pub struct FotoRemuestreo {
     pub activo: bool,
     pub razon: Option<f64>,
+    /// Toda la sesión
     pub frames_entrada: u64,
     pub frames_salida: u64,
+    /// La pista que se convierte (desde que entró al decodificador)
+    pub frames_entrada_pista: u64,
+    pub frames_salida_pista: u64,
     pub ms: u64,
     pub factor_tiempo_real: Option<f64>,
+    /// Por pista (bloque 7)
     pub desviacion_frames: Option<i64>,
 }
 
@@ -703,5 +732,32 @@ mod pruebas {
         let sin = Metricas::nuevas().foto(Some(48_000), None, CapacidadBackend::AAudio);
         assert!(!sin.remuestreo.activo);
         assert!(sin.remuestreo.factor_tiempo_real.is_none());
+    }
+
+    /// Bloque 7, punto 7: la desviación se cuenta por pista. Antes, al pasar de 48 → 384 kHz
+    /// a 352.8 → 384 kHz, toda la entrada de la sesión se multiplicaba por la razón nueva.
+    #[test]
+    fn la_desviacion_se_reinicia_en_cada_pista() {
+        let m = Metricas::nuevas();
+        // Pista 1: 48 → 384 kHz, 10 s
+        m.nueva_pista_conversion(Some(8.0));
+        m.conversion_entrada.fetch_add(480_000, Relaxed);
+        m.conversion_salida.fetch_add(3_840_000, Relaxed);
+        assert_eq!(m.foto(None, None, CapacidadBackend::AAudio).remuestreo.desviacion_frames, Some(0));
+        // Pista 2: DSD → 352.8 → 384 kHz, 10 s, con 37 frames de menos (retardo)
+        m.nueva_pista_conversion(Some(384_000.0 / 352_800.0));
+        m.conversion_entrada.fetch_add(3_528_000, Relaxed);
+        m.conversion_salida.fetch_add(3_840_000 - 37, Relaxed);
+        let f = m.foto(None, None, CapacidadBackend::AAudio).remuestreo;
+        assert_eq!(f.desviacion_frames, Some(-37), "por pista, no −28 millones");
+        assert_eq!(f.frames_entrada_pista, 3_528_000);
+        assert_eq!(f.frames_entrada, 4_008_000, "el total de la sesión sigue");
+        // Pista 3 sin remuestreo: no hay desviación que medir
+        m.nueva_pista_conversion(None);
+        m.conversion_entrada.fetch_add(1000, Relaxed);
+        m.conversion_salida.fetch_add(1000, Relaxed);
+        let f = m.foto(None, None, CapacidadBackend::AAudio).remuestreo;
+        assert!(!f.activo);
+        assert_eq!(f.desviacion_frames, None);
     }
 }
