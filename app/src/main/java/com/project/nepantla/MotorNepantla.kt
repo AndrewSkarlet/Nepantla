@@ -151,6 +151,11 @@ object MotorNepantla {
         "ogg", "vorbis" -> "ogg"
         "opus" -> "opus"
         "aiff", "x-aiff" -> "aiff"
+        // Revisión del motor: también los formatos propios (Core además los reconoce por firma)
+        "ape", "x-ape", "x-monkeys-audio" -> "ape"
+        "wavpack", "x-wavpack" -> "wv"
+        "dsf", "x-dsf" -> "dsf"
+        "dff", "x-dff" -> "dff"
         else -> ""
     }
 

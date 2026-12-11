@@ -149,6 +149,11 @@ pub fn leer_extra<R: Read + Seek + ?Sized>(f: &mut R, extension: &str) -> Etique
         leer_dsf_id3(f).map(|p| de_pares(&p, "DSF ID3v2 (TXXX)"))
     } else if leida && &firma[..4] == b"FRM8" && &firma[12..16] == b"DSD " {
         leer_dff_id3(f).map(|p| de_pares(&p, "DFF ID3 (TXXX)"))
+    } else if leida && (&firma[..4] == b"MAC " || &firma[..4] == b"wvpk" || &firma[..4] == b"MPCK" || &firma[..3] == b"MP+") {
+        // Por su firma: con un URI de MediaStore puede no haber extensión (revisión del motor)
+        leer_apev2(f).map(|p| de_pares(&p, "APEv2 (Monkey's Audio / WavPack)"))
+    } else if leida && &firma[..4] == b"RIFF" && &firma[8..12] == b"WAVE" {
+        leer_wav_id3(f).map(|p| de_pares(&p, "WAV id3 (TXXX)"))
     } else {
         match ext.as_str() {
             "wav" | "wave" => leer_wav_id3(f).map(|p| de_pares(&p, "WAV id3 (TXXX)")),
@@ -630,6 +635,18 @@ mod pruebas {
             if m.pop().is_none() { break; }
         }
         combinar(de_etiquetas(tags.iter()), extra)
+    }
+
+    /// Revisión del motor: APE, WavPack y WAV que llegan sin extensión (URI de MediaStore) se
+    /// reconocen por su firma y su ReplayGain se lee igual (antes se analizaba todo el álbum)
+    #[test]
+    fn rg_sin_extension_por_la_firma() {
+        for (nombre, fuente) in [("rg.ape", "APEv2 (Monkey's Audio / WavPack)"), ("rg.wv", "APEv2 (Monkey's Audio / WavPack)"), ("rg.wav", "WAV id3 (TXXX)")] {
+            let bytes = std::fs::read(format!("{}/pruebas/replaygain/{nombre}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+            let e = leer_extra(&mut Cursor::new(bytes), "");
+            assert_eq!(e.fuente.as_deref(), Some(fuente), "{nombre}");
+            rg_completo(&e);
+        }
     }
 
     fn rg_completo(e: &EtiquetasRg) {
