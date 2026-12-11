@@ -399,7 +399,7 @@ object DiagnosticoReproduccion {
         val id = mediaId.toLongOrNull() ?: return@getOrPut null
         runCatching {
             c.contentResolver.query(
-                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                UrisCanciones.de(id),
                 arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
             )?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull()

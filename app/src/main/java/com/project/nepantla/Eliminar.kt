@@ -69,7 +69,12 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
         )
     }
 
-    return { canciones ->
+    return { todas ->
+        // Las de carpetas elegidas (fuera de MediaStore) se leen con permiso de solo lectura
+        val canciones = todas.filterNot { UrisCanciones.esPropia(it.id) }
+        if (canciones.size < todas.size) {
+            Toast.makeText(context, "Los archivos de las carpetas elegidas (APE, WavPack, DSD…) no se borran desde Nepantla", Toast.LENGTH_LONG).show()
+        }
         if (canciones.isNotEmpty()) {
             if (Build.VERSION.SDK_INT >= 30) {
                 try {

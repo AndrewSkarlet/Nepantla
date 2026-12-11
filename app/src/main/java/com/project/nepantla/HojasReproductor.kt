@@ -309,7 +309,7 @@ private suspend fun leerDetalles(context: Context, cancion: Cancion, info: InfoA
         }
         // Tamaño y ubicación, desde la biblioteca de Android
         try {
-            val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, cancion.id)
+            val uri = cancion.uri
             context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATA), null, null, null)?.use {
                 if (it.moveToFirst()) {
                     val bytes = it.getLong(0)
