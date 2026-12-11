@@ -172,15 +172,22 @@ pub fn descartar_estacionado_si(condicion: impl Fn(&ClaveFlujo) -> bool) {
 fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compartido>) -> Result<(Crudo, InfoSalida), (HeapCons<i32>, Arc<Compartido>)> {
     let e = ESTACIONADO.lock().ok().and_then(|mut e| e.take());
     let Some(Estacionado { mut crudo, .. }) = e else { return Err((consumidor, compartido)) };
-    if crudo.clave != *clave || !crudo.sano() {
+    // El dispositivo REAL del flujo: si Android lo desvió (p. ej. se desconectaron los
+    // audífonos) ya no es el del plan y no se reutiliza (pruebas de la #7.20)
+    let real = unsafe { ffi::AAudioStream_getDeviceId(crudo.flujo) };
+    if !crudo.clave.sirve_para(clave, Some(real)) || !crudo.sano() {
         drop(crudo);
         return Err((consumidor, compartido));
     }
     // Búfer vacío de la sesión nueva: lo de la anterior ya no se oye (el flujo daba silencio)
     *crudo.datos().fuente.lock().unwrap_or_else(|p| p.into_inner()) = Some(Fuente { consumidor, compartido });
     crudo.xrun_base = unsafe { ffi::AAudioStream_getXRunCount(crudo.flujo) };
-    // Si estaba en pausa (la sesión anterior terminó pausada), se vuelve a arrancar
-    let r = unsafe { ffi::AAudioStream_requestStart(crudo.flujo) };
+    // Si estaba en pausa (la sesión anterior terminó pausada), se vuelve a arrancar. Si ya
+    // está arrancado (lo normal: da silencio estacionado) no se pide: AAudio responde
+    // INVALID_STATE y antes eso cerraba el flujo y abría otro en cada salto rápido
+    let estado = unsafe { ffi::AAudioStream_getState(crudo.flujo) } as u32;
+    let arrancado = matches!(estado, ffi::AAUDIO_STREAM_STATE_STARTED | ffi::AAUDIO_STREAM_STATE_STARTING);
+    let r = if arrancado { 0 } else { unsafe { ffi::AAudioStream_requestStart(crudo.flujo) } };
     if r != 0 {
         let f = crudo.datos().fuente.lock().unwrap_or_else(|p| p.into_inner()).take();
         drop(crudo);
@@ -191,6 +198,7 @@ fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compar
     }
     let mut info = crudo.info.clone();
     info.reutilizado = true;
+    info.dispositivo_id = Some(real);
     info.notas.push("Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)".into());
     Ok((crudo, info))
 }

@@ -78,6 +78,10 @@ pub struct PlanSalida {
     /// Solo para mostrar (p. ej. "AUDIFONOS_CABLE")
     #[serde(default)]
     pub dispositivo: Option<String>,
+    /// Id de Android (AudioDeviceInfo) del dispositivo al que va MEDIA ahora: un flujo
+    /// estacionado solo se reutiliza si su dispositivo real es este (pruebas de la #7.20)
+    #[serde(default)]
+    pub dispositivo_id: Option<i32>,
     /// true si el motor bajó a esta ruta porque Android rechazó la directa
     #[serde(default)]
     pub alterna: bool,
@@ -170,7 +174,7 @@ mod pruebas {
     use super::*;
 
     fn directa(modo: FrecuenciaDirecta, directas: Vec<u32>) -> PlanSalida {
-        PlanSalida { ruta: Ruta::Directa, perfil: Perfil::Calidad, frecuencia_directa: modo, calidad_directa: CalidadDirecta::Alta, directas, mezclador_hz: Some(48_000), dispositivo: None, alterna: false }
+        PlanSalida { ruta: Ruta::Directa, perfil: Perfil::Calidad, frecuencia_directa: modo, calidad_directa: CalidadDirecta::Alta, directas, mezclador_hz: Some(48_000), dispositivo: None, dispositivo_id: None, alterna: false }
     }
 
     #[test]
@@ -204,7 +208,7 @@ mod pruebas {
 
     #[test]
     fn mezclador_usa_su_frecuencia_y_baja_latencia() {
-        let p = PlanSalida { ruta: Ruta::Mezclador, perfil: Perfil::Calidad, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: None, alterna: false };
+        let p = PlanSalida { ruta: Ruta::Mezclador, perfil: Perfil::Calidad, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: None, dispositivo_id: None, alterna: false };
         assert_eq!(p.destino(44_100, None), 48_000);
         assert_eq!(p.destino(192_000, Some(44_100)), 48_000);
         assert_eq!(p.rendimiento(), RENDIMIENTO_BAJA_LATENCIA);

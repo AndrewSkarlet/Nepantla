@@ -1276,8 +1276,9 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     // Si el flujo de la sesión anterior quedó estacionado y no sirve (otra frecuencia,
     // formato o dispositivo), se cierra ya: la espera de liberación cuenta desde aquí
     let formato = plan.as_ref().map(|p| p.formato()).unwrap_or(crate::salida::codigos::FORMATO_I32);
+    let dispositivo = plan.as_ref().and_then(|p| p.dispositivo_id);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
-        frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento, formato,
+        frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento, formato, dispositivo,
     }), s.backend);
     // Android libera una salida directa después de cerrarla: abrir antes la mandaría al mezclador
     let espera = crate::salida::liberacion::esperar_antes_de_abrir(destino);
@@ -1294,7 +1295,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     let mut ultimo_error = None;
     for (n, &rend) in intentos.iter().enumerate() {
         let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
-        let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend, formato };
+        let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend, formato, dispositivo };
         match abrir(peticion, consumidor, s.compartido.clone()) {
             Ok((flujo, info_salida)) => {
                 s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
