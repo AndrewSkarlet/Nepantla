@@ -936,7 +936,8 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
             Some(p) => format!("Ruta {} a {destino} Hz con {}", p.nombre().to_lowercase(), s.backend.nombre()),
             None => format!("Salida predeterminada de Android con {}", s.backend.nombre()),
         },
-        Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan})));
+        Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan,
+            "ultimo_sondeo": crate::salida::sondeo_en_cache().map(|x| x.a_json())})));
     // Android libera una salida directa después de cerrarla: abrir antes la mandaría al mezclador
     let espera = crate::salida::liberacion::esperar_antes_de_abrir(destino);
     if espera > 0 {
@@ -1307,7 +1308,7 @@ fn drenar(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia, plazo: Dura
 
 /// Corre la sesión: la primera pista y, encadenadas sin cerrar la salida, las que la
 /// app vaya preparando. Solo se reabre la salida si cambia la frecuencia de salida.
-pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, abrir_salida: &mut AbrirSalida<'_>) {
+pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Option<u32>, abrir_salida: &mut AbrirSalida<'_>) {
     s.pasar_a(EstadoPipeline::Inicializando);
     let t0 = Instant::now();
     s.evento(Modulo::Motor, Nivel::Info, codigo::SESION_INICIADA,
@@ -1330,6 +1331,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
     };
     // El archivo ya está abierto: si la app sigue detectando la salida, se espera su plan
     esperar_plan(&s);
+    // Frecuencia del mezclador: la del plan (caché de la app); si no hay, la del último sondeo.
+    // Ya no se sondea en cada canción: solo al cambiar de dispositivo.
+    let mezclador = match s.plan().and_then(|p| p.mezclador_hz) {
+        Some(m) => Some(m),
+        None => mezclador(),
+    };
     let mut pista = configurar_pista(&s, token0, abierto, mezclador);
     s.volver_actual(&pista);
     let mut salida = match abrir_con_alterna(&s, &mut pista, mezclador, abrir_salida) {
@@ -1523,11 +1530,9 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, ab
 #[cfg(target_os = "android")]
 pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>) {
     let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia);
-    // El mezclador se sondea una vez por sesión: es el destino natural del remuestreo
-    let mezclador = crate::salida::sondear_mezclador();
     let backend = s.backend;
     let mut abrir = move |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(backend, p, c, comp);
-    correr_cadena(s, fuente, mezclador, &mut abrir);
+    correr_cadena(s, fuente, &crate::salida::mezclador_conocido, &mut abrir);
 }
 
 /// Decide la frecuencia de salida y crea el remuestreador (si se pidió y hace falta)

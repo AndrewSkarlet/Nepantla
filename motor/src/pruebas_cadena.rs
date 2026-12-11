@@ -209,7 +209,7 @@ fn arrancar_simulada(s: &Arc<Sesion>, primera: Fuente, mezclador: Option<u32>, f
     let (s2, reg2) = (s.clone(), reg.clone());
     let h = std::thread::spawn(move || {
         let mut abrir = abrir_simulada(reg2, fallar_reanudar, rechazar);
-        correr_cadena(s2, primera, mezclador, &mut abrir);
+        correr_cadena(s2, primera, &move || mezclador, &mut abrir);
     });
     (reg, h)
 }
@@ -1117,4 +1117,26 @@ fn rg_va_antes_del_margen_y_del_remuestreo() {
     let i_rg = textos.iter().position(|t| t.starts_with("ReplayGain")).unwrap();
     let i_margen = textos.iter().position(|t| t.starts_with("Margen")).unwrap();
     assert!(i_rg < i_margen, "{textos:?}");
+}
+
+/// Corrección 1 (0.12.0): con plan, la frecuencia del mezclador es la del plan (caché de la
+/// app) y el motor no sondea; sin plan, usa el último sondeo una sola vez por sesión.
+#[test]
+fn con_plan_no_se_sondea_el_mezclador() {
+    use std::sync::atomic::AtomicUsize;
+    for (s, esperados) in [(con_plan(plan_mezclador()), 0), (Sesion::nueva(Backend::AAudio, false, SOXR), 1)] {
+        let sondeos = Arc::new(AtomicUsize::new(0));
+        let (s2, n) = (s.clone(), sondeos.clone());
+        let reg: Registro = Arc::new(Mutex::new(Vec::new()));
+        let reg2 = reg.clone();
+        let a = wav(44_100, 4_000, 31, None);
+        let h = std::thread::spawn(move || {
+            let mut abrir = abrir_simulada(reg2, Arc::new(AtomicBool::new(false)), |_| false);
+            let sondear = move || { n.fetch_add(1, Relaxed); Some(48_000) };
+            correr_cadena(s2, fuente(1, a, "wav"), &sondear, &mut abrir);
+        });
+        esperar_fin(&s, h);
+        assert_eq!(sondeos.load(Relaxed), esperados);
+        assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
+    }
 }
