@@ -907,7 +907,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         format!("{} · {}", info.contenedor.clone().unwrap_or_else(|| "contenedor desconocido".into()), info.codec.clone().unwrap_or_else(|| "códec desconocido".into())),
         serde_json::to_value(&info).ok());
     s.evento(Modulo::Decodificador, Nivel::Info, codigo::DECODIFICADOR_CREADO,
-        format!("Decodificador de Symphonia para {}", info.codec.clone().unwrap_or_else(|| "?".into())), Some(gapless.clone()));
+        format!("Decodificador {} para {}", info.decodificador, info.codec.clone().unwrap_or_else(|| "?".into())), Some(gapless.clone()));
     let frecuencia = info.frecuencia.unwrap_or(0); // abrir_fuente ya garantizó que existe
     let canales_origen = info.canales.unwrap_or(2) as usize;
     let pcm = DescriptorFlujo {

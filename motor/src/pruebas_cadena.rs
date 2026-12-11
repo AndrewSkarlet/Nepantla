@@ -1418,3 +1418,30 @@ fn en_pausa_no_se_declara_atorada() {
     esperar_fin(&s, h);
     assert!(!codigos(&s).contains(&"SESION_ATORADA"));
 }
+
+/// Bloque 6, punto 11: DECODIFICADOR_CREADO dice quién decodifica de verdad
+#[test]
+fn el_evento_del_decodificador_dice_cual_es() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos");
+    let f = 2_822_400;
+    let dsf = crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 0.05, [1_000.0, 1_000.0], 0.4));
+    for (bytes, ext, esperado) in [
+        (std::fs::read(base.join("ape16.ape")).unwrap(), "ape", "ape-decoder"),
+        (dsf, "dsf", "DSD → PCM de Nepantla Core"),
+        (std::fs::read(base.join("wavpack16.wv")).unwrap(), "wv", "libwavpack"),
+        (std::fs::read(base.join("opus.opus")).unwrap(), "opus", "libopus"),
+        (std::fs::read(base.join("alac16.m4a")).unwrap(), "m4a", "Symphonia"),
+    ] {
+        let s = sin_remuestreo();
+        let (_reg, h) = arrancar(&s, fuente(1, bytes, ext), Some(48_000));
+        esperar_fin(&s, h);
+        let texto = registro().de_sesion(s.id).iter()
+            .find(|e| e.codigo == crate::diagnostico::eventos::codigo::DECODIFICADOR_CREADO)
+            .map(|e| e.descripcion.clone()).unwrap_or_default();
+        assert!(texto.starts_with(&format!("Decodificador {esperado}")), "{ext}: {texto}");
+        // APE, DSD y WavPack no pasan por Symphonia (Opus sí, con el adaptador de libopus)
+        if matches!(ext, "ape" | "dsf" | "wv") {
+            assert!(!texto.contains("Symphonia"), "{ext}: {texto}");
+        }
+    }
+}
