@@ -425,12 +425,14 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
 }
 
 @Composable
-private fun BotonCopiar(texto: String, contenido: String) {
+private fun BotonCopiar(texto: String, contenido: String, anonimizar: Boolean = true) {
     val context = LocalContext.current
     val portapapeles = LocalClipboard.current
     val alcance = rememberCoroutineScope()
     TextButton(onClick = {
-        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", contenido))) }
+        // Lo copiado sale de la app: sin nombres Bluetooth salvo que el informe ya lo decidió
+        val copia = if (anonimizar) PrivacidadDispositivos.texto(contenido) else contenido
+        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", copia))) }
         Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
     }) { Text(texto) }
 }
@@ -942,8 +944,11 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
 private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: () -> Unit) {
     val context = LocalContext.current
     var incluirNombre by rememberSaveable { mutableStateOf(false) }
+    var incluirDispositivos by rememberSaveable { mutableStateOf(false) }
     val alcance = rememberCoroutineScope()
-    val informe = remember(original, incluirNombre) { InformeDiagnostico.paraCompartir(original, incluirNombre) }
+    val informe = remember(original, incluirNombre, incluirDispositivos) {
+        InformeDiagnostico.paraCompartir(original, incluirNombre, incluirDispositivos)
+    }
     AlertDialog(
         onDismissRequest = onCerrar,
         title = { Text("Informe de diagnóstico") },
@@ -952,6 +957,10 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Incluir nombre de la canción", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(checked = incluirNombre, onCheckedChange = { incluirNombre = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Incluir nombres de dispositivos al exportar", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = incluirDispositivos, onCheckedChange = { incluirDispositivos = it })
                 }
                 Text(
                     "Se comparte un .nadreport (JSON) y un .txt. Nunca incluye rutas de archivos.",
@@ -979,7 +988,7 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
                 // La preparación de las copias va fuera del hilo principal
                 alcance.launch {
                     try {
-                        InformeDiagnostico.compartir(context, original, incluirNombre)
+                        InformeDiagnostico.compartir(context, original, incluirNombre, incluirDispositivos)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -990,7 +999,7 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
         },
         dismissButton = {
             Row {
-                BotonCopiar("Copiar JSON", informe.json.toString(2))
+                BotonCopiar("Copiar JSON", informe.json.toString(2), anonimizar = false)
                 TextButton(onClick = onCerrar) { Text("Cerrar") }
             }
         }

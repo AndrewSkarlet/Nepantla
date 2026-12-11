@@ -64,7 +64,10 @@ object ContextoInforme {
     }
 
     // Nombre para la interfaz: getProductName() limpio, o el tipo traducido si es genérico
-    fun nombreMostrado(d: AudioDeviceInfo) = ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, Build.MODEL)
+    fun nombreMostrado(d: AudioDeviceInfo): String {
+        PrivacidadDispositivos.recordar(d.productName?.toString(), d.type)
+        return ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, Build.MODEL)
+    }
 
     // «FiiO KA3 · USB_DIADEMA»
     fun describirSalida(d: AudioDeviceInfo) = "${nombreMostrado(d)} · ${tipoDispositivo(d.type)}"
@@ -164,3 +167,63 @@ fun textoPicoSalida(pista: JSONObject?, sesion: JSONObject?): String =
 // Con remuestreo el pico es el que sale de SoXR (con el margen); sin él, el del archivo
 fun etiquetaPicoSalida(pista: JSONObject?): String =
     if (pista?.optString("estado") == "ACTIVO") "Pico tras remuestreo" else "Pico (sin remuestreo)"
+
+// ---------- Privacidad de los nombres de dispositivos (0.12.0, corrección 5) ----------
+//
+// En pantalla se ve el nombre real. Al exportar (informes) o copiar la bitácora, los
+// nombres Bluetooth (pueden ser personales: «Audífonos de Ana») se cambian por el tipo
+// («Bluetooth»), salvo que se pida incluirlos. Los nombres de chips USB («EarPods»,
+// «FiiO KA3») no son personales y se quedan. La app recuerda los nombres Bluetooth que
+// vio (también en su almacenamiento) para poder quitarlos de informes guardados antes.
+object PrivacidadDispositivos {
+    // A2DP, SCO, BLE (audífonos, bocina, difusión) y prótesis auditivas
+    val TIPOS_PERSONALES = setOf(7, 8, 23, 26, 27, 30)
+
+    private val nombres = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile private var prefs: android.content.SharedPreferences? = null
+
+    fun iniciar(context: Context) {
+        if (prefs != null) return
+        val p = context.applicationContext.getSharedPreferences("nepantla_privacidad", Context.MODE_PRIVATE)
+        runCatching {
+            val j = JSONObject(p.getString("nombres_bluetooth", "{}") ?: "{}")
+            j.keys().forEach { k -> nombres[k] = j.optString(k) }
+        }
+        prefs = p
+    }
+
+    fun recordar(nombre: String?, tipo: Int) {
+        if (tipo !in TIPOS_PERSONALES) return
+        val crudo = nombre?.trim().orEmpty()
+        val etiqueta = ReglaSalida.nombreTipo(tipo)
+        var nuevo = false
+        for (n in setOf(crudo, ReglaSalida.nombreMostrado(crudo, tipo, null))) {
+            if (n.length >= 3 && n != etiqueta && nombres.put(n, etiqueta) == null) nuevo = true
+        }
+        if (nuevo) prefs?.edit()?.putString("nombres_bluetooth", JSONObject(nombres as Map<*, *>).toString())?.apply()
+    }
+
+    // Antes de exportar: los que están conectados ahora también cuentan
+    fun recordarConectados(context: Context) {
+        iniciar(context)
+        context.getSystemService(AudioManager::class.java)?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            ?.forEach { recordar(it.productName?.toString(), it.type) }
+    }
+
+    fun texto(t: String): String = anonimizarNombres(t, nombres)
+
+    fun json(j: JSONObject): JSONObject = if (nombres.isEmpty()) j else JSONObject(anonimizarNombres(j.toString(), nombres))
+}
+
+// Cambia cada nombre por su etiqueta («Bluetooth»), también escapado como en JSON.
+// Los más largos primero (por si uno contiene a otro).
+fun anonimizarNombres(texto: String, nombres: Map<String, String>): String {
+    var r = texto
+    for (n in nombres.keys.sortedByDescending { it.length }) {
+        val etiqueta = nombres.getValue(n)
+        r = r.replace(n, etiqueta)
+        val escapado = JSONObject.quote(n).let { it.substring(1, it.length - 1) }
+        if (escapado != n) r = r.replace(escapado, etiqueta)
+    }
+    return r
+}

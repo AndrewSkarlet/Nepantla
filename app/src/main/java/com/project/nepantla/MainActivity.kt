@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
+        PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(

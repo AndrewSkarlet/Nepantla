@@ -306,7 +306,7 @@ object DetectorSalida {
             dispositivo = dispositivo?.let { d ->
                 JSONObject().put("id", d.id).put("tipo", ContextoInforme.tipoDispositivo(d.type))
                     .put("tipo_codigo", d.type).put("nombre", d.productName?.toString() ?: "")
-                    .put("nombre_mostrado", ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, Build.MODEL))
+                    .put("nombre_mostrado", ContextoInforme.nombreMostrado(d))
             },
             tipoDispositivo = dispositivo?.type,
             perfiles = perfiles,

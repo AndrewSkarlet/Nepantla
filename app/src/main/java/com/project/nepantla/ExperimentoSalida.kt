@@ -390,7 +390,7 @@ object ExperimentoSalida {
         put("tipo", ContextoInforme.tipoDispositivo(d.type))
         put("tipo_codigo", d.type)
         put("nombre", d.productName?.toString() ?: JSONObject.NULL)
-        put("nombre_mostrado", ReglaSalida.nombreMostrado(d.productName?.toString(), d.type, android.os.Build.MODEL))
+        put("nombre_mostrado", ContextoInforme.nombreMostrado(d))
         put("frecuencias", d.sampleRates.joinToString { it.toString() }.ifEmpty { "cualquiera" })
         put("codificaciones", d.encodings.joinToString { ContextoInforme.nombreCodificacion(it) }.ifEmpty { "cualquiera" })
     }
@@ -810,7 +810,8 @@ private fun CopiarTexto(texto: String, contenido: String) {
     val portapapeles = LocalClipboard.current
     val alcance = rememberCoroutineScope()
     TextButton(onClick = {
-        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", contenido))) }
+        // Lo copiado sale de la app: sin nombres Bluetooth (corrección 5)
+        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", PrivacidadDispositivos.texto(contenido)))) }
         Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
     }) { Text(texto) }
 }

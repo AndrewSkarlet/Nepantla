@@ -367,6 +367,7 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
     }
     exportando?.let { archivo ->
         var incluirNombres by remember(archivo) { mutableStateOf(false) }
+        var incluirDispositivos by remember(archivo) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { exportando = null },
             title = { BarrasDeHoja(ajustarBordes = false); Text("Exportar informe") },
@@ -377,6 +378,12 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
                         Text("Incluir títulos y nombres de archivo", modifier = Modifier.weight(1f))
                         Switch(checked = incluirNombres, onCheckedChange = { incluirNombres = it })
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("Incluir nombres de dispositivos al exportar", modifier = Modifier.weight(1f))
+                        Switch(checked = incluirDispositivos, onCheckedChange = { incluirDispositivos = it })
+                    }
+                    Text("Apagado: los nombres Bluetooth se cambian por «Bluetooth». Los de USB se quedan.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = {
@@ -384,7 +391,7 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
                     // La preparación del informe va fuera del hilo principal
                     alcance.launch {
                         try {
-                            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres)
+                            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres, incluirDispositivos)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {

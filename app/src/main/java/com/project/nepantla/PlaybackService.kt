@@ -29,6 +29,7 @@ class PlaybackService : MediaSessionService() {
         AjustesAudio.iniciar(this)
         MotorNepantla.iniciar(this)
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
+        PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         DiagnosticoReproduccion.iniciar(this)
         val player = crearReproductor()
         mediaSession = MediaSession.Builder(this, player)
