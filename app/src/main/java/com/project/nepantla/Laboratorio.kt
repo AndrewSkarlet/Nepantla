@@ -997,7 +997,8 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
 @Composable
 private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: () -> Unit) {
     val context = LocalContext.current
-    var incluirNombre by rememberSaveable { mutableStateOf(false) }
+    // Bloque 6: el nombre de la canción va por defecto; solo se anonimizan los Bluetooth
+    var incluirNombre by rememberSaveable { mutableStateOf(true) }
     var incluirDispositivos by rememberSaveable { mutableStateOf(false) }
     val alcance = rememberCoroutineScope()
     val informe = remember(original, incluirNombre, incluirDispositivos) {
