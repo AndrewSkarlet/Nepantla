@@ -211,6 +211,9 @@ object AjustesAudio {
     // «Frecuencia en salida directa»: 384 kHz fijos (predeterminado) o por familia
     var frecuenciaDirecta by mutableStateOf(ReglaSalida.FrecuenciaDirecta.FIJA_384)
         private set
+    // Calidad de SoXR en la ruta directa (bloque 7): «alta» por defecto
+    var calidadDirecta by mutableStateOf(ReglaSalida.CalidadDirecta.ALTA)
+        private set
 
     // ----- ReplayGain (bloque 4) -----
     var modoRg by mutableStateOf(ModoRg.ALBUM)
@@ -264,6 +267,14 @@ object AjustesAudio {
         referenciaRg = valor
         prefs?.edit()?.putFloat("rg_referencia", valor.toFloat())?.apply()
         alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarCalidadDirecta(valor: ReglaSalida.CalidadDirecta) {
+        if (valor == calidadDirecta) return
+        calidadDirecta = valor
+        prefs?.edit()?.putString(CLAVE_CALIDAD_DIRECTA, valor.clave)?.apply()
+        // Como la frecuencia: se vuelve a calcular el plan y, si cambió, se reabre donde va
+        PropiedadesAudio.refrescar()
     }
 
     fun cambiarFrecuenciaDirecta(valor: ReglaSalida.FrecuenciaDirecta) {
@@ -322,6 +333,7 @@ object AjustesAudio {
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
         ))
         frecuenciaDirecta = ReglaSalida.FrecuenciaDirecta.desdeClave(p.getString(CLAVE_FRECUENCIA_DIRECTA, null))
+        calidadDirecta = ReglaSalida.CalidadDirecta.desdeClave(p.getString(CLAVE_CALIDAD_DIRECTA, null))
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()

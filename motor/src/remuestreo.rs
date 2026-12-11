@@ -472,3 +472,85 @@ mod pruebas {
         assert_eq!(margen_efectivo(f64::NAN, 0.0), MARGEN_PREDETERMINADO_DB);
     }
 }
+
+/// Bloque 7, punto 5: SoXR «alta» contra «muy alta» en la ruta directa (→ 384 kHz)
+#[cfg(test)]
+mod calidad_384 {
+    use super::*;
+
+    const ALTA: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false };
+    const MUY_ALTA: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false };
+
+    fn tono(hz: f64, fs: u32, segundos: f64, amplitud: f64) -> Vec<f64> {
+        let n = (fs as f64 * segundos) as usize;
+        (0..n).flat_map(|i| { let v = amplitud * (2.0 * std::f64::consts::PI * hz * i as f64 / fs as f64).sin(); [v, v] }).collect()
+    }
+
+    fn convertir(r: Remuestreador, de: u32, a: u32, x: &[f64]) -> (Vec<f64>, f64) {
+        let mut c = crear(r, de, a).unwrap().unwrap();
+        let mut y = Vec::new();
+        let t = std::time::Instant::now();
+        for b in x.chunks(8192) {
+            c.procesar(b, &mut y).unwrap();
+        }
+        c.vaciar(&mut y).unwrap();
+        (y, t.elapsed().as_secs_f64())
+    }
+
+    /// Amplitud del tono (ajuste por mínimos cuadrados a seno + coseno) y, en dB respecto
+    /// del tono, todo lo demás (ruido, distorsión, imágenes): THD+N. Canal izquierdo, la
+    /// parte estable (sin los bordes del filtro).
+    fn analizar(y: &[f64], fs: u32, hz: f64) -> (f64, f64) {
+        let v: Vec<f64> = y.chunks_exact(2).map(|f| f[0]).collect();
+        let v = &v[v.len() / 8..v.len() * 7 / 8];
+        let w = 2.0 * std::f64::consts::PI * hz / fs as f64;
+        let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (i, &x) in v.iter().enumerate() {
+            let (s, c) = (w * i as f64).sin_cos();
+            ss += s * s; cc += c * c; sc += s * c; ys += x * s; yc += x * c;
+        }
+        let det = ss * cc - sc * sc;
+        let a = (ys * cc - yc * sc) / det;
+        let b = (yc * ss - ys * sc) / det;
+        let resto: f64 = v.iter().enumerate().map(|(i, &x)| { let (s, c) = (w * i as f64).sin_cos(); (x - a * s - b * c).powi(2) }).sum::<f64>() / v.len() as f64;
+        let amp = (a * a + b * b).sqrt();
+        (amp, 10.0 * (resto / (amp * amp / 2.0)).log10())
+    }
+
+    /// (calidad, entrada → THD+N de 1 kHz, desviación máxima 20 Hz–20 kHz, veces tiempo real)
+    fn medir(r: Remuestreador, de: u32) -> (f64, f64, f64) {
+        let (y, t) = convertir(r, de, 384_000, &tono(1_000.0, de, 2.0, 0.5));
+        let (amp, thdn) = analizar(&y, 384_000, 1_000.0);
+        let mut desviacion = (20.0 * (amp / 0.5).log10()).abs();
+        for hz in [20.0, 100.0, 5_000.0, 10_000.0, 15_000.0, 19_000.0, 20_000.0] {
+            let (y, _) = convertir(r, de, 384_000, &tono(hz, de, 0.5, 0.5));
+            let (a, _) = analizar(&y, 384_000, hz);
+            desviacion = desviacion.max((20.0 * (a / 0.5).log10()).abs());
+        }
+        (thdn, desviacion, 2.0 / t)
+    }
+
+    /// cargo test --release tabla_soxr_384 -- --nocapture
+    #[test]
+    fn tabla_soxr_384() {
+        println!("| SoXR → 384 kHz | Entrada | THD+N (1 kHz, −6 dBFS) | Respuesta 20 Hz–20 kHz | Veces tiempo real (PC) |");
+        println!("|---|---|---|---|---|");
+        for de in [44_100u32, 48_000, 96_000, 352_800] {
+            for (nombre, r) in [("alta", ALTA), ("muy alta", MUY_ALTA)] {
+                let (thdn, desv, x) = medir(r, de);
+                println!("| {nombre} | {:.1} kHz | {thdn:.1} dB | ±{desv:.5} dB | {x:.1}× |", de as f64 / 1000.0);
+            }
+        }
+    }
+
+    /// «Alta» basta en la ruta directa: ruido + distorsión muy por debajo de lo audible (y
+    /// del ruido de un DAC de 24 bits) y respuesta plana en la banda de audio
+    #[test]
+    fn alta_a_384_khz_basta() {
+        for de in [44_100u32, 48_000, 96_000] {
+            let (thdn, desv, _) = medir(ALTA, de);
+            assert!(thdn < -110.0, "{de} Hz: THD+N {thdn:.1} dB");
+            assert!(desv < 0.01, "{de} Hz: respuesta ±{desv} dB");
+        }
+    }
+}

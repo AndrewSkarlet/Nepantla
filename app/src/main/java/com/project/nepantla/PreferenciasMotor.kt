@@ -45,3 +45,4 @@ fun soxrParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemue
 }
 
 internal const val CLAVE_FRECUENCIA_DIRECTA = "frecuencia_salida_directa"
+internal const val CLAVE_CALIDAD_DIRECTA = "calidad_soxr_directa"

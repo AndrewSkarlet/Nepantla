@@ -1026,7 +1026,7 @@ fn posiciones_de(abierto: &Abierto, canales: usize) -> Vec<u64> {
 /// preparar la siguiente). None si no habrá remuestreo.
 fn ruta_prevista(s: &Sesion, frecuencia: u32, mezclador: Option<u32>) -> Option<(u32, Remuestreador)> {
     let (destino, r) = match s.plan() {
-        Some(plan) => (plan.destino(frecuencia, mezclador), soxr_del_plan(s.remuestreador)),
+        Some(plan) => (plan.destino(frecuencia, mezclador), remuestreador_del_plan(s.remuestreador, &plan)),
         None => match crate::remuestreo::decidir(s.remuestreador, frecuencia, mezclador) {
             (d, "ACTIVO") => (d, s.remuestreador),
             _ => return None,
@@ -2029,6 +2029,20 @@ fn esperar_plan(s: &Sesion) {
 }
 
 /// Con plan: SoXR de calidad alta o muy alta (lo que pida la app); si pidió otra cosa, muy alta
+/// Con plan: en la ruta directa, la calidad del ajuste «Calidad de SoXR en la ruta directa»
+/// («alta» por defecto: bloque 7, punto 5) con la fase y el filtro que pidió la app; en el
+/// mezclador, la del remuestreo de la app (mínimo «alta»)
+pub fn remuestreador_del_plan(r: Remuestreador, plan: &crate::salida::plan::PlanSalida) -> Remuestreador {
+    use crate::salida::plan::{CalidadDirecta, Ruta};
+    match (plan.ruta, soxr_del_plan(r)) {
+        (Ruta::Directa, Remuestreador::Soxr { fase, empinado, .. }) => Remuestreador::Soxr {
+            calidad: match plan.calidad_directa { CalidadDirecta::Alta => CalidadSoxr::Alta, CalidadDirecta::MuyAlta => CalidadSoxr::MuyAlta },
+            fase, empinado,
+        },
+        (_, otro) => otro,
+    }
+}
+
 pub fn soxr_del_plan(r: Remuestreador) -> Remuestreador {
     match r {
         Remuestreador::Soxr { calidad: CalidadSoxr::Alta | CalidadSoxr::MuyAlta, .. } => r,
@@ -2046,7 +2060,7 @@ fn remuestreo_del_plan(
     mut info: InfoRemuestreo,
 ) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
     let destino = plan.destino(frecuencia, mezclador);
-    let r = soxr_del_plan(s.remuestreador);
+    let r = remuestreador_del_plan(s.remuestreador, plan);
     info.solicitado = r;
     info.descripcion = r.descripcion();
     info.salida_hz = destino;

@@ -35,11 +35,23 @@ pub enum FrecuenciaDirecta {
     #[serde(rename = "POR_FAMILIA")] PorFamilia,
 }
 
+/// Ajuste «Calidad de SoXR en la ruta directa» (bloque 7, punto 5). «Alta» (20 bits) deja
+/// el ruido y la distorsión cerca de −130 dB y es ~25 % más rápida que «muy alta» (28 bits)
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CalidadDirecta {
+    #[default]
+    #[serde(rename = "ALTA")] Alta,
+    #[serde(rename = "MUY_ALTA")] MuyAlta,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanSalida {
     pub ruta: Ruta,
     #[serde(default)]
     pub frecuencia_directa: FrecuenciaDirecta,
+    /// Calidad de SoXR en la ruta directa (en el mezclador manda el ajuste del remuestreo)
+    #[serde(default)]
+    pub calidad_directa: CalidadDirecta,
     /// Frecuencias PCM 32 bits de más de 192 kHz que anuncia el perfil directo
     #[serde(default)]
     pub directas: Vec<u32>,
@@ -125,7 +137,7 @@ mod pruebas {
     use super::*;
 
     fn directa(modo: FrecuenciaDirecta, directas: Vec<u32>) -> PlanSalida {
-        PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, directas, mezclador_hz: Some(48_000), dispositivo: None, alterna: false }
+        PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, calidad_directa: CalidadDirecta::Alta, directas, mezclador_hz: Some(48_000), dispositivo: None, alterna: false }
     }
 
     #[test]
@@ -159,7 +171,7 @@ mod pruebas {
 
     #[test]
     fn mezclador_usa_su_frecuencia_y_baja_latencia() {
-        let p = PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, directas: vec![], mezclador_hz: Some(48_000), dispositivo: None, alterna: false };
+        let p = PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: None, alterna: false };
         assert_eq!(p.destino(44_100, None), 48_000);
         assert_eq!(p.destino(192_000, Some(44_100)), 48_000);
         assert_eq!(p.rendimiento(), RENDIMIENTO_BAJA_LATENCIA);
