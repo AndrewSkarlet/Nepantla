@@ -1543,3 +1543,68 @@ fn busqueda_en_pausa_registra_su_tiempo_sin_fundido() {
     comparar(&r[0].consumido[antes * 2..], &referencia[88_200 * 2..], "desde 2 s exactos");
     assert_eq!(subdesbordamientos(&s), 0);
 }
+
+// ---------- Bloque 7, punto 2: la pista siguiente llega con su primer tramo listo ----------
+
+/// Lo que entrega la fuente lenta de prueba: tono de 1 kHz a 0.25 en los dos canales
+fn pcm_lenta(frecuencia: u32, frames: usize) -> Vec<f64> {
+    let w = 2.0 * std::f64::consts::PI * 1000.0 / frecuencia as f64;
+    (0..frames).flat_map(|i| { let v = 0.25 * (w * i as f64).sin(); [v, v] }).collect()
+}
+
+/// A (WAV) → B (bloques de 70 000 frames que tardan 1.8 s en decodificarse) en la ruta
+/// directa a 384 kHz. Antes: al entrar B, su primer bloque tardaba más que lo que había en
+/// el búfer y sonaban cortes. Ahora el hilo de preparación deja su primer tramo decodificado
+/// y remuestreado; el remuestreador sigue después con el mismo estado (exacto).
+#[test]
+fn la_siguiente_llega_decodificada_y_remuestreada_sin_cortes() {
+    let a = wav(44_100, 66_150, 5, None);
+    let b = crate::propios::pruebas::archivo_lento(44_100, 70_000, 2, 1_800);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    s.preparar_siguiente(fuente(2, b, "prueba"));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(subdesbordamientos(&s), 0, "sin cortes al entrar la pista lenta");
+    let ev = registro().de_sesion(s.id);
+    let lista = ev.iter().find(|e| e.codigo == "PREPARACION_PISTA_COMPLETADA").unwrap();
+    let d = lista.datos.as_ref().unwrap();
+    assert_eq!(d["estado_decodificador"], "PRIMER_TRAMO_REMUESTREADO", "{d}");
+    assert!(d["segundos_tramo"].as_f64().unwrap() >= 1.0, "{d}");
+    assert_eq!(d["frecuencia_tramo_salida"], 384_000);
+    assert!(ev.iter().any(|e| e.codigo == "TRAMO_PREVIO_USADO"));
+    // B suena exacto: como si se hubiera remuestreado de corrido
+    let esperado_b = remuestreado(&pcm_lenta(44_100, 140_000), SOXR, 44_100, 384_000);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "gapless");
+    let total = r[0].consumido.len();
+    comparar(&r[0].consumido[total - esperado_b.len()..], &esperado_b, "B tras el tramo previo");
+    let esperado_a = remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 384_000);
+    comparar(&r[0].consumido[..total - esperado_b.len()], &esperado_a, "A");
+    // Lo decodificado al prepararla cuadra con lo que pasó por la conversión
+    let f = s.foto();
+    assert_eq!(f["metricas"]["cierre"]["cuadra_decodificacion"], true, "{}", f["metricas"]["cierre"]);
+    assert_eq!(f["metricas"]["cierre"]["cuadra_bufer"], true);
+}
+
+/// Si la ruta cambia entre la preparación y la transición, el tramo previo se descarta y
+/// el primer tramo (ya decodificado) se remuestrea de nuevo: igual de exacto
+#[test]
+fn tramo_previo_de_otra_ruta_se_descarta() {
+    // A se decodifica despacio: la ruta cambia cuando B ya está preparada y A aún no termina
+    let a = crate::propios::pruebas::archivo_lento(44_100, 20_000, 2, 400);
+    let b = crate::propios::pruebas::archivo_lento(44_100, 70_000, 1, 10);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar(&s, fuente(1, a, "prueba"), Some(48_000));
+    // Preparada para 384 kHz; antes de la transición la app cambia el plan al mezclador
+    s.preparar_siguiente(fuente(2, b, "prueba"));
+    esperar(|| codigos(&s).contains(&"PREPARACION_PISTA_COMPLETADA"), "preparada");
+    s.fijar_plan(Some(plan_mezclador()));
+    esperar_fin(&s, h);
+    assert!(codigos(&s).contains(&"TRAMO_PREVIO_DESCARTADO"));
+    let r = reg.lock().unwrap();
+    let ultima = r.last().unwrap();
+    assert_eq!(ultima.frecuencia, 48_000);
+    let esperado_b = remuestreado(&pcm_lenta(44_100, 70_000), SOXR, 44_100, 48_000);
+    comparar(&ultima.consumido[ultima.consumido.len() - esperado_b.len()..], &esperado_b, "B a 48 kHz");
+}

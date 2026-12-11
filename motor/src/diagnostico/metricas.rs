@@ -196,6 +196,17 @@ impl Metricas {
         self.ms_busqueda_ultima.store(ms, Relaxed);
     }
 
+    /// Lo decodificado en otro hilo con sus propias métricas (el primer tramo de la pista
+    /// siguiente): se suma al usarlo, para que lo decodificado siga cuadrando
+    pub fn sumar_decodificacion(&self, otra: &Metricas) {
+        self.paquetes.fetch_add(otra.paquetes.load(Relaxed), Relaxed);
+        self.paquetes_danados.fetch_add(otra.paquetes_danados.load(Relaxed), Relaxed);
+        self.frames_decodificados.fetch_add(otra.frames_decodificados.load(Relaxed), Relaxed);
+        self.ns_decodificacion.fetch_add(otra.ns_decodificacion.load(Relaxed), Relaxed);
+        self.ns_max_paquete.fetch_max(otra.ns_max_paquete.load(Relaxed), Relaxed);
+        self.recuperaciones.fetch_add(otra.recuperaciones.load(Relaxed), Relaxed);
+    }
+
     pub fn registrar_paquete(&self, ns: u64, frames: u64) {
         self.paquetes.fetch_add(1, Relaxed);
         self.ns_decodificacion.fetch_add(ns, Relaxed);
