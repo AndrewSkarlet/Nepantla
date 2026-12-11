@@ -62,6 +62,8 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
+        #[cfg(test)]
+        Some(Tipo::Lenta) => None,
         None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
         None => None,
     };

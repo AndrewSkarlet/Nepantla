@@ -41,6 +41,9 @@ pub enum Tipo {
     WavPack,
     Dsf,
     Dff,
+    /// Solo en las pruebas: paquetes enormes y lentos (como APE Insane en un teléfono)
+    #[cfg(test)]
+    Lenta,
 }
 
 /// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «DSD », «FRM8»…«DSD »
@@ -63,6 +66,10 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
             b"wvpk" => Some(Tipo::WavPack),
             _ => None,
         };
+    }
+    #[cfg(test)]
+    if c.starts_with(b"NEPANTLA_LENTA") {
+        return Some(Tipo::Lenta);
     }
     match c {
         [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
@@ -89,6 +96,8 @@ pub fn abrir(tipo: Tipo, fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fuente
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir(tipo, fuente),
+        #[cfg(test)]
+        Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }
 }
 
@@ -404,8 +413,65 @@ impl FuentePropia for WavPack {
 }
 
 #[cfg(test)]
-mod pruebas {
+pub mod pruebas {
     use super::*;
+
+    /// Fuente sintética: «NEPANTLA_LENTA» + frecuencia, frames por paquete, paquetes y ms que
+    /// tarda cada paquete (u32 LE). Tono de 1 kHz a −12 dBFS.
+    pub struct Lenta {
+        frecuencia: u32,
+        por_paquete: usize,
+        paquetes: u32,
+        ms: u64,
+        siguiente: u32,
+        fase: u64,
+    }
+
+    pub fn archivo_lento(frecuencia: u32, por_paquete: u32, paquetes: u32, ms: u32) -> Vec<u8> {
+        let mut v = b"NEPANTLA_LENTA\0\0".to_vec();
+        for x in [frecuencia, por_paquete, paquetes, ms] { v.extend_from_slice(&x.to_le_bytes()); }
+        v
+    }
+
+    impl Lenta {
+        pub fn abrir(mut f: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+            let mut b = [0u8; 32];
+            f.seek(SeekFrom::Start(0)).ok();
+            f.read_exact(&mut b).map_err(|e| ErrorMotor::fatal("ARCHIVO_CORRUPTO", e.to_string()))?;
+            let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+            let l = Lenta { frecuencia: u(16), por_paquete: u(20) as usize, paquetes: u(24), ms: u(28) as u64, siguiente: 0, fase: 0 };
+            let d = Descripcion {
+                contenedor: "PRUEBA", codec: "Prueba lenta", decodificador: "prueba".into(), frecuencia: l.frecuencia,
+                canales: 2, bits: Some(24), formato_muestra: "ENTERO_24".into(), conversion: "prueba".into(),
+                duracion_frames: Some(l.por_paquete as u64 * l.paquetes as u64), posiciones: Vec::new(),
+            };
+            Ok((Box::new(l), d))
+        }
+    }
+
+    impl FuentePropia for Lenta {
+        fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
+            salida.clear();
+            if self.siguiente >= self.paquetes {
+                return Ok(false);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(self.ms));
+            self.siguiente += 1;
+            let w = 2.0 * std::f64::consts::PI * 1000.0 / self.frecuencia as f64;
+            for _ in 0..self.por_paquete {
+                let v = 0.25 * (w * self.fase as f64).sin();
+                self.fase += 1;
+                salida.push(v);
+                salida.push(v);
+            }
+            Ok(true)
+        }
+        fn buscar(&mut self, frame: u64) -> Result<u64, String> {
+            self.siguiente = (frame / self.por_paquete as u64) as u32;
+            self.fase = self.siguiente as u64 * self.por_paquete as u64;
+            Ok(self.fase)
+        }
+    }
 
     #[test]
     fn pcm_le_de_8_a_32_bits() {

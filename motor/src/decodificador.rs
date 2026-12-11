@@ -365,7 +365,154 @@ impl FinDecodificacion {
 
 /// Decodifica hasta el final. `entregar` recibe cada bloque f64 (o el aviso de una
 /// búsqueda) y devuelve false para detener. `buscar`: ms a buscar (SIN_BUSQUEDA = nada).
+/// Frames por trozo que recibe la sesión (margen, SoXR, limitador y búfer nunca ven más)
+pub const FRAMES_POR_TROZO: usize = 4096;
+/// Adelanto mínimo de la decodificación (segundos de audio del archivo)
+const ADELANTO_MINIMO_S: f64 = 2.0;
+/// El adelanto cubre este múltiplo del paquete más lento medido
+const ADELANTO_FACTOR: f64 = 2.5;
+const ADELANTO_MAXIMO_S: f64 = 30.0;
+
+enum Mensaje {
+    Audio { muestras: Vec<f64>, canales: usize, generacion: u64 },
+    Busqueda { ms: u64 },
+    Aviso(&'static str, Nivel, String),
+}
+
+#[derive(Default)]
+struct EstadoCola {
+    mensajes: std::collections::VecDeque<Mensaje>,
+    frames: u64,
+    fin: Option<FinDecodificacion>,
+    /// Segundos de audio que se mantienen decodificados por adelantado (se adapta)
+    objetivo_s: f64,
+    /// Peor tiempo de decodificación de un paquete (s)
+    peor_paquete_s: f64,
+}
+
+/// Decodifica hasta el final con un hilo propio de adelanto (bloque 6, punto 1):
+/// - el decodificador trabaja en su hilo y mantiene decodificado por adelantado al menos
+///   2 s de audio, o 2.5 veces lo que tardó su paquete más lento (APE Extra High/Insane:
+///   paquetes de más de 1 000 000 de frames que tardan más de 1 s);
+/// - `entregar` (en el hilo que llama) recibe trozos de hasta FRAMES_POR_TROZO frames,
+///   aunque el paquete decodificado sea enorme;
+/// - una búsqueda descarta lo decodificado de antes (contador de generación).
+///
+/// `entregar` devuelve false para detener. `buscar`: ms a buscar (SIN_BUSQUEDA = nada).
 pub fn decodificar(
+    abierto: &mut Abierto,
+    metricas: &Metricas,
+    parar: &AtomicBool,
+    buscar: &AtomicU64,
+    mut entregar: impl FnMut(Entrega<'_>) -> bool,
+    mut aviso: impl FnMut(&'static str, Nivel, String),
+) -> FinDecodificacion {
+    let frecuencia = abierto.info.frecuencia.unwrap_or(48_000).max(1) as f64;
+    let cola = std::sync::Mutex::new(EstadoCola { objetivo_s: ADELANTO_MINIMO_S, ..Default::default() });
+    let senal = std::sync::Condvar::new();
+    let cortar = AtomicBool::new(false);
+    let generacion = AtomicU64::new(0);
+    let espera = std::time::Duration::from_millis(20);
+    std::thread::scope(|ambito| {
+        let (cola, senal, cortar, generacion) = (&cola, &senal, &cortar, &generacion);
+        let hilo = std::thread::Builder::new().name("nepantla-decodificador".into()).spawn_scoped(ambito, move || {
+            let mut desde = Instant::now();
+            let fin = decodificar_en_linea(abierto, metricas, parar, buscar, |e| {
+                let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+                match e {
+                    Entrega::Audio(m, c) => {
+                        // Lo que tardó este paquete (desde la entrega anterior): adapta el adelanto
+                        let s = desde.elapsed().as_secs_f64();
+                        if s > g.peor_paquete_s {
+                            g.peor_paquete_s = s;
+                            g.objetivo_s = (s * ADELANTO_FACTOR).clamp(ADELANTO_MINIMO_S, ADELANTO_MAXIMO_S);
+                        }
+                        g.frames += (m.len() / c.max(1)) as u64;
+                        g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c, generacion: generacion.load(Relaxed) });
+                        senal.notify_all();
+                        // Con suficiente adelanto se espera (sin dejar de atender detener y buscar)
+                        while g.frames as f64 >= g.objetivo_s * frecuencia
+                            && !cortar.load(Relaxed) && !parar.load(Relaxed) && buscar.load(Relaxed) == SIN_BUSQUEDA
+                        {
+                            g = senal.wait_timeout(g, espera).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
+                        }
+                        desde = Instant::now();
+                        !cortar.load(Relaxed)
+                    }
+                    Entrega::Busqueda { ms } => {
+                        // Lo decodificado antes de la búsqueda ya no debe sonar
+                        generacion.fetch_add(1, Relaxed);
+                        g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
+                        g.frames = 0;
+                        g.mensajes.push_back(Mensaje::Busqueda { ms });
+                        senal.notify_all();
+                        desde = Instant::now();
+                        !cortar.load(Relaxed)
+                    }
+                }
+            }, |codigo, nivel, texto| {
+                let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+                g.mensajes.push_back(Mensaje::Aviso(codigo, nivel, texto));
+                senal.notify_all();
+            });
+            let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+            g.fin = Some(fin);
+            senal.notify_all();
+        });
+        if let Err(e) = hilo {
+            return FinDecodificacion::ErrorFatal(format!("No se pudo crear el hilo de decodificación: {e}"));
+        }
+        loop {
+            let mensaje = {
+                let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+                loop {
+                    if let Some(m) = g.mensajes.pop_front() {
+                        if let Mensaje::Audio { muestras, canales, .. } = &m {
+                            g.frames = g.frames.saturating_sub((muestras.len() / canales.max(&1)) as u64);
+                        }
+                        senal.notify_all();
+                        break Some(m);
+                    }
+                    if g.fin.is_some() {
+                        break None;
+                    }
+                    g = senal.wait_timeout(g, espera).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
+                }
+            };
+            match mensaje {
+                None => {
+                    let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+                    return g.fin.take().unwrap_or(FinDecodificacion::FinNormal);
+                }
+                Some(Mensaje::Aviso(c, n, t)) => aviso(c, n, t),
+                Some(Mensaje::Busqueda { ms }) => {
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        cortar.store(true, Relaxed);
+                        senal.notify_all();
+                        return FinDecodificacion::Detenido;
+                    }
+                }
+                Some(Mensaje::Audio { muestras, canales, generacion: g_paquete }) => {
+                    let c = canales.max(1);
+                    for trozo in muestras.chunks(FRAMES_POR_TROZO * c) {
+                        // Llegó una búsqueda mientras se entregaba este paquete: el resto ya no va
+                        if generacion.load(Relaxed) != g_paquete || buscar.load(Relaxed) != SIN_BUSQUEDA {
+                            break;
+                        }
+                        if !entregar(Entrega::Audio(trozo, canales)) {
+                            cortar.store(true, Relaxed);
+                            senal.notify_all();
+                            return FinDecodificacion::Detenido;
+                        }
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// La decodificación en el hilo que llama (la usa el hilo de adelanto)
+fn decodificar_en_linea(
     abierto: &mut Abierto,
     metricas: &Metricas,
     parar: &AtomicBool,

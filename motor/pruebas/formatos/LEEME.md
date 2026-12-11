@@ -10,3 +10,5 @@
 - `cinco1.flac`, `cinco1.ogg`: 5.1 con un tono por canal (FL 200 Hz, FR 300, FC 400, LFE 50,
   envolventes 600 / 700; seno de ffmpeg a 1/8), para el downmix ITU.
 - `../tono_ac3.mka`: AC-3 (códec que Core no decodifica) para la prueba de error.
+- `ape_extra.ape` (Extra High, c4000) y `ape_insane.ape` (Insane, c5000) con sus referencias
+  `*_ref.wav`: del mismo repositorio de `ape-decoder`.
