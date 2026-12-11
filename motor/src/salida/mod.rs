@@ -223,6 +223,8 @@ pub struct Peticion {
     pub rendimiento: i32,
     /// Solo AAudio: AAUDIO_FORMAT_PCM_I32 (siempre) o I16 (perfil eficiente)
     pub formato: i32,
+    /// Id de Android del dispositivo al que debe ir (del plan); None = no se sabe
+    pub dispositivo: Option<i32>,
 }
 
 /// Lo que debe coincidir para reutilizar un flujo abierto (corrección 2 de 0.12.0):
@@ -236,11 +238,23 @@ pub struct ClaveFlujo {
     pub formato: i32,
     pub rendimiento: i32,
     pub exclusivo: bool,
+    /// Dispositivo de Android al que debe ir (del plan). Sin saberlo no se reutiliza.
+    pub dispositivo: Option<i32>,
 }
 
 impl ClaveFlujo {
     pub fn de(p: &Peticion) -> Self {
-        Self { frecuencia: p.frecuencia, canales: p.canales, formato: p.formato, rendimiento: p.rendimiento, exclusivo: p.exclusivo }
+        Self { frecuencia: p.frecuencia, canales: p.canales, formato: p.formato, rendimiento: p.rendimiento, exclusivo: p.exclusivo, dispositivo: p.dispositivo }
+    }
+
+    /// ¿Un flujo abierto con `self`, cuyo dispositivo real es `real`, sirve para `pedida`?
+    /// Misma frecuencia, canales, formato, rendimiento y modo (el perfil queda en formato y
+    /// rendimiento), y el dispositivo que pide el plan es el del flujo. Un flujo directo de
+    /// audífonos nunca sirve para el altavoz.
+    pub fn sirve_para(&self, pedida: &ClaveFlujo, real: Option<i32>) -> bool {
+        self.frecuencia == pedida.frecuencia && self.canales == pedida.canales && self.formato == pedida.formato
+            && self.rendimiento == pedida.rendimiento && self.exclusivo == pedida.exclusivo
+            && pedida.dispositivo.is_some() && pedida.dispositivo == self.dispositivo && pedida.dispositivo == real
     }
 }
 
@@ -339,13 +353,23 @@ mod pruebas {
     /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
     #[test]
     fn clave_de_reutilizacion() {
-        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32 };
+        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32, dispositivo: Some(239) };
         assert_eq!(ClaveFlujo::de(&p), ClaveFlujo::de(&p.clone()));
         assert_eq!(ClaveFlujo::de(&p).formato, codigos::FORMATO_I32);
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { frecuencia: 352_800, ..p }), "otra frecuencia");
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { rendimiento: codigos::RENDIMIENTO_BAJA_LATENCIA, ..p }), "otra ruta");
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { exclusivo: true, ..p }));
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I16, ..p }), "otro formato");
+        // Pruebas de la #7.20: solo con el mismo dispositivo, y el real del flujo
+        let k = ClaveFlujo::de(&p);
+        assert!(k.sirve_para(&ClaveFlujo::de(&p), Some(239)));
+        assert!(!k.sirve_para(&ClaveFlujo::de(&Peticion { dispositivo: Some(2), ..p }), Some(239)), "audífonos → altavoz: no");
+        assert!(!k.sirve_para(&ClaveFlujo::de(&p), Some(2)), "Android lo desvió a otro dispositivo: no");
+        assert!(!k.sirve_para(&ClaveFlujo::de(&Peticion { dispositivo: None, ..p }), Some(239)), "sin saber el dispositivo: no");
+        // El perfil eficiente (16 bits, ahorro) se reutiliza igual que el de calidad
+        let e = Peticion { frecuencia: 48_000, formato: codigos::FORMATO_I16, rendimiento: codigos::RENDIMIENTO_AHORRO, ..p };
+        assert!(ClaveFlujo::de(&e).sirve_para(&ClaveFlujo::de(&e), Some(239)));
+        assert!(!ClaveFlujo::de(&e).sirve_para(&ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I32, ..e }), Some(239)));
         // Fuera de Android no hay flujo estacionado: no hace nada
         preparar_apertura(&ClaveFlujo::de(&p), Backend::AAudio);
     }

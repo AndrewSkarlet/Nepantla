@@ -225,7 +225,9 @@ object ReglaSalida {
         val frecuenciaDirecta: FrecuenciaDirecta,
         val motivo: String,
         val calidadDirecta: CalidadDirecta = CalidadDirecta.ALTA,
-        val perfil: PerfilSalida = PerfilSalida.CALIDAD
+        val perfil: PerfilSalida = PerfilSalida.CALIDAD,
+        // Id de Android del dispositivo al que va MEDIA (Core solo reutiliza un flujo suyo)
+        val dispositivoId: Int? = null
     ) {
         // Perfil eficiente: siempre el mezclador, aunque haya salida directa
         fun conPerfil(p: PerfilSalida): Plan = if (p == PerfilSalida.EFICIENTE)
@@ -237,6 +239,8 @@ object ReglaSalida {
         // La calidad de SoXR en la directa sí cuenta: se oye otro filtro.
         fun mismaSalidaQue(o: Plan?) = o != null && ruta == o.ruta && directas == o.directas &&
             mezcladorHz == o.mezcladorHz && frecuenciaDirecta == o.frecuenciaDirecta && perfil == o.perfil &&
+            // Otro dispositivo (p. ej. se fueron los audífonos): se reabre en el actual
+            dispositivoId == o.dispositivoId &&
             (ruta != Ruta.DIRECTA || calidadDirecta == o.calidadDirecta)
 
         // JSON de PlanSalida (motor/src/salida/plan.rs)
@@ -245,6 +249,7 @@ object ReglaSalida {
             put("frecuencia_directa", frecuenciaDirecta.clave)
             put("calidad_directa", calidadDirecta.clave)
             put("perfil", perfil.clave)
+            put("dispositivo_id", dispositivoId ?: org.json.JSONObject.NULL)
             put("directas", org.json.JSONArray(directas))
             put("mezclador_hz", mezcladorHz ?: org.json.JSONObject.NULL)
             put("dispositivo", dispositivo ?: org.json.JSONObject.NULL)
@@ -355,8 +360,10 @@ object DetectorSalida {
     fun planEnCache(frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan? =
         PropiedadesAudio.enCache<Deteccion>("deteccion")?.let { d ->
             ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
-                .copy(calidadDirecta = AjustesAudio.calidadDirecta).conPerfil(AjustesAudio.perfilSalida)
+                .copy(calidadDirecta = AjustesAudio.calidadDirecta, dispositivoId = idDispositivo(d)).conPerfil(AjustesAudio.perfilSalida)
         }
+
+    private fun idDispositivo(d: Deteccion): Int? = d.dispositivo?.takeIf { it.has("id") }?.optInt("id")
 
     // Nombre del dispositivo actual para la interfaz (null = no se sabe)
     fun nombreMostrado(d: Deteccion?): String? = d?.dispositivo?.textoONulo("nombre_mostrado")
@@ -369,7 +376,7 @@ object DetectorSalida {
     fun plan(context: Context, frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan {
         val d = detectar(context)
         return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
-            .copy(calidadDirecta = AjustesAudio.calidadDirecta).conPerfil(AjustesAudio.perfilSalida)
+            .copy(calidadDirecta = AjustesAudio.calidadDirecta, dispositivoId = idDispositivo(d)).conPerfil(AjustesAudio.perfilSalida)
     }
 
     fun aJson(d: Deteccion, p: ReglaSalida.Propuesta) = JSONObject().apply {

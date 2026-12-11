@@ -778,11 +778,11 @@ use crate::salida::plan::{CalidadDirecta, FrecuenciaDirecta, Perfil, PlanSalida,
 
 /// Con «muy alta» (las referencias de estas pruebas son SoXR muy alta)
 fn plan_directa(modo: FrecuenciaDirecta) -> PlanSalida {
-    PlanSalida { ruta: Ruta::Directa, perfil: Perfil::Calidad, frecuencia_directa: modo, calidad_directa: CalidadDirecta::MuyAlta, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), alterna: false }
+    PlanSalida { ruta: Ruta::Directa, perfil: Perfil::Calidad, frecuencia_directa: modo, calidad_directa: CalidadDirecta::MuyAlta, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), dispositivo_id: Some(4), alterna: false }
 }
 
 fn plan_mezclador() -> PlanSalida {
-    PlanSalida { ruta: Ruta::Mezclador, perfil: Perfil::Calidad, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), alterna: false }
+    PlanSalida { ruta: Ruta::Mezclador, perfil: Perfil::Calidad, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), dispositivo_id: Some(2), alterna: false }
 }
 
 fn con_plan(plan: PlanSalida) -> Arc<Sesion> {
