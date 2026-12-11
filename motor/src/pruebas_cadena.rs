@@ -1755,3 +1755,19 @@ fn perfil_eficiente_baja_lo_que_el_mezclador_no_acepta() {
     assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
     assert!(s.foto()["remuestreo"]["descripcion"].as_str().unwrap().contains("alta (20 bits)"));
 }
+
+/// Revisión del motor: la foto ligera del sondeo lleva lo que usa el reproductor, sin métricas
+#[test]
+fn foto_ligera_para_el_sondeo() {
+    let a = wav(44_100, 4_410, 3, None);
+    let s = con_plan(plan_mezclador());
+    let (_, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let l = s.foto_ligera();
+    for k in ["sesion", "estado", "posicion_ms", "pista_actual", "errores_pistas", "salida_desconectada", "duracion_ms", "ganancia", "ruta_salida"] {
+        assert!(l.get(k).is_some(), "falta {k}");
+        assert_eq!(l[k], s.foto()[k], "{k} igual que en la foto completa");
+    }
+    assert!(l.get("metricas").is_none());
+    assert!(l.to_string().len() * 4 < s.foto().to_string().len(), "mucho más chica");
+}

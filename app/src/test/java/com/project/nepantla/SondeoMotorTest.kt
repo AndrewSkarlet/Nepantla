@@ -17,4 +17,11 @@ class SondeoMotorTest {
         assertNull(intervaloSondeo(sesionPropia = -1, playWhenReady = true))
         assertNull(intervaloSondeo(sesionPropia = -1, playWhenReady = false))
     }
+
+    // Revisión del motor: pantalla apagada y sin grabar, una vez por segundo también sonando
+    @Test
+    fun pantalla_apagada_sin_grabar_una_vez_por_segundo() {
+        assertEquals(1_000L, intervaloSondeo(sesionPropia = 7, playWhenReady = true, ahorro = true))
+        assertNull(intervaloSondeo(sesionPropia = -1, playWhenReady = true, ahorro = true))
+    }
 }

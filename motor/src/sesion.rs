@@ -181,6 +181,8 @@ pub const REPOSO_SALIDA_TRAS_MS: u64 = 10_000;
 const ESPERA_EN_PAUSA: Duration = Duration::from_millis(250);
 /// Sonando con el búfer (~1 s) lleno o esperando la pista siguiente
 const ESPERA_SONANDO: Duration = Duration::from_millis(20);
+/// Con el búfer lleno, lo más que se duerme (el búfer es de 1 s: queda más de medio segundo)
+const ESPERA_BUFER_LLENO_MAX: Duration = Duration::from_millis(250);
 /// Vaciado antes de reabrir la salida: se mantiene fino para medir bien el corte
 const ESPERA_DRENADO: Duration = Duration::from_millis(2);
 /// Transiciones y errores recientes que se guardan para la foto
@@ -731,6 +733,29 @@ impl Sesion {
     }
 
     /// Foto rápida para la consola (se pide varias veces por segundo)
+    /// Lo que el reproductor necesita en cada sondeo (revisión del motor): sin métricas,
+    /// conversiones ni datos de cada etapa. Mientras se graba una sesión la app sigue
+    /// pidiendo la foto completa.
+    pub fn foto_ligera(&self) -> serde_json::Value {
+        let (duracion, ganancia, motivo) = self
+            .con_datos(|d| (d.origen.as_ref().and_then(|o| o.duracion_ms), d.remuestreo.as_ref().and_then(|r| r.ganancia.clone()), d.motivo.clone()))
+            .unwrap_or_default();
+        let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
+        json!({
+            "sesion": self.id,
+            "estado": self.estado(),
+            "motivo": motivo,
+            "posicion_ms": self.posicion_ms(),
+            "pista_actual": self.token_actual.load(Relaxed),
+            "errores_pistas": errores_pistas,
+            "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
+            "duracion_ms": duracion,
+            "ganancia": ganancia,
+            "ruta_salida": self.ruta_salida(),
+            "ligera": true,
+        })
+    }
+
     pub fn foto(&self) -> serde_json::Value {
         let (f, fs) = self.frecuencias();
         let (origen, pcm, salida, conversiones, motivo, remuestreo, gapless) = self
@@ -825,11 +850,54 @@ struct Vigia {
     reposo: bool,
     /// Android no aceptó pausar la salida: no se reintenta en esta pausa
     reposo_fallido: bool,
+    /// Ritmo medido al que la salida consume el búfer (frames/s; 0 = aún no se sabe) y la
+    /// última muestra (cuándo, posición): con eso se duerme hasta que quede medio búfer
+    ritmo: f64,
+    muestra_ritmo: Option<(Instant, u64)>,
+    /// La última medición fue en pausa (o llenando): la siguiente tampoco cuenta
+    sin_ritmo_desde_pausa: bool,
+    ultimo_dormir: Duration,
 }
 
 impl Vigia {
     fn nuevo() -> Self {
-        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false }
+        Self { subdesbordamientos: 0, xruns: 0, errores_salida: 0, ultimo: Instant::now(), pausa_desde: None, reposo: false, reposo_fallido: false,
+            ritmo: 0.0, muestra_ritmo: None, sin_ritmo_desde_pausa: true, ultimo_dormir: ESPERA_SONANDO }
+    }
+
+    /// Cuánto dormir con el búfer lleno: hasta que quede la mitad, al ritmo medido de la
+    /// salida (entre 20 y 250 ms, y a lo más el doble que la vez anterior). En pausa, o justo
+    /// después, la medición no vale: se vuelve a empezar desde 20 ms.
+    fn dormir_con_bufer_lleno(&mut self, s: &Sesion, ocupado_frames: usize, capacidad_frames: usize) -> Duration {
+        let ahora = Instant::now();
+        let pos = s.compartido.posicion_frames.load(Relaxed);
+        let en_pausa = s.compartido.pausa.load(Relaxed) || !s.compartido.listo.load(Relaxed);
+        let medible = !en_pausa && !self.sin_ritmo_desde_pausa;
+        self.sin_ritmo_desde_pausa = en_pausa;
+        match self.muestra_ritmo {
+            Some((t, p)) if medible => {
+                let dt = ahora.duration_since(t).as_secs_f64();
+                if dt < 0.015 {
+                    return self.ultimo_dormir;
+                }
+                if pos > p && dt <= 0.3 {
+                    let r = (pos - p) as f64 / dt;
+                    self.ritmo = if self.ritmo > 0.0 { 0.7 * self.ritmo + 0.3 * r } else { r };
+                } else {
+                    self.ritmo = 0.0;
+                }
+            }
+            _ => self.ritmo = 0.0,
+        }
+        self.muestra_ritmo = Some((ahora, pos));
+        let sobra = ocupado_frames.saturating_sub(capacidad_frames / 2) as f64;
+        let d = if self.ritmo <= 0.0 {
+            ESPERA_SONANDO
+        } else {
+            Duration::from_secs_f64(sobra / self.ritmo).clamp(ESPERA_SONANDO, ESPERA_BUFER_LLENO_MAX.min(self.ultimo_dormir * 2))
+        };
+        self.ultimo_dormir = d;
+        d
     }
 
     /// `ocupado_frames`: ocupación actual del búfer (la ve el productor)
@@ -2268,9 +2336,11 @@ fn empujar(
             sesion.empezar_a_sonar(ocupado / 2);
         }
         vigia.atender_reposo(sesion, flujo);
-        // Con ~1 s en el búfer, 20 ms sobran; en pausa no hay nada que llenar hasta un
-        // aviso (reanudar, buscar, detener)
-        sesion.esperar_aviso(marca, sesion.espera_en(ESPERA_SONANDO));
+        // Búfer lleno: se duerme hasta que quede la mitad (máximo 250 ms; revisión del motor:
+        // antes despertaba cada 20 ms, ~50 veces por segundo); un aviso (pausa, buscar,
+        // detener) despierta antes. En pausa no hay nada que llenar hasta un aviso.
+        let dormir = vigia.dormir_con_bufer_lleno(sesion, ocupado / 2, productor.capacity().get() / 2);
+        sesion.esperar_aviso(marca, sesion.espera_en(dormir));
     }
 }
 
