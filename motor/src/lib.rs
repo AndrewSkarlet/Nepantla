@@ -100,8 +100,12 @@ fn arrancar_vigilante() {
         let _ = std::thread::Builder::new().name("nepantla-vigilante".into()).spawn(|| {
             let mut v = sesion::Vigilante::default();
             let mut id = 0u64;
+            let mut espera = 250;
             loop {
-                std::thread::sleep(std::time::Duration::from_millis(250));
+                std::thread::sleep(std::time::Duration::from_millis(espera));
+                // Sin sesión que deba avanzar (nada suena, pausa, terminada) despierta poco:
+                // el límite (8 s) sobra para notar después una que se atore
+                espera = if sesion_actual().is_some_and(|s| s.deberia_avanzar()) { 250 } else { 2_000 };
                 let Some(s) = sesion_actual() else { continue };
                 if s.id != id {
                     id = s.id;
@@ -114,6 +118,16 @@ fn arrancar_vigilante() {
 }
 
 /// Corre `f` atrapando pánicos; si truena, registra el evento y devuelve `por_defecto`
+/// El descriptor que Kotlin le pasó al motor (con detachFd): se toma ANTES de cualquier
+/// validación, para que un regreso temprano lo cierre (revisión del motor: antes, con un JSON
+/// inválido, quedaba abierto para siempre). None si es inválido.
+#[cfg(unix)]
+fn tomar_descriptor(fd: jint) -> Option<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: Kotlin hizo detachFd(): el descriptor ya es solo del motor
+    (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
 fn protegido<T>(nombre: &str, por_defecto: T, f: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(v) => v,
@@ -182,8 +196,15 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
     let remuestreo: String = env.get_string(&remuestreo).map(|s| s.into()).unwrap_or_default();
     let salida: String = env.get_string(&salida).map(|s| s.into()).unwrap_or_default();
-    let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
+    #[cfg(unix)]
+    let archivo = tomar_descriptor(fd);
+    let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), move || {
         detener_actual();
+        #[cfg(unix)]
+        let Some(archivo) = archivo else {
+            return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+        };
+        #[cfg(not(unix))]
         if fd < 0 {
             return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
         }
@@ -213,9 +234,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         let id = sesion.id;
         #[cfg(target_os = "android")]
         {
-            use std::os::fd::FromRawFd;
-            // SAFETY: Kotlin hizo detachFd(): el descriptor ya es solo del motor
-            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
             let para_hilo = sesion.clone();
             let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
                 let s = para_hilo.clone();
@@ -238,6 +256,8 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         }
         #[cfg(not(target_os = "android"))]
         {
+            #[cfg(unix)]
+            drop(archivo);
             let _ = (sesion, extension, token, ganancia);
             error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
         }
@@ -378,7 +398,9 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo
 /// (el motor lo cierra). Devuelve {"bytes": n, "archivo": nombre} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrueba(mut env: JNIEnv, _yo: JObject, fd: jint, formato: jint) -> jstring {
-    let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), || {
+    #[cfg(unix)]
+    let archivo = tomar_descriptor(fd);
+    let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), move || {
         let Some(f) = generador::ArchivoPrueba::desde_codigo(formato) else {
             return error_json("FORMATO_INVALIDO", "Archivo de prueba desconocido");
         };
@@ -387,9 +409,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrue
         #[cfg(unix)]
         {
             use std::io::Write;
-            use std::os::fd::FromRawFd;
-            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor
-            let mut archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            let Some(mut archivo) = archivo else { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido") };
             if let Err(e) = archivo.write_all(&datos).and_then(|_| archivo.flush()) {
                 return error_json("ESCRITURA_FALLIDA", &e.to_string());
             }
@@ -565,6 +585,18 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVersion(mut
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_descriptor_se_cierra_aunque_se_regrese_antes() {
+        use std::os::fd::IntoRawFd;
+        let fd = std::fs::File::open("/dev/null").unwrap().into_raw_fd();
+        let ruta = format!("/proc/self/fd/{fd}");
+        assert!(std::fs::read_link(&ruta).is_ok());
+        // Como un regreso temprano (JSON inválido): se suelta sin usarlo
+        drop(super::tomar_descriptor(fd));
+        assert!(std::fs::read_link(&ruta).is_err(), "quedó abierto");
+        assert!(super::tomar_descriptor(-1).is_none());
+    }
 
     #[test]
     fn protegido_atrapa_panicos() {
