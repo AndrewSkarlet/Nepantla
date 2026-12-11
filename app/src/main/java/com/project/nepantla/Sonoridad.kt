@@ -179,6 +179,11 @@ object Sonoridad {
     }
 
     // Core dijo que la pista no trae etiquetas: se analizan ella y su álbum (una vez)
+    // Revisión del motor: el análisis decodifica pistas y álbumes completos; se cancela al
+    // liberar el reproductor (en Core además corre con prioridad baja y espera mientras
+    // suena DSD o APE)
+    fun cancelar() = MotorNepantla.cancelarAnalisis()
+
     fun pedirAnalisis(mediaId: Long, uri: Uri, album: String?) {
         if (medidas.containsKey(mediaId) || !pedidas.add(mediaId)) return
         hilo.execute {
@@ -222,6 +227,8 @@ object Sonoridad {
         }.getOrNull() ?: return
         if (resultado.has("error")) {
             Log.i("NepantlaSonoridad", "Sin análisis para $mediaId: ${resultado.optJSONObject("error")}")
+            // Cancelado (la app se cerró a medias): se puede volver a pedir después
+            if (resultado.optJSONObject("error")?.optString("codigo") == "ANALISIS_CANCELADO") pedidas.remove(mediaId)
             return
         }
         val m = Medida(

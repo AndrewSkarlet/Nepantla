@@ -133,6 +133,9 @@ object MotorNepantla {
 
     // Análisis EBU R128 de un archivo sin etiquetas (llamar en un hilo de fondo: decodifica
     // todo el archivo). JSON de replaygain::ResultadoAnalisis o {"error": …}. Nunca escribe.
+    // Cancela el análisis en curso (vuelve con ANALISIS_CANCELADO)
+    fun cancelarAnalisis() { if (disponible) runCatching { nativeCancelarAnalisis() } }
+
     fun analizarSonoridad(fd: Int, extension: String): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeAnalizarSonoridad(fd, extension)) }.getOrNull()
 
@@ -322,6 +325,7 @@ object MotorNepantla {
     @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeEstado(): String
     @Keep private external fun nativeEstadoLigero(): String
+    @Keep private external fun nativeCancelarAnalisis()
     @Keep private external fun nativeEventos(desde: Long): String
     @Keep private external fun nativeInforme(): String
     @Keep private external fun nativeNivelMinimo(nivel: Int)

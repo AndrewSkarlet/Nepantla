@@ -849,6 +849,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         liberado = true
         AjustesAudio.alCambiarGanancia = null
         hiloPlan.shutdown()
+        Sonoridad.cancelar()
         cerrarSesion("LIBERADO")
         hiloMotor.shutdown()
         RutaSalidaActual.limpiar()
