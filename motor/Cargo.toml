@@ -23,6 +23,8 @@ ebur128 = "0.1"
 # Opus (bloque 5a): Symphonia 0.6 no lo decodifica; libopus (la referencia, licencia BSD)
 # se compila junto con el motor (cmake; en Android con el toolchain del NDK)
 symphonia-adapter-libopus = { version = "0.3", features = ["bundled"] }
+# Monkey's Audio (APE): decodificador en Rust puro (MIT / Apache-2.0)
+ape-decoder = "0.3"
 
 [build-dependencies]
 cc = "1"

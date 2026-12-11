@@ -1196,3 +1196,20 @@ fn opus_suena_en_la_sesion() {
     comparar(&r[0].consumido, &esperado, "Opus");
     assert!(s.foto()["origen"]["decodificador"].as_str().unwrap().contains("libopus"));
 }
+
+/// Bloque 5a: APE y WavPack (decodificadores propios) en la cadena completa, encadenados sin cortes
+#[test]
+fn ape_y_wavpack_suenan_en_la_sesion_y_encadenan() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos");
+    let (ape, wv) = (std::fs::read(base.join("ape16.ape")).unwrap(), std::fs::read(base.join("wavpack16.wv")).unwrap());
+    let esperado = [decodificado(&ape, "ape"), decodificado(&wv, "wv")].concat();
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, wv, "wv"));
+    let (reg, h) = arrancar(&s, fuente(1, ape, "ape"), Some(44_100));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "misma frecuencia: gapless en la misma salida");
+    comparar(&r[0].consumido, &esperado, "APE + WavPack");
+    assert!(s.foto()["origen"]["decodificador"].as_str().unwrap().starts_with("libwavpack"));
+}

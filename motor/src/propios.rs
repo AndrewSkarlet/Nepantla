@@ -1,0 +1,430 @@
+//! Formatos que Symphonia 0.6.1 no lee (bloque 5a). Cada uno entrega muestras f64
+//! entrelazadas por bloques, con búsqueda por frame, igual que el resto del motor:
+//!
+//! - APE (Monkey's Audio): `ape-decoder` (Rust puro, MIT/Apache-2.0).
+//! - WavPack: libwavpack 5.6.0 (BSD), compilada con el motor (terceros/wavpack).
+//! - DSD (DSF / DFF): conversión a PCM en Core (ver `dsd`).
+
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::io::{Read, Seek, SeekFrom};
+
+use symphonia::core::io::MediaSource;
+
+use crate::contratos::ErrorMotor;
+
+/// Una fuente de audio que no pasa por Symphonia
+pub trait FuentePropia: Send {
+    /// Agrega a `salida` (vacía) el siguiente bloque f64 entrelazado. Ok(false) al final.
+    fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String>;
+    /// Va al frame pedido; devuelve el frame donde quedó
+    fn buscar(&mut self, frame: u64) -> Result<u64, String>;
+}
+
+/// Lo que se sabe del archivo al abrirlo
+pub struct Descripcion {
+    pub contenedor: &'static str,
+    pub codec: &'static str,
+    pub decodificador: String,
+    pub frecuencia: u32,
+    pub canales: u16,
+    pub bits: Option<u32>,
+    pub formato_muestra: String,
+    pub conversion: String,
+    pub duracion_frames: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tipo {
+    Ape,
+    WavPack,
+    Dsf,
+    Dff,
+}
+
+/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «DSD », «FRM8»…«DSD »
+pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
+    let mut cabecera = [0u8; 16];
+    let inicio = fuente.stream_position().ok()?;
+    let leidos = leer_lo_que_haya(fuente, &mut cabecera);
+    let _ = fuente.seek(SeekFrom::Start(inicio));
+    let c = &cabecera[..leidos];
+    // Una etiqueta ID3v2 al inicio (habitual en APE y WavPack): se mira lo que sigue
+    if c.len() >= 10 && &c[..3] == b"ID3" {
+        let tam = ((c[6] as u64 & 0x7f) << 21) | ((c[7] as u64 & 0x7f) << 14) | ((c[8] as u64 & 0x7f) << 7) | (c[9] as u64 & 0x7f);
+        let pie = if c[5] & 0x10 != 0 { 10 } else { 0 };
+        let mut otra = [0u8; 4];
+        let _ = fuente.seek(SeekFrom::Start(inicio + 10 + tam + pie));
+        let n = leer_lo_que_haya(fuente, &mut otra);
+        let _ = fuente.seek(SeekFrom::Start(inicio));
+        return match &otra[..n] {
+            b"MAC " => Some(Tipo::Ape),
+            b"wvpk" => Some(Tipo::WavPack),
+            _ => None,
+        };
+    }
+    match c {
+        [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
+        [b'w', b'v', b'p', b'k', ..] => Some(Tipo::WavPack),
+        [b'D', b'S', b'D', b' ', ..] => Some(Tipo::Dsf),
+        [b'F', b'R', b'M', b'8', _, _, _, _, _, _, _, _, b'D', b'S', b'D', b' '] => Some(Tipo::Dff),
+        _ => None,
+    }
+}
+
+fn leer_lo_que_haya(r: &mut dyn MediaSource, b: &mut [u8]) -> usize {
+    let mut n = 0;
+    while n < b.len() {
+        match r.read(&mut b[n..]) {
+            Ok(0) | Err(_) => break,
+            Ok(k) => n += k,
+        }
+    }
+    n
+}
+
+pub fn abrir(tipo: Tipo, fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    match tipo {
+        Tipo::Ape => Ape::abrir(fuente),
+        Tipo::WavPack => WavPack::abrir(fuente),
+        Tipo::Dsf | Tipo::Dff => crate::dsd::abrir(tipo, fuente),
+    }
+}
+
+fn texto_formato(bits: u32, flotante: bool) -> (String, String) {
+    if flotante {
+        ("FLOTANTE_32".into(), "Flotante 32 → Float64 (exacto)".into())
+    } else {
+        (format!("ENTERO_{bits}"), format!("Entero {bits} bits → Float64 (exacto)"))
+    }
+}
+
+// ---------- APE ----------
+
+struct Ape {
+    d: ape_decoder::ApeDecoder<Box<dyn MediaSource>>,
+    siguiente_frame: u32,
+    saltar: u32,
+    bytes: usize,
+    flotante: bool,
+    canales: usize,
+}
+
+impl Ape {
+    fn abrir(fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+        let d = ape_decoder::ApeDecoder::new(fuente).map_err(|e| match e {
+            ape_decoder::ApeError::Io(io) => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el APE: {io}")),
+            ape_decoder::ApeError::UnsupportedVersion(v) => ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Versión de Monkey's Audio no soportada ({v})")),
+            otro => ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El APE está dañado: {otro}")),
+        })?;
+        let i = d.info().clone();
+        if i.is_big_endian {
+            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "APE con muestras big-endian (no soportado)"));
+        }
+        let bits = i.bits_per_sample as u32;
+        let (formato_muestra, conversion) = texto_formato(bits, i.is_floating_point);
+        let desc = Descripcion {
+            contenedor: "APE",
+            codec: "Monkey's Audio",
+            decodificador: "ape-decoder 0.3 (Rust)".into(),
+            frecuencia: i.sample_rate,
+            canales: i.channels,
+            bits: Some(bits),
+            formato_muestra,
+            conversion,
+            duracion_frames: Some(i.total_samples),
+        };
+        let bytes = (i.bytes_per_sample as usize).max(1);
+        Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize }), desc))
+    }
+}
+
+/// Bytes PCM little-endian (como WAV: 8 bits sin signo) → f64 en [−1, 1)
+fn pcm_le_a_f64(datos: &[u8], bytes: usize, flotante: bool, salida: &mut Vec<f64>) {
+    salida.reserve(datos.len() / bytes);
+    for m in datos.chunks_exact(bytes) {
+        let v = match (bytes, flotante) {
+            (4, true) => f32::from_le_bytes([m[0], m[1], m[2], m[3]]) as f64,
+            (1, _) => (m[0] as f64 - 128.0) / 128.0,
+            (2, _) => i16::from_le_bytes([m[0], m[1]]) as f64 / 32_768.0,
+            (3, _) => (i32::from_le_bytes([0, m[0], m[1], m[2]]) >> 8) as f64 / 8_388_608.0,
+            (4, _) => i32::from_le_bytes([m[0], m[1], m[2], m[3]]) as f64 / 2_147_483_648.0,
+            _ => 0.0,
+        };
+        salida.push(v);
+    }
+}
+
+impl FuentePropia for Ape {
+    fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
+        salida.clear();
+        if self.siguiente_frame >= self.d.total_frames() {
+            return Ok(false);
+        }
+        let datos = self.d.decode_frame(self.siguiente_frame).map_err(|e| e.to_string())?;
+        self.siguiente_frame += 1;
+        let saltar = (self.saltar as usize * self.canales * self.bytes).min(datos.len());
+        self.saltar = 0;
+        pcm_le_a_f64(&datos[saltar..], self.bytes, self.flotante, salida);
+        Ok(true)
+    }
+
+    fn buscar(&mut self, frame: u64) -> Result<u64, String> {
+        let r = self.d.seek(frame).map_err(|e| e.to_string())?;
+        self.siguiente_frame = r.frame_index;
+        self.saltar = r.skip_samples;
+        Ok(r.actual_sample)
+    }
+}
+
+// ---------- WavPack (libwavpack) ----------
+
+#[repr(C)]
+struct LectorWv {
+    read_bytes: unsafe extern "C" fn(*mut c_void, *mut c_void, i32) -> i32,
+    write_bytes: unsafe extern "C" fn(*mut c_void, *mut c_void, i32) -> i32,
+    get_pos: unsafe extern "C" fn(*mut c_void) -> i64,
+    set_pos_abs: unsafe extern "C" fn(*mut c_void, i64) -> c_int,
+    set_pos_rel: unsafe extern "C" fn(*mut c_void, i64, c_int) -> c_int,
+    push_back_byte: unsafe extern "C" fn(*mut c_void, c_int) -> c_int,
+    get_length: unsafe extern "C" fn(*mut c_void) -> i64,
+    can_seek: unsafe extern "C" fn(*mut c_void) -> c_int,
+    truncate_here: unsafe extern "C" fn(*mut c_void) -> c_int,
+    close: unsafe extern "C" fn(*mut c_void) -> c_int,
+}
+
+#[repr(C)]
+struct ContextoWv {
+    _privado: [u8; 0],
+}
+
+extern "C" {
+    fn WavpackOpenFileInputEx64(reader: *mut LectorWv, wv_id: *mut c_void, wvc_id: *mut c_void, error: *mut c_char, flags: c_int, norm_offset: c_int) -> *mut ContextoWv;
+    fn WavpackUnpackSamples(wpc: *mut ContextoWv, buffer: *mut i32, samples: u32) -> u32;
+    fn WavpackGetNumSamples64(wpc: *mut ContextoWv) -> i64;
+    fn WavpackSeekSample64(wpc: *mut ContextoWv, sample: i64) -> c_int;
+    fn WavpackCloseFile(wpc: *mut ContextoWv) -> *mut ContextoWv;
+    fn WavpackGetSampleRate(wpc: *mut ContextoWv) -> u32;
+    fn WavpackGetBitsPerSample(wpc: *mut ContextoWv) -> c_int;
+    fn WavpackGetBytesPerSample(wpc: *mut ContextoWv) -> c_int;
+    fn WavpackGetNumChannels(wpc: *mut ContextoWv) -> c_int;
+    fn WavpackGetMode(wpc: *mut ContextoWv) -> c_int;
+    fn WavpackGetErrorMessage(wpc: *mut ContextoWv) -> *mut c_char;
+    fn WavpackGetLibraryVersionString() -> *const c_char;
+}
+
+const OPEN_TAGS: c_int = 0x2;
+const OPEN_NORMALIZE: c_int = 0x10;
+const MODE_FLOAT: c_int = 0x8;
+
+/// El archivo que lee libwavpack (con un byte devuelto, como pide su interfaz)
+struct EstadoLector {
+    fuente: Box<dyn MediaSource>,
+    devuelto: Option<u8>,
+}
+
+unsafe fn estado<'a>(id: *mut c_void) -> &'a mut EstadoLector {
+    &mut *(id as *mut EstadoLector)
+}
+
+unsafe extern "C" fn wv_leer(id: *mut c_void, datos: *mut c_void, cuantos: i32) -> i32 {
+    let e = estado(id);
+    if cuantos <= 0 {
+        return 0;
+    }
+    let destino = std::slice::from_raw_parts_mut(datos as *mut u8, cuantos as usize);
+    let mut n = 0;
+    if let Some(b) = e.devuelto.take() {
+        destino[0] = b;
+        n = 1;
+    }
+    while n < destino.len() {
+        match e.fuente.read(&mut destino[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(ref x) if x.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    n as i32
+}
+
+unsafe extern "C" fn wv_escribir(_id: *mut c_void, _d: *mut c_void, _n: i32) -> i32 {
+    0 // nunca se escribe en los archivos del usuario
+}
+
+unsafe extern "C" fn wv_posicion(id: *mut c_void) -> i64 {
+    let e = estado(id);
+    e.fuente.stream_position().map(|p| p as i64 - e.devuelto.is_some() as i64).unwrap_or(-1)
+}
+
+unsafe extern "C" fn wv_ir(id: *mut c_void, pos: i64) -> c_int {
+    let e = estado(id);
+    e.devuelto = None;
+    if e.fuente.seek(SeekFrom::Start(pos.max(0) as u64)).is_ok() { 0 } else { -1 }
+}
+
+unsafe extern "C" fn wv_ir_relativo(id: *mut c_void, delta: i64, modo: c_int) -> c_int {
+    let e = estado(id);
+    let destino = match modo {
+        0 => SeekFrom::Start(delta.max(0) as u64),
+        1 => SeekFrom::Current(delta - e.devuelto.is_some() as i64),
+        _ => SeekFrom::End(delta),
+    };
+    e.devuelto = None;
+    if e.fuente.seek(destino).is_ok() { 0 } else { -1 }
+}
+
+unsafe extern "C" fn wv_devolver(id: *mut c_void, c: c_int) -> c_int {
+    estado(id).devuelto = Some(c as u8);
+    c
+}
+
+unsafe extern "C" fn wv_largo(id: *mut c_void) -> i64 {
+    let e = estado(id);
+    if let Some(l) = e.fuente.byte_len() {
+        return l as i64;
+    }
+    let Ok(actual) = e.fuente.stream_position() else { return 0 };
+    let largo = e.fuente.seek(SeekFrom::End(0)).map(|l| l as i64).unwrap_or(0);
+    let _ = e.fuente.seek(SeekFrom::Start(actual));
+    largo
+}
+
+unsafe extern "C" fn wv_se_puede_buscar(_id: *mut c_void) -> c_int {
+    1
+}
+
+unsafe extern "C" fn wv_nada(_id: *mut c_void) -> c_int {
+    0
+}
+
+struct WavPack {
+    ctx: *mut ContextoWv,
+    // libwavpack guarda punteros a estos dos: viven tanto como el contexto
+    _lector: Box<LectorWv>,
+    _estado: Box<EstadoLector>,
+    canales: usize,
+    flotante: bool,
+    escala: f64,
+    bufer: Vec<i32>,
+}
+
+// SAFETY: el contexto de libwavpack no comparte estado global; solo lo usa un hilo a la vez
+unsafe impl Send for WavPack {}
+
+impl Drop for WavPack {
+    fn drop(&mut self) {
+        unsafe { WavpackCloseFile(self.ctx) };
+    }
+}
+
+pub fn version_libwavpack() -> String {
+    unsafe { CStr::from_ptr(WavpackGetLibraryVersionString()).to_string_lossy().into_owned() }
+}
+
+impl WavPack {
+    fn abrir(fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+        let mut lector = Box::new(LectorWv {
+            read_bytes: wv_leer, write_bytes: wv_escribir, get_pos: wv_posicion, set_pos_abs: wv_ir,
+            set_pos_rel: wv_ir_relativo, push_back_byte: wv_devolver, get_length: wv_largo,
+            can_seek: wv_se_puede_buscar, truncate_here: wv_nada, close: wv_nada,
+        });
+        let mut estado = Box::new(EstadoLector { fuente, devuelto: None });
+        let mut error = [0 as c_char; 80];
+        let ctx = unsafe {
+            WavpackOpenFileInputEx64(&mut *lector, &mut *estado as *mut EstadoLector as *mut c_void,
+                std::ptr::null_mut(), error.as_mut_ptr(), OPEN_TAGS | OPEN_NORMALIZE, 0)
+        };
+        if ctx.is_null() {
+            let texto = unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned();
+            return Err(ErrorMotor::fatal(
+                if texto.contains("DSD") || texto.contains("not compatible") { "CODEC_NO_SOPORTADO" } else { "ARCHIVO_CORRUPTO" },
+                format!("libwavpack no abrió el archivo: {texto}")));
+        }
+        let (frecuencia, bits, bytes, canales, modo, total) = unsafe {
+            (WavpackGetSampleRate(ctx), WavpackGetBitsPerSample(ctx), WavpackGetBytesPerSample(ctx),
+             WavpackGetNumChannels(ctx), WavpackGetMode(ctx), WavpackGetNumSamples64(ctx))
+        };
+        let flotante = modo & MODE_FLOAT != 0;
+        let (formato_muestra, conversion) = texto_formato(if flotante { 32 } else { bits.max(1) as u32 }, flotante);
+        let desc = Descripcion {
+            contenedor: "WV",
+            codec: "WavPack",
+            decodificador: format!("libwavpack {}", version_libwavpack()),
+            frecuencia,
+            canales: canales.max(1) as u16,
+            bits: Some(if flotante { 32 } else { bits.max(1) as u32 }),
+            formato_muestra,
+            conversion,
+            duracion_frames: if total >= 0 { Some(total as u64) } else { None },
+        };
+        let escala = 1.0 / (1u64 << (bytes.clamp(1, 4) as u32 * 8 - 1)) as f64;
+        Ok((Box::new(WavPack {
+            ctx, _lector: lector, _estado: estado, canales: canales.max(1) as usize, flotante, escala,
+            bufer: vec![0; 4096 * canales.max(1) as usize],
+        }), desc))
+    }
+}
+
+impl FuentePropia for WavPack {
+    fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
+        salida.clear();
+        let pedidos = (self.bufer.len() / self.canales) as u32;
+        let n = unsafe { WavpackUnpackSamples(self.ctx, self.bufer.as_mut_ptr(), pedidos) } as usize;
+        if n == 0 {
+            let error = unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned();
+            return if error.is_empty() { Ok(false) } else { Err(error) };
+        }
+        let datos = &self.bufer[..n * self.canales];
+        if self.flotante {
+            salida.extend(datos.iter().map(|&v| f32::from_bits(v as u32) as f64));
+        } else {
+            salida.extend(datos.iter().map(|&v| v as f64 * self.escala));
+        }
+        Ok(true)
+    }
+
+    fn buscar(&mut self, frame: u64) -> Result<u64, String> {
+        if unsafe { WavpackSeekSample64(self.ctx, frame as i64) } != 0 {
+            Ok(frame)
+        } else {
+            Err(unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned())
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn pcm_le_de_8_a_32_bits() {
+        let mut v = Vec::new();
+        pcm_le_a_f64(&[0, 128, 255], 1, false, &mut v);
+        assert_eq!(v, vec![-1.0, 0.0, 127.0 / 128.0]);
+        v.clear();
+        pcm_le_a_f64(&[0x00, 0x80, 0xff, 0x7f], 2, false, &mut v);
+        assert_eq!(v, vec![-1.0, 32_767.0 / 32_768.0]);
+        v.clear();
+        pcm_le_a_f64(&[0x00, 0x00, 0x80], 3, false, &mut v);
+        assert_eq!(v, vec![-1.0]);
+        v.clear();
+        pcm_le_a_f64(&0.25f32.to_le_bytes(), 4, true, &mut v);
+        assert_eq!(v, vec![0.25]);
+    }
+
+    #[test]
+    fn la_firma_decide_el_formato() {
+        let mut c = std::io::Cursor::new(b"MAC \x96\x0f\0\0\0\0\0\0\0\0\0\0".to_vec());
+        assert_eq!(detectar(&mut c), Some(Tipo::Ape));
+        let mut c = std::io::Cursor::new(b"wvpk\0\0\0\0\0\0\0\0\0\0\0\0".to_vec());
+        assert_eq!(detectar(&mut c), Some(Tipo::WavPack));
+        let mut c = std::io::Cursor::new(b"DSD \x1c\0\0\0\0\0\0\0\0\0\0\0".to_vec());
+        assert_eq!(detectar(&mut c), Some(Tipo::Dsf));
+        let mut c = std::io::Cursor::new(b"FRM8\0\0\0\0\0\0\0\0DSD ".to_vec());
+        assert_eq!(detectar(&mut c), Some(Tipo::Dff));
+        let mut c = std::io::Cursor::new(b"fLaC\0\0\0\0\0\0\0\0\0\0\0\0".to_vec());
+        assert_eq!(detectar(&mut c), None);
+        assert_eq!(c.position(), 0, "vuelve al inicio");
+    }
+}
