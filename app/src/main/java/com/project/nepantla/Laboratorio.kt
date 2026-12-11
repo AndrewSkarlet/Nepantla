@@ -442,6 +442,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
             add("Nivel RMS" to textoRmsSalida(remPista, nivelSesion))
             add("Búsquedas" to textoBusquedas(m?.optJSONObject("busquedas")))
+            add("Hilo principal" to MedidorHiloPrincipal.resumen())
         }
         errorInicio?.let { add("Error al iniciar" to it) }
     }

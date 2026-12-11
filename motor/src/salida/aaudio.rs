@@ -17,6 +17,12 @@ use super::codigos::*;
 use super::{liberacion, llenar, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
+/// AAUDIO_ERROR_INVALID_STATE: en el G8, abrir la salida directa justo después de cerrar otra
+const ERROR_ESTADO_INVALIDO: i32 = -895;
+/// Reintentos (cada ESPERA_REINTENTO_MS) antes de bajar al mezclador: hasta ~1 s más
+const REINTENTOS_DIRECTA: u32 = 4;
+const ESPERA_REINTENTO_MS: u64 = 250;
+
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
 struct Fuente {
     consumidor: HeapCons<i32>,
@@ -233,6 +239,13 @@ pub fn abrir(
         Ok((crudo, info)) => return Ok((Box::new(FlujoAAudio { crudo: Some(crudo) }), info)),
         Err(devueltos) => devueltos,
     };
+    // Si `adoptar` cerró un flujo directo que no servía, Android tarda en liberar la salida
+    // (bloque 7: en saltos rápidos, abrir enseguida daba AAUDIO_ERROR_INVALID_STATE)
+    let mut notas_apertura = Vec::new();
+    let esperado = liberacion::esperar_antes_de_abrir(peticion.frecuencia);
+    if esperado > 0 {
+        notas_apertura.push(format!("Se esperaron {esperado} ms a que Android liberara la salida directa del flujo anterior"));
+    }
     let datos = Box::into_raw(Box::new(DatosFlujo {
         fuente: Mutex::new(Some(Fuente { consumidor, compartido })),
         canales,
@@ -261,7 +274,19 @@ pub fn abrir(
         ffi::AAudioStreamBuilder_setErrorCallback(constructor, Some(al_fallar), datos as *mut c_void);
 
         let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();
-        let r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
+        let mut r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
+        // La salida directa sigue ocupada por un flujo que se acaba de cerrar: se reintenta
+        // unas veces antes de bajar al mezclador
+        let mut reintentos = 0;
+        while r == ERROR_ESTADO_INVALIDO && peticion.frecuencia > liberacion::MAX_SIN_DIRECTA && reintentos < REINTENTOS_DIRECTA {
+            std::thread::sleep(Duration::from_millis(ESPERA_REINTENTO_MS));
+            reintentos += 1;
+            flujo = std::ptr::null_mut();
+            r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
+        }
+        if reintentos > 0 && r == 0 {
+            notas_apertura.push(format!("La salida directa estaba ocupada (AAUDIO_ERROR_INVALID_STATE): se abrió al reintento {reintentos}"));
+        }
         ffi::AAudioStreamBuilder_delete(constructor);
         if r != 0 || flujo.is_null() {
             soltar();
@@ -288,6 +313,7 @@ pub fn abrir(
         }
 
         let mut notas = vec!["El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP".to_string()];
+        notas.extend(notas_apertura);
         let modo = ffi::AAudioStream_getSharingMode(flujo);
         if peticion.exclusivo && modo != COMPARTIDO_EXCLUSIVO {
             notas.push("Se pidió modo exclusivo y Android lo negó: el audio pasa por el mezclador".into());
