@@ -1559,8 +1559,9 @@ fn pcm_lenta(frecuencia: u32, frames: usize) -> Vec<f64> {
 /// y remuestreado; el remuestreador sigue después con el mismo estado (exacto).
 #[test]
 fn la_siguiente_llega_decodificada_y_remuestreada_sin_cortes() {
+    // B a otra frecuencia que A (si fuera la misma, seguiría con el remuestreador de A)
     let a = wav(44_100, 66_150, 5, None);
-    let b = crate::propios::pruebas::archivo_lento(44_100, 70_000, 2, 1_800);
+    let b = crate::propios::pruebas::archivo_lento(48_000, 76_000, 2, 1_800);
     let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     s.preparar_siguiente(fuente(2, b, "prueba"));
@@ -1575,7 +1576,7 @@ fn la_siguiente_llega_decodificada_y_remuestreada_sin_cortes() {
     assert_eq!(d["frecuencia_tramo_salida"], 384_000);
     assert!(ev.iter().any(|e| e.codigo == "TRAMO_PREVIO_USADO"));
     // B suena exacto: como si se hubiera remuestreado de corrido
-    let esperado_b = remuestreado(&pcm_lenta(44_100, 140_000), SOXR, 44_100, 384_000);
+    let esperado_b = remuestreado(&pcm_lenta(48_000, 152_000), SOXR, 48_000, 384_000);
     let r = reg.lock().unwrap();
     assert_eq!(r.len(), 1, "gapless");
     let total = r[0].consumido.len();
@@ -1594,7 +1595,7 @@ fn la_siguiente_llega_decodificada_y_remuestreada_sin_cortes() {
 fn tramo_previo_de_otra_ruta_se_descarta() {
     // A se decodifica despacio: la ruta cambia cuando B ya está preparada y A aún no termina
     let a = crate::propios::pruebas::archivo_lento(44_100, 20_000, 2, 400);
-    let b = crate::propios::pruebas::archivo_lento(44_100, 70_000, 1, 10);
+    let b = crate::propios::pruebas::archivo_lento(32_000, 70_000, 1, 10);
     let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
     let (reg, h) = arrancar(&s, fuente(1, a, "prueba"), Some(48_000));
     // Preparada para 384 kHz; antes de la transición la app cambia el plan al mezclador
@@ -1606,7 +1607,7 @@ fn tramo_previo_de_otra_ruta_se_descarta() {
     let r = reg.lock().unwrap();
     let ultima = r.last().unwrap();
     assert_eq!(ultima.frecuencia, 48_000);
-    let esperado_b = remuestreado(&pcm_lenta(44_100, 70_000), SOXR, 44_100, 48_000);
+    let esperado_b = remuestreado(&pcm_lenta(32_000, 70_000), SOXR, 32_000, 48_000);
     comparar(&ultima.consumido[ultima.consumido.len() - esperado_b.len()..], &esperado_b, "B a 48 kHz");
 }
 
@@ -1688,4 +1689,32 @@ fn esperar_la_preparacion_no_es_estar_atorada() {
     assert_eq!(s.estado(), EstadoPipeline::Completado);
     assert!(!codigos(&s).contains(&"SESION_ATORADA"));
     assert!(codigos(&s).contains(&"TRANSICION_COMPLETADA") || codigos(&s).contains(&"TRANSICION_INICIADA"));
+}
+
+// ---------- Revisión del motor, punto 2: frontera continua con el mismo remuestreo ----------
+
+/// Dos pistas a 44.1 kHz por la ruta de 384 kHz: la segunda sigue con el remuestreador y el
+/// limitador de la primera. Lo que suena es exactamente A y B remuestreados de corrido, como
+/// un solo archivo (antes: A terminaba como si siguiera silencio y B empezaba desde silencio)
+#[test]
+fn misma_frecuencia_sigue_con_el_mismo_remuestreador() {
+    let a = wav(44_100, 30_000, 5, None);
+    let b = wav(44_100, 25_000, 9, None);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"));
+    let mut juntos = decodificado_f64(&a, "wav");
+    juntos.extend(decodificado_f64(&b, "wav"));
+    let esperado = remuestreado(&juntos, SOXR, 44_100, 384_000);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    comparar(&r[0].consumido, &esperado, "A y B de corrido");
+    // La desviación sigue contando de corrido: al final, unos frames
+    let d = s.foto()["metricas"]["remuestreo"]["desviacion_frames"].as_i64().unwrap();
+    assert!(d.abs() <= 2, "desviación {d}");
+    let f = s.foto();
+    assert_eq!(f["metricas"]["cierre"]["cuadra_decodificacion"], true);
 }

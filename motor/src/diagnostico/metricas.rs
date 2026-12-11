@@ -107,6 +107,8 @@ pub struct Metricas {
     /// la desviación se cuenta por pista, con la razón de esa pista)
     base_conversion_entrada: AtomicU64,
     base_conversion_salida: AtomicU64,
+    /// La base y la razón de antes de la última `nueva_pista_conversion`
+    base_previa: std::sync::Mutex<(u64, u64, u64)>,
     // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
     pub callbacks_en_silencio: AtomicU64,
@@ -161,7 +163,7 @@ impl Metricas {
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
             frames_descartados_busqueda: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
-            base_conversion_entrada: z(), base_conversion_salida: z(),
+            base_conversion_entrada: z(), base_conversion_salida: z(), base_previa: std::sync::Mutex::new((0, 0, u64::MAX)),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
             subdesbordamientos_motor: z(), errores_salida: z(),
@@ -212,6 +214,16 @@ impl Metricas {
         self.recuperaciones.fetch_add(otra.recuperaciones.load(Relaxed), Relaxed);
     }
 
+    /// La pista nueva sigue con el remuestreador de la anterior (misma razón): la desviación
+    /// sigue contando desde la anterior (la cola del filtro de aquella sale en esta)
+    pub fn continuar_conversion_anterior(&self) {
+        if let Ok(b) = self.base_previa.lock() {
+            self.base_conversion_entrada.store(b.0, Relaxed);
+            self.base_conversion_salida.store(b.1, Relaxed);
+            self.razon_conversion.store(b.2, Relaxed);
+        }
+    }
+
     pub fn registrar_paquete(&self, ns: u64, frames: u64) {
         self.paquetes.fetch_add(1, Relaxed);
         self.ns_decodificacion.fetch_add(ns, Relaxed);
@@ -240,6 +252,9 @@ impl Metricas {
     /// razón de la última pista: al pasar de 48 → 384 kHz (×8) a DSD 352.8 → 384 kHz daba
     /// −491 004 622 frames.
     pub fn nueva_pista_conversion(&self, razon: Option<f64>) {
+        if let Ok(mut b) = self.base_previa.lock() {
+            *b = (self.base_conversion_entrada.load(Relaxed), self.base_conversion_salida.load(Relaxed), self.razon_conversion.load(Relaxed));
+        }
         self.base_conversion_entrada.store(self.conversion_entrada.load(Relaxed), Relaxed);
         self.base_conversion_salida.store(self.conversion_salida.load(Relaxed), Relaxed);
         match razon {
