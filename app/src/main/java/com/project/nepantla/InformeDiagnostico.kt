@@ -192,6 +192,7 @@ object InformeDiagnostico {
         val nivel = m?.optJSONObject("nivel")
         appendLine("Nivel antes de 32 bits [medido en f64]:")
         appendLine("  ${etiquetaPicoSalida(rem)}: ${textoPicoSalida(rem, nivel)}")
+        appendLine("  Nivel RMS: ${textoRmsSalida(rem, nivel)}")
         appendLine("  Muestras saturadas: ${textoMuestrasSaturadas(rem, nivel)}")
         appendLine("  Muestras limitadas: ${textoMuestrasLimitadas(rem, nivel)}")
         appendLine("  Margen: ${textoMargenAplicado(rem)}")

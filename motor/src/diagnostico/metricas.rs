@@ -129,6 +129,9 @@ pub struct Metricas {
     pub muestras_limitadas: AtomicU64,
     /// Pico absoluto en f64 (bits de un f64 positivo: su orden como entero es el mismo)
     pub pico_salida_bits: AtomicU64,
+    /// Suma de cuadrados (bits de un f64) y muestras, para el nivel RMS de la sesión
+    pub suma_cuadrados_bits: AtomicU64,
+    pub muestras_nivel: AtomicU64,
 }
 
 impl Default for Metricas {
@@ -156,6 +159,7 @@ impl Metricas {
             frames_pendientes_al_final: AtomicI64::new(-1),
             ms_inicializacion: z(), errores_recuperables: z(), errores_fatales: z(),
             muestras_saturadas: z(), muestras_limitadas: z(), pico_salida_bits: z(),
+            suma_cuadrados_bits: z(), muestras_nivel: z(),
         }
     }
 
@@ -167,6 +171,15 @@ impl Metricas {
         if pico.is_finite() && pico > 0.0 {
             self.pico_salida_bits.fetch_max(pico.to_bits(), Relaxed);
         }
+    }
+
+    /// Energía de un bloque (suma de cuadrados de `muestras` muestras) para el RMS
+    pub fn registrar_energia(&self, suma: f64, muestras: u64) {
+        if muestras == 0 || !suma.is_finite() {
+            return;
+        }
+        let _ = self.suma_cuadrados_bits.fetch_update(Relaxed, Relaxed, |b| Some((f64::from_bits(b) + suma).to_bits()));
+        self.muestras_nivel.fetch_add(muestras, Relaxed);
     }
 
     pub fn registrar_paquete(&self, ns: u64, frames: u64) {
@@ -346,6 +359,7 @@ impl Metricas {
                     muestras_limitadas: self.muestras_limitadas.load(Relaxed),
                     pico: if pico > 0.0 { Some(pico) } else { None },
                     pico_dbfs: a_dbfs(pico),
+                    rms_dbfs: rms_dbfs(f64::from_bits(self.suma_cuadrados_bits.load(Relaxed)), self.muestras_nivel.load(Relaxed)),
                 }
             },
         }
@@ -375,6 +389,13 @@ pub struct FotoNivel {
     /// Pico absoluto (1.0 = escala completa); null si aún no hay audio
     pub pico: Option<f64>,
     pub pico_dbfs: Option<f64>,
+    /// Nivel RMS (10·log10 de la media de los cuadrados; un seno a escala completa da −3.01)
+    pub rms_dbfs: Option<f64>,
+}
+
+/// Nivel RMS en dBFS a partir de la suma de cuadrados; None sin audio o en silencio
+pub fn rms_dbfs(suma: f64, muestras: u64) -> Option<f64> {
+    if muestras == 0 || suma.is_nan() || suma <= 0.0 { None } else { Some(10.0 * (suma / muestras as f64).log10()) }
 }
 
 /// 20·log10(pico); None si no hay pico (silencio o sin audio todavía)

@@ -31,3 +31,14 @@ class FormatoNoCompatibleTest {
         assertEquals("Formato no compatible", textoFormatoNoCompatible("otro error"))
     }
 }
+
+// Bloque 6, punto 12: nivel RMS
+class NivelRmsTest {
+    @Test
+    fun texto_del_rms() {
+        val p = org.json.JSONObject().put("rms_dbfs", -15.05)
+        val s = org.json.JSONObject().put("rms_dbfs", -18.2)
+        assertEquals("Pista: −15.05 dBFS · Sesión: −18.20 dBFS", textoRmsSalida(p, s))
+        assertEquals("Pista: sin audio aún · Sesión: sin audio aún", textoRmsSalida(null, null))
+    }
+}

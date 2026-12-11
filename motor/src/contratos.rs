@@ -289,10 +289,17 @@ pub fn cuantizar_i32(entrada: &[f64], salida: &mut Vec<i32>) -> u64 {
 
 /// Igual, y además el pico absoluto del bloque medido en f64 (antes de recortar)
 pub fn cuantizar_i32_con_pico(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64) {
+    let (s, p, _) = cuantizar_i32_con_nivel(entrada, salida);
+    (s, p)
+}
+
+/// Igual, y además la suma de cuadrados del bloque (para el nivel RMS, bloque 6)
+pub fn cuantizar_i32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64, f64) {
     salida.clear();
     salida.reserve(entrada.len());
     let mut saturadas = 0u64;
     let mut pico = 0f64;
+    let mut cuadrados = 0f64;
     for &v in entrada {
         let a = v.abs();
         if a > pico {
@@ -301,9 +308,10 @@ pub fn cuantizar_i32_con_pico(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f
         if a > 1.0 {
             saturadas += 1;
         }
+        cuadrados += v * v;
         salida.push(a_i32(v));
     }
-    (saturadas, pico)
+    (saturadas, pico, cuadrados)
 }
 
 pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> PoliticaCanales {

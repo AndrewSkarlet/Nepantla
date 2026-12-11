@@ -58,6 +58,8 @@ pub struct InfoRemuestreo {
     pub muestras_saturadas: u64,
     pub pico: Option<f64>,
     pub pico_dbfs: Option<f64>,
+    /// Nivel RMS de la pista, medido en el mismo punto que el pico (bloque 6)
+    pub rms_dbfs: Option<f64>,
 }
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
@@ -1158,6 +1160,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let mut limitadas_previas = 0u64;
     let mut limitadas_reportadas = 0u64;
     let mut pico_previo = 0f64;
+    // Suma de cuadrados, muestras y muestras a la última publicación (RMS de la pista)
+    let mut energia_pista = (0f64, 0u64, 0u64);
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, s.remuestreador);
     let sesion = s.clone();
     let convertidor = &mut p.convertidor;
@@ -1249,8 +1253,17 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 None => &estereo,
             };
             sesion.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
-            let (sat, pico) = crate::contratos::cuantizar_i32_con_pico(datos, &mut enteros);
+            let (sat, pico, cuadrados) = crate::contratos::cuantizar_i32_con_nivel(datos, &mut enteros);
             sesion.metricas.registrar_nivel(sat, pico);
+            sesion.metricas.registrar_energia(cuadrados, datos.len() as u64);
+            energia_pista.0 += cuadrados;
+            energia_pista.1 += datos.len() as u64;
+            // El RMS de la pista se publica cada ~medio segundo (un candado por vez)
+            if energia_pista.1 - energia_pista.2 >= destino as u64 {
+                energia_pista.2 = energia_pista.1;
+                let r = crate::diagnostico::metricas::rms_dbfs(energia_pista.0, energia_pista.1);
+                sesion.con_remuestreo_de(token, |x| x.rms_dbfs = r);
+            }
             if sat > 0 || pico > pico_pista {
                 // Solo cuando cambia (el pico deja de subir pronto): un candado por cambio, no por bloque
                 saturadas += sat;
@@ -1320,8 +1333,11 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     s.metricas.conversion_salida.fetch_add(frames, Relaxed);
                     s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
                     s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
-                    let (sat, pico) = crate::contratos::cuantizar_i32_con_pico(&convertido, &mut enteros);
+                    let (sat, pico, cuadrados) = crate::contratos::cuantizar_i32_con_nivel(&convertido, &mut enteros);
                     s.metricas.registrar_nivel(sat, pico);
+                    s.metricas.registrar_energia(cuadrados, convertido.len() as u64);
+                    energia_pista.0 += cuadrados;
+                    energia_pista.1 += convertido.len() as u64;
                     if sat > 0 || pico > pico_pista {
                         saturadas += sat;
                         pico_pista = pico_pista.max(pico);
@@ -1340,6 +1356,11 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 }
             }
         }
+    }
+    // RMS final de la pista
+    if energia_pista.1 > 0 {
+        let r = crate::diagnostico::metricas::rms_dbfs(energia_pista.0, energia_pista.1);
+        s.con_remuestreo_de(token, |x| x.rms_dbfs = r);
     }
     if saturadas > 0 {
         // Pasaban de escala completa (p. ej. un MP3 con picos sobre 0 dBFS): en entero se recortan
@@ -1693,6 +1714,7 @@ fn preparar_remuestreo(
         muestras_saturadas: 0,
         pico: None,
         pico_dbfs: None,
+        rms_dbfs: None,
     };
     if let Some(plan) = s.plan() {
         return remuestreo_del_plan(s, &plan, frecuencia, mezclador, info);

@@ -440,6 +440,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add("Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion))
             add("Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion))
             add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
+            add("Nivel RMS" to textoRmsSalida(remPista, nivelSesion))
         }
         errorInicio?.let { add("Error al iniciar" to it) }
     }
@@ -615,6 +616,7 @@ private fun Pipeline(foto: JSONObject?) {
         Filas("Nivel antes de convertir a 32 bits (medido en f64)", listOf(
             "Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion),
             etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion),
+            "Nivel RMS" to textoRmsSalida(remPista, nivelSesion),
             "Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion),
             "Margen" to textoMargenAplicado(remPista)
         ))
