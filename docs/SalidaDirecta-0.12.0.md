@@ -248,6 +248,49 @@ Se muestra el tipo traducido en lugar del nombre cuando el nombre:
 
 La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SALIDA` (campo `dispositivo_android`) y en `DISPOSITIVO_SALIDA`, que se emite cada vez que cambia el nombre mostrado.
 
+## Correcciones tras las pruebas en teléfono (#4.7 a #4.11)
+
+1. **Uso GAME.** En los dumps del G8, toda pista FAST de Nepantla aparece con `Usg e` (GAME), aunque Core pide MEDIA. El contenido MUSIC (`CT 2`) sí se respeta, y las pistas sin baja latencia salen MEDIA.
+   - El sondeo del mezclador ahora se abre sin FAST y se hace solo al cambiar de dispositivo. Core guarda la frecuencia y, si hay plan, usa la de la app.
+   - La pista FAST del mezclador sigue saliendo GAME en el G8. Si la ruta del mezclador se abre sin FAST, Android puede mandarla a `deep_buffer`. Falta decidir qué pesa más (regla 1 o regla 2).
+2. **Reutilizar el flujo.** Al terminar una sesión, el flujo AAudio sano queda estacionado dando silencio 2.5 s.
+   - Si la siguiente sesión pide la misma frecuencia, formato, canales, ruta y dispositivo, lo adopta con su búfer vacío: no se cierra el hilo DIRECT ni se espera la liberación.
+   - Un cambio de dispositivo, un error o el Laboratorio lo descartan.
+3. **Margen ajustable y limitador.**
+   - «Margen antes de remuestrear»: de 0 a −9 dB, −3 dB por defecto. Si ReplayGain ya baja la señal, se aplica solo lo que falta.
+   - Limitador suave de pico real después de SoXR: techo −0.3 dBFS, anticipación 1.5 ms, detección entre muestras (4×) a menos de 176.4 kHz.
+   - Ambos actúan solo con remuestreo.
+4. **Nombre del backend.** El backend se llama «AAudio nativo» (`AAUDIO_NATIVO`).
+5. **Privacidad al exportar.** En lo exportado, los nombres Bluetooth (y de prótesis auditivas) se cambian por el tipo, salvo con «Incluir nombres de dispositivos al exportar». Los nombres de chips USB se quedan.
+
+## Bloque 5a: formatos (Core 0.6.0)
+
+| Formato | Quién lo lee | Notas |
+|---|---|---|
+| FLAC, MP3, AAC-LC, ALAC, WAV, AIFF, CAF, Vorbis | Symphonia 0.6.1 | ALAC y AIFF verificados idénticos a su WAV |
+| Opus | libopus (adaptador de Symphonia, compilada con el motor) | Solo hasta 2 canales |
+| APE | ape-decoder 0.3 (Rust) | 8 a 32 bits |
+| WavPack | libwavpack 5.6.0 (BSD, `terceros/wavpack`) | Sin WavPack DSD ni el formato anterior a 4.0 |
+| DSF, DFF | Conversión propia de Core | Sin DST ni DoP |
+
+**DSD.**
+- Se diezma con un FIR de fase lineal (Kaiser, 110 dB): plano hasta 30 kHz y −100 dB o menos desde 100 kHz.
+- La salida va a 352.8 kHz (o 384 kHz en la familia de 48 kHz). Después sigue el plan:
+  - directa por familia: sin remuestrear;
+  - directa fija o mezclador: SoXR.
+- Ganancia 1: 0 dB SACD equivale a −6 dBFS.
+
+**Multicanal.**
+- Downmix ITU-R BS.775 en f64 por las posiciones del archivo: centro y envolventes −3 dB, LFE descartado.
+- Normalizado para no saturar (5.1: −7.66 dB).
+
+**ReplayGain.**
+- APE y WavPack: APEv2.
+- DSF: ID3v2. DFF: bloque «ID3 ».
+- Opus: `R128_*`, que ya suena de punta a punta.
+
+**Formatos de la biblioteca.** El Laboratorio (pestaña Formatos) cuenta la biblioteca por extensión y marca lo que Core todavía no lee.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,

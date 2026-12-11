@@ -134,16 +134,126 @@ fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
 
 // ---------- Lector mínimo de etiquetas que Symphonia no expone ----------
 
-/// Antes de abrir el contenedor: el bloque `id3 ` de un WAV (Symphonia no lo expone).
+/// Antes de abrir el contenedor, lo que Symphonia no expone o no lee:
+/// - WAV: el bloque `id3 ` (TXXX)
+/// - APE y WavPack: APEv2 al final del archivo (bloque 5a)
+/// - DSF: el ID3v2 al que apunta su cabecera; DFF: el bloque «ID3 »
 /// Deja la posición al inicio. Solo lee etiquetas (nunca escribe).
 pub fn leer_extra<R: Read + Seek + ?Sized>(f: &mut R, extension: &str) -> EtiquetasRg {
     let ext = extension.to_ascii_lowercase();
-    let r = match ext.as_str() {
-        "wav" | "wave" => leer_wav_id3(f).map(|p| de_pares(&p, "WAV id3 (TXXX)")),
-        _ => None,
+    let mut firma = [0u8; 16];
+    let _ = f.seek(SeekFrom::Start(0));
+    let leida = f.read_exact(&mut firma).is_ok();
+    let r = if leida && &firma[..4] == b"DSD " {
+        leer_dsf_id3(f).map(|p| de_pares(&p, "DSF ID3v2 (TXXX)"))
+    } else if leida && &firma[..4] == b"FRM8" && &firma[12..16] == b"DSD " {
+        leer_dff_id3(f).map(|p| de_pares(&p, "DFF ID3 (TXXX)"))
+    } else {
+        match ext.as_str() {
+            "wav" | "wave" => leer_wav_id3(f).map(|p| de_pares(&p, "WAV id3 (TXXX)")),
+            "ape" | "wv" | "mpc" => leer_apev2(f).map(|p| de_pares(&p, "APEv2 (Monkey's Audio / WavPack)")),
+            _ => None,
+        }
     };
     let _ = f.seek(SeekFrom::Start(0));
     r.unwrap_or_else(EtiquetasRg::vacias)
+}
+
+/// APEv2 al final (también con un ID3v1 detrás): pares clave / valor de texto
+fn leer_apev2<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
+    let largo = f.seek(SeekFrom::End(0)).ok()?;
+    for fin in [largo, largo.saturating_sub(128)] {
+        if fin < 32 {
+            continue;
+        }
+        let mut pie = [0u8; 32];
+        f.seek(SeekFrom::Start(fin - 32)).ok()?;
+        f.read_exact(&mut pie).ok()?;
+        if &pie[..8] != b"APETAGEX" {
+            continue;
+        }
+        let tamano = u32le(&pie[12..16]) as u64; // ítems + pie
+        let cuantos = u32le(&pie[16..20]);
+        if tamano < 32 || tamano > fin || tamano > 1 << 20 {
+            return None;
+        }
+        let mut items = vec![0u8; (tamano - 32) as usize];
+        f.seek(SeekFrom::Start(fin - tamano)).ok()?;
+        f.read_exact(&mut items).ok()?;
+        let mut pares = Vec::new();
+        let mut i = 0usize;
+        for _ in 0..cuantos.min(1000) {
+            if i + 8 > items.len() {
+                break;
+            }
+            let tam_valor = u32le(&items[i..i + 4]) as usize;
+            let banderas = u32le(&items[i + 4..i + 8]);
+            i += 8;
+            let fin_clave = items[i..].iter().position(|&b| b == 0)? + i;
+            let clave = String::from_utf8_lossy(&items[i..fin_clave]).into_owned();
+            i = fin_clave + 1;
+            if i + tam_valor > items.len() {
+                break;
+            }
+            // Solo texto UTF-8 (bits 1-2 de las banderas en 0)
+            if banderas & 0x6 == 0 {
+                pares.push((clave, String::from_utf8_lossy(&items[i..i + tam_valor]).trim_end_matches('\0').to_string()));
+            }
+            i += tam_valor;
+        }
+        return Some(pares);
+    }
+    None
+}
+
+/// Lee una etiqueta ID3v2 completa que empieza en `pos`
+fn leer_id3_en<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, limite: Option<u64>) -> Option<Vec<(String, String)>> {
+    let mut cab = [0u8; 10];
+    f.seek(SeekFrom::Start(pos)).ok()?;
+    f.read_exact(&mut cab).ok()?;
+    if &cab[..3] != b"ID3" {
+        return None;
+    }
+    let tam = ((cab[6] as u64 & 0x7f) << 21) | ((cab[7] as u64 & 0x7f) << 14) | ((cab[8] as u64 & 0x7f) << 7) | (cab[9] as u64 & 0x7f);
+    let tam = limite.map(|l| tam.min(l.saturating_sub(10))).unwrap_or(tam);
+    if tam > 1 << 20 {
+        return None;
+    }
+    let mut todo = cab.to_vec();
+    todo.resize(10 + tam as usize, 0);
+    f.read_exact(&mut todo[10..]).ok()?;
+    Some(txxx_de_id3(&todo))
+}
+
+/// DSF: la cabecera «DSD » dice dónde está el ID3v2 (0 = sin etiquetas)
+fn leer_dsf_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::Start(20)).ok()?;
+    f.read_exact(&mut b).ok()?;
+    let pos = u64::from_le_bytes(b);
+    if pos == 0 { None } else { leer_id3_en(f, pos, None) }
+}
+
+/// DFF: el bloque «ID3 » (no es del estándar, pero lo usan los programas de etiquetas)
+fn leer_dff_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
+    let mut b = [0u8; 12];
+    f.seek(SeekFrom::Start(4)).ok()?;
+    f.read_exact(&mut b[..8]).ok()?;
+    let fin = 12 + u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+    let mut pos = 16u64;
+    for _ in 0..256 {
+        if pos + 12 > fin {
+            return None;
+        }
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        f.read_exact(&mut b).ok()?;
+        let tam = u64::from_be_bytes([b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11]]);
+        if &b[..4] == b"ID3 " {
+            return leer_id3_en(f, pos + 12, Some(tam));
+        }
+        pos += 12 + tam + (tam & 1);
+    }
+    None
 }
 
 /// Completa las etiquetas del contenedor con las del lector propio

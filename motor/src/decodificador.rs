@@ -93,12 +93,12 @@ pub const SIN_BUSQUEDA: u64 = u64::MAX;
 
 /// Abre el archivo, detecta el formato y crea el decodificador
 pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+    // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
+    let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
     if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
-        return abrir_propio(tipo, fuente, extension);
+        return abrir_propio(tipo, fuente, extension, rg_extra);
     }
-    // WAV: Symphonia no expone su bloque id3 (ReplayGain); se lee antes y se vuelve al inicio
-    let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     let flujo = MediaSourceStream::new(fuente, Default::default());
     let mut pista = Hint::new();
     if !extension.is_empty() {
@@ -222,7 +222,7 @@ fn texto_posiciones(p: &[u64]) -> Option<String> {
     if p.is_empty() { None } else { Some(p.iter().map(|&x| crate::contratos::nombre_posicion(x)).collect::<Vec<_>>().join(" ")) }
 }
 
-fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str, replaygain: crate::replaygain::EtiquetasRg) -> Result<Abierto, ErrorMotor> {
     let (propio, d) = crate::propios::abrir(tipo, fuente)?;
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { d.contenedor.to_string() } else { extension.to_uppercase() }),
@@ -241,7 +241,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         decodificador: d.decodificador,
     };
     Ok(Abierto {
-        replaygain: Default::default(), peticion_ganancia: None,
+        replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
         posiciones: d.posiciones,

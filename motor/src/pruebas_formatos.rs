@@ -267,3 +267,77 @@ fn dsd128_y_familia_de_48_khz() {
         assert!(resto < -45.0, "{f}: resto {resto:.1} dB");
     }
 }
+
+// ---------- ReplayGain de los formatos nuevos (bloque 5a, paso 5) ----------
+
+fn abrir_rg(nombre: &str) -> Abierto {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/replaygain").join(nombre)).unwrap();
+    abrir_bytes(bytes, nombre.rsplit('.').next().unwrap())
+}
+
+#[test]
+fn rg_de_ape_y_wavpack_en_apev2() {
+    for n in ["rg.ape", "rg.wv"] {
+        let e = abrir_rg(n).replaygain;
+        assert_eq!(e.pista_db, Some(-6.2), "{n}");
+        assert_eq!(e.pista_pico, Some(0.501187), "{n}");
+        assert_eq!(e.album_db, Some(-7.5), "{n}");
+        assert_eq!(e.album_pico, Some(0.891251), "{n}");
+        assert_eq!(e.fuente.as_deref(), Some("APEv2 (Monkey's Audio / WavPack)"), "{n}");
+    }
+    // Sin etiquetas: nada
+    assert_eq!(abrir("wavpack16.wv").replaygain.pista_db, None);
+}
+
+/// ID3v2.4 con TXXX de ReplayGain (como lo escriben foobar2000 o mutagen)
+fn id3_replaygain() -> Vec<u8> {
+    let sincro = |n: usize| [((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8, ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8];
+    let mut marcos = Vec::new();
+    for (k, v) in [("REPLAYGAIN_TRACK_GAIN", "-4.00 dB"), ("REPLAYGAIN_TRACK_PEAK", "0.80"), ("REPLAYGAIN_ALBUM_GAIN", "-5.00 dB")] {
+        let mut cuerpo = vec![3u8];
+        cuerpo.extend_from_slice(k.as_bytes());
+        cuerpo.push(0);
+        cuerpo.extend_from_slice(v.as_bytes());
+        marcos.extend_from_slice(b"TXXX");
+        marcos.extend_from_slice(&sincro(cuerpo.len()));
+        marcos.extend_from_slice(&[0, 0]);
+        marcos.extend_from_slice(&cuerpo);
+    }
+    let mut v = b"ID3\x04\x00\x00".to_vec();
+    v.extend_from_slice(&sincro(marcos.len()));
+    v.extend_from_slice(&marcos);
+    v
+}
+
+#[test]
+fn rg_de_dsf_y_dff_en_id3() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.05, [1_000.0, 1_000.0], 0.4);
+    let id3 = id3_replaygain();
+    // DSF: el ID3v2 va al final y la cabecera apunta a él
+    let mut dsf = crate::dsd::pruebas::dsf(f, &bits);
+    let pos = dsf.len() as u64;
+    dsf[20..28].copy_from_slice(&pos.to_le_bytes());
+    dsf.extend_from_slice(&id3);
+    let total = dsf.len() as u64;
+    dsf[12..20].copy_from_slice(&total.to_le_bytes());
+    // DFF: un bloque «ID3 » al final del FRM8
+    let mut dff = crate::dsd::pruebas::dff(f, &bits);
+    dff.extend_from_slice(b"ID3 ");
+    dff.extend_from_slice(&(id3.len() as u64).to_be_bytes());
+    dff.extend_from_slice(&id3);
+    if id3.len() % 2 == 1 { dff.push(0); }
+    let frm = (dff.len() - 12) as u64;
+    dff[4..12].copy_from_slice(&frm.to_be_bytes());
+    for (bytes, ext, fuente) in [(dsf, "dsf", "DSF ID3v2 (TXXX)"), (dff, "dff", "DFF ID3 (TXXX)")] {
+        let mut a = abrir_bytes(bytes, ext);
+        let e = a.replaygain.clone();
+        assert_eq!(e.pista_db, Some(-4.0), "{ext}");
+        assert_eq!(e.pista_pico, Some(0.8), "{ext}");
+        assert_eq!(e.album_db, Some(-5.0), "{ext}");
+        assert_eq!(e.fuente.as_deref(), Some(fuente));
+        // Las etiquetas al final no estorban la decodificación
+        let (x, _) = decodificar(&mut a);
+        assert_eq!(x.len(), 17_640 * 2, "{ext}");
+    }
+}
