@@ -623,10 +623,17 @@ fn busqueda_reproduciendo_sigue_igual() {
     esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida");
     esperar_fin(&s, h);
     let r = reg.lock().unwrap();
-    // Lo último que sonó es el final del archivo, sin duplicados (desde 7 s exactos)
+    // Lo último que sonó es el final del archivo, sin duplicados (desde 7 s exactos).
+    // Bloque 7: los primeros 8 ms (352 frames) entran con fundido, después es exacto.
     let n = referencia.len() - 308_700 * 2;
     let total = r[0].consumido.len();
-    comparar(&r[0].consumido[total - n..], &referencia[308_700 * 2..], "cola tras buscar sonando");
+    let cola = &r[0].consumido[total - n..];
+    let fundido = 352 * 2;
+    comparar(&cola[fundido..], &referencia[308_700 * 2 + fundido..], "cola tras buscar sonando");
+    for (i, (o, e)) in cola[..fundido].iter().zip(&referencia[308_700 * 2..]).enumerate() {
+        let g = (i / 2 + 1) as f64 / 352.0;
+        assert!((*o as f64 - *e as f64 * g).abs() <= 1.0, "fundido de entrada, muestra {i}: {o} vs {e}·{g}");
+    }
 }
 
 
@@ -1461,4 +1468,78 @@ fn nivel_rms_de_la_salida() {
     assert!((sesion - esperado).abs() < 0.01, "sesión {sesion:.3}");
     assert!((f["remuestreo"]["pico_dbfs"].as_f64().unwrap() - 20.0 * 0.25f64.log10()).abs() < 0.01);
     assert_eq!(crate::diagnostico::metricas::rms_dbfs(0.0, 10), None, "silencio");
+}
+
+// ---------- Bloque 7, punto 1: búsqueda con fundidos y sin cortes ----------
+
+/// Mayor salto entre frames consecutivos de un canal (fracción de escala completa)
+fn mayor_salto(consumido: &[i32]) -> f64 {
+    let mut max = 0f64;
+    for canal in 0..2 {
+        let v: Vec<f64> = consumido.iter().skip(canal).step_by(2).map(|&x| x as f64 / 2_147_483_648.0).collect();
+        for w in v.windows(2) {
+            max = max.max((w[1] - w[0]).abs());
+        }
+    }
+    max
+}
+
+/// Bloques de 200 000 frames (4.5 s a 44.1 kHz) que tardan 150 ms en decodificarse y la
+/// ruta directa a 384 kHz (×8.7 con SoXR): cada búsqueda obliga a decodificar un bloque
+/// completo. Antes: el búfer se vaciaba de golpe y sonaban cortes (subdesbordamientos).
+/// Ahora: fundido de salida, silencio, búfer relleno y fundido de entrada.
+#[test]
+fn busqueda_en_bloques_grandes_a_384_khz_sin_cortes_ni_escalones() {
+    let lenta = crate::propios::pruebas::archivo_lento(44_100, 200_000, 10, 150);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar(&s, fuente(1, lenta, "prueba"), Some(48_000));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    let completadas = |s: &Sesion| codigos(s).iter().filter(|c| **c == "BUSQUEDA_COMPLETADA").count();
+    for (n, ms) in [20_000u64, 5_000, 31_000, 44_000].into_iter().enumerate() {
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(s.buscar(ms));
+        esperar(|| completadas(&s) == n + 1, "búsqueda completada");
+        // La fuente de prueba se posiciona al inicio de su bloque (4.5 s)
+        let p = s.posicion_ms();
+        assert!(p + 4_600 >= ms && p < ms + 1_000, "posición {p} tras buscar {ms}");
+    }
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(subdesbordamientos(&s), 0, "sin cortes al buscar");
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "la salida no se reabre");
+    let salto = mayor_salto(&r[0].consumido);
+    assert!(salto < 0.01, "escalón de {salto:.4} (chasquido)");
+    // Tras cada búsqueda sigue siendo el tono de 1 kHz remuestreado (no el PCM de 44.1 kHz sin
+    // convertir, que sonaría a 8.7 kHz): antes el remuestreador se rehacía con el de la sesión
+    let ultimos = &r[0].consumido[r[0].consumido.len() - 96_000..r[0].consumido.len() - 24_000];
+    assert!(amplitud_tono(ultimos, 0, 384_000, 1_000.0) > 0.1, "tono de 1 kHz tras buscar");
+    assert!(amplitud_tono(ultimos, 0, 384_000, 384_000.0 / 44_100.0 * 1_000.0) < 0.01, "sin el tono a 8.7 kHz");
+    let b = &s.foto()["metricas"]["busquedas"];
+    assert_eq!(b["cantidad"], 4);
+    assert!(b["ms_max"].as_u64().unwrap() >= 150, "incluye decodificar el bloque: {b}");
+    let ev = registro().de_sesion(s.id);
+    let e = ev.iter().find(|e| e.codigo == "BUSQUEDA_COMPLETADA").unwrap();
+    assert!(e.descripcion.contains("lista en"), "{}", e.descripcion);
+}
+
+/// En pausa: la búsqueda se atiende, no hay fundido de entrada y al reanudar suena exacto
+#[test]
+fn busqueda_en_pausa_registra_su_tiempo_sin_fundido() {
+    let a = wav(44_100, 220_500, 3, None);
+    let referencia = decodificado(&a, "wav");
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    pausar(&s, true);
+    std::thread::sleep(Duration::from_millis(20));
+    let antes = consumidos(&reg);
+    assert!(s.buscar(2_000));
+    esperar(|| codigos(&s).contains(&"BUSQUEDA_COMPLETADA"), "búsqueda completada en pausa");
+    assert_eq!(s.compartido.rampa_entrada.load(Relaxed), 0);
+    pausar(&s, false);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    comparar(&r[0].consumido[antes * 2..], &referencia[88_200 * 2..], "desde 2 s exactos");
+    assert_eq!(subdesbordamientos(&s), 0);
 }

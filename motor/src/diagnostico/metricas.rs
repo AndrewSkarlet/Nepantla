@@ -132,6 +132,11 @@ pub struct Metricas {
     /// Suma de cuadrados (bits de un f64) y muestras, para el nivel RMS de la sesión
     pub suma_cuadrados_bits: AtomicU64,
     pub muestras_nivel: AtomicU64,
+    /// Búsquedas completadas y lo que tardaron (de pedirla a volver a sonar)
+    pub busquedas: AtomicU64,
+    pub ms_busqueda_total: AtomicU64,
+    pub ms_busqueda_max: AtomicU64,
+    pub ms_busqueda_ultima: AtomicU64,
 }
 
 impl Default for Metricas {
@@ -160,6 +165,7 @@ impl Metricas {
             ms_inicializacion: z(), errores_recuperables: z(), errores_fatales: z(),
             muestras_saturadas: z(), muestras_limitadas: z(), pico_salida_bits: z(),
             suma_cuadrados_bits: z(), muestras_nivel: z(),
+            busquedas: z(), ms_busqueda_total: z(), ms_busqueda_max: z(), ms_busqueda_ultima: z(),
         }
     }
 
@@ -180,6 +186,14 @@ impl Metricas {
         }
         let _ = self.suma_cuadrados_bits.fetch_update(Relaxed, Relaxed, |b| Some((f64::from_bits(b) + suma).to_bits()));
         self.muestras_nivel.fetch_add(muestras, Relaxed);
+    }
+
+    /// Una búsqueda completada: `ms` desde que se pidió hasta que volvió a sonar
+    pub fn registrar_busqueda(&self, ms: u64) {
+        self.busquedas.fetch_add(1, Relaxed);
+        self.ms_busqueda_total.fetch_add(ms, Relaxed);
+        self.ms_busqueda_max.fetch_max(ms, Relaxed);
+        self.ms_busqueda_ultima.store(ms, Relaxed);
     }
 
     pub fn registrar_paquete(&self, ns: u64, frames: u64) {
@@ -352,6 +366,15 @@ impl Metricas {
                 errores_recuperables: self.errores_recuperables.load(Relaxed),
                 errores_fatales: self.errores_fatales.load(Relaxed),
             },
+            busquedas: {
+                let n = self.busquedas.load(Relaxed);
+                FotoBusquedas {
+                    cantidad: n,
+                    ms_ultima: (n > 0).then(|| self.ms_busqueda_ultima.load(Relaxed)),
+                    ms_max: (n > 0).then(|| self.ms_busqueda_max.load(Relaxed)),
+                    ms_promedio: self.ms_busqueda_total.load(Relaxed).checked_div(n),
+                }
+            },
             nivel: {
                 let pico = f64::from_bits(self.pico_salida_bits.load(Relaxed));
                 FotoNivel {
@@ -377,6 +400,17 @@ pub struct FotoMetricas {
     pub cierre: FotoCierre,
     pub general: FotoGeneral,
     pub nivel: FotoNivel,
+    pub busquedas: FotoBusquedas,
+}
+
+/// Búsquedas de la sesión: de pedirla a volver a sonar (fundido, vaciado, decodificar
+/// desde la posición nueva, rellenar el búfer). Bloque 7, punto 1.
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoBusquedas {
+    pub cantidad: u64,
+    pub ms_ultima: Option<u64>,
+    pub ms_max: Option<u64>,
+    pub ms_promedio: Option<u64>,
 }
 
 /// Nivel justo antes de convertir a entero de 32 bits (después de SoXR y del margen si hay

@@ -217,7 +217,29 @@ pub struct Sesion {
     plan_pendiente: AtomicBool,
     /// Cuánto se espera el plan como máximo (ms); después sigue sin plan. Las pruebas lo acortan.
     pub espera_plan_ms: AtomicU64,
+    // ---- Búsqueda (bloque 7, punto 1) ----
+    /// BUSQUEDA_NINGUNA / PEDIDA (silenciada, sin audio de la posición nueva) / RELLENANDO
+    busqueda_estado: AtomicU8,
+    /// Cuándo se pidió y cuándo el decodificador quedó en la posición nueva
+    busqueda_tiempos: Mutex<Option<TiemposBusqueda>>,
 }
+
+/// Una búsqueda en curso: cuándo se pidió, cuándo el decodificador quedó en la posición
+/// nueva, a dónde y si sonaba al pedirla (solo entonces entra con fundido)
+struct TiemposBusqueda {
+    inicio: Instant,
+    posicionada: Option<Instant>,
+    ms: u64,
+    sonando: bool,
+}
+
+const BUSQUEDA_NINGUNA: u8 = 0;
+/// Pedida: la salida ya se silenció (fundido) y el búfer se tiró; aún no hay audio nuevo
+const BUSQUEDA_PEDIDA: u8 = 1;
+/// El decodificador ya está en la posición nueva: se rellena el búfer antes de sonar
+const BUSQUEDA_RELLENANDO: u8 = 2;
+/// Fundidos de una búsqueda (salida y entrada)
+const FUNDIDO_BUSQUEDA_MS: u32 = 8;
 
 /// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
 pub const ESPERA_PLAN_MS: u64 = 3_000;
@@ -257,7 +279,48 @@ impl Sesion {
             plan: Mutex::new(None),
             plan_pendiente: AtomicBool::new(false),
             espera_plan_ms: AtomicU64::new(ESPERA_PLAN_MS),
+            busqueda_estado: AtomicU8::new(BUSQUEDA_NINGUNA),
+            busqueda_tiempos: Mutex::new(None),
         })
+    }
+
+    /// Lo hace el hilo de la sesión cuando el búfer ya tiene suficiente: empieza (o vuelve,
+    /// tras una búsqueda) a sonar. Tras una búsqueda entra con un fundido y registra su tiempo.
+    fn empezar_a_sonar(&self, ocupado_frames: usize) {
+        match self.busqueda_estado.load(Relaxed) {
+            // Lo que hay es de antes de la búsqueda: no debe sonar
+            BUSQUEDA_PEDIDA => return,
+            BUSQUEDA_RELLENANDO => {
+                self.busqueda_estado.store(BUSQUEDA_NINGUNA, Relaxed);
+                let tiempos = self.busqueda_tiempos.lock().ok().and_then(|mut g| g.take());
+                // Se buscó sonando: entra con fundido. En pausa no (como al reanudar).
+                if tiempos.as_ref().is_some_and(|t| t.sonando) && !self.compartido.pausa.load(Relaxed) {
+                    self.compartido.rampa_entrada.store(self.compartido.fundido_frames.load(Relaxed), Relaxed);
+                }
+                self.compartido.listo.store(true, Relaxed);
+                if let Some(TiemposBusqueda { inicio, posicionada, ms, .. }) = tiempos {
+                    let total = inicio.elapsed().as_millis() as u64;
+                    let posicionar = posicionada.map(|p| p.duration_since(inicio).as_millis() as u64);
+                    let rellenar = posicionada.map(|p| p.elapsed().as_millis() as u64);
+                    self.metricas.registrar_busqueda(total);
+                    self.evento(Modulo::Motor, Nivel::Info, codigo::BUSQUEDA_COMPLETADA,
+                        format!("Búsqueda a {ms} ms lista en {total} ms (posicionar y decodificar {} ms, rellenar el búfer {} ms)",
+                            posicionar.map_or("?".into(), |v| v.to_string()), rellenar.map_or("?".into(), |v| v.to_string())),
+                        Some(json!({"ms": ms, "ms_total": total, "ms_posicionar": posicionar, "ms_rellenar": rellenar, "bufer_frames": ocupado_frames})));
+                }
+            }
+            _ => {
+                self.compartido.listo.store(true, Relaxed);
+                self.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_INICIADO, "Búfer listo: empieza a sonar",
+                    Some(json!({"bufer_frames": ocupado_frames})));
+            }
+        }
+        self.pasar_a(if self.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+    }
+
+    /// ¿Se está rellenando el búfer tras una búsqueda? (umbral de 0.5 s)
+    fn rellenando_tras_busqueda(&self) -> bool {
+        self.busqueda_estado.load(Relaxed) == BUSQUEDA_RELLENANDO
     }
 
     /// La app lo mandará con `fijar_plan` (desde su hilo de detección)
@@ -445,7 +508,16 @@ impl Sesion {
                 "Búsqueda rechazada: el decodificador ya prepara la pista siguiente", Some(json!({"ms": ms})));
             return false;
         }
+        // Bloque 7, punto 1: se silencia YA (fundido corto en el callback), se tira lo que
+        // había y no se cuenta como corte el silencio mientras el decodificador se posiciona
+        // (un bloque APE puede tardar ~1 s) y se rellena el búfer
+        if let Ok(mut t) = self.busqueda_tiempos.lock() {
+            let sonando = !self.compartido.pausa.load(Relaxed) && self.compartido.listo.load(Relaxed);
+            *t = Some(TiemposBusqueda { inicio: Instant::now(), posicionada: None, ms, sonando });
+        }
+        self.busqueda_estado.store(BUSQUEDA_PEDIDA, Relaxed);
         self.buscar_ms.store(ms, Relaxed);
+        self.compartido.descartar.store(true, Relaxed);
         self.despertar();
         true
     }
@@ -1028,6 +1100,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
         let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend };
         match abrir(peticion, consumidor, s.compartido.clone()) {
             Ok((flujo, info_salida)) => {
+                s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
                 registrar_salida_abierta(s, destino, mezclador, info_salida, plan.as_ref());
                 return Ok(SalidaAbierta { flujo, productor, frecuencia: destino });
             }
@@ -1162,7 +1235,9 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let mut pico_previo = 0f64;
     // Suma de cuadrados, muestras y muestras a la última publicación (RMS de la pista)
     let mut energia_pista = (0f64, 0u64, 0u64);
-    let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, s.remuestreador);
+    // Al buscar se rehace con el MISMO remuestreador que eligió la pista (el plan de la
+    // ruta directa puede usar SoXR aunque la sesión no lo pidiera)
+    let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, p.remuestreo.solicitado);
     let sesion = s.clone();
     let convertidor = &mut p.convertidor;
     let productor = &mut salida.productor;
@@ -1199,6 +1274,12 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     // La posición de la pista pasa a ser `ms`
                     let consumidos = sesion.compartido.posicion_frames.load(Relaxed) as i64;
                     sesion.base_pista.store(consumidos - (ms * destino as u64 / 1000) as i64, Relaxed);
+                    // Ya hay audio de la posición nueva: se rellena el búfer antes de volver a sonar
+                    if sesion.busqueda_estado.compare_exchange(BUSQUEDA_PEDIDA, BUSQUEDA_RELLENANDO, Relaxed, Relaxed).is_ok() {
+                        if let Ok(mut t) = sesion.busqueda_tiempos.lock() {
+                            if let Some(x) = t.as_mut() { x.posicionada = Some(Instant::now()); }
+                        }
+                    }
                     sesion.evento(Modulo::Motor, Nivel::Info, codigo::BUSQUEDA, format!("Reproducción desde {ms} ms"), Some(json!({"ms": ms})));
                     return true;
                 }
@@ -1386,10 +1467,15 @@ enum Espera {
 /// sonando, o una búsqueda en la que se oye (p. ej. en pausa, cerca del final).
 fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) -> Espera {
     let inicio = Instant::now();
-    // Una pista más corta que el umbral nunca llegó a "listo": que suene lo que hay
-    if !s.compartido.listo.load(Relaxed) {
-        s.compartido.listo.store(true, Relaxed);
-        s.pasar_a(if s.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+    // Una pista más corta que el umbral (o una búsqueda cerca del final) nunca llegó a
+    // "listo": que suene lo que hay. Con una búsqueda aún pendiente, no.
+    if !s.compartido.listo.load(Relaxed) && !busqueda_pendiente(s) {
+        if s.rellenando_tras_busqueda() {
+            s.empezar_a_sonar(salida.productor.occupied_len() / 2);
+        } else if s.busqueda_estado.load(Relaxed) == BUSQUEDA_NINGUNA {
+            s.compartido.listo.store(true, Relaxed);
+            s.pasar_a(if s.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+        }
     }
     loop {
         let marca = s.marca_aviso();
@@ -1858,11 +1944,10 @@ fn empujar(
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len();
         sesion.metricas.actualizar_ocupacion((ocupado / 2) as u64);
-        if !sesion.compartido.listo.load(Relaxed) && ocupado >= umbral_inicio {
-            sesion.compartido.listo.store(true, Relaxed);
-            sesion.pasar_a(if sesion.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
-            sesion.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_INICIADO, "Búfer listo: empieza a sonar",
-                Some(json!({"bufer_frames": ocupado / 2})));
+        // Tras una búsqueda se rellena al menos medio búfer (0.5 s) antes de volver a sonar
+        let umbral = if sesion.rellenando_tras_busqueda() { umbral_inicio.max(productor.capacity().get() / 2) } else { umbral_inicio };
+        if !sesion.compartido.listo.load(Relaxed) && ocupado >= umbral {
+            sesion.empezar_a_sonar(ocupado / 2);
         }
         sesion.revisar_frontera();
         vigia.revisar(sesion, Some(flujo), (ocupado / 2) as u64);
@@ -1877,8 +1962,7 @@ fn empujar(
         // Búfer lleno: es lo normal (el decodificador va adelantado)
         sesion.metricas.esperas_bufer_lleno.fetch_add(1, Relaxed);
         if !sesion.compartido.listo.load(Relaxed) {
-            sesion.compartido.listo.store(true, Relaxed);
-            sesion.pasar_a(EstadoPipeline::Reproduciendo);
+            sesion.empezar_a_sonar(ocupado / 2);
         }
         vigia.atender_reposo(sesion, flujo);
         // Con ~1 s en el búfer, 20 ms sobran; en pausa no hay nada que llenar hasta un

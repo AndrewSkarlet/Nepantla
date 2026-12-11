@@ -196,6 +196,7 @@ object InformeDiagnostico {
         appendLine("  Muestras saturadas: ${textoMuestrasSaturadas(rem, nivel)}")
         appendLine("  Muestras limitadas: ${textoMuestrasLimitadas(rem, nivel)}")
         appendLine("  Margen: ${textoMargenAplicado(rem)}")
+        appendLine("Búsquedas: ${textoBusquedas(m?.optJSONObject("busquedas"))} [medido: de pedirla a volver a sonar]")
         appendLine("Callbacks de salida: ${v(sal, "callbacks")} (${v(sal, "callbacks_en_silencio")} en silencio) [medido por el motor]")
         appendLine("  Frames por callback: mín ${v(sal, "frames_por_callback_min")} · máx ${v(sal, "frames_por_callback_max")} · prom ${v(sal, "frames_por_callback_promedio")}")
         appendLine("  Frames pedidos ${v(sal, "frames_solicitados")} · escritos ${v(sal, "frames_escritos")} · audio ${v(sal, "frames_consumidos")} · silencio ${v(sal, "frames_silencio")}")
