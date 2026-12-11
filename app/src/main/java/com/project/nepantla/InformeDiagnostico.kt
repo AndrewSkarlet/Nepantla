@@ -15,7 +15,8 @@ import java.util.TimeZone
 //
 // .nadreport = JSON versionado (para analizarlo con herramientas)
 // .txt       = el mismo contenido, legible por personas
-// Privacidad: por defecto NO incluye el nombre de la canción ni rutas.
+// Privacidad: incluye el título de la canción (se puede quitar al exportar); nunca rutas.
+// Solo los nombres de dispositivos Bluetooth se cambian por «Bluetooth» por defecto.
 object InformeDiagnostico {
     const val VERSION_ESQUEMA = 3
 
@@ -64,8 +65,10 @@ object InformeDiagnostico {
         val copia = if (incluirDispositivos) base else PrivacidadDispositivos.json(base)
         copia.optJSONObject("privacidad")?.put("nombres_de_dispositivos_incluidos", incluirDispositivos)
         if (!incluirNombre) {
+            val habia = !copia.isNull("cancion")
             copia.put("cancion", JSONObject.NULL)
             copia.optJSONObject("privacidad")?.put("nombre_de_archivo_incluido", false)
+            copia.optJSONObject("privacidad")?.put("nombre_quitado_al_exportar", habia)
         }
         return Informe(copia, aTexto(copia), original.nombreBase)
     }
@@ -138,8 +141,7 @@ object InformeDiagnostico {
                 appendLine("  Salida ${d.textoONulo("nombre")?.let { "$it · " } ?: ""}${d.optString("tipo")}: ${d.optJSONArray("frecuencias")?.join(", ")} Hz · ${d.optJSONArray("codificaciones")?.join(", ")?.replace("\"", "")}")
             }
         }
-        j.optJSONObject("cancion")?.let { appendLine("Canción: ${it.optString("titulo")} — ${it.optString("artista")}") }
-            ?: appendLine("Canción: (no incluida al exportar)")
+        appendLine("Canción: ${textoCancion(j.optJSONObject("cancion"), j.optJSONObject("privacidad")?.optBoolean("nombre_quitado_al_exportar") == true)}")
         appendLine()
         if (motor == null) { appendLine("Sin datos del motor"); return@buildString }
         appendLine("== Sesión ${motor.optLong("id_sesion")} ==")

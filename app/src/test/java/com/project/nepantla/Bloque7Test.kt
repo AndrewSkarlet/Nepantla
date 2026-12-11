@@ -75,3 +75,65 @@ class CalidadDirectaTest {
         org.junit.Assert.assertTrue(p.mismaSalidaQue(p.copy(calidadDirecta = ReglaSalida.CalidadDirecta.MUY_ALTA)))
     }
 }
+
+// Punto 6: el título se incluye por defecto al exportar; solo se anonimizan los Bluetooth
+class ExportarInformeTest {
+    private fun informe(conCancion: Boolean): InformeDiagnostico.Informe {
+        val j = JSONObject().apply {
+            put("schema_version", InformeDiagnostico.VERSION_ESQUEMA)
+            put("creado", "2026-12-11T10:00:00-06:00")
+            put("privacidad", JSONObject().put("nombre_de_archivo_incluido", conCancion).put("rutas_incluidas", false))
+            put("cancion", if (conCancion) JSONObject().put("titulo", "Pretty Savage").put("artista", "BLACKPINK") else JSONObject.NULL)
+            put("audio_android", JSONObject().put("dispositivos_salida", org.json.JSONArray().put(
+                JSONObject().put("nombre", "Galaxy Buds2 Pro").put("tipo", "BLUETOOTH_A2DP"))))
+            put("motor", JSONObject.NULL)
+        }
+        return InformeDiagnostico.Informe(j, InformeDiagnostico.aTexto(j), "nepantla-diagnostico-prueba")
+    }
+
+    @Test
+    fun porDefectoIncluyeElTituloYQuitaElBluetooth() {
+        PrivacidadDispositivos.recordar("Galaxy Buds2 Pro", 8)
+        // Como al exportar desde el Laboratorio o el panel: incluir nombre = true (predeterminado)
+        val exportado = InformeDiagnostico.paraCompartir(informe(true), incluirNombre = true)
+        org.junit.Assert.assertTrue(exportado.texto, exportado.texto.contains("Canción: Pretty Savage — BLACKPINK"))
+        org.junit.Assert.assertFalse(exportado.texto.contains("no incluida"))
+        org.junit.Assert.assertFalse("el nombre Bluetooth no sale", exportado.json.toString().contains("Galaxy Buds2 Pro"))
+        assertEquals("Pretty Savage", exportado.json.getJSONObject("cancion").getString("titulo"))
+    }
+
+    @Test
+    fun losInterruptoresCambianLoExportado() {
+        val sinTitulo = InformeDiagnostico.paraCompartir(informe(true), incluirNombre = false)
+        org.junit.Assert.assertTrue(sinTitulo.texto.contains("Canción: (no incluida al exportar)"))
+        org.junit.Assert.assertFalse(sinTitulo.json.toString().contains("Pretty Savage"))
+        PrivacidadDispositivos.recordar("Galaxy Buds2 Pro", 8)
+        val conDispositivos = InformeDiagnostico.paraCompartir(informe(true), incluirNombre = true, incluirDispositivos = true)
+        org.junit.Assert.assertTrue(conDispositivos.json.toString().contains("Galaxy Buds2 Pro"))
+    }
+
+    @Test
+    fun sinCancionConocidaNoDiceQueSeQuito() {
+        val exportado = InformeDiagnostico.paraCompartir(informe(false), incluirNombre = true)
+        org.junit.Assert.assertTrue(exportado.texto, exportado.texto.contains("Canción: desconocida"))
+    }
+
+    @Test
+    fun elInformeDeReproduccionMuestraLosTitulos() {
+        val j = JSONObject().apply {
+            put("schema_version", 5)
+            put("privacidad", JSONObject().put("nombres_incluidos", true))
+            put("cancion", JSONObject().put("titulo", "Eyes Closed").put("artista", "Imagine Dragons"))
+            put("eventos", org.json.JSONArray().put(JSONObject().put("t_ms", 55024).put("nivel", "INFO").put("origen", "AUTOMATICO")
+                .put("motor", "NEPANTLA_CORE").put("categoria", "REPRODUCCION").put("codigo", "CAMBIO_PISTA_AUTOMATICO")
+                .put("descripcion", "Cambio de pista").put("datos", JSONObject().put("cancion",
+                    JSONObject().put("titulo", "Pretty Savage").put("artista", "BLACKPINK")))))
+        }
+        val texto = InformeReproduccion.aTexto(InformeReproduccion.paraCompartir(j, incluirNombres = true))
+        org.junit.Assert.assertTrue(texto, texto.contains("Canción al empezar: Eyes Closed — Imagine Dragons"))
+        org.junit.Assert.assertTrue(texto, texto.contains("Cambio de pista · «Pretty Savage — BLACKPINK»"))
+        val oculto = InformeReproduccion.aTexto(InformeReproduccion.paraCompartir(j, incluirNombres = false))
+        org.junit.Assert.assertFalse(oculto.contains("Pretty Savage"))
+        org.junit.Assert.assertTrue(oculto, oculto.contains("Canción al empezar: (no incluida al exportar)"))
+    }
+}
