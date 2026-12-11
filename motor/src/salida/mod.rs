@@ -45,6 +45,8 @@ impl Backend {
 
 /// Estado que comparten la sesión y el callback (solo atómicos)
 pub struct Compartido {
+    /// false si la sesión terminó mal (error o atorada): su salida no se reutiliza
+    pub reutilizable: AtomicBool,
     pub pausa: AtomicBool,
     /// false mientras se llena el búfer al inicio: se entrega silencio sin contar faltantes
     pub listo: AtomicBool,
@@ -62,6 +64,7 @@ pub struct Compartido {
 impl Compartido {
     pub fn nuevo(metricas: Arc<Metricas>) -> Self {
         Self {
+            reutilizable: AtomicBool::new(true),
             pausa: AtomicBool::new(false),
             listo: AtomicBool::new(false),
             sin_mas_audio: AtomicBool::new(false),

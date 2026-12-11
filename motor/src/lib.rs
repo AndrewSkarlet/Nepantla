@@ -55,23 +55,62 @@ fn sesion_actual() -> Option<Arc<Sesion>> {
     ACTUAL.lock().ok().and_then(|a| a.as_ref().map(|a| a.sesion.clone()))
 }
 
-/// Detiene la sesión en curso y espera a que su hilo termine
+/// Cuánto se espera a que el hilo de una sesión termine al detenerla
+const ESPERA_CIERRE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Detiene la sesión en curso y espera a que su hilo termine (con límite: un hilo
+/// atorado no debe bloquear a la app; si no termina, se registra y su salida no se reutiliza)
 fn detener_actual() {
-    let hilo = match ACTUAL.lock() {
-        Ok(mut a) => a.as_mut().and_then(|a| {
+    let actual = match ACTUAL.lock() {
+        Ok(mut a) => a.as_mut().map(|a| {
             a.sesion.parar.store(true, Relaxed);
             // Si el hilo espera (pausa, búfer lleno), que se entere ya
             a.sesion.despertar();
             if !a.sesion.estado().es_final() {
                 a.sesion.pasar_a(EstadoPipeline::Deteniendo);
             }
-            a.hilo.take()
+            (a.sesion.clone(), a.hilo.take())
         }),
         Err(_) => None,
     };
-    if let Some(h) = hilo {
-        let _ = h.join();
+    if let Some((sesion, Some(h))) = actual {
+        if !esperar_hilo(h, ESPERA_CIERRE) {
+            sesion.compartido.reutilizable.store(false, Relaxed);
+            sesion.evento(Modulo::Motor, Nivel::Error, codigo::HILO_NO_TERMINO,
+                format!("El hilo de la sesión no terminó en {} s: se abandona (su salida se cerrará al terminar, sin reutilizarse)", ESPERA_CIERRE.as_secs()),
+                None);
+        }
     }
+}
+
+/// Espera a que el hilo termine, como mucho `limite`. true si terminó.
+fn esperar_hilo(h: JoinHandle<()>, limite: std::time::Duration) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("nepantla-cierre".into()).spawn(move || {
+        let _ = h.join();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(limite).is_ok()
+}
+
+/// Vigilancia de sesiones atoradas (bloque 6): un solo hilo para el proceso
+fn arrancar_vigilante() {
+    static ARRANCADO: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    ARRANCADO.get_or_init(|| {
+        let _ = std::thread::Builder::new().name("nepantla-vigilante".into()).spawn(|| {
+            let mut v = sesion::Vigilante::default();
+            let mut id = 0u64;
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let Some(s) = sesion_actual() else { continue };
+                if s.id != id {
+                    id = s.id;
+                    v = sesion::Vigilante::default();
+                }
+                v.revisar(&s, std::time::Instant::now(), sesion::LIMITE_ATORADA);
+            }
+        });
+    });
 }
 
 /// Corre `f` atrapando pánicos; si truena, registra el evento y devuelve `por_defecto`
@@ -165,6 +204,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
                 Err(e) => return error_json("PLAN_SALIDA_INVALIDO", &format!("Plan de salida inválido: {e}")),
             }
         };
+        arrancar_vigilante();
         let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE, remuestreador);
         sesion.fijar_plan(plan);
         if pendiente {
@@ -537,6 +577,17 @@ mod pruebas {
     fn error_json_es_valido() {
         let v: serde_json::Value = serde_json::from_str(&error_json("X", "dice \"hola\"")).unwrap();
         assert_eq!(v["error"]["codigo"], "X");
+    }
+
+    #[test]
+    fn esperar_hilo_con_limite() {
+        // Un hilo atorado no bloquea a quien detiene la sesión
+        let lento = std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_millis(1_500)));
+        let t = std::time::Instant::now();
+        assert!(!esperar_hilo(lento, std::time::Duration::from_millis(100)));
+        assert!(t.elapsed() < std::time::Duration::from_millis(600));
+        let rapido = std::thread::spawn(|| {});
+        assert!(esperar_hilo(rapido, std::time::Duration::from_secs(2)));
     }
 
     #[test]
