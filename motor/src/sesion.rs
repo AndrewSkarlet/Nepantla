@@ -560,6 +560,8 @@ impl Sesion {
     }
 
     fn fallar(&self, error: ErrorMotor) {
+        // Su salida no se reutiliza en la sesión siguiente
+        self.compartido.reutilizable.store(false, Relaxed);
         let modulo = if error.codigo.contains("FLUJO") || error.codigo.contains("ACEPTAD") || error.codigo.contains("DISPOSITIVO") || error.codigo.contains("AAUDIO") {
             Modulo::Salida
         } else {
@@ -1910,5 +1912,72 @@ pub fn bajar_prioridad() {
     unsafe {
         let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
         libc::setpriority(libc::PRIO_PROCESS, tid, 10);
+    }
+}
+
+// ---------- Bloque 6, punto 2: sesiones atoradas ----------
+
+/// Sin avance (ni decodificación, ni escritura al búfer, ni audio que suena) durante este
+/// tiempo fuera de pausa, la sesión se declara atorada. Mayor que el paquete más lento
+/// visto en un teléfono (APE Insane: 1.2 s).
+pub const LIMITE_ATORADA: Duration = Duration::from_secs(8);
+
+impl Sesion {
+    /// Cambia mientras la sesión avanza
+    pub fn huella_avance(&self) -> (u64, u64, u64, u8) {
+        (
+            self.metricas.frames_decodificados.load(Relaxed),
+            self.metricas.frames_escritos_bufer.load(Relaxed),
+            self.compartido.posicion_frames.load(Relaxed),
+            self.estado.load(Relaxed),
+        )
+    }
+
+    /// ¿Debe estar avanzando? (no en pausa ni terminada)
+    pub fn deberia_avanzar(&self) -> bool {
+        let e = self.estado();
+        !e.es_final() && e != EstadoPipeline::EnPausa && e != EstadoPipeline::Inactivo && !self.compartido.pausa.load(Relaxed)
+    }
+
+    /// La declara atorada: SESION_ATORADA en el diagnóstico, error de la pista que suena
+    /// (la app la salta con un aviso), su salida no se reutiliza y se detiene
+    pub fn declarar_atorada(&self, sin_avance: Duration) {
+        let token = self.token_actual.load(Relaxed);
+        let ms = sin_avance.as_millis() as u64;
+        let mensaje = format!("La sesión no avanzó en {:.1} s (ni decodificación ni audio): se cancela", ms as f64 / 1000.0);
+        self.evento(Modulo::Motor, Nivel::Error, codigo::SESION_ATORADA, mensaje.clone(),
+            Some(json!({"ms_sin_avance": ms, "estado": self.estado(), "token": token,
+                "frames_decodificados": self.metricas.frames_decodificados.load(Relaxed),
+                "frames_escritos_bufer": self.metricas.frames_escritos_bufer.load(Relaxed)})));
+        self.anotar_error_pista(ErrorPista { token, categoria: "ERROR_DECODIFICACION", codigo: codigo::SESION_ATORADA, mensaje: mensaje.clone(), fase: "DECODIFICACION" });
+        self.fallar(ErrorMotor::fatal(codigo::SESION_ATORADA, mensaje));
+        self.parar.store(true, Relaxed);
+        self.despertar();
+    }
+}
+
+/// Lo vigila un hilo aparte (no el de la sesión, que es el que puede estar atorado)
+#[derive(Default)]
+pub struct Vigilante {
+    huella: Option<(u64, u64, u64, u8)>,
+    desde: Option<Instant>,
+}
+
+impl Vigilante {
+    /// true si en esta revisión la declaró atorada
+    pub fn revisar(&mut self, s: &Sesion, ahora: Instant, limite: Duration) -> bool {
+        let h = s.huella_avance();
+        if !s.deberia_avanzar() || self.huella != Some(h) {
+            self.huella = Some(h);
+            self.desde = Some(ahora);
+            return false;
+        }
+        let desde = *self.desde.get_or_insert(ahora);
+        if ahora.duration_since(desde) >= limite {
+            s.declarar_atorada(ahora.duration_since(desde));
+            self.desde = Some(ahora);
+            return true;
+        }
+        false
     }
 }

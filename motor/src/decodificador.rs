@@ -495,7 +495,7 @@ pub fn decodificar(
                         senal.notify_all();
                         break Some(m);
                     }
-                    if g.fin.is_some() || buscar.load(Relaxed) != SIN_BUSQUEDA {
+                    if g.fin.is_some() || buscar.load(Relaxed) != SIN_BUSQUEDA || parar.load(Relaxed) {
                         break None;
                     }
                     g = senal.wait_timeout(g, espera).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
@@ -503,6 +503,10 @@ pub fn decodificar(
             };
             match mensaje {
                 None => {
+                    if parar.load(Relaxed) {
+                        // Detenida (o atorada): no se espera a que el decodificador entregue más
+                        return detener();
+                    }
                     if buscar.load(Relaxed) != SIN_BUSQUEDA {
                         continue;
                     }

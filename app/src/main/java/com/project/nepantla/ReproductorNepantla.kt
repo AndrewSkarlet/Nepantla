@@ -444,8 +444,17 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         erroresAtendidos += tokenActual
         registrarCausa(el, tokenActual, err)
+        // Bloque 6: aviso visible cuando una pista se salta por atorarse
+        if (err.optString("codigo") == "SESION_ATORADA") {
+            avisar("«${el.item.mediaMetadata.title}» se atoró y se saltó")
+        }
         RegistroErrores.anotar(context, "Motor Nepantla: ${err.optString("categoria")} en «${el.item.mediaMetadata.title}»")
         decidirTrasError(el, err.optString("categoria", CausasError.DESCONOCIDO), err.optString("fase"), err.optString("mensaje"), enPreparacion = false)
+    }
+
+    // Aviso breve en pantalla (hilo principal)
+    private fun avisar(texto: String) {
+        principal.post { android.widget.Toast.makeText(context, texto, android.widget.Toast.LENGTH_LONG).show() }
     }
 
     // Reinicia la pista actual en la misma posición (sin gapless; caso raro)

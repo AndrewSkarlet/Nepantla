@@ -1355,3 +1355,66 @@ fn ape_extra_high_e_insane_sin_cortes_en_48_y_384_khz() {
         }
     }
 }
+
+// ---------- Bloque 6, punto 2: sesión atorada ----------
+
+/// Una sesión que se atora (su primer paquete tarda 4 s; nada avanza) la cancela el
+/// vigilante: SESION_ATORADA, error de la pista y estado final. Después, una sesión
+/// normal suena completa.
+#[test]
+fn sesion_atorada_se_cancela_y_la_siguiente_suena() {
+    let atorada = crate::propios::pruebas::archivo_lento(48_000, 48_000, 2, 4_000);
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(7, atorada, "prueba"), Some(48_000));
+    let vigilada = s.clone();
+    let vigia = std::thread::spawn(move || {
+        let mut v = crate::sesion::Vigilante::default();
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(10) {
+            if v.revisar(&vigilada, Instant::now(), Duration::from_millis(800)) {
+                return Some(t0.elapsed());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        None
+    });
+    let cuando = vigia.join().unwrap().expect("el vigilante debió declararla atorada");
+    assert!(cuando < Duration::from_secs(3), "tardó {cuando:?}");
+    assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+    assert!(codigos(&s).contains(&"SESION_ATORADA"));
+    {
+        let e = s.errores_pistas.lock().unwrap();
+        assert!(e.iter().any(|x| x.token == 7 && x.codigo == "SESION_ATORADA" && x.categoria == "ERROR_DECODIFICACION"));
+    }
+    assert!(!s.compartido.reutilizable.load(Relaxed), "su salida no se reutiliza");
+    esperar_fin(&s, h);
+    // La siguiente, normal, suena completa
+    let a = wav(48_000, 30_000, 8, None);
+    let esperado = decodificado(&a, "wav");
+    let s2 = sin_remuestreo();
+    let (reg2, h2) = arrancar(&s2, fuente(8, a, "wav"), Some(48_000));
+    esperar_fin(&s2, h2);
+    assert_eq!(s2.estado(), EstadoPipeline::Completado);
+    comparar(&reg2.lock().unwrap()[0].consumido, &esperado, "la sesión siguiente");
+}
+
+/// En pausa no avanza nada y no es estar atorada
+#[test]
+fn en_pausa_no_se_declara_atorada() {
+    let s = sin_remuestreo();
+    let a = wav(48_000, 200_000, 9, None);
+    let (_reg, h) = arrancar(&s, fuente(9, a, "wav"), Some(48_000));
+    esperar(|| s.estado() == EstadoPipeline::Reproduciendo, "suena");
+    s.compartido.pausa.store(true, Relaxed);
+    s.despertar();
+    let mut v = crate::sesion::Vigilante::default();
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_millis(1_200) {
+        assert!(!v.revisar(&s, Instant::now(), Duration::from_millis(300)));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    assert!(!codigos(&s).contains(&"SESION_ATORADA"));
+}

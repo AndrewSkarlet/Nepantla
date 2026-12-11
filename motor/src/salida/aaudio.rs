@@ -128,8 +128,12 @@ static SIGUIENTE_ID: AtomicU64 = AtomicU64::new(1);
 /// La sesión terminó: el flujo queda abierto dando silencio unos segundos por si la
 /// siguiente sesión usa la misma salida. Si no está sano, se cierra ya.
 fn estacionar(c: Crudo) {
+    // Una sesión que terminó mal (error, atorada) no deja su salida para la siguiente
+    let reutilizable = c.datos().fuente.lock().ok()
+        .and_then(|f| f.as_ref().map(|f| f.compartido.reutilizable.load(Relaxed)))
+        .unwrap_or(false);
     c.soltar_fuente();
-    if !c.sano() {
+    if !reutilizable || !c.sano() {
         drop(c);
         return;
     }
