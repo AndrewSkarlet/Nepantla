@@ -252,6 +252,9 @@ pub struct Sesion {
     busqueda_tiempos: Mutex<Option<TiemposBusqueda>>,
     /// Frecuencia del mezclador que usa la cadena (0 = no se sabe); la lee la preparación
     mezclador_sesion: AtomicU32,
+    /// La pista que se oye ya terminó de decodificarse y se espera a que la siguiente acabe
+    /// de prepararse: no avanzar no es estar atorada (esa espera tiene su propio límite)
+    esperando_preparacion: AtomicBool,
 }
 
 /// Una búsqueda en curso: cuándo se pidió, cuándo el decodificador quedó en la posición
@@ -312,6 +315,7 @@ impl Sesion {
             busqueda_estado: AtomicU8::new(BUSQUEDA_NINGUNA),
             busqueda_tiempos: Mutex::new(None),
             mezclador_sesion: AtomicU32::new(0),
+            esperando_preparacion: AtomicBool::new(false),
         })
     }
 
@@ -1621,6 +1625,12 @@ enum Espera {
 /// sonando, o una búsqueda en la que se oye (p. ej. en pausa, cerca del final).
 fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) -> Espera {
     let inicio = Instant::now();
+    // Al salir (por donde sea) el vigilante vuelve a contar
+    struct AlSalir<'a>(&'a AtomicBool);
+    impl Drop for AlSalir<'_> {
+        fn drop(&mut self) { self.0.store(false, Relaxed); }
+    }
+    let _al_salir = AlSalir(&s.esperando_preparacion);
     // Una pista más corta que el umbral (o una búsqueda cerca del final) nunca llegó a
     // "listo": que suene lo que hay. Con una búsqueda aún pendiente, no.
     if !s.compartido.listo.load(Relaxed) && !busqueda_pendiente(s) {
@@ -1657,12 +1667,18 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
                 return Espera::Siguiente(*p);
             }
             Some(Err(true)) => {
-                // Aún se prepara: se espera (si el búfer se vacía antes, eso sí es un corte y se cuenta)
-                if inicio.elapsed() > Duration::from_secs(10) {
+                // Aún se prepara: se espera (si el búfer se vacía antes, eso sí es un corte y se
+                // cuenta). El vigilante no cuenta esta espera: tiene su propio límite.
+                s.esperando_preparacion.store(true, Relaxed);
+                if inicio.elapsed() > ESPERA_PREPARACION {
+                    s.esperando_preparacion.store(false, Relaxed);
                     s.evento(Modulo::Motor, Nivel::Advertencia, codigo::TRANSICION_FALLIDA,
-                        "La pista siguiente tardó más de 10 s en prepararse; la cadena termina", None);
+                        format!("La pista siguiente tardó más de {} s en prepararse; la cadena termina", ESPERA_PREPARACION.as_secs()), None);
                     return Espera::Nada;
                 }
+                vigia.atender_reposo(s, salida.flujo.as_ref());
+                s.esperar_aviso(marca, s.espera_en(ESPERA_SONANDO));
+                continue;
             }
             _ => {
                 // Nada que siga (o su preparación falló): lo que falte al final no es subdesbordamiento.
@@ -2200,6 +2216,8 @@ pub fn bajar_prioridad() {
 /// tiempo fuera de pausa, la sesión se declara atorada. Mayor que el paquete más lento
 /// visto en un teléfono (APE Insane: 1.2 s).
 pub const LIMITE_ATORADA: Duration = Duration::from_secs(8);
+/// Cuánto se espera, ya decodificada la pista que suena, a que termine de prepararse la siguiente
+const ESPERA_PREPARACION: Duration = Duration::from_secs(10);
 
 impl Sesion {
     /// Cambia mientras la sesión avanza
@@ -2216,6 +2234,9 @@ impl Sesion {
     pub fn deberia_avanzar(&self) -> bool {
         let e = self.estado();
         !e.es_final() && e != EstadoPipeline::EnPausa && e != EstadoPipeline::Inactivo && !self.compartido.pausa.load(Relaxed)
+            // Esperando a que termine de prepararse la siguiente (hasta ESPERA_PREPARACION):
+            // antes el vigilante (8 s) la declaraba atorada antes que esa espera (10 s)
+            && !self.esperando_preparacion.load(Relaxed)
     }
 
     /// La declara atorada: SESION_ATORADA en el diagnóstico, error de la pista que suena
