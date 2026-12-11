@@ -772,14 +772,15 @@ fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
 // ---------- Plan de salida (0.12.0, bloque 3) ----------
 
 use crate::salida::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
-use crate::salida::plan::{FrecuenciaDirecta, PlanSalida, Ruta};
+use crate::salida::plan::{CalidadDirecta, FrecuenciaDirecta, PlanSalida, Ruta};
 
+/// Con «muy alta» (las referencias de estas pruebas son SoXR muy alta)
 fn plan_directa(modo: FrecuenciaDirecta) -> PlanSalida {
-    PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), alterna: false }
+    PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, calidad_directa: CalidadDirecta::MuyAlta, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), alterna: false }
 }
 
 fn plan_mezclador() -> PlanSalida {
-    PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), alterna: false }
+    PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), alterna: false }
 }
 
 fn con_plan(plan: PlanSalida) -> Arc<Sesion> {
@@ -1607,4 +1608,33 @@ fn tramo_previo_de_otra_ruta_se_descarta() {
     assert_eq!(ultima.frecuencia, 48_000);
     let esperado_b = remuestreado(&pcm_lenta(44_100, 70_000), SOXR, 44_100, 48_000);
     comparar(&ultima.consumido[ultima.consumido.len() - esperado_b.len()..], &esperado_b, "B a 48 kHz");
+}
+
+// ---------- Bloque 7, punto 5: SoXR «alta» por defecto en la ruta directa ----------
+
+/// Un plan directo sin `calidad_directa` (como lo manda una app anterior) usa «alta»; con
+/// MUY_ALTA, «muy alta». El mezclador sigue con lo que pide la app.
+#[test]
+fn la_ruta_directa_usa_soxr_alta_por_defecto() {
+    let json = r#"{"ruta":"DIRECTA","frecuencia_directa":"FIJA_384","directas":[352800,384000],"mezclador_hz":48000}"#;
+    let plan: PlanSalida = serde_json::from_str(json).unwrap();
+    assert_eq!(plan.calidad_directa, CalidadDirecta::Alta);
+    let a = wav(44_100, 22_050, 3, None);
+    for (calidad, esperado, texto) in [
+        (CalidadDirecta::Alta, crate::remuestreo::CalidadSoxr::Alta, "alta (20 bits)"),
+        (CalidadDirecta::MuyAlta, crate::remuestreo::CalidadSoxr::MuyAlta, "muy alta (28 bits"),
+    ] {
+        let s = con_plan(PlanSalida { calidad_directa: calidad, ..plan.clone() });
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let r = Remuestreador::Soxr { calidad: esperado, fase: FaseSoxr::Lineal, empinado: false };
+        let referencia = remuestreado(&decodificado_f64(&a, "wav"), r, 44_100, 384_000);
+        comparar(&reg.lock().unwrap()[0].consumido, &referencia, texto);
+        assert!(s.foto()["remuestreo"]["descripcion"].as_str().unwrap().contains(texto), "{}", s.foto()["remuestreo"]);
+    }
+    // En el mezclador manda el ajuste de la app («muy alta» si pidió «ninguno»)
+    let s = con_plan(plan_mezclador());
+    let (_, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(s.foto()["remuestreo"]["descripcion"].as_str().unwrap().contains("muy alta"));
 }

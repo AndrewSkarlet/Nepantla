@@ -206,6 +206,25 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 6.dp, top = 6.dp)
                 )
+                // ----- Calidad de SoXR en la ruta directa (bloque 7) -----
+                Text("Calidad de SoXr en la salida directa", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val opcionesCalidad = ReglaSalida.CalidadDirecta.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opcionesCalidad.forEachIndexed { i, c ->
+                        SegmentedButton(
+                            selected = AjustesAudio.calidadDirecta == c,
+                            onClick = { AjustesAudio.cambiarCalidadDirecta(c) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opcionesCalidad.size)
+                        ) { Text(c.nombre) }
+                    }
+                }
+                Text(
+                    AjustesAudio.calidadDirecta.descripcion + ". En el mezclador se usa la calidad de arriba.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
                 RutaSalidaActual.texto?.let {
                     Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
