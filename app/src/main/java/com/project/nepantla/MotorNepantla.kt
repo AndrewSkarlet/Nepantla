@@ -274,6 +274,32 @@ object MotorNepantla {
         }
     }
 
+    // Metadatos para la biblioteca propia (bloque 5b): título, artista, álbum, pista,
+    // disco, año, género, duración, formato y si hay portada. Lee etiquetas que
+    // MediaStore no ve (APEv2, ID3 de DSF/DFF). Llamar fuera del hilo principal.
+    fun metadatos(context: Context, uri: android.net.Uri): JSONObject? {
+        if (!disponible) return null
+        return try {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+            JSONObject(nativeMetadatos(descriptor.detachFd(), extensionDeUri(context, uri))).takeIf { !it.has("error") }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    // Bytes de la portada incrustada (JPEG/PNG) leída por Core; null si no hay
+    fun portada(context: Context, uri: android.net.Uri): ByteArray? {
+        if (!disponible) return null
+        return try {
+            val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+            nativePortada(descriptor.detachFd(), extensionDeUri(context, uri))
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
+    @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
+    @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)
     @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, ganancia: String, token: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String

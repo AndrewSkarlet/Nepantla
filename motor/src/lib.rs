@@ -20,6 +20,7 @@ pub mod diagnostico;
 pub mod remuestreo;
 pub mod replaygain;
 pub mod limitador;
+pub mod metadatos;
 pub mod salida;
 pub mod sesion;
 #[cfg(test)]
@@ -379,6 +380,49 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAdvertencia
         { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
     });
     a_java(&mut env, texto)
+}
+
+/// Metadatos de un archivo para la biblioteca propia (bloque 5b): JSON de `Metadatos`
+/// (sin los bytes de la portada; `portada` dice si hay)
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeMetadatos(mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeMetadatos", error_json("PANICO_ATRAPADO", "Error interno"), || {
+        if fd < 0 { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido"); }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor (se cierra al soltar el File)
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            serde_json::to_string(&metadatos::leer(Box::new(archivo), &extension)).unwrap_or_else(|e| error_json("JSON", &e.to_string()))
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
+    });
+    a_java(&mut env, texto)
+}
+
+/// Bytes de la portada incrustada (JPEG/PNG tal cual), o null si no hay
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePortada(env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jni::sys::jbyteArray {
+    let mut env = env;
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let imagen: Option<Vec<u8>> = protegido("nativePortada", None, || {
+        if fd < 0 { return None; }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            metadatos::leer(Box::new(archivo), &extension).imagen
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; None }
+    });
+    match imagen.and_then(|b| env.byte_array_from_slice(&b).ok()) {
+        Some(a) => a.into_raw(),
+        None => std::ptr::null_mut(),
+    }
 }
 
 // ---------- Experimento de salida directa (0.12.0, bloque 1) ----------
