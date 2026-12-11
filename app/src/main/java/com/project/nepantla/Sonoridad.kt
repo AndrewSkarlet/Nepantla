@@ -185,7 +185,7 @@ object Sonoridad {
             analizar(mediaId, uri, album)
             album?.let { a ->
                 cargarAlbum(a)?.keys?.filter { it != mediaId && !medidas.containsKey(it) && pedidas.add(it) }?.forEach { id ->
-                    analizar(id, ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id), a)
+                    analizar(id, UrisCanciones.de(id), a)
                 }
             }
         }

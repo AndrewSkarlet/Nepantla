@@ -196,7 +196,9 @@ object Caratulas {
     }
 
     private fun leer(context: Context, id: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
-        val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+        // Archivos fuera de MediaStore (APE, WavPack, DSD…): la portada la lee Core
+        if (UrisCanciones.esPropia(id)) return portadaDeCore(context, UrisCanciones.de(id), tamano)?.asImageBitmap()
+        val uri = UrisCanciones.de(id)
         // Tamaños grandes: la carátula incrustada en el archivo, a su resolución real.
         // (La miniatura de Android suele venir limitada a ~512 px y se veía pixelada)
         if (tamano >= 512) {
@@ -228,6 +230,16 @@ object Caratulas {
         } catch (e: Exception) {
             null
         }?.asImageBitmap()
+    }
+
+    // Bytes de Core → bitmap reducido en potencias de 2 sin bajar del tamaño pedido
+    private fun portadaDeCore(context: Context, uri: android.net.Uri, tamano: Int): android.graphics.Bitmap? {
+        val bytes = MotorNepantla.portada(context, uri) ?: return null
+        val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
+        if (limites.outWidth <= 0 || limites.outHeight <= 0) return null
+        val opciones = BitmapFactory.Options().apply { inSampleSize = muestraSinBajarDe(limites.outWidth, limites.outHeight, tamano) }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)
     }
 
     // Solo en depuración (P0): ocupación de las tres cachés para los resúmenes

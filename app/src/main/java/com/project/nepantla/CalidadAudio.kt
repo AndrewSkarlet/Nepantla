@@ -49,7 +49,7 @@ private val cacheInfo = java.util.concurrent.ConcurrentHashMap<Long, InfoAudio>(
 
 suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Dispatchers.IO) {
     cacheInfo[id]?.let { return@withContext it }
-    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+    val uri = UrisCanciones.de(id)
 
     // Extensión del archivo (para WavPack / DSD, que Android no sabe abrir)
     val nombre = try {

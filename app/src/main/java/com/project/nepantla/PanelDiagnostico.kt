@@ -69,7 +69,7 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.query(
-                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.id),
+                        c.uri,
                         arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
                     )?.use { if (it.moveToFirst()) it.getString(0) else null }
                 }.getOrNull()

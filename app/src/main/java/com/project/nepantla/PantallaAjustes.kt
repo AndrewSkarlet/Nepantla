@@ -296,6 +296,7 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 }
             }
         }
+        CarpetasDeMusica(sinFondo)
         var historialDiagnostico by remember { mutableStateOf(false) }
         ListItem(
             headlineContent = { Text("Diagnóstico de reproducción") },
@@ -457,5 +458,61 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             supportingContent = { Text(BuildConfig.VERSION_INTERFAZ) },
             colors = sinFondo
         )
+    }
+}
+
+
+// ---------- Carpetas de música (0.12.0, bloque 5b) ----------
+// MediaStore no indexa APE, WavPack ni DSD: la app también recorre estas carpetas
+@Composable
+private fun CarpetasDeMusica(colores: ListItemColors) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
+    var abierto by remember { mutableStateOf(false) }
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
+        if (arbol != null) {
+            CarpetasMusica.agregar(context, arbol)
+            carpetas = CarpetasMusica.lista(context)
+            BibliotecaCompartida.de(context).actualizar()
+            Toast.makeText(context, "Buscando música en ${CarpetasMusica.nombre(arbol)}…", Toast.LENGTH_SHORT).show()
+        }
+    }
+    ListItem(
+        headlineContent = { Text("Carpetas de música") },
+        supportingContent = {
+            Text(if (carpetas.isEmpty()) "Para ver APE, WavPack y DSD, que Android no indexa"
+                 else "${carpetas.size} ${if (carpetas.size == 1) "carpeta" else "carpetas"} · ${EscaneoPropio.ultimoResumen}")
+        },
+        colors = colores,
+        modifier = Modifier.clickable { abierto = !abierto }
+    )
+    AnimatedVisibility(abierto) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            carpetas.forEach { c ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(CarpetasMusica.nombre(c), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                    TextButton(onClick = {
+                        CarpetasMusica.quitar(context, c)
+                        carpetas = CarpetasMusica.lista(context)
+                        BibliotecaCompartida.de(context).actualizar()
+                    }) { Text("Quitar") }
+                }
+            }
+            Text(
+                "Se agregan los archivos que Core lee y que Android no tiene en su biblioteca; " +
+                    "lo que ya está en MediaStore se toma de ahí. Etiquetas y portadas las lee Core. Solo lectura: nada se escribe en tus archivos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, top = 4.dp)
+            )
+            Row {
+                TextButton(onClick = {
+                    // Empieza en la carpeta Música de la memoria interna
+                    val inicio = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
+                    runCatching { elegir.launch(inicio) }.onFailure { runCatching { elegir.launch(null) } }
+                }) { Text("Agregar carpeta") }
+                TextButton(onClick = { BibliotecaCompartida.de(context).actualizar() }) { Text("Volver a buscar") }
+            }
+        }
     }
 }
