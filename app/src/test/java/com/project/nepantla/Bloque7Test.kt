@@ -137,3 +137,22 @@ class ExportarInformeTest {
         org.junit.Assert.assertTrue(oculto, oculto.contains("Canción al empezar: (no incluida al exportar)"))
     }
 }
+
+// Punto 8: portada de la carpeta cuando el archivo no trae
+class PortadaCarpetaTest {
+    @Test
+    fun eligeLaPortadaPorNombre() {
+        assertEquals("cover.jpg", elegirPortadaDeCarpeta(listOf("01.ape", "folder.jpg", "cover.jpg", "scan.png")))
+        assertEquals("Folder.JPG", elegirPortadaDeCarpeta(listOf("02.dsf", "Folder.JPG", "booklet.pdf")))
+        assertEquals("cover.jpg", elegirPortadaDeCarpeta(listOf("cover.png", "cover.jpg")))
+        assertEquals("AlbumArt.png", elegirPortadaDeCarpeta(listOf("AlbumArt.png")))
+        org.junit.Assert.assertNull(elegirPortadaDeCarpeta(listOf("01.flac", "notas.txt", "cover.txt", ".cover.jpg", "scan1.jpg")))
+    }
+
+    @Test
+    fun carpetaPadreDeUnDocumento() {
+        assertEquals("primary:Música/Álbum", carpetaPadre("primary:Música/Álbum/01.ape"))
+        assertEquals("1234-ABCD:Hi-Res", carpetaPadre("1234-ABCD:Hi-Res/pista.dsf"))
+        assertEquals("primary:", carpetaPadre("primary:suelta.wv"))
+    }
+}

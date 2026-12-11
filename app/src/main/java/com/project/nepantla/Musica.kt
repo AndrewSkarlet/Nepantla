@@ -196,15 +196,20 @@ object Caratulas {
     }
 
     private fun leer(context: Context, id: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
-        // Archivos fuera de MediaStore (APE, WavPack, DSD…): la portada la lee Core
-        if (UrisCanciones.esPropia(id)) return portadaDeCore(context, UrisCanciones.de(id), tamano)?.asImageBitmap()
+        // Archivos fuera de MediaStore (APE, WavPack, DSD…): la portada la lee Core; si el
+        // archivo no trae, la de su carpeta (bloque 7, punto 8)
+        if (UrisCanciones.esPropia(id)) {
+            val uri = UrisCanciones.de(id)
+            return (portadaDeCore(context, uri, tamano) ?: portadaDeCarpeta(context, id, uri, tamano))?.asImageBitmap()
+        }
         val uri = UrisCanciones.de(id)
         // Tamaños grandes: la carátula incrustada en el archivo, a su resolución real.
         // (La miniatura de Android suele venir limitada a ~512 px y se veía pixelada)
         if (tamano >= 512) {
             decodificarIncrustada(context, uri, tamano, m)?.let { return it.asImageBitmap() }
         }
-        return try {
+        // Sin portada incrustada ni miniatura de Android: la de la carpeta (bloque 7)
+        return (try {
             if (Build.VERSION.SDK_INT >= 29) {
                 val tMiniatura = if (BuildConfig.DEBUG && m != null) { m.miniaturaPedida(); m.ahora() } else 0L
                 context.contentResolver.loadThumbnail(uri, Size(tamano, tamano), null).also {
@@ -229,12 +234,18 @@ object Caratulas {
             }
         } catch (e: Exception) {
             null
-        }?.asImageBitmap()
+        } ?: portadaDeCarpeta(context, id, uri, tamano))?.asImageBitmap()
     }
 
     // Bytes de Core → bitmap reducido en potencias de 2 sin bajar del tamaño pedido
-    private fun portadaDeCore(context: Context, uri: android.net.Uri, tamano: Int): android.graphics.Bitmap? {
-        val bytes = MotorNepantla.portada(context, uri) ?: return null
+    private fun portadaDeCore(context: Context, uri: android.net.Uri, tamano: Int): android.graphics.Bitmap? =
+        MotorNepantla.portada(context, uri)?.let { bitmapDeBytes(it, tamano) }
+
+    // cover.jpg / folder.jpg… de la carpeta de la canción
+    private fun portadaDeCarpeta(context: Context, id: Long, uri: android.net.Uri, tamano: Int): android.graphics.Bitmap? =
+        PortadaCarpeta.leer(context, id, uri)?.let { bitmapDeBytes(it, tamano) }
+
+    private fun bitmapDeBytes(bytes: ByteArray, tamano: Int): android.graphics.Bitmap? {
         val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
         if (limites.outWidth <= 0 || limites.outHeight <= 0) return null

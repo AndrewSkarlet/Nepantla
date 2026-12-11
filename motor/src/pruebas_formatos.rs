@@ -416,6 +416,19 @@ fn id3_completo(jpg: &[u8]) -> Vec<u8> {
     v
 }
 
+/// Bloque 7, punto 8: portada de Opus y Vorbis en METADATA_BLOCK_PICTURE (bloque FLAC en
+/// base64 dentro de los comentarios Vorbis, como la escriben Mp3tag y mutagen)
+#[test]
+fn metadatos_y_portada_de_opus_y_vorbis() {
+    let jpg = portada_de_prueba();
+    for n in ["meta.opus", "meta.ogg"] {
+        let m = metadatos_de(n);
+        comprobar_etiquetas(&m, n);
+        assert!(m.portada, "{n}");
+        assert_eq!(m.imagen.as_deref(), Some(&jpg[..]), "{n}: la portada sale tal cual");
+    }
+}
+
 #[test]
 fn metadatos_y_portada_de_dsf_y_dff() {
     let jpg = portada_de_prueba();
