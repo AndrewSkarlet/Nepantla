@@ -341,3 +341,112 @@ fn rg_de_dsf_y_dff_en_id3() {
         assert_eq!(x.len(), 17_640 * 2, "{ext}");
     }
 }
+
+// ---------- Metadatos para la biblioteca propia (bloque 5b) ----------
+
+fn metadatos_de(nombre: &str) -> crate::metadatos::Metadatos {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/metadatos").join(nombre)).unwrap();
+    crate::metadatos::leer(lector(bytes), nombre.rsplit('.').next().unwrap())
+}
+
+fn portada_de_prueba() -> Vec<u8> {
+    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/metadatos/portada.jpg")).unwrap()
+}
+
+fn comprobar_etiquetas(m: &crate::metadatos::Metadatos, n: &str) {
+    assert_eq!(m.titulo.as_deref(), Some("Tímida, santa y peligrosa"), "{n}");
+    assert_eq!(m.artista.as_deref(), Some("Artista Ñ"), "{n}");
+    assert_eq!(m.album.as_deref(), Some("Álbum de prueba"), "{n}");
+    assert_eq!(m.artista_album.as_deref(), Some("Varios"), "{n}");
+    assert_eq!(m.pista, Some(3), "{n}");
+    assert_eq!(m.disco, Some(2), "{n}");
+    assert_eq!(m.anio.as_deref(), Some("2024"), "{n}");
+    assert_eq!(m.genero.as_deref(), Some("Bolero"), "{n}");
+}
+
+#[test]
+fn metadatos_y_portada_de_flac_wavpack_y_ape() {
+    let jpg = portada_de_prueba();
+    for (n, fuente) in [("meta.flac", "Symphonia (FLAC)"), ("meta.wv", "APEv2"), ("meta.ape", "APEv2")] {
+        let m = metadatos_de(n);
+        comprobar_etiquetas(&m, n);
+        assert_eq!(m.fuente.as_deref(), Some(fuente), "{n}");
+        assert!(m.portada, "{n}");
+        assert_eq!(m.imagen.as_deref(), Some(&jpg[..]), "{n}: la portada sale tal cual");
+        assert_eq!(m.duracion_ms, Some(1_000), "{n}");
+        assert_eq!(m.frecuencia, Some(44_100), "{n}");
+        assert_eq!(m.canales, Some(2), "{n}");
+    }
+    // El JSON para la app no lleva los bytes de la imagen
+    let json = serde_json::to_value(metadatos_de("meta.wv")).unwrap();
+    assert_eq!(json["portada"], true);
+    assert!(json.get("imagen").is_none());
+}
+
+/// ID3v2.3 con marcos de texto (UTF-16 con BOM, como Mp3tag) y APIC de portada frontal
+fn id3_completo(jpg: &[u8]) -> Vec<u8> {
+    let mut marcos = Vec::new();
+    let mut marco = |id: &[u8; 4], cuerpo: Vec<u8>| {
+        marcos.extend_from_slice(id);
+        marcos.extend_from_slice(&(cuerpo.len() as u32).to_be_bytes());
+        marcos.extend_from_slice(&[0, 0]);
+        marcos.extend_from_slice(&cuerpo);
+    };
+    let texto = |s: &str| -> Vec<u8> { [1u8, 0xff, 0xfe].into_iter().chain(s.encode_utf16().flat_map(|u| u.to_le_bytes())).collect() };
+    marco(b"TIT2", texto("Tímida, santa y peligrosa"));
+    marco(b"TPE1", texto("Artista Ñ"));
+    marco(b"TALB", texto("Álbum de prueba"));
+    marco(b"TPE2", texto("Varios"));
+    marco(b"TRCK", texto("3/12"));
+    marco(b"TPOS", texto("2/2"));
+    marco(b"TYER", texto("2024"));
+    marco(b"TCON", texto("Bolero"));
+    let mut apic = vec![0u8];
+    apic.extend_from_slice(b"image/jpeg\0");
+    apic.push(3);
+    apic.extend_from_slice(b"Portada\0");
+    apic.extend_from_slice(jpg);
+    marco(b"APIC", apic);
+    let n = marcos.len();
+    let mut v = b"ID3\x03\x00\x00".to_vec();
+    v.extend_from_slice(&[((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8, ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8]);
+    v.extend_from_slice(&marcos);
+    v
+}
+
+#[test]
+fn metadatos_y_portada_de_dsf_y_dff() {
+    let jpg = portada_de_prueba();
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 1_000.0], 0.4);
+    let id3 = id3_completo(&jpg);
+    let mut dsf = crate::dsd::pruebas::dsf(f, &bits);
+    let pos = dsf.len() as u64;
+    dsf[20..28].copy_from_slice(&pos.to_le_bytes());
+    dsf.extend_from_slice(&id3);
+    let mut dff = crate::dsd::pruebas::dff(f, &bits);
+    dff.extend_from_slice(b"ID3 ");
+    dff.extend_from_slice(&(id3.len() as u64).to_be_bytes());
+    dff.extend_from_slice(&id3);
+    if id3.len() % 2 == 1 { dff.push(0); }
+    let frm = (dff.len() - 12) as u64;
+    dff[4..12].copy_from_slice(&frm.to_be_bytes());
+    for (bytes, ext) in [(dsf, "dsf"), (dff, "dff")] {
+        let m = crate::metadatos::leer(lector(bytes), ext);
+        comprobar_etiquetas(&m, ext);
+        assert_eq!(m.imagen.as_deref(), Some(&jpg[..]), "{ext}");
+        assert_eq!(m.duracion_ms, Some(100), "{ext}");
+        assert_eq!(m.frecuencia, Some(352_800), "{ext}: la del PCM que sale de Core");
+        assert_eq!(m.codec.as_deref(), Some("DSD"));
+    }
+}
+
+#[test]
+fn sin_etiquetas_no_falla() {
+    let m = crate::metadatos::leer(lector(std::fs::read(ruta("fuente16.wav")).unwrap()), "wav");
+    assert_eq!(m.titulo, None);
+    assert!(!m.portada);
+    assert_eq!(m.duracion_ms, Some(1_000));
+    let m = crate::metadatos::leer(lector(b"no es audio".to_vec()), "flac");
+    assert_eq!(m, crate::metadatos::Metadatos::default());
+}

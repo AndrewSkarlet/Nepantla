@@ -1,0 +1,472 @@
+//! Metadatos y portada de un archivo, sin decodificar audio (0.12.0, bloque 5b).
+//!
+//! La biblioteca de la app viene de MediaStore, que no indexa APE, WavPack ni DSD. Para
+//! los archivos que la app encuentra por su cuenta, Core lee aquí título, artista,
+//! álbum, número de pista y disco, año, género, duración y la portada:
+//! - Symphonia: comentarios Vorbis (FLAC, Ogg, Opus), átomos MP4, ID3v2 de MP3, AIFF.
+//! - APE y WavPack: APEv2 al final del archivo (la portada es un ítem binario).
+//! - DSF: el ID3v2 al que apunta la cabecera; DFF: el bloque «ID3 »; WAV: el bloque `id3 `.
+//!
+//! Solo lee: nunca escribe en los archivos del usuario.
+
+use std::io::{Read, Seek, SeekFrom};
+
+use serde::Serialize;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::io::{MediaSource, MediaSourceStream};
+use symphonia::core::meta::{MetadataOptions, StandardTag, StandardVisualKey};
+
+use crate::propios::Tipo;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Metadatos {
+    pub titulo: Option<String>,
+    pub artista: Option<String>,
+    pub album: Option<String>,
+    pub artista_album: Option<String>,
+    pub pista: Option<u32>,
+    pub disco: Option<u32>,
+    pub anio: Option<String>,
+    pub genero: Option<String>,
+    pub duracion_ms: Option<u64>,
+    pub frecuencia: Option<u32>,
+    pub canales: Option<u16>,
+    pub bits: Option<u32>,
+    pub codec: Option<String>,
+    /// De dónde salieron las etiquetas
+    pub fuente: Option<String>,
+    /// Hay portada (los bytes se piden aparte)
+    pub portada: bool,
+    #[serde(skip)]
+    pub imagen: Option<Vec<u8>>,
+}
+
+impl Metadatos {
+    /// Lo que falta, de otra fuente (no pisa lo que ya hay)
+    fn completar(&mut self, o: Metadatos) {
+        macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
+        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, fuente, imagen);
+        self.portada = self.imagen.is_some();
+    }
+}
+
+/// Lee todo lo que se pueda; nunca falla del todo (un archivo sin etiquetas da vacío)
+pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
+    let ext = extension.to_ascii_lowercase();
+    let mut m = Metadatos::default();
+    // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack, ID3 de DSF/DFF/WAV)
+    let tipo = crate::propios::detectar(&mut *fuente);
+    let firma = firma(&mut *fuente);
+    let crudas = match tipo {
+        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
+        Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
+        Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
+        None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
+        None => None,
+    };
+    if let Some(c) = crudas {
+        m.completar(c);
+    }
+    let _ = fuente.seek(SeekFrom::Start(0));
+    match tipo {
+        Some(t) => {
+            // Formato, frecuencia y duración: abriendo el decodificador propio (lee solo la cabecera)
+            if let Ok((_, d)) = crate::propios::abrir(t, fuente) {
+                m.completar(Metadatos {
+                    duracion_ms: d.duracion_frames.filter(|_| d.frecuencia > 0).map(|n| n * 1000 / d.frecuencia as u64),
+                    frecuencia: Some(d.frecuencia),
+                    canales: Some(d.canales),
+                    bits: d.bits,
+                    codec: Some(d.codec.to_string()),
+                    ..Default::default()
+                });
+            }
+        }
+        None => m.completar(de_symphonia(fuente, &ext)),
+    }
+    m
+}
+
+fn firma(f: &mut dyn MediaSource) -> [u8; 16] {
+    let mut b = [0u8; 16];
+    let _ = f.seek(SeekFrom::Start(0));
+    let _ = f.read(&mut b);
+    let _ = f.seek(SeekFrom::Start(0));
+    b
+}
+
+// ---------- Symphonia ----------
+
+fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
+    let mut m = Metadatos::default();
+    let flujo = MediaSourceStream::new(fuente, Default::default());
+    let mut pista = Hint::new();
+    if !ext.is_empty() {
+        pista.with_extension(ext);
+    }
+    let Ok(mut formato) = symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()) else {
+        return m;
+    };
+    if let Some(t) = formato.default_track(TrackType::Audio) {
+        if let Some(a) = t.codec_params.as_ref().and_then(|c| c.audio()) {
+            m.frecuencia = a.sample_rate;
+            m.canales = a.channels.as_ref().map(|c| c.count() as u16);
+            m.bits = a.bits_per_sample;
+            m.codec = crate::decodificador::codecs().get_audio_decoder(a.codec).map(|d| d.codec.info.short_name.to_string());
+            if let (Some(n), Some(f)) = (t.num_frames, a.sample_rate) {
+                if f > 0 {
+                    m.duracion_ms = Some(n.saturating_sub(t.delay.unwrap_or(0) as u64 + t.padding.unwrap_or(0) as u64) * 1000 / f as u64);
+                }
+            }
+        }
+    }
+    let mut meta = formato.metadata();
+    loop {
+        if let Some(r) = meta.current() {
+            let tags = r.media.tags.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.tags.iter()));
+            for t in tags {
+                let Some(std) = &t.std else { continue };
+                let texto = |s: &std::sync::Arc<String>| Some(s.trim().to_string()).filter(|x| !x.is_empty());
+                match std {
+                    StandardTag::TrackTitle(s) if m.titulo.is_none() => m.titulo = texto(s),
+                    StandardTag::Artist(s) if m.artista.is_none() => m.artista = texto(s),
+                    StandardTag::Album(s) if m.album.is_none() => m.album = texto(s),
+                    StandardTag::AlbumArtist(s) if m.artista_album.is_none() => m.artista_album = texto(s),
+                    StandardTag::TrackNumber(n) if m.pista.is_none() => m.pista = Some(*n as u32),
+                    StandardTag::DiscNumber(n) if m.disco.is_none() => m.disco = Some(*n as u32),
+                    StandardTag::Genre(s) if m.genero.is_none() => m.genero = texto(s),
+                    StandardTag::RecordingDate(s) | StandardTag::ReleaseDate(s) if m.anio.is_none() => m.anio = texto(s),
+                    StandardTag::RecordingYear(y) | StandardTag::ReleaseYear(y) if m.anio.is_none() => m.anio = Some(y.to_string()),
+                    _ => {}
+                }
+            }
+            if m.imagen.is_none() {
+                let visuales: Vec<_> = r.media.visuals.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.visuals.iter())).collect();
+                let elegida = visuales.iter().find(|v| v.usage == Some(StandardVisualKey::FrontCover)).or(visuales.first());
+                if let Some(v) = elegida {
+                    m.imagen = Some(v.data.to_vec());
+                }
+            }
+            if m.fuente.is_none() && (m.titulo.is_some() || m.artista.is_some()) {
+                m.fuente = Some(format!("Symphonia ({})", ext.to_uppercase()));
+            }
+        }
+        if meta.pop().is_none() {
+            break;
+        }
+    }
+    m.portada = m.imagen.is_some();
+    m
+}
+
+// ---------- APEv2 ----------
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ItemApe {
+    Texto(String),
+    Binario(Vec<u8>),
+}
+
+/// Ítems del APEv2 al final del archivo (también con un ID3v1 detrás)
+pub fn apev2<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, ItemApe)>> {
+    let largo = f.seek(SeekFrom::End(0)).ok()?;
+    for fin in [largo, largo.saturating_sub(128)] {
+        if fin < 32 {
+            continue;
+        }
+        let mut pie = [0u8; 32];
+        f.seek(SeekFrom::Start(fin - 32)).ok()?;
+        f.read_exact(&mut pie).ok()?;
+        if &pie[..8] != b"APETAGEX" {
+            continue;
+        }
+        let tamano = u32::from_le_bytes([pie[12], pie[13], pie[14], pie[15]]) as u64;
+        let cuantos = u32::from_le_bytes([pie[16], pie[17], pie[18], pie[19]]);
+        if tamano < 32 || tamano > fin || tamano > 32 << 20 {
+            return None;
+        }
+        let mut d = vec![0u8; (tamano - 32) as usize];
+        f.seek(SeekFrom::Start(fin - tamano)).ok()?;
+        f.read_exact(&mut d).ok()?;
+        let mut items = Vec::new();
+        let mut i = 0usize;
+        for _ in 0..cuantos.min(1000) {
+            if i + 8 > d.len() {
+                break;
+            }
+            let tam = u32::from_le_bytes([d[i], d[i + 1], d[i + 2], d[i + 3]]) as usize;
+            let banderas = u32::from_le_bytes([d[i + 4], d[i + 5], d[i + 6], d[i + 7]]);
+            i += 8;
+            let Some(fin_clave) = d[i..].iter().position(|&b| b == 0).map(|p| p + i) else { break };
+            let clave = String::from_utf8_lossy(&d[i..fin_clave]).into_owned();
+            i = fin_clave + 1;
+            if i + tam > d.len() {
+                break;
+            }
+            let valor = &d[i..i + tam];
+            items.push((clave, if (banderas >> 1) & 3 == 1 {
+                ItemApe::Binario(valor.to_vec())
+            } else {
+                ItemApe::Texto(String::from_utf8_lossy(valor).trim_end_matches('\0').to_string())
+            }));
+            i += tam;
+        }
+        return Some(items);
+    }
+    None
+}
+
+/// «3/12» → 3
+fn numero(s: &str) -> Option<u32> {
+    s.split('/').next()?.trim().parse().ok()
+}
+
+fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
+    let mut m = Metadatos { fuente: Some("APEv2".into()), ..Default::default() };
+    for (k, v) in items {
+        let k = k.to_ascii_lowercase();
+        match v {
+            ItemApe::Texto(t) => {
+                // Varios valores van separados por \0: se toma el primero
+                let t = t.split('\0').next().unwrap_or("").trim().to_string();
+                if t.is_empty() {
+                    continue;
+                }
+                match k.as_str() {
+                    "title" => m.titulo = Some(t),
+                    "artist" => m.artista = Some(t),
+                    "album" => m.album = Some(t),
+                    "album artist" | "albumartist" => m.artista_album = Some(t),
+                    "track" => m.pista = numero(&t),
+                    "disc" | "discnumber" => m.disco = numero(&t),
+                    "year" | "date" => m.anio = Some(t),
+                    "genre" => m.genero = Some(t),
+                    _ => {}
+                }
+            }
+            // «Cover Art (Front)»: nombre del archivo, \0, imagen
+            ItemApe::Binario(b) if k.starts_with("cover art") && (m.imagen.is_none() || k.contains("front")) => {
+                let inicio = b.iter().position(|&x| x == 0).map(|p| p + 1).unwrap_or(0);
+                m.imagen = Some(b[inicio..].to_vec());
+            }
+            _ => {}
+        }
+    }
+    m.portada = m.imagen.is_some();
+    m
+}
+
+// ---------- ID3v2 ----------
+
+fn sincro(b: &[u8]) -> usize {
+    ((b[0] as usize & 0x7f) << 21) | ((b[1] as usize & 0x7f) << 14) | ((b[2] as usize & 0x7f) << 7) | (b[3] as usize & 0x7f)
+}
+
+/// Quita la «desincronización» (0xFF 0x00 → 0xFF)
+fn resincronizar(d: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(d.len());
+    let mut i = 0;
+    while i < d.len() {
+        v.push(d[i]);
+        if d[i] == 0xff && i + 1 < d.len() && d[i + 1] == 0 {
+            i += 1;
+        }
+        i += 1;
+    }
+    v
+}
+
+/// Texto según la codificación de ID3 (0 Latin-1, 1 UTF-16 con BOM, 2 UTF-16BE, 3 UTF-8).
+/// Devuelve el texto y cuántos bytes ocupó con su terminador.
+fn texto_id3(cod: u8, d: &[u8]) -> (String, usize) {
+    if cod == 1 || cod == 2 {
+        let mut fin = d.len();
+        let mut i = 0;
+        while i + 1 < d.len() {
+            if d[i] == 0 && d[i + 1] == 0 {
+                fin = i;
+                break;
+            }
+            i += 2;
+        }
+        let (mut be, mut desde) = (cod == 2, 0);
+        if fin >= 2 && cod == 1 {
+            if d[0] == 0xff && d[1] == 0xfe { be = false; desde = 2; } else if d[0] == 0xfe && d[1] == 0xff { be = true; desde = 2; }
+        }
+        let u: Vec<u16> = d[desde..fin].chunks_exact(2).map(|c| if be { u16::from_be_bytes([c[0], c[1]]) } else { u16::from_le_bytes([c[0], c[1]]) }).collect();
+        (String::from_utf16_lossy(&u), (fin + 2).min(d.len()))
+    } else {
+        let fin = d.iter().position(|&b| b == 0).unwrap_or(d.len());
+        let t = if cod == 3 { String::from_utf8_lossy(&d[..fin]).into_owned() } else { d[..fin].iter().map(|&b| b as char).collect() };
+        (t, (fin + 1).min(d.len()))
+    }
+}
+
+/// Marcos de una etiqueta ID3v2.3 / v2.4 completa (con su cabecera de 10 bytes)
+pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
+    let mut m = Metadatos { fuente: Some(fuente.into()), ..Default::default() };
+    if etiqueta.len() < 10 || &etiqueta[..3] != b"ID3" {
+        return m;
+    }
+    let (version, banderas) = (etiqueta[3], etiqueta[5]);
+    if version < 3 {
+        return m;
+    }
+    let total = (10 + sincro(&etiqueta[6..10])).min(etiqueta.len());
+    let mut cuerpo = etiqueta[10..total].to_vec();
+    if version == 3 && banderas & 0x80 != 0 {
+        cuerpo = resincronizar(&cuerpo);
+    }
+    let mut i = 0usize;
+    if banderas & 0x40 != 0 && cuerpo.len() >= 4 {
+        // Cabecera extendida
+        i = if version == 4 { sincro(&cuerpo[..4]) } else { 4 + u32::from_be_bytes([cuerpo[0], cuerpo[1], cuerpo[2], cuerpo[3]]) as usize };
+    }
+    let mut portada_frente = false;
+    while i + 10 <= cuerpo.len() {
+        let id = &cuerpo[i..i + 4];
+        if id[0] == 0 {
+            break;
+        }
+        let tam = if version == 4 { sincro(&cuerpo[i + 4..i + 8]) } else { u32::from_be_bytes([cuerpo[i + 4], cuerpo[i + 5], cuerpo[i + 6], cuerpo[i + 7]]) as usize };
+        let fb = cuerpo[i + 9];
+        i += 10;
+        if tam == 0 || i + tam > cuerpo.len() {
+            break;
+        }
+        let mut d = cuerpo[i..i + tam].to_vec();
+        i += tam;
+        if version == 4 && fb & 0x02 != 0 {
+            d = resincronizar(&d);
+        }
+        if version == 4 && fb & 0x01 != 0 && d.len() >= 4 {
+            d.drain(..4); // longitud de datos
+        }
+        if d.is_empty() {
+            continue;
+        }
+        if id[0] == b'T' && id != b"TXXX" {
+            let (t, _) = texto_id3(d[0], &d[1..]);
+            let t = t.trim().to_string();
+            if t.is_empty() {
+                continue;
+            }
+            match id {
+                b"TIT2" => m.titulo = Some(t),
+                b"TPE1" => m.artista = Some(t),
+                b"TALB" => m.album = Some(t),
+                b"TPE2" => m.artista_album = Some(t),
+                b"TRCK" => m.pista = numero(&t),
+                b"TPOS" => m.disco = numero(&t),
+                b"TDRC" | b"TYER" => { if m.anio.is_none() { m.anio = Some(t) } }
+                b"TCON" => m.genero = Some(t),
+                _ => {}
+            }
+        } else if id == b"APIC" && (m.imagen.is_none() || !portada_frente) {
+            let cod = d[0];
+            let fin_mime = d[1..].iter().position(|&b| b == 0).map(|p| p + 1);
+            let Some(fin_mime) = fin_mime else { continue };
+            let p = fin_mime + 1;
+            if p >= d.len() {
+                continue;
+            }
+            let tipo = d[p];
+            let (_, usado) = texto_id3(cod, &d[p + 1..]);
+            let inicio = p + 1 + usado;
+            if inicio < d.len() && (m.imagen.is_none() || tipo == 3) {
+                m.imagen = Some(d[inicio..].to_vec());
+                portada_frente = tipo == 3;
+            }
+        }
+    }
+    m.portada = m.imagen.is_some();
+    m
+}
+
+fn id3_en<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, limite: Option<u64>) -> Option<Vec<u8>> {
+    let mut cab = [0u8; 10];
+    f.seek(SeekFrom::Start(pos)).ok()?;
+    f.read_exact(&mut cab).ok()?;
+    if &cab[..3] != b"ID3" {
+        return None;
+    }
+    let mut tam = sincro(&cab[6..10]) as u64;
+    if let Some(l) = limite {
+        tam = tam.min(l.saturating_sub(10));
+    }
+    if tam > 32 << 20 {
+        return None;
+    }
+    let mut v = cab.to_vec();
+    v.resize(10 + tam as usize, 0);
+    f.read_exact(&mut v[10..]).ok()?;
+    Some(v)
+}
+
+fn id3_dsf<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+    let mut b = [0u8; 8];
+    f.seek(SeekFrom::Start(20)).ok()?;
+    f.read_exact(&mut b).ok()?;
+    let pos = u64::from_le_bytes(b);
+    if pos == 0 { None } else { id3_en(f, pos, None) }
+}
+
+fn id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+    let mut b = [0u8; 12];
+    f.seek(SeekFrom::Start(4)).ok()?;
+    f.read_exact(&mut b[..8]).ok()?;
+    let fin = 12 + u64::from_be_bytes(b[..8].try_into().ok()?);
+    let mut pos = 16u64;
+    for _ in 0..256 {
+        if pos + 12 > fin {
+            return None;
+        }
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        f.read_exact(&mut b).ok()?;
+        let tam = u64::from_be_bytes(b[4..12].try_into().ok()?);
+        if &b[..4] == b"ID3 " {
+            return id3_en(f, pos + 12, Some(tam));
+        }
+        pos += 12 + tam + (tam & 1);
+    }
+    None
+}
+
+fn id3_wav<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+    let mut c = [0u8; 12];
+    f.seek(SeekFrom::Start(0)).ok()?;
+    f.read_exact(&mut c).ok()?;
+    if &c[..4] != b"RIFF" || &c[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12u64;
+    for _ in 0..64 {
+        let mut h = [0u8; 8];
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        f.read_exact(&mut h).ok()?;
+        let tam = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as u64;
+        if h[..4].eq_ignore_ascii_case(b"id3 ") {
+            return id3_en(f, pos + 8, Some(tam));
+        }
+        pos += 8 + tam + (tam & 1);
+    }
+    None
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn numeros_de_pista_y_textos_id3() {
+        assert_eq!(numero("3/12"), Some(3));
+        assert_eq!(numero(" 7 "), Some(7));
+        assert_eq!(numero("x"), None);
+        assert_eq!(texto_id3(3, b"Hola\0resto"), ("Hola".to_string(), 5));
+        assert_eq!(texto_id3(0, b"Canci\xf3n"), ("Canción".to_string(), 7));
+        let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain("Año".encode_utf16().flat_map(|u| u.to_le_bytes())).chain([0, 0]).collect();
+        assert_eq!(texto_id3(1, &utf16).0, "Año");
+        assert_eq!(resincronizar(&[0xff, 0x00, 0xe0, 0xff, 0x00]), vec![0xff, 0xe0, 0xff]);
+    }
+}
