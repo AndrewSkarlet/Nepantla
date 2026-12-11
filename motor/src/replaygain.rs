@@ -138,6 +138,7 @@ fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
 /// - WAV: el bloque `id3 ` (TXXX)
 /// - APE y WavPack: APEv2 al final del archivo (bloque 5a)
 /// - DSF: el ID3v2 al que apunta su cabecera; DFF: el bloque «ID3 »
+///
 /// Deja la posición al inicio. Solo lee etiquetas (nunca escribe).
 pub fn leer_extra<R: Read + Seek + ?Sized>(f: &mut R, extension: &str) -> EtiquetasRg {
     let ext = extension.to_ascii_lowercase();

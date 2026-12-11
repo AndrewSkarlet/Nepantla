@@ -24,22 +24,22 @@ const PASO_HZ: f64 = 30_000.0;
 const RECHAZO_HZ: f64 = 100_000.0;
 const ATENUACION_DB: f64 = 110.0;
 
-/// Coeficientes del FIR para diezmar `razon` veces a partir de `frecuencia_dsd` (bits/s).
-/// Simétricos, suma 1, largo múltiplo de 8.
-pub fn coeficientes(frecuencia_dsd: u32, razon: u32) -> Vec<f64> {
-    let fs = frecuencia_dsd as f64;
-    let delta = 2.0 * std::f64::consts::PI * (RECHAZO_HZ - PASO_HZ) / fs;
-    let n_min = ((ATENUACION_DB - 8.0) / (2.285 * delta)).ceil() as usize;
-    // Múltiplo de 8 (bytes enteros) y al menos 4 bytes por salida de diezmado
-    let n = n_min.div_ceil(8).max(razon as usize / 2) * 8;
+/// FIR pasa-bajos de fase lineal (ventana de Kaiser, ATENUACION_DB): plano hasta `paso` Hz,
+/// atenuado desde `rechazo` Hz, a `fs`. Suma 1 (ganancia 1). Largo múltiplo de 8 (para las
+/// tablas por byte) o impar (retardo entero).
+pub fn disenar(fs: f64, paso: f64, rechazo: f64, multiplo_8: bool) -> Vec<f64> {
+    let delta = 2.0 * std::f64::consts::PI * (rechazo - paso) / fs;
+    // La fórmula de Kaiser estima el largo justo; 10 % más para asegurar la atenuación
+    let n_min = ((ATENUACION_DB - 8.0) / (2.285 * delta) * 1.1).ceil() as usize;
+    let n = if multiplo_8 { n_min.div_ceil(8).max(1) * 8 } else { n_min | 1 };
     let beta = 0.1102 * (ATENUACION_DB - 8.7);
-    let corte = (PASO_HZ + RECHAZO_HZ) / 2.0 / fs; // ciclos por muestra
+    let corte = (paso + rechazo) / 2.0 / fs; // ciclos por muestra
     let centro = (n as f64 - 1.0) / 2.0;
     let i0_beta = bessel_i0(beta);
     let mut h: Vec<f64> = (0..n).map(|k| {
         let x = k as f64 - centro;
         let sinc = if x.abs() < 1e-12 { 2.0 * corte } else { (2.0 * std::f64::consts::PI * corte * x).sin() / (std::f64::consts::PI * x) };
-        let r = x / centro;
+        let r = if centro > 0.0 { x / centro } else { 0.0 };
         let ventana = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
         sinc * ventana
     }).collect();
@@ -48,6 +48,162 @@ pub fn coeficientes(frecuencia_dsd: u32, razon: u32) -> Vec<f64> {
         *c /= suma;
     }
     h
+}
+
+/// Las etapas de la conversión (bloque 6: antes era un solo FIR de 576 coeficientes en
+/// DSD128, con tablas de 147 KB que no cabían en la caché del teléfono):
+/// - A: 1 bit → frecuencia intermedia, por tablas de bytes (pocas: caben en L1). Solo
+///   protege 0–100 kHz del plegado.
+/// - B (DSD128 y más): media banda ×2 hacia la salida (la mitad de sus coeficientes son 0).
+/// - C: a la frecuencia de salida, el filtro fino: plano hasta 30 kHz, rechazo desde 100 kHz.
+pub struct PlanDsd {
+    pub salida: u32,
+    pub razon: u32,
+    pub razon_a: u32,
+    pub a: Vec<f64>,
+    pub b: Option<Vec<f64>>,
+    pub c: Vec<f64>,
+}
+
+pub fn plan(frecuencia_dsd: u32) -> Option<PlanDsd> {
+    let (salida, razon) = salida_de(frecuencia_dsd)?;
+    let fs = frecuencia_dsd as f64;
+    let f = salida as f64;
+    let intermedia = if razon >= 16 { 2.0 * f } else { f };
+    let a = disenar(fs, RECHAZO_HZ, intermedia - RECHAZO_HZ, true);
+    let b = (intermedia > f).then(|| disenar(intermedia, RECHAZO_HZ, f - RECHAZO_HZ, false));
+    let c = disenar(f, PASO_HZ, RECHAZO_HZ, false);
+    Some(PlanDsd { salida, razon, razon_a: (fs / intermedia) as u32, a, b, c })
+}
+
+impl PlanDsd {
+    /// Retardo total (fase lineal) en frames de salida
+    pub fn retardo(&self) -> u64 {
+        let a = (self.a.len() - 1) as f64 / 2.0 / self.razon as f64;
+        let b = self.b.as_ref().map(|b| (b.len() - 1) as f64 / 2.0 / 2.0).unwrap_or(0.0);
+        let c = (self.c.len() - 1) as f64 / 2.0;
+        (a + b + c).round() as u64
+    }
+
+    /// Respuesta en dB de toda la cadena a `hz` (sin contar el plegado)
+    pub fn respuesta_db(&self, frecuencia_dsd: u32, hz: f64) -> f64 {
+        let g = |h: &[f64], fs: f64| {
+            let w = 2.0 * std::f64::consts::PI * hz / fs;
+            let (re, im) = h.iter().enumerate().fold((0.0, 0.0), |(x, y), (k, c)| (x + c * (w * k as f64).cos(), y - c * (w * k as f64).sin()));
+            (re * re + im * im).sqrt()
+        };
+        let fs = frecuencia_dsd as f64;
+        let mut m = g(&self.a, fs);
+        if let Some(b) = &self.b {
+            m *= g(b, fs / self.razon_a as f64);
+        }
+        if hz < self.salida as f64 / 2.0 {
+            m *= g(&self.c, self.salida as f64);
+        }
+        20.0 * m.max(1e-300).log10()
+    }
+}
+
+/// Producto de un FIR con la ventana `x` (mismo largo) con ocho acumuladores: el
+/// compilador lo vectoriza (en la PC era el doble de rápido que plegando la simetría)
+#[inline]
+fn punto(h: &[f64], x: &[f64]) -> f64 {
+    let mut acc = [0.0f64; 8];
+    let (hc, xc) = (h.chunks_exact(8), x.chunks_exact(8));
+    let (hr, xr) = (hc.remainder(), xc.remainder());
+    for (a, b) in hc.zip(xc) {
+        for l in 0..8 {
+            acc[l] += a[l] * b[l];
+        }
+    }
+    let mut r = 0.0;
+    for (a, b) in hr.iter().zip(xr) {
+        r += a * b;
+    }
+    ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7])) + r
+}
+
+/// Etapa A: una salida cada `paso` bytes con las tablas por byte. `trabajo` = cola (largo
+/// de las tablas − 1) + bloque de `n` bytes. `cuenta`: bytes desde la última salida.
+fn etapa_a(tablas: &[[f64; 256]], trabajo: &[u8], n: usize, paso: usize, cuenta: &mut usize, salida: &mut Vec<f64>) {
+    let ba = tablas.len();
+    salida.clear();
+    let mut k = *cuenta;
+    for j in 0..n {
+        k += 1;
+        if k < paso {
+            continue;
+        }
+        k = 0;
+        let ventana = &trabajo[j..j + ba];
+        let mut acc = [0.0f64; 4];
+        let (tc, vc) = (tablas.chunks_exact(4), ventana.chunks_exact(4));
+        let (tr, vr) = (tc.remainder(), vc.remainder());
+        for (t, v) in tc.zip(vc) {
+            for l in 0..4 {
+                acc[l] += t[l][v[l] as usize];
+            }
+        }
+        let mut r = 0.0;
+        for (t, &v) in tr.iter().zip(vr) {
+            r += t[v as usize];
+        }
+        salida.push((acc[0] + acc[1]) + (acc[2] + acc[3]) + r);
+    }
+    *cuenta = k;
+}
+
+/// Etapas B y C: FIR sobre `trabajo` = cola (largo − 1) + entrada. Con `diezmar`, una
+/// salida de cada dos según la paridad de `indice` (muestras desde el inicio del archivo).
+fn etapa_fir(h: &[f64], trabajo: &[f64], entradas: usize, diezmar: bool, indice: &mut u64, salida: &mut Vec<f64>) {
+    let n = h.len();
+    salida.clear();
+    if !diezmar {
+        for q in 0..entradas {
+            salida.push(punto(h, &trabajo[q..q + n]));
+        }
+        return;
+    }
+    let mut i = *indice;
+    for q in 0..entradas {
+        i += 1;
+        if i % 2 == 1 {
+            continue;
+        }
+        salida.push(punto(h, &trabajo[q..q + n]));
+    }
+    *indice = i;
+}
+
+/// Media banda ×2 (polifásica): de los coeficientes solo cuentan el central y los de
+/// posición impar respecto de él (los otros son cero). Para cada salida, esos impares caen
+/// en muestras de una misma paridad: se separan las dos fases y el producto queda continuo.
+/// `impares` = h[1], h[3], …; `centro` = h[(n−1)/2], con (n−1)/2 par.
+#[allow(clippy::too_many_arguments)]
+fn etapa_media_banda(impares: &[f64], centro: f64, n: usize, trabajo: &[f64], entradas: usize, indice: &mut u64,
+    fases: &mut [Vec<f64>; 2], salida: &mut Vec<f64>) {
+    salida.clear();
+    for f in fases.iter_mut() {
+        f.clear();
+    }
+    for (k, &x) in trabajo.iter().enumerate() {
+        fases[k % 2].push(x);
+    }
+    let medio = (n - 1) / 2;
+    let mut i = *indice;
+    for q in 0..entradas {
+        i += 1;
+        if i % 2 == 1 {
+            continue;
+        }
+        // x[q + 1 + 2j] para los impares; x[q + medio] para el central
+        let inicio = q + 1;
+        let fase = &fases[inicio % 2];
+        let desde = inicio / 2;
+        let y = punto(impares, &fase[desde..desde + impares.len()]) + centro * trabajo[q + medio];
+        salida.push(y);
+    }
+    *indice = i;
 }
 
 fn bessel_i0(x: f64) -> f64 {
@@ -94,10 +250,26 @@ pub struct Dsd {
     bytes_canal: u64,
     /// Bytes de entrada por frame de salida (razón / 8)
     paso: usize,
+    /// Bytes de entrada por salida de la etapa A
+    paso_a: usize,
     tablas: Vec<[f64; 256]>,
-    /// Historia por canal (doble para leer la ventana sin módulo)
-    historia: Vec<Vec<u8>>,
-    pos_historia: usize,
+    /// Etapa B (media banda: coeficientes impares, central y largo) y C (completa, impar)
+    b: Option<(Vec<f64>, f64, usize)>,
+    c: Vec<f64>,
+    fases: [Vec<f64>; 2],
+    /// Por canal: lo último de cada etapa (largo de su filtro − 1) para la ventana siguiente
+    cola_a: Vec<Vec<u8>>,
+    cola_b: Vec<Vec<f64>>,
+    cola_c: Vec<Vec<f64>>,
+    /// Trabajo (se reusa: sin asignar memoria por bloque)
+    trabajo_a: Vec<u8>,
+    trabajo_b: Vec<f64>,
+    trabajo_c: Vec<f64>,
+    salida_a: Vec<f64>,
+    salida_b: Vec<f64>,
+    por_canal_salida: Vec<Vec<f64>>,
+    /// Salidas de la etapa A desde el inicio del archivo (fase del diezmado ×2 de B)
+    indice_a: u64,
     /// Siguiente byte por canal que se leerá
     siguiente_byte: u64,
     /// Frames de salida que se tiran (retardo del filtro, o hasta el destino de una búsqueda)
@@ -106,40 +278,55 @@ pub struct Dsd {
     frames_entregados: u64,
     retardo: u64,
     lectura: Vec<u8>,
-    /// Bytes empujados desde el último frame de salida
+    por_canal: Vec<Vec<u8>>,
+    /// Bytes empujados desde la última salida de la etapa A
     cuenta: usize,
     /// Silencio con el orden de bits del formato (la misma secuencia en el tiempo)
     silencio: u8,
-}
-
-/// Retardo del filtro en frames de salida
-fn retardo_frames(largo: usize, razon: u32) -> u64 {
-    (((largo - 1) as f64 / 2.0) / razon as f64).round() as u64
+    /// Para la descripción
+    pub largo_a: usize,
+    pub largo_b: Option<usize>,
+    pub largo_c: usize,
+    pub razon_a: u32,
 }
 
 impl Dsd {
     fn nuevo(fuente: Box<dyn MediaSource>, datos: u64, disposicion: Disposicion, canales: usize, frecuencia_dsd: u32, bits_canal: u64) -> Result<(Self, u32, u32), ErrorMotor> {
-        let (salida, razon) = salida_de(frecuencia_dsd)
+        let p = plan(frecuencia_dsd)
             .ok_or_else(|| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Frecuencia DSD no soportada: {frecuencia_dsd} Hz")))?;
         if canales == 0 || canales > 8 {
             return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("DSD con {canales} canales")));
         }
-        let h = coeficientes(frecuencia_dsd, razon);
         let lsb = matches!(disposicion, Disposicion::Bloques { .. });
-        let tablas = tablas(&h, lsb);
-        let b = tablas.len();
-        let retardo = retardo_frames(h.len(), razon);
+        let tablas = tablas(&p.a, lsb);
+        let ba = tablas.len();
+        let retardo = p.retardo();
         let bytes_canal = bits_canal / 8;
         // 0x69 con MSB primero (DFF) es 0x96 con LSB primero (DSF)
         let silencio = if lsb { SILENCIO_DSD.reverse_bits() } else { SILENCIO_DSD };
+        let b = p.b.as_ref().map(|h| {
+            let medio = (h.len() - 1) / 2;
+            debug_assert!(medio % 2 == 0, "media banda con el centro en posición par");
+            ((1..h.len()).step_by(2).map(|k| h[k]).collect::<Vec<_>>(), h[medio], h.len())
+        });
+        let c = p.c.clone();
+        let nb = p.b.as_ref().map(|h| h.len()).unwrap_or(1);
+        let nc = p.c.len();
         let mut d = Self {
-            fuente, datos, disposicion, canales, bytes_canal, paso: (razon / 8) as usize, tablas,
-            historia: vec![vec![silencio; 2 * b]; canales], pos_historia: 0,
-            siguiente_byte: 0, descartar: retardo, frames_total: bits_canal / razon as u64, frames_entregados: 0,
-            retardo, lectura: Vec::new(), cuenta: 0, silencio,
+            fuente, datos, disposicion, canales, bytes_canal, paso: (p.razon / 8) as usize, paso_a: (p.razon_a / 8) as usize,
+            tablas, b, c, fases: [Vec::new(), Vec::new()],
+            cola_a: vec![vec![silencio; ba - 1]; canales],
+            cola_b: vec![vec![0.0; nb - 1]; canales],
+            cola_c: vec![vec![0.0; nc - 1]; canales],
+            trabajo_a: Vec::new(), trabajo_b: Vec::new(), trabajo_c: Vec::new(),
+            salida_a: Vec::new(), salida_b: Vec::new(), por_canal_salida: vec![Vec::new(); canales],
+            indice_a: 0,
+            siguiente_byte: 0, descartar: retardo, frames_total: bits_canal / p.razon as u64, frames_entregados: 0,
+            retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio,
+            largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
         };
         d.ir_a_byte(0)?;
-        Ok((d, salida, razon))
+        Ok((d, p.salida, p.razon))
     }
 
     fn ir_a_byte(&mut self, byte: u64) -> Result<(), ErrorMotor> {
@@ -187,39 +374,72 @@ impl Dsd {
         }
     }
 
-    /// Mete un byte por canal; cada `paso` bytes sale un frame
-    #[inline]
-    fn empujar(&mut self, bytes: impl Fn(usize) -> u8, salida: &mut Vec<f64>) {
-        let b = self.tablas.len();
+    /// Procesa `n` bytes por canal (`bytes(c)` da los del canal c) por las tres etapas y
+    /// agrega los frames que salen. Todo por bloques y sobre memoria continua.
+    fn procesar(&mut self, n: usize, bytes: impl Fn(usize) -> std::ops::Range<usize>, origen: &[Vec<u8>], salida: &mut Vec<f64>) {
+        let ba = self.tablas.len();
+        let (cuenta0, indice0) = (self.cuenta, self.indice_a);
+        let mut salidas = 0usize;
         for c in 0..self.canales {
-            let v = bytes(c);
-            let h = &mut self.historia[c];
-            h[self.pos_historia] = v;
-            h[self.pos_historia + b] = v;
-        }
-        self.pos_historia = (self.pos_historia + 1) % b;
-        self.cuenta += 1;
-        if self.cuenta < self.paso {
-            return;
-        }
-        self.cuenta = 0;
-        if self.descartar > 0 {
-            self.descartar -= 1;
-            return;
-        }
-        if self.frames_entregados >= self.frames_total {
-            return;
-        }
-        for c in 0..self.canales {
-            // La ventana: de lo más viejo a lo más nuevo
-            let ventana = &self.historia[c][self.pos_historia..self.pos_historia + b];
-            let mut y = 0.0;
-            for (t, &byte) in self.tablas.iter().zip(ventana) {
-                y += t[byte as usize];
+            // Etapa A: cola + bloque; una muestra cada `paso_a` bytes
+            self.trabajo_a.clear();
+            self.trabajo_a.extend_from_slice(&self.cola_a[c]);
+            match origen.get(c) {
+                Some(o) => self.trabajo_a.extend_from_slice(&o[bytes(c)]),
+                None => self.trabajo_a.extend(std::iter::repeat_n(self.silencio, n)),
             }
-            salida.push(y);
+            let mut cuenta = cuenta0;
+            etapa_a(&self.tablas, &self.trabajo_a, n, self.paso_a, &mut cuenta, &mut self.salida_a);
+            let largo = self.trabajo_a.len();
+            self.cola_a[c].clear();
+            self.cola_a[c].extend_from_slice(&self.trabajo_a[largo - (ba - 1)..]);
+            if c == self.canales - 1 {
+                self.cuenta = cuenta;
+            }
+            // Etapa B (media banda ×2), si hay
+            let usar_b = self.b.is_some();
+            if let Some((impares, centro, nb)) = &self.b {
+                let nb = *nb;
+                self.trabajo_b.clear();
+                self.trabajo_b.extend_from_slice(&self.cola_b[c]);
+                self.trabajo_b.extend_from_slice(&self.salida_a);
+                let mut indice = indice0;
+                etapa_media_banda(impares, *centro, nb, &self.trabajo_b, self.salida_a.len(), &mut indice, &mut self.fases, &mut self.salida_b);
+                let largo = self.trabajo_b.len();
+                self.cola_b[c].clear();
+                self.cola_b[c].extend_from_slice(&self.trabajo_b[largo - (nb - 1)..]);
+                if c == self.canales - 1 {
+                    self.indice_a = indice;
+                }
+            }
+            // Etapa C: el filtro fino a la frecuencia de salida
+            let nc = self.c.len();
+            let entrada_c: &[f64] = if usar_b { &self.salida_b } else { &self.salida_a };
+            self.trabajo_c.clear();
+            self.trabajo_c.extend_from_slice(&self.cola_c[c]);
+            self.trabajo_c.extend_from_slice(entrada_c);
+            let entradas = entrada_c.len();
+            let mut sin_uso = 0;
+            etapa_fir(&self.c, &self.trabajo_c, entradas, false, &mut sin_uso, &mut self.por_canal_salida[c]);
+            let largo = self.trabajo_c.len();
+            self.cola_c[c].clear();
+            self.cola_c[c].extend_from_slice(&self.trabajo_c[largo - (nc - 1)..]);
+            salidas = self.por_canal_salida[c].len();
         }
-        self.frames_entregados += 1;
+        // Entrelazado, descontando el retardo (o lo anterior al destino de una búsqueda)
+        for i in 0..salidas {
+            if self.descartar > 0 {
+                self.descartar -= 1;
+                continue;
+            }
+            if self.frames_entregados >= self.frames_total {
+                break;
+            }
+            for c in 0..self.canales {
+                salida.push(self.por_canal_salida[c][i]);
+            }
+            self.frames_entregados += 1;
+        }
     }
 }
 
@@ -243,7 +463,7 @@ fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<()> {
 /// Frecuencia PCM de salida y razón de diezmado
 pub fn salida_de(frecuencia_dsd: u32) -> Option<(u32, u32)> {
     for base in [352_800u32, 384_000] {
-        if frecuencia_dsd % base == 0 {
+        if frecuencia_dsd.is_multiple_of(base) {
             let r = frecuencia_dsd / base;
             if [8, 16, 32, 64].contains(&r) {
                 return Some((base, r));
@@ -255,7 +475,7 @@ pub fn salida_de(frecuencia_dsd: u32) -> Option<(u32, u32)> {
 
 pub fn nombre_dsd(frecuencia_dsd: u32) -> String {
     let multiplo = frecuencia_dsd as f64 / 44_100.0;
-    if frecuencia_dsd % 44_100 == 0 {
+    if frecuencia_dsd.is_multiple_of(44_100) {
         format!("DSD{}", multiplo as u32)
     } else {
         format!("DSD{} (familia de 48 kHz)", (frecuencia_dsd / 48_000))
@@ -268,24 +488,19 @@ impl FuentePropia for Dsd {
         if self.frames_entregados >= self.frames_total {
             return Ok(false);
         }
-        let mut por_canal = vec![Vec::new(); self.canales];
+        let mut por_canal = std::mem::take(&mut self.por_canal);
         let n = self.leer(&mut por_canal)?;
         if n > 0 {
             salida.reserve(n / self.paso * self.canales);
-            for i in 0..n {
-                self.empujar(|c| por_canal[c][i], salida);
-            }
+            self.procesar(n, |_| 0..n, &por_canal, salida);
+            self.por_canal = por_canal;
         } else {
-            // Fin: el retardo del filtro se vacía empujando silencio
-            while self.frames_entregados < self.frames_total {
-                let antes = self.frames_entregados;
-                for _ in 0..self.paso {
-                    let s = self.silencio;
-                    self.empujar(|_| s, salida);
-                }
-                if self.frames_entregados == antes && self.descartar == 0 {
-                    break;
-                }
+            self.por_canal = por_canal;
+            // Fin: el retardo de los filtros se vacía empujando silencio
+            let mut vueltas = 0;
+            while self.frames_entregados < self.frames_total && vueltas < 64 {
+                self.procesar(self.paso * 1024, |_| 0..0, &[], salida);
+                vueltas += 1;
             }
         }
         Ok(true)
@@ -293,22 +508,26 @@ impl FuentePropia for Dsd {
 
     fn buscar(&mut self, frame: u64) -> Result<u64, String> {
         let frame = frame.min(self.frames_total);
-        // Se arranca antes del destino para llenar el filtro con audio real
-        let b = self.tablas.len() as u64;
-        let previo = b.div_ceil(self.paso as u64) + self.retardo + 1;
+        // Se arranca antes del destino para llenar las tres etapas con audio real
+        let ventanas = (self.tablas.len() as u64 * 8).div_ceil(self.paso as u64 * 8)
+            + self.largo_b.map(|n| n as u64).unwrap_or(0).div_ceil(2) + self.largo_c as u64;
+        let previo = ventanas + self.retardo + 2;
         let desde_frame = frame.saturating_sub(previo);
         let byte = desde_frame * self.paso as u64;
         let s = self.silencio;
-        for h in &mut self.historia {
+        for h in &mut self.cola_a {
             h.fill(s);
         }
-        self.pos_historia = 0;
+        for h in self.cola_b.iter_mut().chain(self.cola_c.iter_mut()) {
+            h.fill(0.0);
+        }
         self.cuenta = 0;
+        // Misma fase del diezmado ×2 que leyendo desde el principio
+        self.indice_a = byte / self.paso_a as u64;
         self.ir_a_byte(byte).map_err(|e| e.mensaje)?;
         // Con la lectura desde `byte`, el frame k que sale es desde_frame + k − retardo
         self.descartar = (frame - desde_frame) + self.retardo;
         self.frames_entregados = frame;
-        // En la disposición por bloques se lee el grupo entero desde su inicio
         Ok(frame)
     }
 }
@@ -439,10 +658,8 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                             f.read_exact(&mut b).map_err(error_lectura)?;
                             canales = u16::from_be_bytes(b) as usize;
                         }
-                        b"CMPR" => {
-                            if &etiqueta(f)? != b"DSD " {
-                                return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF comprimido (DST): no soportado"));
-                            }
+                        b"CMPR" if &etiqueta(f)? != b"DSD " => {
+                            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF comprimido (DST): no soportado"));
                         }
                         _ => {}
                     }
@@ -478,12 +695,15 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
         }
     };
     let (d, salida, razon) = Dsd::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal)?;
-    let largo = d.tablas.len() * 8;
+    let etapas = match d.largo_b {
+        Some(nb) => format!("A ×{} ({} coef. por tablas de bytes) · B ×2 media banda ({nb}) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
+        None => format!("A ×{} ({} coef. por tablas de bytes) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
+    };
     let frames = d.frames_total;
     let desc = Descripcion {
         contenedor,
         codec: "DSD",
-        decodificador: format!("DSD → PCM de Nepantla Core (FIR ×{razon}, {largo} coeficientes, Kaiser {ATENUACION_DB:.0} dB)"),
+        decodificador: format!("DSD → PCM de Nepantla Core ({etapas}; Kaiser {ATENUACION_DB:.0} dB)"),
         frecuencia: salida,
         canales: cab.canales as u16,
         bits: Some(1),
@@ -576,21 +796,36 @@ pub mod pruebas {
 
     #[test]
     fn filtro_simetrico_de_ganancia_1_y_bytes_enteros() {
-        for (f, r) in [(2_822_400u32, 8u32), (5_644_800, 16), (11_289_600, 32), (3_072_000, 8)] {
-            let h = coeficientes(f, r);
-            assert_eq!(h.len() % 8, 0);
-            assert!((h.iter().sum::<f64>() - 1.0).abs() < 1e-12);
-            assert!(h.iter().zip(h.iter().rev()).all(|(a, b)| (a - b).abs() < 1e-15), "fase lineal");
-            // Respuesta: plana a 20 kHz, −100 dB o menos desde 100 kHz
-            let resp = |hz: f64| {
-                let w = 2.0 * std::f64::consts::PI * hz / f as f64;
-                let (re, im) = h.iter().enumerate().fold((0.0, 0.0), |(a, b), (k, c)| (a + c * (w * k as f64).cos(), b - c * (w * k as f64).sin()));
-                20.0 * (re * re + im * im).sqrt().log10()
-            };
-            assert!(resp(20_000.0).abs() < 0.01, "{f}: 20 kHz {:.4} dB", resp(20_000.0));
-            for hz in [100_000.0, 150_000.0, 332_800.0] {
-                assert!(resp(hz) < -100.0, "{f}: {hz} Hz {:.1} dB", resp(hz));
+        for f in [2_822_400u32, 5_644_800, 11_289_600, 22_579_200, 3_072_000] {
+            let p = plan(f).unwrap();
+            assert_eq!(p.a.len() % 8, 0);
+            assert_eq!(p.c.len() % 2, 1);
+            for h in [Some(&p.a), p.b.as_ref(), Some(&p.c)].into_iter().flatten() {
+                assert!((h.iter().sum::<f64>() - 1.0).abs() < 1e-12, "ganancia 1");
+                assert!(h.iter().zip(h.iter().rev()).all(|(a, b)| (a - b).abs() < 1e-15), "fase lineal");
             }
+            // Toda la cadena: plana a 20 kHz, −100 dB o menos desde 100 kHz
+            assert!(p.respuesta_db(f, 20_000.0).abs() < 0.01, "{f}: 20 kHz {:.4} dB", p.respuesta_db(f, 20_000.0));
+            for hz in [100_000.0, 150_000.0] {
+                assert!(p.respuesta_db(f, hz) < -100.0, "{f}: {hz} Hz {:.1} dB", p.respuesta_db(f, hz));
+            }
+            // Lo que se plegaría sobre 0–20 kHz al diezmar a la salida y a la intermedia
+            let salida = p.salida as f64;
+            for hz in [salida - 20_000.0, 2.0 * salida - 20_000.0] {
+                if hz < f as f64 / 2.0 {
+                    assert!(p.respuesta_db(f, hz) < -100.0, "{f}: plegado desde {hz} Hz {:.1} dB", p.respuesta_db(f, hz));
+                }
+            }
+            // B es de media banda: ceros a distancia par del centro (la polifásica los salta)
+            if let Some(h) = &p.b {
+                let medio = (h.len() - 1) / 2;
+                assert_eq!(medio % 2, 0);
+                for k in (0..h.len()).filter(|k| (*k as i64 - medio as i64) % 2 == 0 && *k != medio) {
+                    assert!(h[k].abs() < 1e-15, "{f}: h[{k}] = {}", h[k]);
+                }
+            }
+            // La etapa A cabe en la caché L1 aun en DSD512 (tablas de 2 KB por byte)
+            assert!(p.a.len() / 8 * 256 * 8 <= 96 * 1024, "{f}: tablas de {} KB", p.a.len() / 8 * 2);
         }
         assert_eq!(salida_de(2_822_400), Some((352_800, 8)));
         assert_eq!(salida_de(5_644_800), Some((352_800, 16)));
@@ -598,5 +833,40 @@ pub mod pruebas {
         assert_eq!(salida_de(1_000_000), None);
         assert_eq!(nombre_dsd(2_822_400), "DSD64");
         assert_eq!(nombre_dsd(11_289_600), "DSD256");
+    }
+}
+
+#[cfg(test)]
+mod medicion {
+    use super::*;
+
+    /// DSF de `segundos` con bits pseudoaleatorios (para medir velocidad, no calidad)
+    fn dsf_aleatorio(frecuencia: u32, segundos: f64) -> Vec<u8> {
+        let n = (frecuencia as f64 * segundos) as usize;
+        let mut x = 0x1234_5678u32;
+        let mut bits = || { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x & 1 == 1 };
+        let canales: Vec<Vec<bool>> = (0..2).map(|_| (0..n).map(|_| bits()).collect()).collect();
+        super::pruebas::dsf(frecuencia, &canales)
+    }
+
+    /// Veces tiempo real de la conversión DSD → PCM (sin el resto de la cadena)
+    pub fn veces_tiempo_real(frecuencia: u32, segundos: f64) -> f64 {
+        let bytes = dsf_aleatorio(frecuencia, segundos);
+        let (mut f, _) = abrir(Tipo::Dsf, Box::new(std::io::Cursor::new(bytes))).unwrap();
+        let mut v = Vec::new();
+        let t = std::time::Instant::now();
+        while f.siguiente(&mut v).unwrap() {}
+        segundos / t.elapsed().as_secs_f64()
+    }
+
+    /// cargo test --release tabla_dsd -- --nocapture
+    #[test]
+    fn tabla_dsd() {
+        println!("| DSD | Veces tiempo real (PC) |");
+        println!("|---|---|");
+        for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD128", 5_644_800), ("DSD256", 11_289_600)] {
+            let x = veces_tiempo_real(f, if cfg!(debug_assertions) { 0.2 } else { 3.0 });
+            println!("| {nombre} | {x:.1}× |");
+        }
     }
 }
