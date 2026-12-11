@@ -112,7 +112,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
             // Datos mal formados o cortados: el archivo está dañado
             ErrorSym::IoError(_) | ErrorSym::DecodeError(_) | ErrorSym::LimitError(_) =>
                 ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El contenedor está dañado o incompleto: {e}")),
-            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Symphonia no reconoce el formato: {e}")),
+            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Formato no compatible: contenedor no reconocido ({e})")),
         })?;
     let pistas_totales = formato.tracks().len();
     let elegida = formato
@@ -131,12 +131,11 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
         None => {
             let nombre = nombre_codec_sin_decodificador(p.codec);
-            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO",
-                format!("Symphonia {VERSION_SYMPHONIA} no tiene decodificador para {nombre}")));
+            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Formato no compatible: {nombre}")));
         }
         Some(_) => registro_codecs.make_audio_decoder(&p, &AudioDecoderOptions::default()).map_err(|e| match e {
             ErrorSym::Unsupported(_) => ErrorMotor::fatal("CODEC_NO_SOPORTADO",
-                format!("El decodificador de «{}» no soporta esta variante: {e}", codec.clone().unwrap_or_default())),
+                format!("Formato no compatible: variante de {} ({e})", codec.clone().unwrap_or_default())),
             _ => ErrorMotor::fatal("ERROR_INICIALIZACION_DECODIFICADOR",
                 format!("No se pudo crear el decodificador de «{}»: {e}", codec.clone().unwrap_or_default())),
         })?,

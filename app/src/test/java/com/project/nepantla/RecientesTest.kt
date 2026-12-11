@@ -22,3 +22,12 @@ class RecientesTest {
         assertEquals(2, agregadasEnDias(l, 30, ahora))
     }
 }
+
+// Bloque 6, punto 9: aviso de formato no compatible
+class FormatoNoCompatibleTest {
+    @Test
+    fun texto_del_aviso() {
+        assertEquals("Formato no compatible: E-AC-3 (Dolby Digital Plus)", textoFormatoNoCompatible("Formato no compatible: E-AC-3 (Dolby Digital Plus)"))
+        assertEquals("Formato no compatible", textoFormatoNoCompatible("otro error"))
+    }
+}

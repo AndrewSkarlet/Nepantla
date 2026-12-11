@@ -404,7 +404,7 @@ fn codec_no_soportado_falla_claro_y_la_cadena_sigue() {
     let f = s.foto();
     assert_eq!(f["siguiente"]["error"]["categoria"], "CODEC_NO_SOPORTADO");
     assert_eq!(f["siguiente"]["error"]["fase"], "PREPARACION");
-    assert!(f["siguiente"]["error"]["mensaje"].as_str().unwrap().contains("AC-3"), "{}", f["siguiente"]["error"]["mensaje"]);
+    assert_eq!(f["siguiente"]["error"]["mensaje"], "Formato no compatible: AC-3 (Dolby Digital)", "lo que la app muestra");
     // 2) Los recursos se liberaron (el archivo ya está cerrado)
     assert!(descriptores_abiertos() <= fds_antes + 1, "quedó un descriptor abierto");
     // 3) La "app" salta la pista y prepara la que sigue
