@@ -220,6 +220,27 @@ object AjustesAudio {
     var referenciaRg by mutableStateOf(REFERENCIA_RG_PREDETERMINADA)
         private set
 
+    // ----- Margen antes de remuestrear y limitador (corrección 3) -----
+    var margenRemuestreo by mutableStateOf(MARGEN_PREDETERMINADO_DB)
+        private set
+    var limitadorSuave by mutableStateOf(true)
+        private set
+
+    fun cambiarMargenRemuestreo(valor: Double) {
+        val v = redondearMargen(valor)
+        if (v == margenRemuestreo) return
+        margenRemuestreo = v
+        prefs?.edit()?.putFloat(CLAVE_MARGEN, v.toFloat())?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarLimitadorSuave(valor: Boolean) {
+        if (valor == limitadorSuave) return
+        limitadorSuave = valor
+        prefs?.edit()?.putBoolean("limitador_suave", valor)?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
     // El reproductor se registra para aplicar el cambio en la canción que suena
     var alCambiarGanancia: (() -> Unit)? = null
 
@@ -305,8 +326,13 @@ object AjustesAudio {
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
             .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
+        // Clave nueva: si alguien tenía guardado el margen anterior (−1 dB fijo), pasa a −3 dB
+        margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
+        limitadorSuave = p.getBoolean("limitador_suave", true)
         opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
     }
+
+    private const val CLAVE_MARGEN = "margen_remuestreo_v2"
 
     fun cambiarVolumenVisible(valor: Boolean) {
         volumenVisible = valor

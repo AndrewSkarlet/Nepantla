@@ -40,8 +40,17 @@ pub struct InfoRemuestreo {
     pub vaciado: Option<&'static str>,
     /// Frames que entregó el vaciado final
     pub frames_vaciado: Option<u64>,
-    /// Ganancia aplicada antes de remuestrear (dB); null si no hay remuestreo
+    /// Ganancia aplicada antes de remuestrear (dB); null si no hay remuestreo. Es el
+    /// margen efectivo: si ReplayGain ya baja la señal, solo lo que faltaba del pedido
     pub margen_db: Option<f64>,
+    /// Margen pedido en Ajustes (0..−9 dB)
+    pub margen_pedido_db: Option<f64>,
+    /// Limitador suave de pico real después del remuestreo (null si no hay remuestreo)
+    pub limitador: Option<bool>,
+    /// Muestras (por canal) a las que el limitador bajó la ganancia
+    pub muestras_limitadas: u64,
+    /// Pico tras el remuestreo, antes del limitador (solo con limitador)
+    pub pico_previo_dbfs: Option<f64>,
     /// ReplayGain de esta pista (se aplica en f64 antes del margen y del remuestreo)
     pub ganancia: Option<crate::replaygain::InfoGanancia>,
     /// De esta pista, medido en f64 justo antes de convertir a 32 bits (después de SoXR y del
@@ -838,23 +847,32 @@ struct PistaConfigurada {
     remuestreo: InfoRemuestreo,
     gapless: serde_json::Value,
     ganancia: crate::replaygain::InfoGanancia,
+    /// Margen pedido (dB) y limitador: solo actúan con remuestreo
+    margen_pedido_db: f64,
+    limitador: bool,
 }
 
 impl PistaConfigurada {
     /// La ruta cambió (Android rechazó la directa): nueva frecuencia de salida y su conversión
     fn redestinar(&mut self, s: &Sesion, destino: u32, convertidor: Option<Box<dyn crate::remuestreo::Convertidor>>, mut remuestreo: InfoRemuestreo) {
         remuestreo.ganancia = Some(self.ganancia.clone());
-        let margen = crate::remuestreo::texto_margen();
-        self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")) && *c != margen);
+        self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")) && !c.starts_with("Margen de") && !c.starts_with("Limitador"));
+        etapa_de_remuestreo(&mut remuestreo, convertidor.is_some(), self.margen_pedido_db, self.limitador, &self.ganancia);
         if let Some(c) = &convertidor {
             s.metricas.fijar_razon_conversion(destino as f64 / self.frecuencia as f64);
             let al_final = self.conversiones.len().saturating_sub(1);
-            self.conversiones.insert(al_final, format!("{} → {destino} Hz ({})", self.frecuencia, c.motor()));
-            self.conversiones.insert(al_final, margen);
+            for (k, texto) in textos_etapa(&remuestreo, self.frecuencia, destino, c.motor()).into_iter().enumerate() {
+                self.conversiones.insert(al_final + k, texto);
+            }
         }
         self.destino = destino;
         self.convertidor = convertidor;
         self.remuestreo = remuestreo;
+    }
+
+    /// Margen efectivo de esta pista (dB); 0 sin remuestreo
+    fn margen_efectivo_db(&self) -> f64 {
+        self.remuestreo.margen_db.unwrap_or(0.0)
     }
 
     /// Descripción corta del formato de procesamiento (para ver si cambió)
@@ -915,13 +933,45 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     }
     let (destino, convertidor, mut remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
     remuestreo.ganancia = Some(ganancia.clone());
+    let (margen_pedido_db, limitador) = crate::replaygain::etapa_de(abierto.peticion_ganancia.as_ref());
+    etapa_de_remuestreo(&mut remuestreo, convertidor.is_some(), margen_pedido_db, limitador, &ganancia);
     if let Some(c) = &convertidor {
         s.metricas.fijar_razon_conversion(destino as f64 / frecuencia as f64);
-        conversiones.push(crate::remuestreo::texto_margen());
-        conversiones.push(format!("{frecuencia} → {destino} Hz ({})", c.motor()));
+        conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
     conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
-    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia }
+    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador }
+}
+
+/// Margen y limitador (corrección 3): solo con remuestreo. Si ReplayGain ya baja la
+/// señal, el margen es lo que falte del pedido (no se suman).
+fn etapa_de_remuestreo(r: &mut InfoRemuestreo, remuestrea: bool, pedido_db: f64, limitador: bool, g: &crate::replaygain::InfoGanancia) {
+    r.margen_pedido_db = Some(pedido_db);
+    if remuestrea {
+        let rg = if g.activa() { g.ganancia_db } else { 0.0 };
+        r.margen_db = Some(crate::remuestreo::margen_efectivo(pedido_db, rg));
+        r.limitador = Some(limitador);
+    } else {
+        r.margen_db = None;
+        r.limitador = None;
+    }
+}
+
+/// Las líneas de conversión del remuestreo: margen, SoXR y limitador
+fn textos_etapa(r: &InfoRemuestreo, de: u32, a: u32, motor: String) -> Vec<String> {
+    let mut v = Vec::new();
+    let efectivo = r.margen_db.unwrap_or(0.0);
+    let pedido = r.margen_pedido_db.unwrap_or(efectivo);
+    v.push(if (efectivo - pedido).abs() > 1e-9 {
+        format!("{} (pedido {pedido:.1} dB; ReplayGain ya baja el resto)", crate::remuestreo::texto_margen(efectivo)).replace('-', "−")
+    } else {
+        crate::remuestreo::texto_margen(efectivo)
+    });
+    v.push(format!("{de} → {a} Hz ({motor})"));
+    if r.limitador == Some(true) {
+        v.push(format!("Limitador suave de pico real (techo {:.1} dBFS)", crate::limitador::TECHO_DBFS).replace('-', "−"));
+    }
+    v
 }
 
 /// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s. Con plan, el rendimiento lo
@@ -1066,6 +1116,10 @@ impl Sesion {
     }
 }
 
+fn pico_abs(v: &[f64]) -> f64 {
+    v.iter().fold(0f64, |m, x| m.max(x.abs()))
+}
+
 /// Decodifica UNA pista hacia el búfer (con su remuestreador) y vacía su filtro al final
 fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> FinDecodificacion {
     let mut estereo: Vec<f64> = Vec::with_capacity(8192);
@@ -1080,7 +1134,15 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     // ReplayGain en f64 (antes del margen y del remuestreo); 1.0 = ninguna
     let rg = p.ganancia.factor();
     // Con remuestreo: margen en f64 antes de SoXR para que los picos entre muestras no se recorten
-    let margen = crate::remuestreo::factor_margen();
+    let margen = crate::remuestreo::factor_db(p.margen_efectivo_db());
+    // ...y el limitador suave después, en lugar de recortar en seco al pasar a 32 bits
+    let con_limitador = p.convertidor.is_some() && p.remuestreo.limitador == Some(true);
+    let mut limitador = con_limitador.then(|| crate::limitador::Limitador::nuevo(p.destino));
+    let mut limitado: Vec<f64> = Vec::with_capacity(if con_limitador { 16384 } else { 0 });
+    // Muestras limitadas antes de la última búsqueda (el limitador se rehace al buscar)
+    let mut limitadas_previas = 0u64;
+    let mut limitadas_reportadas = 0u64;
+    let mut pico_previo = 0f64;
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, s.remuestreador);
     let sesion = s.clone();
     let convertidor = &mut p.convertidor;
@@ -1098,6 +1160,10 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     // El filtro del remuestreador trae audio de la posición anterior: se rehace
                     if convertidor.is_some() {
                         *convertidor = crate::remuestreo::crear(remuestreador, frecuencia, destino).ok().flatten();
+                    }
+                    if let Some(l) = limitador.as_mut() {
+                        limitadas_previas += l.muestras_limitadas;
+                        *l = crate::limitador::Limitador::nuevo(destino);
                     }
                     // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga.
                     // En reposo el callback no corre: se arranca la salida (sigue en pausa,
@@ -1143,7 +1209,24 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                         sesion.con_remuestreo_de(token, |x| x.retardo_frames = r);
                     }
                     sesion.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
-                    &convertido
+                    match limitador.as_mut() {
+                        Some(l) => {
+                            let antes = pico_abs(&convertido);
+                            l.procesar(&convertido, &mut limitado);
+                            if antes > pico_previo {
+                                pico_previo = antes;
+                                sesion.con_remuestreo_de(token, |r| r.pico_previo_dbfs = crate::diagnostico::metricas::a_dbfs(antes));
+                            }
+                            let total = limitadas_previas + l.muestras_limitadas;
+                            if total != limitadas_reportadas {
+                                sesion.metricas.muestras_limitadas.fetch_add(total - limitadas_reportadas, Relaxed);
+                                limitadas_reportadas = total;
+                                sesion.con_remuestreo_de(token, |r| r.muestras_limitadas = total);
+                            }
+                            &limitado
+                        }
+                        None => &convertido,
+                    }
                 }
                 None => &estereo,
             };
@@ -1194,6 +1277,26 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             let t = Instant::now();
             match c.vaciar(&mut convertido) {
                 Ok(()) => {
+                    // El limitador guarda su anticipación (1.5 ms): se entrega también
+                    if let Some(l) = limitador.as_mut() {
+                        let antes = pico_abs(&convertido);
+                        let mut cola = Vec::new();
+                        l.procesar(&convertido, &mut limitado);
+                        l.vaciar(&mut cola);
+                        limitado.extend_from_slice(&cola);
+                        convertido.clear();
+                        convertido.extend_from_slice(&limitado);
+                        let total = limitadas_previas + l.muestras_limitadas;
+                        if total != limitadas_reportadas {
+                            s.metricas.muestras_limitadas.fetch_add(total - limitadas_reportadas, Relaxed);
+                        }
+                        s.con_remuestreo_de(token, |r| {
+                            r.muestras_limitadas = total;
+                            if antes > pico_previo {
+                                r.pico_previo_dbfs = crate::diagnostico::metricas::a_dbfs(antes);
+                            }
+                        });
+                    }
                     let frames = (convertido.len() / 2) as u64;
                     s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
                     s.metricas.conversion_salida.fetch_add(frames, Relaxed);
@@ -1564,6 +1667,10 @@ fn preparar_remuestreo(
         vaciado: None,
         frames_vaciado: None,
         margen_db: None,
+        margen_pedido_db: None,
+        limitador: None,
+        muestras_limitadas: 0,
+        pico_previo_dbfs: None,
         ganancia: None,
         muestras_saturadas: 0,
         pico: None,
@@ -1594,7 +1701,6 @@ fn preparar_remuestreo(
             info.estado = "ACTIVO";
             info.salida_hz = destino;
             info.motor = Some(c.motor());
-            info.margen_db = Some(crate::remuestreo::MARGEN_REMUESTREO_DB);
             info.retardo_frames = c.retardo_frames();
             s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
                 format!("El motor convierte {frecuencia} → {destino} Hz con {}", r.descripcion()),
@@ -1671,7 +1777,6 @@ fn remuestreo_del_plan(
             info.estado = "ACTIVO";
             info.motor = Some(c.motor());
             info.retardo_frames = c.retardo_frames();
-            info.margen_db = Some(crate::remuestreo::MARGEN_REMUESTREO_DB);
             s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_ACTIVO",
                 format!("Ruta {}: el motor convierte {frecuencia} → {destino} Hz con {}", plan.nombre().to_lowercase(), r.descripcion()),
                 serde_json::to_value(&info).ok());

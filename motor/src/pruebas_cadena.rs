@@ -82,18 +82,27 @@ fn decodificado(bytes: &[u8], extension: &str) -> Vec<i32> {
 }
 
 /// Lo que produce el remuestreador para una pista completa (con su vaciado), en 32 bits.
-/// Como la sesión: con el margen de −1 dB antes de remuestrear.
+/// Como la sesión: con el margen predeterminado (−3 dB) antes de remuestrear y el limitador después.
 fn remuestreado(pcm: &[f64], r: Remuestreador, de: u32, a: u32) -> Vec<i32> {
+    remuestreado_con(pcm, r, de, a, crate::remuestreo::MARGEN_PREDETERMINADO_DB)
+}
+
+fn remuestreado_con(pcm: &[f64], r: Remuestreador, de: u32, a: u32, margen_db: f64) -> Vec<i32> {
     let mut c = crate::remuestreo::crear(r, de, a).unwrap().unwrap();
-    let margen = crate::remuestreo::factor_margen();
+    let margen = crate::remuestreo::factor_db(margen_db);
     let con_margen: Vec<f64> = pcm.iter().map(|v| v * margen).collect();
     let mut out = Vec::new();
     for bloque in con_margen.chunks(4096) {
         c.procesar(bloque, &mut out).unwrap();
     }
     c.vaciar(&mut out).unwrap();
+    let mut l = crate::limitador::Limitador::nuevo(a);
+    let (mut limitado, mut cola) = (Vec::new(), Vec::new());
+    l.procesar(&out, &mut limitado);
+    l.vaciar(&mut cola);
+    limitado.extend_from_slice(&cola);
     let mut v = Vec::new();
-    crate::contratos::cuantizar_i32(&out, &mut v);
+    crate::contratos::cuantizar_i32(&limitado, &mut v);
     v
 }
 
@@ -924,7 +933,7 @@ fn pico_sin_margen(pcm: &[f64], de: u32, a: u32) -> f64 {
 }
 
 #[test]
-fn margen_de_1_db_evita_recortar_los_picos_entre_muestras() {
+fn margen_predeterminado_evita_recortar_los_picos_entre_muestras() {
     // Cuadrada de 1 kHz limitada en banda (armónicos impares bajo 20 kHz) normalizada a un
     // pico de muestra de −0.01 dBFS: como un master muy comprimido. Entre muestras pasa de 0 dBFS.
     let fs = 44_100u32;
@@ -944,40 +953,70 @@ fn margen_de_1_db_evita_recortar_los_picos_entre_muestras() {
     let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
     esperar_fin(&s, h);
-    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"), "con −1 dB no debe recortarse");
+    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"), "con −3 dB no debe recortarse");
     comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&pcm, SOXR, fs, 384_000), "con margen");
     let foto = s.foto();
-    assert_eq!(foto["remuestreo"]["margen_db"], -1.0);
-    // Pico medido en f64 tras SoXR y el margen: el de antes menos 1 dB, sin recortes
-    let esperado_db = 20.0 * pico.log10() - 1.0;
+    assert_eq!(foto["remuestreo"]["margen_db"], -3.0);
+    assert_eq!(foto["remuestreo"]["margen_pedido_db"], -3.0);
+    assert_eq!(foto["remuestreo"]["limitador"], true);
+    assert_eq!(foto["remuestreo"]["muestras_limitadas"], 0, "bajo el techo el limitador no toca nada");
+    // Pico medido en f64 tras SoXR y el margen: el de antes menos 3 dB, sin recortes
+    let esperado_db = 20.0 * pico.log10() - 3.0;
     let medido = foto["remuestreo"]["pico_dbfs"].as_f64().unwrap();
     assert!((medido - esperado_db).abs() < 0.01, "pico {medido:.3} dBFS, se esperaba {esperado_db:.3}");
     assert!(medido < 0.0);
     assert_eq!(foto["remuestreo"]["muestras_saturadas"], 0);
     assert_eq!(foto["metricas"]["nivel"]["muestras_saturadas"], 0);
     assert!((foto["metricas"]["nivel"]["pico_dbfs"].as_f64().unwrap() - medido).abs() < 1e-9, "una sola pista: sesión = pista");
-    assert!(foto["conversiones"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("Margen de −1.0 dB")));
+    let conv = foto["conversiones"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert!(conv.iter().any(|c| c.starts_with("Margen de −3.0 dB")), "{conv:?}");
+    assert!(conv.iter().any(|c| c.starts_with("Limitador suave de pico real")), "{conv:?}");
 }
 
 #[test]
-fn si_aun_se_recorta_queda_registrado() {
+fn el_limitador_evita_recortar_el_peor_caso() {
     // Cuadrada SIN limitar en banda a escala completa: el peor caso sintético (+3 dBFS
-    // entre muestras). −1 dB no alcanza y el recorte debe quedar en el diagnóstico.
+    // entre muestras). El margen de −3 dB no alcanza del todo: el limitador baja lo que
+    // pasa del techo, sin recortar.
     let a = wav_cuadrada(44_100, 20_000, 44);
     let pico = pico_sin_margen(&decodificado_f64(&a, "wav"), 44_100, 384_000);
     eprintln!("Pico de la cuadrada sin limitar: {:+.2} dBFS", 20.0 * pico.log10());
-    assert!(pico > 10f64.powf(1.0 / 20.0));
+    assert!(20.0 * pico.log10() - 3.0 > crate::limitador::TECHO_DBFS, "con el margen aún pasa del techo");
     let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
     let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"));
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let foto = s.foto();
+    assert_eq!(foto["remuestreo"]["muestras_saturadas"], 0);
+    let limitadas = foto["remuestreo"]["muestras_limitadas"].as_u64().unwrap();
+    assert!(limitadas > 0);
+    assert_eq!(foto["metricas"]["nivel"]["muestras_limitadas"].as_u64().unwrap(), limitadas);
+    let pico_db = foto["remuestreo"]["pico_dbfs"].as_f64().unwrap();
+    assert!(pico_db <= crate::limitador::TECHO_DBFS + 1e-6, "pico final {pico_db:.2} dBFS");
+    let previo = foto["remuestreo"]["pico_previo_dbfs"].as_f64().unwrap();
+    assert!((previo - (20.0 * pico.log10() - 3.0)).abs() < 0.01, "pico antes del limitador {previo:.2} dBFS");
+}
+
+#[test]
+fn sin_limitador_ni_margen_el_recorte_queda_registrado() {
+    let a = wav_cuadrada(44_100, 20_000, 45);
+    let pico = pico_sin_margen(&decodificado_f64(&a, "wav"), 44_100, 384_000);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let mut p = pedir_rg(ModoRg::Apagado, None).unwrap();
+    p.margen_db = 0.0;
+    p.limitador = false;
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav").con_ganancia(Some(p)), Some(48_000));
     esperar_fin(&s, h);
     assert!(codigos(&s).contains(&"MUESTRAS_SATURADAS"));
     assert_eq!(s.estado(), EstadoPipeline::Completado, "recortar no interrumpe la reproducción");
     let foto = s.foto();
-    let en_pista = foto["remuestreo"]["muestras_saturadas"].as_u64().unwrap();
-    assert!(en_pista > 0);
-    assert_eq!(foto["metricas"]["nivel"]["muestras_saturadas"].as_u64().unwrap(), en_pista);
+    assert_eq!(foto["remuestreo"]["margen_db"], 0.0);
+    assert_eq!(foto["remuestreo"]["limitador"], false);
+    assert!(foto["remuestreo"]["muestras_saturadas"].as_u64().unwrap() > 0);
+    assert_eq!(foto["remuestreo"]["muestras_limitadas"], 0);
     let pico_db = foto["remuestreo"]["pico_dbfs"].as_f64().unwrap();
-    assert!((pico_db - (20.0 * pico.log10() - 1.0)).abs() < 0.01, "pico {pico_db:.2} dBFS");
+    assert!((pico_db - 20.0 * pico.log10()).abs() < 0.01, "pico {pico_db:.2} dBFS");
 }
 
 // ---------- Plan calculado en segundo plano (la app no bloquea su interfaz) ----------
@@ -1024,7 +1063,7 @@ fn archivo_rg(nombre: &str) -> Vec<u8> {
 }
 
 fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
-    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis })
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true })
 }
 
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
@@ -1110,8 +1149,9 @@ fn rg_va_antes_del_margen_y_del_remuestreo() {
     let analisis = Analisis { pista_lufs: -14.0, pista_pico: Some(0.7), album_lufs: None, album_pico: None };
     let (reg, h) = arrancar(&s, fuente(1, a, "wav").con_ganancia(pedir_rg(ModoRg::Pista, Some(analisis))), Some(48_000));
     esperar_fin(&s, h);
-    // ReplayGain → margen −1 dB → SoXR 44.1 → 48 kHz → 32 bits
-    comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&con_rg, SOXR, 44_100, 48_000), "RG antes del margen y de SoXR");
+    // ReplayGain −4 dB → margen (−3 pedido: ReplayGain ya baja más, queda 0) → SoXR → limitador → 32 bits
+    comparar(&reg.lock().unwrap()[0].consumido, &remuestreado_con(&con_rg, SOXR, 44_100, 48_000, 0.0), "RG antes del margen y de SoXR");
+    assert_eq!(s.foto()["remuestreo"]["margen_db"], 0.0, "ReplayGain −4 dB ya cubre el margen de −3");
     let c = s.foto()["conversiones"].clone();
     let textos: Vec<&str> = c.as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
     let i_rg = textos.iter().position(|t| t.starts_with("ReplayGain")).unwrap();

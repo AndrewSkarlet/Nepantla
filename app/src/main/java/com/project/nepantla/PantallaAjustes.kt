@@ -210,6 +210,38 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
                 }
+                // ----- Margen antes de remuestrear y limitador (corrección 3) -----
+                Text("Margen antes de remuestrear", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 4.dp))
+                Text(textoMargen(AjustesAudio.margenRemuestreo), style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 6.dp))
+                Slider(
+                    value = AjustesAudio.margenRemuestreo.toFloat(),
+                    onValueChange = { AjustesAudio.cambiarMargenRemuestreo(it.toDouble()) },
+                    valueRange = MARGEN_MINIMO_DB.toFloat()..0f,
+                    steps = 17 // pasos de 0.5 dB
+                )
+                Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Limitador suave de picos", style = MaterialTheme.typography.bodyLarge)
+                        Text("Después del remuestreo, baja con suavidad lo que pasaría de −0.3 dBFS en lugar de recortarlo",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = AjustesAudio.limitadorSuave, onCheckedChange = { AjustesAudio.cambiarLimitadorSuave(it) })
+                }
+                Text(
+                    "Solo cuando Core remuestrea: baja la señal antes de SoXR para que los picos entre muestras no saturen. " +
+                        "Si ReplayGain ya la baja, se aplica solo lo que falte. Sin remuestreo la salida no se toca.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                if (AjustesAudio.margenRemuestreo != MARGEN_PREDETERMINADO_DB || !AjustesAudio.limitadorSuave) {
+                    TextButton(onClick = {
+                        AjustesAudio.cambiarMargenRemuestreo(MARGEN_PREDETERMINADO_DB)
+                        AjustesAudio.cambiarLimitadorSuave(true)
+                    }) { Text("Volver a −3 dB con limitador") }
+                }
                 // ----- ReplayGain (bloque 4) -----
                 Text("ReplayGain", style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))

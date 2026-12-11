@@ -17,16 +17,24 @@ pub const CANALES: usize = 2;
 /// Margen antes de remuestrear (dB, en f64). SoXR reconstruye la señal entre muestras y
 /// puede dar picos sobre 0 dBFS (también en FLAC de masters muy comprimidos); en entero de
 /// 32 bits eso se recortaría. Ajustable cuando se mida cuánto hace falta.
-pub const MARGEN_REMUESTREO_DB: f64 = -1.0;
+pub const MARGEN_PREDETERMINADO_DB: f64 = -3.0;
+/// El ajuste va de 0 a −9 dB en pasos de 0.5 dB
+pub const MARGEN_MINIMO_DB: f64 = -9.0;
 
-/// Factor lineal del margen (−1 dB ≈ 0.891)
-pub fn factor_margen() -> f64 {
-    10f64.powf(MARGEN_REMUESTREO_DB / 20.0)
+/// Margen que de verdad se aplica: si ReplayGain ya baja la señal, solo lo que falte
+/// (no se suman). ReplayGain positivo no cuenta.
+pub fn margen_efectivo(pedido_db: f64, replaygain_db: f64) -> f64 {
+    let pedido = if pedido_db.is_finite() { pedido_db.clamp(MARGEN_MINIMO_DB, 0.0) } else { MARGEN_PREDETERMINADO_DB };
+    (pedido - replaygain_db.min(0.0)).min(0.0)
 }
 
-/// Texto para las conversiones de la pista
-pub fn texto_margen() -> String {
-    format!("Margen de {:.1} dB antes de remuestrear (picos entre muestras)", MARGEN_REMUESTREO_DB).replace('-', "−")
+/// Factor lineal de una ganancia en dB
+pub fn factor_db(db: f64) -> f64 {
+    10f64.powf(db / 20.0)
+}
+
+pub fn texto_margen(db: f64) -> String {
+    format!("Margen de {:.1} dB antes de remuestrear (picos entre muestras)", db).replace('-', "−")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -449,8 +457,18 @@ mod pruebas {
     }
 
     #[test]
-    fn margen_de_menos_1_db() {
-        assert!((factor_margen() - 0.891_250_938).abs() < 1e-9);
-        assert_eq!(texto_margen(), "Margen de −1.0 dB antes de remuestrear (picos entre muestras)");
+    fn margen_ajustable_y_replaygain() {
+        assert!((factor_db(-1.0) - 0.891_250_938).abs() < 1e-9);
+        assert_eq!(texto_margen(-3.0), "Margen de −3.0 dB antes de remuestrear (picos entre muestras)");
+        // Sin ReplayGain: el pedido, acotado a 0..−9 dB
+        assert_eq!(margen_efectivo(-3.0, 0.0), -3.0);
+        assert_eq!(margen_efectivo(-12.0, 0.0), -9.0);
+        assert_eq!(margen_efectivo(2.0, 0.0), 0.0);
+        // ReplayGain ya baja: solo lo que falta
+        assert_eq!(margen_efectivo(-3.0, -1.0), -2.0);
+        assert_eq!(margen_efectivo(-3.0, -6.0), 0.0);
+        // ReplayGain positivo no cuenta
+        assert_eq!(margen_efectivo(-3.0, 2.5), -3.0);
+        assert_eq!(margen_efectivo(f64::NAN, 0.0), MARGEN_PREDETERMINADO_DB);
     }
 }

@@ -17,6 +17,7 @@ pub mod generador;
 pub mod diagnostico;
 pub mod remuestreo;
 pub mod replaygain;
+pub mod limitador;
 pub mod salida;
 pub mod sesion;
 #[cfg(test)]
