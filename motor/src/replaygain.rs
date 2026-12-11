@@ -540,6 +540,7 @@ pub fn analizar(
     fuente: Box<dyn symphonia::core::io::MediaSource>,
     extension: &str,
     parar: &std::sync::atomic::AtomicBool,
+    esperar: &dyn Fn() -> bool,
 ) -> Result<ResultadoAnalisis, crate::contratos::ErrorMotor> {
     use crate::contratos::ErrorMotor;
     use crate::decodificador::{self, Entrega, FinDecodificacion};
@@ -559,6 +560,10 @@ pub fn analizar(
     let mut error: Option<String> = None;
     let fin = decodificador::decodificar(&mut abierto, &metricas, parar, &buscar, |e| {
         let Entrega::Audio(m, c) = e else { return true };
+        // Revisión del motor: mientras suena algo pesado (DSD, APE) el análisis se espera
+        while esperar() && !parar.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
         if medidor.is_none() {
             canales = c;
             match EbuR128::new(c as u32, frecuencia, Mode::I | Mode::TRUE_PEAK | Mode::SAMPLE_PEAK) {
@@ -840,7 +845,7 @@ mod pruebas {
         // EBU Tech 3341: seno estéreo de 1 kHz con pico de −23 dBFS = −23 LUFS
         let parar = std::sync::atomic::AtomicBool::new(false);
         for (amplitud, esperado) in [(10f64.powf(-23.0 / 20.0), -23.0), (0.5, -6.02)] {
-            let r = analizar(Box::new(Cursor::new(wav_seno(48_000, 3, amplitud))), "wav", &parar).unwrap();
+            let r = analizar(Box::new(Cursor::new(wav_seno(48_000, 3, amplitud))), "wav", &parar, &|| false).unwrap();
             assert!((r.lufs - esperado).abs() < 0.1, "{amplitud}: {} LUFS (se esperaban {esperado})", r.lufs);
             assert!((r.pico_muestra - amplitud).abs() < 1e-3, "pico de muestra {}", r.pico_muestra);
             assert!(r.pico_real >= r.pico_muestra - 1e-9 && r.pico_real < amplitud * 1.01, "pico real {}", r.pico_real);
@@ -852,7 +857,7 @@ mod pruebas {
     fn analisis_del_flac_sin_etiquetas_y_su_ganancia() {
         let bytes = std::fs::read(format!("{}/pruebas/replaygain/sin_rg.flac", env!("CARGO_MANIFEST_DIR"))).unwrap();
         let parar = std::sync::atomic::AtomicBool::new(false);
-        let r = analizar(Box::new(Cursor::new(bytes)), "flac", &parar).unwrap();
+        let r = analizar(Box::new(Cursor::new(bytes)), "flac", &parar, &|| false).unwrap();
         assert!(r.lufs > -40.0 && r.lufs < -10.0, "{} LUFS", r.lufs);
         // Con ese análisis, la ganancia lleva el archivo a −18 LUFS
         let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0,
@@ -866,7 +871,24 @@ mod pruebas {
     #[test]
     fn analisis_de_silencio_no_inventa_sonoridad() {
         let parar = std::sync::atomic::AtomicBool::new(false);
-        let e = analizar(Box::new(Cursor::new(wav_seno(48_000, 1, 0.0))), "wav", &parar).unwrap_err();
+        let e = analizar(Box::new(Cursor::new(wav_seno(48_000, 1, 0.0))), "wav", &parar, &|| false).unwrap_err();
         assert_eq!(e.codigo, "SIN_SONORIDAD");
+    }
+
+    /// Revisión del motor: mientras `esperar` dice que sí, el análisis no avanza; se puede cancelar
+    #[test]
+    fn el_analisis_espera_y_se_cancela() {
+        use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+        let parar = AtomicBool::new(false);
+        let preguntas = AtomicU32::new(0);
+        // Espera durante las primeras preguntas y luego sigue: termina bien
+        let esperar = || preguntas.fetch_add(1, Relaxed) < 3;
+        let r = analizar(Box::new(Cursor::new(wav_seno(48_000, 1, 0.5))), "wav", &parar, &esperar);
+        assert!(r.is_ok());
+        assert!(preguntas.load(Relaxed) >= 3);
+        // Esperando para siempre, pero cancelado: vuelve con ANALISIS_CANCELADO
+        parar.store(true, Relaxed);
+        let e = analizar(Box::new(Cursor::new(wav_seno(48_000, 1, 0.5))), "wav", &parar, &|| true).unwrap_err();
+        assert_eq!(e.codigo, "ANALISIS_CANCELADO");
     }
 }

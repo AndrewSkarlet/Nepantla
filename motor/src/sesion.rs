@@ -2414,6 +2414,13 @@ impl Sesion {
         )
     }
 
+    /// ¿Lo que suena es pesado de decodificar (DSD, APE)? El análisis de sonoridad se espera
+    pub fn es_pesada(&self) -> bool {
+        self.con_datos(|d| d.origen.as_ref().and_then(|o| o.codec.clone()))
+            .flatten()
+            .is_some_and(|c| c == "DSD" || c.contains("Monkey"))
+    }
+
     /// ¿Debe estar avanzando? (no en pausa ni terminada)
     pub fn deberia_avanzar(&self) -> bool {
         let e = self.estado();

@@ -541,8 +541,12 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSon
             use std::os::fd::FromRawFd;
             // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor (se cierra al soltar el File)
             let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
-            let parar = std::sync::atomic::AtomicBool::new(false);
-            match replaygain::analizar(Box::new(archivo), &extension, &parar) {
+            // Revisión del motor: prioridad baja, se puede cancelar y espera mientras suena
+            // algo pesado (DSD, APE)
+            sesion::bajar_prioridad();
+            ANALISIS_PARAR.store(false, Relaxed);
+            let esperar = || sesion_actual().is_some_and(|s| s.deberia_avanzar() && s.es_pesada());
+            match replaygain::analizar(Box::new(archivo), &extension, &ANALISIS_PARAR, &esperar) {
                 Ok(r) => serde_json::to_string(&r).unwrap_or_else(|e| error_json("JSON", &e.to_string())),
                 Err(e) => error_json(e.codigo, &e.mensaje),
             }
@@ -551,6 +555,14 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSon
         { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
     });
     a_java(&mut env, texto)
+}
+
+/// Cancela el análisis de sonoridad en curso (vuelve con ANALISIS_CANCELADO)
+static ANALISIS_PARAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarAnalisis(_env: JNIEnv, _yo: JObject) {
+    ANALISIS_PARAR.store(true, Relaxed);
 }
 
 /// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
