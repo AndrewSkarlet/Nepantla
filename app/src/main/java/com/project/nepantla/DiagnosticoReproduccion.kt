@@ -532,9 +532,13 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
         d.registrar("REPRODUCCION", NivelDiag.INFO, codigo, "Cambio de pista ($motivo)", origen,
             datos = datosCancion(mediaItem).put("motivo", motivo).put("pista_anterior", anterior ?: JSONObject.NULL),
             pista = mediaItem?.mediaId)
-        // Instantánea cuando el motor ya abrió la nueva canción
-        principal.postDelayed({ if (d.activo) instantaneaDiferida() }, 1500)
+        // Instantánea cuando el motor ya abrió la nueva canción. Con saltos rápidos solo
+        // cuenta la última (bloque 7: antes se tomaban todas seguidas en el hilo principal)
+        principal.removeCallbacks(instantaneaPendiente)
+        principal.postDelayed(instantaneaPendiente, 1500)
     }
+
+    private val instantaneaPendiente = Runnable { if (d.activo) instantaneaDiferida() }
 
     private fun instantaneaDiferida() {
         val ctx = d.contextoApp ?: return
