@@ -415,6 +415,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             val nivelSesion = m?.optJSONObject("nivel")
             add("ReplayGain" to textoGanancia(foto.optJSONObject("ganancia")))
             add("Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion))
+            add("Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion))
             add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
         }
         errorInicio?.let { add("Error al iniciar" to it) }
@@ -566,7 +567,8 @@ private fun Pipeline(foto: JSONObject?) {
         Filas("Nivel antes de convertir a 32 bits (medido en f64)", listOf(
             "Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion),
             etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion),
-            "Margen" to (remPista?.decimalONulo("margen_db")?.let { textoDbfs(it).replace(" dBFS", " dB") + " antes de SoXR" } ?: "Sin remuestreo: sin margen")
+            "Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion),
+            "Margen" to textoMargenAplicado(remPista)
         ))
     }
     foto?.optJSONArray("conversiones")?.takeIf { it.length() > 0 }?.let { c ->

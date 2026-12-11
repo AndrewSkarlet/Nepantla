@@ -59,10 +59,13 @@ detener y la pista siguiente lista).
 | `SALIDA_REINTENTO` | Android rechazó baja latencia: se reintentó sin FAST. |
 | `ESPERA_LIBERACION_SALIDA` | Se esperó (ms) a que Android liberara la salida directa anterior antes de abrir otra. |
 | `MUESTRAS_SATURADAS` | Una pista traía muestras sobre escala completa: se recortaron al convertir a 32 bits. |
-| `remuestreo.margen_db` | Ganancia en f64 antes de remuestrear (−1.0 dB, constante `MARGEN_REMUESTREO_DB`): evita recortar los picos entre muestras que genera SoXR. null si no hay remuestreo. También aparece en `conversiones`. |
+| `remuestreo.margen_db` | Margen efectivo en f64 antes de remuestrear (dB). Se ajusta de 0 a −9 dB, −3 por defecto (`margen_db` de la petición de ganancia). Si ReplayGain ya baja la señal, es solo lo que falte del pedido. null si no hay remuestreo. También aparece en `conversiones`. |
+| `remuestreo.margen_pedido_db` | El margen pedido en Ajustes. |
+| `remuestreo.limitador` | Limitador suave de pico real después del remuestreo (techo −0.3 dBFS, anticipación 1.5 ms; a menos de 176.4 kHz también detecta picos entre muestras con interpolación 4×). null sin remuestreo. |
+| `remuestreo.muestras_limitadas`, `remuestreo.pico_previo_dbfs` | Muestras (por canal) a las que el limitador bajó la ganancia, y el pico tras el remuestreo antes del limitador. |
 | `PLAN_RECIBIDO` | La app calculó el plan en segundo plano y la sesión lo recibió (ms de espera) antes de abrir la salida. |
 | `PLAN_NO_LLEGO` | El plan no llegó en 3 s: la sesión siguió sin plan (frecuencia del archivo o del mezclador). |
 | `remuestreo.muestras_saturadas`, `remuestreo.pico`, `remuestreo.pico_dbfs` | De la pista que suena: muestras recortadas y pico, medidos en f64 justo antes de convertir a 32 bits (después de SoXR y del margen si hay remuestreo). Solo lectura. |
-| `metricas.nivel` | Lo mismo para toda la sesión: `muestras_saturadas` (suma), `pico` y `pico_dbfs` (máximo). Va en el informe exportado. |
+| `metricas.nivel` | Lo mismo para toda la sesión: `muestras_saturadas` y `muestras_limitadas` (sumas), `pico` y `pico_dbfs` (máximo). Va en el informe exportado. |
 | `ganancia` (foto) / `remuestreo.ganancia` | ReplayGain de la pista que suena: `modo` (`ALBUM`/`PISTA`/`APAGADO`), `origen` (`ETIQUETA_ALBUM`, `ETIQUETA_PISTA`, `ANALISIS_ALBUM`, `ANALISIS_PISTA`, `NINGUNO`, `APAGADO`), `ganancia_db` aplicada, `base_db` (fuente llevada a la referencia), `preamp_db`, `referencia_lufs`, `pico` conocido, `limitada_por_pico`, `tiene_etiquetas`, `fuente`. Se aplica en f64 antes del margen y del remuestreo. |
 | `GANANCIA_APLICADA` | Al configurar cada pista: la ganancia de ReplayGain y su origen (o por qué no hay). |

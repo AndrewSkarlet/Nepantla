@@ -265,10 +265,29 @@ pub struct PeticionGanancia {
     pub referencia_lufs: f64,
     #[serde(default)]
     pub analisis: Option<Analisis>,
+    /// Margen antes de remuestrear (corrección 3 de 0.12.0): 0..−9 dB, −3 por defecto
+    #[serde(default = "margen_por_defecto")]
+    pub margen_db: f64,
+    /// Limitador suave de pico real después del remuestreo (en lugar de recortar)
+    #[serde(default = "si")]
+    pub limitador: bool,
 }
 
 fn referencia_por_defecto() -> f64 {
     REFERENCIA_RG2_LUFS
+}
+
+fn margen_por_defecto() -> f64 {
+    crate::remuestreo::MARGEN_PREDETERMINADO_DB
+}
+
+fn si() -> bool {
+    true
+}
+
+/// Margen y limitador de una pista (los de la petición, o los predeterminados)
+pub fn etapa_de(p: Option<&PeticionGanancia>) -> (f64, bool) {
+    p.map(|p| (p.margen_db, p.limitador)).unwrap_or((margen_por_defecto(), true))
 }
 
 /// De dónde salió la ganancia aplicada
@@ -558,7 +577,7 @@ mod pruebas {
     }
 
     fn pedir(modo: ModoRg) -> PeticionGanancia {
-        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None }
+        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true }
     }
 
     fn rg(pista: f64, pico_p: f64, album: Option<f64>, pico_a: Option<f64>) -> EtiquetasRg {
@@ -709,7 +728,7 @@ mod pruebas {
         assert!(r.lufs > -40.0 && r.lufs < -10.0, "{} LUFS", r.lufs);
         // Con ese análisis, la ganancia lleva el archivo a −18 LUFS
         let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0,
-            analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }) };
+            analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }), margen_db: -3.0, limitador: true };
         let g = decidir(&EtiquetasRg::vacias(), Some(&p));
         assert_eq!(g.origen, Origen::AnalisisPista);
         let esperado = (-18.0 - r.lufs).min(-20.0 * r.pico_real.log10());

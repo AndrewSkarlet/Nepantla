@@ -43,13 +43,30 @@ val REFERENCIAS_RG = listOf(-23.0, -18.0, -16.0, -14.0)
 const val REFERENCIA_RG_PREDETERMINADA = -18.0
 
 // Petición por pista para Core (JSON de replaygain::PeticionGanancia)
-fun peticionGanancia(modo: ModoRg, preampDb: Double, referenciaLufs: Double, analisis: JSONObject?): String =
+// Lleva también el margen antes de remuestrear y el limitador (corrección 3): son la etapa
+// de ganancia de Core además de ReplayGain
+fun peticionGanancia(
+    modo: ModoRg, preampDb: Double, referenciaLufs: Double, analisis: JSONObject?,
+    margenDb: Double = MARGEN_PREDETERMINADO_DB, limitador: Boolean = true
+): String =
     JSONObject().apply {
         put("modo", modo.clave)
         put("preamp_db", preampDb.coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX))
         put("referencia_lufs", referenciaLufs)
         analisis?.let { put("analisis", it) }
+        put("margen_db", margenDb.coerceIn(MARGEN_MINIMO_DB, 0.0))
+        put("limitador", limitador)
     }.toString()
+
+// ---------- Margen antes de remuestrear (corrección 3 de 0.12.0) ----------
+const val MARGEN_PREDETERMINADO_DB = -3.0
+const val MARGEN_MINIMO_DB = -9.0
+
+// Pasos de 0.5 dB entre 0 y −9
+fun redondearMargen(v: Double): Double = (Math.round(v * 2) / 2.0).coerceIn(MARGEN_MINIMO_DB, 0.0)
+
+fun textoMargen(db: Double): String =
+    if (db == 0.0) "0 dB (sin margen)" else String.format(java.util.Locale.US, "%.1f dB", db).replace('-', '−')
 
 // Sonoridad de un álbum: media de potencia ponderada por duración. null si no hay pistas.
 fun sonoridadAlbum(pistas: List<Pair<Double, Long>>): Double? {
@@ -136,7 +153,8 @@ object Sonoridad {
 
     // Petición de ReplayGain de una pista: ajustes actuales y su análisis si lo hay
     fun peticion(mediaId: Long?, album: String?): String =
-        peticionGanancia(AjustesAudio.modoRg, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album))
+        peticionGanancia(AjustesAudio.modoRg, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
+            AjustesAudio.margenRemuestreo, AjustesAudio.limitadorSuave)
 
     private fun analisisJson(mediaId: Long?, album: String?): JSONObject? {
         val m = mediaId?.let { medidas[it] } ?: return null

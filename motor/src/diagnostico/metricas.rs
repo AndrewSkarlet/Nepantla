@@ -125,6 +125,8 @@ pub struct Metricas {
     pub errores_fatales: AtomicU64,
     // Nivel antes de convertir a entero de 32 bits (toda la sesión)
     pub muestras_saturadas: AtomicU64,
+    /// Muestras a las que el limitador suave bajó la ganancia (corrección 3)
+    pub muestras_limitadas: AtomicU64,
     /// Pico absoluto en f64 (bits de un f64 positivo: su orden como entero es el mismo)
     pub pico_salida_bits: AtomicU64,
 }
@@ -153,7 +155,7 @@ impl Metricas {
             subdesbordamientos_backend: AtomicI64::new(-1),
             frames_pendientes_al_final: AtomicI64::new(-1),
             ms_inicializacion: z(), errores_recuperables: z(), errores_fatales: z(),
-            muestras_saturadas: z(), pico_salida_bits: z(),
+            muestras_saturadas: z(), muestras_limitadas: z(), pico_salida_bits: z(),
         }
     }
 
@@ -341,6 +343,7 @@ impl Metricas {
                 let pico = f64::from_bits(self.pico_salida_bits.load(Relaxed));
                 FotoNivel {
                     muestras_saturadas: self.muestras_saturadas.load(Relaxed),
+                    muestras_limitadas: self.muestras_limitadas.load(Relaxed),
                     pico: if pico > 0.0 { Some(pico) } else { None },
                     pico_dbfs: a_dbfs(pico),
                 }
@@ -367,6 +370,8 @@ pub struct FotoMetricas {
 #[derive(Clone, Debug, Serialize)]
 pub struct FotoNivel {
     pub muestras_saturadas: u64,
+    /// Muestras que bajó el limitador suave (no se recortaron)
+    pub muestras_limitadas: u64,
     /// Pico absoluto (1.0 = escala completa); null si aún no hay audio
     pub pico: Option<f64>,
     pub pico_dbfs: Option<f64>,

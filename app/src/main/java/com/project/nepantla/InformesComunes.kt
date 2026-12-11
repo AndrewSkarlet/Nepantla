@@ -142,6 +142,22 @@ fun textoDbfs(v: Double?): String =
 fun textoMuestrasSaturadas(pista: JSONObject?, sesion: JSONObject?): String =
     "Pista: ${pista?.optLong("muestras_saturadas") ?: 0} · Sesión: ${sesion?.optLong("muestras_saturadas") ?: 0}"
 
+// Limitador suave (corrección 3): solo existe cuando Core remuestrea
+fun textoMuestrasLimitadas(pista: JSONObject?, sesion: JSONObject?): String {
+    if (pista == null || pista.isNull("limitador")) return "Sin limitador (no hay remuestreo)"
+    if (!pista.optBoolean("limitador")) return "Limitador apagado"
+    return "Pista: ${pista.optLong("muestras_limitadas")} · Sesión: ${sesion?.optLong("muestras_limitadas") ?: 0}" +
+        (pista.decimalONulo("pico_previo_dbfs")?.let { " · pico antes del limitador ${textoDbfs(it)}" } ?: "")
+}
+
+// «−3.0 dB antes de SoXR (pedido −3.0)» o, si ReplayGain ya baja, lo que falta
+fun textoMargenAplicado(pista: JSONObject?): String {
+    val efectivo = pista?.decimalONulo("margen_db") ?: return "Sin remuestreo: sin margen"
+    val pedido = pista.decimalONulo("margen_pedido_db")
+    return textoDbfs(efectivo).replace(" dBFS", " dB") + " antes de SoXR" +
+        if (pedido != null && pedido != efectivo) " (pedido ${textoDbfs(pedido).replace(" dBFS", " dB")}; ReplayGain ya baja el resto)" else ""
+}
+
 fun textoPicoSalida(pista: JSONObject?, sesion: JSONObject?): String =
     "Pista: ${textoDbfs(pista?.decimalONulo("pico_dbfs"))} · Sesión: ${textoDbfs(sesion?.decimalONulo("pico_dbfs"))}"
 
