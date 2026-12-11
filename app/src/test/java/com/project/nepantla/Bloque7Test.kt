@@ -176,20 +176,37 @@ class PerfilEficienteTest {
 // Pruebas de la #7.20: el mismo dispositivo vuelve antes de 30 s; play en el altavoz
 class ReconexionSalidaTest {
     @Test
-    fun elMismoVuelveATiempo() {
+    fun microcorteSigueSonando() {
         val r = ReconexionSalida()
         r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 1_000)
         org.junit.Assert.assertTrue(r.pausaPorDesconexion)
-        org.junit.Assert.assertFalse("otro dispositivo", r.reconectado("Galaxy Buds", 8, 5_000))
-        org.junit.Assert.assertTrue(r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 20_000))
-        org.junit.Assert.assertFalse("solo una vez", r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 21_000))
+        assertEquals("otro dispositivo", ReconexionSalida.Reconexion.NO, r.reconectado("Galaxy Buds", 8, 2_000))
+        assertEquals(ReconexionSalida.Reconexion.SEGUIR, r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 1_000 + RECONEXION_MICROCORTE_MS))
+        assertEquals("solo una vez", ReconexionSalida.Reconexion.NO, r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 3_000))
+    }
+
+    @Test
+    fun entre5y30sQuedaEnPausa() {
+        val r = ReconexionSalida()
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
+        assertEquals(ReconexionSalida.Reconexion.EN_PAUSA, r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, RECONEXION_MICROCORTE_MS + 1))
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
+        assertEquals(ReconexionSalida.Reconexion.EN_PAUSA, r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, RECONEXION_MAXIMA_MS))
+    }
+
+    @Test
+    fun microcorteConPausaDelUsuarioQuedaEnPausa() {
+        val r = ReconexionSalida()
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
+        r.ordenDelUsuario()
+        assertEquals(ReconexionSalida.Reconexion.EN_PAUSA, r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 2_000))
     }
 
     @Test
     fun despuesDe30sYaNo() {
         val r = ReconexionSalida()
         r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
-        org.junit.Assert.assertFalse(r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, 31_000))
+        assertEquals(ReconexionSalida.Reconexion.NO, r.reconectado("EarPods", ReglaSalida.USB_DIADEMA, RECONEXION_MAXIMA_MS + 1))
     }
 
     @Test
@@ -201,6 +218,8 @@ class ReconexionSalidaTest {
         org.junit.Assert.assertFalse("en otros audífonos no", r.avisarAltavoz(ReglaSalida.AUDIFONOS_CABLE, 2_000))
         org.junit.Assert.assertTrue(r.avisarAltavoz(ReglaSalida.ALTAVOZ, 2_000))
         org.junit.Assert.assertFalse(r.avisarAltavoz(ReglaSalida.ALTAVOZ, 3_000))
+        r.desconectado("EarPods", ReglaSalida.USB_DIADEMA, 0)
+        org.junit.Assert.assertFalse("pasados los 10 min", r.avisarAltavoz(ReglaSalida.ALTAVOZ, AVISO_ALTAVOZ_MS + 1))
     }
 
     @Test
