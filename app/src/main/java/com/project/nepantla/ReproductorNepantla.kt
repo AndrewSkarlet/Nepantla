@@ -190,16 +190,45 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // 4 veces por segundo mientras suena; 1 vez por segundo en pausa (solo vigila que
     // la salida siga viva: la posición no avanza); nada si no hay sesión propia. Se
     // reactiva al arrancar una sesión y al reanudar (activarSondeo).
+    // Revisión de la #7.20: pedir el estado a Core y leer su JSON tardaba 35–100 ms en el
+    // hilo principal (G8). Ahora lo hace este hilo; el principal solo procesa el resultado.
+    private val hiloSondeo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-sondeo") }
+    // Cada activarSondeo empieza una cadena nueva; un resultado de otra cadena no reprograma
+    private var cadenaSondeo = 0L
+
     private val sondeo: Runnable = object : Runnable {
         override fun run() {
-            MedidorHiloPrincipal.medir("sondeo_motor") { revisarMotor() }
-            // revisarMotor pudo arrancar otra sesión (y activar el sondeo): una sola cadena
-            principal.removeCallbacks(this)
-            intervaloSondeo(sesionPropia, playWhenReady, pantallaApagada && !DiagnosticoReproduccion.activo)?.let { principal.postDelayed(this, it) }
+            val cadena = cadenaSondeo
+            val pedida = sesionPropia
+            if (pedida < 0) return
+            val grabando = DiagnosticoReproduccion.activo
+            // (tras liberar, el hilo ya no acepta tareas: se ignora)
+            runCatching {
+                hiloSondeo.execute {
+                    // Grabando: la foto completa y los eventos (la grabación los usa); si no, la ligera
+                    val eventos = if (grabando) DiagnosticoReproduccion.leerEventosMotor() else null
+                    val e = if (grabando) MotorNepantla.estado() else MotorNepantla.estadoLigero()
+                    principal.post {
+                        if (liberado) return@post
+                        val (procesar, seguir) = resultadoSondeo(cadena, cadenaSondeo, pedida, sesionPropia)
+                        if (!seguir) return@post
+                        // Si la sesión cambió mientras tanto, este estado ya no vale
+                        if (procesar) {
+                            MedidorHiloPrincipal.medir("sondeo_motor") {
+                                eventos?.let { DiagnosticoReproduccion.registrarEventosMotor(it) }
+                                e?.let { revisarMotor(it) }
+                            }
+                        }
+                        intervaloSondeo(sesionPropia, playWhenReady, pantallaApagada && !DiagnosticoReproduccion.activo)
+                            ?.let { principal.postDelayed(this, it) }
+                    }
+                }
+            }
         }
     }
 
     private fun activarSondeo() {
+        cadenaSondeo++
         principal.removeCallbacks(sondeo)
         principal.post(sondeo)
     }
@@ -224,13 +253,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarGanancia = { principal.post { if (sesionPropia >= 0 && !liberado) reiniciarActual("AJUSTE_REPLAYGAIN") } }
     }
 
-    private fun revisarMotor() {
+    // En el hilo principal, con el estado que trajo el hilo de sondeo
+    private fun revisarMotor(e: org.json.JSONObject) {
         if (sesionPropia < 0) return
-        // Solo mientras se graba un diagnóstico (si no, no cuesta nada)
-        DiagnosticoReproduccion.reenviarEventosMotor()
-        // Grabando: la foto completa (la grabación la usa); si no, la ligera
-        val grabando = DiagnosticoReproduccion.activo
-        val e = (if (grabando) MotorNepantla.estado() else MotorNepantla.estadoLigero()) ?: return
         val sesion = e.optLong("sesion", -1)
         if (sesion != sesionPropia) {
             // Otra parte de la app (p. ej. el Laboratorio) tomó el motor
@@ -852,6 +877,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         Sonoridad.cancelar()
         cerrarSesion("LIBERADO")
         hiloMotor.shutdown()
+        hiloSondeo.shutdown()
         RutaSalidaActual.limpiar()
         runCatching { context.unregisterReceiver(receptorRuido) }
         runCatching { context.unregisterReceiver(receptorPantalla) }
@@ -859,6 +885,12 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return Futures.immediateVoidFuture()
     }
 }
+
+// Qué hacer con un estado que trajo el hilo de sondeo: (procesarlo, seguir la cadena). Un
+// resultado de una cadena vieja no hace nada; si la sesión cambió, no se procesa pero la
+// cadena sigue (revisión de la #7.20)
+internal fun resultadoSondeo(cadena: Long, cadenaActual: Long, sesionPedida: Long, sesionActual: Long): Pair<Boolean, Boolean> =
+    (cadena == cadenaActual && sesionPedida == sesionActual) to (cadena == cadenaActual)
 
 // Cada cuánto se consulta al motor: 250 ms sonando, 1 s en pausa, nunca sin sesión propia
 internal const val SONDEO_SONANDO_MS = 250L

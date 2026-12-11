@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -119,7 +120,7 @@ object DiagnosticoReproduccion {
     }
     private var tarea: ScheduledFuture<*>? = null
     // Último evento del registro del motor ya reenviado
-    private var ultimoEventoMotor = 0L
+    @Volatile private var ultimoEventoMotor = 0L
 
     // ¿Hay que producir eventos? (barato: una lectura volátil)
     val activo: Boolean get() = activa != null
@@ -175,8 +176,16 @@ object DiagnosticoReproduccion {
     // Reenvía los eventos nuevos del registro del motor (lo llama el sondeo del reproductor)
     fun reenviarEventosMotor() {
         if (activa == null) return
+        registrarEventosMotor(leerEventosMotor() ?: return)
+    }
+
+    // En un hilo de fondo (sondeo del reproductor): pide a Core los eventos nuevos
+    fun leerEventosMotor(): JSONArray? = if (activa == null) null else runCatching { MotorNepantla.eventos(ultimoEventoMotor) }.getOrNull()
+
+    // En el hilo principal: los registra (resuelve el token de la pista)
+    fun registrarEventosMotor(nuevos: JSONArray) {
+        if (activa == null) return
         runCatching {
-            val nuevos = MotorNepantla.eventos(ultimoEventoMotor)
             for (i in 0 until nuevos.length()) {
                 val e = nuevos.getJSONObject(i)
                 ultimoEventoMotor = maxOf(ultimoEventoMotor, e.optLong("id"))
