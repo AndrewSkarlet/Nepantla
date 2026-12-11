@@ -31,6 +31,8 @@ pub struct Descripcion {
     pub formato_muestra: String,
     pub conversion: String,
     pub duracion_frames: Option<u64>,
+    /// Posiciones de los canales (bits de Position, en orden); vacío = por cantidad
+    pub posiciones: Vec<u64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +134,7 @@ impl Ape {
             formato_muestra,
             conversion,
             duracion_frames: Some(i.total_samples),
+            posiciones: Vec::new(),
         };
         let bytes = (i.bytes_per_sample as usize).max(1);
         Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize }), desc))
@@ -208,6 +211,7 @@ extern "C" {
     fn WavpackGetBytesPerSample(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetNumChannels(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetMode(wpc: *mut ContextoWv) -> c_int;
+    fn WavpackGetChannelMask(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetErrorMessage(wpc: *mut ContextoWv) -> *mut c_char;
     fn WavpackGetLibraryVersionString() -> *const c_char;
 }
@@ -357,6 +361,12 @@ impl WavPack {
             formato_muestra,
             conversion,
             duracion_frames: if total >= 0 { Some(total as u64) } else { None },
+            // La máscara de WavPack es la de WAVE: los mismos bits que Position
+            posiciones: {
+                let m = unsafe { WavpackGetChannelMask(ctx) } as u32 as u64;
+                let p = crate::contratos::posiciones_de_mascara(m);
+                if p.len() == canales.max(1) as usize { p } else { Vec::new() }
+            },
         };
         let escala = 1.0 / (1u64 << (bytes.clamp(1, 4) as u32 * 8 - 1)) as f64;
         Ok((Box::new(WavPack {

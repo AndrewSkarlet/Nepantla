@@ -343,6 +343,8 @@ pub struct CabeceraDsd {
     pub datos: u64,
     /// DSF: posición del ID3v2 (0 = sin etiquetas)
     pub metadatos: u64,
+    /// Posiciones de los canales (DSF las declara por tipo); vacío = por cantidad
+    pub posiciones: Vec<u64>,
 }
 
 pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), ErrorMotor> {
@@ -360,7 +362,7 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
     let tam_fmt = u64_le(f)?;
     let _version = u32_le(f)?;
     let id_formato = u32_le(f)?;
-    let _tipo_canales = u32_le(f)?;
+    let tipo_canales = u32_le(f)?;
     let canales = u32_le(f)? as usize;
     let frecuencia = u32_le(f)?;
     let bits_muestra = u32_le(f)?;
@@ -378,7 +380,18 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
     }
     let _tam_datos = u64_le(f)?;
     let datos = tam_dsd + tam_fmt + 12;
-    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos }, bloque.max(1)))
+    use crate::contratos::{BL, BR, FC, FL, FR, LFE};
+    // Tipos de canal de DSF (especificación de Sony)
+    let posiciones = match tipo_canales {
+        3 => vec![FL, FR, FC],
+        4 => vec![FL, FR, BL, BR],
+        5 => vec![FL, FR, FC, LFE],
+        6 => vec![FL, FR, FC, BL, BR],
+        7 => vec![FL, FR, FC, LFE, BL, BR],
+        _ => Vec::new(),
+    };
+    let posiciones = if posiciones.len() == canales { posiciones } else { Vec::new() };
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque.max(1)))
 }
 
 fn u32_be(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
@@ -450,7 +463,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
         return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin frecuencia, canales o datos"));
     }
     let bits_canal = tam_datos / canales as u64 * 8;
-    Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0 }, id3))
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new() }, id3))
 }
 
 pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
@@ -478,6 +491,7 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
         conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en f64 (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz)",
             cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0),
         duracion_frames: Some(frames),
+        posiciones: cab.posiciones.clone(),
     };
     Ok((Box::new(d), desc))
 }

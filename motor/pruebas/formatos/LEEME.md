@@ -7,3 +7,6 @@
   de las pruebas del crate `ape-decoder` (MIT OR Apache-2.0,
   https://github.com/OMBS-IO/ape-decoder, tests/fixtures).
 - DSD (DSF/DFF): se generan en las pruebas con un modulador sigma-delta.
+- `cinco1.flac`, `cinco1.ogg`: 5.1 con un tono por canal (FL 200 Hz, FR 300, FC 400, LFE 50,
+  envolventes 600 / 700; seno de ffmpeg a 1/8), para el downmix ITU.
+- `../tono_ac3.mka`: AC-3 (códec que Core no decodifica) para la prueba de error.
