@@ -153,6 +153,7 @@ fn busqueda_exacta(nombre: &str, referencia: &str) {
         match e {
             Entrega::Audio(x, _) => salida.extend_from_slice(x),
             Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Convertido(_) => {}
         }
         true
     }, |_, _, _| {});
@@ -243,6 +244,7 @@ fn dsd_busca_exacto() {
             match e {
                 Entrega::Audio(x, _) => salida.extend_from_slice(x),
                 Entrega::Busqueda { .. } => salida.clear(),
+                Entrega::Convertido(_) => {}
             }
             true
         }, |_, _, _| {});

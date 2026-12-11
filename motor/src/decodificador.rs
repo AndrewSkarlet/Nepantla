@@ -72,6 +72,58 @@ pub struct Abierto {
     pub relleno_codificador: Option<u32>,
     /// Posiciones de los canales en el orden del bloque (bits de Position); vacío = por cantidad
     pub posiciones: Vec<u64>,
+    /// Frames del archivo ya entregados (sigue contando entre la predecodificación y la
+    /// decodificación: el aviso de archivo truncado los necesita todos)
+    pub posicion: u64,
+    /// Primer tramo ya decodificado al preparar la pista (bloque 7, punto 2)
+    pub preludio: Option<Preludio>,
+}
+
+/// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
+#[derive(Default)]
+pub struct Preludio {
+    /// Bloques tal como los entregó el decodificador (muestras entrelazadas, canales)
+    pub bloques: Vec<(Vec<f64>, usize)>,
+    /// Avisos del decodificador durante la predecodificación (se publican al usarse)
+    pub avisos: Vec<(&'static str, Nivel, String)>,
+    /// Si la predecodificación terminó en error, se informa al llegar a ese punto
+    pub fin: Option<FinDecodificacion>,
+    /// Los bloques ya convertidos por la sesión (en lugar de `bloques`)
+    pub convertido: Vec<f64>,
+}
+
+impl Preludio {
+    pub fn frames(&self) -> u64 {
+        self.bloques.iter().map(|(m, c)| (m.len() / (*c).max(1)) as u64).sum()
+    }
+}
+
+/// Decodifica por adelantado al menos `frames_min` frames (o hasta el final) y los deja en
+/// `abierto.preludio`; el decodificador queda listo para seguir desde ahí. Usa sus propias
+/// métricas (la pista aún no suena y puede cancelarse): se suman al usarla.
+/// `seguir` permite cancelar (pista reemplazada).
+pub fn predecodificar(abierto: &mut Abierto, frames_min: u64, parar: &AtomicBool, seguir: impl Fn() -> bool) -> Metricas {
+    let metricas = Metricas::nuevas();
+    let mut p = abierto.preludio.take().unwrap_or_default();
+    let mut frames = p.frames();
+    let sin_busqueda = AtomicU64::new(SIN_BUSQUEDA);
+    let mut suficiente = false;
+    let mut avisos = Vec::new();
+    let fin = decodificar_en_linea(abierto, &metricas, parar, &sin_busqueda, |e| {
+        if let Entrega::Audio(m, c) = e {
+            p.bloques.push((m.to_vec(), c));
+            frames += (m.len() / c.max(1)) as u64;
+        }
+        suficiente = frames >= frames_min;
+        !suficiente && seguir()
+    }, |c, n, t| avisos.push((c, n, t)));
+    p.avisos.extend(avisos);
+    // Al final del archivo, el decodificador lo vuelve a ver al seguir; un error se guarda
+    if !suficiente && matches!(fin, FinDecodificacion::ErrorFatal(_) | FinDecodificacion::ErrorLectura(_)) {
+        p.fin = Some(fin);
+    }
+    abierto.preludio = Some(p);
+    metricas
 }
 
 pub enum Lector {
@@ -86,6 +138,9 @@ pub enum Entrega<'a> {
     Audio(&'a [f64], usize),
     /// Se buscó una posición: lo que siga empieza en `ms` (descartar lo anterior)
     Busqueda { ms: u64 },
+    /// Primer tramo que la sesión ya convirtió al preparar la pista (f64 estéreo a la
+    /// frecuencia de salida): sale primero, mientras el decodificador sigue en su hilo
+    Convertido(&'a [f64]),
 }
 
 /// Valor de `buscar` cuando no hay búsqueda pendiente
@@ -177,7 +232,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones,
+        posiciones, posicion: 0, preludio: None,
     })
 }
 
@@ -243,7 +298,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones,
+        posiciones: d.posiciones, posicion: 0, preludio: None,
     })
 }
 
@@ -407,6 +462,22 @@ pub fn decodificar(
     mut aviso: impl FnMut(&'static str, Nivel, String),
 ) -> FinDecodificacion {
     let frecuencia = abierto.info.frecuencia.unwrap_or(48_000).max(1) as f64;
+    // Primer tramo decodificado al preparar la pista (bloque 7, punto 2): sale primero
+    let mut preludio = abierto.preludio.take().unwrap_or_default();
+    for (c, n, t) in preludio.avisos.drain(..) {
+        aviso(c, n, t);
+    }
+    if let Some(fin) = preludio.fin.take() {
+        // La predecodificación ya encontró un error: lo legible suena y se informa
+        for (m, c) in &preludio.bloques {
+            for trozo in m.chunks(FRAMES_POR_TROZO * (*c).max(1)) {
+                if parar.load(Relaxed) || !entregar(Entrega::Audio(trozo, *c)) {
+                    return FinDecodificacion::Detenido;
+                }
+            }
+        }
+        return fin;
+    }
     let cola = std::sync::Mutex::new(EstadoCola { objetivo_s: ADELANTO_MINIMO_S, ..Default::default() });
     let senal = std::sync::Condvar::new();
     let cortar = AtomicBool::new(false);
@@ -450,6 +521,8 @@ pub fn decodificar(
                         desde = Instant::now();
                         !cortar.load(Relaxed)
                     }
+                    // El decodificador en línea nunca entrega audio ya convertido
+                    Entrega::Convertido(_) => !cortar.load(Relaxed),
                 }
             }, |codigo, nivel, texto| {
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
@@ -473,6 +546,27 @@ pub fn decodificar(
             senal.notify_all();
             FinDecodificacion::Detenido
         };
+        // Mientras el decodificador sigue en su hilo, sale lo que ya estaba decodificado
+        // (una búsqueda o detener lo interrumpen: lo atiende el ciclo de abajo)
+        for trozo in preludio.convertido.chunks(FRAMES_POR_TROZO * 2) {
+            if buscar.load(Relaxed) != SIN_BUSQUEDA || parar.load(Relaxed) {
+                break;
+            }
+            if !entregar(Entrega::Convertido(trozo)) {
+                return detener();
+            }
+        }
+        'preludio: for (m, c) in &preludio.bloques {
+            for trozo in m.chunks(FRAMES_POR_TROZO * (*c).max(1)) {
+                if buscar.load(Relaxed) != SIN_BUSQUEDA || parar.load(Relaxed) {
+                    break 'preludio;
+                }
+                if !entregar(Entrega::Audio(trozo, *c)) {
+                    return detener();
+                }
+            }
+        }
+        drop(preludio);
         // true mientras se espera la marca de una búsqueda pedida (lo anterior se tira)
         let mut esperando_busqueda = false;
         loop {
@@ -569,8 +663,7 @@ fn decodificar_en_linea(
     let Lector::Symphonia { formato, decodificador } = &mut abierto.lector else { unreachable!() };
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
-    // Posición (en frames del archivo) del siguiente frame que se entregará
-    let mut posicion: u64 = 0;
+    // Posición (en frames del archivo) del siguiente frame que se entregará: abierto.posicion
     // Frames a recortar al inicio tras una búsqueda precisa
     let mut recortar: u64 = 0;
     let mut ventana_frames = 0u64;
@@ -589,7 +682,7 @@ fn decodificar_en_linea(
                     let req = s.required_ts.get().max(0) as u64;
                     let act = s.actual_ts.get().max(0) as u64;
                     recortar = req.saturating_sub(act);
-                    posicion = req;
+                    abierto.posicion = req;
                     let ms = match (abierto.base_tiempo, frecuencia) {
                         (Some(tb), _) => tb.calc_time(s.required_ts).map(|t| t.as_millis().max(0) as u64).unwrap_or(objetivo),
                         (None, f) if f > 0 => req * 1000 / f,
@@ -609,7 +702,7 @@ fn decodificar_en_linea(
             Ok(Some(p)) => p,
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
-                let obtenidos = posicion;
+                let obtenidos = abierto.posicion;
                 // La duración del contenedor incluye el retardo y el relleno del codificador
                 // (p. ej. el pre-skip de Opus), que se recortan al decodificar
                 let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
@@ -623,7 +716,7 @@ fn decodificar_en_linea(
             }
             // 0.6: un fin de archivo inesperado es un archivo cortado
             Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
-                let obtenidos = posicion;
+                let obtenidos = abierto.posicion;
                 return FinDecodificacion::ArchivoIncompleto {
                     esperados: abierto.info.duracion_frames.unwrap_or(obtenidos),
                     obtenidos,
@@ -700,7 +793,7 @@ fn decodificar_en_linea(
             inicio = quitar as usize * canales;
             metricas.frames_recortados_busqueda.fetch_add(quitar, Relaxed);
         }
-        posicion += frames - (inicio / canales) as u64;
+        abierto.posicion += frames - (inicio / canales) as u64;
         if inicio < muestras.len() && !entregar(Entrega::Audio(&muestras[inicio..], canales)) {
             return FinDecodificacion::Detenido;
         }
@@ -723,7 +816,6 @@ fn decodificar_propio(
     let Lector::Propio(fuente) = &mut abierto.lector else { unreachable!() };
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
-    let mut posicion: u64 = 0;
     let (mut ventana_frames, mut ventana_ns) = (0u64, 0u64);
     loop {
         if parar.load(Relaxed) {
@@ -734,7 +826,7 @@ fn decodificar_propio(
             let frame = if frecuencia > 0 { objetivo * frecuencia / 1000 } else { 0 };
             match fuente.buscar(frame) {
                 Ok(real) => {
-                    posicion = real;
+                    abierto.posicion = real;
                     let ms = (real * 1000).checked_div(frecuencia).unwrap_or(objetivo);
                     aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms"));
                     if !entregar(Entrega::Busqueda { ms }) {
@@ -749,6 +841,7 @@ fn decodificar_propio(
         match fuente.siguiente(&mut muestras) {
             Ok(true) => {}
             Ok(false) => {
+                let posicion = abierto.posicion;
                 return match declarados {
                     Some(esperados) if posicion + esperados / 200 < esperados => {
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos: posicion }
@@ -758,6 +851,7 @@ fn decodificar_propio(
             }
             Err(e) => {
                 // Un bloque ilegible al final se trata como archivo cortado; antes, como error
+                let posicion = abierto.posicion;
                 return match declarados {
                     Some(esperados) if posicion > 0 && posicion < esperados => {
                         aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Bloque ilegible: {e}"));
@@ -787,7 +881,7 @@ fn decodificar_propio(
             ventana_frames = 0;
             ventana_ns = 0;
         }
-        posicion += frames;
+        abierto.posicion += frames;
         if !muestras.is_empty() && !entregar(Entrega::Audio(&muestras, canales)) {
             return FinDecodificacion::Detenido;
         }
@@ -904,6 +998,7 @@ mod pruebas {
         let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |e| {
             match e {
                 Entrega::Busqueda { ms } => busquedas.push(ms),
+                Entrega::Convertido(_) => {}
                 Entrega::Audio(m, c) => { if primera.is_none() { primera = Some(m[0]); } frames += (m.len() / c) as u64; }
             }
             true
