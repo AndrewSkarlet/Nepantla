@@ -419,7 +419,8 @@ pub fn decodificar(
         let (cola, senal, cortar, buscar_interno) = (&cola, &senal, &cortar, &buscar_interno);
         let hilo = std::thread::Builder::new().name("nepantla-decodificador".into()).spawn_scoped(ambito, move || {
             let mut desde = Instant::now();
-            let fin = decodificar_en_linea(abierto, metricas, parar, buscar_interno, |e| {
+            // Un pánico del decodificador no debe dejar a la sesión esperando: se vuelve error
+            let fin = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| decodificar_en_linea(abierto, metricas, parar, buscar_interno, |e| {
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                 match e {
                     Entrega::Audio(m, c) => {
@@ -455,6 +456,11 @@ pub fn decodificar(
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                 g.mensajes.push_back(Mensaje::Aviso(codigo, nivel, texto));
                 senal.notify_all();
+            }))).unwrap_or_else(|p| {
+                let texto = p.downcast_ref::<String>().cloned()
+                    .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+                    .unwrap_or_else(|| "pánico sin mensaje".into());
+                FinDecodificacion::ErrorFatal(format!("Error interno del decodificador: {texto}"))
             });
             let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
             g.fin = Some(fin);
@@ -724,7 +730,7 @@ fn decodificar_propio(
             match fuente.buscar(frame) {
                 Ok(real) => {
                     posicion = real;
-                    let ms = if frecuencia > 0 { real * 1000 / frecuencia } else { objetivo };
+                    let ms = (real * 1000).checked_div(frecuencia).unwrap_or(objetivo);
                     aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms"));
                     if !entregar(Entrega::Busqueda { ms }) {
                         return FinDecodificacion::Detenido;

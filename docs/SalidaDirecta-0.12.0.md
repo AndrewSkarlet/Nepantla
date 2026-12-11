@@ -320,6 +320,33 @@ La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SAL
 
 **Abrir archivo.** Laboratorio › Resumen › «Abrir archivo» reproduce con Core cualquier archivo elegido con el selector de Android, sin pasar por la biblioteca. Usa el mismo plan, ReplayGain y margen que «Probar».
 
+## Bloque 6: estabilidad y rendimiento
+
+**Paquetes enormes** (APE Extra High / Insane: más de 1 000 000 de frames por paquete, más de 1 s para decodificar cada uno).
+- El decodificador trabaja en su propio hilo con adelanto adaptativo: al menos 2 s de audio, o 2.5 veces el paquete más lento medido.
+- La sesión recibe trozos de 4 096 frames como máximo, así que margen, SoXR, limitador y búfer nunca ven un paquete entero.
+
+**Sesiones atoradas.**
+- Un vigilante declara `SESION_ATORADA` si no hay avance en 8 s fuera de pausa. La pista se salta con un aviso.
+- Una sesión que terminó mal no deja su salida AAudio para la siguiente.
+- Detener espera al hilo de la sesión 3 s como máximo; si no termina, registra `HILO_NO_TERMINO`.
+
+**DSD por etapas.**
+- A: de 1 bit a 705.6 kHz (352.8 kHz en DSD64) con tablas por byte que caben en la caché L1: 22 KB en DSD128, antes 147 KB.
+- B: media banda ×2, polifásica.
+- C: el filtro fino 30/100 kHz.
+- Misma respuesta (plana a 20 kHz, −100 dB o menos desde 100 kHz) y mismo nivel.
+
+Medición en la PC (misma máquina, alternando versiones):
+
+| | Antes | Ahora |
+|---|---|---|
+| DSD64 | 91× | 115× |
+| DSD128 | 44× | 64× |
+| DSD256 | 21× | 56× |
+
+En el teléfono la mejora debería ser mayor por la caché: hay que medirla allí (Laboratorio › Rendimiento). CI publica esta tabla en el resumen de cada compilación.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
