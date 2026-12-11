@@ -8,13 +8,14 @@ static ccrw2_t FFT_CACHE_CCRW;
 
 void LSX_INIT_FFT_CACHE(void)
 {
+  /* Nepantla (bloque 7): dos hilos pueden llegar aquí a la vez; se inicia con el candado */
   if (FFT_LEN >= 0)
     return;
-  assert(LSX_FFT_BR == NULL);
-  assert(LSX_FFT_SC == NULL);
-  assert(FFT_LEN == -1);
   ccrw2_init(FFT_CACHE_CCRW);
-  FFT_LEN = 0;
+  ccrw2_become_writer(FFT_CACHE_CCRW);
+  if (FFT_LEN < 0)
+    FFT_LEN = 0;
+  ccrw2_cease_writing(FFT_CACHE_CCRW);
 }
 
 void LSX_CLEAR_FFT_CACHE(void)

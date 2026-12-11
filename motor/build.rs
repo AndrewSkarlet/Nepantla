@@ -11,7 +11,8 @@ fn main() {
         c.file(format!("{dir}/{f}"));
         println!("cargo:rerun-if-changed={dir}/{f}");
     }
-    println!("cargo:rerun-if-changed={dir}/soxr-config.h");
+    // Toda la carpeta: también los encabezados (ccrw2.h, fft4g_cache.h…)
+    println!("cargo:rerun-if-changed={dir}");
     c.compile("soxr");
 
     // libwavpack (BSD): solo C, sin cmake ni bindgen (bloque 5a)

@@ -554,3 +554,37 @@ mod calidad_384 {
         }
     }
 }
+
+/// Bloque 7: SoXR en varios hilos a la vez (la sesión y la preparación de la siguiente). La
+/// caché de tablas FFT de libsoxr es global: sin candados de verdad salía basura de vez en cuando.
+#[cfg(test)]
+mod hilos_soxr {
+    use super::*;
+
+    fn convertir(r: Remuestreador, de: u32, a: u32) -> Vec<f64> {
+        let x: Vec<f64> = (0..de as usize / 2).flat_map(|i| { let v = 0.4 * (i as f64 * 0.031).sin(); [v, -v] }).collect();
+        let mut c = crear(r, de, a).unwrap().unwrap();
+        let mut y = Vec::new();
+        for b in x.chunks(3000) {
+            c.procesar(b, &mut y).unwrap();
+        }
+        c.vaciar(&mut y).unwrap();
+        y
+    }
+
+    #[test]
+    fn varios_hilos_dan_lo_mismo_que_uno() {
+        let casos: Vec<(Remuestreador, u32, u32)> = [
+            (CalidadSoxr::MuyAlta, 44_100, 384_000), (CalidadSoxr::Alta, 48_000, 384_000),
+            (CalidadSoxr::MuyAlta, 352_800, 384_000), (CalidadSoxr::MuyAlta, 96_000, 44_100),
+            (CalidadSoxr::Alta, 22_050, 352_800), (CalidadSoxr::MuyAlta, 192_000, 48_000),
+        ].into_iter().map(|(q, de, a)| (Remuestreador::Soxr { calidad: q, fase: FaseSoxr::Lineal, empinado: true }, de, a)).collect();
+        let referencia: Vec<Vec<f64>> = casos.iter().map(|&(r, de, a)| convertir(r, de, a)).collect();
+        for _ in 0..3 {
+            let hilos: Vec<_> = casos.iter().cloned().map(|(r, de, a)| std::thread::spawn(move || convertir(r, de, a))).collect();
+            for (h, esperado) in hilos.into_iter().zip(&referencia) {
+                assert!(h.join().unwrap() == *esperado, "un hilo dio otro resultado");
+            }
+        }
+    }
+}
