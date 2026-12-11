@@ -72,9 +72,9 @@ impl SeccionDsp {
 /// Limitaciones conocidas de esta versión (siempre van en el informe)
 pub fn limitaciones_base() -> Vec<String> {
     vec![
-        "DSP no implementado: el audio pasa sin procesamiento".into(),
+        "Procesamiento de Core: solo ReplayGain, el margen antes de remuestrear, el limitador suave (con remuestreo) y el downmix multicanal (ITU-R BS.775); sin ecualizador".into(),
         "Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito".into(),
-        "Multicanal sin downmix: con más de 2 canales se usan solo los 2 primeros".into(),
+        "Opus multicanal (más de 2 canales), DSD comprimido (DST), DoP y WavPack DSD no se soportan todavía".into(),
         "Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android".into(),
         "La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento".into(),
         "No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API".into(),

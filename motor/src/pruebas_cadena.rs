@@ -1237,3 +1237,44 @@ fn dsd_va_a_la_frecuencia_del_plan() {
         assert!(foto["origen"]["formato_muestra"].as_str().unwrap().starts_with("DSD64"));
     }
 }
+
+/// Amplitud del tono `hz` en un canal de una salida estéreo i32
+fn amplitud_tono(consumido: &[i32], canal: usize, frecuencia: u32, hz: f64) -> f64 {
+    let v: Vec<f64> = consumido.chunks_exact(2).map(|f| f[canal] as f64 / 2_147_483_648.0).collect();
+    let v = &v[v.len() / 10..v.len() * 9 / 10];
+    let w = 2.0 * std::f64::consts::PI * hz / frecuencia as f64;
+    let (s, c) = v.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, x)| (s + x * (w * i as f64).sin(), c + x * (w * i as f64).cos()));
+    2.0 * (s * s + c * c).sqrt() / v.len() as f64
+}
+
+/// Bloque 5a: 5.1 → estéreo con coeficientes ITU según las posiciones del archivo
+/// (FLAC 5.1(side): FL 200 Hz, FR 300, FC 400, LFE 50, SL 600, SR 700; seno de 1/8)
+#[test]
+fn downmix_itu_de_5_1_por_posiciones() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos");
+    let n = 1.0 + std::f64::consts::SQRT_2; // 1 + √½ + √½
+    let (a, r) = (0.125, std::f64::consts::FRAC_1_SQRT_2);
+    for (archivo, tolerancia) in [("cinco1.flac", 0.002), ("cinco1.ogg", 0.006)] {
+        let ext = archivo.rsplit('.').next().unwrap();
+        let s = sin_remuestreo();
+        let (reg, h) = arrancar(&s, fuente(1, std::fs::read(base.join(archivo)).unwrap(), ext), Some(48_000));
+        esperar_fin(&s, h);
+        let foto = s.foto();
+        let conv = foto["conversiones"].to_string();
+        // FLAC y Vorbis declaran 5.1 con envolventes traseros (BL BR): mismo coeficiente que los laterales
+        assert!(conv.contains("5.1 (FL FR FC LFE BL BR) → estéreo: downmix ITU-R BS.775"), "{archivo}: {conv}");
+        assert!(conv.contains("LFE descartado") && conv.contains("normalizado −7.66 dB"), "{conv}");
+        assert!(codigos(&s).contains(&"DOWNMIX_MULTICANAL"));
+        assert_eq!(foto["origen"]["posiciones_canales"], "FL FR FC LFE BL BR");
+        let c = &reg.lock().unwrap()[0].consumido;
+        let medir = |canal, hz| amplitud_tono(c, canal, 48_000, hz);
+        // Izquierda: FL + √½·FC + √½·SL; derecha: FR + √½·FC + √½·SR; LFE en ninguna
+        for (canal, propio, envolvente, ajeno, ajeno_env) in [(0, 200.0, 600.0, 300.0, 700.0), (1, 300.0, 700.0, 200.0, 600.0)] {
+            assert!((medir(canal, propio) - a / n).abs() < tolerancia, "{archivo} {canal}: frontal {:.4}", medir(canal, propio));
+            assert!((medir(canal, 400.0) - a * r / n).abs() < tolerancia, "{archivo} {canal}: centro {:.4}", medir(canal, 400.0));
+            assert!((medir(canal, envolvente) - a * r / n).abs() < tolerancia, "{archivo} {canal}: envolvente {:.4}", medir(canal, envolvente));
+            assert!(medir(canal, ajeno) < tolerancia && medir(canal, ajeno_env) < tolerancia, "{archivo} {canal}: el otro lado se cuela");
+            assert!(medir(canal, 50.0) < tolerancia, "{archivo} {canal}: LFE {:.4}", medir(canal, 50.0));
+        }
+    }
+}

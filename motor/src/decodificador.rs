@@ -70,6 +70,8 @@ pub struct Abierto {
     /// el motor nunca los inventa.
     pub retardo_codificador: Option<u32>,
     pub relleno_codificador: Option<u32>,
+    /// Posiciones de los canales en el orden del bloque (bits de Position); vacío = por cantidad
+    pub posiciones: Vec<u64>,
 }
 
 pub enum Lector {
@@ -143,6 +145,10 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
     let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
     let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
     let canales = p.channels.as_ref().map(|c| c.count() as u16);
+    let posiciones = match &p.channels {
+        Some(symphonia::core::audio::Channels::Positioned(m)) => crate::contratos::posiciones_de_mascara(m.bits()),
+        _ => Vec::new(),
+    };
     let frecuencia = p.sample_rate;
     let duracion_frames = elegida.num_frames;
     let biblioteca = biblioteca_de(codec.as_deref());
@@ -157,6 +163,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         bits,
         canales,
         distribucion: DistribucionCanales::desde_cantidad(canales),
+        posiciones_canales: texto_posiciones(&posiciones),
         duracion_ms: match (duracion_frames, frecuencia) {
             (Some(n), Some(f)) if f > 0 => Some(n * 1000 / f as u64),
             _ => None,
@@ -171,6 +178,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
+        posiciones,
     })
 }
 
@@ -210,6 +218,10 @@ fn biblioteca_de(codec: Option<&str>) -> String {
     }
 }
 
+fn texto_posiciones(p: &[u64]) -> Option<String> {
+    if p.is_empty() { None } else { Some(p.iter().map(|&x| crate::contratos::nombre_posicion(x)).collect::<Vec<_>>().join(" ")) }
+}
+
 fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
     let (propio, d) = crate::propios::abrir(tipo, fuente)?;
     let info = InfoOrigen {
@@ -221,6 +233,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         bits: d.bits,
         canales: Some(d.canales),
         distribucion: DistribucionCanales::desde_cantidad(Some(d.canales)),
+        posiciones_canales: texto_posiciones(&d.posiciones),
         duracion_ms: d.duracion_frames.filter(|_| d.frecuencia > 0).map(|n| n * 1000 / d.frecuencia as u64),
         duracion_frames: d.duracion_frames,
         pista_seleccionada: None,
@@ -231,6 +244,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain: Default::default(), peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
+        posiciones: d.posiciones,
     })
 }
 

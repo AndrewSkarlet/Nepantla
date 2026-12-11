@@ -850,6 +850,8 @@ struct PistaConfigurada {
     /// Margen pedido (dB) y limitador: solo actúan con remuestreo
     margen_pedido_db: f64,
     limitador: bool,
+    /// Más de 2 canales: downmix ITU a estéreo (bloque 5a)
+    downmix: Option<crate::contratos::Downmix>,
 }
 
 impl PistaConfigurada {
@@ -915,14 +917,22 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         duracion_frames: info.duracion_frames,
     };
     let mut conversiones = vec![info.conversion_pcm.clone().unwrap_or_else(|| "Decodificado a Float64".into())];
+    let mut downmix = None;
     match PoliticaCanales::para(canales_origen) {
         PoliticaCanales::MonoDuplicado => conversiones.push("Mono → estéreo (canal duplicado)".into()),
-        PoliticaCanales::MulticanalReducido => {
-            conversiones.push(format!("{canales_origen} canales → 2 (solo los 2 primeros, sin downmix)"));
-            s.evento(Modulo::Pcm, Nivel::Advertencia, codigo::MULTICANAL_REDUCIDO,
-                format!("El archivo tiene {canales_origen} canales; se reproducen solo los 2 primeros (sin downmix). Puede faltar audio de los demás canales."),
-                Some(json!({"canales_origen": canales_origen})));
-            s.con_datos(|d| d.limitaciones_extra.push(format!("Una pista descartó {} canales del archivo", canales_origen - 2)));
+        PoliticaCanales::DownmixItu => {
+            // Por las posiciones que declara el archivo; si no, la distribución habitual de WAV
+            let pos = if abierto.posiciones.len() == canales_origen {
+                abierto.posiciones.clone()
+            } else {
+                crate::contratos::posiciones_por_cantidad(canales_origen)
+            };
+            let d = crate::contratos::Downmix::para(&pos);
+            conversiones.push(d.descripcion.clone());
+            s.evento(Modulo::Pcm, Nivel::Info, codigo::DOWNMIX_MULTICANAL, d.descripcion.clone(),
+                Some(json!({"canales_origen": canales_origen, "normalizacion_db": d.normalizacion_db,
+                    "posiciones": pos.iter().map(|&p| crate::contratos::nombre_posicion(p)).collect::<Vec<_>>()})));
+            downmix = Some(d);
         }
         PoliticaCanales::EstereoDirecto => {}
     }
@@ -940,7 +950,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
     conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
-    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador }
+    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix }
 }
 
 /// Margen y limitador (corrección 3): solo con remuestreo. Si ReplayGain ya baja la
@@ -1133,6 +1143,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let mut retardo_medido = false;
     // ReplayGain en f64 (antes del margen y del remuestreo); 1.0 = ninguna
     let rg = p.ganancia.factor();
+    let downmix = &p.downmix;
     // Con remuestreo: margen en f64 antes de SoXR para que los picos entre muestras no se recorten
     let margen = crate::remuestreo::factor_db(p.margen_efectivo_db());
     // ...y el limitador suave después, en lugar de recortar en seco al pasar a 32 bits
@@ -1184,7 +1195,10 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     return true;
                 }
             };
-            a_estereo(muestras, canales, &mut estereo);
+            match downmix {
+                Some(d) if canales == d.canales() => d.aplicar(muestras, &mut estereo),
+                _ => { a_estereo(muestras, canales, &mut estereo); }
+            }
             if rg != 1.0 {
                 for v in estereo.iter_mut() {
                     *v *= rg;

@@ -69,3 +69,12 @@ detener y la pista siguiente lista).
 | `metricas.nivel` | Lo mismo para toda la sesión: `muestras_saturadas` y `muestras_limitadas` (sumas), `pico` y `pico_dbfs` (máximo). Va en el informe exportado. |
 | `ganancia` (foto) / `remuestreo.ganancia` | ReplayGain de la pista que suena: `modo` (`ALBUM`/`PISTA`/`APAGADO`), `origen` (`ETIQUETA_ALBUM`, `ETIQUETA_PISTA`, `ANALISIS_ALBUM`, `ANALISIS_PISTA`, `NINGUNO`, `APAGADO`), `ganancia_db` aplicada, `base_db` (fuente llevada a la referencia), `preamp_db`, `referencia_lufs`, `pico` conocido, `limitada_por_pico`, `tiene_etiquetas`, `fuente`. Se aplica en f64 antes del margen y del remuestreo. |
 | `GANANCIA_APLICADA` | Al configurar cada pista: la ganancia de ReplayGain y su origen (o por qué no hay). |
+
+## Bloque 5a: formatos y canales
+
+| Campo / evento | Qué es |
+|---|---|
+| `origen.decodificador` | Quién decodifica: `Symphonia 0.6.1`, `libopus (adaptador de Symphonia)`, `ape-decoder 0.3 (Rust)`, `libwavpack 5.6.0` o `DSD → PCM de Nepantla Core (…)`. |
+| `origen.posiciones_canales` | Posiciones que declara el archivo («FL FR FC LFE BL BR»); null si solo se conoce la cantidad. |
+| `DOWNMIX_MULTICANAL` | Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (centro y envolventes −3 dB, centro trasero −6 dB, LFE descartado), normalizado para no saturar (5.1: −7.66 dB). Reemplaza a `MULTICANAL_REDUCIDO`. |
+| DSD | `origen.frecuencia` es la del PCM tras el diezmado (352.8 o 384 kHz); `origen.formato_muestra` dice el DSD y su frecuencia de 1 bit. |

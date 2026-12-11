@@ -133,6 +133,8 @@ pub struct InfoOrigen {
     pub bits: Option<u32>,
     pub canales: Option<u16>,
     pub distribucion: DistribucionCanales,
+    /// Posiciones de los canales («FL FR FC LFE BL BR»), si el archivo las declara
+    pub posiciones_canales: Option<String>,
     pub duracion_ms: Option<u64>,
     pub duracion_frames: Option<u64>,
     /// Id de la pista elegida (la predeterminada del archivo)
@@ -257,7 +259,7 @@ pub fn categoria_error(codigo: &str) -> &'static str {
 pub enum PoliticaCanales {
     #[serde(rename = "MONO_DUPLICADO")] MonoDuplicado,
     #[serde(rename = "ESTEREO_DIRECTO")] EstereoDirecto,
-    #[serde(rename = "MULTICANAL_REDUCIDO_SIN_DOWNMIX")] MulticanalReducido,
+    #[serde(rename = "DOWNMIX_ITU")] DownmixItu,
 }
 
 impl PoliticaCanales {
@@ -265,7 +267,7 @@ impl PoliticaCanales {
         match canales {
             0 | 1 => Self::MonoDuplicado,
             2 => Self::EstereoDirecto,
-            _ => Self::MulticanalReducido,
+            _ => Self::DownmixItu,
         }
     }
 }
@@ -306,6 +308,11 @@ pub fn cuantizar_i32_con_pico(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f
 
 pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> PoliticaCanales {
     let politica = PoliticaCanales::para(canales);
+    if canales > 2 {
+        // Sin distribución conocida: la habitual de WAV para esa cantidad de canales
+        Downmix::para(&posiciones_por_cantidad(canales)).aplicar(entrada, salida);
+        return politica;
+    }
     salida.clear();
     let c = canales.max(1);
     for cuadro in entrada.chunks_exact(c) {
@@ -315,6 +322,123 @@ pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> Poli
         salida.push(der);
     }
     politica
+}
+
+// ---------- Downmix multicanal a estéreo (bloque 5a) ----------
+//
+// Coeficientes ITU-R BS.775: frontales 1, centro y envolventes −3 dB (√½) a su lado,
+// centro trasero −6 dB a cada lado, LFE descartado. Se normaliza para que la suma de
+// coeficientes de un lado no pase de 1: nunca satura (5.1 → −7.66 dB).
+// Las posiciones son los bits de `symphonia::core::audio::Position`, en el orden de
+// los canales del bloque (de menor a mayor).
+
+pub const FL: u64 = 1 << 0;
+pub const FR: u64 = 1 << 1;
+pub const FC: u64 = 1 << 2;
+pub const LFE: u64 = 1 << 3;
+pub const BL: u64 = 1 << 4;
+pub const BR: u64 = 1 << 5;
+pub const FLC: u64 = 1 << 6;
+pub const FRC: u64 = 1 << 7;
+pub const BC: u64 = 1 << 8;
+pub const SL: u64 = 1 << 9;
+pub const SR: u64 = 1 << 10;
+
+/// Distribución habitual de WAV (WAVEFORMATEXTENSIBLE) para `n` canales
+pub fn posiciones_por_cantidad(n: usize) -> Vec<u64> {
+    match n {
+        1 => vec![FC],
+        2 => vec![FL, FR],
+        3 => vec![FL, FR, FC],
+        4 => vec![FL, FR, BL, BR],
+        5 => vec![FL, FR, FC, BL, BR],
+        6 => vec![FL, FR, FC, LFE, BL, BR],
+        7 => vec![FL, FR, FC, LFE, BC, SL, SR],
+        8 => vec![FL, FR, FC, LFE, BL, BR, SL, SR],
+        n => (0..n).map(|i| 1u64 << (32 + i.min(31))).collect(), // sin posición conocida
+    }
+}
+
+/// Los bits de una máscara, de menor a mayor (orden de los canales)
+pub fn posiciones_de_mascara(mascara: u64) -> Vec<u64> {
+    (0..64).map(|i| 1u64 << i).filter(|b| mascara & b != 0).collect()
+}
+
+pub fn nombre_posicion(p: u64) -> &'static str {
+    match p {
+        FL => "FL", FR => "FR", FC => "FC", LFE => "LFE", BL => "BL", BR => "BR",
+        FLC => "FLC", FRC => "FRC", BC => "BC", SL => "SL", SR => "SR",
+        _ => "?",
+    }
+}
+
+/// «5.1», «7.1», «4.0»… según las posiciones
+pub fn nombre_distribucion(pos: &[u64]) -> String {
+    let lfe = pos.iter().filter(|&&p| p == LFE).count();
+    format!("{}.{}", pos.len() - lfe, lfe)
+}
+
+pub struct Downmix {
+    izq: Vec<f64>,
+    der: Vec<f64>,
+    pub normalizacion_db: f64,
+    pub descripcion: String,
+}
+
+impl Downmix {
+    pub fn para(pos: &[u64]) -> Self {
+        let r = std::f64::consts::FRAC_1_SQRT_2;
+        let (mut izq, mut der) = (Vec::with_capacity(pos.len()), Vec::with_capacity(pos.len()));
+        let mut ignoradas = 0;
+        for &p in pos {
+            let (l, d) = match p {
+                FL => (1.0, 0.0),
+                FR => (0.0, 1.0),
+                FC => (r, r),
+                LFE => (0.0, 0.0),
+                BL | SL | FLC => (r, 0.0),
+                BR | SR | FRC => (0.0, r),
+                BC => (0.5, 0.5),
+                _ => { ignoradas += 1; (0.0, 0.0) }
+            };
+            izq.push(l);
+            der.push(d);
+        }
+        let suma = izq.iter().sum::<f64>().max(der.iter().sum::<f64>());
+        let norma = if suma > 1.0 { 1.0 / suma } else { 1.0 };
+        for c in izq.iter_mut().chain(der.iter_mut()) {
+            *c *= norma;
+        }
+        let normalizacion_db = 20.0 * norma.log10();
+        let nombres: Vec<&str> = pos.iter().map(|&p| nombre_posicion(p)).collect();
+        let descripcion = format!(
+            "{} ({}) → estéreo: downmix ITU-R BS.775 en f64 (centro y envolventes −3 dB{}), normalizado {} dB{}",
+            nombre_distribucion(pos), nombres.join(" "),
+            if pos.contains(&LFE) { ", LFE descartado" } else { "" },
+            format!("{normalizacion_db:.2}").replace('-', "−"),
+            if ignoradas > 0 { format!("; {ignoradas} canales sin posición conocida no se mezclan") } else { String::new() },
+        );
+        Self { izq, der, normalizacion_db, descripcion }
+    }
+
+    pub fn canales(&self) -> usize {
+        self.izq.len()
+    }
+
+    /// Entrelazado de `izq.len()` canales → estéreo entrelazado. Reusa `salida`.
+    pub fn aplicar(&self, entrada: &[f64], salida: &mut Vec<f64>) {
+        salida.clear();
+        let c = self.izq.len().max(1);
+        for cuadro in entrada.chunks_exact(c) {
+            let (mut l, mut r) = (0.0, 0.0);
+            for ((x, a), b) in cuadro.iter().zip(&self.izq).zip(&self.der) {
+                l += x * a;
+                r += x * b;
+            }
+            salida.push(l);
+            salida.push(r);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -347,9 +471,11 @@ mod pruebas {
         assert_eq!(s, vec![0.5, 0.5, 0.25, 0.25]);
         assert_eq!(a_estereo(&[0.1, 0.2, 0.3, 0.4], 2, &mut s), PoliticaCanales::EstereoDirecto);
         assert_eq!(s, vec![0.1, 0.2, 0.3, 0.4]);
-        // 5.1: se toman los 2 primeros (sin downmix) y la política lo declara
-        assert_eq!(a_estereo(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, &mut s), PoliticaCanales::MulticanalReducido);
-        assert_eq!(s, vec![1.0, 2.0]);
+        // 5.1 (FL FR FC LFE BL BR): downmix ITU normalizado (bloque 5a)
+        assert_eq!(a_estereo(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 6, &mut s), PoliticaCanales::DownmixItu);
+        let (n, r) = (1.0 + std::f64::consts::SQRT_2, std::f64::consts::FRAC_1_SQRT_2);
+        assert!((s[0] - (1.0 + 3.0 * r + 5.0 * r) / n).abs() < 1e-12);
+        assert!((s[1] - (2.0 + 3.0 * r + 6.0 * r) / n).abs() < 1e-12);
     }
 
     #[test]
@@ -389,5 +515,35 @@ mod pruebas {
         let mut s = Vec::new();
         assert_eq!(cuantizar_i32(&[0.25, 1.5, -2.0, -1.0], &mut s), 2);
         assert_eq!(s, vec![1 << 29, i32::MAX, i32::MIN, i32::MIN]);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_downmix {
+    use super::*;
+
+    #[test]
+    fn coeficientes_itu_normalizados() {
+        let d = Downmix::para(&[FL, FR, FC, LFE, BL, BR]);
+        let n = 1.0 + std::f64::consts::SQRT_2;
+        let mut s = Vec::new();
+        // Solo el frontal izquierdo
+        d.aplicar(&[1.0, 0.0, 0.0, 0.0, 0.0, 0.0], &mut s);
+        assert!((s[0] - 1.0 / n).abs() < 1e-12 && s[1] == 0.0);
+        // Centro: −3 dB a cada lado
+        d.aplicar(&[0.0, 0.0, 1.0, 0.0, 0.0, 0.0], &mut s);
+        assert!((s[0] - std::f64::consts::FRAC_1_SQRT_2 / n).abs() < 1e-12 && s[0] == s[1]);
+        // LFE descartado
+        d.aplicar(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0], &mut s);
+        assert_eq!(s, vec![0.0, 0.0]);
+        // Todo a escala completa con la misma fase: nunca pasa de 1
+        d.aplicar(&[1.0; 6], &mut s);
+        assert!(s[0] <= 1.0 + 1e-12 && s[1] <= 1.0 + 1e-12);
+        assert!((d.normalizacion_db + 7.6555).abs() < 1e-3);
+        assert_eq!(nombre_distribucion(&[FL, FR, FC, LFE, BL, BR]), "5.1");
+        assert_eq!(nombre_distribucion(&posiciones_por_cantidad(8)), "7.1");
+        // Cuadrafónico: sin centro, normalizado por 1 + √½
+        let q = Downmix::para(&posiciones_por_cantidad(4));
+        assert!((q.normalizacion_db - 20.0 * (1.0 / (1.0 + std::f64::consts::FRAC_1_SQRT_2)).log10()).abs() < 1e-9);
     }
 }

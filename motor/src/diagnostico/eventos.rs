@@ -58,7 +58,8 @@ pub mod codigo {
     pub const BUSQUEDA: &str = "BUSQUEDA";
     pub const BUSQUEDA_FALLIDA: &str = "BUSQUEDA_FALLIDA";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
-    pub const MULTICANAL_REDUCIDO: &str = "MULTICANAL_REDUCIDO";
+    /// Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (bloque 5a)
+    pub const DOWNMIX_MULTICANAL: &str = "DOWNMIX_MULTICANAL";
     pub const DISPOSITIVO_SALIDA_ELEGIDO: &str = "DISPOSITIVO_SALIDA_ELEGIDO";
     pub const FLUJO_SALIDA_ABIERTO: &str = "FLUJO_SALIDA_ABIERTO";
     pub const FLUJO_SALIDA_INICIADO: &str = "FLUJO_SALIDA_INICIADO";
