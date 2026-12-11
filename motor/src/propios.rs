@@ -18,6 +18,8 @@ pub trait FuentePropia: Send {
     fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String>;
     /// Va al frame pedido; devuelve el frame donde quedó
     fn buscar(&mut self, frame: u64) -> Result<u64, String>;
+    /// Hilos que puede usar (DSD: un hilo por mitad de los canales). Los demás lo ignoran.
+    fn fijar_hilos(&mut self, _hilos: usize) {}
 }
 
 /// Lo que se sabe del archivo al abrirlo
