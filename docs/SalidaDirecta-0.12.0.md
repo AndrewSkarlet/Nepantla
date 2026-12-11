@@ -252,7 +252,7 @@ La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SAL
 
 1. **Uso GAME.** En los dumps del G8, toda pista FAST de Nepantla aparece con `Usg e` (GAME), aunque Core pide MEDIA. El contenido MUSIC (`CT 2`) sí se respeta, y las pistas sin baja latencia salen MEDIA.
    - El sondeo del mezclador ahora se abre sin FAST y se hace solo al cambiar de dispositivo. Core guarda la frecuencia y, si hay plan, usa la de la app.
-   - La pista FAST del mezclador sigue saliendo GAME en el G8. Si la ruta del mezclador se abre sin FAST, Android puede mandarla a `deep_buffer`. Falta decidir qué pesa más (regla 1 o regla 2).
+   - La pista FAST del mezclador se deja en baja latencia (decisión de las pruebas): en el G8 `deep_buffer` mezcla en enteros de 16 bits y el hilo primario en float; se prefiere la calidad.
 2. **Reutilizar el flujo.** Al terminar una sesión, el flujo AAudio sano queda estacionado dando silencio 2.5 s.
    - Si la siguiente sesión pide la misma frecuencia, formato, canales, ruta y dispositivo, lo adopta con su búfer vacío: no se cierra el hilo DIRECT ni se espera la liberación.
    - Un cambio de dispositivo, un error o el Laboratorio lo descartan.
@@ -290,6 +290,20 @@ La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SAL
 - Opus: `R128_*`, que ya suena de punta a punta.
 
 **Formatos de la biblioteca.** El Laboratorio (pestaña Formatos) cuenta la biblioteca por extensión y marca lo que Core todavía no lee.
+
+## Comportamiento conocido: LG G8 marca las pistas FAST como USAGE_GAME
+
+- **Qué pasa:** en el LG G8 (ROM de LG), toda pista de baja latencia (FAST) queda registrada en AudioFlinger con `USAGE_GAME` (`Usg e`), aunque Core pide `USAGE_MEDIA` con `AAudioStreamBuilder_setUsage`. El contenido `MUSIC` sí se respeta.
+- **Dónde no pasa:**
+  - las pistas sin baja latencia del G8 (la ruta directa) quedan `MEDIA`;
+  - en el Motorola, la pista FAST queda `MEDIA`.
+- **Conclusión:** es un cambio de la ROM del G8, no de Nepantla.
+- **Decisión:** la ruta del mezclador sigue siendo FAST. Sin FAST quedaría `MEDIA`, pero iría a `deep_buffer`, que en el G8 mezcla en enteros de 16 bits (el primario, en float).
+- **Qué hace Core:** el sondeo del mezclador ya no usa baja latencia (solo lee la frecuencia).
+- **Cómo verlo:**
+  - En el Laboratorio › Formatos › «Aceptado por la salida», **«Uso / contenido pedidos»** es lo que Core pidió y AAudio confirma.
+  - **«Uso según Android»** es lo que Android registró para la pista (`AudioManager.getActivePlaybackConfigurations()`), con la salida de Core marcada.
+  - El informe exportado lo incluye en `audio_android.reproducciones_activas`.
 
 ## Fuentes
 
