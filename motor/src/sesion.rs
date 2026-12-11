@@ -938,6 +938,12 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
         },
         Some(json!({"frecuencia_mezclador_sondeo": mezclador, "plan": plan,
             "ultimo_sondeo": crate::salida::sondeo_en_cache().map(|x| x.a_json())})));
+    let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
+    // Si el flujo de la sesión anterior quedó estacionado y no sirve (otra frecuencia,
+    // formato o dispositivo), se cierra ya: la espera de liberación cuenta desde aquí
+    crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
+        frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento,
+    }), s.backend);
     // Android libera una salida directa después de cerrarla: abrir antes la mandaría al mezclador
     let espera = crate::salida::liberacion::esperar_antes_de_abrir(destino);
     if espera > 0 {
@@ -945,7 +951,6 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
             format!("Se esperaron {espera} ms a que Android liberara la salida directa anterior"),
             Some(json!({"ms": espera, "frecuencia": destino})));
     }
-    let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
     let intentos: &[i32] = if rendimiento == RENDIMIENTO_BAJA_LATENCIA {
         &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO]
     } else {
@@ -975,8 +980,13 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
 
 fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mut info_salida: InfoSalida, plan: Option<&PlanSalida>) {
     info_salida.frecuencia_mezclador_sondeo = mezclador;
+    let aceptada = info_salida.frecuencia_aceptada.map(|f| format!("{f} Hz")).unwrap_or_else(|| "desconocido".into());
     s.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_ABIERTO,
-        format!("Flujo abierto: pedido {} Hz, aceptado {}", destino, info_salida.frecuencia_aceptada.map(|f| format!("{f} Hz")).unwrap_or_else(|| "desconocido".into())),
+        if info_salida.reutilizado {
+            format!("Flujo reutilizado de la sesión anterior: {aceptada} (sin cerrar ni esperar a Android)")
+        } else {
+            format!("Flujo abierto: pedido {} Hz, aceptado {aceptada}", destino)
+        },
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
     let directa = plan.map(|p| p.ruta == Ruta::Directa).unwrap_or(false);

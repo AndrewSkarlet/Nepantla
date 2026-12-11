@@ -156,6 +156,37 @@ pub struct Peticion {
     pub rendimiento: i32,
 }
 
+/// Lo que debe coincidir para reutilizar un flujo abierto (corrección 2 de 0.12.0):
+/// frecuencia, formato y dispositivo (más canales, rendimiento y modo, que también
+/// cambian la salida de Android). El dispositivo cuenta por generación: cada cambio de
+/// dispositivo (la app vuelve a detectar y sondea) descarta el flujo estacionado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ClaveFlujo {
+    pub frecuencia: u32,
+    pub canales: u16,
+    pub formato: i32,
+    pub rendimiento: i32,
+    pub exclusivo: bool,
+}
+
+impl ClaveFlujo {
+    pub fn de(p: &Peticion) -> Self {
+        Self { frecuencia: p.frecuencia, canales: p.canales, formato: codigos::FORMATO_I32, rendimiento: p.rendimiento, exclusivo: p.exclusivo }
+    }
+}
+
+/// Cuánto espera un flujo estacionado a la siguiente sesión antes de cerrarse
+pub const ESPERA_ESTACIONADO_MS: u64 = 2_500;
+
+/// Antes de esperar la liberación de Android: si hay un flujo estacionado que no sirve
+/// para `clave`, se cierra ya (así la espera cuenta desde su cierre). Sin efecto fuera de Android.
+pub fn preparar_apertura(clave: &ClaveFlujo, backend: Backend) {
+    #[cfg(target_os = "android")]
+    aaudio::descartar_estacionado_si(|c| backend != Backend::AAudio || c != clave);
+    #[cfg(not(target_os = "android"))]
+    let _ = (clave, backend);
+}
+
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
@@ -217,6 +248,8 @@ pub fn sondeo_en_cache() -> Option<Sondeo> {
 /// pedida, MEDIA / MÚSICA) y guarda el resultado. Solo al detectar (cambio de dispositivo).
 #[cfg(target_os = "android")]
 pub fn sondear_mezclador() -> Option<Sondeo> {
+    // Se sondea al cambiar de dispositivo: un flujo estacionado ya no es del dispositivo actual
+    aaudio::descartar_estacionado_si(|_| true);
     let s = aaudio::sondear_mezclador();
     guardar_sondeo(s);
     s
@@ -233,6 +266,19 @@ mod pruebas {
     use super::*;
     use ringbuf::traits::{Producer, Split};
     use ringbuf::HeapRb;
+
+    /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
+    #[test]
+    fn clave_de_reutilizacion() {
+        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO };
+        assert_eq!(ClaveFlujo::de(&p), ClaveFlujo::de(&p.clone()));
+        assert_eq!(ClaveFlujo::de(&p).formato, codigos::FORMATO_I32);
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { frecuencia: 352_800, ..p }), "otra frecuencia");
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { rendimiento: codigos::RENDIMIENTO_BAJA_LATENCIA, ..p }), "otra ruta");
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { exclusivo: true, ..p }));
+        // Fuera de Android no hay flujo estacionado: no hace nada
+        preparar_apertura(&ClaveFlujo::de(&p), Backend::AAudio);
+    }
 
     fn preparar(cap: usize) -> (ringbuf::HeapProd<i32>, HeapCons<i32>, Compartido) {
         let (p, c) = HeapRb::<i32>::new(cap).split();

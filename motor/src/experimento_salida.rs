@@ -294,6 +294,8 @@ mod android {
             anotar("REAPERTURA", json!({"apertura": apertura, "cierra_apertura": anterior, "frecuencia_anterior": frecuencia}));
         }
         detener();
+        // Un flujo del motor estacionado (para la siguiente canción) ocuparía la salida
+        crate::salida::aaudio::descartar_estacionado_si(|_| true);
         // Esperar a que Android libere la salida directa del flujo anterior
         // (vale también si el flujo anterior era del motor de reproducción)
         let espera = liberacion::pendiente_para(p.frecuencia);
