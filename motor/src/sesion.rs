@@ -983,6 +983,11 @@ struct PistaConfigurada {
     downmix: Option<crate::contratos::Downmix>,
     /// Primer tramo ya remuestreado al prepararla (solo la pista siguiente)
     tramo_previo: Option<TramoPrevio>,
+    /// Limitador, nivel y paso a 32 bits; puede venir de la pista anterior (gapless)
+    nivelador: Option<Nivelador>,
+    /// Terminó bien y su remuestreador aún guarda la cola del filtro: se vacía cuando se
+    /// sepa qué sigue (si la siguiente continúa con el mismo remuestreador, no se vacía)
+    vaciado_pendiente: bool,
 }
 
 impl PistaConfigurada {
@@ -1048,6 +1053,11 @@ fn preparar_tramo(s: &Sesion, abierto: &mut Abierto, seguir: &dyn Fn() -> bool) 
     let metricas = decodificador::predecodificar(abierto, (frecuencia as f64 * TRAMO_PREVIO_S) as u64, &s.parar, seguir);
     let mezclador = match s.mezclador_sesion.load(Relaxed) { 0 => None, m => Some(m) };
     let Some((destino, remuestreador)) = ruta_prevista(s, frecuencia, mezclador) else { return (None, metricas) };
+    // Misma frecuencia de entrada y de salida que la que suena: seguirá con su remuestreador
+    // (frontera continua); su primer tramo solo se deja decodificado
+    if s.frecuencia.load(Relaxed) == frecuencia as u64 && s.frecuencia_salida.load(Relaxed) == destino as u64 {
+        return (None, metricas);
+    }
     let Ok(Some(mut convertidor)) = crate::remuestreo::crear(remuestreador, frecuencia, destino) else { return (None, metricas) };
     let ganancia = crate::replaygain::decidir(&abierto.replaygain, abierto.peticion_ganancia.as_ref());
     let rg = ganancia.factor();
@@ -1136,7 +1146,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
     conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
-    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None }
+    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false }
 }
 
 /// Margen y limitador (corrección 3): solo con remuestreo. Si ReplayGain ya baja la
@@ -1368,10 +1378,24 @@ impl Nivelador {
         }
     }
 
+    /// Sigue en la pista siguiente (gapless con el mismo remuestreador): el limitador conserva
+    /// su estado; las cuentas de nivel vuelven a empezar para la pista nueva
+    fn continuar_en(&mut self, p: &PistaConfigurada) {
+        if let Some(l) = self.limitador.as_ref() {
+            self.limitadas_previas = 0u64.wrapping_sub(l.muestras_limitadas);
+        }
+        self.token = p.token;
+        self.saturadas = 0;
+        self.pico_pista = 0.0;
+        self.limitadas_reportadas = 0;
+        self.pico_previo = 0.0;
+        self.energia = (0.0, 0, 0);
+    }
+
     /// Búsqueda: el limitador trae la anticipación de la posición anterior
     fn rehacer_limitador(&mut self) {
         if let Some(l) = self.limitador.as_mut() {
-            self.limitadas_previas += l.muestras_limitadas;
+            self.limitadas_previas = self.limitadas_previas.wrapping_add(l.muestras_limitadas);
             *l = crate::limitador::Limitador::nuevo(self.destino);
         }
     }
@@ -1393,7 +1417,8 @@ impl Nivelador {
                     self.pico_previo = antes;
                     s.con_remuestreo_de(token, |r| r.pico_previo_dbfs = crate::diagnostico::metricas::a_dbfs(antes));
                 }
-                let total = self.limitadas_previas + l.muestras_limitadas;
+                // (al continuar en otra pista, previas lleva restado lo de la anterior)
+                let total = self.limitadas_previas.wrapping_add(l.muestras_limitadas);
                 if total != self.limitadas_reportadas {
                     s.metricas.muestras_limitadas.fetch_add(total - self.limitadas_reportadas, Relaxed);
                     self.limitadas_reportadas = total;
@@ -1455,7 +1480,10 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     // Con remuestreo: margen en f64 antes de SoXR para que los picos entre muestras no se recorten
     let margen = crate::remuestreo::factor_db(p.margen_efectivo_db());
     // ...y el limitador suave después, en lugar de recortar en seco al pasar a 32 bits
-    let mut nivelador = Nivelador::nuevo(p);
+    let mut nivelador = match p.nivelador.take() {
+        Some(n) => n,
+        None => Nivelador::nuevo(p),
+    };
     // Al buscar se rehace con el MISMO remuestreador que eligió la pista (el plan de la
     // ruta directa puede usar SoXR aunque la sesión no lo pidiera)
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, p.remuestreo.solicitado);
@@ -1580,34 +1608,80 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     if let Some(e) = error_conversion.take() {
         fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}"));
     }
-    // El remuestreador guarda audio dentro de su filtro: se entrega al terminar la pista
+    // El remuestreador guarda audio dentro de su filtro: se entrega cuando se sepa qué sigue
+    // (si la siguiente continúa con el mismo remuestreador, no hace falta: revisión, punto 2)
     let termino_bien = matches!(fin, FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. });
     if p.convertidor.is_some() && !termino_bien {
         s.con_remuestreo_de(token, |r| r.vaciado = Some("NO_EJECUTADO"));
     }
-    if termino_bien {
-        if let Some(c) = p.convertidor.as_mut() {
-            convertido.clear();
-            let t = Instant::now();
-            match c.vaciar(&mut convertido) {
-                Ok(()) => {
-                    s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
-                    // El limitador guarda su anticipación (1.5 ms): se entrega también
-                    let enteros = nivelador.procesar(s, &convertido, true);
-                    let frames = (enteros.len() / 2) as u64;
-                    s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
-                    s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
-                    empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
-                }
-                Err(e) => {
-                    s.con_remuestreo_de(token, |r| r.vaciado = Some("ERROR"));
-                    fin = FinDecodificacion::ErrorFatal(format!("Remuestreador: {e}"));
-                }
+    if termino_bien && p.convertidor.is_some() {
+        p.vaciado_pendiente = true;
+    } else {
+        nivelador.cerrar(s);
+    }
+    p.nivelador = Some(nivelador);
+    fin
+}
+
+/// Entrega la cola del remuestreador (y del limitador) de una pista que terminó, si quedó
+/// pendiente. Error = el remuestreador falló al vaciarse.
+fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> Option<String> {
+    if !std::mem::replace(&mut p.vaciado_pendiente, false) {
+        return None;
+    }
+    let token = p.token;
+    let mut nivelador = p.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(p));
+    let mut error = None;
+    if let Some(c) = p.convertidor.as_mut() {
+        let mut convertido = Vec::new();
+        let t = Instant::now();
+        match c.vaciar(&mut convertido) {
+            Ok(()) => {
+                s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
+                // El limitador guarda su anticipación (1.5 ms): se entrega también
+                let enteros = nivelador.procesar(s, &convertido, true);
+                let frames = (enteros.len() / 2) as u64;
+                s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
+                s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
+                empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
+            }
+            Err(e) => {
+                s.con_remuestreo_de(token, |r| r.vaciado = Some("ERROR"));
+                error = Some(format!("Remuestreador: {e}"));
             }
         }
     }
     nivelador.cerrar(s);
-    fin
+    error
+}
+
+/// Gapless con la misma frecuencia de entrada, de salida y el mismo remuestreador: la pista
+/// nueva sigue con el remuestreador y el limitador de la anterior, sin vaciarlos. Así la
+/// frontera es continua, como si fuera un solo archivo (antes: la anterior terminaba como si
+/// siguiera silencio y la nueva empezaba desde silencio). true si continúa.
+fn continuar_remuestreo(s: &Sesion, vieja: &mut PistaConfigurada, nueva: &mut PistaConfigurada) -> bool {
+    let continua = vieja.vaciado_pendiente && vieja.convertidor.is_some() && nueva.convertidor.is_some()
+        && vieja.frecuencia == nueva.frecuencia && vieja.destino == nueva.destino
+        && vieja.remuestreo.solicitado == nueva.remuestreo.solicitado
+        && vieja.remuestreo.limitador == nueva.remuestreo.limitador;
+    if !continua {
+        return false;
+    }
+    vieja.vaciado_pendiente = false;
+    nueva.convertidor = vieja.convertidor.take();
+    // Su primer tramo se remuestreó con un filtro nuevo: se usa lo decodificado
+    nueva.tramo_previo = None;
+    if let Some(mut n) = vieja.nivelador.take() {
+        n.cerrar(s);
+        n.continuar_en(nueva);
+        nueva.nivelador = Some(n);
+    }
+    s.con_remuestreo_de(vieja.token, |r| r.vaciado = Some("CONTINUA_EN_LA_SIGUIENTE"));
+    s.metricas.continuar_conversion_anterior();
+    s.evento_pista(nueva.token, Modulo::Pcm, Nivel::Info, "REMUESTREO_CONTINUO",
+        format!("El remuestreador y el limitador siguen de una pista a la otra ({} → {} Hz): la frontera es continua", nueva.frecuencia, nueva.destino),
+        Some(json!({"token_anterior": vieja.token, "token": nueva.token})));
+    true
 }
 
 /// Qué pasó mientras se esperaba la pista siguiente
@@ -1623,7 +1697,7 @@ enum Espera {
 
 /// Al terminar de decodificar una pista: espera la siguiente mientras lo escrito sigue
 /// sonando, o una búsqueda en la que se oye (p. ej. en pausa, cerca del final).
-fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) -> Espera {
+fn esperar_siguiente(s: &Sesion, pista: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> Espera {
     let inicio = Instant::now();
     // Al salir (por donde sea) el vigilante vuelve a contar
     struct AlSalir<'a>(&'a AtomicBool);
@@ -1670,6 +1744,12 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
                 // Aún se prepara: se espera (si el búfer se vacía antes, eso sí es un corte y se
                 // cuenta). El vigilante no cuenta esta espera: tiene su propio límite.
                 s.esperando_preparacion.store(true, Relaxed);
+                // Si se acaba lo escrito antes de que llegue, la cola del remuestreador va ya
+                if pista.vaciado_pendiente && salida.productor.occupied_len() / 2 < salida.frecuencia as usize / 4 {
+                    if let Some(e) = vaciar_pendiente(s, pista, salida, vigia, umbral) {
+                        s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e, None);
+                    }
+                }
                 if inicio.elapsed() > ESPERA_PREPARACION {
                     s.esperando_preparacion.store(false, Relaxed);
                     s.evento(Modulo::Motor, Nivel::Advertencia, codigo::TRANSICION_FALLIDA,
@@ -1681,8 +1761,14 @@ fn esperar_siguiente(s: &Sesion, salida: &mut SalidaAbierta, vigia: &mut Vigia) 
                 continue;
             }
             _ => {
-                // Nada que siga (o su preparación falló): lo que falte al final no es subdesbordamiento.
+                // Nada que siga (o su preparación falló): la cola del remuestreador va ya.
+                // Lo que falte al final no es subdesbordamiento.
                 // La app puede mandar otra mientras esto suena; si el búfer se vacía, termina.
+                if pista.vaciado_pendiente {
+                    if let Some(e) = vaciar_pendiente(s, pista, salida, vigia, umbral) {
+                        s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e, None);
+                    }
+                }
                 s.compartido.sin_mas_audio.store(true, Relaxed);
                 if salida.productor.occupied_len() <= 1 && s.frontera_en.load(Relaxed) == SIN_FRONTERA {
                     return Espera::Nada;
@@ -1791,12 +1877,21 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             break fin;
         }
         // ---- ¿Hay pista siguiente? ----
-        let sig = match esperar_siguiente(&s, &mut salida, &mut vigia) {
+        let sig = match esperar_siguiente(&s, &mut pista, &mut salida, &mut vigia, umbral) {
             Espera::Siguiente(p) => p,
             // Se vuelve a decodificar la misma pista: el decodificador atiende la búsqueda
-            // al empezar (reposiciona, rehace el remuestreador y pide tirar el búfer)
-            Espera::Busqueda => continue,
-            Espera::Nada => break fin,
+            // al empezar (reposiciona, rehace el remuestreador y pide tirar el búfer); la
+            // cola pendiente del filtro es de la posición anterior y ya no va
+            Espera::Busqueda => {
+                pista.vaciado_pendiente = false;
+                continue;
+            }
+            Espera::Nada => {
+                if let Some(e) = vaciar_pendiente(&s, &mut pista, &mut salida, &mut vigia, umbral) {
+                    s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e, None);
+                }
+                break fin;
+            }
         };
         let anterior = (pista.token, pista.info.codec.clone(), pista.procesamiento());
         s.token_decodificando.store(sig.token, Relaxed);
@@ -1813,6 +1908,16 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             s.evento(Modulo::Pcm, Nivel::Info, codigo::RECONFIGURACION_FORMATO,
                 format!("Procesamiento: {} → {procesamiento}", anterior.2),
                 Some(json!({"antes": anterior.2, "despues": procesamiento, "remuestreo": nueva.remuestreo.estado})));
+        }
+        // Misma salida y mismo remuestreo: la nueva sigue con el filtro de la anterior; si no,
+        // la cola del filtro de la anterior se entrega antes de marcar la frontera
+        if !(nueva.destino == salida.frecuencia && continuar_remuestreo(&s, &mut pista, &mut nueva)) {
+            if let Some(e) = vaciar_pendiente(&s, &mut pista, &mut salida, &mut vigia, umbral) {
+                s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e.clone(), None);
+                s.error_de_pista(pista.token, "ERROR_DECODIFICADOR", e, "DECODIFICACION", Nivel::Error);
+            }
+            // La cola de la anterior ya salió: la desviación de la nueva empieza aquí
+            s.metricas.nueva_pista_conversion(nueva.convertidor.as_ref().map(|_| nueva.destino as f64 / nueva.frecuencia as f64));
         }
         let ocupado = (salida.productor.occupied_len() / 2) as u64;
         if nueva.destino == salida.frecuencia {
