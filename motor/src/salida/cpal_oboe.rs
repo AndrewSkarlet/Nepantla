@@ -110,6 +110,7 @@ pub fn abrir(
         contenido: None,
         configuraciones_reportadas: reportadas,
         notas: vec!["cpal no permite consultar la configuración aceptada: esos valores quedan como desconocidos".into()],
+        reutilizado: false,
     };
     Ok((Box::new(FlujoCpal { _flujo: flujo }), info))
 }

@@ -169,6 +169,9 @@ pub struct InfoSalida {
     /// Configuraciones que el backend dice soportar (si las expone)
     pub configuraciones_reportadas: Vec<String>,
     pub notas: Vec<String>,
+    /// El flujo de la sesión anterior se reutilizó (misma frecuencia, formato y dispositivo):
+    /// no se cerró ni se esperó a que Android liberara la salida
+    pub reutilizado: bool,
 }
 
 /// Estados del pipeline. Cada uno refleja lo que de verdad está pasando.

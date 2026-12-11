@@ -5,46 +5,69 @@
 //! dejaba las pistas de baja latencia como USAGE_GAME).
 //! Formato: entero de 32 bits (0.12.0), el mismo del búfer del motor.
 
-use std::cell::UnsafeCell;
 use std::ffi::c_void;
-use std::sync::atomic::Ordering::Relaxed;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ringbuf::HeapCons;
 
 use super::aaudio_ffi::{self as af, ffi};
 use super::codigos::*;
-use super::{liberacion, llenar, Compartido, FlujoActivo, Peticion};
+use super::{liberacion, llenar, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
-/// Lo que comparte el callback de datos. El consumidor solo lo toca el callback.
-struct DatosFlujo {
-    consumidor: UnsafeCell<HeapCons<i32>>,
+/// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
+struct Fuente {
+    consumidor: HeapCons<i32>,
     compartido: Arc<Compartido>,
-    canales: usize,
 }
 
-struct FlujoAAudio {
+/// Lo que comparte el callback de datos. `fuente` = None: flujo estacionado (silencio).
+struct DatosFlujo {
+    /// El callback solo usa try_lock (nunca espera): si la sesión la está cambiando, silencio
+    fuente: Mutex<Option<Fuente>>,
+    canales: usize,
+    /// AAudio reportó un error (p. ej. desconexión): el flujo ya no se reutiliza
+    fallo: AtomicBool,
+}
+
+/// El flujo de AAudio en sí: soltarlo lo cierra de verdad
+struct Crudo {
     flujo: *mut ffi::AAudioStream,
     datos: *mut DatosFlujo,
     frecuencia: u32,
+    clave: ClaveFlujo,
+    /// Lo que aceptó Android al abrirlo (se repite al reutilizarlo)
+    info: InfoSalida,
+    /// Subdesbordamientos de AAudio al empezar la sesión actual (el contador es del flujo)
+    xrun_base: i32,
 }
 
-impl FlujoActivo for FlujoAAudio {
-    fn subdesbordamientos_backend(&self) -> Option<i32> {
-        Some(unsafe { ffi::AAudioStream_getXRunCount(self.flujo) })
+// SAFETY: el flujo y los datos se tocan desde un solo hilo a la vez (la sesión, o el
+// vigilante del estacionado bajo su candado); el callback solo usa `datos` por try_lock
+unsafe impl Send for Crudo {}
+
+impl Crudo {
+    fn datos(&self) -> &DatosFlujo {
+        // SAFETY: `datos` vive hasta el Drop de Crudo
+        unsafe { &*self.datos }
     }
-    fn pausar_salida(&self) -> Result<(), String> {
-        let r = unsafe { ffi::AAudioStream_requestPause(self.flujo) };
-        if r == 0 { Ok(()) } else { Err(af::texto_resultado(r)) }
+    /// Sano: sin error del backend y arrancado o en pausa
+    fn sano(&self) -> bool {
+        let estado = unsafe { ffi::AAudioStream_getState(self.flujo) } as u32;
+        !self.datos().fallo.load(Relaxed)
+            && matches!(estado, ffi::AAUDIO_STREAM_STATE_STARTED | ffi::AAUDIO_STREAM_STATE_STARTING
+                | ffi::AAUDIO_STREAM_STATE_PAUSED | ffi::AAUDIO_STREAM_STATE_PAUSING)
     }
-    fn reanudar_salida(&self) -> Result<(), String> {
-        let r = unsafe { ffi::AAudioStream_requestStart(self.flujo) };
-        if r == 0 { Ok(()) } else { Err(af::texto_resultado(r)) }
+    fn soltar_fuente(&self) {
+        if let Ok(mut f) = self.datos().fuente.lock() {
+            *f = None;
+        }
     }
 }
 
-impl Drop for FlujoAAudio {
+impl Drop for Crudo {
     fn drop(&mut self) {
         unsafe {
             ffi::AAudioStream_requestStop(self.flujo);
@@ -57,6 +80,109 @@ impl Drop for FlujoAAudio {
     }
 }
 
+/// Flujo de una sesión. Al soltarlo no se cierra: queda estacionado para la siguiente
+/// sesión (si sigue sano) y se cierra solo si nadie lo reutiliza a tiempo.
+struct FlujoAAudio {
+    crudo: Option<Crudo>,
+}
+
+impl FlujoAAudio {
+    fn crudo(&self) -> &Crudo {
+        self.crudo.as_ref().expect("flujo vivo")
+    }
+}
+
+impl FlujoActivo for FlujoAAudio {
+    fn subdesbordamientos_backend(&self) -> Option<i32> {
+        let c = self.crudo();
+        Some(unsafe { ffi::AAudioStream_getXRunCount(c.flujo) } - c.xrun_base)
+    }
+    fn pausar_salida(&self) -> Result<(), String> {
+        let r = unsafe { ffi::AAudioStream_requestPause(self.crudo().flujo) };
+        if r == 0 { Ok(()) } else { Err(af::texto_resultado(r)) }
+    }
+    fn reanudar_salida(&self) -> Result<(), String> {
+        let r = unsafe { ffi::AAudioStream_requestStart(self.crudo().flujo) };
+        if r == 0 { Ok(()) } else { Err(af::texto_resultado(r)) }
+    }
+}
+
+impl Drop for FlujoAAudio {
+    fn drop(&mut self) {
+        if let Some(c) = self.crudo.take() {
+            estacionar(c);
+        }
+    }
+}
+
+// ---------- Flujo estacionado (corrección 2) ----------
+
+struct Estacionado {
+    id: u64,
+    crudo: Crudo,
+}
+
+static ESTACIONADO: Mutex<Option<Estacionado>> = Mutex::new(None);
+static SIGUIENTE_ID: AtomicU64 = AtomicU64::new(1);
+
+/// La sesión terminó: el flujo queda abierto dando silencio unos segundos por si la
+/// siguiente sesión usa la misma salida. Si no está sano, se cierra ya.
+fn estacionar(c: Crudo) {
+    c.soltar_fuente();
+    if !c.sano() {
+        drop(c);
+        return;
+    }
+    let id = SIGUIENTE_ID.fetch_add(1, Relaxed);
+    let anterior = ESTACIONADO.lock().ok().and_then(|mut e| e.replace(Estacionado { id, crudo: c }));
+    drop(anterior);
+    let _ = std::thread::Builder::new().name("nepantla-estacionado".into()).spawn(move || {
+        std::thread::sleep(Duration::from_millis(ESPERA_ESTACIONADO_MS));
+        descartar_estacionado_si_id(id);
+    });
+}
+
+fn descartar_estacionado_si_id(id: u64) {
+    let viejo = ESTACIONADO.lock().ok().and_then(|mut e| if e.as_ref().map(|x| x.id) == Some(id) { e.take() } else { None });
+    drop(viejo); // cierra fuera del candado
+}
+
+/// Cierra el flujo estacionado si `condicion(clave)` lo pide
+pub fn descartar_estacionado_si(condicion: impl Fn(&ClaveFlujo) -> bool) {
+    let viejo = ESTACIONADO.lock().ok().and_then(|mut e| {
+        if e.as_ref().map(|x| condicion(&x.crudo.clave) || !x.crudo.sano()).unwrap_or(false) { e.take() } else { None }
+    });
+    drop(viejo);
+}
+
+/// Toma el flujo estacionado si sirve para `clave`: se vacía (búfer nuevo de la sesión),
+/// se le da la fuente nueva y se arranca. None si no hay o no sirve (entonces se cierra).
+fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compartido>) -> Result<(Crudo, InfoSalida), (HeapCons<i32>, Arc<Compartido>)> {
+    let e = ESTACIONADO.lock().ok().and_then(|mut e| e.take());
+    let Some(Estacionado { mut crudo, .. }) = e else { return Err((consumidor, compartido)) };
+    if crudo.clave != *clave || !crudo.sano() {
+        drop(crudo);
+        return Err((consumidor, compartido));
+    }
+    // Búfer vacío de la sesión nueva: lo de la anterior ya no se oye (el flujo daba silencio)
+    *crudo.datos().fuente.lock().unwrap_or_else(|p| p.into_inner()) = Some(Fuente { consumidor, compartido });
+    crudo.xrun_base = unsafe { ffi::AAudioStream_getXRunCount(crudo.flujo) };
+    // Si estaba en pausa (la sesión anterior terminó pausada), se vuelve a arrancar
+    let r = unsafe { ffi::AAudioStream_requestStart(crudo.flujo) };
+    if r != 0 {
+        let f = crudo.datos().fuente.lock().unwrap_or_else(|p| p.into_inner()).take();
+        drop(crudo);
+        return match f {
+            Some(Fuente { consumidor, compartido }) => Err((consumidor, compartido)),
+            None => unreachable!("la fuente se acaba de poner"),
+        };
+    }
+    let mut info = crudo.info.clone();
+    info.reutilizado = true;
+    info.notas.push("Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)".into());
+    Ok((crudo, info))
+}
+
 unsafe extern "C" fn al_pedir_datos(
     _flujo: *mut ffi::AAudioStream,
     usuario: *mut c_void,
@@ -65,17 +191,30 @@ unsafe extern "C" fn al_pedir_datos(
 ) -> ffi::aaudio_data_callback_result_t {
     let d = &*(usuario as *const DatosFlujo);
     // SAFETY: AAudio entrega num_frames × canales muestras del formato aceptado (se
-    // comprobó al abrir) y solo este callback toca el consumidor
+    // comprobó al abrir)
     let destino = std::slice::from_raw_parts_mut(audio as *mut i32, num_frames.max(0) as usize * d.canales);
-    llenar(destino, &mut *d.consumidor.get(), &d.compartido);
+    // try_lock: nunca espera en tiempo real. Ocupado (la sesión cambia la fuente) o
+    // estacionado (sin fuente): silencio
+    match d.fuente.try_lock() {
+        Ok(mut f) => match f.as_mut() {
+            Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
+            None => destino.fill(0),
+        },
+        Err(_) => destino.fill(0),
+    }
     0 // AAUDIO_CALLBACK_RESULT_CONTINUE
 }
 
 unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_void, error: ffi::aaudio_result_t) {
     // Hilo de AAudio (no el de datos): solo se marca, la sesión lo reporta
     let d = &*(usuario as *const DatosFlujo);
-    d.compartido.metricas.errores_salida.fetch_add(1, Relaxed);
-    d.compartido.error_backend.store(if error == ERROR_DESCONECTADO { 1 } else { 2 }, Relaxed);
+    d.fallo.store(true, Relaxed);
+    if let Ok(f) = d.fuente.lock() {
+        if let Some(f) = f.as_ref() {
+            f.compartido.metricas.errores_salida.fetch_add(1, Relaxed);
+            f.compartido.error_backend.store(if error == ERROR_DESCONECTADO { 1 } else { 2 }, Relaxed);
+        }
+    }
 }
 
 pub fn abrir(
@@ -84,7 +223,17 @@ pub fn abrir(
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     let canales = peticion.canales.max(1) as usize;
-    let datos = Box::into_raw(Box::new(DatosFlujo { consumidor: UnsafeCell::new(consumidor), compartido, canales }));
+    let clave = ClaveFlujo::de(&peticion);
+    // ¿El flujo de la sesión anterior sirve? (misma frecuencia, formato y dispositivo)
+    let (consumidor, compartido) = match adoptar(&clave, consumidor, compartido) {
+        Ok((crudo, info)) => return Ok((Box::new(FlujoAAudio { crudo: Some(crudo) }), info)),
+        Err(devueltos) => devueltos,
+    };
+    let datos = Box::into_raw(Box::new(DatosFlujo {
+        fuente: Mutex::new(Some(Fuente { consumidor, compartido })),
+        canales,
+        fallo: AtomicBool::new(false),
+    }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
     let formato_pedido = FORMATO_I32;
     // Directa: Ninguno (sin FAST). Mezclador: baja latencia (FAST, nunca deep_buffer)
@@ -117,7 +266,7 @@ pub fn abrir(
         }
         // A partir de aquí, cerrar = soltar el FlujoAAudio (cierra y libera los datos)
         let aceptada = ffi::AAudioStream_getSampleRate(flujo).max(0) as u32;
-        let salida = FlujoAAudio { flujo, datos, frecuencia: aceptada };
+        let mut salida = Crudo { flujo, datos, frecuencia: aceptada, clave, info: InfoSalida::default(), xrun_base: 0 };
         let canales_aceptados = ffi::AAudioStream_getChannelCount(flujo).max(0) as u16;
         let formato = ffi::AAudioStream_getFormat(flujo);
 
@@ -172,13 +321,15 @@ pub fn abrir(
             contenido: contenido.map(texto_contenido),
             configuraciones_reportadas: vec![],
             notas,
+            reutilizado: false,
         };
 
         let r = ffi::AAudioStream_requestStart(flujo);
         if r != 0 {
             return Err(ErrorMotor::fatal("FLUJO_NO_INICIADO", format!("AAudio no pudo iniciar el flujo: {}", af::texto_resultado(r))));
         }
-        Ok((Box::new(salida), info))
+        salida.info = info.clone();
+        Ok((Box::new(FlujoAAudio { crudo: Some(salida) }), info))
     }
 }
 
