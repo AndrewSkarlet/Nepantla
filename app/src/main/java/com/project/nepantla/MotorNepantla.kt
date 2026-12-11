@@ -239,6 +239,14 @@ object MotorNepantla {
     fun sondearMezclador(): Int? =
         if (!disponible) null else runCatching { nativeSondearMezclador() }.getOrNull()?.takeIf { it > 0 }
 
+    // Extensiones que Core sabe leer (bloque 5a) → descripción. Vacío si no hay motor.
+    val formatosSoportados: Map<String, String> by lazy {
+        if (!disponible) emptyMap() else runCatching {
+            val a = org.json.JSONArray(nativeFormatosSoportados())
+            (0 until a.length()).associate { i -> a.getJSONObject(i).let { it.getString("extension") to it.getString("descripcion") } }
+        }.getOrDefault(emptyMap())
+    }
+
     // Bitácora de aperturas del experimento (Core): eventos con "ms" (epoch) y "evento"
     fun experimentoBitacora(): org.json.JSONArray =
         if (!disponible) org.json.JSONArray() else runCatching { org.json.JSONArray(nativeExperimentoBitacora()) }.getOrDefault(org.json.JSONArray())
@@ -269,6 +277,7 @@ object MotorNepantla {
     @Keep private external fun nativeIniciar(contexto: Context)
     @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, ganancia: String, token: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
+    @Keep private external fun nativeFormatosSoportados(): String
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean

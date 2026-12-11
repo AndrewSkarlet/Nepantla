@@ -41,3 +41,18 @@ class PrivacidadDispositivosTest {
         assertEquals(j.toString(), PrivacidadDispositivos.json(j).toString())
     }
 }
+
+// Bloque 5a: formatos de la biblioteca frente a lo que lee Core
+class FormatosBibliotecaTest {
+    @Test
+    fun cuenta_por_extension_y_marca_los_que_faltan() {
+        val filas = resumenFormatos(
+            listOf("a.flac", "b.FLAC", "c.dsf", "d.mp3", "e.ape", "f.dsf", "sin_extension"),
+            setOf("flac", "mp3")
+        )
+        assertEquals(listOf("dsf", "(sin extensión)", "ape", "flac", "mp3"), filas.map { it.extension })
+        assertEquals(FilaFormato("dsf", 2, false), filas[0])
+        assertEquals(FilaFormato("flac", 2, true), filas.first { it.extension == "flac" })
+        assertTrue(filas.first { it.extension == "mp3" }.soportado)
+    }
+}

@@ -114,7 +114,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         .and_then(|c| c.audio())
         .ok_or_else(|| ErrorMotor::fatal("SIN_PISTA_DE_AUDIO", "La pista no tiene parámetros de audio"))?
         .clone();
-    let registro_codecs = symphonia::default::get_codecs();
+    let registro_codecs = codecs();
     let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
     let decodificador = match registro_codecs.get_audio_decoder(p.codec) {
         // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
@@ -136,6 +136,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
     let canales = p.channels.as_ref().map(|c| c.count() as u16);
     let frecuencia = p.sample_rate;
     let duracion_frames = elegida.num_frames;
+    let biblioteca = biblioteca_de(codec.as_deref());
     let info = InfoOrigen {
         contenedor: if extension.is_empty() { None } else { Some(extension.to_uppercase()) },
         codec,
@@ -154,7 +155,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         duracion_frames,
         pista_seleccionada: Some(elegida.id),
         pistas_totales,
-        decodificador: format!("Symphonia {VERSION_SYMPHONIA}"),
+        decodificador: biblioteca,
     };
     let replaygain = crate::replaygain::combinar(etiquetas_replaygain(&mut formato), rg_extra);
     Ok(Abierto {
@@ -162,6 +163,40 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         formato, decodificador, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
     })
+}
+
+/// Extensiones que Core sabe leer (bloque 5a). La app las cruza con la biblioteca para
+/// avisar qué archivos todavía no se pueden reproducir con Core.
+pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
+    ("flac", "FLAC"), ("mp3", "MP3"), ("mp2", "MP2"), ("mp1", "MP1"),
+    ("m4a", "AAC-LC / ALAC en MP4"), ("mp4", "AAC-LC / ALAC en MP4"), ("m4b", "AAC-LC en MP4"), ("aac", "AAC-LC (ADTS)"),
+    ("wav", "WAV (PCM / float / ADPCM)"), ("wave", "WAV"), ("aif", "AIFF"), ("aiff", "AIFF"), ("aifc", "AIFF-C"), ("caf", "CAF"),
+    ("ogg", "Ogg Vorbis / Opus / FLAC"), ("oga", "Ogg Vorbis / Opus / FLAC"), ("opus", "Opus (libopus)"),
+    ("mka", "Matroska (FLAC, Vorbis, Opus, AAC…)"), ("webm", "WebM (Vorbis / Opus)"),
+];
+
+pub fn formatos_soportados() -> serde_json::Value {
+    serde_json::Value::Array(EXTENSIONES_SOPORTADAS.iter()
+        .map(|(e, d)| serde_json::json!({"extension": e, "descripcion": d})).collect())
+}
+
+/// Códecs de Symphonia más Opus con libopus (bloque 5a)
+pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
+    static REGISTRO: std::sync::OnceLock<symphonia::core::codecs::registry::CodecRegistry> = std::sync::OnceLock::new();
+    REGISTRO.get_or_init(|| {
+        let mut r = symphonia::core::codecs::registry::CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut r);
+        r.register_audio_decoder::<symphonia_adapter_libopus::OpusDecoder>();
+        r
+    })
+}
+
+/// Qué biblioteca decodifica cada códec (para el diagnóstico)
+fn biblioteca_de(codec: Option<&str>) -> String {
+    match codec {
+        Some(c) if c.eq_ignore_ascii_case("opus") || c.contains("libopus") => "libopus (adaptador de Symphonia)".into(),
+        _ => format!("Symphonia {VERSION_SYMPHONIA}"),
+    }
 }
 
 /// ReplayGain de todas las revisiones de metadatos que leyó el contenedor (ID3v2 al inicio,
@@ -186,6 +221,10 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
     use symphonia::core::codecs::audio::well_known::*;
     match id {
         CODEC_ID_OPUS => "Opus".into(),
+        CODEC_ID_AC3 => "AC-3 (Dolby Digital)".into(),
+        CODEC_ID_EAC3 => "E-AC-3 (Dolby Digital Plus)".into(),
+        CODEC_ID_DCA => "DTS".into(),
+        CODEC_ID_WMA => "WMA".into(),
         CODEC_ID_SPEEX => "Speex".into(),
         CODEC_ID_MUSEPACK => "Musepack".into(),
         CODEC_ID_AAC => "AAC (variante)".into(),
@@ -329,7 +368,10 @@ pub fn decodificar(
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
                 let obtenidos = posicion;
-                return match abierto.info.duracion_frames {
+                // La duración del contenedor incluye el retardo y el relleno del codificador
+                // (p. ej. el pre-skip de Opus), que se recortan al decodificar
+                let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
+                return match abierto.info.duracion_frames.map(|d| d.saturating_sub(recortados)) {
                     // Faltan más de 0.5 % de los frames declarados: archivo truncado
                     Some(esperados) if obtenidos + esperados / 200 < esperados => {
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos }

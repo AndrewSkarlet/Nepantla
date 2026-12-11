@@ -22,6 +22,8 @@ pub mod salida;
 pub mod sesion;
 #[cfg(test)]
 mod pruebas_cadena;
+#[cfg(test)]
+mod pruebas_formatos;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
@@ -449,6 +451,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimento
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoBitacora(mut env: JNIEnv, _yo: JObject) -> jstring {
     let texto = protegido("nativeExperimentoBitacora", "[]".to_string(), || experimento_salida::bitacora().to_string());
+    a_java(&mut env, texto)
+}
+
+/// Extensiones que Core sabe leer (bloque 5a): JSON [{"extension", "descripcion"}]
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFormatosSoportados(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeFormatosSoportados", "[]".to_string(), || decodificador::formatos_soportados().to_string());
     a_java(&mut env, texto)
 }
 
