@@ -305,6 +305,21 @@ La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SAL
   - **«Uso según Android»** es lo que Android registró para la pista (`AudioManager.getActivePlaybackConfigurations()`), con la salida de Core marcada.
   - El informe exportado lo incluye en `audio_android.reproducciones_activas`.
 
+## Bloque 5b: biblioteca propia y «Abrir archivo»
+
+**Por qué.** La biblioteca salía solo de MediaStore, que no indexa APE, WavPack ni DSD. Aunque Core los decodificara, nunca aparecían.
+
+**Escaneo propio** (`BibliotecaPropia.kt`).
+- **Qué recorre:**
+  - las carpetas elegidas en Ajustes › Carpetas de música (selector de Android, permiso de solo lectura persistente);
+  - Música y Descargas, si Android deja leerlas directamente (Android 12 o anterior).
+  - En Android 13 o más hay que elegir la carpeta para ver APE/WavPack/DSD.
+- **Qué agrega:** solo lo que Core lee y MediaStore no tiene. Mismo nombre y tamaño cuentan como el mismo archivo, y se queda el de MediaStore.
+- **Etiquetas y portadas:** las lee Core (`metadatos.rs`): Symphonia, APEv2, e ID3 de DSF/DFF/WAV. Se guardan en caché en `nepantla_archivos.db` por URI, tamaño y fecha.
+- **Ids:** negativos y estables (FNV-1a del URI), así no chocan con los de MediaStore. Favoritos y cola sobreviven entre ejecuciones.
+
+**Abrir archivo.** Laboratorio › Resumen › «Abrir archivo» reproduce con Core cualquier archivo elegido con el selector de Android, sin pasar por la biblioteca. Usa el mismo plan, ReplayGain y margen que «Probar».
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,

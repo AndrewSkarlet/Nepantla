@@ -100,7 +100,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val context = LocalContext.current
     val estadoReproductor = LocalEstadoReproductor.current
     val alcance = rememberCoroutineScope()
-    val cancion = remember(estadoReproductor?.idActual, canciones) { canciones.firstOrNull { it.id == estadoReproductor?.idActual } }
+    val cancionReproductor = remember(estadoReproductor?.idActual, canciones) { canciones.firstOrNull { it.id == estadoReproductor?.idActual } }
+    // Laboratorio › Abrir archivo: cualquier archivo, sin pasar por la biblioteca (bloque 5b)
+    var archivoAbierto by remember { mutableStateOf<Cancion?>(null) }
+    val cancion = archivoAbierto ?: cancionReproductor
 
     var backend by rememberSaveable { mutableStateOf(MotorNepantla.Backend.AAUDIO) }
     var exclusivo by rememberSaveable { mutableStateOf(false) }
@@ -128,6 +131,28 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
     val historiaFaltantes = remember { mutableStateListOf<Float>() }
+    // Lanza una prueba con la canción del reproductor o con un archivo abierto a mano
+    fun probar(c: Cancion) {
+        acciones?.pausar() // Que ExoPlayer no suene encima
+        historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
+        val anterior = cancionSesion
+        cancionSesion = c
+        alcance.launch {
+            errorInicio = withContext(Dispatchers.IO) {
+                // Si había una prueba a medias, su informe se guarda antes de reiniciar
+                ExperimentoSalida.detener()
+                MotorNepantla.detener()
+                if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
+                // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
+                val plan = if (backend == MotorNepantla.Backend.AAUDIO)
+                    runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
+                else ""
+                MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan,
+                    ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
+                    .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
+            }
+        }
+    }
     // Experimento de salida (propuesta o manual): un solo flujo, que la barra pausa y detiene
     var experimento by remember { mutableStateOf<JSONObject?>(null) }
 
@@ -231,6 +256,18 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                 activo = activo
                             )
                             Spacer(Modifier.height(14.dp))
+                            AbrirArchivo(
+                                abierto = archivoAbierto,
+                                onElegido = { uri ->
+                                    alcance.launch {
+                                        val c = withContext(Dispatchers.IO) { cancionDeUri(context, uri) }
+                                        archivoAbierto = c
+                                        probar(c)
+                                    }
+                                },
+                                onQuitar = { archivoAbierto = null }
+                            )
+                            Spacer(Modifier.height(14.dp))
                             ArchivosDePrueba()
                             Spacer(Modifier.height(14.dp))
                             ControlesRemuestreo(
@@ -273,25 +310,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         modifier = Modifier.weight(1f).height(52.dp),
                         onClick = {
                             val c = cancion ?: return@Button
-                            acciones?.pausar() // Que ExoPlayer no suene encima
-                            historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
-                            val anterior = cancionSesion
-                            cancionSesion = c
-                            alcance.launch {
-                                errorInicio = withContext(Dispatchers.IO) {
-                                    // Si había una prueba a medias, su informe se guarda antes de reiniciar
-                                    ExperimentoSalida.detener()
-                                    MotorNepantla.detener()
-                                    if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
-                                    // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
-                                    val plan = if (backend == MotorNepantla.Backend.AAUDIO)
-                                        runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
-                                    else ""
-                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan,
-                                        ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
-                                        .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
-                                }
-                            }
+                            probar(c)
                         }
                     ) {
                         Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
@@ -486,6 +505,29 @@ private fun Controles(
     }
 }
 
+// Laboratorio › Abrir archivo (bloque 5b): cualquier archivo con el selector de Android,
+// sin pasar por la biblioteca. Sirve para probar formatos que la biblioteca no ve.
+@Composable
+private fun AbrirArchivo(abierto: Cancion?, onElegido: (android.net.Uri) -> Unit, onQuitar: () -> Unit) {
+    val elegir = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onElegido(uri) }
+    Text("Abrir archivo", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+    Text(
+        abierto?.let { "${it.titulo} — ${it.artista}. «Probar» vuelve a usar este archivo hasta que lo quites." }
+            ?: "Reproduce con Core cualquier archivo (APE, WavPack, DSD, Opus…), sin pasar por la biblioteca.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(enabled = MotorNepantla.disponible, onClick = { elegir.launch(arrayOf("audio/*", "application/octet-stream", "*/*")) }) {
+            Text("Abrir archivo")
+        }
+        if (abierto != null) TextButton(onClick = onQuitar) { Text("Usar la canción del reproductor") }
+    }
+}
+
 @Composable
 private fun ArchivosDePrueba() {
     val context = LocalContext.current
@@ -543,7 +585,7 @@ private fun Pipeline(foto: JSONObject?) {
     val etapas = listOf(
         Triple("Archivo", origen.t("contenedor"), if (origen != null) "LISTO" else "—"),
         Triple("Lector", lec?.let { "${it.optLong("bytes_leidos") / 1024} KiB leídos · ${it.optLong("errores")} errores" } ?: DESCONOCIDO, if (hay && origen != null) "LISTO" else "—"),
-        Triple("Decodificador", "Symphonia · ${origen.t("codec")} · ${dec?.optLong("paquetes") ?: 0} paquetes, ${dec?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
+        Triple("Decodificador", "${origen.t("decodificador")} · ${origen.t("codec")} · ${dec?.optLong("paquetes") ?: 0} paquetes, ${dec?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
         Triple("PCM interno", "${pcm.t("precision_procesamiento")} · ${pcm?.optLong("canales")?.takeIf { pcm.has("canales") } ?: DESCONOCIDO} canales", if (pcm != null) "LISTO" else "—"),
         foto?.optJSONObject("remuestreo").let { r ->
             Triple(
