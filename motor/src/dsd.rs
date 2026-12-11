@@ -11,7 +11,7 @@
 //!   consulta), sin multiplicar bit a bit.
 //! - DST (DSD comprimido) no se soporta; DoP queda para después.
 
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Seek, SeekFrom};
 
 use symphonia::core::io::MediaSource;
 
