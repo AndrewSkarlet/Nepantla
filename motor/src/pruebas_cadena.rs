@@ -1300,3 +1300,58 @@ fn rg_de_wavpack_y_opus_en_la_sesion() {
     let esperado = -1587.0 / 256.0 + 5.0;
     assert!((g["ganancia_db"].as_f64().unwrap() - esperado).abs() < 1e-9, "{}", g["ganancia_db"]);
 }
+
+// ---------- Bloque 6, punto 1: paquetes enormes y lentos ----------
+
+/// Subdesbordamientos del motor de una sesión terminada
+fn subdesbordamientos(s: &Sesion) -> u64 {
+    s.foto()["metricas"]["salida"]["subdesbordamientos_motor"].as_u64().unwrap_or(u64::MAX)
+}
+
+/// Paquetes de 400 000 frames (8.3 s a 48 kHz) que tardan 300 ms cada uno: sin adelanto,
+/// el búfer (1 s; 0.2 s a la velocidad de la salida simulada) se vaciaba en cada paquete
+#[test]
+fn paquetes_enormes_y_lentos_a_48_khz_sin_cortes() {
+    let lenta = crate::propios::pruebas::archivo_lento(48_000, 400_000, 3, 300);
+    let s = con_plan(plan_mezclador());
+    let (reg, h) = arrancar(&s, fuente(1, lenta, "prueba"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].frecuencia, 48_000);
+    assert_eq!(r[0].consumido.len(), 1_200_000 * 2, "todo el audio, sin perder nada");
+    assert_eq!(subdesbordamientos(&s), 0, "sin cortes");
+}
+
+/// Ruta directa a 384 kHz: un paquete de 50 000 frames a 44.1 kHz da 435 374 frames al
+/// remuestrear (más que el búfer de 384 000): antes se atoraba; ahora va en trozos
+#[test]
+fn paquete_mayor_que_el_bufer_en_la_ruta_directa_sin_atorarse() {
+    let lenta = crate::propios::pruebas::archivo_lento(44_100, 50_000, 3, 200);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (reg, h) = arrancar(&s, fuente(1, lenta, "prueba"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].frecuencia, 384_000);
+    let esperados = (150_000f64 * 384_000.0 / 44_100.0) as i64;
+    assert!((r[0].consumido.len() as i64 / 2 - esperados).abs() < 64, "{} frames", r[0].consumido.len() / 2);
+    assert_eq!(subdesbordamientos(&s), 0, "sin cortes");
+}
+
+/// APE Extra High e Insane (Monkey's Audio c4000 / c5000) en las dos rutas
+#[test]
+fn ape_extra_high_e_insane_sin_cortes_en_48_y_384_khz() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos");
+    for nombre in ["ape_extra.ape", "ape_insane.ape"] {
+        let bytes = std::fs::read(base.join(nombre)).unwrap();
+        for (plan, salida) in [(plan_mezclador(), 48_000), (plan_directa(FrecuenciaDirecta::Fija384), 384_000)] {
+            let s = con_plan(plan);
+            let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "ape"), Some(48_000));
+            esperar_fin(&s, h);
+            assert_eq!(s.estado(), EstadoPipeline::Completado, "{nombre} a {salida}");
+            assert_eq!(reg.lock().unwrap()[0].frecuencia, salida);
+            assert_eq!(subdesbordamientos(&s), 0, "{nombre} a {salida} Hz");
+        }
+    }
+}

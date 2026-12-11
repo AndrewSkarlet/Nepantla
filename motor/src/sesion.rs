@@ -365,6 +365,8 @@ impl Sesion {
             "Preparando la pista siguiente en segundo plano", Some(json!({"token": token, "extension": fuente.extension})));
         let s = self.clone();
         let hilo = std::thread::Builder::new().name("nepantla-preparacion".into()).spawn(move || {
+            // Prioridad baja: preparar la siguiente nunca le quita CPU a la que suena
+            bajar_prioridad();
             let t = Instant::now();
             let resultado = catch_unwind(AssertUnwindSafe(|| abrir_fuente(fuente)))
                 .unwrap_or_else(|_| Err(ErrorMotor::fatal("ERROR_INICIALIZACION_DECODIFICADOR", "Error interno al preparar la pista")));
@@ -1899,5 +1901,14 @@ mod pruebas {
         let i = serde_json::to_value(s.informe()).unwrap();
         assert_eq!(i["estado_final"], "INACTIVO");
         assert_eq!(i["version_motor"], env!("CARGO_PKG_VERSION"));
+    }
+}
+
+/// Prioridad baja para el hilo actual (nice 10 en Android; sin efecto en la PC)
+pub fn bajar_prioridad() {
+    #[cfg(target_os = "android")]
+    unsafe {
+        let tid = libc::syscall(libc::SYS_gettid) as libc::id_t;
+        libc::setpriority(libc::PRIO_PROCESS, tid, 10);
     }
 }

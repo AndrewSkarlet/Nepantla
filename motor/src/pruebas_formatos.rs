@@ -450,3 +450,29 @@ fn sin_etiquetas_no_falla() {
     let m = crate::metadatos::leer(lector(b"no es audio".to_vec()), "flac");
     assert_eq!(m, crate::metadatos::Metadatos::default());
 }
+
+#[test]
+fn ape_extra_high_e_insane_son_exactos() {
+    igual_a_referencia("ape_extra.ape", "ape_extra_ref.wav");
+    igual_a_referencia("ape_insane.ape", "ape_insane_ref.wav");
+}
+
+/// Bloque 6, punto 1: un paquete de 1 200 000 frames (como APE Insane) llega en trozos
+/// de hasta 4 096 frames, y el primero llega antes de que el paquete siguiente se decodifique
+#[test]
+fn los_paquetes_enormes_llegan_en_trozos_acotados() {
+    let mut a = abrir_bytes(crate::propios::pruebas::archivo_lento(48_000, 1_200_000, 2, 100), "prueba");
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+    let (mut mayor, mut total, mut trozos) = (0usize, 0usize, 0usize);
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, c) = e {
+            mayor = mayor.max(x.len() / c);
+            total += x.len() / c;
+            trozos += 1;
+        }
+        true
+    }, |_, _, _| {});
+    assert!(mayor <= decodificador::FRAMES_POR_TROZO, "trozo de {mayor} frames");
+    assert_eq!(total, 2_400_000);
+    assert!(trozos >= 2_400_000 / decodificador::FRAMES_POR_TROZO);
+}
