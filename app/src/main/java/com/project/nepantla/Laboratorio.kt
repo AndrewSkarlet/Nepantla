@@ -441,6 +441,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
             add("Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion))
             add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
             add("Nivel RMS" to textoRmsSalida(remPista, nivelSesion))
+            add("Búsquedas" to textoBusquedas(m?.optJSONObject("busquedas")))
         }
         errorInicio?.let { add("Error al iniciar" to it) }
     }

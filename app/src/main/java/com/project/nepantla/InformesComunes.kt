@@ -288,3 +288,11 @@ fun textoFormatoNoCompatible(mensaje: String): String =
 // Nivel RMS de la salida (bloque 6), medido en el mismo punto que el pico
 fun textoRmsSalida(pista: JSONObject?, sesion: JSONObject?): String =
     "Pista: ${textoDbfs(pista?.decimalONulo("rms_dbfs"))} · Sesión: ${textoDbfs(sesion?.decimalONulo("rms_dbfs"))}"
+
+// Búsquedas de la sesión (bloque 7): de pedirla a volver a sonar
+fun textoBusquedas(b: JSONObject?): String {
+    val n = b?.optLong("cantidad") ?: 0L
+    if (n == 0L) return "Ninguna"
+    fun ms(clave: String) = b?.largoONulo(clave)?.let { "$it ms" } ?: "—"
+    return "$n · última ${ms("ms_ultima")} · máx ${ms("ms_max")} · prom ${ms("ms_promedio")}"
+}

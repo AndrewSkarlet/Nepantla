@@ -57,6 +57,8 @@ pub mod codigo {
     pub const FORMATO_DECODIFICADO: &str = "FORMATO_DECODIFICADO";
     pub const BUSQUEDA: &str = "BUSQUEDA";
     pub const BUSQUEDA_FALLIDA: &str = "BUSQUEDA_FALLIDA";
+    /// Bloque 7: la búsqueda terminó y vuelve a sonar (con su tiempo)
+    pub const BUSQUEDA_COMPLETADA: &str = "BUSQUEDA_COMPLETADA";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
     /// Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (bloque 5a)
     pub const DOWNMIX_MULTICANAL: &str = "DOWNMIX_MULTICANAL";

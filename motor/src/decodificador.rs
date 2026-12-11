@@ -515,6 +515,12 @@ pub fn decodificar(
                     if buscar.load(Relaxed) != SIN_BUSQUEDA {
                         continue;
                     }
+                    // El decodificador terminó el archivo sin atender la búsqueda que se le pasó:
+                    // vuelve a quedar pendiente para la sesión (que reabre la pista desde ahí)
+                    let pendiente = buscar_interno.swap(SIN_BUSQUEDA, Relaxed);
+                    if esperando_busqueda && pendiente != SIN_BUSQUEDA {
+                        let _ = buscar.compare_exchange(SIN_BUSQUEDA, pendiente, Relaxed, Relaxed);
+                    }
                     let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                     return g.fin.take().unwrap_or(FinDecodificacion::FinNormal);
                 }

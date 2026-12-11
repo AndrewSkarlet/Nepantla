@@ -5,7 +5,7 @@
 //! Ambos usan el mismo `llenar()` en su callback de tiempo real: sin bloqueos,
 //! sin asignar memoria, sin registrar, sin JNI. Solo atómicos y el búfer SPSC.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use ringbuf::traits::{Consumer, Observer};
@@ -59,6 +59,10 @@ pub struct Compartido {
     pub descartar: AtomicBool,
     /// Posición de reproducción en frames de salida (la ajusta una búsqueda)
     pub posicion_frames: AtomicU64,
+    /// Largo de los fundidos de una búsqueda en frames de salida (lo fija la sesión al abrir)
+    pub fundido_frames: AtomicU32,
+    /// Frames que faltan del fundido de entrada tras una búsqueda (solo lo baja el callback)
+    pub rampa_entrada: AtomicU32,
 }
 
 impl Compartido {
@@ -72,6 +76,8 @@ impl Compartido {
             error_backend: AtomicU64::new(0),
             descartar: AtomicBool::new(false),
             posicion_frames: AtomicU64::new(0),
+            fundido_frames: AtomicU32::new(0),
+            rampa_entrada: AtomicU32::new(0),
         }
     }
 }
@@ -81,18 +87,34 @@ impl Compartido {
 pub trait MuestraSalida: Copy {
     const SILENCIO: Self;
     fn desde_i32(v: i32) -> Self;
+    /// Multiplica por una ganancia entre 0 y 1 (fundidos de una búsqueda)
+    fn escalar(self, g: f64) -> Self;
 }
 
 impl MuestraSalida for i32 {
     const SILENCIO: Self = 0;
     #[inline]
     fn desde_i32(v: i32) -> Self { v }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { (self as f64 * g) as i32 }
 }
 
 impl MuestraSalida for f32 {
     const SILENCIO: Self = 0.0;
     #[inline]
     fn desde_i32(v: i32) -> Self { v as f32 / 2_147_483_648.0 }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { (self as f64 * g) as f32 }
+}
+
+/// Fundido lineal sobre frames estéreo: el frame `i` (de `total`) lleva `ganancia(i)`
+#[inline]
+fn fundir<T: MuestraSalida>(frames: &mut [T], ganancia: impl Fn(usize) -> f64) {
+    for (i, f) in frames.chunks_exact_mut(2).enumerate() {
+        let g = ganancia(i);
+        f[0] = f[0].escalar(g);
+        f[1] = f[1].escalar(g);
+    }
 }
 
 /// Copia del búfer al destino convirtiendo por tramos (sin asignar memoria). Devuelve las muestras copiadas.
@@ -120,12 +142,26 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
     if c.descartar.load(Relaxed) {
-        // Búsqueda: lo que quedaba en el búfer ya no corresponde a la nueva posición
+        // Búsqueda (bloque 7, punto 1): si estaba sonando, lo que quedaba se apaga con un
+        // fundido corto (sin chasquido); el resto del búfer ya no corresponde a la nueva
+        // posición y se tira. Después, silencio hasta que la sesión vuelva a llenarlo.
+        let mut fundidos = 0;
+        if !c.pausa.load(Relaxed) && c.listo.load(Relaxed) {
+            let n = (c.fundido_frames.load(Relaxed) as usize)
+                .min(consumidor.occupied_len() / 2)
+                .min(destino.len() / 2);
+            fundidos = copiar(&mut destino[..n * 2], consumidor) / 2;
+            fundir(&mut destino[..fundidos * 2], |i| 1.0 - (i + 1) as f64 / fundidos as f64);
+        }
+        destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.skip(consumidor.occupied_len() & !1);
         m.frames_descartados_busqueda.fetch_add((tirados / 2) as u64, Relaxed);
+        c.rampa_entrada.store(0, Relaxed);
+        // Hasta que la sesión vuelva a llenar el búfer: silencio que no cuenta como corte
+        c.listo.store(false, Relaxed);
         c.descartar.store(false, Relaxed);
-        destino.fill(T::SILENCIO);
-        m.registrar_callback(solicitados, 0);
+        m.registrar_callback(solicitados, fundidos as u64);
+        c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
         return;
     }
     if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
@@ -138,6 +174,15 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
     let disponibles = consumidor.occupied_len() & !1;
     let a_leer = disponibles.min(destino.len() & !1);
     let leidos = copiar(&mut destino[..a_leer], consumidor);
+    // Fundido de entrada tras una búsqueda
+    let rampa = c.rampa_entrada.load(Relaxed) as usize;
+    if rampa > 0 && leidos > 0 {
+        let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
+        let n = rampa.min(leidos / 2);
+        let hecho = total - rampa;
+        fundir(&mut destino[..n * 2], |i| (hecho + i + 1) as f64 / total as f64);
+        c.rampa_entrada.store((rampa - n) as u32, Relaxed);
+    }
     if leidos < destino.len() {
         destino[leidos..].fill(T::SILENCIO);
         if !c.sin_mas_audio.load(Relaxed) {
@@ -379,9 +424,64 @@ mod pruebas {
         assert!(!comp.descartar.load(Relaxed));
         assert_eq!(comp.metricas.frames_descartados_busqueda.load(Relaxed), 10);
         assert_eq!(comp.posicion_frames.load(Relaxed), 0);
+        // Silencio sin contar faltantes hasta que la sesión vuelva a llenar el búfer
+        assert!(!comp.listo.load(Relaxed));
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         p.push_slice(&[3; 8]);
+        comp.listo.store(true, Relaxed);
         llenar(&mut d, &mut c, &comp);
         assert_eq!(comp.posicion_frames.load(Relaxed), 4);
+    }
+
+    /// Bloque 7, punto 1: al buscar sonando, lo que quedaba se apaga con un fundido
+    /// (sin escalón) y al volver entra con otro fundido
+    #[test]
+    fn busqueda_con_fundido_de_salida_y_de_entrada() {
+        let (mut p, mut c, comp) = preparar(4096);
+        comp.listo.store(true, Relaxed);
+        comp.fundido_frames.store(8, Relaxed);
+        p.push_slice(&[1_000_000; 200]);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [7i32; 40];
+        llenar(&mut d, &mut c, &comp);
+        // 8 frames que bajan de forma monótona hasta 0, después silencio
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert!(izq[0] < 1_000_000 && izq[0] > 800_000, "{izq:?}");
+        assert!(izq[..8].windows(2).all(|w| w[1] < w[0]), "{izq:?}");
+        assert_eq!(izq[7], 0);
+        assert!(d[16..].iter().all(|&v| v == 0));
+        assert_eq!(c.occupied_len(), 0, "el resto se tiró");
+        assert_eq!(comp.posicion_frames.load(Relaxed), 8);
+        assert_eq!(comp.metricas.frames_descartados_busqueda.load(Relaxed), 92);
+        // De vuelta: fundido de entrada repartido entre callbacks
+        p.push_slice(&[1_000_000; 200]);
+        comp.rampa_entrada.store(8, Relaxed);
+        comp.listo.store(true, Relaxed);
+        let mut d = [0i32; 10];
+        llenar(&mut d, &mut c, &comp);
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert_eq!(izq, vec![125_000, 250_000, 375_000, 500_000, 625_000]);
+        llenar(&mut d, &mut c, &comp);
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert_eq!(izq, vec![750_000, 875_000, 1_000_000, 1_000_000, 1_000_000]);
+        assert_eq!(comp.rampa_entrada.load(Relaxed), 0);
+    }
+
+    /// En pausa no hay fundido: se tira todo y la posición no avanza
+    #[test]
+    fn busqueda_en_pausa_sin_fundido() {
+        let (mut p, mut c, comp) = preparar(256);
+        comp.listo.store(true, Relaxed);
+        comp.pausa.store(true, Relaxed);
+        comp.fundido_frames.store(8, Relaxed);
+        p.push_slice(&[5; 100]);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [1i32; 40];
+        llenar(&mut d, &mut c, &comp);
+        assert!(d.iter().all(|&v| v == 0));
+        assert_eq!(comp.posicion_frames.load(Relaxed), 0);
+        assert_eq!(c.occupied_len(), 0);
     }
 
     #[test]
