@@ -455,7 +455,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimento
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearMezclador(_env: JNIEnv, _yo: JObject) -> jint {
     protegido("nativeSondearMezclador", 0, || {
         #[cfg(target_os = "android")]
-        { salida::sondear_mezclador().map(|f| f as jint).unwrap_or(0) }
+        { salida::sondear_mezclador().map(|s| s.frecuencia as jint).unwrap_or(0) }
         #[cfg(not(target_os = "android"))]
         { 0 }
     })

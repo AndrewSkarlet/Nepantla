@@ -184,7 +184,7 @@ pub fn abrir(
 
 /// Abre un flujo sin pedir frecuencia: lo que Android elija es la del mezclador de la
 /// ruta actual. Lleva uso MEDIA / MÚSICA como cualquier otro flujo del motor.
-pub fn sondear_mezclador() -> Option<u32> {
+pub fn sondear_mezclador() -> Option<super::Sondeo> {
     unsafe {
         let mut constructor: *mut ffi::AAudioStreamBuilder = std::ptr::null_mut();
         if ffi::AAudio_createStreamBuilder(&mut constructor) != 0 || constructor.is_null() {
@@ -203,7 +203,8 @@ pub fn sondear_mezclador() -> Option<u32> {
             return None;
         }
         let f = ffi::AAudioStream_getSampleRate(flujo);
+        let (uso, contenido) = af::uso_y_contenido(flujo);
         ffi::AAudioStream_close(flujo);
-        if f > 0 { Some(f as u32) } else { None }
+        if f > 0 { Some(super::Sondeo { frecuencia: f as u32, uso, contenido }) } else { None }
     }
 }

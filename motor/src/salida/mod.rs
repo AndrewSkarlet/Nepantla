@@ -180,10 +180,52 @@ pub fn abrir(
     }
 }
 
-/// Frecuencia nativa del mezclador de Android (flujo de sondeo sin frecuencia pedida)
+/// Último sondeo del mezclador (0.12.0): se sondea al cambiar de dispositivo (la app lo
+/// pide al detectar) y no en cada canción. Cada sondeo abre un flujo que nunca arranca.
+static MEZCLADOR_EN_CACHE: std::sync::Mutex<Option<Sondeo>> = std::sync::Mutex::new(None);
+
+/// Resultado de un sondeo: frecuencia y el uso / contenido con que quedó el flujo
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sondeo {
+    pub frecuencia: u32,
+    pub uso: Option<i32>,
+    pub contenido: Option<i32>,
+}
+
+impl Sondeo {
+    /// Para la bitácora: confirma que el sondeo también fue MEDIA / MÚSICA
+    pub fn a_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "frecuencia": self.frecuencia,
+            "uso": self.uso.map(codigos::texto_uso),
+            "contenido": self.contenido.map(codigos::texto_contenido),
+        })
+    }
+}
+
+pub fn guardar_sondeo(s: Option<Sondeo>) {
+    if let Ok(mut g) = MEZCLADOR_EN_CACHE.lock() {
+        *g = s;
+    }
+}
+
+pub fn sondeo_en_cache() -> Option<Sondeo> {
+    MEZCLADOR_EN_CACHE.lock().ok().and_then(|g| *g)
+}
+
+/// Frecuencia nativa del mezclador de Android: abre un flujo de sondeo (sin frecuencia
+/// pedida, MEDIA / MÚSICA) y guarda el resultado. Solo al detectar (cambio de dispositivo).
 #[cfg(target_os = "android")]
-pub fn sondear_mezclador() -> Option<u32> {
-    aaudio::sondear_mezclador()
+pub fn sondear_mezclador() -> Option<Sondeo> {
+    let s = aaudio::sondear_mezclador();
+    guardar_sondeo(s);
+    s
+}
+
+/// Lo del caché; si nunca se sondeó en este proceso, se sondea una vez
+#[cfg(target_os = "android")]
+pub fn mezclador_conocido() -> Option<u32> {
+    sondeo_en_cache().or_else(sondear_mezclador).map(|s| s.frecuencia)
 }
 
 #[cfg(test)]
