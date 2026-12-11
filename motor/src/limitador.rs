@@ -1,12 +1,13 @@
-//! Limitador suave de pico real (0.12.0, corrección 3).
+//! Limitador suave con anticipación (0.12.0, corrección 3; ajustado en el bloque 6).
 //!
 //! Va después del remuestreo y antes de pasar a 32 bits, en lugar de recortar en seco.
 //! Solo actúa cuando hay remuestreo: sin procesamiento la ruta sigue siendo bit-perfect.
 //!
-//! - Detección: pico de muestra y, si la salida va a menos de 176.4 kHz, también los
-//!   picos entre muestras (interpolación 4× con sinc de 8 coeficientes, ventana de Lanczos).
-//!   A 176.4 kHz o más la salida ya está sobremuestreada respecto al audio: el pico de
-//!   muestra se aproxima al real.
+//! - Detección: pico de muestra a la frecuencia de salida, que es lo que se recorta al
+//!   pasar a 32 bits. Techo duro de −0.3 dBFS, sin rodilla: por debajo no toca nada.
+//!   (Hasta el bloque 6 estimaba además picos entre muestras bajo 176.4 kHz: con un pico de
+//!   −0.62 dBFS limitaba 178 056 muestras en el Motorola. Esa detección queda disponible
+//!   con `con_picos_entre_muestras`, pero no se usa.)
 //! - Ganancia: mínimo deslizante de la ganancia necesaria en una ventana de anticipación
 //!   (1.5 ms) seguido de un promedio de la misma longitud: la ganancia ya bajó cuando el
 //!   pico sale de la línea de retardo y nunca supera la necesaria. Recuperación exponencial.
@@ -14,12 +15,12 @@
 
 use std::collections::VecDeque;
 
-/// Techo del limitador (dBFS de pico real)
+/// Techo del limitador (dBFS de pico de muestra)
 pub const TECHO_DBFS: f64 = -0.3;
+/// Una muestra cuenta como limitada si su ganancia bajó más de 0.001 dB
+const UMBRAL_LIMITADA: f64 = 0.999_884_877; // 10^(−0.001/20)
 const ANTICIPACION_MS: f64 = 1.5;
 const RECUPERACION_MS: f64 = 80.0;
-/// A partir de esta frecuencia el pico de muestra basta como estimación del pico real
-const FRECUENCIA_SOBREMUESTREADA: u32 = 176_400;
 /// Muestras de contexto de la interpolación a cada lado (8 coeficientes)
 const MEDIO: usize = 4;
 
@@ -53,7 +54,17 @@ fn sinc(x: f64) -> f64 {
 }
 
 impl Limitador {
+    /// El de la cadena: pico de muestra
     pub fn nuevo(frecuencia: u32) -> Self {
+        Self::crear(frecuencia, false)
+    }
+
+    /// Con estimación de picos entre muestras (interpolación 4×); no se usa en la cadena
+    pub fn con_picos_entre_muestras(frecuencia: u32) -> Self {
+        Self::crear(frecuencia, true)
+    }
+
+    fn crear(frecuencia: u32, entre_muestras: bool) -> Self {
         let largo = ((frecuencia as f64 * ANTICIPACION_MS / 1000.0).round() as usize).max(1);
         let mut coef = [[0.0; 2 * MEDIO]; 3];
         for (f, fila) in coef.iter_mut().enumerate() {
@@ -71,7 +82,7 @@ impl Limitador {
             techo: 10f64.powf(TECHO_DBFS / 20.0),
             largo,
             recuperacion: 1.0 - (-1.0 / (frecuencia as f64 * RECUPERACION_MS / 1000.0)).exp(),
-            pico_real: frecuencia < FRECUENCIA_SOBREMUESTREADA,
+            pico_real: entre_muestras,
             coef,
             historia,
             retardo: VecDeque::with_capacity(largo + 2 * MEDIO + 2),
@@ -134,7 +145,8 @@ impl Limitador {
             let (l, r) = self.retardo.pop_front().unwrap_or((0.0, 0.0));
             // Por redondeo del promedio, 1 − ε cuenta como sin cambio
             let g = if g > 1.0 - 1e-12 { 1.0 } else { g };
-            if g < 1.0 {
+            // Solo cuentan las muestras cuya ganancia de verdad bajó (más de 0.001 dB)
+            if g < UMBRAL_LIMITADA {
                 self.muestras_limitadas += 2;
             }
             self.salidos += 1;
@@ -226,19 +238,50 @@ mod pruebas {
     }
 
     #[test]
-    fn detecta_picos_entre_muestras_a_48_khz() {
-        // fs/4 con fase de 45°: las muestras quedan en ±0.707·A, el pico real es A
-        let a = 0.99;
-        let x = senal(48_000, 12_000.0, a, 4_800, std::f64::consts::FRAC_PI_4);
-        let muestra = x.iter().fold(0f64, |m, v| m.max(v.abs()));
-        assert!(muestra < 0.71, "pico de muestra {muestra}");
+    fn bajo_el_techo_no_limita_aunque_entre_muestras_pase() {
+        // fs/4 con fase de 45°: las muestras quedan en ±0.707·A y el pico real es A.
+        // Con A = 0.99 el pico de muestra es −3.1 dBFS: no se toca nada (la versión
+        // anterior estimaba el pico real y limitaba)
+        let x = senal(48_000, 12_000.0, 0.99, 4_800, std::f64::consts::FRAC_PI_4);
         let mut l = Limitador::nuevo(48_000);
-        let _ = correr(&mut l, &x);
-        assert!(l.muestras_limitadas > 0, "el pico real (−0.09 dBFS) pasa el techo aunque las muestras no");
-        // A 384 kHz no se interpola: solo pico de muestra
-        let mut l = Limitador::nuevo(384_000);
-        let _ = correr(&mut l, &senal(384_000, 1000.0, 0.95, 3_840, 0.0));
+        let y = correr(&mut l, &x);
         assert_eq!(l.muestras_limitadas, 0);
+        assert_eq!(y, x);
+        // La estimación entre muestras sigue disponible
+        let mut l = Limitador::con_picos_entre_muestras(48_000);
+        let _ = correr(&mut l, &x);
+        assert!(l.muestras_limitadas > 0);
+    }
+
+    /// El caso medido en el Motorola: pico de −0.62 dBFS antes del limitador → 0 muestras
+    #[test]
+    fn pico_de_menos_0_62_dbfs_no_limita_nada() {
+        let a = 10f64.powf(-0.62 / 20.0);
+        let mut x = senal(48_000, 997.0, a * 0.5, 48_000, 0.0);
+        // Ráfagas que llegan justo a −0.62 dBFS, con mucho contenido agudo
+        for (i, v) in x.iter_mut().enumerate().skip(10_000).take(2_000) {
+            *v = if (i / 2) % 2 == 0 { a } else { -a };
+        }
+        let mut l = Limitador::nuevo(48_000);
+        let y = correr(&mut l, &x);
+        assert_eq!(l.muestras_limitadas, 0);
+        assert_eq!(y, x);
+    }
+
+    #[test]
+    fn justo_sobre_el_techo_limita_pocas_muestras() {
+        // Un solo pico 0.1 dB sobre el techo: se limita el pico y su entorno, no la canción
+        let mut x = senal(48_000, 997.0, 0.3, 48_000, 0.0);
+        let techo = 10f64.powf(TECHO_DBFS / 20.0);
+        x[20_000] = techo * 10f64.powf(0.1 / 20.0);
+        x[20_001] = x[20_000];
+        let mut l = Limitador::nuevo(48_000);
+        let y = correr(&mut l, &x);
+        assert!(y.iter().fold(0f64, |m, v| m.max(v.abs())) <= techo + 1e-9);
+        assert!(l.muestras_limitadas > 0);
+        // Anticipación + recuperación (80 ms de constante) hasta quedar a menos de 0.001 dB:
+        // unos 370 ms, por debajo de medio segundo
+        assert!(l.muestras_limitadas < 48_000, "{} muestras", l.muestras_limitadas);
     }
 
     #[test]

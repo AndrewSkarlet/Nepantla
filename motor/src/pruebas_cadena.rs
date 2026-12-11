@@ -971,7 +971,7 @@ fn margen_predeterminado_evita_recortar_los_picos_entre_muestras() {
     assert!((foto["metricas"]["nivel"]["pico_dbfs"].as_f64().unwrap() - medido).abs() < 1e-9, "una sola pista: sesión = pista");
     let conv = foto["conversiones"].as_array().unwrap().iter().map(|c| c.as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert!(conv.iter().any(|c| c.starts_with("Margen de −3.0 dB")), "{conv:?}");
-    assert!(conv.iter().any(|c| c.starts_with("Limitador suave de pico real")), "{conv:?}");
+    assert!(conv.iter().any(|c| c.starts_with("Limitador suave con anticipación")), "{conv:?}");
 }
 
 #[test]
