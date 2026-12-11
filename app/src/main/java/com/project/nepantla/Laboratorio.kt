@@ -242,7 +242,11 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         }
                         1 -> Desplazable { Pipeline(foto) }
                         2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
-                        3 -> Desplazable { Formatos(foto) }
+                        3 -> Desplazable {
+                            Formatos(foto)
+                            Spacer(Modifier.height(14.dp))
+                            FormatosBiblioteca()
+                        }
                         4 -> Desplazable {
                             PestanaSalidaDirecta(
                                 frecuenciaArchivo = frecuenciaCancion,
@@ -1010,3 +1014,32 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
 // o el que Core recibió en el plan al abrir
 private fun nombreSalida(foto: JSONObject?): String =
     DetectorSalida.nombreEnCache() ?: foto?.optJSONObject("ruta_salida")?.textoONulo("dispositivo") ?: DESCONOCIDO
+
+// ---------- Formatos de la biblioteca (bloque 5a) ----------
+//
+// Cuenta los archivos de la biblioteca por extensión y marca los que Core todavía no lee.
+@Composable
+private fun FormatosBiblioteca() {
+    val context = LocalContext.current
+    val filas by produceState<List<FilaFormato>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val nombres = mutableListOf<String>()
+            runCatching {
+                context.contentResolver.query(
+                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(android.provider.MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
+                )?.use { c -> while (c.moveToNext()) c.getString(0)?.let { nombres += it } }
+            }
+            resumenFormatos(nombres, MotorNepantla.formatosSoportados.keys)
+        }
+    }
+    val lista = filas
+    Filas("Formatos de la biblioteca", when {
+        lista == null -> listOf("" to "Contando…")
+        lista.isEmpty() -> listOf("" to "Sin archivos de audio en la biblioteca")
+        else -> lista.map { f ->
+            f.extension.uppercase() to "${f.cantidad} ${if (f.cantidad == 1) "archivo" else "archivos"} · " +
+                if (f.soportado) (MotorNepantla.formatosSoportados[f.extension] ?: "Core lo lee") else "Core todavía no lo lee"
+        }
+    })
+}

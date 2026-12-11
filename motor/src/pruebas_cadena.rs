@@ -388,28 +388,29 @@ fn descriptores_abiertos() -> usize {
 }
 
 #[test]
-fn opus_real_falla_como_codec_no_soportado_y_la_cadena_sigue() {
-    let opus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono.opus");
-    assert!(opus.exists(), "falta pruebas/tono.opus (Opus válido hecho con ffmpeg/libopus)");
+fn codec_no_soportado_falla_claro_y_la_cadena_sigue() {
+    // AC-3 en Matroska: Symphonia lo demultiplexa pero nadie lo decodifica (Opus ya sí, bloque 5a)
+    let opus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono_ac3.mka");
+    assert!(opus.exists(), "falta pruebas/tono_ac3.mka (AC-3 válido hecho con ffmpeg)");
     let (a, c) = (wav(44_100, 88_200, 1, None), wav(44_100, 20_000, 3, None));
     let esperado = [decodificado(&a, "wav"), decodificado(&c, "wav")].concat();
     let s = sin_remuestreo();
     let fds_antes = descriptores_abiertos();
     let archivo = std::fs::File::open(&opus).unwrap();
-    s.preparar_siguiente(crate::sesion::fuente_de_archivo(&s, archivo, "opus".into(), 2));
+    s.preparar_siguiente(crate::sesion::fuente_de_archivo(&s, archivo, "mka".into(), 2));
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
     // 1) Se detecta y se clasifica sin bloquear nada
-    esperar(|| s.foto()["siguiente"]["estado"] == "FALLIDA", "preparación del Opus fallida");
+    esperar(|| s.foto()["siguiente"]["estado"] == "FALLIDA", "preparación del AC-3 fallida");
     let f = s.foto();
     assert_eq!(f["siguiente"]["error"]["categoria"], "CODEC_NO_SOPORTADO");
     assert_eq!(f["siguiente"]["error"]["fase"], "PREPARACION");
-    assert!(f["siguiente"]["error"]["mensaje"].as_str().unwrap().contains("Opus"));
-    // 2) Los recursos se liberaron (el archivo .opus ya está cerrado)
+    assert!(f["siguiente"]["error"]["mensaje"].as_str().unwrap().contains("AC-3"), "{}", f["siguiente"]["error"]["mensaje"]);
+    // 2) Los recursos se liberaron (el archivo ya está cerrado)
     assert!(descriptores_abiertos() <= fds_antes + 1, "quedó un descriptor abierto");
     // 3) La "app" salta la pista y prepara la que sigue
     s.preparar_siguiente(fuente(3, c, "wav"));
     esperar_fin(&s, h);
-    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A + C (el Opus se saltó)");
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A + C (el AC-3 se saltó)");
     assert_eq!(s.token_actual.load(Relaxed), 3);
     assert_eq!(s.estado(), EstadoPipeline::Completado);
     let errores = s.errores_pistas.lock().unwrap();
@@ -418,10 +419,10 @@ fn opus_real_falla_como_codec_no_soportado_y_la_cadena_sigue() {
 }
 
 #[test]
-fn opus_como_primera_pista_falla_sin_abrir_la_salida() {
-    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono.opus")).unwrap();
+fn codec_no_soportado_como_primera_pista_falla_sin_abrir_la_salida() {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono_ac3.mka")).unwrap();
     let s = sin_remuestreo();
-    let (reg, h) = arrancar(&s, fuente(1, bytes, "opus"), Some(48_000));
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "mka"), Some(48_000));
     esperar_fin(&s, h);
     assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
     assert!(reg.lock().unwrap().is_empty(), "no debió abrir la salida");
@@ -1179,4 +1180,19 @@ fn con_plan_no_se_sondea_el_mezclador() {
         assert_eq!(sondeos.load(Relaxed), esperados);
         assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
     }
+}
+
+/// Bloque 5a: Opus ya suena en la cadena completa (libopus), a 48 kHz sin remuestreo
+#[test]
+fn opus_suena_en_la_sesion() {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos/opus.opus")).unwrap();
+    let esperado = decodificado(&bytes, "opus");
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "opus"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].frecuencia, 48_000);
+    comparar(&r[0].consumido, &esperado, "Opus");
+    assert!(s.foto()["origen"]["decodificador"].as_str().unwrap().contains("libopus"));
 }

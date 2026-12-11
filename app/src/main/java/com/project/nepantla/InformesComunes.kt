@@ -227,3 +227,13 @@ fun anonimizarNombres(texto: String, nombres: Map<String, String>): String {
     }
     return r
 }
+
+// ---------- Formatos de la biblioteca (bloque 5a) ----------
+data class FilaFormato(val extension: String, val cantidad: Int, val soportado: Boolean)
+
+// Por extensión (minúsculas), primero los que Core no lee y luego por cantidad
+fun resumenFormatos(nombres: List<String>, soportadas: Set<String>): List<FilaFormato> =
+    nombres.groupingBy { it.substringAfterLast('.', "").lowercase().ifEmpty { "(sin extensión)" } }
+        .eachCount()
+        .map { (e, n) -> FilaFormato(e, n, e in soportadas) }
+        .sortedWith(compareBy<FilaFormato> { it.soportado }.thenByDescending { it.cantidad }.thenBy { it.extension })
