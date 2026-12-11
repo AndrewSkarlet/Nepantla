@@ -289,6 +289,15 @@ fun textoFormatoNoCompatible(mensaje: String): String =
 fun textoRmsSalida(pista: JSONObject?, sesion: JSONObject?): String =
     "Pista: ${textoDbfs(pista?.decimalONulo("rms_dbfs"))} · Sesión: ${textoDbfs(sesion?.decimalONulo("rms_dbfs"))}"
 
+// Canción en los informes (bloque 7, punto 6): el título se incluye por defecto; si se
+// quitó al exportar se dice, y si el informe no supo qué sonaba, también
+fun textoCancion(c: JSONObject?, quitadaAlExportar: Boolean = false): String = when {
+    c != null && c.optBoolean("oculta") -> "(no incluida al exportar)"
+    c != null && c.has("titulo") -> "${c.optString("titulo")} — ${c.optString("artista")}"
+    quitadaAlExportar -> "(no incluida al exportar)"
+    else -> "desconocida (el informe no supo qué canción sonaba)"
+}
+
 // Búsquedas de la sesión (bloque 7): de pedirla a volver a sonar
 fun textoBusquedas(b: JSONObject?): String {
     val n = b?.optLong("cantidad") ?: 0L

@@ -131,6 +131,15 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
     val historiaFaltantes = remember { mutableStateListOf<Float>() }
+    // Canción de la sesión que muestra la foto (bloque 7, punto 6): la del Laboratorio si la
+    // lanzó él; si no, la que suena en el reproductor (por el token que le dio a Core)
+    fun cancionDe(f: JSONObject?): Cancion? {
+        val sesion = f?.optLong("sesion", -1) ?: -1
+        if (sesion >= 0 && sesion == sesionLab) return cancionSesion
+        val token = f?.optLong("pista_actual", 0) ?: 0
+        val id = token.takeIf { it > 0 }?.let { DiagnosticoReproduccion.resolverToken?.invoke(it) }?.toLongOrNull()
+        return canciones.firstOrNull { it.id == id } ?: cancionReproductor ?: cancionSesion
+    }
     // Lanza una prueba con la canción del reproductor o con un archivo abierto a mano
     fun probar(c: Cancion) {
         acciones?.pausar() // Que ExoPlayer no suene encima
@@ -184,7 +193,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
             // Al terminar una prueba, su informe va solo al historial
             // (antes armaba el informe completo en cada vuelta solo para descubrir que ya estaba guardado)
             if (estado in ESTADOS_FINALES && f?.has("sesion") == true && !HistorialMotor.yaGuardada(f?.optLong("sesion") ?: -1L)) {
-                val nuevo = withContext(Dispatchers.IO) { HistorialMotor.guardarSiFalta(context, cancionSesion) }
+                val c = cancionDe(f)
+                val nuevo = withContext(Dispatchers.IO) { HistorialMotor.guardarSiFalta(context, c) }
                 if (nuevo) versionHistorial++
             }
             delay(250)
@@ -349,7 +359,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                     FilledTonalIconButton(
                         enabled = foto?.has("sesion") == true,
                         // El informe (motor por JNI + JSON) se arma fuera del hilo principal
-                        onClick = { alcance.launch { informeAbierto = withContext(Dispatchers.IO) { InformeDiagnostico.crear(context, cancionSesion) } } },
+                        onClick = { alcance.launch { informeAbierto = withContext(Dispatchers.IO) { InformeDiagnostico.crear(context, cancionDe(foto)) } } },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
