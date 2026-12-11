@@ -166,11 +166,16 @@ object MotorNepantla {
 
     // Detiene la sesión actual solo si es la indicada (no la de otro, p. ej. el reproductor)
     fun detenerSi(sesion: Long) {
-        if (sesion >= 0 && estado()?.optLong("sesion", -1) == sesion) detener()
+        if (sesion >= 0 && estadoLigero()?.optLong("sesion", -1) == sesion) detener()
     }
 
     fun estado(): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeEstado()) }.getOrNull()
+
+    // Lo que usa el sondeo del reproductor, sin métricas (revisión del motor): mucho menos
+    // que serializar y leer. Mientras se graba una sesión se sigue usando estado().
+    fun estadoLigero(): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeEstadoLigero()) }.getOrNull()
 
     fun eventos(desde: Long): JSONArray =
         if (!disponible) JSONArray() else runCatching { JSONArray(nativeEventos(desde)) }.getOrDefault(JSONArray())
@@ -316,6 +321,7 @@ object MotorNepantla {
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
     @Keep private external fun nativeEstado(): String
+    @Keep private external fun nativeEstadoLigero(): String
     @Keep private external fun nativeEventos(desde: Long): String
     @Keep private external fun nativeInforme(): String
     @Keep private external fun nativeNivelMinimo(nivel: Int)

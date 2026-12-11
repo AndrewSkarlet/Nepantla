@@ -172,6 +172,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         )
         .setOnAudioFocusChangeListener(alCambiarFoco)
         .build()
+    // Pantalla apagada (sondeo más lento si no se graba una sesión)
+    @Volatile private var pantallaApagada = false
+    private val receptorPantalla = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, intent: Intent?) {
+            pantallaApagada = intent?.action == Intent.ACTION_SCREEN_OFF
+            if (!pantallaApagada) activarSondeo()
+        }
+    }
     private val receptorRuido = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, intent: Intent?) {
             if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY)
@@ -187,7 +195,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             MedidorHiloPrincipal.medir("sondeo_motor") { revisarMotor() }
             // revisarMotor pudo arrancar otra sesión (y activar el sondeo): una sola cadena
             principal.removeCallbacks(this)
-            intervaloSondeo(sesionPropia, playWhenReady)?.let { principal.postDelayed(this, it) }
+            intervaloSondeo(sesionPropia, playWhenReady, pantallaApagada && !DiagnosticoReproduccion.activo)?.let { principal.postDelayed(this, it) }
         }
     }
 
@@ -201,6 +209,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             context, receptorRuido, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        ContextCompat.registerReceiver(context, receptorPantalla, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON)
+        }, ContextCompat.RECEIVER_NOT_EXPORTED)
         principal.post(sondeo)
         DiagnosticoReproduccion.resolverToken = { t -> tokens[t]?.item?.mediaId }
         // Bloque 7, punto 3: una orden que tarda en el hilo principal queda en el diagnóstico
@@ -217,7 +228,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (sesionPropia < 0) return
         // Solo mientras se graba un diagnóstico (si no, no cuesta nada)
         DiagnosticoReproduccion.reenviarEventosMotor()
-        val e = MotorNepantla.estado() ?: return
+        // Grabando: la foto completa (la grabación la usa); si no, la ligera
+        val grabando = DiagnosticoReproduccion.activo
+        val e = (if (grabando) MotorNepantla.estado() else MotorNepantla.estadoLigero()) ?: return
         val sesion = e.optLong("sesion", -1)
         if (sesion != sesionPropia) {
             // Otra parte de la app (p. ej. el Laboratorio) tomó el motor
@@ -840,6 +853,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         hiloMotor.shutdown()
         RutaSalidaActual.limpiar()
         runCatching { context.unregisterReceiver(receptorRuido) }
+        runCatching { context.unregisterReceiver(receptorPantalla) }
         audioManager?.abandonAudioFocusRequest(solicitudFoco)
         return Futures.immediateVoidFuture()
     }
@@ -848,8 +862,12 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 // Cada cuánto se consulta al motor: 250 ms sonando, 1 s en pausa, nunca sin sesión propia
 internal const val SONDEO_SONANDO_MS = 250L
 internal const val SONDEO_PAUSA_MS = 1_000L
-internal fun intervaloSondeo(sesionPropia: Long, playWhenReady: Boolean): Long? = when {
+// Con la pantalla apagada y sin grabar una sesión, una vez por segundo también sonando (la
+// app solo necesita notar el cambio de pista y el final). Mientras se graba, 4 por segundo:
+// la grabación recibe los eventos del motor en este sondeo y no deben desfasarse.
+internal fun intervaloSondeo(sesionPropia: Long, playWhenReady: Boolean, ahorro: Boolean = false): Long? = when {
     sesionPropia < 0 -> null
+    ahorro -> SONDEO_PAUSA_MS
     playWhenReady -> SONDEO_SONANDO_MS
     else -> SONDEO_PAUSA_MS
 }

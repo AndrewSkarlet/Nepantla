@@ -426,6 +426,12 @@ const ADELANTO_MINIMO_S: f64 = 2.0;
 /// El adelanto cubre este múltiplo del paquete más lento medido
 const ADELANTO_FACTOR: f64 = 2.5;
 const ADELANTO_MAXIMO_S: f64 = 30.0;
+/// Revisión del motor: el adelanto también tiene tope en memoria (30 s de f64 a alta
+/// frecuencia son cientos de MB); siempre cabe al menos un paquete
+const ADELANTO_MAXIMO_BYTES: f64 = 48.0 * 1024.0 * 1024.0;
+/// Con el adelanto lleno, el hilo del decodificador espera un aviso (consumo, buscar,
+/// detener); el plazo es solo de respaldo (antes: 20 ms, ~50 despertares por segundo)
+const ESPERA_ADELANTO_LLENO: std::time::Duration = std::time::Duration::from_millis(250);
 
 enum Mensaje {
     Audio { muestras: Vec<f64>, canales: usize },
@@ -498,16 +504,19 @@ pub fn decodificar(
                         let s = desde.elapsed().as_secs_f64();
                         if s > g.peor_paquete_s {
                             g.peor_paquete_s = s;
-                            g.objetivo_s = (s * ADELANTO_FACTOR).clamp(ADELANTO_MINIMO_S, ADELANTO_MAXIMO_S);
+                            // En segundos de audio, con tope en memoria (f64 por muestra)
+                            let tope_s = ADELANTO_MAXIMO_BYTES / (frecuencia * c.max(1) as f64 * 8.0);
+                            g.objetivo_s = (s * ADELANTO_FACTOR).clamp(ADELANTO_MINIMO_S, ADELANTO_MAXIMO_S).min(tope_s.max(0.5));
                         }
                         g.frames += (m.len() / c.max(1)) as u64;
                         g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c });
                         senal.notify_all();
                         // Con suficiente adelanto se espera (sin dejar de atender detener y buscar)
+                        // (la sesión avisa al consumir, buscar o detener: el plazo es solo de respaldo)
                         while g.frames as f64 >= g.objetivo_s * frecuencia
                             && !cortar.load(Relaxed) && !parar.load(Relaxed) && buscar_interno.load(Relaxed) == SIN_BUSQUEDA
                         {
-                            g = senal.wait_timeout(g, espera).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
+                            g = senal.wait_timeout(g, ESPERA_ADELANTO_LLENO).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
                         }
                         desde = Instant::now();
                         !cortar.load(Relaxed)

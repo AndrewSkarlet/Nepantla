@@ -369,6 +369,16 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEstado(mut 
     a_java(&mut env, texto)
 }
 
+/// Estado ligero para el sondeo del reproductor (sin métricas): ver Sesion::foto_ligera
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEstadoLigero(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeEstadoLigero", "{}".to_string(), || match sesion_actual() {
+        Some(s) => s.foto_ligera().to_string(),
+        None => json!({"estado": EstadoPipeline::Inactivo}).to_string(),
+    });
+    a_java(&mut env, texto)
+}
+
 /// Eventos con id mayor a `desde` (JSON arreglo)
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEventos(mut env: JNIEnv, _yo: JObject, desde: jlong) -> jstring {
