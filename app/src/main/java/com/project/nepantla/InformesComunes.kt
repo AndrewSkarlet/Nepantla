@@ -279,3 +279,8 @@ fun textoUsoAndroid(lista: List<JSONObject>, dispositivoId: Int?): String {
             if (id != null && id == dispositivoId) " (esta salida, id $id)" else id?.let { " (id $it)" } ?: ""
     }
 }
+
+// «Formato no compatible: E-AC-3 (Dolby Digital Plus)» a partir del mensaje de Core
+fun textoFormatoNoCompatible(mensaje: String): String =
+    mensaje.lineSequence().firstOrNull { it.startsWith("Formato no compatible") }?.substringBefore(" (Symphonia")?.trim()
+        ?: "Formato no compatible"

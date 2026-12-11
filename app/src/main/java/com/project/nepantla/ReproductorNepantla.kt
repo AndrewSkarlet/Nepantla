@@ -363,6 +363,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Aplica la política: reintentar, saltar o reabrir la salida
     private fun decidirTrasError(el: Elemento, causa: String, fase: String, mensaje: String, enPreparacion: Boolean) {
+        // Bloque 6: un formato que Core no decodifica ya no se salta en silencio
+        if (causa == CausasError.CODEC_NO_SOPORTADO) {
+            val texto = textoFormatoNoCompatible(mensaje)
+            avisar("$texto · «${el.item.mediaMetadata.title}»")
+            DiagnosticoReproduccion.registrar("ERROR_PISTA", NivelDiag.ADVERTENCIA, "FORMATO_NO_COMPATIBLE", texto, OrigenDiag.MOTOR,
+                org.json.JSONObject().put("mensaje", mensaje).put("fase", fase), pista = el.item.mediaId)
+        }
         val previos = intentos[el] ?: 0
         val accion = PoliticaErrores.decidir(causa, previos)
         val datos = org.json.JSONObject().apply {
