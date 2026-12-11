@@ -62,7 +62,7 @@ typedef struct {
 
 #else
 
-/* Nepantla (bloque 7): sin OpenMP, estas macros no hacían nada y la caché global de tablas
+/* Nepantla (bloque 7, #7.12; ver docs/Parches-libsoxr.md, conservar si se actualiza): sin OpenMP, estas macros no hacían nada y la caché global de tablas
  * FFT (fft4g_cache.h) crecía con realloc mientras otro hilo la leía: con dos remuestreadores
  * en hilos distintos (la sesión y la preparación de la pista siguiente) salían tablas
  * corruptas de vez en cuando. Con pthreads: lectores y escritores de verdad. Un

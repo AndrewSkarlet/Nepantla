@@ -11,3 +11,6 @@ con `realloc` mientras otro hilo la leía. Ahora usa `pthread_rwlock_t` y la
 caché se inicia con el candado tomado. Es necesario desde que el motor usa
 SoXR en dos hilos a la vez (la sesión y la preparación de la pista
 siguiente).
+
+Detalle, motivo y prueba: `docs/Parches-libsoxr.md` (conservar estos cambios si se
+actualiza la biblioteca).
