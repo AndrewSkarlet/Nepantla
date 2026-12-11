@@ -183,7 +183,7 @@ pub fn abrir(
 }
 
 /// Abre un flujo sin pedir frecuencia: lo que Android elija es la del mezclador de la
-/// ruta actual. Lleva uso MEDIA / MÚSICA como cualquier otro flujo del motor.
+/// ruta actual. Lleva uso MEDIA / MÚSICA como cualquier otro flujo del motor. No arranca.
 pub fn sondear_mezclador() -> Option<super::Sondeo> {
     unsafe {
         let mut constructor: *mut ffi::AAudioStreamBuilder = std::ptr::null_mut();
@@ -194,7 +194,9 @@ pub fn sondear_mezclador() -> Option<super::Sondeo> {
         ffi::AAudioStreamBuilder_setFormat(constructor, FORMATO_FLOTANTE);
         ffi::AAudioStreamBuilder_setChannelCount(constructor, 2);
         ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
-        ffi::AAudioStreamBuilder_setPerformanceMode(constructor, RENDIMIENTO_BAJA_LATENCIA);
+        // Sin baja latencia: en el G8 toda pista FAST queda como USAGE_GAME aunque se pida
+        // MEDIA (dumps del bloque 3: «Usg e»); sin FAST queda MEDIA. Solo se lee la frecuencia.
+        ffi::AAudioStreamBuilder_setPerformanceMode(constructor, RENDIMIENTO_NINGUNO);
         af::fijar_media_musica(constructor);
         let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();
         let r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
