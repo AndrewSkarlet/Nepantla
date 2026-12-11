@@ -358,6 +358,55 @@ En el teléfono la mejora debería ser mayor por la caché: hay que medirla all�
 - Nivel RMS junto al pico.
 - Requisitos de la compilación local en el README.
 
+## Bloque 7: fluidez en el G8 y el Motorola (pruebas de la #6.14)
+
+Referencias que ya estaban bien: APE Insane a 384 kHz en el G8 con 0 subdesbordamientos,
+APE → DSF → WavPack, limitador con 0 muestras limitadas y RMS correcto en el informe.
+
+**Búsqueda (#7.1).** En el G8, buscar en un APE de bloques grandes por la ruta directa daba
+hasta 105 subdesbordamientos: el búfer seguía sonando mientras el decodificador terminaba el
+bloque (~1 s) y se vaciaba de golpe. Ahora el callback apaga lo que sonaba con un fundido de
+8 ms, tira el resto del búfer y da silencio que no cuenta como corte; con 0.5 s de audio de la
+posición nueva vuelve a sonar con un fundido de entrada (solo si se buscó sonando). Cada
+búsqueda deja `BUSQUEDA_COMPLETADA` con su tiempo (posicionar/decodificar y rellenar).
+
+**Transiciones (#7.2).** La preparación de la pista siguiente (hilo de prioridad baja) deja
+decodificado al menos 1.5 s y, si se sabe la ruta, también remuestreado con el remuestreador de
+esa pista. En la transición solo falta el limitador y copiarlo al búfer, mientras el
+decodificador sigue con lo demás; el resultado es idéntico a convertir de corrido.
+
+**Saltos rápidos (#7.3).** Cerrar y arrancar sesiones, abrir archivos y preparar la siguiente
+corre en el hilo «nepantla-motor» de la app; con saltos rápidos solo arranca la última pedida.
+El hilo principal se mide (trazas `nepantla:<orden>`, evento `HILO_PRINCIPAL_LENTO` sobre
+32 ms). En los saltos rápidos la ruta directa caía al mezclador con
+`AAUDIO_ERROR_INVALID_STATE`: ahora se espera la liberación de la salida directa y ese error se
+reintenta hasta 4 veces cada 250 ms.
+
+**DSD (#7.4).** En el G8, DSD128 → 352.8 kHz iba a 7.05× (mínimo 5.33×). Cada mitad de los
+canales va en su propio hilo (estado de cada canal alineado a 128 bytes para no compartir
+líneas de caché; sub-bloques de 4 KB para que lo intermedio quepa en la caché) y, en ARM, las
+etapas B y C usan NEON con multiplicación y suma fusionadas (FMLA). La etapa A ya es la forma
+exacta más barata (11–22 lecturas de tabla por salida). En la PC (VM compartida, con mucha
+variación): DSD128 de ~67× a 62–81×; sin sincronizar por vuelta, dos canales escalan 2.0×. La
+FMLA no se puede medir en la PC. Estimación para el G8: 10–15× promedio en DSD128 si el
+segundo hilo cae en un núcleo grande; cerca de 10× si cae en uno pequeño. Falta confirmarlo en
+el Laboratorio.
+
+**SoXR en la ruta directa (#7.5).** «Alta» (20 bits) a 384 kHz deja THD+N cerca de −130 dB y
+respuesta plana ±0.008 dB hasta 20 kHz, y es 1.14–1.33× más rápida que «muy alta»
+(−186 a −200 dB). Es el valor por defecto en la ruta directa; «muy alta» queda en Ajustes ›
+«Calidad de SoXr en la salida directa». En el mezclador manda el ajuste del remuestreo.
+
+**Errores (#7.6–#7.8).** El informe del Laboratorio toma la canción de la sesión que muestra
+(la del reproductor por su token); el texto distingue «no incluida al exportar» de
+«desconocida», y el de reproducción muestra los títulos. La desviación del remuestreo se cuenta
+por pista (marcaba −491 004 622 al pasar de ×8 a ×1.088). Portadas: APEv2, ID3 de DSF/DFF y
+METADATA_BLOCK_PICTURE de Opus/Vorbis confirmadas con archivos de muestra; si el archivo no trae
+portada, se usa la de su carpeta (cover, folder, front…) donde la app la puede ver.
+
+**Motor (#7.9).** El limitador tiene un camino rápido en reposo (idéntico muestra por
+muestra): de 249× a 884× en la PC a 384 kHz, donde costaba tanto como SoXR.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
