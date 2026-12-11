@@ -300,12 +300,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                         // ¿Volvió el mismo dispositivo que se acababa de ir? Se reabre en él y, si
                         // la pausa fue por la desconexión, sigue sonando
                         val (nombre, tipo) = dispositivoEnCache()
-                        val seguir = reconexion.pausaPorDesconexion
-                        if (reconexion.reconectado(nombre, tipo, ahora())) {
+                        val r = reconexion.reconectado(nombre, tipo, ahora())
+                        if (r != ReconexionSalida.Reconexion.NO) {
                             avisar("Reconectado: $nombre")
                             DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "RECONEXION_SALIDA",
-                                "El mismo dispositivo volvió: $nombre", OrigenDiag.AUTOMATICO)
-                            if (seguir && !playWhenReady) {
+                                "El mismo dispositivo volvió: $nombre" + if (r == ReconexionSalida.Reconexion.SEGUIR) " (microcorte: sigue sonando)" else " (queda en pausa)",
+                                OrigenDiag.AUTOMATICO)
+                            // Solo un microcorte sigue sonando; si tardó más, queda en pausa
+                            if (r == ReconexionSalida.Reconexion.SEGUIR && !playWhenReady) {
                                 reconexion.ordenDelUsuario()
                                 motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
                                 playWhenReady = true
