@@ -1638,3 +1638,23 @@ fn la_ruta_directa_usa_soxr_alta_por_defecto() {
     esperar_fin(&s, h);
     assert!(s.foto()["remuestreo"]["descripcion"].as_str().unwrap().contains("muy alta"));
 }
+
+// ---------- Bloque 7, punto 7: desviación del remuestreo por pista ----------
+
+/// 48 kHz → 384 (×8) y luego 44.1 kHz → 384 (×8.7) sin cerrar la salida: al terminar, la
+/// desviación es la de la última pista (unos frames), no la entrada de toda la sesión por
+/// la razón nueva (antes: cientos de miles)
+#[test]
+fn la_desviacion_del_remuestreo_es_de_la_pista() {
+    let a = wav(48_000, 48_000, 3, None);
+    let b = wav(44_100, 44_100, 5, None);
+    let s = con_plan(plan_directa(FrecuenciaDirecta::Fija384));
+    let (_, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    esperar_fin(&s, h);
+    assert!(codigos(&s).contains(&"TRANSICION_COMPLETADA"));
+    let r = &s.foto()["metricas"]["remuestreo"];
+    let d = r["desviacion_frames"].as_i64().unwrap();
+    assert!(d.abs() <= 2, "desviación {d} ({r})");
+    assert_eq!(r["frames_entrada_pista"], 44_100);
+}

@@ -987,8 +987,8 @@ impl PistaConfigurada {
         remuestreo.ganancia = Some(self.ganancia.clone());
         self.conversiones.retain(|c| !(c.contains(" Hz (") && c.contains(" → ")) && !c.starts_with("Margen de") && !c.starts_with("Limitador"));
         etapa_de_remuestreo(&mut remuestreo, convertidor.is_some(), self.margen_pedido_db, self.limitador, &self.ganancia);
+        s.metricas.nueva_pista_conversion(convertidor.as_ref().map(|_| destino as f64 / self.frecuencia as f64));
         if let Some(c) = &convertidor {
-            s.metricas.fijar_razon_conversion(destino as f64 / self.frecuencia as f64);
             let al_final = self.conversiones.len().saturating_sub(1);
             for (k, texto) in textos_etapa(&remuestreo, self.frecuencia, destino, c.motor()).into_iter().enumerate() {
                 self.conversiones.insert(al_final + k, texto);
@@ -1126,8 +1126,9 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     remuestreo.ganancia = Some(ganancia.clone());
     let (margen_pedido_db, limitador) = crate::replaygain::etapa_de(abierto.peticion_ganancia.as_ref());
     etapa_de_remuestreo(&mut remuestreo, convertidor.is_some(), margen_pedido_db, limitador, &ganancia);
+    // La desviación del remuestreo cuenta desde esta pista y con su razón (bloque 7, punto 7)
+    s.metricas.nueva_pista_conversion(convertidor.as_ref().map(|_| destino as f64 / frecuencia as f64));
     if let Some(c) = &convertidor {
-        s.metricas.fijar_razon_conversion(destino as f64 / frecuencia as f64);
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
     conversiones.push("Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into());
