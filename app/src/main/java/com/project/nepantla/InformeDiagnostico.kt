@@ -95,6 +95,8 @@ object InformeDiagnostico {
         }
     }
 
+    private fun motor0(j: JSONObject): JSONObject? = j.optJSONObject("motor")
+
     fun aTexto(j: JSONObject): String = buildString {
         val app = j.optJSONObject("aplicacion")
         val disp = j.optJSONObject("dispositivo")
@@ -126,6 +128,11 @@ object InformeDiagnostico {
         appendLine("${v(disp, "fabricante")} ${v(disp, "modelo")} · Android ${v(disp, "android")} (SDK ${v(disp, "sdk")})")
         appendLine("ROM: ${v(disp, "compilacion_rom")}")
         appendLine("Mezclador de Android: ${v(audio, "frecuencia_salida_nativa", " Hz")} · ${v(audio, "frames_por_bufer_nativo")} frames por búfer")
+        audio?.optJSONArray("reproducciones_activas")?.let { a ->
+            val lista = (0 until a.length()).map { a.getJSONObject(it) }
+            val id = motor0(j)?.optJSONObject("salida")?.let { if (it.isNull("dispositivo_id")) null else it.optInt("dispositivo_id") }
+            appendLine("Uso según Android (AudioPlaybackConfiguration): ${textoUsoAndroid(lista, id)}")
+        }
         audio?.optJSONArray("dispositivos_salida")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { d ->
                 appendLine("  Salida ${d.textoONulo("nombre")?.let { "$it · " } ?: ""}${d.optString("tipo")}: ${d.optJSONArray("frecuencias")?.join(", ")} Hz · ${d.optJSONArray("codificaciones")?.join(", ")?.replace("\"", "")}")

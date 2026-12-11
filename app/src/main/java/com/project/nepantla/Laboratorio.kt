@@ -708,6 +708,13 @@ private fun Formatos(foto: JSONObject?) {
     // Del caché: se pregunta a Android al abrir la pestaña y si cambia un dispositivo,
     // no en cada recomposición (antes eran 2 llamadas binder 4 veces por segundo)
     LaunchedEffect(Unit) { PropiedadesAudio.refrescar() }
+    // Con qué uso quedó registrada la pista en Android (en el G8, las FAST salen GAME)
+    val usoAndroid by produceState(emptyList<JSONObject>(), foto?.optLong("sesion")) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { UsoAndroid.reproducciones(context) }
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
     val generacion by PropiedadesAudio.generacion.collectAsState()
     val mezclador by produceState<PropiedadesAudio.Mezclador?>(null, generacion) {
         value = withContext(Dispatchers.IO) { PropiedadesAudio.mezclador(context) }
@@ -762,7 +769,8 @@ private fun Formatos(foto: JSONObject?) {
         "Formato" to salida.t("formato_aceptado"),
         "Modo" to salida.t("modo_compartido"),
         "Rendimiento" to salida.t("modo_rendimiento"),
-        "Uso / contenido" to "${salida.t("uso")} / ${salida.t("contenido")}",
+        "Uso / contenido pedidos" to "${salida.t("uso")} / ${salida.t("contenido")}",
+        "Uso según Android" to textoUsoAndroid(usoAndroid, salida?.let { if (it.isNull("dispositivo_id")) null else it.optInt("dispositivo_id") }),
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
         "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),

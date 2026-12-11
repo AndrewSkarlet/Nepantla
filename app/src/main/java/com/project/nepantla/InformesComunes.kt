@@ -36,6 +36,8 @@ object ContextoInforme {
         val mezclador = PropiedadesAudio.mezclador(context)
         put("frecuencia_salida_nativa", mezclador.hz ?: JSONObject.NULL)
         put("frames_por_bufer_nativo", mezclador.framesPorBufer ?: JSONObject.NULL)
+        // Uso y contenido con que Android registró las reproducciones activas
+        put("reproducciones_activas", JSONArray(UsoAndroid.reproducciones(context)))
         put("dispositivos_salida", JSONArray().apply {
             am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
                 put(JSONObject().apply {
@@ -237,3 +239,43 @@ fun resumenFormatos(nombres: List<String>, soportadas: Set<String>): List<FilaFo
         .eachCount()
         .map { (e, n) -> FilaFormato(e, n, e in soportadas) }
         .sortedWith(compareBy<FilaFormato> { it.soportado }.thenByDescending { it.cantidad }.thenBy { it.extension })
+
+// ---------- Uso que Android registró para cada reproducción (0.12.0) ----------
+//
+// Core pide USAGE_MEDIA y AAudio lo confirma (AAudioStream_getUsage), pero eso es lo
+// pedido. AudioPlaybackConfiguration dice con qué atributos quedó registrada la pista en
+// Android: en el LG G8 la ROM pone USAGE_GAME a toda pista FAST (docs/SalidaDirecta-0.12.0.md).
+object UsoAndroid {
+    fun reproducciones(context: Context): List<JSONObject> = runCatching {
+        context.getSystemService(AudioManager::class.java)?.activePlaybackConfigurations.orEmpty().map { c ->
+            val a = c.audioAttributes
+            JSONObject().apply {
+                put("uso", nombreUso(a.usage))
+                put("uso_codigo", a.usage)
+                put("contenido", nombreContenido(a.contentType))
+                put("dispositivo_id", if (Build.VERSION.SDK_INT >= 30) c.audioDeviceInfo?.id ?: JSONObject.NULL else JSONObject.NULL)
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+fun nombreUso(u: Int): String = when (u) {
+    0 -> "UNKNOWN"; 1 -> "MEDIA"; 2 -> "VOICE_COMMUNICATION"; 3 -> "VOICE_COMMUNICATION_SIGNALLING"
+    4 -> "ALARM"; 5 -> "NOTIFICATION"; 6 -> "NOTIFICATION_RINGTONE"; 11 -> "ASSISTANCE_ACCESSIBILITY"
+    12 -> "ASSISTANCE_NAVIGATION_GUIDANCE"; 13 -> "ASSISTANCE_SONIFICATION"; 14 -> "GAME"; 16 -> "ASSISTANT"
+    else -> "USAGE_$u"
+}
+
+fun nombreContenido(c: Int): String = when (c) {
+    0 -> "UNKNOWN"; 1 -> "SPEECH"; 2 -> "MUSIC"; 3 -> "MOVIE"; 4 -> "SONIFICATION"; else -> "CONTENT_$c"
+}
+
+// «GAME / MUSIC (esta salida, id 12)» por cada reproducción activa; marca la del dispositivo de Core
+fun textoUsoAndroid(lista: List<JSONObject>, dispositivoId: Int?): String {
+    if (lista.isEmpty()) return "Sin reproducciones activas (en pausa o detenido)"
+    return lista.joinToString(" · ") { r ->
+        val id = if (r.isNull("dispositivo_id")) null else r.optInt("dispositivo_id")
+        "${r.optString("uso")} / ${r.optString("contenido")}" +
+            if (id != null && id == dispositivoId) " (esta salida, id $id)" else id?.let { " (id $it)" } ?: ""
+    }
+}

@@ -56,3 +56,16 @@ class FormatosBibliotecaTest {
         assertTrue(filas.first { it.extension == "mp3" }.soportado)
     }
 }
+
+// 0.12.0: el uso con que Android registró la pista (en el G8, las FAST quedan GAME)
+class UsoAndroidTest {
+    @Test
+    fun texto_del_uso_reportado() {
+        val g8 = JSONObject().put("uso", nombreUso(14)).put("contenido", nombreContenido(2)).put("dispositivo_id", 12)
+        assertEquals("GAME / MUSIC (esta salida, id 12)", textoUsoAndroid(listOf(g8), 12))
+        val otra = JSONObject().put("uso", nombreUso(1)).put("contenido", nombreContenido(2)).put("dispositivo_id", JSONObject.NULL)
+        assertEquals("GAME / MUSIC (id 12) · MEDIA / MUSIC", textoUsoAndroid(listOf(g8, otra), 3))
+        assertEquals("Sin reproducciones activas (en pausa o detenido)", textoUsoAndroid(emptyList(), null))
+        assertEquals("USAGE_99", nombreUso(99))
+    }
+}
