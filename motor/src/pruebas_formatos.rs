@@ -168,3 +168,102 @@ fn ape_y_wavpack_buscan_exacto() {
     busqueda_exacta("wavpack16.wv", "fuente16.wav");
     busqueda_exacta("wavpack24.wv", "fuente24.wav");
 }
+
+// ---------- DSD (bloque 5a, paso 3) ----------
+
+fn abrir_bytes(bytes: Vec<u8>, extension: &str) -> Abierto {
+    decodificador::abrir(lector(bytes), extension).unwrap_or_else(|e| panic!("{extension}: {} {}", e.codigo, e.mensaje))
+}
+
+/// Amplitud del tono `hz` y nivel del resto (dB bajo el tono), en la mitad central
+fn analizar_tono(v: &[f64], frecuencia: u32, hz: f64) -> (f64, f64) {
+    let v = &v[v.len() / 4..v.len() * 3 / 4];
+    let w = 2.0 * std::f64::consts::PI * hz / frecuencia as f64;
+    let n = v.len() as f64;
+    let (s, c) = v.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, x)| (s + x * (w * i as f64).sin(), c + x * (w * i as f64).cos()));
+    let (a, b) = (2.0 * s / n, 2.0 * c / n);
+    let amplitud = (a * a + b * b).sqrt();
+    let resto: f64 = v.iter().enumerate().map(|(i, x)| { let r = x - a * (w * i as f64).sin() - b * (w * i as f64).cos(); r * r }).sum::<f64>() / n;
+    (amplitud, 10.0 * (resto / (amplitud * amplitud / 2.0)).log10())
+}
+
+#[test]
+fn dsf_y_dff_a_pcm_352_8_khz() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.5, [1_000.0, 2_000.0], 0.5);
+    let (dsf, dff) = (crate::dsd::pruebas::dsf(f, &bits), crate::dsd::pruebas::dff(f, &bits));
+    let mut a = abrir_bytes(dsf, "dsf");
+    assert_eq!(a.info.frecuencia, Some(352_800));
+    assert_eq!(a.info.duracion_frames, Some(176_400));
+    assert_eq!(a.info.bits, Some(1));
+    assert!(a.info.formato_muestra.as_deref().unwrap().starts_with("DSD64"));
+    let (x, c) = decodificar(&mut a);
+    assert_eq!(c, 2);
+    assert_eq!(x.len(), 176_400 * 2, "un frame PCM por cada 8 bits DSD");
+    let izq: Vec<f64> = x.chunks_exact(2).map(|f| f[0]).collect();
+    let der: Vec<f64> = x.chunks_exact(2).map(|f| f[1]).collect();
+    let (amp_i, resto_i) = analizar_tono(&izq, 352_800, 1_000.0);
+    let (amp_d, _) = analizar_tono(&der, 352_800, 2_000.0);
+    // Ganancia 1: la amplitud del modulador (0.5) sale igual
+    assert!((20.0 * (amp_i / 0.5).log10()).abs() < 0.05, "izquierda {amp_i:.4}");
+    assert!((20.0 * (amp_d / 0.5).log10()).abs() < 0.05, "derecha {amp_d:.4}");
+    // Lo que queda hasta ~65 kHz (sobre todo ruido ultrasónico del modulador de prueba)
+    assert!(resto_i < -45.0, "resto {resto_i:.1} dB");
+    // En la banda de audio (SoXR a 44.1 kHz corta en 20 kHz): el conversor no agrega nada audible
+    let r = crate::remuestreo::Remuestreador::Soxr {
+        calidad: crate::remuestreo::CalidadSoxr::MuyAlta, fase: crate::remuestreo::FaseSoxr::Lineal, empinado: false };
+    let mut conv = crate::remuestreo::crear(r, 352_800, 44_100).unwrap().unwrap();
+    let estereo: Vec<f64> = izq.iter().flat_map(|v| [*v, *v]).collect();
+    let mut a44 = Vec::new();
+    conv.procesar(&estereo, &mut a44).unwrap();
+    conv.vaciar(&mut a44).unwrap();
+    let banda: Vec<f64> = a44.chunks_exact(2).map(|f| f[0]).collect();
+    let (_, resto_banda) = analizar_tono(&banda, 44_100, 1_000.0);
+    // (−70 dB aquí lo limita el modulador de prueba de 2.º orden, no el conversor)
+    assert!(resto_banda < -65.0, "ruido y distorsión en 20 kHz: {resto_banda:.1} dB");
+    // DFF con los mismos bits (MSB primero, entrelazado por byte): exactamente lo mismo
+    let mut b = abrir_bytes(dff, "dff");
+    let (y, _) = decodificar(&mut b);
+    assert_eq!(x.len(), y.len());
+    let distinta = x.iter().zip(&y).position(|(p, q)| p != q);
+    assert!(distinta.is_none(), "DSF y DFF deben dar el mismo PCM: muestra {:?} ({:?} ≠ {:?})",
+        distinta, distinta.map(|i| x[i]), distinta.map(|i| y[i]));
+}
+
+#[test]
+fn dsd_busca_exacto() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 1.0, [1_000.0, 3_000.0], 0.4);
+    for (bytes, ext) in [(crate::dsd::pruebas::dsf(f, &bits), "dsf"), (crate::dsd::pruebas::dff(f, &bits), "dff")] {
+        let (todo, _) = decodificar(&mut abrir_bytes(bytes.clone(), ext));
+        let mut a = abrir_bytes(bytes, ext);
+        let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(500));
+        let mut salida = Vec::new();
+        decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+            match e {
+                Entrega::Audio(x, _) => salida.extend_from_slice(x),
+                Entrega::Busqueda { .. } => salida.clear(),
+            }
+            true
+        }, |_, _, _| {});
+        let desde = 176_400 * 2;
+        assert_eq!(salida.len(), todo.len() - desde, "{ext}");
+        assert!(salida == todo[desde..], "{ext}: tras buscar, lo mismo que sin buscar");
+    }
+}
+
+#[test]
+fn dsd128_y_familia_de_48_khz() {
+    for (f, salida) in [(5_644_800u32, 352_800u32), (3_072_000, 384_000)] {
+        let bits = crate::dsd::pruebas::senal(f, 0.25, [1_000.0, 1_000.0], 0.5);
+        let mut a = abrir_bytes(crate::dsd::pruebas::dsf(f, &bits), "dsf");
+        assert_eq!(a.info.frecuencia, Some(salida));
+        let (x, _) = decodificar(&mut a);
+        assert_eq!(x.len() as u64, (f as u64 / 4) / (f / salida) as u64 * 2);
+        let izq: Vec<f64> = x.chunks_exact(2).map(|f| f[0]).collect();
+        let (amp, resto) = analizar_tono(&izq, salida, 1_000.0);
+        assert!((20.0 * (amp / 0.5).log10()).abs() < 0.05, "{f}: {amp:.4}");
+        // El modulador de prueba (2.º orden) deja más ruido ultrasónico que uno de SACD
+        assert!(resto < -45.0, "{f}: resto {resto:.1} dB");
+    }
+}

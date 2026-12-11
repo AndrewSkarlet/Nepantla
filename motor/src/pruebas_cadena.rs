@@ -1213,3 +1213,27 @@ fn ape_y_wavpack_suenan_en_la_sesion_y_encadenan() {
     comparar(&r[0].consumido, &esperado, "APE + WavPack");
     assert!(s.foto()["origen"]["decodificador"].as_str().unwrap().starts_with("libwavpack"));
 }
+
+/// Bloque 5a: DSD sigue el plan. Directa por familia: 352.8 kHz sin remuestrear;
+/// directa fija: SoXR 352.8 → 384 kHz; mezclador: SoXR → 48 kHz.
+#[test]
+fn dsd_va_a_la_frecuencia_del_plan() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.2, [1_000.0, 1_000.0], 0.4);
+    let dsf = crate::dsd::pruebas::dsf(f, &bits);
+    for (plan, salida, remuestrea) in [
+        (plan_directa(FrecuenciaDirecta::PorFamilia), 352_800, false),
+        (plan_directa(FrecuenciaDirecta::Fija384), 384_000, true),
+        (plan_mezclador(), 48_000, true),
+    ] {
+        let s = con_plan(plan);
+        let (reg, h) = arrancar(&s, fuente(1, dsf.clone(), "dsf"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        assert_eq!(reg.lock().unwrap()[0].frecuencia, salida);
+        let foto = s.foto();
+        assert_eq!(foto["remuestreo"]["estado"] == "ACTIVO", remuestrea, "{salida} Hz");
+        assert_eq!(foto["origen"]["frecuencia"], 352_800);
+        assert!(foto["origen"]["formato_muestra"].as_str().unwrap().starts_with("DSD64"));
+    }
+}

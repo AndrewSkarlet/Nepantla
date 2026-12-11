@@ -183,6 +183,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("ogg", "Ogg Vorbis / Opus / FLAC"), ("oga", "Ogg Vorbis / Opus / FLAC"), ("opus", "Opus (libopus)"),
     ("mka", "Matroska (FLAC, Vorbis, Opus, AAC…)"), ("webm", "WebM (Vorbis / Opus)"),
     ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack (libwavpack)"),
+    ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
 ];
 
 pub fn formatos_soportados() -> serde_json::Value {
