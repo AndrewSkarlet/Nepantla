@@ -418,6 +418,18 @@ ahorro de energía y Android remuestrea (Core solo baja lo que pasa de 192 kHz).
 sesión, el sondeo usa un estado ligero y baja a 1 vez por segundo con la pantalla apagada;
 grabando, todo sigue como antes.
 
+**Pruebas de la #7.20 (#7.21–#7.23).** El sondeo del motor salió del hilo principal (registraba
+35–101 ms en el G8): un hilo de fondo pide y lee el estado y el principal solo lo procesa. En el
+perfil Eficiente la salida a 16 bits lleva dither TPDF cuando el audio se procesa o tiene más de
+16 bits (un archivo de 16 bits sin procesar pasa exacto) y la etiqueta dice «Entero 16». El
+parche de libsoxr quedó documentado en `docs/Parches-libsoxr.md`.
+
+**Búsqueda en APE Insane (pendiente).** Cada búsqueda tarda 1.1–1.4 s porque ape-decoder
+decodifica el bloque completo (`decode_frame`) y verifica su CRC al final; no tiene forma de
+entregar audio a mitad del bloque. Hacerlo incremental exigiría copiar y modificar la biblioteca
+(su ciclo por bloques) y perder la verificación del CRC antes de sonar. Queda para valorar; la
+búsqueda ya no produce cortes ni ruidos (#7.1), solo tarda.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
