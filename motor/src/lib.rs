@@ -1,7 +1,7 @@
 //! Motor de audio de Nepantla 0.3 — diagnóstico, remuestreo y base del pipeline.
 //!
 //! Pipeline: archivo → lector → Symphonia → PCM Float64 → remuestreo SoXR (f64) → entero 32 bits → búfer SPSC → salida AAudio I32
-//! (AAudio directo o cpal/Oboe, a elegir) → Android.
+//! (AAudio nativo o cpal/Oboe, a elegir) → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
 //! función JNI atrapa los pánicos: un error del motor nunca cierra la app.
@@ -123,7 +123,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 }
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
-/// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
+/// `backend`: 0 = AAudio nativo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
 /// (vacío = ninguno). `salida`: JSON de `PlanSalida` del detector (vacío = sin plan: frecuencia
 /// del archivo o del mezclador, como antes; "PENDIENTE" = la app lo manda después con
 /// nativeFijarPlan y la sesión lo espera antes de abrir la salida). `token`: con qué número

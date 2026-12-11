@@ -25,7 +25,7 @@ object MotorNepantla {
 
     // Backends de salida (deben coincidir con Backend::desde_entero en Rust)
     enum class Backend(val valor: Int, val nombre: String, val descripcion: String) {
-        AAUDIO(0, "AAudio directo", "Consulta lo que Android aceptó de verdad"),
+        AAUDIO(0, "AAudio nativo", "Consulta lo que Android aceptó de verdad"),
         CPAL(1, "cpal / Oboe", "Más simple; no expone lo que aceptó Android")
     }
 
@@ -97,7 +97,7 @@ object MotorNepantla {
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            // El modo exclusivo solo existe en AAudio directo
+            // El modo exclusivo solo existe en AAudio nativo
             val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson(), plan, ganancia, token))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
