@@ -113,6 +113,8 @@ struct Apertura {
     frecuencia: u32,
     /// AAUDIO_PERFORMANCE_MODE_* que pidió la sesión
     rendimiento: i32,
+    /// AAUDIO_FORMAT_* que pidió la sesión
+    formato: i32,
     consumido: Vec<i32>,
     /// Veces que la sesión puso la salida en reposo / la volvió a arrancar
     reposos: usize,
@@ -165,7 +167,7 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
         }
         let indice = {
             let mut r = reg.lock().unwrap();
-            r.push(Apertura { frecuencia: p.frecuencia, rendimiento: p.rendimiento, consumido: Vec::new(), reposos: 0, reanudaciones: 0 });
+            r.push(Apertura { frecuencia: p.frecuencia, rendimiento: p.rendimiento, formato: p.formato, consumido: Vec::new(), reposos: 0, reanudaciones: 0 });
             r.len() - 1
         };
         let parar = Arc::new(AtomicBool::new(false));
@@ -772,15 +774,15 @@ fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
 // ---------- Plan de salida (0.12.0, bloque 3) ----------
 
 use crate::salida::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
-use crate::salida::plan::{CalidadDirecta, FrecuenciaDirecta, PlanSalida, Ruta};
+use crate::salida::plan::{CalidadDirecta, FrecuenciaDirecta, Perfil, PlanSalida, Ruta};
 
 /// Con «muy alta» (las referencias de estas pruebas son SoXR muy alta)
 fn plan_directa(modo: FrecuenciaDirecta) -> PlanSalida {
-    PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, calidad_directa: CalidadDirecta::MuyAlta, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), alterna: false }
+    PlanSalida { ruta: Ruta::Directa, perfil: Perfil::Calidad, frecuencia_directa: modo, calidad_directa: CalidadDirecta::MuyAlta, directas: vec![352_800, 384_000], mezclador_hz: Some(48_000), dispositivo: Some("AUDIFONOS_CABLE".into()), alterna: false }
 }
 
 fn plan_mezclador() -> PlanSalida {
-    PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), alterna: false }
+    PlanSalida { ruta: Ruta::Mezclador, perfil: Perfil::Calidad, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), alterna: false }
 }
 
 fn con_plan(plan: PlanSalida) -> Arc<Sesion> {
@@ -1717,4 +1719,39 @@ fn misma_frecuencia_sigue_con_el_mismo_remuestreador() {
     assert!(d.abs() <= 2, "desviación {d}");
     let f = s.foto();
     assert_eq!(f["metricas"]["cierre"]["cuadra_decodificacion"], true);
+}
+
+// ---------- Perfil eficiente: el motor se adapta al mezclador y Android remuestrea ----------
+
+fn plan_eficiente(ruta: Ruta) -> PlanSalida {
+    PlanSalida { perfil: Perfil::Eficiente, ruta, ..plan_mezclador() }
+}
+
+/// Con audífonos (plan directo) también: la salida va al mezclador en 16 bits y ahorro de
+/// energía, a la frecuencia del archivo, sin SoXR ni limitador (Android convierte)
+#[test]
+fn perfil_eficiente_entrega_la_frecuencia_del_archivo_en_16_bits() {
+    use crate::salida::codigos::{FORMATO_I16, RENDIMIENTO_AHORRO};
+    for ruta in [Ruta::Directa, Ruta::Mezclador] {
+        let a = wav(44_100, 30_000, 3, None);
+        let s = con_plan(PlanSalida { directas: vec![352_800, 384_000], ..plan_eficiente(ruta) });
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let r = reg.lock().unwrap();
+        assert_eq!((r[0].frecuencia, r[0].rendimiento, r[0].formato), (44_100, RENDIMIENTO_AHORRO, FORMATO_I16), "{ruta:?}");
+        comparar(&r[0].consumido, &decodificado(&a, "wav"), "sin procesar");
+        assert!(codigos(&s).contains(&"REMUESTREO_NO_NECESARIO"));
+    }
+}
+
+/// Lo que el mezclador no acepta (más de 192 kHz, como el PCM de DSD) se baja a su
+/// frecuencia con SoXR «alta»
+#[test]
+fn perfil_eficiente_baja_lo_que_el_mezclador_no_acepta() {
+    let a = wav(352_800, 35_280, 3, None);
+    let s = con_plan(plan_eficiente(Ruta::Mezclador));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
+    assert!(s.foto()["remuestreo"]["descripcion"].as_str().unwrap().contains("alta (20 bits)"));
 }

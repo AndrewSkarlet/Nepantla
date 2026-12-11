@@ -34,6 +34,8 @@ struct DatosFlujo {
     /// El callback solo usa try_lock (nunca espera): si la sesión la está cambiando, silencio
     fuente: Mutex<Option<Fuente>>,
     canales: usize,
+    /// Formato aceptado: I32 o I16 (perfil eficiente)
+    formato: i32,
     /// AAudio reportó un error (p. ej. desconexión): el flujo ya no se reutiliza
     fallo: AtomicBool,
 }
@@ -202,9 +204,21 @@ unsafe extern "C" fn al_pedir_datos(
     let d = &*(usuario as *const DatosFlujo);
     // SAFETY: AAudio entrega num_frames × canales muestras del formato aceptado (se
     // comprobó al abrir)
-    let destino = std::slice::from_raw_parts_mut(audio as *mut i32, num_frames.max(0) as usize * d.canales);
+    let n = num_frames.max(0) as usize * d.canales;
     // try_lock: nunca espera en tiempo real. Ocupado (la sesión cambia la fuente) o
     // estacionado (sin fuente): silencio
+    if d.formato == FORMATO_I16 {
+        let destino = std::slice::from_raw_parts_mut(audio as *mut i16, n);
+        match d.fuente.try_lock() {
+            Ok(mut f) => match f.as_mut() {
+                Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
+                None => destino.fill(0),
+            },
+            Err(_) => destino.fill(0),
+        }
+        return 0;
+    }
+    let destino = std::slice::from_raw_parts_mut(audio as *mut i32, n);
     match d.fuente.try_lock() {
         Ok(mut f) => match f.as_mut() {
             Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
@@ -249,10 +263,12 @@ pub fn abrir(
     let datos = Box::into_raw(Box::new(DatosFlujo {
         fuente: Mutex::new(Some(Fuente { consumidor, compartido })),
         canales,
+        formato: if peticion.formato == FORMATO_I16 { FORMATO_I16 } else { FORMATO_I32 },
         fallo: AtomicBool::new(false),
     }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
-    let formato_pedido = FORMATO_I32;
+    // Entero de 32 bits; entero de 16 en el perfil eficiente (el formato del mezclador)
+    let formato_pedido = if peticion.formato == FORMATO_I16 { FORMATO_I16 } else { FORMATO_I32 };
     // Directa: Ninguno (sin FAST). Mezclador: baja latencia (FAST, nunca deep_buffer)
     let rendimiento_pedido = peticion.rendimiento;
 

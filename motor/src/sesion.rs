@@ -20,7 +20,7 @@ use crate::diagnostico::eventos::{codigo, registro, Modulo, Nivel};
 use crate::diagnostico::informe::{self, InformeMotor, SeccionDecodificador, SeccionDsp};
 use crate::diagnostico::metricas::{frames_a_ms, CapacidadBackend, Metricas};
 use crate::remuestreo::{CalidadSoxr, FaseSoxr, Remuestreador};
-use crate::salida::codigos::{texto_rendimiento, RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
+use crate::salida::codigos::{texto_rendimiento, RENDIMIENTO_AHORRO, RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
 use crate::salida::plan::{PlanSalida, Ruta};
 use crate::salida::{Backend, Compartido, FlujoActivo, Peticion};
 
@@ -1197,8 +1197,9 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
     // Si el flujo de la sesión anterior quedó estacionado y no sirve (otra frecuencia,
     // formato o dispositivo), se cierra ya: la espera de liberación cuenta desde aquí
+    let formato = plan.as_ref().map(|p| p.formato()).unwrap_or(crate::salida::codigos::FORMATO_I32);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
-        frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento,
+        frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento, formato,
     }), s.backend);
     // Android libera una salida directa después de cerrarla: abrir antes la mandaría al mezclador
     let espera = crate::salida::liberacion::esperar_antes_de_abrir(destino);
@@ -1207,15 +1208,15 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
             format!("Se esperaron {espera} ms a que Android liberara la salida directa anterior"),
             Some(json!({"ms": espera, "frecuencia": destino})));
     }
-    let intentos: &[i32] = if rendimiento == RENDIMIENTO_BAJA_LATENCIA {
-        &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO]
-    } else {
-        &[RENDIMIENTO_NINGUNO]
+    let intentos: &[i32] = match rendimiento {
+        RENDIMIENTO_BAJA_LATENCIA => &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO],
+        RENDIMIENTO_AHORRO => &[RENDIMIENTO_AHORRO, RENDIMIENTO_NINGUNO],
+        _ => &[RENDIMIENTO_NINGUNO],
     };
     let mut ultimo_error = None;
     for (n, &rend) in intentos.iter().enumerate() {
         let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
-        let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend };
+        let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend, formato };
         match abrir(peticion, consumidor, s.compartido.clone()) {
             Ok((flujo, info_salida)) => {
                 s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
@@ -2155,7 +2156,11 @@ fn esperar_plan(s: &Sesion) {
 /// («alta» por defecto: bloque 7, punto 5) con la fase y el filtro que pidió la app; en el
 /// mezclador, la del remuestreo de la app (mínimo «alta»)
 pub fn remuestreador_del_plan(r: Remuestreador, plan: &crate::salida::plan::PlanSalida) -> Remuestreador {
-    use crate::salida::plan::{CalidadDirecta, Ruta};
+    use crate::salida::plan::{CalidadDirecta, Perfil, Ruta};
+    // Perfil eficiente: solo remuestrea lo que el mezclador no acepta (más de 192 kHz), en «alta»
+    if plan.perfil == Perfil::Eficiente {
+        return Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false };
+    }
     match (plan.ruta, soxr_del_plan(r)) {
         (Ruta::Directa, Remuestreador::Soxr { fase, empinado, .. }) => Remuestreador::Soxr {
             calidad: match plan.calidad_directa { CalidadDirecta::Alta => CalidadSoxr::Alta, CalidadDirecta::MuyAlta => CalidadSoxr::MuyAlta },
@@ -2188,7 +2193,11 @@ fn remuestreo_del_plan(
     info.salida_hz = destino;
     if destino == frecuencia {
         info.estado = "NO_NECESARIO";
-        info.nota = Some(format!("El archivo ya está a {destino} Hz, la frecuencia de la ruta {}", plan.nombre().to_lowercase()));
+        info.nota = Some(if plan.perfil == crate::salida::plan::Perfil::Eficiente {
+            format!("Perfil eficiente: Core entrega {destino} Hz y Android convierte a su mezclador")
+        } else {
+            format!("El archivo ya está a {destino} Hz, la frecuencia de la ruta {}", plan.nombre().to_lowercase())
+        });
         s.evento(Modulo::Pcm, Nivel::Info, "REMUESTREO_NO_NECESARIO", info.nota.clone().unwrap_or_default(), None);
         return (destino, None, info);
     }
