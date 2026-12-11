@@ -1658,3 +1658,34 @@ fn la_desviacion_del_remuestreo_es_de_la_pista() {
     assert!(d.abs() <= 2, "desviación {d} ({r})");
     assert_eq!(r["frames_entrada_pista"], 44_100);
 }
+
+// ---------- Revisión del motor, punto 3: vigilante y espera de la siguiente ----------
+
+/// La pista que suena ya se decodificó y la siguiente tarda en prepararse (más que el límite
+/// del vigilante): no es una sesión atorada. La siguiente llega y suena.
+#[test]
+fn esperar_la_preparacion_no_es_estar_atorada() {
+    let a = wav(48_000, 4_800, 3, None);
+    // Su primer bloque tarda 1.5 s (la preparación lo predecodifica); el vigilante de la
+    // prueba usa 0.6 s
+    let b = crate::propios::pruebas::archivo_lento(48_000, 48_000, 1, 1_500);
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    s.preparar_siguiente(fuente(2, b, "prueba"));
+    let vigilada = s.clone();
+    let vigia = std::thread::spawn(move || {
+        let mut v = crate::sesion::Vigilante::default();
+        while !vigilada.estado().es_final() {
+            if v.revisar(&vigilada, Instant::now(), Duration::from_millis(600)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    });
+    esperar_fin(&s, h);
+    assert!(!vigia.join().unwrap(), "se declaró atorada esperando la preparación");
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert!(!codigos(&s).contains(&"SESION_ATORADA"));
+    assert!(codigos(&s).contains(&"TRANSICION_COMPLETADA") || codigos(&s).contains(&"TRANSICION_INICIADA"));
+}
