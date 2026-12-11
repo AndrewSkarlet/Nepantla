@@ -1278,3 +1278,25 @@ fn downmix_itu_de_5_1_por_posiciones() {
         }
     }
 }
+
+/// Bloque 5a: ReplayGain de los formatos nuevos en la sesión: APEv2 de WavPack (modo
+/// álbum) y R128 de Opus (referencia −23 LUFS llevada a la de RG 2.0, −18)
+#[test]
+fn rg_de_wavpack_y_opus_en_la_sesion() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/replaygain");
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, std::fs::read(base.join("rg.wv")).unwrap(), "wv").con_ganancia(pedir_rg(ModoRg::Album, None)), Some(44_100));
+    esperar_fin(&s, h);
+    let g = &s.foto()["ganancia"];
+    assert_eq!(g["origen"], "ETIQUETA_ALBUM");
+    assert!((g["ganancia_db"].as_f64().unwrap() + 7.5).abs() < 1e-9);
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, std::fs::read(base.join("r128.opus")).unwrap(), "opus").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado, "el Opus ya suena");
+    let g = &s.foto()["ganancia"];
+    assert_eq!(g["origen"], "ETIQUETA_PISTA");
+    // R128_TRACK_GAIN −1587/256 dB a −23 LUFS → a −18 LUFS: +5 dB
+    let esperado = -1587.0 / 256.0 + 5.0;
+    assert!((g["ganancia_db"].as_f64().unwrap() - esperado).abs() < 1e-9, "{}", g["ganancia_db"]);
+}
