@@ -314,6 +314,62 @@ pub fn cuantizar_i32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, 
     (saturadas, pico, cuadrados)
 }
 
+/// Dither TPDF para pasar a 16 bits (perfil eficiente): ruido triangular de ±1 LSB (dos
+/// uniformes de ±½ LSB), de modo que el error de cuantización no depende de la señal (sin
+/// distorsión en señales bajas, solo un piso de ruido plano ~−98 dBFS). Generador xorshift:
+/// sin memoria nueva ni candados.
+#[derive(Clone)]
+pub struct DitherTpdf {
+    estado: u64,
+}
+
+impl Default for DitherTpdf {
+    fn default() -> Self { Self { estado: 0x9E37_79B9_7F4A_7C15 } }
+}
+
+impl DitherTpdf {
+    #[inline]
+    fn uniforme(&mut self) -> f64 {
+        let mut x = self.estado;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.estado = x;
+        // [−½, ½)
+        (x >> 11) as f64 / (1u64 << 53) as f64 - 0.5
+    }
+
+    /// Ruido TPDF en LSB: [−1, 1)
+    #[inline]
+    pub fn ruido(&mut self) -> f64 {
+        self.uniforme() + self.uniforme()
+    }
+}
+
+/// Como cuantizar_i32_con_nivel, pero a 16 bits con dither TPDF: cada valor queda en la
+/// rejilla de 16 bits (múltiplo de 65536 en el entero de 32 que lleva el búfer), así la
+/// salida de 16 bits es exacta. El nivel (pico, RMS, saturadas) se mide antes del dither.
+pub fn cuantizar_i16_tpdf_con_nivel(entrada: &[f64], salida: &mut Vec<i32>, dither: &mut DitherTpdf) -> (u64, f64, f64) {
+    salida.clear();
+    salida.reserve(entrada.len());
+    let mut saturadas = 0u64;
+    let mut pico = 0f64;
+    let mut cuadrados = 0f64;
+    for &v in entrada {
+        let a = v.abs();
+        if a > pico {
+            pico = a;
+        }
+        if a > 1.0 {
+            saturadas += 1;
+        }
+        cuadrados += v * v;
+        let q = (v * 32_768.0 + dither.ruido()).round().clamp(-32_768.0, 32_767.0) as i32;
+        salida.push(q << 16);
+    }
+    (saturadas, pico, cuadrados)
+}
+
 pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> PoliticaCanales {
     let politica = PoliticaCanales::para(canales);
     if canales > 2 {
@@ -553,5 +609,31 @@ mod pruebas_downmix {
         // Cuadrafónico: sin centro, normalizado por 1 + √½
         let q = Downmix::para(&posiciones_por_cantidad(4));
         assert!((q.normalizacion_db - 20.0 * (1.0 / (1.0 + std::f64::consts::FRAC_1_SQRT_2)).log10()).abs() < 1e-9);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_dither {
+    use super::*;
+
+    /// TPDF: todo queda en la rejilla de 16 bits; el promedio sigue a la señal aunque esté por
+    /// debajo de 1 LSB (sin dither se perdería) y el error tiene la varianza de TPDF (¼ LSB²)
+    #[test]
+    fn dither_tpdf_a_16_bits() {
+        let mut d = DitherTpdf::default();
+        let lsb = 1.0 / 32_768.0;
+        let x = vec![0.3 * lsb; 200_000];
+        let mut y = Vec::new();
+        cuantizar_i16_tpdf_con_nivel(&x, &mut y, &mut d);
+        assert!(y.iter().all(|v| v % 65_536 == 0), "en la rejilla de 16 bits");
+        let q: Vec<f64> = y.iter().map(|v| (*v >> 16) as f64).collect();
+        let media = q.iter().sum::<f64>() / q.len() as f64;
+        assert!((media - 0.3).abs() < 0.01, "media {media} (sin dither sería 0)");
+        let var = q.iter().map(|v| (v - 0.3).powi(2)).sum::<f64>() / q.len() as f64;
+        assert!((var - 0.25).abs() < 0.02, "varianza {var} LSB²");
+        assert!(q.iter().all(|v| (-1.0..=2.0).contains(v)), "a lo más ±1 LSB de ruido");
+        // Satura sin desbordar
+        cuantizar_i16_tpdf_con_nivel(&[1.5, -1.5], &mut y, &mut d);
+        assert_eq!(y, vec![32_767 << 16, -32_768 << 16]);
     }
 }

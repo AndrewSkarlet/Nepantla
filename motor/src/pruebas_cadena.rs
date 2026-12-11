@@ -1771,3 +1771,30 @@ fn foto_ligera_para_el_sondeo() {
     assert!(l.get("metricas").is_none());
     assert!(l.to_string().len() * 4 < s.foto().to_string().len(), "mucho más chica");
 }
+
+/// Pruebas de la #7.20: en el perfil eficiente, lo que se procesa o tiene más de 16 bits pasa
+/// a 16 bits con dither TPDF; un archivo de 16 bits sin procesar queda exacto
+#[test]
+fn perfil_eficiente_a_16_bits_con_dither_tpdf() {
+    // 24 bits: con dither
+    let muestras: Vec<f64> = (0..48_000).map(|i| 0.4 * (i as f64 * 0.05).sin() + 1e-6).collect();
+    let a = wav_24(48_000, &muestras);
+    let s = con_plan(plan_eficiente(Ruta::Mezclador));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let c = &reg.lock().unwrap()[0].consumido;
+    assert!(c.iter().all(|v| v % 65_536 == 0), "en la rejilla de 16 bits");
+    let redondeo_simple: Vec<i32> = muestras.iter().flat_map(|v| { let q = ((v * 32_768.0).round() as i32) << 16; [q, q] }).collect();
+    let distintas = c.iter().zip(&redondeo_simple).filter(|(a, b)| a != b).count();
+    assert!(distintas > c.len() / 10, "el dither cambia el redondeo ({distintas} de {})", c.len());
+    let conv = s.foto()["conversiones"].to_string();
+    assert!(conv.contains("Entero 16 con dither TPDF"), "{conv}");
+    assert!(!conv.contains("Entero 32"), "{conv}");
+    // 16 bits sin procesar: exacto, sin dither
+    let b = wav(44_100, 20_000, 7, None);
+    let s = con_plan(plan_eficiente(Ruta::Mezclador));
+    let (reg, h) = arrancar(&s, fuente(1, b.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&b, "wav"), "16 bits exacto");
+    assert!(s.foto()["conversiones"].to_string().contains("Entero 16 exacto"));
+}
