@@ -411,13 +411,15 @@ pub fn decodificar(
     let cola = std::sync::Mutex::new(EstadoCola { objetivo_s: ADELANTO_MINIMO_S, ..Default::default() });
     let senal = std::sync::Condvar::new();
     let cortar = AtomicBool::new(false);
-    let generacion = AtomicU64::new(0);
+    // La búsqueda la toma este hilo (la sesión la ve pendiente mientras tanto) y se la
+    // pasa al decodificador por aquí
+    let buscar_interno = AtomicU64::new(SIN_BUSQUEDA);
     let espera = std::time::Duration::from_millis(20);
     std::thread::scope(|ambito| {
-        let (cola, senal, cortar, generacion) = (&cola, &senal, &cortar, &generacion);
+        let (cola, senal, cortar, buscar_interno) = (&cola, &senal, &cortar, &buscar_interno);
         let hilo = std::thread::Builder::new().name("nepantla-decodificador".into()).spawn_scoped(ambito, move || {
             let mut desde = Instant::now();
-            let fin = decodificar_en_linea(abierto, metricas, parar, buscar, |e| {
+            let fin = decodificar_en_linea(abierto, metricas, parar, buscar_interno, |e| {
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                 match e {
                     Entrega::Audio(m, c) => {
@@ -428,11 +430,11 @@ pub fn decodificar(
                             g.objetivo_s = (s * ADELANTO_FACTOR).clamp(ADELANTO_MINIMO_S, ADELANTO_MAXIMO_S);
                         }
                         g.frames += (m.len() / c.max(1)) as u64;
-                        g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c, generacion: generacion.load(Relaxed) });
+                        g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c, generacion: 0 });
                         senal.notify_all();
                         // Con suficiente adelanto se espera (sin dejar de atender detener y buscar)
                         while g.frames as f64 >= g.objetivo_s * frecuencia
-                            && !cortar.load(Relaxed) && !parar.load(Relaxed) && buscar.load(Relaxed) == SIN_BUSQUEDA
+                            && !cortar.load(Relaxed) && !parar.load(Relaxed) && buscar_interno.load(Relaxed) == SIN_BUSQUEDA
                         {
                             g = senal.wait_timeout(g, espera).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
                         }
@@ -441,7 +443,6 @@ pub fn decodificar(
                     }
                     Entrega::Busqueda { ms } => {
                         // Lo decodificado antes de la búsqueda ya no debe sonar
-                        generacion.fetch_add(1, Relaxed);
                         g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
                         g.frames = 0;
                         g.mensajes.push_back(Mensaje::Busqueda { ms });
@@ -462,7 +463,28 @@ pub fn decodificar(
         if let Err(e) = hilo {
             return FinDecodificacion::ErrorFatal(format!("No se pudo crear el hilo de decodificación: {e}"));
         }
+        let detener = || {
+            cortar.store(true, Relaxed);
+            senal.notify_all();
+            FinDecodificacion::Detenido
+        };
+        // true mientras se espera la marca de una búsqueda pedida (lo anterior se tira)
+        let mut esperando_busqueda = false;
         loop {
+            // ¿La sesión pidió buscar? Se toma y se pasa al decodificador. Si el decodificador
+            // ya terminó el archivo, la búsqueda queda pendiente para la sesión (que reabre la pista)
+            if buscar.load(Relaxed) != SIN_BUSQUEDA {
+                let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+                if g.fin.is_some() {
+                    return g.fin.take().unwrap_or(FinDecodificacion::FinNormal);
+                }
+                let pedido = buscar.swap(SIN_BUSQUEDA, Relaxed);
+                buscar_interno.store(pedido, Relaxed);
+                g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
+                g.frames = 0;
+                esperando_busqueda = true;
+                senal.notify_all();
+            }
             let mensaje = {
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                 loop {
@@ -473,7 +495,7 @@ pub fn decodificar(
                         senal.notify_all();
                         break Some(m);
                     }
-                    if g.fin.is_some() {
+                    if g.fin.is_some() || buscar.load(Relaxed) != SIN_BUSQUEDA {
                         break None;
                     }
                     g = senal.wait_timeout(g, espera).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0);
@@ -481,28 +503,33 @@ pub fn decodificar(
             };
             match mensaje {
                 None => {
+                    if buscar.load(Relaxed) != SIN_BUSQUEDA {
+                        continue;
+                    }
                     let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                     return g.fin.take().unwrap_or(FinDecodificacion::FinNormal);
                 }
                 Some(Mensaje::Aviso(c, n, t)) => aviso(c, n, t),
                 Some(Mensaje::Busqueda { ms }) => {
+                    // Si llegó otra búsqueda mientras tanto, se sigue esperando la suya
+                    if buscar_interno.load(Relaxed) == SIN_BUSQUEDA {
+                        esperando_busqueda = false;
+                    }
                     if !entregar(Entrega::Busqueda { ms }) {
-                        cortar.store(true, Relaxed);
-                        senal.notify_all();
-                        return FinDecodificacion::Detenido;
+                        return detener();
                     }
                 }
-                Some(Mensaje::Audio { muestras, canales, generacion: g_paquete }) => {
-                    let c = canales.max(1);
-                    for trozo in muestras.chunks(FRAMES_POR_TROZO * c) {
+                Some(Mensaje::Audio { muestras, canales, .. }) => {
+                    if esperando_busqueda {
+                        continue; // audio de antes de la búsqueda
+                    }
+                    for trozo in muestras.chunks(FRAMES_POR_TROZO * canales.max(1)) {
                         // Llegó una búsqueda mientras se entregaba este paquete: el resto ya no va
-                        if generacion.load(Relaxed) != g_paquete || buscar.load(Relaxed) != SIN_BUSQUEDA {
+                        if buscar.load(Relaxed) != SIN_BUSQUEDA {
                             break;
                         }
                         if !entregar(Entrega::Audio(trozo, canales)) {
-                            cortar.store(true, Relaxed);
-                            senal.notify_all();
-                            return FinDecodificacion::Detenido;
+                            return detener();
                         }
                     }
                 }
