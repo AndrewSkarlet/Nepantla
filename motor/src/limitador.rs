@@ -47,6 +47,10 @@ pub struct Limitador {
     salidos: u64,
     /// Muestras (por canal) a las que se bajó la ganancia
     pub muestras_limitadas: u64,
+    /// Ganancias de la ventana del promedio que no son 1 (0 = en reposo)
+    no_unos: usize,
+    /// Camino rápido en reposo (bloque 7): las pruebas lo apagan para comparar
+    rapido: bool,
 }
 
 fn sinc(x: f64) -> f64 {
@@ -94,6 +98,8 @@ impl Limitador {
             entrados: 0,
             salidos: 0,
             muestras_limitadas: 0,
+            no_unos: 0,
+            rapido: true,
         }
     }
 
@@ -132,12 +138,23 @@ impl Limitador {
             self.minimos.pop_front();
         }
         let minimo = self.minimos.front().map(|&(_, g)| g).unwrap_or(1.0);
-        // Recuperación: sube despacio; baja de inmediato (el promedio suaviza la bajada)
+        // Recuperación: sube despacio; baja de inmediato (el promedio suaviza la bajada). A
+        // menos de 10⁻¹² de 1 (inaudible) se fija en 1: si no, por redondeo nunca llegaba
         self.recuperada = (self.recuperada + (1.0 - self.recuperada) * self.recuperacion).min(minimo);
+        if self.recuperada > 1.0 - 1e-12 {
+            self.recuperada = 1.0;
+        }
         self.ganancias.push_back(self.recuperada);
         self.suma += self.recuperada;
+        if self.recuperada != 1.0 {
+            self.no_unos += 1;
+        }
         if self.ganancias.len() > self.largo {
-            self.suma -= self.ganancias.pop_front().unwrap_or(1.0);
+            let sale = self.ganancias.pop_front().unwrap_or(1.0);
+            self.suma -= sale;
+            if sale != 1.0 {
+                self.no_unos -= 1;
+            }
         }
         self.retardo.push_back(frame);
         if self.retardo.len() >= self.largo {
@@ -158,10 +175,62 @@ impl Limitador {
     /// Procesa audio estéreo entrelazado y agrega a `salida` lo que ya pasó el retardo
     pub fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) {
         salida.clear();
-        for fr in entrada.chunks_exact(2) {
+        salida.reserve(entrada.len());
+        let frames = entrada.len() / 2;
+        let mut i = 0;
+        while i < frames {
+            // Camino rápido (bloque 7): en reposo, lo que no pasa del techo sale tal cual,
+            // solo retrasado; el resultado es el mismo que frame por frame
+            if self.en_reposo() {
+                let techo = self.techo;
+                let tramo = entrada[i * 2..frames * 2].chunks_exact(2)
+                    .take_while(|f| f[0].abs() <= techo && f[1].abs() <= techo).count();
+                if tramo > 0 {
+                    self.pasar_en_reposo(&entrada[i * 2..(i + tramo) * 2], salida);
+                    i += tramo;
+                    continue;
+                }
+            }
             self.entrados += 1;
-            self.empujar((fr[0], fr[1]), salida);
+            self.empujar((entrada[i * 2], entrada[i * 2 + 1]), salida);
+            i += 1;
         }
+    }
+
+    /// Ganancia 1 en toda la ventana y la anticipación ya llena (solo con pico de muestra)
+    fn en_reposo(&self) -> bool {
+        self.rapido && !self.pico_real && self.recuperada == 1.0 && self.no_unos == 0
+            && self.ganancias.len() == self.largo && self.retardo.len() + 1 == self.largo
+            && self.minimos.front().is_none_or(|&(_, g)| g == 1.0)
+    }
+
+    /// `tramo` (frames bajo el techo) en reposo: sale lo que estaba en el retardo y entra lo
+    /// nuevo; las ganancias siguen en 1 y el mínimo deslizante queda en 1
+    fn pasar_en_reposo(&mut self, tramo: &[f64], salida: &mut Vec<f64>) {
+        let k = tramo.len() / 2;
+        let d = self.retardo.len();
+        if k >= d {
+            for (l, r) in self.retardo.drain(..) {
+                salida.push(l);
+                salida.push(r);
+            }
+            salida.extend_from_slice(&tramo[..(k - d) * 2]);
+            self.retardo.extend(tramo[(k - d) * 2..].chunks_exact(2).map(|f| (f[0], f[1])));
+        } else {
+            for _ in 0..k {
+                let (l, r) = self.retardo.pop_front().unwrap_or((0.0, 0.0));
+                salida.push(l);
+                salida.push(r);
+            }
+            self.retardo.extend(tramo.chunks_exact(2).map(|f| (f[0], f[1])));
+        }
+        self.indice += k as u64;
+        self.minimos.clear();
+        self.minimos.push_back((self.indice - 1, 1.0));
+        // Todas las ganancias de la ventana son 1: la suma vuelve a ser exacta
+        self.suma = self.largo as f64;
+        self.entrados += k as u64;
+        self.salidos += k as u64;
     }
 
     fn empujar(&mut self, frame: (f64, f64), salida: &mut Vec<f64>) {
@@ -303,5 +372,61 @@ mod pruebas {
         let antes = 2 * (10_000 - 200);
         assert_eq!(&y[..antes], &x[..antes]);
         assert!(y.iter().fold(0f64, |m, v| m.max(v.abs())) <= 1.0);
+    }
+}
+
+#[cfg(test)]
+mod pruebas_reposo {
+    use super::*;
+
+    /// El camino rápido da exactamente lo mismo que frame por frame: música bajo el techo,
+    /// con picos que sí limitan en medio y recuperación hasta volver al reposo
+    #[test]
+    fn el_camino_rapido_da_lo_mismo() {
+        let fs = 384_000u32;
+        let mut x = Vec::new();
+        for (amp, frames) in [(0.5, 40_000usize), (1.4, 3_000), (0.6, 120_000), (0.98, 2_000), (0.3, 50_000)] {
+            x.extend((0..frames).flat_map(|i| { let v = amp * (i as f64 * 0.0173).sin(); [v, -v * 0.9] }));
+        }
+        let correr = |rapido: bool, bloque: usize| {
+            let mut l = Limitador::nuevo(fs);
+            l.rapido = rapido;
+            let (mut todo, mut y) = (Vec::new(), Vec::new());
+            for b in x.chunks(bloque * 2) {
+                l.procesar(b, &mut y);
+                todo.extend_from_slice(&y);
+            }
+            l.vaciar(&mut y);
+            todo.extend_from_slice(&y);
+            (todo, l.muestras_limitadas)
+        };
+        let (lento, n_lento) = correr(false, 4096);
+        assert!(n_lento > 0, "la prueba debe limitar algo");
+        for bloque in [1usize, 7, 500, 4096, 100_000] {
+            let (rapido, n) = correr(true, bloque);
+            assert_eq!(rapido.len(), lento.len(), "bloque {bloque}");
+            assert!(rapido.iter().zip(&lento).all(|(a, b)| a == b), "bloque {bloque}: distinto");
+            assert_eq!(n, n_lento, "bloque {bloque}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod medicion_limitador {
+    /// cargo test --release medir_limitador -- --nocapture --ignored
+    #[test]
+    #[ignore]
+    fn medir_limitador() {
+        let fs = 384_000u32;
+        let n = fs as usize * 10;
+        let x: Vec<f64> = (0..n).flat_map(|i| { let v = 0.5 * (i as f64 * 0.0163).sin(); [v, v] }).collect();
+        let mut l = super::Limitador::nuevo(fs);
+        let mut y = Vec::new();
+        let t = std::time::Instant::now();
+        for b in x.chunks(8192) {
+            l.procesar(b, &mut y);
+        }
+        let s = t.elapsed().as_secs_f64();
+        println!("limitador 384 kHz: {:.1}× tiempo real ({:.1} ms por 10 s)", 10.0 / s, s * 1e3);
     }
 }

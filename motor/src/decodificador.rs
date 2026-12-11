@@ -428,7 +428,7 @@ const ADELANTO_FACTOR: f64 = 2.5;
 const ADELANTO_MAXIMO_S: f64 = 30.0;
 
 enum Mensaje {
-    Audio { muestras: Vec<f64>, canales: usize, generacion: u64 },
+    Audio { muestras: Vec<f64>, canales: usize },
     Busqueda { ms: u64 },
     Aviso(&'static str, Nivel, String),
 }
@@ -501,7 +501,7 @@ pub fn decodificar(
                             g.objetivo_s = (s * ADELANTO_FACTOR).clamp(ADELANTO_MINIMO_S, ADELANTO_MAXIMO_S);
                         }
                         g.frames += (m.len() / c.max(1)) as u64;
-                        g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c, generacion: 0 });
+                        g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c });
                         senal.notify_all();
                         // Con suficiente adelanto se espera (sin dejar de atender detener y buscar)
                         while g.frames as f64 >= g.objetivo_s * frecuencia
