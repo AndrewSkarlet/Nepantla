@@ -24,4 +24,14 @@ class SondeoMotorTest {
         assertEquals(1_000L, intervaloSondeo(sesionPropia = 7, playWhenReady = true, ahorro = true))
         assertNull(intervaloSondeo(sesionPropia = -1, playWhenReady = true, ahorro = true))
     }
+
+    // Revisión de la #7.20: el estado llega desde el hilo de sondeo
+    @Test
+    fun resultado_del_hilo_de_sondeo() {
+        assertEquals(true to true, resultadoSondeo(cadena = 3, cadenaActual = 3, sesionPedida = 7, sesionActual = 7))
+        // La sesión cambió mientras tanto: no se procesa, la cadena sigue
+        assertEquals(false to true, resultadoSondeo(cadena = 3, cadenaActual = 3, sesionPedida = 7, sesionActual = 8))
+        // Cadena vieja (se reactivó el sondeo): nada
+        assertEquals(false to false, resultadoSondeo(cadena = 2, cadenaActual = 3, sesionPedida = 7, sesionActual = 7))
+    }
 }
