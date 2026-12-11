@@ -347,6 +347,17 @@ Medición en la PC (misma máquina, alternando versiones):
 
 En el teléfono la mejora debería ser mayor por la caché: hay que medirla allí (Laboratorio › Rendimiento). CI publica esta tabla en el resumen de cada compilación.
 
+**Limitador.** Detecta el pico de muestra a la frecuencia de salida, con techo duro de −0.3 dBFS, sin rodilla y con anticipación. Con un pico de −0.62 dBFS ya no toca nada. Solo cuentan las muestras cuya ganancia bajó más de 0.001 dB.
+
+**Biblioteca y detalles.**
+- «Recién agregados» en la biblioteca.
+- «Solo estas carpetas» en Ajustes › Carpetas de música.
+- Aviso «Formato no compatible: …» al saltar una pista, y `FORMATO_NO_COMPATIBLE` en el diagnóstico.
+- El informe incluye el título por defecto (solo se anonimizan los nombres Bluetooth).
+- `DECODIFICADOR_CREADO` dice quién decodifica de verdad.
+- Nivel RMS junto al pico.
+- Requisitos de la compilación local en el README.
+
 ## Fuentes
 
 - AudioPolicyManager.cpp (`openDirectOutput`, `getOutputForDevices`, `getRelevantFlags`,
