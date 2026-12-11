@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
+use super::codigos::{FORMATO_I16, FORMATO_I32, RENDIMIENTO_AHORRO, RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
 use super::liberacion::MAX_SIN_DIRECTA;
 
 pub const DIRECTA_44: u32 = 352_800;
@@ -44,9 +44,26 @@ pub enum CalidadDirecta {
     #[serde(rename = "MUY_ALTA")] MuyAlta,
 }
 
+/// Perfil de salida (revisión del motor): «Calidad» (lo de siempre) o «Eficiente»: el motor
+/// se adapta a lo que pide el mezclador de Android (entero de 16 bits, modo de ahorro de
+/// energía) y deja que Android remuestree, también con audífonos, para no gastar batería en
+/// calidad que no se aprovecha
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Perfil {
+    #[default]
+    #[serde(rename = "CALIDAD")] Calidad,
+    #[serde(rename = "EFICIENTE")] Eficiente,
+}
+
+/// En el perfil eficiente, por encima de esto Core baja a la frecuencia del mezclador (el
+/// mezclador de Android no acepta más: DSD y alta resolución)
+pub const MAX_EFICIENTE: u32 = 192_000;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PlanSalida {
     pub ruta: Ruta,
+    #[serde(default)]
+    pub perfil: Perfil,
     #[serde(default)]
     pub frecuencia_directa: FrecuenciaDirecta,
     /// Calidad de SoXR en la ruta directa (en el mezclador manda el ajuste del remuestreo)
@@ -74,6 +91,14 @@ impl PlanSalida {
     /// Frecuencia de salida para un archivo a `frecuencia_archivo`. `mezclador_sesion` es el
     /// sondeo propio del motor (por si la app no lo mandó).
     pub fn destino(&self, frecuencia_archivo: u32, mezclador_sesion: Option<u32>) -> u32 {
+        if self.perfil == Perfil::Eficiente {
+            // La del archivo (Android remuestrea); si pasa de lo que acepta el mezclador, la de este
+            return if frecuencia_archivo > 0 && frecuencia_archivo <= MAX_EFICIENTE {
+                frecuencia_archivo
+            } else {
+                self.mezclador_hz.or(mezclador_sesion).unwrap_or(MEZCLADOR_POR_DEFECTO)
+            };
+        }
         match self.ruta {
             Ruta::Mezclador => self.mezclador_hz.or(mezclador_sesion).unwrap_or(MEZCLADOR_POR_DEFECTO),
             Ruta::Directa => {
@@ -96,10 +121,18 @@ impl PlanSalida {
 
     /// Directa: sin FAST (como cae en DIRECT). Mezclador: baja latencia (FAST, nunca deep_buffer).
     pub fn rendimiento(&self) -> i32 {
+        if self.perfil == Perfil::Eficiente {
+            return RENDIMIENTO_AHORRO;
+        }
         match self.ruta {
             Ruta::Directa => RENDIMIENTO_NINGUNO,
             Ruta::Mezclador => RENDIMIENTO_BAJA_LATENCIA,
         }
+    }
+
+    /// Formato de la salida: entero de 32 bits; en el perfil eficiente, de 16 (el del mezclador)
+    pub fn formato(&self) -> i32 {
+        if self.perfil == Perfil::Eficiente { FORMATO_I16 } else { FORMATO_I32 }
     }
 
     /// En la directa el volumen lo aplica el hardware; en el mezclador, Android. Core no aplica
@@ -137,7 +170,7 @@ mod pruebas {
     use super::*;
 
     fn directa(modo: FrecuenciaDirecta, directas: Vec<u32>) -> PlanSalida {
-        PlanSalida { ruta: Ruta::Directa, frecuencia_directa: modo, calidad_directa: CalidadDirecta::Alta, directas, mezclador_hz: Some(48_000), dispositivo: None, alterna: false }
+        PlanSalida { ruta: Ruta::Directa, perfil: Perfil::Calidad, frecuencia_directa: modo, calidad_directa: CalidadDirecta::Alta, directas, mezclador_hz: Some(48_000), dispositivo: None, alterna: false }
     }
 
     #[test]
@@ -171,7 +204,7 @@ mod pruebas {
 
     #[test]
     fn mezclador_usa_su_frecuencia_y_baja_latencia() {
-        let p = PlanSalida { ruta: Ruta::Mezclador, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: None, alterna: false };
+        let p = PlanSalida { ruta: Ruta::Mezclador, perfil: Perfil::Calidad, frecuencia_directa: FrecuenciaDirecta::Fija384, calidad_directa: CalidadDirecta::Alta, directas: vec![], mezclador_hz: Some(48_000), dispositivo: None, alterna: false };
         assert_eq!(p.destino(44_100, None), 48_000);
         assert_eq!(p.destino(192_000, Some(44_100)), 48_000);
         assert_eq!(p.rendimiento(), RENDIMIENTO_BAJA_LATENCIA);

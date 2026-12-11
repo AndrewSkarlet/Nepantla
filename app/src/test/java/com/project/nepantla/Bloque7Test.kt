@@ -156,3 +156,19 @@ class PortadaCarpetaTest {
         assertEquals("primary:", carpetaPadre("primary:suelta.wv"))
     }
 }
+
+// Perfil eficiente: siempre el mezclador, en el plan y en el JSON para Core
+class PerfilEficienteTest {
+    @Test
+    fun conAudifonosVaAlMezclador() {
+        val perfil = listOf(ReglaSalida.Perfil(ReglaSalida.PCM_32, listOf(352_800, 384_000), listOf(0xC)))
+        val calidad = ReglaSalida.plan(perfil, 48_000, ReglaSalida.AUDIFONOS_CABLE, ReglaSalida.FrecuenciaDirecta.FIJA_384)
+        assertEquals(ReglaSalida.Ruta.DIRECTA, calidad.ruta)
+        val eficiente = calidad.conPerfil(ReglaSalida.PerfilSalida.EFICIENTE)
+        assertEquals(ReglaSalida.Ruta.MEZCLADOR, eficiente.ruta)
+        assertEquals("EFICIENTE", JSONObject(eficiente.aJson()).getString("perfil"))
+        assertEquals("CALIDAD", JSONObject(calidad.conPerfil(ReglaSalida.PerfilSalida.CALIDAD).aJson()).getString("perfil"))
+        org.junit.Assert.assertFalse("cambiar de perfil reabre", calidad.mismaSalidaQue(eficiente))
+        assertEquals(ReglaSalida.PerfilSalida.CALIDAD, ReglaSalida.PerfilSalida.desdeClave(null))
+    }
+}

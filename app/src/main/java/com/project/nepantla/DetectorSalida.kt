@@ -205,6 +205,18 @@ object ReglaSalida {
         }
     }
 
+    // Perfil de salida: «Calidad» (lo de siempre) o «Eficiente»: el motor se adapta al
+    // mezclador de Android (16 bits, ahorro de energía) y deja que Android remuestree, también
+    // con audífonos, para no gastar batería en calidad que no se aprovecha
+    enum class PerfilSalida(val clave: String, val nombre: String, val descripcion: String) {
+        CALIDAD("CALIDAD", "Calidad", "Salida directa a 384 kHz con audífonos o USB; el motor remuestrea con SoXr"),
+        EFICIENTE("EFICIENTE", "Eficiente", "Siempre por el mezclador de Android en 16 bits y ahorro de energía; Android remuestrea. Menos batería");
+
+        companion object {
+            fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: CALIDAD
+        }
+    }
+
     data class Plan(
         val ruta: Ruta,
         val directas: List<Int>,
@@ -212,12 +224,19 @@ object ReglaSalida {
         val dispositivo: String?,
         val frecuenciaDirecta: FrecuenciaDirecta,
         val motivo: String,
-        val calidadDirecta: CalidadDirecta = CalidadDirecta.ALTA
+        val calidadDirecta: CalidadDirecta = CalidadDirecta.ALTA,
+        val perfil: PerfilSalida = PerfilSalida.CALIDAD
     ) {
+        // Perfil eficiente: siempre el mezclador, aunque haya salida directa
+        fun conPerfil(p: PerfilSalida): Plan = if (p == PerfilSalida.EFICIENTE)
+            copy(ruta = Ruta.MEZCLADOR, directas = emptyList(), perfil = p,
+                motivo = "Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía ($motivo)")
+        else copy(perfil = p)
+
         // ¿Misma salida? (el dispositivo y el motivo son solo informativos: no obligan a reabrir).
         // La calidad de SoXR en la directa sí cuenta: se oye otro filtro.
         fun mismaSalidaQue(o: Plan?) = o != null && ruta == o.ruta && directas == o.directas &&
-            mezcladorHz == o.mezcladorHz && frecuenciaDirecta == o.frecuenciaDirecta &&
+            mezcladorHz == o.mezcladorHz && frecuenciaDirecta == o.frecuenciaDirecta && perfil == o.perfil &&
             (ruta != Ruta.DIRECTA || calidadDirecta == o.calidadDirecta)
 
         // JSON de PlanSalida (motor/src/salida/plan.rs)
@@ -225,6 +244,7 @@ object ReglaSalida {
             put("ruta", ruta.name)
             put("frecuencia_directa", frecuenciaDirecta.clave)
             put("calidad_directa", calidadDirecta.clave)
+            put("perfil", perfil.clave)
             put("directas", org.json.JSONArray(directas))
             put("mezclador_hz", mezcladorHz ?: org.json.JSONObject.NULL)
             put("dispositivo", dispositivo ?: org.json.JSONObject.NULL)
@@ -335,7 +355,7 @@ object DetectorSalida {
     fun planEnCache(frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan? =
         PropiedadesAudio.enCache<Deteccion>("deteccion")?.let { d ->
             ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
-                .copy(calidadDirecta = AjustesAudio.calidadDirecta)
+                .copy(calidadDirecta = AjustesAudio.calidadDirecta).conPerfil(AjustesAudio.perfilSalida)
         }
 
     // Nombre del dispositivo actual para la interfaz (null = no se sabe)
@@ -349,7 +369,7 @@ object DetectorSalida {
     fun plan(context: Context, frecuenciaDirecta: ReglaSalida.FrecuenciaDirecta): ReglaSalida.Plan {
         val d = detectar(context)
         return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
-            .copy(calidadDirecta = AjustesAudio.calidadDirecta)
+            .copy(calidadDirecta = AjustesAudio.calidadDirecta).conPerfil(AjustesAudio.perfilSalida)
     }
 
     fun aJson(d: Deteccion, p: ReglaSalida.Propuesta) = JSONObject().apply {

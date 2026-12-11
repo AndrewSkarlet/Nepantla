@@ -99,6 +99,15 @@ impl MuestraSalida for i32 {
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as i32 }
 }
 
+/// Perfil eficiente: entero de 16 bits (redondeo de los 16 bits altos, con saturación)
+impl MuestraSalida for i16 {
+    const SILENCIO: Self = 0;
+    #[inline]
+    fn desde_i32(v: i32) -> Self { ((v as i64 + 0x8000) >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16 }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { (self as f64 * g) as i16 }
+}
+
 impl MuestraSalida for f32 {
     const SILENCIO: Self = 0.0;
     #[inline]
@@ -202,6 +211,8 @@ pub struct Peticion {
     pub exclusivo: bool,
     /// Solo AAudio: AAUDIO_PERFORMANCE_MODE_* (lo decide el plan de salida)
     pub rendimiento: i32,
+    /// Solo AAudio: AAUDIO_FORMAT_PCM_I32 (siempre) o I16 (perfil eficiente)
+    pub formato: i32,
 }
 
 /// Lo que debe coincidir para reutilizar un flujo abierto (corrección 2 de 0.12.0):
@@ -219,7 +230,7 @@ pub struct ClaveFlujo {
 
 impl ClaveFlujo {
     pub fn de(p: &Peticion) -> Self {
-        Self { frecuencia: p.frecuencia, canales: p.canales, formato: codigos::FORMATO_I32, rendimiento: p.rendimiento, exclusivo: p.exclusivo }
+        Self { frecuencia: p.frecuencia, canales: p.canales, formato: p.formato, rendimiento: p.rendimiento, exclusivo: p.exclusivo }
     }
 }
 
@@ -318,12 +329,13 @@ mod pruebas {
     /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
     #[test]
     fn clave_de_reutilizacion() {
-        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO };
+        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32 };
         assert_eq!(ClaveFlujo::de(&p), ClaveFlujo::de(&p.clone()));
         assert_eq!(ClaveFlujo::de(&p).formato, codigos::FORMATO_I32);
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { frecuencia: 352_800, ..p }), "otra frecuencia");
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { rendimiento: codigos::RENDIMIENTO_BAJA_LATENCIA, ..p }), "otra ruta");
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { exclusivo: true, ..p }));
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I16, ..p }), "otro formato");
         // Fuera de Android no hay flujo estacionado: no hace nada
         preparar_apertura(&ClaveFlujo::de(&p), Backend::AAudio);
     }
@@ -494,6 +506,17 @@ mod pruebas {
         let mut d = vec![0i32; 1000];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d, datos);
+    }
+
+    /// Perfil eficiente: 16 bits con redondeo y sin desbordar
+    #[test]
+    fn a_16_bits_redondea_y_satura() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0x0001_8000, -0x0001_8000, i32::MAX, i32::MIN, 0x7fff_7fff, 0]);
+        let mut d = [9i16; 6];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [2, -1, i16::MAX, i16::MIN, i16::MAX, 0]);
     }
 
     #[test]

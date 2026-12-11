@@ -186,6 +186,21 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 if (r != REMUESTREO_PREDETERMINADO) {
                     TextButton(onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }) { Text("Volver a SoXr Muy alta, fase lineal") }
                 }
+                // ----- Perfil de salida: calidad o eficiente -----
+                Text("Perfil de salida", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val opcionesPerfil = ReglaSalida.PerfilSalida.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opcionesPerfil.forEachIndexed { i, p ->
+                        SegmentedButton(
+                            selected = AjustesAudio.perfilSalida == p,
+                            onClick = { AjustesAudio.cambiarPerfilSalida(p) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opcionesPerfil.size)
+                        ) { Text(p.nombre) }
+                    }
+                }
+                Text(AjustesAudio.perfilSalida.descripcion + ".", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
                 // ----- Frecuencia en salida directa -----
                 Text("Frecuencia en salida directa", style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
