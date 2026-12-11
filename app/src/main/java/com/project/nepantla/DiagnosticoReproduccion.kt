@@ -480,10 +480,11 @@ object DiagnosticoReproduccion {
 
     // Leer, quitar nombres y escribir las copias es E/S: va en Dispatchers.IO. La hoja
     // de compartir del sistema se abre después, en el hilo de quien llama (Main).
-    suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean) {
+    suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean, incluirDispositivos: Boolean = false) {
         val archivos = withContext(Dispatchers.IO) {
             val original = leer(archivo) ?: error("El informe está dañado")
-            val copia = InformeReproduccion.paraCompartir(original, incluirNombres)
+            PrivacidadDispositivos.recordarConectados(context)
+            val copia = InformeReproduccion.paraCompartir(original, incluirNombres, incluirDispositivos)
             val base = archivo.nameWithoutExtension
             listOf(
                 ContextoInforme.copiaTemporal(context, "$base.${InformeReproduccion.EXTENSION}", copia.toString(2)),

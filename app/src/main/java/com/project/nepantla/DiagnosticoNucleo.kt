@@ -476,10 +476,13 @@ object InformeReproduccion {
 
     // Copia para compartir: sin títulos, artistas ni nombres de archivo salvo que se pida.
     // Todo lo identificable vive en objetos "cancion", así que basta con vaciarlos.
-    fun paraCompartir(original: JSONObject, incluirNombres: Boolean): JSONObject {
-        val copia = JSONObject(original.toString())
+    fun paraCompartir(original: JSONObject, incluirNombres: Boolean, incluirDispositivos: Boolean = false): JSONObject {
+        val base = JSONObject(original.toString())
+        // Nombres Bluetooth → «Bluetooth» salvo que se pidan (corrección 5 de 0.12.0)
+        val copia = if (incluirDispositivos) base else PrivacidadDispositivos.json(base)
         if (!incluirNombres) ocultarCanciones(copia)
         copia.optJSONObject("privacidad")?.put("nombres_incluidos", incluirNombres)
+        copia.optJSONObject("privacidad")?.put("nombres_de_dispositivos_incluidos", incluirDispositivos)
         return copia
     }
 

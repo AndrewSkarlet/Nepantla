@@ -58,8 +58,11 @@ object InformeDiagnostico {
     }
 
     // Copia lista para compartir: sin nombre de canción salvo que se pida
-    fun paraCompartir(original: Informe, incluirNombre: Boolean): Informe {
-        val copia = JSONObject(original.json.toString())
+    // y sin nombres Bluetooth salvo que se pidan (corrección 5); los de chips USB quedan
+    fun paraCompartir(original: Informe, incluirNombre: Boolean, incluirDispositivos: Boolean = false): Informe {
+        val base = JSONObject(original.json.toString())
+        val copia = if (incluirDispositivos) base else PrivacidadDispositivos.json(base)
+        copia.optJSONObject("privacidad")?.put("nombres_de_dispositivos_incluidos", incluirDispositivos)
         if (!incluirNombre) {
             copia.put("cancion", JSONObject.NULL)
             copia.optJSONObject("privacidad")?.put("nombre_de_archivo_incluido", false)
@@ -232,8 +235,11 @@ object InformeDiagnostico {
 
     // Preparar y escribir las copias es E/S: va en Dispatchers.IO. La hoja de compartir
     // del sistema se abre después, en el hilo de quien llama (Main).
-    suspend fun compartir(context: Context, original: Informe, incluirNombre: Boolean) {
-        val (json, txt) = withContext(Dispatchers.IO) { guardar(context, paraCompartir(original, incluirNombre)) }
+    suspend fun compartir(context: Context, original: Informe, incluirNombre: Boolean, incluirDispositivos: Boolean = false) {
+        val (json, txt) = withContext(Dispatchers.IO) {
+            PrivacidadDispositivos.recordarConectados(context)
+            guardar(context, paraCompartir(original, incluirNombre, incluirDispositivos))
+        }
         ContextoInforme.compartirArchivos(context, listOf(json, txt), "Diagnóstico de audio de Nepantla", "Compartir informe")
     }
 }
