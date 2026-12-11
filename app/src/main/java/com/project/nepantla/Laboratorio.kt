@@ -399,7 +399,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
         MotorNepantla.errorCarga?.let { add("Motivo de carga" to it) }
         add("Canción" to (cancion?.titulo ?: "Pon a sonar algo primero"))
         if (foto?.has("sesion") == true) {
-            add("Sesión" to "#${foto.optLong("sesion")} · ${if (foto.optString("backend") == "CPAL_OBOE") "cpal / Oboe" else "AAudio directo"}")
+            add("Sesión" to "#${foto.optLong("sesion")} · ${if (foto.optString("backend") == "CPAL_OBOE") "cpal / Oboe" else "AAudio nativo"}")
             add("Estado" to (NOMBRE_ESTADO[estado] ?: estado))
             foto.textoONulo("motivo")?.let { add("Motivo de cierre" to it) }
             add("Avance" to "${textoDuracion(foto.optLong("posicion_ms"))} / ${duracion?.let(::textoDuracion) ?: DESCONOCIDO}")
@@ -905,7 +905,7 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
                     Column(Modifier.weight(1f)) {
                         Text(cancion?.optString("titulo") ?: "Canción sin nombre", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                         Text(
-                            "${if (motor?.optString("backend_salida") == "CPAL_OBOE") "cpal / Oboe" else "AAudio directo"} · " +
+                            "${if (motor?.optString("backend_salida") == "CPAL_OBOE") "cpal / Oboe" else "AAudio nativo"} · " +
                                 "${hz(origen, "frecuencia")} · ${NOMBRE_ESTADO[motor?.optString("estado_final")] ?: DESCONOCIDO}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

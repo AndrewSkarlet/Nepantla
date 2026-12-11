@@ -247,7 +247,7 @@ impl Metricas {
                 Medicion {
                     valor: leer_opcional(&self.subdesbordamientos_backend),
                     tipo: if leer_opcional(&self.subdesbordamientos_backend).is_some() { "MEDIDO" } else { "NO_DISPONIBLE" },
-                    fuente: "AAudioStream_getXRunCount (AAudio directo)",
+                    fuente: "AAudioStream_getXRunCount (AAudio nativo)",
                 },
                 Medicion { valor: None, tipo: "NO_APLICA", fuente: "Un flujo de SALIDA de AAudio solo reporta subdesbordamientos" },
             ),

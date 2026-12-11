@@ -92,7 +92,7 @@ mod pruebas {
             version_esquema: VERSION_ESQUEMA,
             version_motor: "0.2.0",
             id_sesion: 3,
-            backend_salida: "AAUDIO_DIRECTO".into(),
+            backend_salida: "AAUDIO_NATIVO".into(),
             exclusivo_pedido: false,
             duracion_sesion_ms: 1500,
             estado_final: "COMPLETADO".into(),

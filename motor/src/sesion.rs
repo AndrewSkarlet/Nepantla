@@ -226,7 +226,7 @@ impl Sesion {
         Arc::new(Self {
             id: SIGUIENTE_SESION.fetch_add(1, Relaxed),
             backend,
-            // El modo exclusivo solo existe en AAudio directo
+            // El modo exclusivo solo existe en AAudio nativo
             exclusivo: exclusivo && backend == Backend::AAudio,
             remuestreador,
             inicio: Instant::now(),

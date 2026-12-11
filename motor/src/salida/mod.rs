@@ -1,5 +1,5 @@
 //! Salida de audio. Dos backends intercambiables para compararlos:
-//! - AAudio directo (crate `ndk`): pide y CONSULTA la configuración aceptada.
+//! - AAudio nativo (crate `ndk`): pide y CONSULTA la configuración aceptada.
 //! - cpal (Oboe por dentro): más simple, pero no expone lo que aceptó Android.
 //!
 //! Ambos usan el mismo `llenar()` en su callback de tiempo real: sin bloqueos,
@@ -27,7 +27,7 @@ pub mod cpal_oboe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Backend {
-    #[serde(rename = "AAUDIO_DIRECTO")] AAudio,
+    #[serde(rename = "AAUDIO_NATIVO")] AAudio,
     #[serde(rename = "CPAL_OBOE")] Cpal,
 }
 
@@ -37,7 +37,7 @@ impl Backend {
     }
     pub fn nombre(self) -> &'static str {
         match self {
-            Self::AAudio => "AAudio directo",
+            Self::AAudio => "AAudio nativo",
             Self::Cpal => "cpal / Oboe",
         }
     }

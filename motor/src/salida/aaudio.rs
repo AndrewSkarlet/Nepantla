@@ -1,4 +1,4 @@
-//! AAudio directo con ndk-sys (sin el crate `ndk`). Pide y CONSULTA lo que Android
+//! AAudio nativo con ndk-sys (sin el crate `ndk`). Pide y CONSULTA lo que Android
 //! aceptó: frecuencia, formato, modo compartido, uso y contenido.
 //!
 //! Regla 1: todo flujo sale con USAGE_MEDIA + CONTENT_TYPE_MUSIC (sin fijarlo, el G8
@@ -297,7 +297,7 @@ pub fn abrir(
         let tamano_bufer = ffi::AAudioStream_getBufferSizeInFrames(flujo);
 
         let info = InfoSalida {
-            backend: "AAudio directo".into(),
+            backend: "AAudio nativo".into(),
             dispositivo_id: Some(ffi::AAudioStream_getDeviceId(flujo)),
             // AAudioStream_isMMapUsed no es API pública del NDK
             mmap_en_uso: None,
