@@ -35,6 +35,14 @@ object DispositivosSalida {
     fun salidas(contexto: Context): List<AudioDeviceInfo> =
         contexto.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
 
+    /** El dispositivo al que va MEDIA ahora (API 33+); antes, null. */
+    fun salidaMedia(contexto: Context): AudioDeviceInfo? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return null
+        val am = contexto.getSystemService(AudioManager::class.java)
+        val d = runCatching { am.getAudioDevicesForAttributes(atributosMusica()).firstOrNull() }.getOrNull() ?: return null
+        return salidas(contexto).firstOrNull { it.type == d.type && it.address == d.address }
+    }
+
     fun atributosMusica(): AudioAttributes = AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)

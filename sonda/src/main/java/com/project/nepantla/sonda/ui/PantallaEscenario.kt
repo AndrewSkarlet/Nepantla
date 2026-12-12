@@ -72,7 +72,7 @@ fun PantallaEscenario(alCorrer: (ConfigEscenario) -> Unit, alVolver: () -> Unit)
 
         Text("Escenario", style = MaterialTheme.typography.titleSmall)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TipoEscenario.entries.forEach { t ->
+            TipoEscenario.entries.filter { it != TipoEscenario.OBSERVACION }.forEach { t ->
                 FilterChip(selected = tipo == t, onClick = { tipo = t; elegido = 0 }, label = { Text(t.nombre) })
             }
         }

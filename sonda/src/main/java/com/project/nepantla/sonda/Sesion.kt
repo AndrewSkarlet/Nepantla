@@ -24,6 +24,9 @@ import com.project.nepantla.sonda.pruebas.Combinaciones
 import com.project.nepantla.sonda.pruebas.EstadoEss
 import com.project.nepantla.sonda.pruebas.MezcladorEss
 import com.project.nepantla.sonda.pruebas.Modo
+import com.project.nepantla.sonda.pruebas.AppObservada
+import com.project.nepantla.sonda.pruebas.Observacion
+import com.project.nepantla.sonda.pruebas.Observador
 import com.project.nepantla.sonda.pruebas.PruebasApertura
 import com.project.nepantla.sonda.pruebas.ResultadoPrueba
 import org.json.JSONObject
@@ -38,6 +41,8 @@ enum class TipoEscenario(val clave: String, val nombre: String, val tiposSugerid
     BLUETOOTH("bluetooth", "Bluetooth", listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */, AudioDeviceInfo.TYPE_HEARING_AID)),
     USB_DAC("usb_dac", "USB DAC", listOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET)),
     OTRO("otro", "Otro", emptyList()),
+    /** «Observar otra app»: no se abren streams, se mira lo que abre otra app. */
+    OBSERVACION("observacion", "Observación", emptyList()),
 }
 
 data class ConfigEscenario(
@@ -66,6 +71,8 @@ class Escenario(
     val essReposo: EstadoEss?,
     val pruebas: List<ResultadoPrueba>,
     val completo: Boolean,
+    /** Solo en «Observar otra app» (las pruebas quedan vacías). */
+    val observacion: Observacion? = null,
 ) {
     val resumen: Resumen by lazy { Resumen.de(pruebas) }
 }
@@ -122,14 +129,19 @@ object Sesion {
 
     fun cancelar() = cancelado.set(true)
 
-    fun correr(contexto: Context, config: ConfigEscenario) {
+    fun correr(contexto: Context, config: ConfigEscenario) = enHilo(contexto) { correrEnHilo(it, config) }
+
+    /** «Observar otra app» (nivel 2 o 3, solo lectura): 20 capturas, una por segundo. */
+    fun observar(contexto: Context, appObservada: AppObservada) = enHilo(contexto) { observarEnHilo(it, appObservada) }
+
+    private fun enHilo(contexto: Context, trabajo: (Context) -> Escenario?) {
         if (corriendo) return
         val app = contexto.applicationContext
         cancelado.set(false)
         estado = EstadoCorrida.Corriendo("Preparando…")
         thread(name = "sonda-escenario") {
             val final: () -> Unit = try {
-                val escenario = correrEnHilo(app, config)
+                val escenario = trabajo(app)
                 ({
                     if (escenario != null) escenarios += escenario
                     estado = EstadoCorrida.Inactivo
@@ -142,6 +154,53 @@ object Sesion {
             // La lista que observa la interfaz solo cambia en el hilo principal
             Handler(Looper.getMainLooper()).post(final)
         }
+    }
+
+    private fun observarEnHilo(app: Context, observada: AppObservada): Escenario? {
+        val nivel = Acceso.nivel
+        val forzado = Acceso.esForzado
+        val ejecutor = Acceso.ejecutor
+            ?: throw IllegalStateException("Observar otra app necesita nivel 2 (Shizuku) o 3 (root)")
+        if (escenarios.isEmpty()) fecha = OffsetDateTime.now()
+        // A y B una vez por informe. E no: con la otra app sonando no sería «en reposo».
+        if (sistema == null || sistema?.fuentePropiedades == "app") {
+            estado = EstadoCorrida.Corriendo("A · Sistema y propiedades")
+            sistema = Sistema.leer(ejecutor)
+        }
+        if (politica == null) {
+            estado = EstadoCorrida.Corriendo("B · Política de audio del fabricante")
+            politica = ArchivosPolitica.mapear(ejecutor)
+        }
+        estado = EstadoCorrida.Corriendo("Propiedades y dispositivos")
+        val inicio = OffsetDateTime.now()
+        val t0 = System.nanoTime()
+        val propiedades = Sistema.leer(ejecutor)
+        val android = DispositivosSalida.mapear(app)
+        val dispositivo = DispositivosSalida.salidaMedia(app)
+        val observacion = Observador.observar(
+            ejecutor, observada, leerEss = nivel == NivelAcceso.ROOT,
+            alAvanzar = { i, total, n ->
+                estado = EstadoCorrida.Corriendo("Observando ${observada.nombre}", i, total, "$n tracks de la app en la última captura")
+            },
+            cancelado = { cancelado.get() },
+        )
+        return Escenario(
+            id = (escenarios.maxOfOrNull { it.id } ?: 0) + 1,
+            config = ConfigEscenario(TipoEscenario.OBSERVACION, "Observación: ${observada.nombre}", "",
+                dispositivo?.id ?: 0, Modo.RAPIDO),
+            nivel = nivel,
+            nivelForzado = forzado,
+            inicio = inicio,
+            duracionMs = (System.nanoTime() - t0) / 1_000_000,
+            dispositivo = dispositivo?.let { DispositivosSalida.resumen(it) } ?: org.json.JSONObject(),
+            android = android,
+            propiedades = propiedades.propiedades,
+            fuentePropiedades = propiedades.fuentePropiedades,
+            essReposo = null,
+            pruebas = emptyList(),
+            completo = observacion.muestras.size == Observador.MUESTRAS,
+            observacion = observacion,
+        )
     }
 
     private fun correrEnHilo(app: Context, config: ConfigEscenario): Escenario? {

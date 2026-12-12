@@ -24,6 +24,7 @@ import com.project.nepantla.sonda.informe.MixPortClave
 import com.project.nepantla.sonda.informe.Resumen
 import com.project.nepantla.sonda.pruebas.ApiPrueba
 import com.project.nepantla.sonda.pruebas.EstadoEss
+import com.project.nepantla.sonda.pruebas.Observacion
 
 /** Resumen legible de un escenario. */
 @Composable
@@ -32,13 +33,14 @@ fun TarjetaEscenario(e: Escenario) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val titulo = buildString {
-                append("${e.id}. ${e.config.tipo.nombre}")
-                if (e.config.etiqueta.isNotEmpty()) append(" · ${e.config.etiqueta}")
+                // En una observación la etiqueta ya dice «Observación: <app>»
+                append(if (e.observacion != null) "${e.id}. ${e.config.etiqueta}" else "${e.id}. ${e.config.tipo.nombre}")
+                if (e.observacion == null && e.config.etiqueta.isNotEmpty()) append(" · ${e.config.etiqueta}")
                 if (e.config.codec.isNotEmpty()) append(" · ${e.config.codec}")
             }
             Text(titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "${e.dispositivo.optString("tipoNombre")} «${e.dispositivo.optString("nombre")}» · ${e.config.modo.nombre} · " +
+                "${e.dispositivo.optString("tipoNombre")} «${e.dispositivo.optString("nombre")}» · ${if (e.observacion != null) "observación" else e.config.modo.nombre} · " +
                     "nivel ${e.nivel.numero} (${e.nivel.nombre}${if (e.nivelForzado) ", forzado" else ""}) · ${e.duracionMs / 1000} s" + if (!e.completo) " · cancelado" else "",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -47,6 +49,10 @@ fun TarjetaEscenario(e: Escenario) {
                     "baja latencia ${siNo(e.android.optBoolean("bajaLatencia"))} · pro audio ${siNo(e.android.optBoolean("proAudio"))}",
                 style = MaterialTheme.typography.bodySmall,
             )
+            e.observacion?.let { o ->
+                TarjetaObservacionCuerpo(o)
+                return@Column
+            }
             Text(
                 "${r.total} pruebas: ${r.abrieron} abrieron, ${r.fallaron} fallaron" +
                     if (r.noDisponibles > 0) ", ${r.noDisponibles} no disponibles en este Android" else "",
@@ -144,6 +150,40 @@ private fun SeccionMixPorts(lista: List<MixPortClave>) {
         } else {
             Text(m.nota, style = MaterialTheme.typography.bodySmall)
         }
+    }
+}
+
+/** Resumen de «Observar otra app». */
+@Composable
+private fun TarjetaObservacionCuerpo(o: Observacion) {
+    Text(
+        "${o.app.nombre} (${o.app.paquete}, uid ${o.app.uid}) · ${o.muestras.size} capturas, " +
+            "${o.conTrackActivo} con un track activo de la app",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    if (o.conTrackActivo == 0) {
+        Text(
+            "No se vio ningún track activo de la app. ¿Estaba sonando? (Algunas apps reproducen desde otro proceso o paquete.)",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+        )
+    }
+    if (o.rutas.isNotEmpty()) {
+        Text("Ruta (muestras)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+        o.rutas.entries.sortedByDescending { it.value }.forEach { (ruta, n) ->
+            Text("$ruta · $n", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+        Text("Lo que pidió la app (muestras)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+        o.pedidos.entries.sortedByDescending { it.value }.forEach { (pedido, n) ->
+            Text("$pedido · $n", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        }
+    }
+    if (o.estadosEss.isNotEmpty()) {
+        Text(
+            "Es9018 State: " + o.estadosEss.entries.joinToString(" · ") { (e, n) -> "$e $n" } +
+                " · Bypass: " + o.muestras.mapNotNull { it.ess?.controles?.get(EstadoEss.BYPASS) }.groupingBy { it }.eachCount()
+                .entries.joinToString(" · ") { (e, n) -> "$e $n" },
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 

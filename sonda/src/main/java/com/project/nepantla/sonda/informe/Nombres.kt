@@ -47,6 +47,39 @@ object Nombres {
         10 -> "NONE"; 11 -> "POWER_SAVING"; 12 -> "LOW_LATENCY"; else -> "PERFORMANCE_$p"
     }
 
+    // Columnas de la tabla de tracks de audio_flinger (en hexadecimal)
+
+    /** audio_format_t ("00000003" → PCM_32_BIT). Los no PCM quedan en hexadecimal. */
+    fun formatoAudio(hex: String?): String? {
+        val v = hex?.toLongOrNull(16) ?: return null
+        return when (v) {
+            0x1L -> "PCM_16_BIT"; 0x2L -> "PCM_8_BIT"; 0x3L -> "PCM_32_BIT"; 0x4L -> "PCM_8_24_BIT"
+            0x5L -> "PCM_FLOAT"; 0x6L -> "PCM_24_BIT_PACKED"
+            else -> "0x" + java.lang.Long.toHexString(v)
+        }
+    }
+
+    /** audio_usage_t ("1" → MEDIA, "d" → ASSISTANCE_SONIFICATION). */
+    fun usoAudio(hex: String?): String? {
+        val v = hex?.toIntOrNull(16) ?: return null
+        return when (v) {
+            0 -> "UNKNOWN"; 1 -> "MEDIA"; 2 -> "VOICE_COMMUNICATION"; 3 -> "VOICE_COMMUNICATION_SIGNALLING"
+            4 -> "ALARM"; 5 -> "NOTIFICATION"; 6 -> "NOTIFICATION_TELEPHONY_RINGTONE"; 10 -> "NOTIFICATION_EVENT"
+            11 -> "ASSISTANCE_ACCESSIBILITY"; 12 -> "ASSISTANCE_NAVIGATION_GUIDANCE"; 13 -> "ASSISTANCE_SONIFICATION"
+            14 -> "GAME"; 15 -> "VIRTUAL_SOURCE"; 16 -> "ASSISTANT"; 17 -> "CALL_ASSISTANT"
+            else -> "USAGE_$v"
+        }
+    }
+
+    /** audio_content_type_t ("2" → MUSIC). */
+    fun contenidoAudio(hex: String?): String? {
+        val v = hex?.toIntOrNull(16) ?: return null
+        return when (v) {
+            0 -> "UNKNOWN"; 1 -> "SPEECH"; 2 -> "MUSIC"; 3 -> "MOVIE"; 4 -> "SONIFICATION"; 1997 -> "ULTRASOUND"
+            else -> "CONTENT_$v"
+        }
+    }
+
     // AudioManager.getDirectPlaybackSupport (API 33)
     fun banderasDirectas(valor: Int): List<String> = buildList {
         if (valor and 0x1 != 0) add("OFFLOAD")

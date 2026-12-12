@@ -4,6 +4,11 @@
     <!-- Para saber si la app de Shizuku está instalada (visibilidad de paquetes, API 30+) -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <!-- «Observar otra app»: la lista de apps con ícono en el lanzador (nombre, paquete y uid) -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application

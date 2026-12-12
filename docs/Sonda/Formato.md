@@ -172,10 +172,10 @@ Una sola vez por informe, en reposo (antes de abrir streams), solo con nivel 2/3
 
 | Campo | Qué es |
 |---|---|
-| `tipo` | `altavoz`, `audifonos_cable`, `bluetooth`, `usb_dac`, `otro`. |
+| `tipo` | `altavoz`, `audifonos_cable`, `bluetooth`, `usb_dac`, `otro`, u `observacion` (ver [Observar otra app](#observar-otra-app)). |
 | `etiqueta` | Texto libre del usuario (puede ser `""`). |
 | `codec` | Códec Bluetooth que escribió el usuario, o `null`. |
-| `modo` | `rapido` o `completo`. |
+| `modo` | `rapido`, `completo` u `observacion`. |
 | `nivel` | Nivel de acceso con que corrió este escenario. |
 | `nivelForzado` | `true` si ese nivel se forzó a mano. |
 | `completo` | `false` si el usuario canceló a la mitad. |
@@ -292,6 +292,52 @@ Sección aparte para los mixPorts de la salida directa del G8: `dop`, `hifi_play
 | `pruebas`, `porApi` | `indice` de las pruebas cuyo `hilo.mixPort` es este, y cuántas por API. |
 | `nota` | Texto legible. Si ninguna prueba llegó: qué flags pide el mixPort en cada política y con cuáles lo cargó Android. |
 
+### Observar otra app
+
+Escenario `tipo: "observacion"`, `etiqueta: "Observación: <app>"`, con `pruebas` vacío y
+`observacion` lleno (en los demás escenarios `observacion` es `null`). Necesita nivel 2 o 3 y es solo
+lectura: la Sonda no abre streams, no toca el volumen y de la app solo usa lo que muestran los
+dumpsys (más su paquete, nombre y uid, que da el sistema al elegirla). `essReposo` es `null` (la app
+está sonando) y la captura E no se toma en este escenario.
+
+Mientras la app suena se toman 20 capturas, una por segundo: `dumpsys media.audio_flinger`, las líneas
+`IOProfile name:` de `dumpsys media.audio_policy` y, con nivel 3, el ESS con tinymix.
+
+```json
+"observacion": {
+  "app": { "paquete": "com.maxmpz.audioplayer", "nombre": "Poweramp", "uid": 10185 },
+  "intervaloMs": 1000,
+  "muestras": [
+    { "indice": 3, "tMs": 3001, "ms": 120, "completo": true, "sesionesApp": [241],
+      "tracks": [
+        { "coincidencia": "sesion",
+          "hilo": { "nombre": "AudioOut_7D", "tipo": "DIRECT", "tasaHal": 96000, "formatoHal": "AUDIO_FORMAT_PCM_32_BIT",
+                    "flagsHal": ["AUDIO_OUTPUT_FLAG_DIRECT", "AUDIO_OUTPUT_FLAG_DEEP_BUFFER"], "mixPort": "direct_pcm", … },
+          "track": { "sesion": 241, "cliente": 3965, "uid": null, "id": "73", "tipo": null, "activo": true, "estado": "A",
+                     "flags": "0x000", "formato": "PCM_32_BIT", "formatoCrudo": "00000003", "mascaraCanal": "00000003",
+                     "tasa": 96000, "streamType": "3", "usage": "MEDIA", "contenido": "UNKNOWN" } }
+      ],
+      "ess": { … }, "zip": "observacion/e2/m03.txt" }
+  ],
+  "resumen": {
+    "muestras": 20, "conTrackActivo": 18,
+    "rutas": { "DIRECT AudioOut_7D (direct_pcm) · HAL 96000 Hz PCM_32_BIT": 18 },
+    "pedidos": { "96000 Hz PCM_32_BIT · MEDIA / UNKNOWN · flags 0x000": 18 },
+    "estadosEss": { "Hifi": 18 }
+  }
+}
+```
+
+| Campo | Qué es |
+|---|---|
+| `muestras[].sesionesApp` | Sesiones de audio de la app según la tabla `Global session refs` (filas con su uid o su paquete). |
+| `tracks[].coincidencia` | Cómo se supo que el track es de la app: `uid` (columna `Client(pid/uid)` del formato nuevo), `sesion` (una de `sesionesApp`) o `pid` (el pid de esas filas). |
+| `tracks[].hilo` | El hilo que lo atiende, como en `pruebas[].hilo` (tipo, output, tasa y formato del HAL, flags del output, `mixPort`). |
+| `tracks[].track` | Columnas de la fila del track: `id`, `tipo` (`F1` = fast…), `activo`, `estado`, `flags` (del track, en hexadecimal, tal cual), `formato` (`audio_format_t` con nombre; `formatoCrudo` sin traducir), `mascaraCanal`, `tasa`, `streamType`, `usage` y `contenido` (con nombre). Lo que no exista en esa versión de Android es `null`. |
+| `muestras[].ess` | Igual que `pruebas[].ess` (nivel 3). |
+| `muestras[].zip` | La captura cruda de esa muestra en el ZIP (MAC enmascaradas). |
+| `resumen.rutas`, `resumen.pedidos`, `resumen.estadosEss` | Cuántas muestras tuvieron un track activo de la app por cada ruta, por cada petición (tasa, formato, usage/contenido, flags) y por cada `Es9018 State`. |
+
 ### `resumen`
 
 ```json
@@ -345,6 +391,7 @@ capturas/audio_flinger.txt               E (nivel 2/3)
 capturas/audio_policy.txt
 capturas/audio.txt
 hilos/e1/p024.txt                        bloque del hilo de cada prueba (pruebas[].zip)
+observacion/e2/m03.txt                   captura cruda de cada muestra de «Observar otra app»
 ```
 
 ## Seguridad de las pruebas

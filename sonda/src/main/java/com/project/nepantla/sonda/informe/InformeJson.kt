@@ -67,7 +67,7 @@ object InformeJson {
         put("tipo", e.config.tipo.clave)
         put("etiqueta", e.config.etiqueta)
         put("codec", e.config.codec.ifEmpty { null } ?: JSONObject.NULL)
-        put("modo", e.config.modo.clave)
+        put("modo", if (e.observacion != null) "observacion" else e.config.modo.clave)
         put("nivel", e.nivel.clave)
         put("nivelForzado", e.nivelForzado)
         put("inicio", e.inicio.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
@@ -81,6 +81,7 @@ object InformeJson {
         put("pruebas", JSONArray(e.pruebas.map { prueba(e.id, it) }))
         put("resumen", e.resumen.toJson())
         put("mixPortsClave", JSONArray(mixPortsClave(e, politica, capturas).map { it.toJson() }))
+        put("observacion", e.observacion?.toJson(e.id) ?: JSONObject.NULL)
     }
 
     /** Sección aparte: dop, hifi_playback y direct_pcm en este escenario. */

@@ -80,6 +80,10 @@ object Guardado {
                     p.textoZip?.let { entrada(InformeJson.rutaHilo(e.id, p.indice), it.toByteArray()) }
                 }
             }
+            // «Observar otra app»: la captura cruda de cada muestra
+            d.escenarios.forEach { e ->
+                e.observacion?.let { o -> o.muestras.forEach { m -> entrada(o.rutaZip(e.id, m.indice), m.textoZip.toByteArray()) } }
+            }
         }
     }
 

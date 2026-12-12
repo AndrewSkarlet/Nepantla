@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import com.project.nepantla.sonda.BuildConfig
 import com.project.nepantla.sonda.EstadoCorrida
 import com.project.nepantla.sonda.Sesion
+import com.project.nepantla.sonda.acceso.Acceso
 import com.project.nepantla.sonda.informe.Guardado
 import com.project.nepantla.sonda.informe.InformeGuardado
 import kotlin.concurrent.thread
@@ -43,8 +44,12 @@ import kotlin.concurrent.thread
 fun AppSonda() {
     val contexto = LocalContext.current
     var enEscenario by rememberSaveable { mutableStateOf(false) }
+    var enObservar by rememberSaveable { mutableStateOf(false) }
     val estado = Sesion.estado
-    BackHandler(enabled = enEscenario && estado !is EstadoCorrida.Corriendo) { enEscenario = false }
+    BackHandler(enabled = (enEscenario || enObservar) && estado !is EstadoCorrida.Corriendo) {
+        enEscenario = false
+        enObservar = false
+    }
 
     Scaffold { relleno ->
         Column(
@@ -57,6 +62,13 @@ fun AppSonda() {
         ) {
             when {
                 estado is EstadoCorrida.Corriendo -> PantallaProgreso(estado)
+                enObservar -> PantallaObservar(
+                    alObservar = { app ->
+                        enObservar = false
+                        Sesion.observar(contexto, app)
+                    },
+                    alVolver = { enObservar = false },
+                )
                 enEscenario -> PantallaEscenario(
                     alCorrer = { config ->
                         enEscenario = false
@@ -64,14 +76,14 @@ fun AppSonda() {
                     },
                     alVolver = { enEscenario = false },
                 )
-                else -> Inicio(alNuevoEscenario = { enEscenario = true })
+                else -> Inicio(alNuevoEscenario = { enEscenario = true }, alObservar = { enObservar = true })
             }
         }
     }
 }
 
 @Composable
-private fun Inicio(alNuevoEscenario: () -> Unit) {
+private fun Inicio(alNuevoEscenario: () -> Unit, alObservar: () -> Unit) {
     Text("Nepantla Sonda ${BuildConfig.VERSION_SONDA}", style = MaterialTheme.typography.headlineSmall)
     Text(
         "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
@@ -94,6 +106,12 @@ private fun Inicio(alNuevoEscenario: () -> Unit) {
             OutlinedButton(onClick = { Sesion.nuevoInforme() }) { Text("Empezar de nuevo") }
         }
     }
+    @Suppress("UNUSED_VARIABLE") val c = Acceso.cambios // redibuja si cambia el nivel
+    val puedeObservar = Acceso.nivel.numero >= 2
+    OutlinedButton(enabled = puedeObservar, onClick = alObservar) { Text("Observar otra app") }
+    if (!puedeObservar) {
+        Text("«Observar otra app» necesita nivel 2 (Shizuku) o 3 (root).", style = MaterialTheme.typography.bodySmall)
+    }
 
     if (Sesion.escenarios.isNotEmpty()) {
         val politica = Sesion.politica
@@ -108,7 +126,8 @@ private fun Inicio(alNuevoEscenario: () -> Unit) {
         }
         Text(
             Sesion.capturas?.let { c -> "Capturas completas: " + c.joinToString { "${it.clave} (${it.ms} ms)" } }
-                ?: "Sin capturas completas de dumpsys (se necesita nivel 2 o 3).",
+                ?: if (Acceso.nivel.numero >= 2) "Capturas completas de dumpsys: se toman en reposo al correr un escenario de pruebas (no en una observación)."
+                else "Sin capturas completas de dumpsys (se necesita nivel 2 o 3).",
             style = MaterialTheme.typography.bodySmall,
         )
         Sesion.escenarios.forEach { TarjetaEscenario(it) }

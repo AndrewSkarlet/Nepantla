@@ -3,8 +3,20 @@ package com.project.nepantla.sonda.pruebas
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Un track listado en la tabla de un hilo de audio_flinger. */
-data class TrackDump(val sesion: Int, val cliente: Int?)
+/**
+ * Un track listado en la tabla de un hilo de audio_flinger.
+ * [uid]: solo en el formato nuevo ("Client(pid/uid)"). [columnas]: valores crudos de la fila por
+ * columna (id, tipo, activo, estado, flags, formato, mascara, tasa, streamType, usage, contenido).
+ */
+data class TrackDump(
+    val sesion: Int,
+    val cliente: Int?,
+    val uid: Int? = null,
+    val columnas: Map<String, String> = emptyMap(),
+)
+
+/** Una fila de "Global session refs": qué proceso (pid, uid, nombre) tiene cada sesión de audio. */
+data class RefSesion(val sesion: Int, val pid: Int, val uid: Int, val nombre: String)
 
 /** Hilo de salida de audio_flinger que atiende un stream: la ruta real, no la supuesta. */
 data class HiloAudio(
@@ -93,6 +105,26 @@ object ExtractorHilos {
     // "- Output thread …" son hilos ya cerrados ("Historical Thread Log"): marcan un límite y se ignoran
     private val CABECERA = Regex("""^(- )?(Output|Input) thread (0x[0-9a-fA-F]+), name (\S+), tid (\d+), type (\d+) \(([A-Z_]+)\)""")
     private val HISTORIAL = Regex("""^Historical Thread Log""")
+    private val REF_SESION = Regex("""^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s*$""")
+
+    /** Columnas de la tabla de tracks que se guardan (clave → cabecera; algunas cambian entre versiones). */
+    private val COLUMNAS_TRACK = listOf(
+        "tipo" to "Type", "id" to "Id", "activo" to "Active", "estado" to "S", "flags" to "Flags",
+        "formato" to "Format", "mascara" to "Chn mask", "tasa" to "SRate", "streamType" to "ST",
+        "usage" to """Usg(/Src)?""", "contenido" to "CT",
+    )
+
+    /** La tabla "Global session refs" del principio del dump (sesión, pid, uid y nombre del proceso). */
+    fun sesionesGlobales(dump: String): List<RefSesion> {
+        val lineas = dump.lines()
+        val i = lineas.indexOfFirst { it.trim() == "Global session refs:" }
+        if (i < 0) return emptyList()
+        return lineas.drop(i + 2).asSequence()
+            .map { REF_SESION.find(it) }
+            .takeWhile { it != null }
+            .map { m -> RefSesion(m!!.groupValues[1].toInt(), m.groupValues[3].toInt(), m.groupValues[4].toInt(), m.groupValues[5]) }
+            .toList()
+    }
     private val TASA = Regex("""^\s+Sample rate: (\d+) Hz""")
     private val FORMATO = Regex("""^\s+HAL format: 0x[0-9a-fA-F]+ \((\w+)\)""")
     private val CANALES = Regex("""^\s+Channel count: (\d+)""")
@@ -165,13 +197,18 @@ object ExtractorHilos {
             // Las cabeceras muy indentadas son del "Local log" (tracks que ya se quitaron)
             val sangria = cab.length - cab.trimStart().length
             if (sesionCol == null || clienteCol == null || sangria > 8 || !cab.first().isWhitespace()) { i++; continue }
+            val conUid = cab.contains("Client(pid/uid)")
+            val otras = COLUMNAS_TRACK.mapNotNull { (clave, cabecera) -> columna(cab, cabecera)?.let { clave to it } }
             var j = i + 1
             while (j < lineas.size) {
                 val fila = lineas[j]
                 val sesion = valorEn(fila, sesionCol)?.toIntOrNull() ?: break
-                // "1594/   1041" (pid/uid) en versiones nuevas: el pid es el primer número
-                val cliente = valorEn(fila, clienteCol)?.takeWhile { it.isDigit() }?.toIntOrNull()
-                lista += TrackDump(sesion, cliente)
+                // "1594/   1041" (pid/uid) en versiones nuevas: el pid es el primer número y el uid el segundo
+                val cliente = valoresEn(fila, clienteCol)
+                val pid = cliente.firstOrNull()?.takeWhile { it.isDigit() }?.toIntOrNull()
+                val uid = if (conUid) cliente.getOrNull(1)?.toIntOrNull() else null
+                val columnas = otras.mapNotNull { (clave, rango) -> valorEn(fila, rango)?.let { clave to it } }.toMap()
+                lista += TrackDump(sesion, pid, uid, columnas)
                 j++
             }
             i = j
@@ -186,10 +223,10 @@ object ExtractorHilos {
     }
 
     /** La palabra de la fila que se cruza con el rango de la columna. */
-    private fun valorEn(fila: String, col: IntRange): String? {
-        for (m in Regex("""\S+""").findAll(fila)) {
-            if (m.range.first <= col.last && m.range.last >= col.first) return m.value
-        }
-        return null
-    }
+    private fun valorEn(fila: String, col: IntRange): String? = valoresEn(fila, col).firstOrNull()
+
+    /** Todas las palabras de la fila que se cruzan con el rango de la columna. */
+    private fun valoresEn(fila: String, col: IntRange): List<String> =
+        Regex("""\S+""").findAll(fila).filter { m -> m.range.first <= col.last && m.range.last >= col.first }
+            .map { it.value }.toList()
 }
