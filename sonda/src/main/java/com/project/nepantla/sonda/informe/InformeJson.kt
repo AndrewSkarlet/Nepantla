@@ -26,6 +26,8 @@ object InformeJson {
         val nivelUsado: NivelAcceso,
         val detectados: List<NivelAcceso>,
         val nivelCapturas: NivelAcceso?,
+        val nivelForzado: NivelAcceso?,
+        val uidShizuku: Int?,
         val sistema: InfoSistema?,
         val politica: PoliticaFabricante?,
         val capturas: List<CapturaCompleta>?,
@@ -48,6 +50,8 @@ object InformeJson {
             put("numero", d.nivelUsado.numero)
             put("detectados", JSONArray(d.detectados.map { it.clave }))
             put("capturas", d.nivelCapturas?.clave ?: JSONObject.NULL)
+            put("forzado", d.nivelForzado?.clave ?: JSONObject.NULL)
+            put("uidShizuku", d.uidShizuku ?: JSONObject.NULL)
         })
         put("sistema", d.sistema?.toJson() ?: JSONObject.NULL)
         put("politica", d.politica?.toJson() ?: JSONObject.NULL)
@@ -65,6 +69,7 @@ object InformeJson {
         put("codec", e.config.codec.ifEmpty { null } ?: JSONObject.NULL)
         put("modo", e.config.modo.clave)
         put("nivel", e.nivel.clave)
+        put("nivelForzado", e.nivelForzado)
         put("inicio", e.inicio.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME))
         put("duracionMs", e.duracionMs)
         put("completo", e.completo)

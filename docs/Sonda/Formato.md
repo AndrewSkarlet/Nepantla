@@ -39,7 +39,8 @@ lector debe ignorar lo que no conoce.
 ## Nivel
 
 ```json
-"nivel": { "usado": "root", "numero": 3, "detectados": ["sin_permisos", "root"], "capturas": "root" }
+"nivel": { "usado": "root", "numero": 3, "detectados": ["sin_permisos", "shizuku", "root"], "capturas": "root",
+           "forzado": null, "uidShizuku": 2000 }
 ```
 
 | Clave | Número | Qué permite |
@@ -51,6 +52,8 @@ lector debe ignorar lo que no conoce.
 - `usado`: el nivel más alto con que se corrió algún escenario (cada escenario trae el suyo).
 - `detectados`: niveles disponibles al guardar.
 - `capturas`: nivel con que se hicieron las capturas E (`null` si no hay).
+- `forzado`: nivel elegido a mano en Inicio al guardar (`null` = automático). Sirve para probar Shizuku en un teléfono con root.
+- `uidShizuku`: uid con que corre Shizuku si está listo (`2000` = shell por adb, `0` = iniciado con root), o `null`.
 
 ## Sistema (A)
 
@@ -174,6 +177,7 @@ Una sola vez por informe, en reposo (antes de abrir streams), solo con nivel 2/3
 | `codec` | Códec Bluetooth que escribió el usuario, o `null`. |
 | `modo` | `rapido` o `completo`. |
 | `nivel` | Nivel de acceso con que corrió este escenario. |
+| `nivelForzado` | `true` si ese nivel se forzó a mano. |
 | `completo` | `false` si el usuario canceló a la mitad. |
 | `dispositivoElegido` | El dispositivo de salida de las pruebas D. `tipo` es `AudioDeviceInfo.TYPE_*`. |
 

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.project.nepantla.sonda.Sesion
 import com.project.nepantla.sonda.acceso.Acceso
 import com.project.nepantla.sonda.acceso.EstadoRoot
 import com.project.nepantla.sonda.acceso.EstadoShizuku
@@ -49,6 +51,40 @@ fun TarjetaAcceso() {
                 if (root == EstadoRoot.PRESENTE || root == EstadoRoot.DENEGADO) {
                     OutlinedButton(onClick = { Acceso.pedirRoot(contexto) }) { Text("Pedir root") }
                 }
+            }
+            Acceso.uidShizuku?.let { uid ->
+                Text(
+                    "Shizuku corre como uid $uid" + when (uid) { 0 -> " (root)"; 2000 -> " (shell)"; else -> "" },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
+            // Forzar el nivel: p. ej. probar Shizuku en un teléfono que también tiene root
+            Text("Forzar nivel", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = Acceso.forzado == null,
+                    onClick = { Acceso.forzado = null },
+                    label = { Text("Auto (${Acceso.nivelAutomatico.numero})") },
+                )
+                NivelAcceso.entries.forEach { n ->
+                    FilterChip(
+                        selected = Acceso.forzado == n,
+                        onClick = { Acceso.forzado = n },
+                        enabled = Acceso.disponible(n),
+                        label = { Text("${n.numero}") },
+                    )
+                }
+            }
+            Acceso.forzado?.let { f ->
+                Text(
+                    when {
+                        !Acceso.disponible(f) -> "El nivel ${f.numero} no está disponible: se usa el automático."
+                        Sesion.escenarios.isNotEmpty() -> "Forzado: nivel ${f.numero} (${f.nombre}). La política y las capturas E ya tomadas en este informe no se repiten; usa «Empezar de nuevo» para tomarlas con este nivel."
+                        else -> "Forzado: nivel ${f.numero} (${f.nombre})."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }

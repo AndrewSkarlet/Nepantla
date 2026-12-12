@@ -44,6 +44,8 @@ object Guardado {
             nivelUsado = Sesion.nivelUsado,
             detectados = Acceso.detectados,
             nivelCapturas = Sesion.nivelCapturas,
+            nivelForzado = Acceso.forzado,
+            uidShizuku = Acceso.uidShizuku,
             sistema = Sesion.sistema,
             politica = Sesion.politica,
             capturas = Sesion.capturas,

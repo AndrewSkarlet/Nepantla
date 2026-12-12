@@ -38,7 +38,7 @@ fun TarjetaEscenario(e: Escenario) {
             Text(titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
                 "${e.dispositivo.optString("tipoNombre")} «${e.dispositivo.optString("nombre")}» · ${e.config.modo.nombre} · " +
-                    "nivel ${e.nivel.numero} (${e.nivel.nombre}) · ${e.duracionMs / 1000} s" + if (!e.completo) " · cancelado" else "",
+                    "nivel ${e.nivel.numero} (${e.nivel.nombre}${if (e.nivelForzado) ", forzado" else ""}) · ${e.duracionMs / 1000} s" + if (!e.completo) " · cancelado" else "",
                 style = MaterialTheme.typography.bodySmall,
             )
             Text(

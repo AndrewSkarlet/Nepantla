@@ -3,6 +3,7 @@ package com.project.nepantla.sonda.acceso
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
 
@@ -45,20 +46,40 @@ object Acceso {
         avisar()
     }
 
-    val nivel: NivelAcceso
+    /**
+     * Nivel elegido a mano en Inicio (null = automático). Sirve, por ejemplo, para probar Shizuku
+     * en un teléfono que también tiene root. Si el nivel forzado deja de estar disponible, se usa el automático.
+     */
+    var forzado by mutableStateOf<NivelAcceso?>(null)
+
+    /** Nivel que se usaría sin forzar: root si «su» responde, si no Shizuku, si no sin permisos. */
+    val nivelAutomatico: NivelAcceso
         get() = when {
             root.estado == EstadoRoot.CONCEDIDO -> NivelAcceso.ROOT
             iniciado && shizuku.estado == EstadoShizuku.LISTO -> NivelAcceso.SHIZUKU
             else -> NivelAcceso.SIN_PERMISOS
         }
 
+    fun disponible(n: NivelAcceso): Boolean = when (n) {
+        NivelAcceso.SIN_PERMISOS -> true
+        NivelAcceso.SHIZUKU -> iniciado && shizuku.estado == EstadoShizuku.LISTO
+        NivelAcceso.ROOT -> root.estado == EstadoRoot.CONCEDIDO
+    }
+
+    /** Nivel con que corre la sonda: el forzado si está disponible, si no el automático. */
+    val nivel: NivelAcceso
+        get() = forzado?.takeIf { disponible(it) } ?: nivelAutomatico
+
+    /** true si el nivel actual es uno forzado a mano. */
+    val esForzado: Boolean get() = forzado != null && forzado == nivel
+
+    /** uid con que corre Shizuku (2000 = shell por adb, 0 = iniciado con root), o null. */
+    val uidShizuku: Int?
+        get() = if (iniciado && shizuku.estado == EstadoShizuku.LISTO) shizuku.uid.takeIf { it >= 0 } else null
+
     /** Niveles detectados (para el informe). */
     val detectados: List<NivelAcceso>
-        get() = buildList {
-            add(NivelAcceso.SIN_PERMISOS)
-            if (iniciado && shizuku.estado == EstadoShizuku.LISTO) add(NivelAcceso.SHIZUKU)
-            if (root.estado == EstadoRoot.CONCEDIDO) add(NivelAcceso.ROOT)
-        }
+        get() = NivelAcceso.entries.filter { disponible(it) }
 
     /** Ejecutor para el nivel actual, o null en el nivel 1. */
     val ejecutor: EjecutorShell?

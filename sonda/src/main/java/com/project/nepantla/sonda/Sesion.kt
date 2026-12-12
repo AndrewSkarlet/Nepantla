@@ -51,6 +51,8 @@ class Escenario(
     val id: Int,
     val config: ConfigEscenario,
     val nivel: NivelAcceso,
+    /** true si el nivel se forzó a mano en Inicio. */
+    val nivelForzado: Boolean,
     val inicio: OffsetDateTime,
     val duracionMs: Long,
     val dispositivo: JSONObject,
@@ -137,6 +139,7 @@ object Sesion {
 
     private fun correrEnHilo(app: Context, config: ConfigEscenario): Escenario? {
         val nivel = Acceso.nivel
+        val forzado = Acceso.esForzado
         val ejecutor = Acceso.ejecutor
         if (escenarios.isEmpty()) fecha = OffsetDateTime.now()
 
@@ -177,6 +180,7 @@ object Sesion {
             id = (escenarios.maxOfOrNull { it.id } ?: 0) + 1,
             config = config,
             nivel = nivel,
+            nivelForzado = forzado,
             inicio = inicio,
             duracionMs = (System.nanoTime() - t0) / 1_000_000,
             dispositivo = DispositivosSalida.resumen(dispositivo),
