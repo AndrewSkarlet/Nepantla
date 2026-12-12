@@ -2019,3 +2019,33 @@ fn buscar_a_media_pista_cuadra_con_el_adelanto_descartado() {
     assert_eq!(cierre["cuadra_decodificacion"], true, "{cierre}");
     assert_eq!(cierre["cuadra_bufer"], true, "{cierre}");
 }
+
+// ---------- Cambios de perfil seguidos con señal fuerte (0.13.0, #2.10) ----------
+
+/// Señal casi a escala completa por SoXR (44.1 → 48 kHz), cambiando de perfil del Laboratorio
+/// varias veces a media pista: el preamp automático acompaña cada cambio y nada pasa de 0 dBFS
+/// antes del limitador (con una señal no recortada; ver ECUALIZADOR.md sobre los masters recortados)
+#[test]
+fn cambios_de_perfil_seguidos_con_senal_fuerte_no_saturan() {
+    let a = wav_fuerte(44_100, 441_000);
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone());
+    s.fijar_plan(Some(plan_mezclador()));
+    let perfiles = [
+        r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}"#,
+        r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#,
+        r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,3,0,0,0,0,0,3,6]}}"#,
+    ];
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(perfiles[0]).unwrap());
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    for k in 1..9u64 {
+        esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > k * 50_000, "avance");
+        fuente_eq.fijar(crate::ecualizador::leer_perfil(perfiles[k as usize % 3]).unwrap());
+    }
+    esperar_fin(&s, h);
+    let r = &s.foto()["remuestreo"];
+    let pico_previo = r["pico_previo_dbfs"].as_f64().unwrap();
+    assert!(pico_previo <= 0.0, "pico antes del limitador {pico_previo:+.2} dBFS: {r}");
+    assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
+    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"));
+}
