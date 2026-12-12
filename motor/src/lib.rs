@@ -405,6 +405,25 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo
     protegido("nativeNivelMinimo", (), || registro().fijar_nivel_minimo(Nivel::desde_u8(nivel.clamp(0, 4) as u8)))
 }
 
+/// Ecualizador v1: aplica el perfil (JSON v1, ver motor/ECUALIZADOR.md; vacío = sin ecualizador)
+/// a la cadena que suena y a las que vengan. Devuelve {"ok": true, "ecualizador": {…resumen}}
+/// o {"error": {"codigo", "mensaje"}} (con error no cambia nada).
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcualizador(mut env: JNIEnv, _yo: JObject, perfil: JString) -> jstring {
+    let perfil: String = env.get_string(&perfil).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeFijarEcualizador",
+        json!({"error": {"codigo": "ERROR_INTERNO", "mensaje": "El motor no pudo aplicar el perfil"}}).to_string(),
+        || ecualizador::fijar_global(&perfil).to_string());
+    a_java(&mut env, texto)
+}
+
+/// La pantalla del ecualizador se abrió (true) o se cerró (false). Reservado para el búfer
+/// adaptable (menos latencia al ajustar); por ahora el motor solo lo guarda.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePantallaEcualizador(_env: JNIEnv, _yo: JObject, abierta: jboolean) {
+    protegido("nativePantallaEcualizador", (), || ecualizador::fijar_pantalla_abierta(abierta != JNI_FALSE))
+}
+
 /// Escribe un WAV de prueba (0 = PCM16, 1 = PCM24, 2 = Float32) en el descriptor `fd`
 /// (el motor lo cierra). Devuelve {"bytes": n, "archivo": nombre} o {"error": …}.
 #[no_mangle]
