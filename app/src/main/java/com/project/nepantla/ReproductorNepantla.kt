@@ -706,6 +706,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- Motor -----
     // Pide la sesión de Core en hiloMotor; el hilo principal solo deja el estado listo
     private fun arrancar(desdeMs: Long) {
+        // Sin la librería nativa (solo pasa sin respaldo con ExoPlayer): ni un intento, ni reintentos
+        // en cadena por toda la cola; el reproductor sigue siendo un Player válido, en pausa
+        if (!MotorNepantla.disponible) { sinMotor(); return }
         val el = lista.getOrNull(indice) ?: return
         val uri = el.item.localConfiguration?.uri ?: return
         terminado = false
@@ -745,6 +748,22 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
             principal.post { alArrancar(orden, el, token, sesion, error, planPendiente = enCache == null) }
         }
+    }
+
+    // El motor nativo no cargó: se queda en pausa y se avisa (la interfaz ya muestra su diálogo
+    // al tocar play; esto cubre los controles externos: notificación, Bluetooth, pantalla de bloqueo)
+    private fun sinMotor() {
+        arrancando = false
+        sesionPropia = -1
+        siguientePedido = null
+        pausaPorFoco.cancelar()
+        // Reproducir no puede cumplirse: Media3 lo ve como pausa suprimida
+        motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG
+        playWhenReady = false
+        actualizarWakeLock()
+        RegistroErrores.anotar(context, "Motor Nepantla no disponible: ${MotorNepantla.errorCarga ?: "no está incluido en esta compilación"}")
+        avisar("Nepantla Core no está disponible en este dispositivo: no se puede reproducir")
+        invalidateState()
     }
 
     // De vuelta en el hilo principal con la sesión arrancada (o el error)

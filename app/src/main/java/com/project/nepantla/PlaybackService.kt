@@ -48,7 +48,7 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(intentAbrirReproductor())
             .build()
         conectarDiagnostico(player)
-        if (AjustesAudio.motor == MotorReproduccion.NEPANTLA && !MotorNepantla.disponible) {
+        if (RESPALDO_EXOPLAYER && AjustesAudio.motor == MotorReproduccion.NEPANTLA && !MotorNepantla.disponible) {
             // Se eligió Nepantla Core pero el motor nativo no cargó: suena ExoPlayer
             DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.ADVERTENCIA, "CAMBIO_MOTOR_AUTOMATICO",
                 "Nepantla Core no está disponible; se usa ExoPlayer", OrigenDiag.AUTOMATICO, motor = MotoresDiag.EXOPLAYER)
