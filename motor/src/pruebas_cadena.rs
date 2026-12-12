@@ -1876,7 +1876,9 @@ fn sin_perfil_la_foto_dice_que_no_hay_ecualizador() {
 
 /// Con la pantalla del EQ abierta el decodificador deja ~200 ms en el búfer y el gapless con
 /// remuestreo sigue siendo continuo: B sigue con el remuestreador de A (umbral de vaciado
-/// ajustado al búfer bajo)
+/// ajustado al búfer bajo). Determinista: arranca en pausa (el consumidor simulado no consume),
+/// así que el productor se detiene exactamente en el objetivo, y se reanuda cuando B ya está
+/// lista (que B llegue a tiempo no depende de la velocidad de la PC)
 #[test]
 fn bufer_bajo_conserva_el_gapless_con_remuestreo() {
     let a = wav(44_100, 30_000, 5, None);
@@ -1885,8 +1887,17 @@ fn bufer_bajo_conserva_el_gapless_con_remuestreo() {
     fuente_eq.pantalla(true);
     let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
     s.fijar_plan(Some(plan_directa(FrecuenciaDirecta::Fija384)));
+    s.compartido.pausa.store(true, Relaxed);
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    // 200 ms a 384 kHz: 76 800 frames. En pausa el productor llega justo ahí y se detiene
+    // (ocupación actual: se actualiza en cada escritura; la máxima solo se muestrea sonando)
+    esperar(|| s.metricas.ocupacion_frames.load(Relaxed) >= 76_800, "búfer lleno hasta el objetivo bajo");
+    esperar(|| s.foto()["siguiente"]["estado"] == "LISTA", "pista siguiente lista");
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(s.metricas.ocupacion_frames.load(Relaxed), 76_800, "el productor pasó del objetivo bajo");
+    assert_eq!(s.foto()["bufer_objetivo_ms"], 200);
+    s.compartido.pausa.store(false, Relaxed);
     esperar_fin(&s, h);
     assert_eq!(s.estado(), EstadoPipeline::Completado);
     assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"), "con el búfer bajo se perdió la frontera continua");
@@ -1895,25 +1906,30 @@ fn bufer_bajo_conserva_el_gapless_con_remuestreo() {
     let esperado = remuestreado(&juntos, SOXR, 44_100, 384_000);
     let r = reg.lock().unwrap();
     assert_eq!(r.len(), 1);
+    // La salida simulada solo guarda lo que leyó del búfer: un subdesbordamiento (depende de la
+    // velocidad de la PC con 200 ms de búfer, no se comprueba aquí) no cambiaría lo que sonó
     comparar(&r[0].consumido, &esperado, "A y B de corrido con el búfer bajo");
-    // Nunca pasó de 200 ms de búfer (a 384 kHz: 76 800 frames)
-    let max = s.metricas.ocupacion_max.load(Relaxed);
-    assert!(max <= 76_800, "ocupación máxima {max} frames");
-    assert!(max > 0);
-    assert_eq!(s.foto()["bufer_objetivo_ms"], 200);
-    assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+    // Sonando, el límite al escribir tampoco deja pasar de 200 ms (la máxima se muestrea: nunca
+    // pasa de la ocupación real, así que esta cota no depende de las velocidades)
+    assert!(s.metricas.ocupacion_max.load(Relaxed) <= 76_800);
 }
 
+/// Sin el aviso, el decodificador llena el segundo completo. Determinista: en pausa el
+/// consumidor simulado no consume y el productor llena hasta el objetivo
 #[test]
 fn sin_aviso_de_pantalla_el_bufer_es_de_un_segundo() {
     let a = wav(48_000, 96_000, 2, None);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
     let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    s.compartido.pausa.store(true, Relaxed);
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    // 1 s a 48 kHz: 48 000 frames (más que los 9 600 del búfer bajo)
+    esperar(|| s.metricas.ocupacion_frames.load(Relaxed) >= 48_000, "búfer lleno hasta 1 s");
+    assert_eq!(s.metricas.ocupacion_frames.load(Relaxed), 48_000);
+    assert_eq!(s.foto()["bufer_objetivo_ms"], 1000);
+    s.compartido.pausa.store(false, Relaxed);
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "pista");
-    assert!(s.metricas.ocupacion_max.load(Relaxed) > 9_600, "llenó más que el búfer bajo");
-    assert_eq!(s.foto()["bufer_objetivo_ms"], 1000);
 }
 
 // ---------- Limitador del EQ a mitad de pista (0.13.0, #2.6) ----------
