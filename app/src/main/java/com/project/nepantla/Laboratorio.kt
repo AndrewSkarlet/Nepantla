@@ -280,6 +280,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             Spacer(Modifier.height(14.dp))
                             ArchivosDePrueba()
                             Spacer(Modifier.height(14.dp))
+                            PruebasEcualizador(foto)
+                            Spacer(Modifier.height(14.dp))
                             ControlesRemuestreo(
                                 config = configRem,
                                 onTipo = { tipoRem = it }, onCalidad = { calidadRem = it }, onFase = { faseRem = it },
@@ -577,6 +579,78 @@ private fun ArchivosDePrueba() {
         ) { Text("44.1 a 192 kHz") }
     }
     if (trabajando) Text("Creando…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+    resultado?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+    }
+}
+
+// ---------- Ecualizador v1: perfiles de prueba (0.13.0, bloque 2) ----------
+// Mientras no exista la pantalla del EQ. Se guardan como el perfil de la app y aplican a todo lo
+// que suene con Core (el reproductor y el Laboratorio).
+private val PERFILES_PRUEBA_EQ = listOf(
+    "Plano" to """{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}""",
+    "+6 dB graves" to """{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}""",
+    "Corte en medios" to """{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}""",
+    "Paso alto 200 Hz" to """{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PASO_ALTO","frecuencia_hz":200,"q":0.7071}]}}""",
+    "Sin EQ" to ""
+)
+
+private fun textoRespuestaEq(r: JSONObject?): String {
+    if (r == null) return "Sin motor: el perfil se guardó para cuando Core esté disponible"
+    r.optJSONObject("error")?.let { return "Error ${it.optString("codigo")}: ${it.optString("mensaje")}" }
+    val e = r.optJSONObject("ecualizador") ?: return "Aplicado"
+    return when {
+        !e.optBoolean("activo") -> "Sin ecualizador"
+        e.optBoolean("plano") -> "Plano: Core se salta el EQ (las muestras salen intactas)"
+        else -> "Aplicado: ${e.optString("modo").lowercase()}, preamp ${numero(e.optDouble("preamp_db"), 1, " dB")} " +
+            "(${if (e.optBoolean("preamp_automatico")) "automático" else "manual"}), pico de la respuesta ${numero(e.optDouble("pico_db"), 1, " dB")}"
+    }
+}
+
+@Composable
+private fun PruebasEcualizador(foto: JSONObject?) {
+    var resultado by remember { mutableStateOf<String?>(null) }
+    var pantalla by remember { mutableStateOf(false) }
+    // Encendido: se renueva el aviso cada 10 s (en el motor vale 30 s; si la app muere, vuelve solo a 1 s)
+    LaunchedEffect(pantalla) {
+        if (pantalla) {
+            while (true) {
+                MotorNepantla.pantallaEcualizador(true)
+                delay(10_000)
+            }
+        } else {
+            MotorNepantla.pantallaEcualizador(false)
+        }
+    }
+    // Al cerrar el Laboratorio el aviso se retira
+    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
+    Text("Ecualizador (prueba)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+    Text(
+        "Perfiles fijos del Ecualizador v1 mientras no exista su pantalla. Se aplican a lo que suena con Nepantla Core (también el reproductor) y quedan guardados.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+    )
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PERFILES_PRUEBA_EQ.forEach { (nombre, perfil) ->
+            FilledTonalButton(
+                enabled = MotorNepantla.disponible,
+                onClick = { resultado = textoRespuestaEq(AjustesAudio.cambiarEcualizador(perfil)) }
+            ) { Text(nombre) }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Pantalla del EQ abierta", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Búfer bajo (200 ms; 400 con APE y DSD) para que un cambio se oiga pronto" +
+                    (foto?.takeIf { it.has("bufer_objetivo_ms") }?.let { " · ahora: ${it.optLong("bufer_objetivo_ms")} ms" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = pantalla, enabled = MotorNepantla.disponible, onCheckedChange = { pantalla = it })
+    }
     resultado?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     }
