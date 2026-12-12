@@ -32,4 +32,16 @@ class PausaPorFoco {
 
     // Volvió el foco: ¿hay que reanudar? Lo consume (solo una vez)
     fun foco(): Boolean = activa.also { activa = false }
+
+    // Al quedar en pausa: ¿se abandona el foco? Sí en toda pausa o parada que no sea una pérdida
+    // transitoria (usuario, detener, liberar, fin de cola, audífonos, error): si no, otras apps
+    // siguen creyendo que Nepantla lo tiene. En una pérdida transitoria NO: el foco debe seguir
+    // pedido para que llegue el AUDIOFOCUS_GAIN que reanuda.
+    fun abandonaAlPausar(): Boolean = !activa
 }
+
+// Resultado de AudioManager.requestAudioFocus. null = no hay AudioManager (no hay a quién pedir:
+// se deja sonar). Cualquier otra cosa que no sea «concedido» (negado por una llamada en curso,
+// o diferido, que no se pide) es no reproducir y quedarse en pausa.
+internal fun focoConcedido(resultado: Int?): Boolean =
+    resultado == null || resultado == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED
