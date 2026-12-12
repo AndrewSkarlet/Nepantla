@@ -611,6 +611,8 @@ private fun textoRespuestaEq(r: JSONObject?): String {
 private fun PruebasEcualizador(foto: JSONObject?) {
     var resultado by remember { mutableStateOf<String?>(null) }
     var pantalla by remember { mutableStateOf(false) }
+    var deslizadores by remember { mutableStateOf(false) }
+    if (deslizadores) PantallaEqPrueba(onCerrar = { deslizadores = false; pantalla = false })
     // Encendido: se renueva el aviso cada 10 s (en el motor vale 30 s; si la app muere, vuelve solo a 1 s)
     LaunchedEffect(pantalla) {
         if (pantalla) {
@@ -631,6 +633,11 @@ private fun PruebasEcualizador(foto: JSONObject?) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
     )
+    FilledTonalButton(
+        enabled = MotorNepantla.disponible,
+        onClick = { deslizadores = true },
+        modifier = Modifier.padding(bottom = 8.dp)
+    ) { Text("Abrir ecualizador de prueba (10 bandas)") }
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         PERFILES_PRUEBA_EQ.forEach { (nombre, perfil) ->
             FilledTonalButton(
@@ -653,6 +660,95 @@ private fun PruebasEcualizador(foto: JSONObject?) {
     }
     resultado?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+    }
+}
+
+// Pantalla temporal del ecualizador (solo pruebas, no es el diseño final): 10 deslizadores de
+// ±12 dB, preamp manual, headroom automático, encendido, y en vivo el preamp efectivo y el pico
+// que calcula Core. Mientras está abierta avisa «pantalla del EQ abierta» (búfer bajo).
+@Composable
+private fun PantallaEqPrueba(onCerrar: () -> Unit) {
+    var estado by remember { mutableStateOf(EstadoEqPrueba.desdePerfil(AjustesAudio.perfilEcualizador)) }
+    var respuesta by remember { mutableStateOf<JSONObject?>(null) }
+    // Al abrir: aviso renovado cada 10 s (en el motor vale 30 s); al cerrar se retira
+    LaunchedEffect(Unit) {
+        // El resumen del perfil guardado (volver a mandarlo no cambia lo que suena)
+        respuesta = MotorNepantla.fijarEcualizador(AjustesAudio.perfilEcualizador)
+        while (true) {
+            MotorNepantla.pantallaEcualizador(true)
+            delay(10_000)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
+    fun aplicar(nuevo: EstadoEqPrueba) {
+        estado = nuevo
+        respuesta = AjustesAudio.cambiarEcualizador(nuevo.aPerfil())
+    }
+    Dialog(onDismissRequest = onCerrar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f), shape = RoundedCornerShape(28.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Text("Ecualizador (prueba)", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Pantalla temporal para probar Core, no el diseño final. Mientras está abierta el búfer del motor baja a 200 ms.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                // En vivo: lo que calculó Core con el último cambio
+                val eq = respuesta?.optJSONObject("ecualizador")
+                val error = respuesta?.optJSONObject("error")
+                Text(
+                    when {
+                        respuesta == null -> "Sin motor"
+                        error != null -> "Error ${error.optString("codigo")}: ${error.optString("mensaje")}"
+                        eq == null || !eq.optBoolean("activo") -> "Apagado"
+                        eq.optBoolean("plano") -> "Plano: Core lo salta (muestras intactas)"
+                        else -> "Preamp efectivo ${textoDbEq(eq.decimalONulo("preamp_db"))} · pico calculado ${textoDbEq(eq.decimalONulo("pico_db"))}"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Encendido", Modifier.weight(1f))
+                    Switch(checked = estado.activo, onCheckedChange = { aplicar(estado.copy(activo = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Headroom automático", Modifier.weight(1f))
+                    Switch(checked = estado.headroomAutomatico, onCheckedChange = { aplicar(estado.copy(headroomAutomatico = it)) })
+                }
+                Text(
+                    "Preamp manual ${textoDbEq(estado.preampDb.toDouble())}" + if (estado.headroomAutomatico) " (sin usar: automático)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                Slider(
+                    value = estado.preampDb,
+                    onValueChange = { aplicar(estado.copy(preampDb = EstadoEqPrueba.redondearMedio(it))) },
+                    valueRange = PREAMP_EQ_MIN_DB..PREAMP_EQ_MAX_DB,
+                    enabled = !estado.headroomAutomatico
+                )
+                CENTROS_EQ_PRUEBA.forEachIndexed { i, nombre ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$nombre Hz", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(56.dp))
+                        Slider(
+                            value = estado.ganancias[i],
+                            onValueChange = { v ->
+                                aplicar(estado.copy(ganancias = estado.ganancias.toMutableList().also { it[i] = EstadoEqPrueba.redondearMedio(v) }))
+                            },
+                            valueRange = -GANANCIA_EQ_PRUEBA_DB..GANANCIA_EQ_PRUEBA_DB,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(textoDbEq(estado.ganancias[i].toDouble()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(76.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { aplicar(estado.copy(ganancias = List(BANDAS_EQ_PRUEBA) { 0f })) }) { Text("Todo a 0") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = onCerrar) { Text("Cerrar") }
+                }
+            }
+        }
     }
 }
 
