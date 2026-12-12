@@ -2126,3 +2126,52 @@ fn el_preamp_adaptativo_le_quita_el_trabajo_al_limitador() {
     assert!((-12.0..0.0).contains(&db), "{db}");
     assert!((eq["preamp_total_db"].as_f64().unwrap() - (eq["preamp_db"].as_f64().unwrap() + db)).abs() < 0.02);
 }
+
+// ---------- Dither a 16 bits con el ecualizador (0.13.0, #2.15) ----------
+
+/// Como el LG G8: perfil Eficiente (salida de 16 bits), FLAC de 16 bits sin remuestreo y el
+/// EQ activo. El audio se procesa, así que no es «16 bits exacto»: va con dither TPDF y la
+/// lista de conversiones lo dice (y dice el ecualizador)
+#[test]
+fn con_el_eq_activo_un_archivo_de_16_bits_lleva_dither() {
+    let b = wav(44_100, 40_000, 7, None);
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    s.fijar_plan(Some(plan_eficiente(Ruta::Mezclador)));
+    let (reg, h) = arrancar(&s, fuente(1, b.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    // Referencia sin dither: el EQ sobre lo decodificado, redondeado a 16 bits
+    let fuente_ref = crate::ecualizador::FuentePerfil::nueva();
+    fuente_ref.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    let mut eq = crate::ecualizador::Ecualizador::nuevo(44_100, 2, fuente_ref);
+    let ecualizado: Vec<f64> = decodificado_f64(&b, "wav").chunks(4096).flat_map(|t| eq.procesar(t).to_vec()).collect();
+    let sin_dither: Vec<i32> = ecualizado.iter().map(|v| ((v * 32_768.0).round() as i32) << 16).collect();
+    let c = &reg.lock().unwrap()[0].consumido;
+    assert!(c.iter().all(|v| v % 65_536 == 0), "en la rejilla de 16 bits");
+    let distintas = c.iter().zip(&sin_dither).filter(|(a, b)| a != b).count();
+    assert!(distintas > c.len() / 10, "el dither cambia el redondeo ({distintas} de {})", c.len());
+    let conv = s.foto()["conversiones"].to_string();
+    assert!(conv.contains("Entero 16 con dither TPDF"), "{conv}");
+    assert!(!conv.contains("Entero 16 exacto"), "{conv}");
+    assert!(conv.contains("Ecualizador v1"), "{conv}");
+}
+
+/// El EQ se enciende a mitad de una pista que empezó «16 bits exacto»: desde ahí va con dither
+/// y la lista de conversiones se corrige
+#[test]
+fn encender_el_eq_a_mitad_corrige_la_lista_de_conversiones() {
+    let b = wav(44_100, 441_000, 9, None);
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone());
+    s.fijar_plan(Some(plan_eficiente(Ruta::Mezclador)));
+    let (_reg, h) = arrancar(&s, fuente(1, b, "wav"), Some(48_000));
+    esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 50_000, "decodificación a medias");
+    assert!(s.foto()["conversiones"].to_string().contains("Entero 16 exacto"));
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    esperar_fin(&s, h);
+    let conv = s.foto()["conversiones"].to_string();
+    assert!(conv.contains("Entero 16 con dither TPDF"), "{conv}");
+    assert!(!conv.contains("Entero 16 exacto"), "{conv}");
+    assert!(conv.contains("Ecualizador v1"), "{conv}");
+}
