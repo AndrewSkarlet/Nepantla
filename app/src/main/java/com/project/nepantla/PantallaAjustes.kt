@@ -148,6 +148,8 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             supportingContent = {
                 Text(
                     when {
+                        AjustesAudio.motorNoDisponible -> "Nepantla Core no se pudo cargar: no se puede reproducir música en este dispositivo (el motor solo existe para arm64)" +
+                            (MotorNepantla.errorCarga?.let { ". $it" } ?: "")
                         !MotorNepantla.disponible -> "Nepantla Core no está incluido en esta compilación; suena ExoPlayer"
                         AjustesAudio.motorNepantla -> "Nepantla Core: Symphonia + AAudio. Sin velocidad ni tono por ahora"
                         else -> "ExoPlayer (Media3): con velocidad y tono"
