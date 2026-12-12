@@ -176,6 +176,15 @@ fun lineasEcualizador(eq: JSONObject?): List<String> {
             (if (eq.optBoolean("preamp_automatico")) "sí" else "no (manual)") +
             " · pico de la respuesta ${eq.decimalONulo("pico_db")?.let(::textoDb) ?: "desconocido"}"
     )
+    // Esquema 4 con #2.14: el preamp adaptativo (masters recortados) y de dónde vino
+    eq.decimalONulo("preamp_adaptativo_db")?.let { db ->
+        val origen = when (eq.optString("preamp_adaptativo_origen")) {
+            "MEDICION" -> "medido en esta pista"
+            "MEMORIA" -> "de memoria (canción + perfil)"
+            else -> "sin cambios"
+        }
+        lineas += "Preamp adaptativo ${textoDb(db)} ($origen) · total ${eq.decimalONulo("preamp_total_db")?.let(::textoDb) ?: "desconocido"}"
+    }
     eq.optJSONArray("detalle")?.let { d ->
         val bandas = (0 until d.length()).map { i ->
             val b = d.getJSONObject(i)
