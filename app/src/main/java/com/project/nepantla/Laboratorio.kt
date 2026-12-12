@@ -703,7 +703,8 @@ private fun PantallaEqPrueba(onCerrar: () -> Unit) {
                         error != null -> "Error ${error.optString("codigo")}: ${error.optString("mensaje")}"
                         eq == null || !eq.optBoolean("activo") -> "Apagado"
                         eq.optBoolean("plano") -> "Plano: Core lo salta (muestras intactas)"
-                        else -> "Preamp efectivo ${textoDbEq(eq.decimalONulo("preamp_db"))} · pico calculado ${textoDbEq(eq.decimalONulo("pico_db"))}"
+                        else -> "Preamp efectivo ${textoDbEq(eq.decimalONulo("preamp_db"))} · pico calculado ${textoDbEq(eq.decimalONulo("pico_db"))}" +
+                            (eq.decimalONulo("preamp_adaptativo_db")?.takeIf { it < 0.0 }?.let { " · adaptativo ${textoDbEq(it)}" } ?: "")
                     },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
