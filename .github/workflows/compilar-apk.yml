@@ -1,5 +1,5 @@
 # Compila la APK de Nepantla en los servidores de GitHub.
-# Se ejecuta sola en cada push a main, o a mano desde la pestaña Actions.
+# Se ejecuta sola en cada push a main y en cada pull request hacia main, o a mano desde la pestaña Actions.
 name: Compilar APK
 
 on:
