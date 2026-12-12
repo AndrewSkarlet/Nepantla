@@ -74,6 +74,24 @@ android {
         buildConfigField("String", "VERSION_SONDA", "\"$versionSonda\"")
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
 
+        ndk {
+            // El G8 y el Moto son arm64; x86_64 para el emulador
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++17", "-Wall")
+            }
+        }
+
+    }
+
+    // AAudio (JNI pequeño): sonda_aaudio.cpp
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            cmakeInstalado?.let { version = it }
+        }
     }
 
     signingConfigs {
