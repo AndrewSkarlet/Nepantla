@@ -5,6 +5,9 @@ name: Compilar APK
 on:
   push:
     branches: [ main ]
+  # Un pull request hacia main compila y prueba antes del merge
+  pull_request:
+    branches: [ main ]
   workflow_dispatch:
 
 jobs:
