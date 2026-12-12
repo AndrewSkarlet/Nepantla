@@ -218,7 +218,8 @@ Dispositivo:
   "hilo": { "nombre": "AudioOut_10D", "tipo": "DIRECT", "ioHandle": 269, "standby": false,
             "tasaHal": 384000, "formatoHal": "AUDIO_FORMAT_PCM_32_BIT", "canales": 2, "framesHal": 15360,
             "dispositivos": "0x8 (AUDIO_DEVICE_OUT_WIRED_HEADPHONE)",
-            "flagsHal": ["AUDIO_OUTPUT_FLAG_DIRECT", "AUDIO_OUTPUT_FLAG_DEEP_BUFFER"], "coincidencia": "sesion" },
+            "flagsHal": ["AUDIO_OUTPUT_FLAG_DIRECT", "AUDIO_OUTPUT_FLAG_DEEP_BUFFER"], "coincidencia": "sesion",
+            "mixPort": "direct_pcm" },
   "veredicto": "directo",
   "zip": "hilos/e1/p024.txt"
 }
@@ -234,8 +235,8 @@ Dispositivo:
 | `obtenido` | Lo que concedió el sistema. AAudio: `tasa`, `formato`, `canales`, `sharing`, `performance`, `deviceId`, `framesPerBurst`, `bufferCapacity`, `bufferSize`, `sessionId`, `callbacks` (veces que el callback escribió silencio), y `errorInicio`/`errorStream` si hubo. AudioTrack: `minBufferSize` (de `getMinBufferSize`; negativo = la rechazó), `tasa`, `tasaReproduccion`, `formato`, `canales`, `routedDevice` (`{ id, tipoNombre, nombre }` o null), `sessionId`, `bufferSize`, `bufferCapacity`, `underruns`, `performance`. `null` si no abrió (AudioTrack puede traer solo `minBufferSize`). |
 | `sesion` | Id de sesión de audio del stream (para buscarlo en dumpsys). |
 | `abiertoMs` | Cuánto vivió el stream: desde que se pidió hasta que se cerró y liberó. Sin nivel 2/3, menos de 300 ms. Con nivel 2/3 sigue abierto (escribiendo ceros) hasta que dumpsys termina, con tope de 3 s. |
-| `dump` | Solo con nivel 2/3: el `dumpsys media.audio_flinger` capturado mientras el stream estaba abierto. `ms` = cuánto tardó dumpsys; `conStreamAbierto` = si terminó antes de cerrar el stream (si es `false`, el stream se cerró por el tope de 3 s antes de que dumpsys acabara). |
-| `hilo` | El hilo de audio_flinger que atendió el stream, o `null`. `tipo` ∈ `MIXER`, `DIRECT`, `OFFLOAD`, `MMAP_PLAYBACK`, `DUPLICATING`, `SPATIALIZER`, `BIT_PERFECT`. `tasaHal`, `formatoHal`, `canales`, `framesHal` y `flagsHal` son los del stream del HAL (no los del cliente). `coincidencia`: `sesion` (se encontró la sesión del stream), `pid` (un track de la Sonda en ese hilo) o `mmap_activo` (no se vio la sesión pero había un hilo MMAP activo: en MMAP compartido el cliente es el servicio de AAudio). |
+| `dump` | Solo con nivel 2/3: `dumpsys media.audio_flinger` y las líneas `IOProfile name:` de `dumpsys media.audio_policy`, capturados juntos mientras el stream estaba abierto. `ms` = cuánto tardó dumpsys; `conStreamAbierto` = si terminó antes de cerrar el stream (si es `false`, el stream se cerró por el tope de 3 s antes de que dumpsys acabara). |
+| `hilo` | El hilo de audio_flinger que atendió el stream, o `null`. `tipo` ∈ `MIXER`, `DIRECT`, `OFFLOAD`, `MMAP_PLAYBACK`, `DUPLICATING`, `SPATIALIZER`, `BIT_PERFECT`. `tasaHal`, `formatoHal`, `canales`, `framesHal` y `flagsHal` son los del stream del HAL (no los del cliente). `coincidencia`: `sesion` (se encontró la sesión del stream), `pid` (un track de la Sonda en ese hilo) o `mmap_activo` (no se vio la sesión pero había un hilo MMAP activo: en MMAP compartido el cliente es el servicio de AAudio). `mixPort`: el mixPort de la política que abrió ese hilo (se une por el I/O handle con los outputs abiertos de audio_policy), o `null` si no apareció. |
 | `veredicto` | Ver la tabla de abajo. |
 | `zip` | Texto del hilo en el ZIP (`hilos/e<escenario>/p<indice>.txt`): el bloque de ese hilo en el dump o, si no se encontró, el dump entero (máximo 5 por escenario). `null` si no hay. |
 
@@ -256,6 +257,31 @@ Combinaciones de cada modo:
 
 - **rapido** (39 pruebas). AAudio: tasas {44100, 48000, 96000, 192000, 352800, 384000} × {I16, FLOAT}, más I32 a 384000, cada una en (EXCLUSIVE + LOW_LATENCY) y (SHARED + NONE). AudioTrack: las mismas 13 tasa/formato, con `setPreferredDevice`.
 - **completo** (192 pruebas). AAudio: {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000} × {I16, I24_PACKED, I32, FLOAT} × {EXCLUSIVE, SHARED} × {NONE, LOW_LATENCY}. AudioTrack: las 8 tasas × {PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT, PCM_FLOAT} × con y sin `setPreferredDevice`.
+
+### `mixPortsClave`
+
+Sección aparte para los mixPorts de la salida directa del G8: `dop`, `hifi_playback` y `direct_pcm`
+(siempre los tres, en ese orden, aunque el teléfono no los tenga).
+
+```json
+{
+  "nombre": "direct_pcm", "enPolitica": true,
+  "definiciones": [ { "archivo": "/vendor/etc/audio_policy_configuration.xml", "modulo": "primary",
+                      "flags": ["AUDIO_OUTPUT_FLAG_DIRECT"], "perfiles": [ … ] } ],
+  "flagsCargadas": ["AUDIO_OUTPUT_FLAG_DIRECT"],
+  "conDatos": true, "llego": true,
+  "pruebas": [24, 25], "porApi": { "aaudio": 2, "audiotrack": 0 },
+  "nota": "2 pruebas llegaron a direct_pcm."
+}
+```
+
+| Campo | Qué es |
+|---|---|
+| `definiciones` | Cada declaración del mixPort en las políticas parseadas (B): archivo, módulo, flags y perfiles (mismo formato que en `politica`). Vacío si no existe. |
+| `flagsCargadas` | Flags con que audio_policy cargó ese perfil, de la captura E (`N. "dop"; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)`): muestra si Android ignoró alguna flag del fabricante. `null` sin captura E. |
+| `conDatos` | `true` si el escenario tiene dumps por prueba (nivel 2/3); sin eso no se puede saber el mixPort de cada hilo. |
+| `pruebas`, `porApi` | `indice` de las pruebas cuyo `hilo.mixPort` es este, y cuántas por API. |
+| `nota` | Texto legible. Si ninguna prueba llegó: qué flags pide el mixPort en cada política y con cuáles lo cargó Android. |
 
 ### `resumen`
 

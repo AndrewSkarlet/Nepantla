@@ -54,11 +54,11 @@ object InformeJson {
         put("capturas", d.capturas?.let { lista ->
             JSONObject().apply { lista.forEach { put(it.clave, it.toJson()) } }
         } ?: JSONObject.NULL)
-        put("escenarios", JSONArray(d.escenarios.map { escenario(it) }))
+        put("escenarios", JSONArray(d.escenarios.map { escenario(it, d.politica, d.capturas) }))
         put("zip", d.nombreZip)
     }
 
-    fun escenario(e: Escenario) = JSONObject().apply {
+    fun escenario(e: Escenario, politica: PoliticaFabricante?, capturas: List<CapturaCompleta>?) = JSONObject().apply {
         put("id", e.id)
         put("tipo", e.config.tipo.clave)
         put("etiqueta", e.config.etiqueta)
@@ -72,7 +72,16 @@ object InformeJson {
         put("android", e.android)
         put("pruebas", JSONArray(e.pruebas.map { prueba(e.id, it) }))
         put("resumen", e.resumen.toJson())
+        put("mixPortsClave", JSONArray(mixPortsClave(e, politica, capturas).map { it.toJson() }))
     }
+
+    /** Sección aparte: dop, hifi_playback y direct_pcm en este escenario. */
+    fun mixPortsClave(e: Escenario, politica: PoliticaFabricante?, capturas: List<CapturaCompleta>?): List<MixPortClave> =
+        MixPortClave.de(
+            politica?.politicas.orEmpty(),
+            capturas?.firstOrNull { it.clave == "audio_policy" }?.texto,
+            e.pruebas,
+        )
 
     fun prueba(idEscenario: Int, r: ResultadoPrueba) = JSONObject().apply {
         put("indice", r.indice)

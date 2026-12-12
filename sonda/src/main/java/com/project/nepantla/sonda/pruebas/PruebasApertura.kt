@@ -102,7 +102,7 @@ class PruebasApertura(
     /** Extrae el hilo del dump capturado y decide el veredicto. */
     private fun conHilo(r: ResultadoPrueba): ResultadoPrueba {
         val dump = r.captura?.texto.orEmpty()
-        val hilo = if (dump.isNotEmpty() && r.abrio) ExtractorHilos.buscar(dump, r.sesion, miPid) else null
+        val hilo = if (dump.isNotEmpty() && r.abrio) ExtractorHilos.buscarConMixPort(dump, r.sesion, miPid) else null
         val textoZip = when {
             hilo != null -> hilo.texto
             dump.isNotEmpty() && r.abrio && dumpsSinHilo < MAX_DUMPS_SIN_HILO -> { dumpsSinHilo++; dump }
@@ -314,7 +314,9 @@ class PruebasApertura(
     private fun msDesde(inicio: Long) = (System.nanoTime() - inicio) / 1_000_000
 
     companion object {
-        const val COMANDO_HILOS = "dumpsys media.audio_flinger"
+        /** audio_flinger completo y, de audio_policy, solo los outputs abiertos (para saber el mixPort de cada hilo). */
+        const val COMANDO_HILOS = "dumpsys media.audio_flinger; echo '${ExtractorHilos.MARCA_POLITICA}'; " +
+            "dumpsys media.audio_policy | grep -F 'IOProfile name:'"
         const val TOPE_SIN_SHELL_MS = 300L
         const val TOPE_CON_SHELL_MS = 3_000L
         const val TOPE_DUMP_MS = 8_000L

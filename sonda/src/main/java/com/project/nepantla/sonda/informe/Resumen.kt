@@ -73,7 +73,7 @@ class Resumen(
             val h = r.hilo
             val ruta = when {
                 h != null -> listOfNotNull(
-                    "${h.tipo} ${h.nombre}",
+                    "${h.tipo} ${h.nombre}" + (h.mixPort?.let { " ($it)" } ?: ""),
                     h.tasa?.let { "$it Hz" },
                     h.formatoHal?.removePrefix("AUDIO_FORMAT_"),
                 ).joinToString(" · ")

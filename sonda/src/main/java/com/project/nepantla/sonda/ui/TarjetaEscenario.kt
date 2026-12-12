@@ -18,7 +18,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.project.nepantla.sonda.Escenario
+import com.project.nepantla.sonda.Sesion
+import com.project.nepantla.sonda.informe.InformeJson
+import com.project.nepantla.sonda.informe.MixPortClave
 import com.project.nepantla.sonda.informe.Resumen
+import com.project.nepantla.sonda.pruebas.ApiPrueba
 
 /** Resumen legible de un escenario. */
 @Composable
@@ -54,6 +58,7 @@ fun TarjetaEscenario(e: Escenario) {
                 )
             }
             r.porVeredicto.forEach { (veredicto, filas) -> Grupo(Resumen.titulo(veredicto), filas) }
+            SeccionMixPorts(InformeJson.mixPortsClave(e, Sesion.politica, Sesion.capturas))
         }
     }
 }
@@ -71,6 +76,45 @@ private fun Grupo(titulo: String, filas: List<Resumen.Fila>) {
     }
     if (filas.size > MAX_FILAS) {
         TextButton(onClick = { todas = !todas }) { Text(if (todas) "Ver menos" else "Ver las ${filas.size}") }
+    }
+}
+
+/** dop, hifi_playback y direct_pcm: declaración, flags y qué pruebas llegaron. */
+@Composable
+private fun SeccionMixPorts(lista: List<MixPortClave>) {
+    Text("mixPorts clave", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp))
+    lista.forEach { m ->
+        Text(m.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+        m.definiciones.forEach { d ->
+            Text(
+                "${d.archivo.substringAfterLast('/')} · módulo ${d.modulo} · flags: " +
+                    (if (d.flags.isEmpty()) "ninguna" else d.flags.joinToString("|") { it.removePrefix("AUDIO_OUTPUT_FLAG_") }),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            d.perfiles.forEach { p ->
+                Text(
+                    "   " + (if (p.dinamico) "perfil dinámico" else
+                        "${p.formato?.removePrefix("AUDIO_FORMAT_")}: ${p.tasas.joinToString(",") { (it / 100 / 10.0).toString().removeSuffix(".0") }} kHz"),
+                    style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+        m.flagsCargadas?.let { f ->
+            Text("Android lo cargó con: " + (if (f.isEmpty()) "ninguna flag" else f.joinToString("|") { it.removePrefix("AUDIO_OUTPUT_FLAG_") }),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        if (m.llego) {
+            Text(
+                "Llegaron ${m.pruebas.size}: " + ApiPrueba.entries.joinToString { api -> "${api.nombre} ${m.pruebas.count { it.combinacion.api == api }}" },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            m.pruebas.take(MAX_FILAS).forEach {
+                Text("   ${it.combinacion.etiqueta} → ${it.hilo?.tasa} Hz", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
+            if (m.pruebas.size > MAX_FILAS) Text("   … y ${m.pruebas.size - MAX_FILAS} más", style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text(m.nota, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 

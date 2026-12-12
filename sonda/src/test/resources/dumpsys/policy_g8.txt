@@ -1,0 +1,27 @@
+       - maxOpenCount: 1; curOpenCount: 0
+       - maxActiveCount: 1; curActiveCount: 0
+       - recommendedMuteDurationMs: 0 ms
+      4. "hifi_playback"; 0x0000 (AUDIO_OUTPUT_FLAG_NONE)
+       - Profiles (1):
+          1. ""; [dynamic format][dynamic channels][dynamic rates]; AUDIO_FORMAT_DEFAULT (0x0)
+             AUDIO_ENCAPSULATION_TYPE_NONE
+       - Supported devices (2):
+       - recommendedMuteDurationMs: 0 ms
+       - mixerBehaviors: 0
+      6. "direct_pcm"; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)
+       - Profiles (4):
+          1. ""; AUDIO_FORMAT_PCM_16_BIT (0x1)
+             sampling rates: 32000, 48000, 64000, 88200, 96000, 128000, 176400, 192000
+             channel masks: 0x0003
+       - maxOpenCount: 1; curOpenCount: 1
+       - maxActiveCount: 1; curActiveCount: 1
+       - recommendedMuteDurationMs: 0 ms
+      7. "dop"; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)
+       - Profiles (1):
+          1. ""; AUDIO_FORMAT_PCM_32_BIT (0x3)
+             sampling rates: 176400, 352800
+             channel masks: 0x0003
+ Outputs (4):
+  1. Port ID: 1; I/O handle: 13; IOProfile name:primary output; Latency: 60; 0x0006 (AUDIO_OUTPUT_FLAG_PRIMARY|AUDIO_OUTPUT_FLAG_FAST)
+  2. Port ID: 5; I/O handle: 21; IOProfile name:deep_buffer; Latency: 80; 0x0008 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+  4. Port ID: 154; I/O handle: 333; IOProfile name:direct_pcm; Latency: 80; 0x0009 (AUDIO_OUTPUT_FLAG_DIRECT|AUDIO_OUTPUT_FLAG_DEEP_BUFFER)

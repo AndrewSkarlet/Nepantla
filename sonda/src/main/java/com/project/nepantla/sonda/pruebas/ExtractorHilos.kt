@@ -22,6 +22,8 @@ data class HiloAudio(
     val tracks: List<TrackDump>,
     /** Cómo se encontró: "sesion", "pid" o "mmap_activo" (MMAP compartido, sin la sesión del cliente). */
     val coincidencia: String? = null,
+    /** mixPort de la política que abrió este hilo (por su I/O handle en audio_policy), o null. */
+    val mixPort: String? = null,
     /** Líneas del dump que corresponden a este hilo (van al ZIP). */
     val texto: String = "",
 ) {
@@ -37,6 +39,7 @@ data class HiloAudio(
         put("dispositivos", dispositivos ?: JSONObject.NULL)
         put("flagsHal", JSONArray(flagsHal))
         put("coincidencia", coincidencia ?: JSONObject.NULL)
+        put("mixPort", mixPort ?: JSONObject.NULL)
     }
 }
 
@@ -44,7 +47,49 @@ data class HiloAudio(
  * Extrae los hilos de salida de "dumpsys media.audio_flinger" y encuentra el que atiende un
  * stream, por su sesión (o por el pid del cliente). No depende de Android: se prueba en la PC.
  */
+/** Un output abierto según audio_policy: su I/O handle, el mixPort (IOProfile) y sus flags. */
+data class OutputPolitica(val ioHandle: Int, val mixPort: String, val flags: List<String>)
+
+/** Un perfil de salida tal como lo cargó audio_policy (flags que Android reconoció). */
+data class PerfilPoliticaDump(val nombre: String, val flags: List<String>)
+
 object ExtractorHilos {
+    /** Separa, en la captura de cada prueba, el dump de audio_flinger de las líneas de audio_policy. */
+    const val MARCA_POLITICA = "@@SONDA_AUDIO_POLICY@@"
+
+    private val OUTPUT = Regex("""I/O handle: (\d+); IOProfile name:([^;]+);.*?(0x[0-9a-fA-F]+) \(([^)]*)\)""")
+    private val PERFIL = Regex("""^\s*\d+\.\s+"([^"]+)";\s+(0x[0-9a-fA-F]+)\s+\(([^)]*)\)""")
+
+    /**
+     * Outputs abiertos en "dumpsys media.audio_policy":
+     * "4. Port ID: 154; I/O handle: 333; IOProfile name:direct_pcm; Latency: 80; 0x0009 (…)".
+     */
+    fun outputsPolitica(texto: String): List<OutputPolitica> = texto.lines().mapNotNull { l ->
+        OUTPUT.find(l)?.let { m ->
+            OutputPolitica(m.groupValues[1].toInt(), m.groupValues[2].trim(), flags(m.groupValues[4]))
+        }
+    }
+
+    /** Perfiles de salida cargados ('7. "dop"; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)'): flags que Android reconoció. */
+    fun perfilesPolitica(texto: String): List<PerfilPoliticaDump> = texto.lines().mapNotNull { l ->
+        PERFIL.find(l)?.let { m -> PerfilPoliticaDump(m.groupValues[1], flags(m.groupValues[3])) }
+    }
+
+    private fun flags(texto: String) =
+        texto.split('|').map { it.trim() }.filter { it.isNotEmpty() && !it.endsWith("_FLAG_NONE") }
+
+    /**
+     * Hilo de una captura de prueba (audio_flinger + [MARCA_POLITICA] + líneas de audio_policy),
+     * con su mixPort si el I/O handle aparece en audio_policy.
+     */
+    fun buscarConMixPort(captura: String, sesion: Int?, pid: Int?): HiloAudio? {
+        val flinger = captura.substringBefore(MARCA_POLITICA)
+        val politica = captura.substringAfter(MARCA_POLITICA, "")
+        val hilo = buscar(flinger, sesion, pid) ?: return null
+        val mix = hilo.ioHandle?.let { io -> outputsPolitica(politica).firstOrNull { it.ioHandle == io } }
+        return hilo.copy(mixPort = mix?.mixPort)
+    }
+
     // "- Output thread …" son hilos ya cerrados ("Historical Thread Log"): marcan un límite y se ignoran
     private val CABECERA = Regex("""^(- )?(Output|Input) thread (0x[0-9a-fA-F]+), name (\S+), tid (\d+), type (\d+) \(([A-Z_]+)\)""")
     private val HISTORIAL = Regex("""^Historical Thread Log""")
