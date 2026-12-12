@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<volumes>
+    <volume stream="AUDIO_STREAM_MUSIC" deviceCategory="DEVICE_CATEGORY_HEADSET" ref="DEFAULT_MEDIA_VOLUME_CURVE"/>
+</volumes>
