@@ -164,7 +164,7 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                         "GAPLESS" -> if (tr?.textoONulo("ultima_continuidad") == "CONTINUA") "Gapless, sin cortes" else "Gapless con faltantes"
                         else -> "Salida reabierta" + (tr?.largoONulo("ultima_corte_ms")?.let { " (corte ≈ $it ms)" } ?: "")
                     },
-                    "Sin remuestreo del motor" to siNo(tr, "ultima_bit_perfecta"),
+                    "Bit-perfect (sin remuestreo ni EQ)" to siNo(tr, "ultima_bit_perfecta"),
                     "Encoder delay / padding" to when (tr?.textoONulo("metadatos_gapless")) {
                         null -> NO_DISPONIBLE
                         "DECLARADOS_POR_EL_CONTENEDOR" -> "${tr?.largoONulo("retardo_codificador_frames") ?: 0} / ${tr?.largoONulo("relleno_codificador_frames") ?: 0} frames (se recortan)"

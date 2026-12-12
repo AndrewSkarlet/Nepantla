@@ -18,7 +18,10 @@ import java.util.TimeZone
 // Privacidad: incluye el título de la canción (se puede quitar al exportar); nunca rutas.
 // Solo los nombres de dispositivos Bluetooth se cambian por «Bluetooth» por defecto.
 object InformeDiagnostico {
-    const val VERSION_ESQUEMA = 3
+    // 4 (0.13.0): el motor informa el ecualizador, bit_perfecta y el adelanto descartado; la
+    // app agrega el perfil guardado. Los informes del esquema 3 se siguen leyendo (lo que
+    // falta sale como «no informado»).
+    const val VERSION_ESQUEMA = 4
 
     class Informe(val json: JSONObject, val texto: String, val nombreBase: String)
 
@@ -53,6 +56,8 @@ object InformeDiagnostico {
                 put("artista", cancion.artista)
             } else JSONObject.NULL)
             put("motor", motor)
+            // El perfil del ecualizador que tiene guardado la app (JSON v1; null = ninguno)
+            put("ecualizador_app", JSONObject().put("perfil", AjustesAudio.perfilEcualizador.ifEmpty { null } ?: JSONObject.NULL))
         }
         val nombreBase = "nepantla-diagnostico-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(ahora)
         return Informe(json, aTexto(json), nombreBase)
@@ -179,6 +184,9 @@ object InformeDiagnostico {
             appendLine("Conversiones:")
             for (i in 0 until c.length()) appendLine("  • ${c.getString(i)}")
         }
+        appendLine("Ecualizador:")
+        lineasEcualizador(motor.optJSONObject("ecualizador")).forEach { appendLine("  $it") }
+        appendLine("Bit-perfect: ${textoBitPerfecta(motor)}")
         appendLine()
         appendLine("== Rendimiento (común a ambos backends) ==")
         appendLine("Lectura: ${v(lec, "bytes_leidos")} bytes en ${v(lec, "ms", " ms")} · errores ${v(lec, "errores")} [medido]")
@@ -193,7 +201,7 @@ object InformeDiagnostico {
         // Nivel antes de convertir a 32 bits (f64, después de SoXR y del margen si hay remuestreo)
         val nivel = m?.optJSONObject("nivel")
         appendLine("Nivel antes de 32 bits [medido en f64]:")
-        appendLine("  ${etiquetaPicoSalida(rem)}: ${textoPicoSalida(rem, nivel)}")
+        appendLine("  ${etiquetaPicoSalida(rem, motor.optJSONObject("ecualizador"))}: ${textoPicoSalida(rem, nivel)}")
         appendLine("  Nivel RMS: ${textoRmsSalida(rem, nivel)}")
         appendLine("  Muestras saturadas: ${textoMuestrasSaturadas(rem, nivel)}")
         appendLine("  Muestras limitadas: ${textoMuestrasLimitadas(rem, nivel)}")
@@ -214,6 +222,10 @@ object InformeDiagnostico {
         appendLine("Decodificados ${v(dec, "frames_decodificados")} → convertidos ${v(mrem, "frames_salida")} = escritos en búfer ${v(buf, "frames_escritos")} + no escritos ${v(cie, "frames_no_escritos")} → ${cuadra(cie, "cuadra_decodificacion")}")
         appendLine("Escritos en búfer ${v(buf, "frames_escritos")} = sonaron ${v(sal, "frames_consumidos")} + pendientes al final ${v(cie, "frames_pendientes_al_final")} → ${cuadra(cie, "cuadra_bufer")}")
         appendLine("Descartados (no sonaron): ${v(cie, "frames_descartados")}")
+        // Esquema 4: lo que el decodificador tenía por adelantado y se tiró al detener o buscar
+        if (cie?.has("frames_adelanto_descartados") == true) {
+            appendLine("Adelanto del decodificador tirado al detener o buscar: ${v(cie, "frames_adelanto_descartados")} frames (no tocaba sonar; entra en la cuenta)")
+        }
         motor.optJSONArray("errores")?.takeIf { it.length() > 0 }?.let { e ->
             appendLine()
             appendLine("== Errores ==")
