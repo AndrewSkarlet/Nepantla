@@ -1,0 +1,490 @@
+{
+  "schema_version": 3,
+  "tipo": "NEPANTLA_INFORME_DIAGNOSTICO_AUDIO",
+  "creado": "2026-12-11T01:19:30-06:00",
+  "zona_horaria": "America\/Mexico_City",
+  "aplicacion": {
+    "paquete": "com.project.nepantla",
+    "version": "0.0.1 Alpha",
+    "version_interfaz": "0.10.0",
+    "codigo_version": 1,
+    "tipo_compilacion": "debug",
+    "commit_git": "6abf16f",
+    "version_motor": "0.6.0"
+  },
+  "dispositivo": {
+    "fabricante": "motorola",
+    "modelo": "motorola edge 60 fusion",
+    "dispositivo": "scout",
+    "android": "17",
+    "sdk": 37,
+    "compilacion_rom": "A171VCH.41-15",
+    "abis": [
+      "arm64-v8a"
+    ]
+  },
+  "audio_android": {
+    "frecuencia_salida_nativa": 48000,
+    "frames_por_bufer_nativo": 256,
+    "reproducciones_activas": [
+      {
+        "uso": "MEDIA",
+        "uso_codigo": 1,
+        "contenido": "UNKNOWN",
+        "dispositivo_id": null
+      }
+    ],
+    "dispositivos_salida": [
+      {
+        "tipo": "AURICULAR_INTERNO",
+        "nombre": "Auricular",
+        "frecuencias": [
+          48000,
+          44100
+        ],
+        "canales": [
+          1
+        ],
+        "codificaciones": [
+          "PCM_16",
+          "PCM_FLOTANTE",
+          "PCM_32"
+        ]
+      },
+      {
+        "tipo": "BOCINA_INTERNA",
+        "nombre": "Altavoz",
+        "frecuencias": [
+          48000,
+          44100
+        ],
+        "canales": [
+          2
+        ],
+        "codificaciones": [
+          "PCM_16",
+          "PCM_FLOTANTE",
+          "PCM_32"
+        ]
+      },
+      {
+        "tipo": "TELEFONIA",
+        "nombre": "Salida de audio",
+        "frecuencias": [
+          48000,
+          44100
+        ],
+        "canales": [
+          1
+        ],
+        "codificaciones": [
+          "PCM_16",
+          "PCM_FLOTANTE",
+          "PCM_32"
+        ]
+      }
+    ]
+  },
+  "privacidad": {
+    "nombre_de_archivo_incluido": true,
+    "rutas_incluidas": false,
+    "nombres_de_dispositivos_incluidos": true
+  },
+  "cancion": {
+    "titulo": "prueba insane",
+    "artista": "Artista desconocido"
+  },
+  "motor": {
+    "version_esquema": 3,
+    "version_motor": "0.6.0",
+    "id_sesion": 45,
+    "backend_salida": "AAUDIO_NATIVO",
+    "exclusivo_pedido": false,
+    "duracion_sesion_ms": 1020,
+    "estado_final": "LLENANDO_BUFER",
+    "motivo_terminacion": null,
+    "origen": {
+      "contenedor": "APE",
+      "codec": "Monkey's Audio",
+      "formato_muestra": "ENTERO_24",
+      "conversion_pcm": "Entero 24 bits → Float64 (exacto)",
+      "frecuencia": 48000,
+      "bits": 24,
+      "canales": 2,
+      "distribucion": "ESTEREO",
+      "posiciones_canales": null,
+      "duracion_ms": 200016,
+      "duracion_frames": 9600808,
+      "pista_seleccionada": null,
+      "pistas_totales": 1,
+      "decodificador": "ape-decoder 0.3 (Rust)"
+    },
+    "decodificador": {
+      "backend": "symphonia",
+      "nombre": "Monkey's Audio"
+    },
+    "pcm": {
+      "frecuencia": 48000,
+      "canales": 2,
+      "distribucion": "ESTEREO",
+      "codificacion": {
+        "PCM": "FLOTANTE_64"
+      },
+      "entrelazado": "ENTRELAZADO",
+      "bits_originales": 24,
+      "precision_procesamiento": "FLOTANTE_64",
+      "duracion_frames": 9600808
+    },
+    "conversiones_aplicadas": [
+      "Entero 24 bits → Float64 (exacto)",
+      "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)"
+    ],
+    "remuestreo": {
+      "solicitado": {
+        "tipo": "SOXR",
+        "calidad": "MUY_ALTA",
+        "fase": "LINEAL",
+        "empinado": false
+      },
+      "descripcion": "SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal",
+      "estado": "NO_NECESARIO",
+      "motor": null,
+      "entrada_hz": 48000,
+      "salida_hz": 48000,
+      "retardo_frames": null,
+      "nota": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "vaciado": null,
+      "frames_vaciado": null,
+      "margen_db": null,
+      "margen_pedido_db": 0,
+      "limitador": null,
+      "muestras_limitadas": 0,
+      "pico_previo_dbfs": null,
+      "ganancia": {
+        "modo": "APAGADO",
+        "origen": "APAGADO",
+        "ganancia_db": 0,
+        "base_db": null,
+        "preamp_db": 0,
+        "referencia_lufs": -18,
+        "pico": null,
+        "limitada_por_pico": false,
+        "tiene_etiquetas": false,
+        "fuente": null
+      },
+      "muestras_saturadas": 0,
+      "pico": null,
+      "pico_dbfs": null
+    },
+    "dsp": {
+      "activo": false,
+      "estado": "NO_IMPLEMENTADO",
+      "modulos": [],
+      "formato_procesamiento": null
+    },
+    "salida": {
+      "backend": "AAudio nativo",
+      "dispositivo_id": 3,
+      "mmap_en_uso": null,
+      "frecuencia_solicitada": 48000,
+      "frecuencia_aceptada": 48000,
+      "canales_solicitados": 2,
+      "canales_aceptados": 2,
+      "formato_solicitado": "ENTERO_32",
+      "formato_aceptado": "ENTERO_32",
+      "modo_compartido": "COMPARTIDO",
+      "modo_rendimiento": "BAJA_LATENCIA",
+      "frames_por_rafaga": 256,
+      "capacidad_bufer_frames": 2048,
+      "latencia_estimada_ms": 42.666666666666664,
+      "frecuencia_mezclador_sondeo": 48000,
+      "uso": "MEDIA",
+      "contenido": "MUSICA",
+      "configuraciones_reportadas": [],
+      "notas": [
+        "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP"
+      ],
+      "reutilizado": false
+    },
+    "dac": {
+      "verificado": false,
+      "nota": "Android no da evidencia de la frecuencia y el formato físicos del DAC. Lo aceptado por AAudio es lo que entra al sistema de audio; puede convertirse después (mezclador, HAL, DSP)."
+    },
+    "metricas": {
+      "lectura": {
+        "bytes_leidos": 4497227,
+        "bytes_por_segundo": 7.652047631889919E8,
+        "ms": 5,
+        "errores": 0
+      },
+      "decodificacion": {
+        "paquetes": 0,
+        "paquetes_danados": 0,
+        "errores": 0,
+        "frames_decodificados": 0,
+        "frames_por_segundo": null,
+        "ms": 0,
+        "ms_promedio_paquete": null,
+        "ms_max_paquete": null,
+        "factor_tiempo_real_promedio": 0,
+        "factor_tiempo_real_ventana": null,
+        "factor_tiempo_real_min": null,
+        "factor_tiempo_real_max": null
+      },
+      "bufer": {
+        "capacidad_frames": 48000,
+        "ocupado_frames": 0,
+        "libre_frames": 48000,
+        "ocupacion_porcentaje": 0,
+        "ocupacion_promedio_porcentaje": null,
+        "ocupacion_max_porcentaje": null,
+        "muestras_ocupacion": 0,
+        "audio_ms": 0,
+        "frames_escritos": 0,
+        "esperas_bufer_lleno": 0,
+        "recuperaciones": 0
+      },
+      "salida": {
+        "callbacks": 194,
+        "callbacks_en_silencio": 194,
+        "frames_solicitados": 49664,
+        "frames_escritos": 49664,
+        "frames_consumidos": 0,
+        "frames_silencio": 49664,
+        "frames_por_callback_min": 256,
+        "frames_por_callback_max": 256,
+        "frames_por_callback_promedio": 256,
+        "subdesbordamientos_motor": 0,
+        "errores": 0
+      },
+      "remuestreo": {
+        "activo": false,
+        "razon": null,
+        "frames_entrada": 0,
+        "frames_salida": 0,
+        "ms": 0,
+        "factor_tiempo_real": null,
+        "desviacion_frames": null
+      },
+      "backend": {
+        "subdesbordamientos": {
+          "valor": null,
+          "tipo": "NO_DISPONIBLE",
+          "fuente": "AAudioStream_getXRunCount (AAudio nativo)"
+        },
+        "desbordamientos": {
+          "valor": null,
+          "tipo": "NO_APLICA",
+          "fuente": "Un flujo de SALIDA de AAudio solo reporta subdesbordamientos"
+        }
+      },
+      "cierre": {
+        "frames_pendientes_al_final": null,
+        "frames_no_escritos": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_recortados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "cuadra_bufer": null,
+        "cuadra_decodificacion": null
+      },
+      "general": {
+        "ms_inicializacion": 21,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      },
+      "nivel": {
+        "muestras_saturadas": 0,
+        "muestras_limitadas": 0,
+        "pico": null,
+        "pico_dbfs": null
+      }
+    },
+    "eventos": [
+      {
+        "id": 445,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "MOTOR",
+        "nivel": "INFO",
+        "codigo": "SESION_INICIADA",
+        "descripcion": "Sesión 45 con AAudio nativo",
+        "datos": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      },
+      {
+        "id": 446,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "LECTOR",
+        "nivel": "INFO",
+        "codigo": "ARCHIVO_ABIERTO",
+        "descripcion": "Archivo abierto",
+        "datos": {
+          "bytes": 42522416,
+          "extension": "ape"
+        }
+      },
+      {
+        "id": 447,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "PCM",
+        "nivel": "INFO",
+        "codigo": "GANANCIA_APLICADA",
+        "descripcion": "ReplayGain: ninguna (apagado)",
+        "datos": {
+          "base_db": null,
+          "fuente": null,
+          "ganancia_db": 0,
+          "limitada_por_pico": false,
+          "modo": "APAGADO",
+          "origen": "APAGADO",
+          "pico": null,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      },
+      {
+        "id": 448,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "LECTOR",
+        "nivel": "INFO",
+        "codigo": "FORMATO_DETECTADO",
+        "descripcion": "APE · Monkey's Audio",
+        "datos": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "Monkey's Audio",
+          "contenedor": "APE",
+          "conversion_pcm": "Entero 24 bits → Float64 (exacto)",
+          "decodificador": "ape-decoder 0.3 (Rust)",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 9600808,
+          "duracion_ms": 200016,
+          "formato_muestra": "ENTERO_24",
+          "frecuencia": 48000,
+          "pista_seleccionada": null,
+          "pistas_totales": 1,
+          "posiciones_canales": null
+        }
+      },
+      {
+        "id": 449,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "DECODIFICADOR",
+        "nivel": "INFO",
+        "codigo": "DECODIFICADOR_CREADO",
+        "descripcion": "Decodificador de Symphonia para Monkey's Audio",
+        "datos": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      },
+      {
+        "id": 450,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "PCM",
+        "nivel": "INFO",
+        "codigo": "FORMATO_PCM_ELEGIDO",
+        "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+        "datos": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 9600808,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      },
+      {
+        "id": 451,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "PCM",
+        "nivel": "INFO",
+        "codigo": "REMUESTREO_NO_NECESARIO",
+        "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador"
+      },
+      {
+        "id": 452,
+        "sesion": 45,
+        "t_ms": 907129,
+        "modulo": "SALIDA",
+        "nivel": "INFO",
+        "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+        "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+        "datos": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      },
+      {
+        "id": 453,
+        "sesion": 45,
+        "t_ms": 907150,
+        "modulo": "SALIDA",
+        "nivel": "INFO",
+        "codigo": "FLUJO_SALIDA_ABIERTO",
+        "descripcion": "Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz",
+        "datos": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 2048,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 256,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 42.666666666666664,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP"
+          ],
+          "reutilizado": false,
+          "uso": "MEDIA"
+        }
+      }
+    ],
+    "errores": [],
+    "limitaciones": [
+      "Procesamiento de Core: solo ReplayGain, el margen antes de remuestrear, el limitador suave (con remuestreo) y el downmix multicanal (ITU-R BS.775); sin ecualizador",
+      "Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito",
+      "Opus multicanal (más de 2 canales), DSD comprimido (DST), DoP y WavPack DSD no se soportan todavía",
+      "Con cpal\/Oboe no se puede consultar la configuración realmente aceptada por Android",
+      "La lectura medida es lógica (bytes entregados por el archivo), no I\/O físico del almacenamiento",
+      "No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API"
+    ]
+  }
+}

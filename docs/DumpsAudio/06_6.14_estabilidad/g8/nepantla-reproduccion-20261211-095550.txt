@@ -1,0 +1,481 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T09:55:50.437-06:00 · fin 2026-12-11T10:07:45.369-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit ad3cc90
+LGE LM-G820 · Android 14 (SDK 34)
+Motor al empezar: NEPANTLA_CORE
+Duración 714935 ms · eventos 457 (0 errores, 29 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=48000 · bits=24 · canales=6 · duracion_ms=200016 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=ad3cc90
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal · calidad=MUY_ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=384000 · motor_interno=libsoxr 0.1.3 (cr64) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 49) · frecuencia_solicitada_hz=384000 · frecuencia_aceptada_hz=384000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=15364 · capacidad_bufer_frames=30728 · latencia_estimada_ms=80.02083333333333 · modo_rendimiento=NINGUNO
+transiciones: siguiente=LISTA · ms_preparacion=0 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=APE · codec=Monkey's Audio · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=200016 · formato_muestra=ENTERO_24
+decodificador: nombre=Symphonia · version=0.6.1 · codec=Monkey's Audio · formato_pcm=Entero 24 bits → Float64 (exacto) · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=ad3cc90
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal · calidad=MUY_ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=48000 · motor_interno=No disponible · nota=El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 49) · frecuencia_solicitada_hz=48000 · frecuencia_aceptada_hz=48000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=480 · capacidad_bufer_frames=3840 · latencia_estimada_ms=80 · modo_rendimiento=BAJA_LATENCIA
+transiciones: siguiente=LISTA · ms_preparacion=0 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (457) ==
+      29 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core
+      61 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      61 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      61 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Audífonos con cable · AUDIFONOS_CABLE conectado
+      62 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+   53766 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de álbum)
+   53766 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: WAV · pcm_s24le
+   53766 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para pcm_s24le
+   53766 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   53766 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+   53766 ms  INFO        AUTOMATICO Core DECODIFICADOR CAMBIO_DECODIFICADOR: Decodificador: flac → pcm_s24le
+   53766 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_INICIADA: La pista siguiente entra al búfer sin cerrar la salida (gapless)
+   53766 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+   54877 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_COMPLETADA: Transición gapless: la salida no se interrumpió
+   55024 ms  INFO        AUTOMATICO Core REPRODUCCION  CAMBIO_PISTA_AUTOMATICO: Cambio de pista (TRANSICION_DEL_MOTOR)
+   55295 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   55295 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 0 ms (DSD)
+   56528 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  253859 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain +0.39 dB (etiqueta de álbum)
+  253859 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: DSF · DSD
+  253859 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador DSD → PCM de Nepantla Core (A ×8 (88 coef. por tablas de bytes) · B ×2 media banda (37) · C 30/100 kHz (41); Kaiser 110 dB) para DSD
+  253859 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  253859 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 352800 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  253859 ms  INFO        AUTOMATICO Core DECODIFICADOR CAMBIO_DECODIFICADOR: Decodificador: pcm_s24le → DSD
+  253859 ms  INFO        AUTOMATICO Core PCM           RECONFIGURACION_FORMATO: Procesamiento: 48000 → 384000 Hz (libsoxr 0.1.3 (cr64)) → 352800 → 384000 Hz (libsoxr 0.1.3 (cr64))
+  253859 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_INICIADA: La pista siguiente entra al búfer sin cerrar la salida (gapless)
+  253859 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras DSD128 · 1 bit a 5.6448 MHz
+  254667 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_COMPLETADA: Transición gapless: la salida no se interrumpió
+  254800 ms  INFO        AUTOMATICO Core REPRODUCCION  CAMBIO_PISTA_AUTOMATICO: Cambio de pista (TRANSICION_DEL_MOTOR)
+  255089 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  255089 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 0 ms (Monkey's Audio)
+  256317 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  455237 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  455237 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+  455238 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+  455238 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  455238 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  455238 ms  INFO        AUTOMATICO Core DECODIFICADOR CAMBIO_DECODIFICADOR: Decodificador: DSD → Monkey's Audio
+  455238 ms  INFO        AUTOMATICO Core PCM           RECONFIGURACION_FORMATO: Procesamiento: 352800 → 384000 Hz (libsoxr 0.1.3 (cr64)) → 48000 → 384000 Hz (libsoxr 0.1.3 (cr64))
+  455238 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_INICIADA: La pista siguiente entra al búfer sin cerrar la salida (gapless)
+  456330 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+  456330 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_COMPLETADA: Transición con 7 subdesbordamientos del búfer
+  456330 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (7 nuevos)
+  456443 ms  INFO        AUTOMATICO Core REPRODUCCION  CAMBIO_PISTA_AUTOMATICO: Cambio de pista (TRANSICION_DEL_MOTOR)
+  456704 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  456704 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 0 ms (Monkey's Audio)
+  457947 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  655399 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  655399 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+  655399 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+  655399 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  655399 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  655399 ms  INFO        AUTOMATICO Core DECODIFICADOR CAMBIO_DECODIFICADOR: Decodificador: Monkey's Audio → Monkey's Audio
+  655399 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_INICIADA: La pista siguiente entra al búfer sin cerrar la salida (gapless)
+  656469 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+  656469 ms  INFO        AUTOMATICO Core MOTOR         TRANSICION_COMPLETADA: Transición con 5 subdesbordamientos del búfer
+  656469 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (5 nuevos)
+  656596 ms  INFO        AUTOMATICO Core REPRODUCCION  CAMBIO_PISTA_AUTOMATICO: Cambio de pista (TRANSICION_DEL_MOTOR)
+  656867 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  656867 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 1 ms (Monkey's Audio)
+  658099 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  669776 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 13451 a 117396 ms
+  669982 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 117394 ms
+  669982 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 117394 ms
+  671062 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (54 nuevos)
+  671938 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 118393 a 47237 ms
+  672153 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 47234 ms
+  672153 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 47234 ms
+  673237 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (54 nuevos)
+  673938 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 48100 a 11849 ms
+  674315 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 11847 ms
+  674315 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 11847 ms
+  675396 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (50 nuevos)
+  675826 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 12525 a 190478 ms
+  676474 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 190476 ms
+  676474 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 190476 ms
+  677561 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (50 nuevos)
+  678267 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 191426 a 30465 ms
+  678371 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 30463 ms
+  678371 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 30463 ms
+  679451 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (54 nuevos)
+  680232 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 31314 a 112318 ms
+  680519 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 112316 ms
+  680519 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 112316 ms
+  680813 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 112594 a 117857 ms
+  681487 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 117984 a 58776 ms
+  681612 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 58773 ms
+  681612 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 58773 ms
+  682187 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 58800 a 160630 ms
+  682689 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 160628 ms
+  682689 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 160628 ms
+  683765 ms  ADVERTENCIA MOTOR      Core BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (159 nuevos)
+  690845 ms  ADVERTENCIA MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 8 del motor terminó (CAMBIO_DE_CANCION)
+  690861 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  690916 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  690938 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  690938 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 9 con AAudio nativo
+  690938 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  690938 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  690938 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+  690938 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+  690938 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  690938 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  690938 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  690938 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  690938 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  690938 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  690938 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  691186 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 9 del motor terminó (CAMBIO_DE_CANCION)
+  691189 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  691230 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  691261 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+  691261 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  691261 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  691261 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 0 ms (WavPack)
+  691261 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  691261 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 10 con AAudio nativo
+  691261 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  691261 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  691261 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: WV · WavPack
+  691261 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador libwavpack 5.6.0 para WavPack
+  691261 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  691261 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  691261 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  691261 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  691261 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  691261 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  691261 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  691261 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  691261 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  691616 ms  ADVERTENCIA MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 10 del motor terminó (CAMBIO_DE_CANCION)
+  691620 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  691646 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  691677 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  691677 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 6 ms (alac)
+  691677 ms  ADVERTENCIA MOTOR      Core SALIDA        SUBDESBORDAMIENTO_SISTEMA: AAudio reporta 1 subdesbordamientos nuevos
+  691677 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  691677 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 11 con AAudio nativo
+  691677 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  691677 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  691677 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  691677 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  691677 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  691677 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  691677 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  691677 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  691677 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  691677 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  692052 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 11 del motor terminó (CAMBIO_DE_CANCION)
+  692060 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  692095 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  692144 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  692144 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  692144 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  692144 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  692144 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 12 con AAudio nativo
+  692144 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  692144 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  692144 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  692144 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  692144 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  692144 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  692144 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  692144 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  692144 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  692144 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  692144 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  692144 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  692144 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  692437 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  692460 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 12 del motor terminó (CAMBIO_DE_CANCION)
+  692466 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  692491 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  692517 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  692517 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 6 ms (alac)
+  692517 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  692517 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 13 con AAudio nativo
+  692517 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  692517 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  692517 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  692517 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  692517 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  692517 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  692517 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  692517 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  692517 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  692517 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  692750 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  692828 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 13 del motor terminó (CAMBIO_DE_CANCION)
+  692836 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  692859 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  692883 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  692884 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  692884 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  692884 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  692884 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 14 con AAudio nativo
+  692884 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  692884 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  692884 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  692884 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  692884 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  692884 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  692884 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  692884 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  692884 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  692884 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  693166 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  693233 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  693233 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  693233 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  693316 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 14 del motor terminó (CAMBIO_DE_CANCION)
+  693322 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  693346 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  693394 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  693394 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 8 ms (alac)
+  693394 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  693394 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 15 con AAudio nativo
+  693394 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  693394 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  693394 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  693394 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  693394 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  693394 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  693394 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  693394 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  693394 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  693394 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  693394 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  693394 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  693394 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  693610 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  693673 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 15 del motor terminó (CAMBIO_DE_CANCION)
+  693680 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  693701 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  693721 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  693721 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 5 ms (alac)
+  693721 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  693721 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 16 con AAudio nativo
+  693721 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  693721 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  693721 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  693721 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  693721 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  693721 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  693721 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  693721 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  693721 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  693721 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  694008 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  694056 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  694056 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  694056 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  694328 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  694328 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 5 ms (alac)
+  694370 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 16 del motor terminó (CAMBIO_DE_CANCION)
+  694376 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  694396 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  694400 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  694406 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  694406 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 17 con AAudio nativo
+  694406 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  694406 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  694406 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  694406 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  694406 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  694406 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  694406 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  694737 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+  694737 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  694737 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  694847 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  695008 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  695008 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 8 ms (alac)
+  695202 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  695897 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  699940 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 17 del motor terminó (CAMBIO_DE_CANCION)
+  699946 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  699968 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  699990 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  699990 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 18 con AAudio nativo
+  699990 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  699990 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.40 dB (análisis de pista)
+  699990 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  699990 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  699990 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  699991 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  699991 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  700161 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 18 del motor terminó (CAMBIO_DE_CANCION)
+  700173 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  700213 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  700230 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+  700231 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  700231 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  700231 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  700231 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 12 ms (alac)
+  700231 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  700231 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 19 con AAudio nativo
+  700231 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  700231 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -6.19 dB (análisis de pista)
+  700231 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  700231 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  700231 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  700231 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  700231 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  700314 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 19 del motor terminó (CAMBIO_DE_CANCION)
+  701608 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  701635 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  701715 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  701716 ms  INFO        MOTOR      Core SALIDA        ESPERA_LIBERACION_SALIDA: Se esperaron 767 ms a que Android liberara la salida directa anterior
+  701716 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  701716 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  701716 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  701716 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  701716 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  701716 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 20 con AAudio nativo
+  701716 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  701716 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -7.52 dB (análisis de pista)
+  701716 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  701716 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  701716 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  701716 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  701716 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  701716 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  701716 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  701716 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  701716 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  701716 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+  701716 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  701774 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 20 del motor terminó (CAMBIO_DE_CANCION)
+  701783 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  701808 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  701809 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 21 del motor terminó (CAMBIO_DE_CANCION)
+  701834 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  701854 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  701854 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 22 del motor terminó (CAMBIO_DE_CANCION)
+  701896 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  701921 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  701923 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 23 del motor terminó (CAMBIO_DE_CANCION)
+  701949 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  701993 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  701994 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 24 del motor terminó (CAMBIO_DE_CANCION)
+  702010 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  702040 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  702042 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 25 del motor terminó (CAMBIO_DE_CANCION)
+  702061 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  702097 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  702098 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 26 del motor terminó (CAMBIO_DE_CANCION)
+  702112 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+  702142 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO)
+  702213 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  702233 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  702233 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 10 ms (alac)
+  702233 ms  ADVERTENCIA MOTOR      Core SALIDA        SUBDESBORDAMIENTO_SISTEMA: AAudio reporta 1 subdesbordamientos nuevos
+  702233 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702233 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 21 con AAudio nativo
+  702233 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702233 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+  702233 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  702233 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  702233 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702233 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702233 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702233 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702233 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702233 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702233 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702233 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702233 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 22 con AAudio nativo
+  702233 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702233 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.83 dB (análisis de pista)
+  702233 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  702233 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  702233 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702233 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702233 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702233 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702233 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702233 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702233 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702233 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702233 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 23 con AAudio nativo
+  702233 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702233 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -7.71 dB (análisis de pista)
+  702233 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+  702233 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+  702233 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702233 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702233 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702233 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702233 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702233 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702233 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702233 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702233 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 24 con AAudio nativo
+  702234 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702234 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  702234 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: WV · WavPack
+  702234 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador libwavpack 5.6.0 para WavPack
+  702234 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702234 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702234 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702234 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 25 con AAudio nativo
+  702234 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702234 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  702234 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+  702234 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+  702234 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702234 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702234 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702234 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 26 con AAudio nativo
+  702234 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702234 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  702234 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+  702234 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+  702234 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702234 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702234 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+  702234 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 27 con AAudio nativo
+  702234 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  702234 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+  702234 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+  702234 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+  702234 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+  702234 ms  ADVERTENCIA MOTOR      Core SALIDA        RUTA_ALTERNA: Android rechazó la ruta directa (AAudio no abrió el flujo a 384000 Hz: AAUDIO_ERROR_INVALID_STATE (-895)): se usa el mezclador a 48000 Hz
+  702234 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  702234 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  702526 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+  702526 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 0 ms (Monkey's Audio)
+  703139 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703318 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703360 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703425 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703494 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703542 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703566 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+  703566 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+  703599 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  703643 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+  714928 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario

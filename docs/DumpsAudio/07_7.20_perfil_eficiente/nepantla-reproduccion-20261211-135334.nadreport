@@ -1,0 +1,1273 @@
+{
+  "schema_version": 5,
+  "tipo": "NEPANTLA_DIAGNOSTICO_REPRODUCCION",
+  "inicio": "2026-12-11T13:53:34.609-06:00",
+  "zona_horaria": "America\/Mexico_City",
+  "aplicacion": {
+    "paquete": "com.project.nepantla",
+    "version": "0.0.1 Alpha",
+    "version_interfaz": "0.10.0",
+    "codigo_version": 1,
+    "tipo_compilacion": "debug",
+    "commit_git": "4b670c3",
+    "version_motor": "0.6.0",
+    "version_media3": "1.11.1"
+  },
+  "dispositivo": {
+    "fabricante": "LGE",
+    "modelo": "LM-G820",
+    "dispositivo": "alphaplus_lao_com",
+    "android": "14",
+    "sdk": 34,
+    "compilacion_rom": "lineage_alphaplus-userdebug 14 AP2A.240905.003 e06c967f7b",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "armeabi"
+    ]
+  },
+  "audio_android": {
+    "frecuencia_salida_nativa": 48000,
+    "frames_por_bufer_nativo": 480,
+    "reproducciones_activas": [
+      {
+        "uso": "MEDIA",
+        "uso_codigo": 1,
+        "contenido": "UNKNOWN",
+        "dispositivo_id": null
+      }
+    ],
+    "dispositivos_salida": [
+      {
+        "tipo": "AURICULAR_INTERNO",
+        "nombre": "Auricular",
+        "frecuencias": [
+          48000
+        ],
+        "canales": [
+          1
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      },
+      {
+        "tipo": "BOCINA_INTERNA",
+        "nombre": "Altavoz",
+        "frecuencias": [
+          48000
+        ],
+        "canales": [
+          2
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      },
+      {
+        "tipo": "AUDIFONOS_CABLE",
+        "nombre": "Audífonos con cable",
+        "frecuencias": [
+          48000
+        ],
+        "canales": [
+          2
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      },
+      {
+        "tipo": "TELEFONIA",
+        "nombre": "Salida de audio",
+        "frecuencias": [
+          8000,
+          16000
+        ],
+        "canales": [
+          1,
+          2
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      }
+    ]
+  },
+  "privacidad": {
+    "nombres_incluidos": true,
+    "rutas_incluidas": false,
+    "audio_incluido": false,
+    "nombres_de_dispositivos_incluidos": true
+  },
+  "motor_inicial": "NEPANTLA_CORE",
+  "cancion": {
+    "titulo": "prueba insane",
+    "artista": "Artista desconocido",
+    "media_id": "-6020513142507008785"
+  },
+  "posicion_inicial_ms": 480,
+  "fin": "2026-12-11T13:54:43.951-06:00",
+  "motor_final": "NEPANTLA_CORE",
+  "instantanea_inicial": {
+    "motor_activo": "NEPANTLA_CORE",
+    "transiciones": {
+      "siguiente": "LISTA",
+      "ms_preparacion": 21,
+      "ultima_tipo": null,
+      "ultima_continuidad": null,
+      "ultima_bit_perfecta": null,
+      "ultima_corte_ms": null,
+      "ultima_subdesbordamientos": null,
+      "metadatos_gapless": "NO_DISPONIBLES",
+      "retardo_codificador_frames": null,
+      "relleno_codificador_frames": null
+    },
+    "sesion_motor": 2,
+    "estado_motor": "EN_PAUSA",
+    "archivo": {
+      "contenedor": "APE",
+      "codec": "Monkey's Audio",
+      "frecuencia_hz": 48000,
+      "bits": 24,
+      "canales": 2,
+      "duracion_ms": 200016,
+      "formato_muestra": "ENTERO_24"
+    },
+    "decodificador": {
+      "nombre": "Symphonia",
+      "version": "0.6.1",
+      "codec": "Monkey's Audio",
+      "formato_pcm": "Entero 24 bits → Float64 (exacto)",
+      "precision_interna": "FLOTANTE_64"
+    },
+    "motor": {
+      "nombre": "Nepantla Core",
+      "version": "0.6.0",
+      "version_interfaz": "0.10.0",
+      "commit": "4b670c3"
+    },
+    "remuestreador": {
+      "solicitado": "SOXR",
+      "activo": true,
+      "estado": "ACTIVO",
+      "algoritmo": "SoXr · calidad alta (20 bits) · fase lineal",
+      "calidad": "ALTA",
+      "fase": "LINEAL",
+      "filtro_empinado": false,
+      "entrada_hz": 48000,
+      "salida_hz": 384000,
+      "motor_interno": "libsoxr 0.1.3 (cr32)",
+      "nota": null
+    },
+    "salida": {
+      "backend": "AAudio nativo",
+      "dispositivo": "Audífonos con cable · AUDIFONOS_CABLE (id 33)",
+      "frecuencia_solicitada_hz": 384000,
+      "frecuencia_aceptada_hz": 384000,
+      "formato_solicitado": "ENTERO_32",
+      "formato_aceptado": "ENTERO_32",
+      "canales": 2,
+      "modo": "COMPARTIDO",
+      "exclusivo_pedido": false,
+      "exclusivo_real": false,
+      "rafaga_frames": 15362,
+      "capacidad_bufer_frames": 30724,
+      "latencia_estimada_ms": 80.01041666666667,
+      "modo_rendimiento": "NINGUNO"
+    }
+  },
+  "instantanea_final": {
+    "motor_activo": "NEPANTLA_CORE",
+    "transiciones": {
+      "siguiente": "LISTA",
+      "ms_preparacion": 21,
+      "ultima_tipo": null,
+      "ultima_continuidad": null,
+      "ultima_bit_perfecta": null,
+      "ultima_corte_ms": null,
+      "ultima_subdesbordamientos": null,
+      "metadatos_gapless": "NO_DISPONIBLES",
+      "retardo_codificador_frames": null,
+      "relleno_codificador_frames": null
+    },
+    "sesion_motor": 2,
+    "estado_motor": "EN_PAUSA",
+    "archivo": {
+      "contenedor": "APE",
+      "codec": "Monkey's Audio",
+      "frecuencia_hz": 48000,
+      "bits": 24,
+      "canales": 2,
+      "duracion_ms": 200016,
+      "formato_muestra": "ENTERO_24"
+    },
+    "decodificador": {
+      "nombre": "Symphonia",
+      "version": "0.6.1",
+      "codec": "Monkey's Audio",
+      "formato_pcm": "Entero 24 bits → Float64 (exacto)",
+      "precision_interna": "FLOTANTE_64"
+    },
+    "motor": {
+      "nombre": "Nepantla Core",
+      "version": "0.6.0",
+      "version_interfaz": "0.10.0",
+      "commit": "4b670c3"
+    },
+    "remuestreador": {
+      "solicitado": "SOXR",
+      "activo": true,
+      "estado": "ACTIVO",
+      "algoritmo": "SoXr · calidad alta (20 bits) · fase lineal",
+      "calidad": "ALTA",
+      "fase": "LINEAL",
+      "filtro_empinado": false,
+      "entrada_hz": 48000,
+      "salida_hz": 384000,
+      "motor_interno": "libsoxr 0.1.3 (cr32)",
+      "nota": null
+    },
+    "salida": {
+      "backend": "AAudio nativo",
+      "dispositivo": "Audífonos con cable · AUDIFONOS_CABLE (id 33)",
+      "frecuencia_solicitada_hz": 384000,
+      "frecuencia_aceptada_hz": 384000,
+      "formato_solicitado": "ENTERO_32",
+      "formato_aceptado": "ENTERO_32",
+      "canales": 2,
+      "modo": "COMPARTIDO",
+      "exclusivo_pedido": false,
+      "exclusivo_real": false,
+      "rafaga_frames": 15362,
+      "capacidad_bufer_frames": 30724,
+      "latencia_estimada_ms": 80.01041666666667,
+      "modo_rendimiento": "NINGUNO"
+    }
+  },
+  "estadisticas_grabacion": {
+    "duracion_ms": 69346,
+    "eventos_descartados": 0,
+    "advertencias_o_errores_descartados": 0,
+    "informativos_desplazados": 0,
+    "fallos_de_escritura": 0,
+    "capacidad_cola": 2000,
+    "recuperado": false,
+    "eventos_guardados": 58,
+    "lineas_ilegibles": 0,
+    "eventos_info": 58,
+    "eventos_advertencia": 0,
+    "eventos_error": 0
+  },
+  "eventos": [
+    {
+      "t_ms": 28,
+      "origen": "APLICACION",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "GRABACION",
+      "codigo": "GRABACION_INICIADA",
+      "descripcion": "Empieza la grabación con Nepantla Core",
+      "datos": {
+        "cancion": {
+          "titulo": "prueba insane",
+          "artista": "Artista desconocido",
+          "media_id": "-6020513142507008785",
+          "archivo": "prueba insane.ape"
+        }
+      }
+    },
+    {
+      "t_ms": 76,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Auricular · AURICULAR_INTERNO conectado",
+      "datos": {
+        "tipo": "AURICULAR_INTERNO",
+        "tipo_codigo": 1,
+        "nombre": "LM-G820",
+        "nombre_mostrado": "Auricular",
+        "id": 2,
+        "frecuencias": [
+          48000
+        ]
+      }
+    },
+    {
+      "t_ms": 76,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Altavoz · BOCINA_INTERNA conectado",
+      "datos": {
+        "tipo": "BOCINA_INTERNA",
+        "tipo_codigo": 2,
+        "nombre": "LM-G820",
+        "nombre_mostrado": "Altavoz",
+        "id": 3,
+        "frecuencias": [
+          48000
+        ]
+      }
+    },
+    {
+      "t_ms": 76,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Audífonos con cable · AUDIFONOS_CABLE conectado",
+      "datos": {
+        "tipo": "AUDIFONOS_CABLE",
+        "tipo_codigo": 4,
+        "nombre": "h2w",
+        "nombre_mostrado": "Audífonos con cable",
+        "id": 33,
+        "frecuencias": [
+          48000
+        ]
+      }
+    },
+    {
+      "t_ms": 76,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Salida de audio · TELEFONIA conectado",
+      "datos": {
+        "tipo": "TELEFONIA",
+        "tipo_codigo": 18,
+        "nombre": "LM-G820",
+        "nombre_mostrado": "Salida de audio",
+        "id": 11,
+        "frecuencias": [
+          8000,
+          16000
+        ]
+      }
+    },
+    {
+      "t_ms": 3764,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "REANUDACION_USUARIO",
+      "descripcion": "Reproducir (USUARIO)",
+      "datos": {
+        "motivo": "USUARIO",
+        "posicion_ms": 484
+      }
+    },
+    {
+      "t_ms": 3775,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_REANUDADA",
+      "descripcion": "Reanudada",
+      "datos": {
+        "t_motor_ms": 312116,
+        "token_pista": 1,
+        "motor": {
+          "posicion_ms": 480
+        }
+      }
+    },
+    {
+      "t_ms": 37686,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 34385 a 128935 ms",
+      "datos": {
+        "desde_ms": 34385,
+        "hasta_ms": 128935,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 37719,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 128933 ms",
+      "datos": {
+        "t_motor_ms": 346041,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 37720,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 128933 ms",
+      "datos": {
+        "t_motor_ms": 346070,
+        "token_pista": 1,
+        "motor": {
+          "ms": 128933
+        }
+      }
+    },
+    {
+      "t_ms": 39058,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 128933 ms lista en 1198 ms (posicionar y decodificar 31 ms, rellenar el búfer 1166 ms)",
+      "datos": {
+        "t_motor_ms": 347236,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 128933,
+          "ms_posicionar": 31,
+          "ms_rellenar": 1166,
+          "ms_total": 1198
+        }
+      }
+    },
+    {
+      "t_ms": 40394,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 130448 a 39544 ms",
+      "datos": {
+        "desde_ms": 130448,
+        "hasta_ms": 39544,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 40420,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 39541 ms",
+      "datos": {
+        "t_motor_ms": 348754,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 40677,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 39541 ms",
+      "datos": {
+        "t_motor_ms": 348788,
+        "token_pista": 1,
+        "motor": {
+          "ms": 39541
+        }
+      }
+    },
+    {
+      "t_ms": 41755,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 39541 ms lista en 1155 ms (posicionar y decodificar 44 ms, rellenar el búfer 1111 ms)",
+      "datos": {
+        "t_motor_ms": 349900,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 39541,
+          "ms_posicionar": 44,
+          "ms_rellenar": 1111,
+          "ms_total": 1155
+        }
+      }
+    },
+    {
+      "t_ms": 42760,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 40768 a 90009 ms",
+      "datos": {
+        "desde_ms": 40768,
+        "hasta_ms": 90009,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 42827,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 90007 ms",
+      "datos": {
+        "t_motor_ms": 351120,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 42827,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 90007 ms",
+      "datos": {
+        "t_motor_ms": 351188,
+        "token_pista": 1,
+        "motor": {
+          "ms": 90007
+        }
+      }
+    },
+    {
+      "t_ms": 44168,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 90007 ms lista en 1157 ms (posicionar y decodificar 72 ms, rellenar el búfer 1084 ms)",
+      "datos": {
+        "t_motor_ms": 352273,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 90007,
+          "ms_posicionar": 72,
+          "ms_rellenar": 1084,
+          "ms_total": 1157
+        }
+      }
+    },
+    {
+      "t_ms": 44464,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 90527 a 176939 ms",
+      "datos": {
+        "desde_ms": 90527,
+        "hasta_ms": 176939,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 45264,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 176937 ms",
+      "datos": {
+        "t_motor_ms": 353367,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 45264,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 176937 ms",
+      "datos": {
+        "t_motor_ms": 353429,
+        "token_pista": 1,
+        "motor": {
+          "ms": 176937
+        }
+      }
+    },
+    {
+      "t_ms": 46347,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 176937 ms lista en 1714 ms (posicionar y decodificar 611 ms, rellenar el búfer 1102 ms)",
+      "datos": {
+        "t_motor_ms": 354532,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 176937,
+          "ms_posicionar": 611,
+          "ms_rellenar": 1102,
+          "ms_total": 1714
+        }
+      }
+    },
+    {
+      "t_ms": 46746,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 177529 a 30465 ms",
+      "datos": {
+        "desde_ms": 177529,
+        "hasta_ms": 30465,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 46885,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 30463 ms",
+      "datos": {
+        "t_motor_ms": 355114,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 46885,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 30463 ms",
+      "datos": {
+        "t_motor_ms": 355119,
+        "token_pista": 1,
+        "motor": {
+          "ms": 30463
+        }
+      }
+    },
+    {
+      "t_ms": 47977,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 30463 ms lista en 1150 ms (posicionar y decodificar 18 ms, rellenar el búfer 1131 ms)",
+      "datos": {
+        "t_motor_ms": 356250,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 30463,
+          "ms_posicionar": 18,
+          "ms_rellenar": 1131,
+          "ms_total": 1150
+        }
+      }
+    },
+    {
+      "t_ms": 48356,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 30877 a 164938 ms",
+      "datos": {
+        "desde_ms": 30877,
+        "hasta_ms": 164938,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 48883,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 165019 a 27082 ms",
+      "datos": {
+        "desde_ms": 165019,
+        "hasta_ms": 27082,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 49055,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 27079 ms",
+      "datos": {
+        "t_motor_ms": 357310,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 49055,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 27079 ms",
+      "datos": {
+        "t_motor_ms": 357349,
+        "token_pista": 1,
+        "motor": {
+          "ms": 27079
+        }
+      }
+    },
+    {
+      "t_ms": 49660,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 27131 a 119550 ms",
+      "datos": {
+        "desde_ms": 27131,
+        "hasta_ms": 119550,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 50135,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 119548 ms",
+      "datos": {
+        "t_motor_ms": 358413,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 50135,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 119548 ms",
+      "datos": {
+        "t_motor_ms": 358469,
+        "token_pista": 1,
+        "motor": {
+          "ms": 119548
+        }
+      }
+    },
+    {
+      "t_ms": 50216,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 119619 a 52776 ms",
+      "datos": {
+        "desde_ms": 119619,
+        "hasta_ms": 52776,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 50629,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 52988 a 4772 ms",
+      "datos": {
+        "desde_ms": 52988,
+        "hasta_ms": 4772,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 51016,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 4845 a 163861 ms",
+      "datos": {
+        "desde_ms": 4845,
+        "hasta_ms": 163861,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 51192,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 163859 ms",
+      "datos": {
+        "t_motor_ms": 359506,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 51192,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 163859 ms",
+      "datos": {
+        "t_motor_ms": 359509,
+        "token_pista": 1,
+        "motor": {
+          "ms": 163859
+        }
+      }
+    },
+    {
+      "t_ms": 51622,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 164003 a 103087 ms",
+      "datos": {
+        "desde_ms": 164003,
+        "hasta_ms": 103087,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 52060,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 103135 a 37389 ms",
+      "datos": {
+        "desde_ms": 103135,
+        "hasta_ms": 37389,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 52265,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 37387 ms",
+      "datos": {
+        "t_motor_ms": 360605,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 52551,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 37657 a 138938 ms",
+      "datos": {
+        "desde_ms": 37657,
+        "hasta_ms": 138938,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 52559,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 37387 ms",
+      "datos": {
+        "t_motor_ms": 360629,
+        "token_pista": 1,
+        "motor": {
+          "ms": 37387
+        }
+      }
+    },
+    {
+      "t_ms": 53358,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 138934 ms",
+      "datos": {
+        "t_motor_ms": 361699,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 53627,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 138934 ms",
+      "datos": {
+        "t_motor_ms": 361749,
+        "token_pista": 1,
+        "motor": {
+          "ms": 138934
+        }
+      }
+    },
+    {
+      "t_ms": 54716,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 138934 ms lista en 1934 ms (posicionar y decodificar 847 ms, rellenar el búfer 1086 ms)",
+      "datos": {
+        "t_motor_ms": 362835,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 138934,
+          "ms_posicionar": 847,
+          "ms_rellenar": 1086,
+          "ms_total": 1934
+        }
+      }
+    },
+    {
+      "t_ms": 58033,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 142523 a 180325 ms",
+      "datos": {
+        "desde_ms": 142523,
+        "hasta_ms": 180325,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 58136,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 180322 ms",
+      "datos": {
+        "t_motor_ms": 366389,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 58136,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 180322 ms",
+      "datos": {
+        "t_motor_ms": 366398,
+        "token_pista": 1,
+        "motor": {
+          "ms": 180322
+        }
+      }
+    },
+    {
+      "t_ms": 59462,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 180322 ms lista en 1192 ms (posicionar y decodificar 12 ms, rellenar el búfer 1179 ms)",
+      "datos": {
+        "t_motor_ms": 367578,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 180322,
+          "ms_posicionar": 12,
+          "ms_rellenar": 1179,
+          "ms_total": 1192
+        }
+      }
+    },
+    {
+      "t_ms": 60175,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "SEEK_USUARIO",
+      "descripcion": "Búsqueda de 181277 a 30772 ms",
+      "datos": {
+        "desde_ms": 181277,
+        "hasta_ms": 30772,
+        "motivo": "USUARIO"
+      }
+    },
+    {
+      "t_ms": 60274,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 30771 ms",
+      "datos": {
+        "t_motor_ms": 368534,
+        "token_pista": 1
+      }
+    },
+    {
+      "t_ms": 60274,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 30771 ms",
+      "datos": {
+        "t_motor_ms": 368549,
+        "token_pista": 1,
+        "motor": {
+          "ms": 30771
+        }
+      }
+    },
+    {
+      "t_ms": 61357,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 30771 ms lista en 1148 ms (posicionar y decodificar 19 ms, rellenar el búfer 1129 ms)",
+      "datos": {
+        "t_motor_ms": 369678,
+        "token_pista": 1,
+        "motor": {
+          "bufer_frames": 222193,
+          "ms": 30771,
+          "ms_posicionar": 19,
+          "ms_rellenar": 1129,
+          "ms_total": 1148
+        }
+      }
+    },
+    {
+      "t_ms": 66116,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "PAUSA_USUARIO",
+      "descripcion": "Pausa (USUARIO)",
+      "datos": {
+        "motivo": "USUARIO",
+        "posicion_ms": 35411
+      }
+    },
+    {
+      "t_ms": 66240,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 2,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_PAUSADA",
+      "descripcion": "En pausa",
+      "datos": {
+        "t_motor_ms": 374469,
+        "token_pista": 1,
+        "motor": {
+          "posicion_ms": 35540
+        }
+      }
+    },
+    {
+      "t_ms": 69339,
+      "origen": "APLICACION",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "-6020513142507008785",
+      "nivel": "INFO",
+      "categoria": "GRABACION",
+      "codigo": "GRABACION_DETENIDA",
+      "descripcion": "Grabación detenida por el usuario"
+    }
+  ]
+}

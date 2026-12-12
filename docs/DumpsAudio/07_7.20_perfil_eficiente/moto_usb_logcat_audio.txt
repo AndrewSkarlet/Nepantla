@@ -1,0 +1,867 @@
+12-11 14:10:48.911 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,253787,23790,2130]
+12-11 14:11:09.861 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,20953,1600,140]
+12-11 14:11:31.984 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,22119,2150,160]
+12-11 14:12:08.009 I/am_proc_start( 2091): [0,30828,10196,com.google.android.projection.gearhead:car,broadcast,{com.google.android.projection.gearhead/com.google.android.apps.auto.components.connectivity.usbtrigger.CarUsbTriggerReceiver}]
+12-11 14:15:31.883 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,112960,11250,1120]
+12-11 14:17:43.749 I/am_pss  ( 2091): [16683,10513,com.project.nepantla,0,0,0,323792896,0,4,37]
+12-11 14:17:45.962 I/am_foreground_service_stop( 2091): [0,com.project.nepantla/.PlaybackService,1,PROC_STATE_TOP,37,37,0,0,705047,1,STOP_FOREGROUND,2]
+12-11 14:17:45.978 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:17:46.009 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:17:46.048 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:17:56.075 I/am_freeze( 2091): [16683,com.project.nepantla]
+12-11 14:18:25.572 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,173685,11190,1270]
+12-11 14:18:51.915 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:18:51.917 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:18:51.946 I/input_focus( 2091): [Focus request f26534b com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:18:51.949 I/am_unfreeze( 2091): [16683,com.project.nepantla,1]
+12-11 14:18:52.056 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:18:52.059 I/sysui_multi_action( 2091): [319,38,321,32,322,165,325,5735,757,761,758,9,759,4,806,com.project.nepantla,871,com.project.nepantla.MainActivity,904,com.motorola.launcher3,905,0,1320,12,1321,1]
+12-11 14:18:52.069 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,12]
+12-11 14:18:52.074 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:18:52.076 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:18:52.078 I/input_focus( 2091): [Focus entering f26534b com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:18:52.079 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:18:53.103 I/input_interaction( 2091): Interaction with: [f26534b com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:18:53.216 I/input_focus( 2091): [Focus request 1c38fae com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:18:53.238 I/input_focus( 2091): [Focus entering 1c38fae com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:18:53.239 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:19:00.123 I/input_interaction( 2091): Interaction with: [1c38fae com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:19:00.223 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:19:00.249 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:19:00.249 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:19:01.280 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:19:01.462 I/auditd  (16683): type=1400 audit(0.0:8325): avc:  denied  { search } for  comm="DefaultDispatch" name="/" dev="cgroup2" ino=1 scontext=u:r:untrusted_app:s0:c1,c258,c512,c768 tcontext=u:object_r:cgroup_v2:s0 tclass=dir permissive=0 app=com.project.nepantla
+12-11 14:19:01.462 I/auditd  (16683): type=1400 audit(0.0:8326): avc:  denied  { search } for  comm="DefaultDispatch" name="/" dev="cgroup2" ino=1 scontext=u:r:untrusted_app:s0:c1,c258,c512,c768 tcontext=u:object_r:cgroup_v2:s0 tclass=dir permissive=0 app=com.project.nepantla
+12-11 14:19:01.462 I/auditd  (16683): type=1400 audit(0.0:8327): avc:  denied  { search } for  comm="DefaultDispatch" name="/" dev="cgroup" ino=1 scontext=u:r:untrusted_app:s0:c1,c258,c512,c768 tcontext=u:object_r:cgroup:s0 tclass=dir permissive=0 app=com.project.nepantla
+12-11 14:19:11.391 I/am_foreground_service_start( 2091): [0,com.project.nepantla/.PlaybackService,1,PROC_STATE_TOP,37,37,0,0,0,2,UNKNOWN,2]
+12-11 14:19:11.398 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:11.490 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:11.510 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:11.653 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:13.443 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity], on displayId 0
+12-11 14:19:17.604 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=false,sleep,0]
+12-11 14:19:17.612 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:19:17.614 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,0,0]
+12-11 14:19:17.615 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,completePauseLocked,0]
+12-11 14:19:17.617 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:19:17.617 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:19:17.643 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:19:17.673 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,12]
+12-11 14:19:17.677 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:19:24.946 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:29.017 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:19:29.022 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:19:29.032 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:19:29.042 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,10]
+12-11 14:19:29.048 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,1,0]
+12-11 14:19:29.049 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topWhenResuming,0]
+12-11 14:19:29.260 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:19:29.281 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:19:29.296 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:19:29.975 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:19:30.045 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:31.000 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:36.655 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:19:42.497 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=false,sleep,0]
+12-11 14:19:42.498 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:19:42.502 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,0,0]
+12-11 14:19:42.503 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,completePauseLocked,0]
+12-11 14:19:42.509 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:19:42.510 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:19:42.542 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,1]
+12-11 14:19:42.709 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:19:42.709 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:20:20.347 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,114780,22570,6350]
+12-11 14:21:20.876 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,60531,2200,490]
+12-11 14:21:45.847 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:21:54.565 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:21:54.567 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:21:54.575 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:21:54.586 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,11]
+12-11 14:21:54.594 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:21:54.596 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topWhenResuming,0]
+12-11 14:21:54.760 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:21:54.778 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:21:54.783 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:21:56.219 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:22:00.656 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:22:00.792 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:22:02.580 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:22:05.043 I/input_focus( 2091): [Focus request aad0796 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:22:05.059 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:22:05.060 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:22:05.072 I/input_focus( 2091): [Focus entering aad0796 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:22:05.072 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:22:05.838 I/input_interaction( 2091): Interaction with: [aad0796 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:22:08.068 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:22:08.083 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:22:08.083 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:22:15.678 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:22:15.821 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:22:19.151 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity], on displayId 0
+12-11 14:22:24.091 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,63214,19130,5440]
+12-11 14:22:26.658 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:22:26.658 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=false,sleep,0]
+12-11 14:22:26.663 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,1,0]
+12-11 14:22:26.665 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,completePauseLocked,0]
+12-11 14:22:26.670 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:22:26.670 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:22:26.684 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,1]
+12-11 14:22:26.867 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:22:26.867 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:23:26.804 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,62714,5750,800]
+12-11 14:23:42.195 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,15393,1010,150]
+12-11 14:24:54.848 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,72650,5080,470]
+12-11 14:25:21.642 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:25:21.699 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:25:25.641 V/TrustManager( 2637): clearAllBiometricRecognized unlockedUser=0 source=FINGERPRINT callers=com.android.keyguard.KeyguardUpdateMonitor.clearFingerprintRecognized:12 com.android.systemui.keyguard.KeyguardViewMediator.handleKeyguardDone:82 com.android.systemui.keyguard.KeyguardViewMediator.-$$Nest$mtryKeyguardDone:63 com.android.systemui.keyguard.KeyguardViewMediator$OnHideAnimationFinished.run:98 com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager.startPreHideAnimation:33 
+12-11 14:25:25.643 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:25:25.644 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:25:25.649 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:25:25.661 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,12]
+12-11 14:25:25.664 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,1,0]
+12-11 14:25:25.665 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topWhenResuming,0]
+12-11 14:25:25.673 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@26e9c93, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:25:25.681 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_FRONT f=FLAG_CHANGED_INTERACTIVE p=WCT{RemoteToken{a3f6e0f DefaultTaskDisplayArea@20932854(displayId=0)}} pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:25:25.685 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4049)/@0x7823dfc for fb314bb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:25:25.859 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:25:25.925 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:25:25.928 E/UsbDeviceManager( 2091): Calling Update secure attr with /sys/class/android_usb/android0/secure value = false
+12-11 14:25:25.929 E/UsbDeviceManager( 2091): Actually updating secure attr with false
+12-11 14:25:25.932 E/UsbDeviceManager( 2091): Set USB secure = false by sys.usb.secure_mode
+12-11 14:25:25.943 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:25:25.945 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:25:25.974 I/ImeTracker( 2091): com.project.nepantla:2a6a54fa: onRequestHide at ORIGIN_SERVER reason HIDE_SAME_WINDOW_FOCUSED_WITHOUT_EDITOR fromUser false userId 0 displayId 0
+12-11 14:25:25.981 I/ImeTracker(16683): com.project.nepantla:2a6a54fa: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:25:26.122 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:25:26.909 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:25:28.438 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@d25cb05, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:25:30.689 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@bcf5aba, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:25:31.381 W/AppOps  ( 2091): Noting op not finished: uid 10513 pkg com.project.nepantla code 154 startTime of in progress event=1797020725687
+12-11 14:25:31.393 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:31.393 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:31.394 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:31.394 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:31.413 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:31.414 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:31.419 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:25:31.427 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:25:32.086 W/AppOps  ( 2091): Noting op not finished: uid 10513 pkg com.project.nepantla code 154 startTime of in progress event=1797020731414
+12-11 14:25:32.099 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:32.099 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:32.099 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:32.099 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:32.126 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:32.126 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:32.910 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:25:33.885 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@5d3c9a5, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:25:34.937 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:34.937 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:34.937 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:34.938 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:34.958 I/auditd  (16683): type=1400 audit(0.0:8449): avc:  denied  { read } for  comm="nepantla-sesion" name="u:object_r:vendor_audio_prop:s0" dev="tmpfs" ino=581 scontext=u:r:untrusted_app:s0:c1,c258,c512,c768 tcontext=u:object_r:vendor_audio_prop:s0 tclass=file permissive=0 app=com.project.nepantla
+12-11 14:25:34.958 I/auditd  (16683): type=1400 audit(0.0:8450): avc:  denied  { read } for  comm="nepantla-sesion" name="u:object_r:vendor_audio_prop:s0" dev="tmpfs" ino=581 scontext=u:r:untrusted_app:s0:c1,c258,c512,c768 tcontext=u:object_r:vendor_audio_prop:s0 tclass=file permissive=0 app=com.project.nepantla
+12-11 14:25:34.981 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:34.982 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:25:38.340 W/AppOps  ( 2091): Noting op not finished: uid 10513 pkg com.project.nepantla code 154 startTime of in progress event=1797020734982
+12-11 14:25:38.342 I/MediaSessionStack( 2091): onPlaybackStateChanged - Pushing session to top | record: com.project.nepantla/androidx.media3.session.id./13 (userId=0)
+12-11 14:25:38.362 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:25:39.444 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@36d7ee2, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:25:41.583 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=false,sleep,0]
+12-11 14:25:41.584 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:25:41.594 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,0,0]
+12-11 14:25:41.596 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,completePauseLocked,0]
+12-11 14:25:41.601 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:25:41.602 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:25:41.630 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@6ac93f2, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:25:41.638 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:25:41.645 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,1]
+12-11 14:25:41.646 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:25:41.912 E/UsbDeviceManager( 2091): Calling Update secure attr with /sys/class/android_usb/android0/secure value = true
+12-11 14:25:41.912 E/UsbDeviceManager( 2091): Actually updating secure attr with true
+12-11 14:25:41.913 E/UsbDeviceManager( 2091): Set USB secure = true by sys.usb.secure_mode
+12-11 14:26:17.087 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:26:17.089 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:26:17.092 I/UsbPortManager( 2091): USB port changed: port=UsbPort{id=port0, supportedModes=dual, audio_acc, supportedContaminantProtectionModes=0, supportsEnableContaminantPresenceProtection=false, supportsEnableContaminantPresenceDetection=false, supportsComplianceWarnings=false, supportsPartnerBc12Type=false, supportsPowerProfiles=false, status=UsbPortStatus{connected=false, currentMode=none, currentPowerRole=no-power, currentDataRole=no-data, supportedRoleCombinations=[no-power:no-data], contaminantDetectionStatus=0, contaminantProtectionStatus=0, usbDataStatus=enabled, isPowerTransferLimited=false, powerBrickConnectionStatus=unknown, complianceWarnings=[], plugState=0, displayPortAltModeInfo=null, bc12Type=Unknown,  mPortSinkPowerProfiles={} , mPortSourcePowerProfiles={} , mPartnerSinkPowerProfiles={} , mPartnerSourcePowerProfiles={} , mPortSinkPowerProfileMatches={} , mPortSourcePowerProfileMatches={}, canChangeMode=true, canChangePowerRole=false, canChangeDataRole=false, connectedAtMillis=0, lastConnectDurationMillis=247854
+12-11 14:26:17.095 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:26:17.095 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:26:17.095 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:26:17.095 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:26:17.097 I/UsbService( 2091): Broadcast ACTION_USB_PORT_CHANGED received, setting USB data signal to true
+12-11 14:26:17.097 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:26:17.097 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:26:17.099 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:26:17.099 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:26:17.099 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:26:17.099 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:26:17.113 I/UsbAlsaManager( 2091): Unknown type file(controlC1) added.
+12-11 14:26:17.123 D/UsbHostManager( 2091): Removed device at /dev/bus/usb/001/002: EarPods
+12-11 14:26:17.123 I/UsbAlsaManager( 2091): USB Audio Device Removed: UsbAlsaDevice: [card: 1, device: 0, name: USB-Audio - EarPods, hasOutput: true, hasInput: true]
+12-11 14:26:17.123 I/UsbAlsaManager( 2091): waitForAlsaDevice for device card=1, isAdded=false, found=false
+12-11 14:26:17.123 I/UsbAlsaDevice( 2091): OUTPUT JACK connected: true
+12-11 14:26:17.126 I/UsbAlsaDevice( 2091): INPUT JACK connected: true
+12-11 14:26:17.160 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:26:17.230 D/UsbHostManager( 2091): Removed device at /dev/bus/usb/001/001 was already gone
+12-11 14:26:18.108 D/UsbDeviceManager( 2091): Restore default usb functions for usb disconnect
+12-11 14:26:18.366 I/MR2ServiceImpl( 2091): removeProviderRoutes | provider: com.android.server.media/.SystemMediaRoute2Provider, routes: [ROUTE_ID_USB_HEADSET;address=card=1;device=0 | USB-Audio - EarPods]
+12-11 14:26:18.397 I/Telecom ( 2091): AudioRoutesCallback: updateAudioRoutes: audioDeviceInfo: AudioDeviceInfo: type: usb_headset addr: card=1;device=0 id: 255, audioRouteType: 2: ARC.oADR@B94
+12-11 14:26:18.398 I/Telecom ( 2091): AudioRoutesCallback: updateAudioRoutes: audioDeviceInfo: AudioDeviceInfo: type: usb_headset addr: card=1;device=0 id: 261, audioRouteType: 2: ARC.oADR@B94
+12-11 14:26:19.418 I/AppsFilter( 2091): interaction: PackageSetting{4c7e031 com.project.nepantla/10513} -> PackageSetting{6b2e69d com.motorola.dolby.dolbyui/10181} BLOCKED
+12-11 14:26:27.156 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:27.156 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:27.157 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:27.157 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:27.779 V/TrustManager( 2637): clearAllBiometricRecognized unlockedUser=0 source=FINGERPRINT callers=com.android.keyguard.KeyguardUpdateMonitor.clearFingerprintRecognized:12 com.android.systemui.keyguard.KeyguardViewMediator.handleKeyguardDone:82 com.android.systemui.keyguard.KeyguardViewMediator.-$$Nest$mtryKeyguardDone:63 com.android.systemui.keyguard.KeyguardViewMediator$OnHideAnimationFinished.run:98 com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager.startPreHideAnimation:33 
+12-11 14:26:27.784 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:26:27.789 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:26:27.801 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:26:27.812 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,11]
+12-11 14:26:27.815 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:26:27.816 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topWhenResuming,0]
+12-11 14:26:27.827 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@4e81b2c, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:26:27.843 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_FRONT f=FLAG_CHANGED_INTERACTIVE p=WCT{RemoteToken{a3f6e0f DefaultTaskDisplayArea@20932854(displayId=0)}} pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:26:27.850 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4068)/@0x5bea75c for fb314bb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:27.859 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:26:27.962 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:27.973 E/UsbDeviceManager( 2091): Calling Update secure attr with /sys/class/android_usb/android0/secure value = false
+12-11 14:26:27.973 E/UsbDeviceManager( 2091): Actually updating secure attr with false
+12-11 14:26:27.977 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:26:27.978 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:27.980 E/UsbDeviceManager( 2091): Set USB secure = false by sys.usb.secure_mode
+12-11 14:26:27.990 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:26:28.008 I/ImeTracker( 2091): com.project.nepantla:2defb5fb: onRequestHide at ORIGIN_SERVER reason HIDE_SAME_WINDOW_FOCUSED_WITHOUT_EDITOR fromUser false userId 0 displayId 0
+12-11 14:26:28.013 I/ImeTracker(16683): com.project.nepantla:2defb5fb: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:29.849 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:29.938 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:29.939 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:30.420 W/AppOps  ( 2091): Noting op not finished: uid 10513 pkg com.project.nepantla code 154 startTime of in progress event=1797020789939
+12-11 14:26:30.423 I/MediaSessionStack( 2091): onPlaybackStateChanged - Pushing session to top | record: com.project.nepantla/androidx.media3.session.id./13 (userId=0)
+12-11 14:26:30.450 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:26:37.865 D/CoreBackPreview( 2091): Window{93f9dfb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@b1ad9e2, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:26:37.865 D/CoreBackPreview( 2091): Window{93f9dfb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@f9dd173, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:26:37.881 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4077)/@0xdf56830 for 93f9dfb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:37.882 I/input_focus( 2091): [Focus request 93f9dfb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:37.894 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:26:37.900 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:37.918 I/input_focus( 2091): [Focus entering 93f9dfb com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:26:37.961 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:37.973 I/ImeTracker( 2091): com.project.nepantla:7ab0c3cc: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:37.973 I/ImeTracker(16683): com.project.nepantla:7ab0c3cc: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:39.063 I/input_interaction( 2091): Interaction with: [93f9dfb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:40.822 D/CoreBackPreview( 2091): Window{93f9dfb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback null
+12-11 14:26:40.836 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:40.853 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:26:40.855 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:40.857 I/ImeTracker( 2091): com.project.nepantla:2c326e50: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:40.857 I/ImeTracker(16683): com.project.nepantla:2c326e50: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:41.235 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:41.357 I/notification_enqueue( 2091): [10513,16683,com.project.nepantla,1001,NULL,0,Notification(channel=default_channel_id shortcut=null contentView=null vibrate=null sound=null defaults=0 flags=ONLY_ALERT_ONCE|NO_CLEAR|FOREGROUND_SERVICE color=0x00000000 category=transport groupKey=media3_group_key actions=3 vis=PUBLIC),1,1]
+12-11 14:26:41.747 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,106898,27420,7100]
+12-11 14:26:41.801 W/NotificationService( 2091): Toast already killed. pkg=com.project.nepantla token=android.os.BinderProxy@e9fbc6
+12-11 14:26:41.855 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_BACK f=FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:26:41.894 I/input_cancel( 2091): [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=input channel stole pointer stream]
+12-11 14:26:41.895 I/view_enqueue_input_event(16683): [Motion - Cancel,com.project.nepantla/com.project.nepantla.MainActivity]
+12-11 14:26:41.948 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:26:42.029 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:42.320 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=true,finishTransition,0]
+12-11 14:26:42.321 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,completePauseLocked,0]
+12-11 14:26:42.321 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:26:42.323 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:26:42.323 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:26:42.328 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,1,0]
+12-11 14:26:42.342 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@c28ba5f, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:26:42.351 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,1]
+12-11 14:26:45.573 V/WindowManagerShell( 2637): Transition requested (#367): android.os.BinderProxy@60e2d70 TransitionRequestInfo { type = TO_FRONT, triggerTask = TaskInfo{userId=0 taskId=31 effectiveUid=10513 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.project.nepantla/.MainActivity } baseActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} origActivity=null realActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=6944735 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=true minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{android.os.BinderProxy@374b94f} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{a81a8e9 com.project.nepantla.MainActivity} launchCookies=[android.os.BinderProxy@54718ec] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=10336 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.project.nepantla/.MainActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = RemoteTransitionInfo { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@7e2196e, debugName = QuickstepLaunch, filter = null }, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 367 }
+12-11 14:26:45.577 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:26:45.579 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:26:45.581 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:26:45.583 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:26:45.584 D/WindowManagerShell( 2637): onActivityRestartAttempt: topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity}, wasVisible=false, displayId=0, pipDisplayLayoutState#displayId=0
+12-11 14:26:45.587 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,4]
+12-11 14:26:45.588 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:26:45.588 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@8f2b56c, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:26:45.589 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:26:45.595 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4098)/@0x6e377ca for fb314bb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:45.602 V/WindowManager( 2091): Sent Transition (#367) createdAt=12-11 14:26:45.568 via request=TransitionRequestInfo { type = TO_FRONT, triggerTask = TaskInfo{userId=0 taskId=31 effectiveUid=10513 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.project.nepantla/.MainActivity } baseActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} origActivity=null realActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=6944735 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=true minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{3fd472b com.project.nepantla.MainActivity} launchCookies=[android.os.BinderProxy@11de70] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=10336 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.project.nepantla/.MainActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = RemoteTransitionInfo { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@ea94696, debugName = QuickstepLaunch, filter = null }, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 367 }
+12-11 14:26:45.603 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_FRONT f=MOVE_TO_TOP|FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:26:45.612 I/input_focus( 2091): [Focus request fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:45.631 I/sysui_multi_action( 2091): [319,33,321,27,322,63,325,6208,757,761,758,9,759,4,806,com.project.nepantla,871,com.project.nepantla.MainActivity,904,com.motorola.launcher3,905,0,1320,12,1321,1]
+12-11 14:26:45.639 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:26:45.648 I/input_focus( 2091): [Focus entering fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:26:45.648 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:45.663 I/ImeTracker( 2091): com.project.nepantla:3ecfcc17: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:45.664 I/ImeTracker(16683): com.project.nepantla:3ecfcc17: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:46.782 I/input_interaction( 2091): Interaction with: [fb314bb com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:46.888 D/CoreBackPreview( 2091): Window{672a32a u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@f8330cd, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:26:46.889 D/CoreBackPreview( 2091): Window{672a32a u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@f486d82, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:26:46.904 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4110)/@0x7c06c93 for 672a32a com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:46.905 I/input_focus( 2091): [Focus request 672a32a com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:46.924 I/input_focus( 2091): [Focus leaving fb314bb com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:26:46.925 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:46.936 I/input_focus( 2091): [Focus entering 672a32a com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:26:46.972 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:46.978 I/ImeTracker( 2091): com.project.nepantla:b329cd41: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:46.978 I/ImeTracker(16683): com.project.nepantla:b329cd41: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:48.046 I/input_interaction( 2091): Interaction with: [672a32a com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:48.144 D/CoreBackPreview( 2091): Window{5b2e094 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@49fc1df, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:26:48.145 D/CoreBackPreview( 2091): Window{5b2e094 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@691ae2c, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:26:48.164 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4115)/@0x120c0f5 for 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:48.165 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:48.178 I/input_focus( 2091): [Focus leaving 672a32a com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:26:48.178 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:48.213 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:26:48.213 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:48.215 I/ImeTracker( 2091): com.project.nepantla:24cb60a8: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:48.216 I/ImeTracker(16683): com.project.nepantla:24cb60a8: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:49.505 I/input_interaction( 2091): Interaction with: [5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:49.599 D/CoreBackPreview( 2091): Window{9561ee1 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@8f3f060, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:26:49.600 D/CoreBackPreview( 2091): Window{9561ee1 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@d5ac919, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:26:49.613 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4122)/@0xb436dde for 9561ee1 com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:49.615 I/input_focus( 2091): [Focus request 9561ee1 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:49.634 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:26:49.634 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:49.669 I/input_focus( 2091): [Focus entering 9561ee1 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:26:49.669 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:49.671 I/ImeTracker( 2091): com.project.nepantla:e8dd4406: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:49.672 I/ImeTracker(16683): com.project.nepantla:e8dd4406: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:50.948 I/input_interaction( 2091): Interaction with: [9561ee1 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:26:51.345 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:51.346 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:51.350 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:51.350 E/AppOps  ( 2091): attributionTag  not declared in manifest of com.project.nepantla
+12-11 14:26:52.646 D/CoreBackPreview( 2091): Window{9561ee1 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback null
+12-11 14:26:52.656 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:26:52.688 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=true,pauseBackTasks,0]
+12-11 14:26:52.690 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:26:52.690 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.CHOOSER flg=0x10000001 xflg=0x4 cmp=com.android.intentresolver/.ChooserActivityLauncher clip={text/uri-list hasLabel(0) 2 items: {U(content)} {U(content)}} (has extras)} with LAUNCH_MULTIPLE from uid 10513 (com.project.nepantla) (startActivityAsUser) (sr=243288510) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:26:52.690 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:52.691 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:26:52.692 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,1,0]
+12-11 14:26:52.701 I/ImeTracker( 2091): com.project.nepantla:6aac2958: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:26:52.702 I/ImeTracker(16683): com.project.nepantla:6aac2958: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:26:52.778 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:26:52.779 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:26:53.272 I/sysui_multi_action( 2091): [319,598,322,595,325,6215,757,761,758,7,759,2,806,com.android.intentresolver,871,com.android.intentresolver.ChooserActivityLauncher,904,com.project.nepantla,905,0,945,67,1320,8,1321,5]
+12-11 14:26:53.277 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=CHANGE f=FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:26:55.942 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.SEND_MULTIPLE typ=*/* flg=0xb080001 xflg=0x4 cmp=com.anthropic.claude/.deeplink.DeepLinkActivity clip={text/uri-list hasLabel(0) 2 items: {U(content)} {U(content)}} (has extras)} with LAUNCH_SINGLE_TASK from uid 10513 (com.project.nepantla) (realCallingUid=10156) (startActivityAsCaller) (sr=137848556) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:26:55.948 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,makeInvisible,0]
+12-11 14:26:56.022 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_BACK f=NONE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:26:56.551 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:26:56.552 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:26:56.591 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@a2b6ba1, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:26:56.619 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,2]
+12-11 14:27:05.264 V/WindowManagerShell( 2637): Transition requested (#372): android.os.BinderProxy@cf10741 TransitionRequestInfo { type = TO_FRONT, triggerTask = TaskInfo{userId=0 taskId=31 effectiveUid=10513 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.project.nepantla/.MainActivity } baseActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} origActivity=null realActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=6955104 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=true minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{android.os.BinderProxy@374b94f} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{1c14e6 com.project.nepantla.MainActivity} launchCookies=[android.os.BinderProxy@54718ec] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=10336 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.project.nepantla/.MainActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = RemoteTransitionInfo { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@a372a27, debugName = QuickstepLaunch, filter = null }, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 372 }
+12-11 14:27:05.281 D/WindowManagerShell( 2637): onActivityRestartAttempt: topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity}, wasVisible=false, displayId=0, pipDisplayLayoutState#displayId=0
+12-11 14:27:05.287 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:27:05.288 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:27:05.296 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4188)/@0x112bd8 for 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:05.309 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:05.326 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4193)/@0xbc43dee for 672a32a com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:05.335 I/sysui_multi_action( 2091): [319,85,321,78,322,65,325,6228,757,761,758,9,759,2,806,com.project.nepantla,871,com.project.nepantla.MainActivity,904,com.motorola.launcher3,905,0,1320,12,1321,1]
+12-11 14:27:05.341 V/WindowManager( 2091): Sent Transition (#372) createdAt=12-11 14:27:05.251 via request=TransitionRequestInfo { type = TO_FRONT, triggerTask = TaskInfo{userId=0 taskId=31 effectiveUid=10513 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.project.nepantla/.MainActivity } baseActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} origActivity=null realActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=6955104 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=true minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{3fd472b com.project.nepantla.MainActivity} launchCookies=[android.os.BinderProxy@11de70] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=10336 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.project.nepantla/.MainActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = RemoteTransitionInfo { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@374b925, debugName = QuickstepLaunch, filter = null }, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 372 }
+12-11 14:27:05.342 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_FRONT f=MOVE_TO_TOP|FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:27:05.351 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:27:05.356 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,5]
+12-11 14:27:05.361 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@5dcc2a1, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:27:05.361 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:27:05.362 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:27:05.376 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4199)/@0xbd21cc6 for fb314bb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:05.383 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:27:05.395 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:27:05.412 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:05.427 I/ImeTracker( 2091): com.project.nepantla:e376a016: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:05.429 I/ImeTracker(16683): com.project.nepantla:e376a016: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:05.434 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:27:07.767 I/input_interaction( 2091): Interaction with: [5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:27:07.839 D/CoreBackPreview( 2091): Window{bfaa5ac u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@ee56357, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:27:07.840 D/CoreBackPreview( 2091): Window{bfaa5ac u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@839fe44, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:27:07.853 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4205)/@0x8c22b2d for bfaa5ac com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:07.854 I/input_focus( 2091): [Focus request bfaa5ac com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:07.868 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:27:07.869 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:07.903 I/input_focus( 2091): [Focus entering bfaa5ac com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:27:07.903 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:07.905 I/ImeTracker( 2091): com.project.nepantla:3e5d8d74: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:07.906 I/ImeTracker(16683): com.project.nepantla:3e5d8d74: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:08.667 I/input_interaction( 2091): Interaction with: [bfaa5ac com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:27:09.098 D/CoreBackPreview( 2091): Window{bfaa5ac u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback null
+12-11 14:27:09.110 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:09.136 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:27:09.136 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:09.138 I/ImeTracker( 2091): com.project.nepantla:d83df3f7: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:09.139 I/ImeTracker(16683): com.project.nepantla:d83df3f7: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:09.157 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=true,pauseBackTasks,0]
+12-11 14:27:09.159 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.CHOOSER flg=0x10000001 xflg=0x4 cmp=com.android.intentresolver/.ChooserActivityLauncher clip={text/uri-list hasLabel(0) 2 items: {U(content)} {U(content)}} (has extras)} with LAUNCH_MULTIPLE from uid 10513 (com.project.nepantla) (startActivityAsUser) (sr=243288510) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:27:09.159 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:27:09.161 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,0,0]
+12-11 14:27:09.192 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:27:09.192 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:09.306 I/sysui_multi_action( 2091): [319,157,322,153,325,6232,757,761,758,8,759,2,806,com.android.intentresolver,871,com.android.intentresolver.ChooserActivityLauncher,904,com.project.nepantla,905,0,1320,8,1321,5]
+12-11 14:27:09.308 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=CHANGE f=FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:27:11.148 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.SEND_MULTIPLE typ=*/* flg=0xb080001 xflg=0x4 cmp=com.anthropic.claude/.deeplink.DeepLinkActivity clip={text/uri-list hasLabel(0) 2 items: {U(content)} {U(content)}} (has extras)} with LAUNCH_SINGLE_TASK from uid 10513 (com.project.nepantla) (realCallingUid=10156) (startActivityAsCaller) (sr=228742710) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:27:11.154 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,makeInvisible,0]
+12-11 14:27:11.206 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_BACK f=NONE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:27:11.737 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:27:11.737 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:27:11.933 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@da7c429, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:27:11.941 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,3]
+12-11 14:27:15.290 V/WindowManagerShell( 2637): Transition requested (#377): android.os.BinderProxy@f6e570d TransitionRequestInfo { type = TO_FRONT, triggerTask = TaskInfo{userId=0 taskId=31 effectiveUid=10513 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.project.nepantla/.MainActivity } baseActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} origActivity=null realActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=6971573 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=true minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{android.os.BinderProxy@374b94f} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{18f36c2 com.project.nepantla.MainActivity} launchCookies=[android.os.BinderProxy@54718ec] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=10336 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.project.nepantla/.MainActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = RemoteTransitionInfo { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@8b59cd3, debugName = QuickstepLaunch, filter = null }, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 377 }
+12-11 14:27:15.293 D/WindowManagerShell( 2637): onActivityRestartAttempt: topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity}, wasVisible=false, displayId=0, pipDisplayLayoutState#displayId=0
+12-11 14:27:15.299 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:27:15.301 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:27:15.307 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4254)/@0x293160b for 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:15.316 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:15.318 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:27:15.322 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4258)/@0x1dd4d39 for 672a32a com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:15.322 V/WindowManager( 2091): Sent Transition (#377) createdAt=12-11 14:27:15.282 via request=TransitionRequestInfo { type = TO_FRONT, triggerTask = TaskInfo{userId=0 taskId=31 effectiveUid=10513 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10200000 cmp=com.project.nepantla/.MainActivity } baseActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} topActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} origActivity=null realActivity=ComponentInfo{com.project.nepantla/com.project.nepantla.MainActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=6971573 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=true minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{3fd472b com.project.nepantla.MainActivity} launchCookies=[android.os.BinderProxy@11de70] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=false lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=10336 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.project.nepantla/.MainActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = RemoteTransitionInfo { remoteTransition = android.window.IRemoteTransition$Stub$Proxy@adb7100, debugName = QuickstepLaunch, filter = null }, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 377 }
+12-11 14:27:15.322 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_FRONT f=MOVE_TO_TOP|FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:27:15.344 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:27:15.346 I/sysui_multi_action( 2091): [319,39,321,31,322,65,325,6238,757,761,758,9,759,4,806,com.project.nepantla,871,com.project.nepantla.MainActivity,904,com.motorola.launcher3,905,0,1320,12,1321,1]
+12-11 14:27:15.351 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,7]
+12-11 14:27:15.352 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@f9997fb, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:27:15.353 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:27:15.353 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:27:15.367 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4263)/@0x7d66018 for fb314bb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:15.381 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:27:15.404 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:15.419 I/ImeTracker( 2091): com.project.nepantla:8c2ecb52: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:15.423 I/ImeTracker(16683): com.project.nepantla:8c2ecb52: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:15.428 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:27:16.221 I/input_interaction( 2091): Interaction with: [5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:27:16.277 D/CoreBackPreview( 2091): Window{c3ac1a8 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@864a343, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:27:16.277 D/CoreBackPreview( 2091): Window{c3ac1a8 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@56a1dc0, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:27:16.295 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4270)/@0x5c7ca3e for c3ac1a8 com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:16.297 I/input_focus( 2091): [Focus request c3ac1a8 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:16.310 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:27:16.312 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:16.345 I/input_focus( 2091): [Focus entering c3ac1a8 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:27:16.345 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:16.346 I/ImeTracker( 2091): com.project.nepantla:95eee5da: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:16.347 I/ImeTracker(16683): com.project.nepantla:95eee5da: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:17.122 I/input_interaction( 2091): Interaction with: [c3ac1a8 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:27:17.482 D/CoreBackPreview( 2091): Window{c3ac1a8 u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback null
+12-11 14:27:17.494 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:17.519 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=true,pauseBackTasks,0]
+12-11 14:27:17.521 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.CHOOSER flg=0x10000001 xflg=0x4 cmp=com.android.intentresolver/.ChooserActivityLauncher clip={text/uri-list hasLabel(0) 2 items: {U(content)} {U(content)}} (has extras)} with LAUNCH_MULTIPLE from uid 10513 (com.project.nepantla) (startActivityAsUser) (sr=243288510) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:27:17.521 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=setFocusedWindow]
+12-11 14:27:17.522 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:17.522 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:27:17.523 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,0,0]
+12-11 14:27:17.536 I/ImeTracker( 2091): com.project.nepantla:20878ea1: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:17.538 I/ImeTracker(16683): com.project.nepantla:20878ea1: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:17.555 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:27:17.555 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:17.628 I/sysui_multi_action( 2091): [319,123,322,120,325,6240,757,761,758,8,759,2,806,com.android.intentresolver,871,com.android.intentresolver.ChooserActivityLauncher,904,com.project.nepantla,905,0,1320,8,1321,5]
+12-11 14:27:17.630 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=CHANGE f=FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:27:20.512 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.SEND_MULTIPLE typ=*/* flg=0xb080001 xflg=0x4 cmp=pl.solidexplorer2/pl.solidexplorer.SEDirectoryPicker clip={text/uri-list hasLabel(0) 2 items: {U(content)} {U(content)}} (has extras)} with LAUNCH_SINGLE_TOP from uid 10513 (com.project.nepantla) (realCallingUid=10156) (startActivityAsCaller) (sr=190733306) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:27:20.523 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,makeInvisible,0]
+12-11 14:27:20.579 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_BACK f=NONE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:27:20.906 I/sysui_multi_action( 2091): [319,53,321,46,322,404,325,6243,757,761,758,8,759,1,806,pl.solidexplorer2,871,pl.solidexplorer.SEDirectoryPicker,904,com.project.nepantla,905,0,1320,8,1321,22]
+12-11 14:27:21.081 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:27:21.081 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:27:21.105 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@3853a76, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:27:21.111 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,1]
+12-11 14:27:35.043 I/wm_set_resumed_activity( 2091): [0,com.project.nepantla/.MainActivity,resumeTopActivity - onActivityStateChanged,0]
+12-11 14:27:35.045 I/wm_resume_activity( 2091): [0,243288510,31,com.project.nepantla/.MainActivity,0]
+12-11 14:27:35.057 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4337)/@0x5d93531 for 672a32a com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:35.064 I/input_focus( 2091): [Focus request 672a32a com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:35.068 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:27:35.074 I/wm_on_restart_called(16683): [243288510,com.project.nepantla.MainActivity,performRestart,0]
+12-11 14:27:35.078 I/wm_on_start_called(16683): [243288510,com.project.nepantla.MainActivity,handleStartActivity,4]
+12-11 14:27:35.080 I/wm_on_resume_called(16683): [243288510,com.project.nepantla.MainActivity,RESUME_ACTIVITY,0,0]
+12-11 14:27:35.081 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@6292d08, mPriority=0, mIsAnimationCallback=true, mOverrideBehavior=0}
+12-11 14:27:35.081 I/wm_on_top_resumed_gained_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:27:35.094 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4342)/@0x4c809e for 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:35.101 I/input_focus( 2091): [Focus request 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=UpdateInputWindows]
+12-11 14:27:35.107 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.project.nepantla/com.project.nepantla.MainActivity#4343)/@0x16fac9b for fb314bb com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:35.152 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_FRONT f=MOVE_TO_TOP|FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0}
+12-11 14:27:35.157 W/MotoBatteryCareService( 2091): uid: 10513 pkgName:com.project.nepantla come to foreground
+12-11 14:27:35.173 I/input_focus( 2091): [Focus entering 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:27:35.173 I/input_focus(16683): ViewRootImpl focus=true for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:35.175 I/ImeTracker( 2091): com.project.nepantla:1bb9ca20: onRequestHide at ORIGIN_SERVER reason HIDE_UNSPECIFIED_WINDOW fromUser false userId 0 displayId 0
+12-11 14:27:35.176 I/ImeTracker(16683): com.project.nepantla:1bb9ca20: onCancelled at PHASE_CLIENT_ALREADY_HIDDEN
+12-11 14:27:36.217 I/input_interaction( 2091): Interaction with: [5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:27:36.235 I/input_cancel( 2091): [5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=input channel stole pointer stream]
+12-11 14:27:36.235 I/view_enqueue_input_event(16683): [Motion - Cancel,com.project.nepantla/com.project.nepantla.MainActivity]
+12-11 14:27:36.243 V/WindowManager( 2091):         {WCT{RemoteToken{7cc337a Task{912a16c #31 type=standard A=10513:com.project.nepantla}}} m=TO_BACK f=FLAG_CHANGED_INTERACTIVE pTaskId=-1 leash=Surface(name=Task=31#2168)/@0xfa5d335 sb=Rect(0, 0 - 1220, 2712) eb=Rect(0, 0 - 1220, 2712) epz=Point(1220, 2712) d=0 taskParent=-1 winMode=1 userId=0 ss=1.0 es=1.0},
+12-11 14:27:36.278 I/input_focus( 2091): [Focus leaving 5b2e094 com.project.nepantla/com.project.nepantla.MainActivity,reason=Waiting for window because NO_WINDOW]
+12-11 14:27:36.278 I/input_focus(16683): ViewRootImpl focus=false for com.project.nepantla/com.project.nepantla.MainActivity
+12-11 14:27:36.711 I/wm_pause_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,userLeaving=false,makeInvisible,0]
+12-11 14:27:36.732 I/wm_on_top_resumed_lost_called(16683): [243288510,com.project.nepantla.MainActivity,topStateChangedWhenResumed,0]
+12-11 14:27:36.738 I/wm_on_paused_called(16683): [243288510,com.project.nepantla.MainActivity,performPause,1,0]
+12-11 14:27:36.741 I/wm_add_to_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,completePauseLocked,0]
+12-11 14:27:36.756 I/wm_rm_from_stopping( 2091): [0,243288510,com.project.nepantla/.MainActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:27:36.756 I/wm_stop_activity( 2091): [0,243288510,com.project.nepantla/.MainActivity,0]
+12-11 14:27:36.816 D/CoreBackPreview( 2091): Window{fb314bb u0 com.project.nepantla/com.project.nepantla.MainActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@8137a58, mPriority=-1, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:27:36.838 I/wm_on_stop_called(16683): [243288510,com.project.nepantla.MainActivity,STOP_ACTIVITY_ITEM,2]
+12-11 14:27:59.029 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,77285,4540,2000]
+12-11 14:28:42.268 I/am_cpu  ( 2091): [16683,10513,roject.nepantla,43239,190,40]
+12-11 14:31:19.899 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:31:19.901 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:31:19.902 I/UsbPortManager( 2091): AIDL UsbDataStatus:1
+12-11 14:31:19.903 I/UsbPortManager( 2091): USB port changed: port=UsbPort{id=port0, supportedModes=dual, audio_acc, supportedContaminantProtectionModes=0, supportsEnableContaminantPresenceProtection=false, supportsEnableContaminantPresenceDetection=false, supportsComplianceWarnings=false, supportsPartnerBc12Type=false, supportsPowerProfiles=false, status=UsbPortStatus{connected=true, currentMode=ufp, currentPowerRole=sink, currentDataRole=device, supportedRoleCombinations=[source:host, sink:device], contaminantDetectionStatus=0, contaminantProtectionStatus=0, usbDataStatus=enabled, isPowerTransferLimited=false, powerBrickConnectionStatus=unknown, complianceWarnings=[], plugState=0, displayPortAltModeInfo=null, bc12Type=Unknown,  mPortSinkPowerProfiles={} , mPortSourcePowerProfiles={} , mPartnerSinkPowerProfiles={} , mPartnerSourcePowerProfiles={} , mPortSinkPowerProfileMatches={} , mPortSourcePowerProfileMatches={}, canChangeMode=true, canChangePowerRole=false, canChangeDataRole=false, connectedAtMillis=7222318, lastConnectDurationMillis=0
+12-11 14:31:19.903 I/UsbPortManager( 2091): ClientCallback AIDL V1: port0
+12-11 14:31:19.909 I/UsbService( 2091): Broadcast ACTION_USB_PORT_CHANGED received, setting USB data signal to true
+12-11 14:31:20.813 D/AudioTrack( 1816): INSP: type=audio,case=1,set=0xb4000071fc65c100,stream_type=1,sample_rate=44100,format=0x1,channel_mask=0x1,frame_count=22560,flags=0x0,notification_frames=0,session_id=1513,transfer_type=0,uid=10365,pid=2637,doNotReconnect=1,packageName=com.android.systemui
+12-11 14:31:20.813 D/AudioTrack( 1816): INSP: type=audio,case=1,attributes=1,content_type=4,usage=13,source=-1,flags=0x800
+12-11 14:31:20.813 D/AudioTrack( 1816): set(): streamType 1, sampleRate 44100, format 0x1, channelMask 0x1, frameCount 22560, flags 0, notificationFrames 0, sessionId 1513, transferType 0, uid 10365, pid 2637
+12-11 14:31:20.814 D/APM_AudioPolicyManager( 1585): getOutputForAttrInt() attributes={ Content type: AUDIO_CONTENT_TYPE_SONIFICATION Usage: AUDIO_USAGE_ASSISTANCE_SONIFICATION Source: AUDIO_SOURCE_INVALID Flags: 0x800 Tags:  } stream=AUDIO_STREAM_SYSTEM session 1513 selectedDeviceId 0
+12-11 14:31:20.818 D/AudioTrack( 1816): createTrack_l(281): 0xb4000071fc65c100, mCblk = 0x72fec3e000, mLatency = 639, mAfLatency = 128, frameCount = 22560, mSampleRate = 44100, mFlags = 0, mReqFrameCount = 22560, mNotificationFramesAct = 1881
+12-11 14:31:20.818 D/AudioTrack( 1816): setVolume(281): 0xb4000071fc65c100, left = 1.000000, right = 1.000000
+12-11 14:31:20.818 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:20.819 D/AudioTrack( 1816): setVolume(281): 0xb4000071fc65c100, left = 1.000000, right = 1.000000
+12-11 14:31:20.819 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:20.819 D/AudioTrack( 1816): start(281): 0xb4000071fc65c100, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:20.820 I/AudioFlinger( 1585): createEffect pid 1585, effectClient 0xb4000075c5716eb0, priority 0, sessionId 1513, io 21, factory 0xb400007685704bc0
+12-11 14:31:20.820 I/AudioFlinger_Threads( 1585): createEffect_l() thread 0xb4000077485ba6b0 effect System Listener on session 1513
+12-11 14:31:20.823 I/AudioFlinger_Threads( 1585): createEffect_l() got effect 0x0 on chain 0xb4000074c570f930
+12-11 14:31:20.825 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_startOutputSamplerate() +output = 21  portId = 281 samplerate = 44100 HifiState = 1 stream 1, session 1513
+12-11 14:31:20.825 D/APM_AudioPolicyManager( 1585): startOutput() output 21, stream 1, session 1513
+12-11 14:31:20.825 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c570d630 from thread 0xb4000077485ba6b0 for session 0
+12-11 14:31:20.825 I/AudioFlinger_Threads( 1585): removeEffect_l(): 0xb4000077485ba6b0, effect = 0xb4000075b57067f0, name = DAP
+12-11 14:31:20.825 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c570d630 from thread 0xb4000077485ba6b0 for session 0
+12-11 14:31:20.826 I/AudioFlinger_Threads( 1585): addEffect_ll: 0xb40000774b76b6b0 chain 0xb4000074c5712870 effect 0xb4000075b57067f0,name = DAP
+12-11 14:31:20.827 D/AudioFlinger( 1585): moveEffectChain_ll: successful move of session 0 from srcThread 0xb4000077485fefe8 to dstThread 0xb40000774b7affe8 (1 effects moved, 1 effects started)
+12-11 14:31:20.828 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:20.830 D/AudioPolicyManagerCustomImpl( 1585): getMaxTrackSampleRate 48000
+12-11 14:31:20.832 D/MediaPlayerService( 1816): onAudioDeviceUpdate deviceIds: 3
+12-11 14:31:20.832 D/AudioSystem( 1816): +setParameters(): AudioTrack-Process=1816;AudioTrack-AudioThread=4652 
+12-11 14:31:20.832 D/AudioIEMsController( 1483): routing(+), cur out 0x0 in 0x0, hs 0, bt 0, usb 0, device 0x2, mask 0x1, on 0
+12-11 14:31:20.883 W/AudioTrackShared( 1585): releaseBuffer: dropped wake
+12-11 14:31:20.903 D/AudioFlinger_Threads( 1585): mixer(0xb4000077485ba6b0) throttle begin: ret(16384) deltaMs(2) requires sleep 19 ms, output 21, flag 0x8 device: 0x2
+12-11 14:31:20.965 D/UsbDeviceManager( 2091): push notification:Cargando dispositivo por USB…
+12-11 14:31:20.965 I/notification_enqueue( 2091): [1000,2091,android,32,NULL,-1,Notification(channel=USB shortcut=null contentView=null vibrate=null sound=null tick defaults=0 flags=ONGOING_EVENT|CAN_COLORIZE color=0x00000000 vis=PUBLIC),0,1]
+12-11 14:31:20.968 D/AudioFlinger_Threads( 1585): mixer(0xb4000077485ba6b0) throttle end: throttle time(60), output 21, flag 0x8 device: 0x2
+12-11 14:31:20.974 I/MotoDesktopLog( 4431): [ Tethering ] - ACTION_USB_STATE connected:true configured:false usbCurrentFunctions:0
+12-11 14:31:20.975 I/Tethering( 2734): USB bcast connected:true configured:false rndis:false ncm:false
+12-11 14:31:20.994 I/GH.ConnLoggerV2(27470): Session e148f2bf-883f-4a2a-afcd-77c16ca6f664, event 1, detail OptionalInt.empty, USB_CHARGER_CONNECTED, at 7223405 
+12-11 14:31:20.994 I/GH.ConnLoggerV2(27470): Session e148f2bf-883f-4a2a-afcd-77c16ca6f664, event 2, detail OptionalInt.empty, USB_TRIGGER_CONNECTED, at 7223397 
+12-11 14:31:21.101 I/android.hardware.usb.gadget.aidl-service( 1498): current USB speed is high-speed
+12-11 14:31:21.101 I/UsbDeviceManager( 2091): getUsbSpeedCb speed:2 ,transactionId:101
+12-11 14:31:21.103 I/MotoDesktopLog( 4431): [ Tethering ] - ACTION_USB_STATE connected:true configured:true usbCurrentFunctions:0
+12-11 14:31:21.103 I/Tethering( 2734): USB bcast connected:true configured:true rndis:false ncm:false
+12-11 14:31:21.112 I/GH.ConnLoggerV2(27470): Session e148f2bf-883f-4a2a-afcd-77c16ca6f664, event 3, detail OptionalInt.empty, USB_TRIGGER_CONNECTED_CONFIGURED, at 7223521 
+12-11 14:31:21.169 I/sysui_multi_action( 2091): [757,1501,758,1,793,205,794,0,795,205,796,32,806,android,857,USB,858,1,947,0,1500,0,1688,1]
+12-11 14:31:21.185 D/NotificationListener(22836): onNotificationPosted carry out sbn = StatusBarNotification(pkg=android user=UserHandle{-1} id=32 tag=null key=-1|android|32|null|1000: Notification(channel=USB shortcut=null contentView=null vibrate=null sound=null tick defaults=0 flags=ONGOING_EVENT|CAN_COLORIZE color=0x00000000 vis=PUBLIC))
+12-11 14:31:21.195 D/UsbDeviceManager( 2091): displayed usb bottom
+12-11 14:31:21.209 D/MotoMediaSessionUtils( 2637): addToActiveControllers: it is already added.
+12-11 14:31:21.212 I/wm_create_activity( 2091): [0,104946498,54,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,android.intent.action.MAIN,NULL,NULL,276856832,0]
+12-11 14:31:21.212 D/MotoMediaSessionUtils( 2637): addToActiveControllers: it is already added.
+12-11 14:31:21.213 I/TopTaskTracker(22836): onTaskMovedToFront: (moved taskInfo to front) taskId=54, baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10808000 cmp=com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity }
+12-11 14:31:21.214 V/ActivityTaskManager( 2091): TaskLaunchParamsModifier: phase=3 task=Task{9543890 #54 type=standard A=1000:com.motorola.settings.usbbottom} activity=ActivityRecord{104946498 u0 com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity t-1} display-from-task=0 display-id=0 task-display-area-windowing-mode=1 suggested-display-area=DefaultTaskDisplayArea@20932854(displayId=0) inherit-from-task=fullscreen non-freeform-task-display-area display-area=DefaultTaskDisplayArea@20932854(displayId=0) default-portrait freeform-size-mismatch=Rect(315, 776 - 906, 1996)
+12-11 14:31:21.214 I/ActivityTaskManager( 2091): START u0 {act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10008000 xflg=0x4 cmp=com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} with LAUNCH_SINGLE_TASK from uid 1000 (android) (startActivityAsUser) (BAL_ALLOW_ALLOWLISTED_UID) result code=0
+12-11 14:31:21.214 V/WindowManagerShell( 2637): Transition requested (#385): android.os.BinderProxy@6d597a4 TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=54 effectiveUid=1000 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10808000 cmp=com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity } baseActivity=ComponentInfo{com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} topActivity=ComponentInfo{com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} origActivity=null realActivity=ComponentInfo{com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=7223629 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=false minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{android.os.BinderProxy@9fdb90d} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{c77f0c2 com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=true isActivityStackTransparent=true lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=1000 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = null, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 385 }
+12-11 14:31:21.221 I/wm_restart_activity( 2091): [0,104946498,54,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,0]
+12-11 14:31:21.223 I/wm_set_resumed_activity( 2091): [0,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,realStartActivityLocked - onActivityStateChanged,0]
+12-11 14:31:21.322 I/wm_create_activity( 2091): [0,202232382,55,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,com.motorola.mobiledesktop.action.USB_BOTTOM,NULL,NULL,276856832,0]
+12-11 14:31:21.323 I/wm_pause_activity( 2091): [0,104946498,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,userLeaving=true,pauseBackTasks,0]
+12-11 14:31:21.324 V/ActivityTaskManager( 2091): TaskLaunchParamsModifier: phase=3 task=Task{d3c9dec #55 type=standard A=10238:com.motorola.readyfor.DashBoardDialog nonResizable} activity=ActivityRecord{202232382 u0 com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity t-1} display-area-from-source=DefaultTaskDisplayArea@20932854(displayId=0) display-id=0 task-display-area-windowing-mode=1 suggested-display-area=DefaultTaskDisplayArea@20932854(displayId=0) inherit-from-source=fullscreen non-freeform-task-display-area display-area=DefaultTaskDisplayArea@20932854(displayId=0) default-portrait freeform-size-mismatch=Rect(315, 776 - 906, 1996)
+12-11 14:31:21.324 I/ActivityTaskManager( 2091): START u0 {act=com.motorola.mobiledesktop.action.USB_BOTTOM flg=0x10008000 xflg=0x4 pkg=com.motorola.mobiledesktop cmp=com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity (has extras)} with LAUNCH_SINGLE_TASK from uid 1000 (com.android.settings) (startActivityAsUser) (sr=104946498) (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+12-11 14:31:21.324 I/TopTaskTracker(22836): onTaskMovedToFront: (moved taskInfo to front) taskId=55, baseIntent=Intent { act=com.motorola.mobiledesktop.action.USB_BOTTOM flg=0x10808000 pkg=com.motorola.mobiledesktop cmp=com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity }
+12-11 14:31:21.325 I/TopTaskTracker(22836): onTaskMovedToFront: (removing task list overflow) taskId=55, baseIntent=Intent { act=com.motorola.mobiledesktop.action.USB_BOTTOM flg=0x10808000 pkg=com.motorola.mobiledesktop cmp=com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity }
+12-11 14:31:21.326 I/wm_finish_activity( 2091): [0,104946498,54,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,app-request,0]
+12-11 14:31:21.327 I/wm_on_create_called( 2807): [104946498,com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,performCreate,66,0]
+12-11 14:31:21.341 I/wm_add_to_stopping( 2091): [0,104946498,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,completeFinishing,0]
+12-11 14:31:21.342 I/wm_restart_activity( 2091): [0,202232382,55,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,0]
+12-11 14:31:21.344 I/wm_set_resumed_activity( 2091): [0,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,realStartActivityLocked - onActivityStateChanged,0]
+12-11 14:31:21.421 I/wm_on_create_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,performCreate,53,0]
+12-11 14:31:21.436 I/wm_on_start_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,handleStartActivity,15]
+12-11 14:31:21.444 I/wm_on_resume_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,RESUME_ACTIVITY,8,0]
+12-11 14:31:21.457 I/wm_on_top_resumed_gained_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,topStateChangedWhenResumed,0]
+12-11 14:31:21.459 D/VRI[UsbBottomChooseActivity]( 4431): WindowInsets changed: 1220x2712 statusBars:[0,128,0,0] navigationBars:[0,0,0,68] mandatorySystemGestures:[0,162,0,90] 
+12-11 14:31:21.461 D/CoreBackPreview( 2091): Window{7804420 u0 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity}: Setting back callback OnBackInvokedCallbackInfo{mCallback=android.window.IOnBackInvokedCallback$Stub$Proxy@75824c, mPriority=0, mIsAnimationCallback=false, mOverrideBehavior=0}
+12-11 14:31:21.467 D/WindowManager( 2091): setClientSurface Surface(name=VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419)/@0x4e5179b for 7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity
+12-11 14:31:21.470 I/input_focus( 2091): [Focus request 7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,reason=UpdateInputWindows]
+12-11 14:31:21.471 D/BLASTBufferQueue( 4431): [VRI[UsbBottomChooseActivity]#1](f:0,a:0) constructor()
+12-11 14:31:21.472 D/BLASTBufferQueue( 4431): [VRI[UsbBottomChooseActivity]#1](f:0,a:0) update width=1220 height=2712 format=-2 mTransformHint=0
+12-11 14:31:21.472 I/Surface ( 4431): Creating surface for consumer VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419(BLAST Consumer)pid:4431 with slotExpansion=1 for 64 slots
+12-11 14:31:21.472 I/viewroot_draw_event( 4431): [VRI[UsbBottomChooseActivity]a1b9f37,applyTransactionOnDraw applyImmediately]
+12-11 14:31:21.473 D/Surface ( 4431): [VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419(BLAST Consumer)pid:4431](id:0) Surface::connect
+12-11 14:31:21.480 D/SurfaceFlinger( 1591): updateWinowInfo=1, setFocusedWindow timestamp=6484762855539, windowName=7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity
+12-11 14:31:21.495 D/BLASTBufferQueue( 4431): [VRI[UsbBottomChooseActivity]#1](f:0,a:1) acquireNextBufferLocked size=1220x2712 mFrameNumber=1 applyTransaction=true mTimestamp=6484787031232(auto) mPendingTransactions.size=0 graphicBufferId=19031000088587 transform=0
+12-11 14:31:21.495 I/viewroot_draw_event( 4431): [VRI[UsbBottomChooseActivity]a1b9f37,reportDrawFinished seqId=1]
+12-11 14:31:21.502 I/sysui_multi_action( 2091): [319,305,322,300,325,6484,757,761,758,8,759,2,806,com.motorola.mobiledesktop,871,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,904,com.android.settings,905,0,1320,8,1321,5]
+12-11 14:31:21.503 I/wm_activity_launch_time( 2091): [0,202232382,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,300]
+12-11 14:31:21.503 I/ActivityTaskManager( 2091): Displayed com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity for user 0: +300ms
+12-11 14:31:21.504 V/WindowManager( 2091): Sent Transition (#385) createdAt=12-11 14:31:21.204 via request=TransitionRequestInfo { type = OPEN, triggerTask = TaskInfo{userId=0 taskId=54 effectiveUid=1000 displayId=0 isRunning=true baseIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] flg=0x10808000 cmp=com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity } baseActivity=ComponentInfo{com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} topActivity=ComponentInfo{com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} origActivity=null realActivity=ComponentInfo{com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} realActivityIsAppLockEnabled=false numActivities=1 lastActiveTime=7223629 supportsMultiWindow=true supportsMultiWindowWithoutConstraints=true supportsGlobalFreeform=true resizeMode=1 isResizeable=true isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=false minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{RemoteToken{7f39277 Task{9543890 #54 type=standard A=1000:com.motorola.settings.usbbottom}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 128 - 0, 0) topActivityInfo=ActivityInfo{85fcee4 com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity} launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=false isInteractive=false isVisible=false isVisibleRequested=false isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=true isActivityStackTransparent=true lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 1220, 2712) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=1000 topIntent=Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity } lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = null, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 385 }
+12-11 14:31:21.509 I/SurfaceFlinger( 1591): latchBufferImpl frameNumber 1 for [VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419]
+12-11 14:31:21.528 I/viewroot_draw_event( 4431): [VRI[UsbBottomChooseActivity]a1b9f37,reportDrawFinished seqId=2]
+12-11 14:31:21.535 I/input_focus( 2091): [Focus entering 7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,reason=Window became focusable. Previous reason: NOT_VISIBLE]
+12-11 14:31:21.536 I/input_focus( 4431): ViewRootImpl focus=true for com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity
+12-11 14:31:21.751 D/AudioTrack( 1816): INSP: type=audio,case=1,set=0xb4000071fc656d50,stream_type=5,sample_rate=44100,format=0x1,channel_mask=0x3,frame_count=22560,flags=0x0,notification_frames=0,session_id=1521,transfer_type=0,uid=10365,pid=2637,doNotReconnect=1,packageName=com.android.systemui
+12-11 14:31:21.751 D/AudioTrack( 1816): INSP: type=audio,case=1,attributes=1,content_type=4,usage=5,source=-1,flags=0x800
+12-11 14:31:21.751 D/AudioTrack( 1816): set(): streamType 5, sampleRate 44100, format 0x1, channelMask 0x3, frameCount 22560, flags 0, notificationFrames 0, sessionId 1521, transferType 0, uid 10365, pid 2637
+12-11 14:31:21.752 D/APM_AudioPolicyManager( 1585): getOutputForAttrInt() attributes={ Content type: AUDIO_CONTENT_TYPE_SONIFICATION Usage: AUDIO_USAGE_NOTIFICATION Source: AUDIO_SOURCE_INVALID Flags: 0x800 Tags:  } stream=AUDIO_STREAM_NOTIFICATION session 1521 selectedDeviceId 0
+12-11 14:31:21.755 D/AudioTrack( 1816): createTrack_l(282): 0xb4000071fc656d50, mCblk = 0x72f7803000, mLatency = 617, mAfLatency = 106, frameCount = 22560, mSampleRate = 44100, mFlags = 0, mReqFrameCount = 22560, mNotificationFramesAct = 1881
+12-11 14:31:21.756 D/AudioTrack( 1816): setVolume(282): 0xb4000071fc656d50, left = 1.000000, right = 1.000000
+12-11 14:31:21.756 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:21.759 D/AudioTrack( 1816): setVolume(282): 0xb4000071fc656d50, left = 1.000000, right = 1.000000
+12-11 14:31:21.759 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:21.759 D/AudioTrack( 1816): start(282): 0xb4000071fc656d50, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:21.760 I/AudioFlinger( 1585): createEffect pid 1585, effectClient 0xb4000075c57172d0, priority 0, sessionId 1521, io 21, factory 0xb400007685704bc0
+12-11 14:31:21.760 I/AudioFlinger_Threads( 1585): createEffect_l() thread 0xb4000077485ba6b0 effect Notification Listener on session 1521
+12-11 14:31:21.762 I/AudioFlinger_Threads( 1585): createEffect_l() got effect 0x0 on chain 0xb4000074c570d630
+12-11 14:31:21.763 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_startOutputSamplerate() +output = 21  portId = 282 samplerate = 44100 HifiState = 1 stream 5, session 1521
+12-11 14:31:21.763 D/APM_AudioPolicyManager( 1585): startOutput() output 21, stream 5, session 1521
+12-11 14:31:21.763 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c5712870 from thread 0xb40000774b76b6b0 for session 0
+12-11 14:31:21.763 I/AudioFlinger_Threads( 1585): removeEffect_l(): 0xb40000774b76b6b0, effect = 0xb4000075b57067f0, name = DAP
+12-11 14:31:21.763 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c5712870 from thread 0xb40000774b76b6b0 for session 0
+12-11 14:31:21.764 I/AudioFlinger_Threads( 1585): addEffect_ll: 0xb4000077485ba6b0 chain 0xb4000074c5711990 effect 0xb4000075b57067f0,name = DAP
+12-11 14:31:21.765 D/AudioFlinger( 1585): moveEffectChain_ll: successful move of session 0 from srcThread 0xb40000774b7affe8 to dstThread 0xb4000077485fefe8 (1 effects moved, 1 effects started)
+12-11 14:31:21.766 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:21.770 D/AudioPolicyManagerCustomImpl( 1585): getMaxTrackSampleRate 48000
+12-11 14:31:21.772 D/AudioSystem( 1816): +setParameters(): AudioTrack-Process=1816;AudioTrack-AudioThread=4735 
+12-11 14:31:21.779 D/AudioFlinger( 1585): checkAudioTracks(flags=0x800) with audio track flags updated to 0x800 on audio output 21
+12-11 14:31:21.780 D/AudioTrack( 1816): getTimestamp_l(282): device stall time corrected using current time 6485072846309
+12-11 14:31:21.781 D/MediaPlayerService( 1816): onAudioDeviceUpdate deviceIds: 3
+12-11 14:31:21.823 W/AudioTrackShared( 1585): releaseBuffer: dropped wake
+12-11 14:31:21.828 I/wm_rm_from_stopping( 2091): [0,104946498,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:31:21.828 I/wm_destroy_activity( 2091): [0,104946498,54,com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,finish-imm:idle]
+12-11 14:31:21.840 I/wm_on_destroy_called( 2807): [104946498,com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity,performDestroy,4]
+12-11 14:31:21.843 I/wm_task_removed( 2091): [54,54,0,removeChild, last child = ActivityRecord{104946498 u0 com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity t-1 f}} in Task{9543890 #54 type=standard A=1000:com.motorola.settings.usbbottom}]
+12-11 14:31:21.852 I/SurfaceFlinger( 1591): onHandleDestroyed: layerId=4414, name=ActivityRecord{104946498 u0 com.android.settings/com.motorola.settings.connecteddevice.usb.UsbBottomChooseActivity t54}#4414
+12-11 14:31:21.918 D/AudioTrack( 1816): stop(281): 0xb4000071fc65c100, prior state:STATE_ACTIVE, packageName: com.android.systemui
+12-11 14:31:21.918 D/AudioTrackShared( 1816): this(0xb40000706c695bf0), mCblk(0x72fec3e000), front(50803), mIsOut 1, interrupt() FUTEX_WAKE
+12-11 14:31:21.920 D/AudioTrack( 1816): stop(281): 0xb4000071fc65c100 stop done
+12-11 14:31:22.472 D/AudioTrack( 1816): pause(281): 0xb4000071fc65c100, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:22.507 I/AudioFlinger_Threads( 1585): removeEffect_l(): 0xb4000077485ba6b0, effect = 0xb4000075b5702c90, name = System Listener
+12-11 14:31:22.510 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c570f930 from thread 0xb4000077485ba6b0 for session 1513
+12-11 14:31:22.510 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_stopOutputSamplerate() -output = 21, porId = 281, samplerate = 44100  HifiState = 1,  stream 1, session 1513
+12-11 14:31:22.510 D/APM_AudioPolicyManager( 1585): stopOutput() output 21, stream 1, session 1513
+12-11 14:31:22.515 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.515 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.515 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.515 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.515 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.516 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.516 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.516 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.516 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.518 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.518 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.518 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.518 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.518 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.519 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:22.519 I/BufferQueueProducer( 1591): [VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419](this:0xb400007bf2589660,id:-1,api:0,p:-1,c:1591) queueBuffer: fps=88.08 dur=1010.46 max=22.21 min=10.27
+12-11 14:31:22.582 D/AudioTrack( 1816): stop(282): 0xb4000071fc656d50, prior state:STATE_ACTIVE, packageName: com.android.systemui
+12-11 14:31:22.582 D/AudioTrackShared( 1816): this(0xb40000706c6952f0), mCblk(0x72f7803000), front(35750), mIsOut 1, interrupt() FUTEX_WAKE
+12-11 14:31:22.587 D/AudioTrack( 1816): stop(282): 0xb4000071fc656d50 stop done
+12-11 14:31:23.069 D/AudioTrack( 1816): pause(282): 0xb4000071fc656d50, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:23.078 D/AudioTrack( 1816): pause(282): 0xb4000071fc656d50, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:23.078 D/AudioTrack( 1816): flush(282): 0xb4000071fc656d50, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:23.079 D/AudioTrack( 1816): stop(282): 0xb4000071fc656d50, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:23.097 D/AudioTrack( 1816): stop(282): 0xb4000071fc656d50, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:23.098 D/AudioTrack( 1816): ~AudioTrack(282): 0xb4000071fc656d50
+12-11 14:31:23.098 D/AudioTrack( 1816): stop(282): 0xb4000071fc656d50, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:23.104 D/AudioFlinger( 1585): checkAudioTracks(flags=0x0) with audio track flags updated to 0x0 on audio output 21
+12-11 14:31:23.106 I/AudioFlinger_Threads( 1585): removeEffect_l(): 0xb4000077485ba6b0, effect = 0xb4000075b5707470, name = Notification Listener
+12-11 14:31:23.108 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c570d630 from thread 0xb4000077485ba6b0 for session 1521
+12-11 14:31:23.109 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_stopOutputSamplerate() -output = 21, porId = 282, samplerate = 44100  HifiState = 1,  stream 5, session 1521
+12-11 14:31:23.109 D/APM_AudioPolicyManager( 1585): stopOutput() output 21, stream 5, session 1521
+12-11 14:31:23.110 I/APM_AudioPolicyManager( 1585): getNewOutputDevices io 21 recent device override {AUDIO_DEVICE_OUT_SPEAKER, @:}
+12-11 14:31:23.114 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.114 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.114 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.115 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.115 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.115 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.115 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.115 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.115 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.116 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.116 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:23.116 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.116 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.116 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.117 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.117 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.117 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.117 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.118 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.118 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.118 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:23.118 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:23.118 D/APM_AudioPolicyManager( 1585): [MTK_APM_Output]releaseOutput() 21 portId 282
+12-11 14:31:25.067 D/AudioIEMsController( 1483): routing(+), cur out 0x0 in 0x0, hs 0, bt 0, usb 0, device 0x2, mask 0x1, on 0
+12-11 14:31:25.738 D/AudioTrack( 1816): pause(281): 0xb4000071fc65c100, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:25.738 D/AudioTrack( 1816): flush(281): 0xb4000071fc65c100, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:25.739 D/AudioTrack( 1816): stop(281): 0xb4000071fc65c100, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:25.765 D/AudioTrack( 1816): stop(281): 0xb4000071fc65c100, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:25.766 D/AudioTrack( 1816): ~AudioTrack(281): 0xb4000071fc65c100
+12-11 14:31:25.768 D/AudioTrack( 1816): stop(281): 0xb4000071fc65c100, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:25.773 D/APM_AudioPolicyManager( 1585): [MTK_APM_Output]releaseOutput() 21 portId 281
+12-11 14:31:26.469 D/MotoMediaSessionUtils( 2637): addToActiveControllers: it is already added.
+12-11 14:31:27.069 D/AudioTrack( 1816): INSP: type=audio,case=1,set=0xb4000071fc664830,stream_type=5,sample_rate=44100,format=0x1,channel_mask=0x3,frame_count=22560,flags=0x0,notification_frames=0,session_id=1529,transfer_type=0,uid=10365,pid=2637,doNotReconnect=1,packageName=com.android.systemui
+12-11 14:31:27.069 D/AudioTrack( 1816): INSP: type=audio,case=1,attributes=1,content_type=4,usage=5,source=-1,flags=0x800
+12-11 14:31:27.069 D/AudioTrack( 1816): set(): streamType 5, sampleRate 44100, format 0x1, channelMask 0x3, frameCount 22560, flags 0, notificationFrames 0, sessionId 1529, transferType 0, uid 10365, pid 2637
+12-11 14:31:27.071 D/APM_AudioPolicyManager( 1585): getOutputForAttrInt() attributes={ Content type: AUDIO_CONTENT_TYPE_SONIFICATION Usage: AUDIO_USAGE_NOTIFICATION Source: AUDIO_SOURCE_INVALID Flags: 0x800 Tags:  } stream=AUDIO_STREAM_NOTIFICATION session 1529 selectedDeviceId 0
+12-11 14:31:27.072 I/APM_AudioPolicyManager( 1585): getNewOutputDevices io 21 recent device override {AUDIO_DEVICE_OUT_SPEAKER, @:}
+12-11 14:31:27.077 D/AudioTrack( 1816): createTrack_l(283): 0xb4000071fc664830, mCblk = 0x72f7803000, mLatency = 639, mAfLatency = 128, frameCount = 22560, mSampleRate = 44100, mFlags = 0, mReqFrameCount = 22560, mNotificationFramesAct = 1881
+12-11 14:31:27.078 D/AudioTrack( 1816): setVolume(283): 0xb4000071fc664830, left = 1.000000, right = 1.000000
+12-11 14:31:27.078 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:27.081 D/AudioTrack( 1816): setVolume(283): 0xb4000071fc664830, left = 1.000000, right = 1.000000
+12-11 14:31:27.081 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:27.081 D/AudioTrack( 1816): start(283): 0xb4000071fc664830, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:27.081 I/AudioFlinger( 1585): createEffect pid 1585, effectClient 0xb4000075c5717ff0, priority 0, sessionId 1529, io 21, factory 0xb400007685704bc0
+12-11 14:31:27.082 I/AudioFlinger_Threads( 1585): createEffect_l() thread 0xb4000077485ba6b0 effect Notification Listener on session 1529
+12-11 14:31:27.085 I/AudioFlinger_Threads( 1585): createEffect_l() got effect 0x0 on chain 0xb4000074c5711530
+12-11 14:31:27.088 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_startOutputSamplerate() +output = 21  portId = 283 samplerate = 44100 HifiState = 1 stream 5, session 1529
+12-11 14:31:27.089 D/APM_AudioPolicyManager( 1585): startOutput() output 21, stream 5, session 1529
+12-11 14:31:27.090 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:27.090 D/AudioPolicyManagerCustomImpl( 1585): getMaxTrackSampleRate 48000
+12-11 14:31:27.092 D/AudioFlinger( 1585): checkAudioTracks(flags=0x800) with audio track flags updated to 0x800 on audio output 21
+12-11 14:31:27.092 D/MediaPlayerService( 1816): onAudioDeviceUpdate deviceIds: 3
+12-11 14:31:27.093 D/AudioSystem( 1816): +setParameters(): AudioTrack-Process=1816;AudioTrack-AudioThread=4765 
+12-11 14:31:27.093 D/AudioIEMsController( 1483): routing(+), cur out 0x0 in 0x0, hs 0, bt 0, usb 0, device 0x2, mask 0x1, on 0
+12-11 14:31:27.145 W/AudioTrackShared( 1585): releaseBuffer: dropped wake
+12-11 14:31:27.163 D/AudioFlinger_Threads( 1585): mixer(0xb4000077485ba6b0) throttle begin: ret(16384) deltaMs(4) requires sleep 17 ms, output 21, flag 0x8 device: 0x2
+12-11 14:31:27.182 I/AS.AudioService( 2091): onSubscriptionsChanged()
+12-11 14:31:27.214 I/AS.AudioService( 2091): onSubscriptionsChanged()
+12-11 14:31:27.230 D/AudioFlinger_Threads( 1585): mixer(0xb4000077485ba6b0) throttle end: throttle time(55), output 21, flag 0x8 device: 0x2
+12-11 14:31:27.902 D/AudioTrack( 1816): stop(283): 0xb4000071fc664830, prior state:STATE_ACTIVE, packageName: com.android.systemui
+12-11 14:31:27.902 D/AudioTrackShared( 1816): this(0xb40000706c694e70), mCblk(0x72f7803000), front(37632), mIsOut 1, interrupt() FUTEX_WAKE
+12-11 14:31:27.908 D/AudioTrack( 1816): stop(283): 0xb4000071fc664830 stop done
+12-11 14:31:28.350 D/AudioTrack( 1816): pause(283): 0xb4000071fc664830, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:28.360 D/AudioTrack( 1816): pause(283): 0xb4000071fc664830, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:28.360 D/AudioTrack( 1816): flush(283): 0xb4000071fc664830, prior state:STATE_STOPPED, packageName: com.android.systemui
+12-11 14:31:28.361 D/AudioTrack( 1816): stop(283): 0xb4000071fc664830, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:28.383 D/AudioTrack( 1816): stop(283): 0xb4000071fc664830, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:28.383 D/AudioTrack( 1816): ~AudioTrack(283): 0xb4000071fc664830
+12-11 14:31:28.384 D/AudioTrack( 1816): stop(283): 0xb4000071fc664830, prior state:STATE_FLUSHED, packageName: com.android.systemui
+12-11 14:31:28.387 D/AudioFlinger( 1585): checkAudioTracks(flags=0x0) with audio track flags updated to 0x0 on audio output 21
+12-11 14:31:28.395 I/AudioFlinger_Threads( 1585): removeEffect_l(): 0xb4000077485ba6b0, effect = 0xb4000075b5705b70, name = Notification Listener
+12-11 14:31:28.397 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c5711530 from thread 0xb4000077485ba6b0 for session 1529
+12-11 14:31:28.398 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_stopOutputSamplerate() -output = 21, porId = 283, samplerate = 44100  HifiState = 1,  stream 5, session 1529
+12-11 14:31:28.398 D/APM_AudioPolicyManager( 1585): stopOutput() output 21, stream 5, session 1529
+12-11 14:31:28.399 I/APM_AudioPolicyManager( 1585): getNewOutputDevices io 21 recent device override {AUDIO_DEVICE_OUT_SPEAKER, @:}
+12-11 14:31:28.405 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.405 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.406 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.406 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.406 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.406 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.406 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.407 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.407 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.407 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.407 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:28.407 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.408 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.408 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.408 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.408 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.409 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.409 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.409 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.409 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.409 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:28.409 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:28.409 D/APM_AudioPolicyManager( 1585): [MTK_APM_Output]releaseOutput() 21 portId 283
+12-11 14:31:30.346 D/AudioIEMsController( 1483): routing(+), cur out 0x0 in 0x0, hs 0, bt 0, usb 0, device 0x2, mask 0x1, on 0
+12-11 14:31:30.400 I/input_interaction( 2091): Interaction with: [7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,PointerEventDispatcher0,[Gesture Monitor] swipe-up,[Gesture Monitor] sysui_input_dispatcher], on displayId 0
+12-11 14:31:30.430 I/wm_finish_activity( 2091): [0,202232382,55,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,app-request,0]
+12-11 14:31:30.430 V/WindowManagerShell( 2637): Transition requested (#386): android.os.BinderProxy@817a9b5 TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=55 effectiveUid=10238 displayId=0 isRunning=false baseIntent=Intent { act=com.motorola.mobiledesktop.action.USB_BOTTOM flg=0x10808000 pkg=com.motorola.mobiledesktop cmp=com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity} realActivityIsAppLockEnabled=false numActivities=0 lastActiveTime=7223759 supportsMultiWindow=false supportsMultiWindowWithoutConstraints=false supportsGlobalFreeform=false resizeMode=0 isResizeable=false isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=false minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{android.os.BinderProxy@1936e57} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 0 - 0, 0) topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isInteractive=true isVisible=true isVisibleRequested=true isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=true lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 0, 0) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=1000 topIntent=null lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = null, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 386 }
+12-11 14:31:30.432 I/wm_pause_activity( 2091): [0,202232382,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,userLeaving=false,finish,0]
+12-11 14:31:30.434 I/wm_on_top_resumed_lost_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,topStateChangedWhenResumed,0]
+12-11 14:31:30.435 I/wm_on_paused_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,performPause,0,0]
+12-11 14:31:30.436 I/wm_add_to_stopping( 2091): [0,202232382,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,completeFinishing,0]
+12-11 14:31:30.457 V/WindowManager( 2091): Sent Transition (#386) createdAt=12-11 14:31:30.430 via request=TransitionRequestInfo { type = CLOSE, triggerTask = TaskInfo{userId=0 taskId=55 effectiveUid=10238 displayId=0 isRunning=false baseIntent=Intent { act=com.motorola.mobiledesktop.action.USB_BOTTOM flg=0x10808000 pkg=com.motorola.mobiledesktop cmp=com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity } baseActivity=null topActivity=null origActivity=null realActivity=ComponentInfo{com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity} realActivityIsAppLockEnabled=false numActivities=0 lastActiveTime=7223759 supportsMultiWindow=false supportsMultiWindowWithoutConstraints=false supportsGlobalFreeform=false resizeMode=0 isResizeable=false isAppLocked=false isShowDecorCaptionWindowRequest=false canKillAndRestart=false minWidth=-1 minHeight=-1 defaultMinSize=200 token=WCT{RemoteToken{a2cbf4d Task{d3c9dec #55 type=standard A=10238:com.motorola.readyfor.DashBoardDialog nonResizable}}} topActivityType=1 pictureInPictureParams=null shouldDockBigOverlays=false launchIntoPipHostTaskId=-1 lastParentTaskIdBeforePip=-1 displayCutoutSafeInsets=Rect(0, 0 - 0, 0) topActivityInfo=null launchCookies=[] positionInParent=Point(0, 0) parentTaskId=-1 isFocused=true isInteractive=true isVisible=true isVisibleRequested=true isTopActivityNoDisplay=false isSleeping=false locusId=null displayAreaFeatureId=1 isTopActivityTransparent=false isActivityStackTransparent=true lastNonFullscreenBounds=Rect(315, 776 - 906, 1996) leafTaskBoundsFromOptions= false capturedLink=null capturedLinkTimestamp=0 requestedVisibleTypes=503 topActivityRequestOpenInBrowserEducationTimestamp=0 appCompatTaskInfo=AppCompatTaskInfo { topActivityInSizeCompat=false isLeafTask= true eligibleForLetterboxEducation= false isLetterboxEducationEnabled= false isLetterboxDoubleTapEnabled= false eligibleForUserAspectRatioButton= false topActivityBoundsLetterboxed= false isFromLetterboxDoubleTap= false topActivityLetterboxVerticalPosition= -1 topActivityLetterboxHorizontalPosition= -1 topActivityLetterboxWidth=-1 topActivityLetterboxHeight=-1 topActivityAppBounds=Rect(0, 0 - 0, 0) isUserFullscreenOverrideEnabled=false isSystemFullscreenOverrideEnabled=false hasMinAspectRatioOverride=false topActivityLetterboxBounds=null topNonResizableActivityAspectRatio=-1.0} topActivityMainWindowFrame=null isAppBubble=false callingUid=1000 topIntent=null lastDisplayId=0 startDisplayId=0}, pipChange = null, remoteTransitionInfo = null, displayChanges = null, requestedLocation = null, userChange = null, windowingLayerChange = null, fullscreenRequestChange = null, flags = 0, debugId = 386 }
+12-11 14:31:30.468 I/BufferQueueProducer( 1591): [VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419](this:0xb400007bf2589660,id:-1,api:0,p:-1,c:1591) queueBuffer: fps=0.25 dur=7948.86 max=7939.39 min=9.48
+12-11 14:31:30.483 I/input_focus( 2091): [Focus leaving 7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,reason=setFocusedWindow]
+12-11 14:31:30.483 I/input_focus( 4431): ViewRootImpl focus=false for com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity
+12-11 14:31:30.723 D/VRI[UsbBottomChooseActivity]( 4431): visibilityChanged oldVisibility=true newVisibility=false
+12-11 14:31:30.724 I/wm_rm_from_stopping( 2091): [0,202232382,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,processStoppingAndFinishingActivities,0,true]
+12-11 14:31:30.724 I/wm_destroy_activity( 2091): [0,202232382,55,com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity,finish-imm:idle]
+12-11 14:31:30.732 D/Surface ( 4431): [VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419(BLAST Consumer)pid:4431](id:114f00000001) Surface::disconnect
+12-11 14:31:30.737 I/viewroot_draw_event( 4431): [VRI[UsbBottomChooseActivity]a1b9f37,Not drawing due to not visible. Reason=!mAppVisible && !mForceDecorViewVisibility]
+12-11 14:31:30.738 D/BLASTBufferQueue( 4431): [VRI[UsbBottomChooseActivity]#1](f:0,a:4) destructor()
+12-11 14:31:30.738 D/BufferQueueConsumer( 4431): [VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419(BLAST Consumer)pid:4431](id:114f00000001,api:0,p:-1,c:4431) disconnect
+12-11 14:31:30.749 I/wm_on_stop_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,LIFECYCLER_STOP_ACTIVITY,4]
+12-11 14:31:30.750 I/wm_on_destroy_called( 4431): [202232382,com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity,performDestroy,0]
+12-11 14:31:30.752 D/CoreBackPreview( 2091): Window{7804420 u0 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity}: Setting back callback null
+12-11 14:31:30.759 I/SurfaceFlinger( 1591): onHandleDestroyed: layerId=4422, name=1e5989f ActivityRecordInputSink com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity#4422
+12-11 14:31:30.759 I/wm_task_removed( 2091): [55,55,0,removeChild, last child = ActivityRecord{202232382 u0 com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity t-1 f}} in Task{d3c9dec #55 type=standard A=10238:com.motorola.readyfor.DashBoardDialog nonResizable}]
+12-11 14:31:30.779 I/SurfaceFlinger( 1591): onHandleDestroyed: layerId=4416, name=ActivityRecord{202232382 u0 com.motorola.mobiledesktop/.desktop.usb.UsbBottomChooseActivity t55}#4416
+12-11 14:31:30.779 I/SurfaceFlinger( 1591): onHandleDestroyed: layerId=4418, name=7804420 com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4418
+12-11 14:31:30.779 I/SurfaceFlinger( 1591): onHandleDestroyed: layerId=4419, name=VRI-com.motorola.mobiledesktop/com.motorola.mobiledesktop.desktop.usb.UsbBottomChooseActivity#4419
+12-11 14:31:32.833 D/NotificationListener(22836): key = 0|com.project.nepantla|1001|null|10513 canShowBadge = false
+12-11 14:31:35.187 D/MotoMediaSessionUtils( 2637): addToActiveControllers: it is already added.
+12-11 14:31:36.415 W/MediaPlayer( 8303): See the documentation of setAudioStreamType() for what to use instead with android.media.AudioAttributes to qualify your playback use case
+12-11 14:31:36.505 D/AudioTrack( 1816): INSP: type=audio,case=1,set=0xb4000071fc652010,stream_type=5,sample_rate=44100,format=0x1,channel_mask=0x1,frame_count=22560,flags=0x0,notification_frames=0,session_id=1537,transfer_type=0,uid=10408,pid=8303,doNotReconnect=1,packageName=com.whatsapp
+12-11 14:31:36.505 D/AudioTrack( 1816): set(): streamType 5, sampleRate 44100, format 0x1, channelMask 0x1, frameCount 22560, flags 0, notificationFrames 0, sessionId 1537, transferType 0, uid 10408, pid 8303
+12-11 14:31:36.506 D/APM_AudioPolicyManager( 1585): getOutputForAttrInt() attributes={ Content type: AUDIO_CONTENT_TYPE_UNKNOWN Usage: AUDIO_USAGE_NOTIFICATION Source: AUDIO_SOURCE_INVALID Flags: 0x0 Tags:  } stream=AUDIO_STREAM_NOTIFICATION session 1537 selectedDeviceId 0
+12-11 14:31:36.506 D/AudioFlinger_Threads( 1585): Client defaulted notificationFrames to 7520 for frameCount 22560
+12-11 14:31:36.510 D/AudioTrack( 1816): createTrack_l(284): 0xb4000071fc652010, mCblk = 0x72fec3e000, mLatency = 639, mAfLatency = 128, frameCount = 22560, mSampleRate = 44100, mFlags = 0, mReqFrameCount = 22560, mNotificationFramesAct = 7520
+12-11 14:31:36.510 D/AudioTrack( 1816): setVolume(284): 0xb4000071fc652010, left = 1.000000, right = 1.000000
+12-11 14:31:36.510 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:36.511 D/AudioTrack( 1816): setVolume(284): 0xb4000071fc652010, left = 1.000000, right = 1.000000
+12-11 14:31:36.511 D/AudioTrack( 1816): setVolume: mRelativePercentage:1.000000, left:1.000000, right:1.000000
+12-11 14:31:36.511 D/AudioTrack( 1816): start(284): 0xb4000071fc652010, prior state:STATE_STOPPED, packageName: com.whatsapp
+12-11 14:31:36.511 I/AudioFlinger( 1585): createEffect pid 1585, effectClient 0xb4000075c5717ff0, priority 0, sessionId 1537, io 21, factory 0xb400007685704bc0
+12-11 14:31:36.511 I/AudioFlinger_Threads( 1585): createEffect_l() thread 0xb4000077485ba6b0 effect Notification Listener on session 1537
+12-11 14:31:36.514 I/AudioFlinger_Threads( 1585): createEffect_l() got effect 0x0 on chain 0xb4000074c5710d50
+12-11 14:31:36.516 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_startOutputSamplerate() +output = 21  portId = 284 samplerate = 44100 HifiState = 1 stream 5, session 1537
+12-11 14:31:36.516 D/APM_AudioPolicyManager( 1585): startOutput() output 21, stream 5, session 1537
+12-11 14:31:36.517 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.517 D/AudioPolicyManagerCustomImpl( 1585): getMaxTrackSampleRate 48000
+12-11 14:31:36.519 D/AudioSystem( 1816): +setParameters(): AudioTrack-Process=1816;AudioTrack-AudioThread=4812 
+12-11 14:31:36.519 D/MediaPlayerService( 1816): onAudioDeviceUpdate deviceIds: 3
+12-11 14:31:36.520 D/AudioIEMsController( 1483): routing(+), cur out 0x0 in 0x0, hs 0, bt 0, usb 0, device 0x2, mask 0x1, on 0
+12-11 14:31:36.520 D/AudioTrack( 1816): stop(284): 0xb4000071fc652010, prior state:STATE_ACTIVE, packageName: com.whatsapp
+12-11 14:31:36.520 D/AudioTrackShared( 1816): this(0xb40000706c68c1d0), mCblk(0x72fec3e000), front(0), mIsOut 1, interrupt() FUTEX_WAKE
+12-11 14:31:36.521 D/AudioTrack( 1816): stop(284): 0xb4000071fc652010 stop done
+12-11 14:31:36.562 D/AudioTrack( 1816): pause(284): 0xb4000071fc652010, prior state:STATE_STOPPED, packageName: com.whatsapp
+12-11 14:31:36.599 D/AudioFlinger_Threads( 1585): mixer(0xb4000077485ba6b0) throttle begin: ret(16384) deltaMs(5) requires sleep 16 ms, output 21, flag 0x8 device: 0x2
+12-11 14:31:36.677 I/AudioFlinger_Threads( 1585): removeEffect_l(): 0xb4000077485ba6b0, effect = 0xb4000075b5705b70, name = Notification Listener
+12-11 14:31:36.680 I/AudioFlinger_Threads( 1585): removeEffectChain_l() 0xb4000074c5710d50 from thread 0xb4000077485ba6b0 for session 1537
+12-11 14:31:36.681 D/AudioPolicyManagerCustomImpl( 1585): hifiAudio_stopOutputSamplerate() -output = 21, porId = 284, samplerate = 44100  HifiState = 1,  stream 5, session 1537
+12-11 14:31:36.681 D/APM_AudioPolicyManager( 1585): stopOutput() output 21, stream 5, session 1537
+12-11 14:31:36.681 I/APM_AudioPolicyManager( 1585): getNewOutputDevices io 21 recent device override {AUDIO_DEVICE_OUT_SPEAKER, @:}
+12-11 14:31:36.685 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.685 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.686 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.686 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.686 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.686 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.686 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.686 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.687 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.688 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.688 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.688 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.688 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.689 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:36.689 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_DEFAULT, using default
+12-11 14:31:36.689 W/APM::AudioPolicyEngine/ProductStrategy( 1585): getVolumeGroupForStreamType: no volume group for AUDIO_STREAM_BLUETOOTH_SCO, using default
+12-11 14:31:38.718 D/AudioIEMsController( 1483): routing(+), cur out 0x0 in 0x0, hs 0, bt 0, usb 0, device 0x2, mask 0x1, on 0
+12-11 14:31:46.502 D/AudioTrack( 1816): pause(284): 0xb4000071fc652010, prior state:STATE_STOPPED, packageName: com.whatsapp
+12-11 14:31:46.502 D/AudioTrack( 1816): flush(284): 0xb4000071fc652010, prior state:STATE_STOPPED, packageName: com.whatsapp
+12-11 14:31:46.504 D/AudioTrack( 1816): stop(284): 0xb4000071fc652010, prior state:STATE_FLUSHED, packageName: com.whatsapp
+12-11 14:31:46.525 D/AudioTrack( 1816): stop(284): 0xb4000071fc652010, prior state:STATE_FLUSHED, packageName: com.whatsapp
+12-11 14:31:46.526 D/AudioTrack( 1816): ~AudioTrack(284): 0xb4000071fc652010
+12-11 14:31:46.530 D/AudioTrack( 1816): stop(284): 0xb4000071fc652010, prior state:STATE_FLUSHED, packageName: com.whatsapp
+12-11 14:31:46.532 D/APM_AudioPolicyManager( 1585): [MTK_APM_Output]releaseOutput() 21 portId 284

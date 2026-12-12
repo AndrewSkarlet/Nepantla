@@ -1,0 +1,31 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T13:58:22.485-06:00 · fin 2026-12-11T13:59:50.572-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit 4b670c3
+LGE LM-G820 · Android 14 (SDK 34)
+Motor al empezar: NEPANTLA_CORE
+Canción al empezar: 1, 2, 3 (feat. Jason Derulo & De La Ghetto) — Sofia Reyes feat. Jason Derulo & De La Ghetto
+Duración 88090 ms · eventos 6 (0 errores, 0 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=44100 · bits=16 · canales=2 · duracion_ms=201532 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=4b670c3
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=44100 · salida_hz=44100 · motor_interno=No disponible · nota=Perfil eficiente: Core entrega 44100 Hz y Android convierte a su mezclador
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 33) · frecuencia_solicitada_hz=44100 · frecuencia_aceptada_hz=44100 · formato_solicitado=ENTERO_16 · formato_aceptado=ENTERO_16 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=1768 · capacidad_bufer_frames=3536 · latencia_estimada_ms=80.18140589569161 · modo_rendimiento=AHORRO_DE_ENERGIA
+transiciones: siguiente=NINGUNA · ms_preparacion=No disponible · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=44100 · bits=16 · canales=2 · duracion_ms=201532 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=4b670c3
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=44100 · salida_hz=44100 · motor_interno=No disponible · nota=Perfil eficiente: Core entrega 44100 Hz y Android convierte a su mezclador
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 33) · frecuencia_solicitada_hz=44100 · frecuencia_aceptada_hz=44100 · formato_solicitado=ENTERO_16 · formato_aceptado=ENTERO_16 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=1768 · capacidad_bufer_frames=3536 · latencia_estimada_ms=80.18140589569161 · modo_rendimiento=AHORRO_DE_ENERGIA
+transiciones: siguiente=NINGUNA · ms_preparacion=No disponible · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (6) ==
+      30 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core · «1, 2, 3 (feat. Jason Derulo & De La Ghetto) — Sofia Reyes feat. Jason Derulo & De La Ghetto»
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Audífonos con cable · AUDIFONOS_CABLE conectado
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+   88085 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario

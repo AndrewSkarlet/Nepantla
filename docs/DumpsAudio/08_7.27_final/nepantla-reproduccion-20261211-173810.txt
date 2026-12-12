@@ -1,0 +1,61 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T17:38:10.999-06:00 · fin 2026-12-11T17:39:04.325-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit 1aedf90
+LGE LM-G820 · Android 14 (SDK 34)
+Motor al empezar: NEPANTLA_CORE
+Canción al empezar: SERPIENTE — Junior H
+Duración 53328 ms · eventos 36 (1 errores, 3 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=226966 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=1aedf90
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=384000 · motor_interno=libsoxr 0.1.3 (cr32) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 109) · frecuencia_solicitada_hz=384000 · frecuencia_aceptada_hz=384000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=15362 · capacidad_bufer_frames=30724 · latencia_estimada_ms=80.01041666666667 · modo_rendimiento=NINGUNO
+transiciones: siguiente=LISTA · ms_preparacion=13 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=226966 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=1aedf90
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal · calidad=MUY_ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=48000 · motor_interno=No disponible · nota=El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+salida: backend=AAudio nativo · dispositivo=Altavoz · BOCINA_INTERNA (id 3) · frecuencia_solicitada_hz=48000 · frecuencia_aceptada_hz=48000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=480 · capacidad_bufer_frames=3840 · latencia_estimada_ms=80 · modo_rendimiento=BAJA_LATENCIA
+transiciones: siguiente=LISTA · ms_preparacion=5 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (36) ==
+      32 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core · «SERPIENTE — Junior H»
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Audífonos con cable · AUDIFONOS_CABLE conectado
+      52 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+   41037 ms  INFO        SISTEMA    Core REPRODUCCION  PAUSA_SISTEMA: Pausa (AUDIFONOS_DESCONECTADOS)
+   41073 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+   42541 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_DESCONECTADO: Audífonos con cable · AUDIFONOS_CABLE desconectado
+   42545 ms  INFO        USUARIO    Core REPRODUCCION  REANUDACION_USUARIO: Reproducir (USUARIO)
+   42580 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_REANUDADA: Reanudada
+   42580 ms  ADVERTENCIA MOTOR      Core SALIDA        SUBDESBORDAMIENTO_SISTEMA: AAudio reporta 1 subdesbordamientos nuevos
+   42580 ms  ERROR       MOTOR      Core SALIDA        ERROR_SALIDA: El dispositivo de salida se desconectó
+   42580 ms  ADVERTENCIA MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 27 del motor terminó (SALIDA_DESCONECTADA)
+   42580 ms  ADVERTENCIA AUTOMATICO Core SALIDA        RECUPERACION_SALIDA: La salida de audio se perdió; se reabre en 140880 ms
+   42658 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB
+   42658 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   42658 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 28 con AAudio nativo
+   42658 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   42658 ms  INFO        AUTOMATICO Core SALIDA        DISPOSITIVO_SALIDA: Salida: Altavoz (Android: «LM-G820», tipo BOCINA_INTERNA 2)
+   42911 ms  INFO        MOTOR      Core SALIDA        PLAN_RECIBIDO: Plan de salida recibido tras 27 ms de espera
+   42911 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   42911 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   42911 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   42911 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   42911 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+   42911 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   42911 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+   42911 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 140880 ms (recorte de 0 frames)
+   42911 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 140880 ms
+   42911 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   42911 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 140880 ms lista en 290 ms (posicionar y decodificar 288 ms, rellenar el búfer 1 ms)
+   43176 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   43176 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 5 ms (flac; 1.5 s decodificados)
+   51814 ms  INFO        USUARIO    Core REPRODUCCION  PAUSA_USUARIO: Pausa (USUARIO)
+   51914 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+   53324 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario

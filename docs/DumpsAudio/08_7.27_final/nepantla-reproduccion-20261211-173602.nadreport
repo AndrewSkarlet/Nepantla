@@ -1,0 +1,5470 @@
+{
+  "schema_version": 5,
+  "tipo": "NEPANTLA_DIAGNOSTICO_REPRODUCCION",
+  "inicio": "2026-12-11T17:36:02.174-06:00",
+  "zona_horaria": "America\/Mexico_City",
+  "aplicacion": {
+    "paquete": "com.project.nepantla",
+    "version": "0.0.1 Alpha",
+    "version_interfaz": "0.10.0",
+    "codigo_version": 1,
+    "tipo_compilacion": "debug",
+    "commit_git": "1aedf90",
+    "version_motor": "0.6.0",
+    "version_media3": "1.11.1"
+  },
+  "dispositivo": {
+    "fabricante": "LGE",
+    "modelo": "LM-G820",
+    "dispositivo": "alphaplus_lao_com",
+    "android": "14",
+    "sdk": 34,
+    "compilacion_rom": "lineage_alphaplus-userdebug 14 AP2A.240905.003 e06c967f7b",
+    "abis": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "armeabi"
+    ]
+  },
+  "audio_android": {
+    "frecuencia_salida_nativa": 48000,
+    "frames_por_bufer_nativo": 480,
+    "reproducciones_activas": [
+      {
+        "uso": "MEDIA",
+        "uso_codigo": 1,
+        "contenido": "UNKNOWN",
+        "dispositivo_id": null
+      }
+    ],
+    "dispositivos_salida": [
+      {
+        "tipo": "AURICULAR_INTERNO",
+        "nombre": "Auricular",
+        "frecuencias": [
+          48000
+        ],
+        "canales": [
+          1
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      },
+      {
+        "tipo": "BOCINA_INTERNA",
+        "nombre": "Altavoz",
+        "frecuencias": [
+          48000
+        ],
+        "canales": [
+          2
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      },
+      {
+        "tipo": "TELEFONIA",
+        "nombre": "Salida de audio",
+        "frecuencias": [
+          8000,
+          16000
+        ],
+        "canales": [
+          1,
+          2
+        ],
+        "codificaciones": [
+          "PCM_16"
+        ]
+      }
+    ]
+  },
+  "privacidad": {
+    "nombres_incluidos": true,
+    "rutas_incluidas": false,
+    "audio_incluido": false,
+    "nombres_de_dispositivos_incluidos": true
+  },
+  "motor_inicial": "NEPANTLA_CORE",
+  "cancion": {
+    "titulo": "ROCKSTAR",
+    "artista": "Junior H",
+    "media_id": "577"
+  },
+  "posicion_inicial_ms": 18276,
+  "fin": "2026-12-11T17:37:32.647-06:00",
+  "motor_final": "NEPANTLA_CORE",
+  "instantanea_inicial": {
+    "motor_activo": "NEPANTLA_CORE",
+    "transiciones": {
+      "siguiente": "LISTA",
+      "ms_preparacion": 3,
+      "ultima_tipo": null,
+      "ultima_continuidad": null,
+      "ultima_bit_perfecta": null,
+      "ultima_corte_ms": null,
+      "ultima_subdesbordamientos": null,
+      "metadatos_gapless": "NO_DISPONIBLES",
+      "retardo_codificador_frames": null,
+      "relleno_codificador_frames": null
+    },
+    "sesion_motor": 14,
+    "estado_motor": "REPRODUCIENDO",
+    "archivo": {
+      "contenedor": "FLAC",
+      "codec": "flac",
+      "frecuencia_hz": 48000,
+      "bits": 24,
+      "canales": 2,
+      "duracion_ms": 168683,
+      "formato_muestra": "ENTERO_32"
+    },
+    "decodificador": {
+      "nombre": "Symphonia",
+      "version": "0.6.1",
+      "codec": "flac",
+      "formato_pcm": "Decodificado como ENTERO_32 → Float64",
+      "precision_interna": "FLOTANTE_64"
+    },
+    "motor": {
+      "nombre": "Nepantla Core",
+      "version": "0.6.0",
+      "version_interfaz": "0.10.0",
+      "commit": "1aedf90"
+    },
+    "remuestreador": {
+      "solicitado": "SOXR",
+      "activo": false,
+      "estado": "NO_NECESARIO",
+      "algoritmo": "SoXr · calidad alta (20 bits) · fase lineal",
+      "calidad": "ALTA",
+      "fase": "LINEAL",
+      "filtro_empinado": false,
+      "entrada_hz": 48000,
+      "salida_hz": 48000,
+      "motor_interno": null,
+      "nota": "Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador"
+    },
+    "salida": {
+      "backend": "AAudio nativo",
+      "dispositivo": "Altavoz · BOCINA_INTERNA (id 3)",
+      "frecuencia_solicitada_hz": 48000,
+      "frecuencia_aceptada_hz": 48000,
+      "formato_solicitado": "ENTERO_16",
+      "formato_aceptado": "ENTERO_16",
+      "canales": 2,
+      "modo": "COMPARTIDO",
+      "exclusivo_pedido": false,
+      "exclusivo_real": false,
+      "rafaga_frames": 1922,
+      "capacidad_bufer_frames": 3844,
+      "latencia_estimada_ms": 80.08333333333333,
+      "modo_rendimiento": "AHORRO_DE_ENERGIA"
+    }
+  },
+  "instantanea_final": {
+    "motor_activo": "NEPANTLA_CORE",
+    "transiciones": {
+      "siguiente": "LISTA",
+      "ms_preparacion": 3,
+      "ultima_tipo": null,
+      "ultima_continuidad": null,
+      "ultima_bit_perfecta": null,
+      "ultima_corte_ms": null,
+      "ultima_subdesbordamientos": null,
+      "metadatos_gapless": "NO_DISPONIBLES",
+      "retardo_codificador_frames": null,
+      "relleno_codificador_frames": null
+    },
+    "sesion_motor": 26,
+    "estado_motor": "REPRODUCIENDO",
+    "archivo": {
+      "contenedor": "FLAC",
+      "codec": "flac",
+      "frecuencia_hz": 48000,
+      "bits": 24,
+      "canales": 2,
+      "duracion_ms": 226966,
+      "formato_muestra": "ENTERO_32"
+    },
+    "decodificador": {
+      "nombre": "Symphonia",
+      "version": "0.6.1",
+      "codec": "flac",
+      "formato_pcm": "Decodificado como ENTERO_32 → Float64",
+      "precision_interna": "FLOTANTE_64"
+    },
+    "motor": {
+      "nombre": "Nepantla Core",
+      "version": "0.6.0",
+      "version_interfaz": "0.10.0",
+      "commit": "1aedf90"
+    },
+    "remuestreador": {
+      "solicitado": "SOXR",
+      "activo": false,
+      "estado": "NO_NECESARIO",
+      "algoritmo": "SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal",
+      "calidad": "MUY_ALTA",
+      "fase": "LINEAL",
+      "filtro_empinado": false,
+      "entrada_hz": 48000,
+      "salida_hz": 48000,
+      "motor_interno": null,
+      "nota": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador"
+    },
+    "salida": {
+      "backend": "AAudio nativo",
+      "dispositivo": "Altavoz · BOCINA_INTERNA (id 3)",
+      "frecuencia_solicitada_hz": 48000,
+      "frecuencia_aceptada_hz": 48000,
+      "formato_solicitado": "ENTERO_32",
+      "formato_aceptado": "ENTERO_32",
+      "canales": 2,
+      "modo": "COMPARTIDO",
+      "exclusivo_pedido": false,
+      "exclusivo_real": false,
+      "rafaga_frames": 480,
+      "capacidad_bufer_frames": 3840,
+      "latencia_estimada_ms": 80,
+      "modo_rendimiento": "BAJA_LATENCIA"
+    }
+  },
+  "estadisticas_grabacion": {
+    "duracion_ms": 90476,
+    "eventos_descartados": 0,
+    "advertencias_o_errores_descartados": 0,
+    "informativos_desplazados": 0,
+    "fallos_de_escritura": 0,
+    "capacidad_cola": 2000,
+    "recuperado": false,
+    "eventos_guardados": 217,
+    "lineas_ilegibles": 0,
+    "eventos_info": 217,
+    "eventos_advertencia": 0,
+    "eventos_error": 0
+  },
+  "eventos": [
+    {
+      "t_ms": 23,
+      "origen": "APLICACION",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "GRABACION",
+      "codigo": "GRABACION_INICIADA",
+      "descripcion": "Empieza la grabación con Nepantla Core",
+      "datos": {
+        "cancion": {
+          "titulo": "ROCKSTAR",
+          "artista": "Junior H",
+          "media_id": "577",
+          "archivo": "02 - ROCKSTAR.flac"
+        }
+      }
+    },
+    {
+      "t_ms": 44,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Auricular · AURICULAR_INTERNO conectado",
+      "datos": {
+        "tipo": "AURICULAR_INTERNO",
+        "tipo_codigo": 1,
+        "nombre": "LM-G820",
+        "nombre_mostrado": "Auricular",
+        "id": 2,
+        "frecuencias": [
+          48000
+        ]
+      }
+    },
+    {
+      "t_ms": 44,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Altavoz · BOCINA_INTERNA conectado",
+      "datos": {
+        "tipo": "BOCINA_INTERNA",
+        "tipo_codigo": 2,
+        "nombre": "LM-G820",
+        "nombre_mostrado": "Altavoz",
+        "id": 3,
+        "frecuencias": [
+          48000
+        ]
+      }
+    },
+    {
+      "t_ms": 44,
+      "origen": "SISTEMA",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "DISPOSITIVO",
+      "codigo": "DISPOSITIVO_CONECTADO",
+      "descripcion": "Salida de audio · TELEFONIA conectado",
+      "datos": {
+        "tipo": "TELEFONIA",
+        "tipo_codigo": 18,
+        "nombre": "LM-G820",
+        "nombre_mostrado": "Salida de audio",
+        "id": 11,
+        "frecuencias": [
+          8000,
+          16000
+        ]
+      }
+    },
+    {
+      "t_ms": 2993,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "PAUSA_USUARIO",
+      "descripcion": "Pausa (USUARIO)",
+      "datos": {
+        "motivo": "USUARIO",
+        "posicion_ms": 21160
+      }
+    },
+    {
+      "t_ms": 3209,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 14,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_PAUSADA",
+      "descripcion": "En pausa",
+      "datos": {
+        "t_motor_ms": 63497,
+        "token_pista": 27,
+        "motor": {
+          "posicion_ms": 21240
+        }
+      }
+    },
+    {
+      "t_ms": 5275,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REINICIO_SESION",
+      "descripcion": "Se reinicia la pista actual (CAMBIO_DE_SALIDA: MEZCLADOR → MEZCLADOR)",
+      "datos": {
+        "motivo": "CAMBIO_DE_SALIDA: MEZCLADOR → MEZCLADOR",
+        "posicion_ms": 21240
+      }
+    },
+    {
+      "t_ms": 5276,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 5286,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 14,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 14 del motor terminó (CAMBIO_DE_SALIDA: MEZCLADOR → MEZCLADOR)",
+      "datos": {
+        "sesion_motor": 14,
+        "motivo": "CAMBIO_DE_SALIDA: MEZCLADOR → MEZCLADOR",
+        "estado": "EN_PAUSA",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 14,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 65789,
+        "token_pista": 27
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 15 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 65814,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 65814,
+        "token_pista": 29,
+        "motor": {
+          "bytes": 40680225,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_PAUSADA",
+      "descripcion": "En pausa",
+      "datos": {
+        "t_motor_ms": 65816,
+        "token_pista": 29,
+        "motor": {
+          "posicion_ms": 0
+        }
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 65818,
+        "token_pista": 29,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 65818,
+        "token_pista": 29,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8096824,
+          "duracion_ms": 168683,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 65818,
+        "token_pista": 29,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 5319,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 65818,
+        "token_pista": 29,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8096824,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 5320,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 65818,
+        "token_pista": 29
+      }
+    },
+    {
+      "t_ms": 5320,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 65818,
+        "token_pista": 29,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 5905,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "REANUDACION_USUARIO",
+      "descripcion": "Reproducir (USUARIO)",
+      "datos": {
+        "motivo": "USUARIO",
+        "posicion_ms": 21242
+      }
+    },
+    {
+      "t_ms": 5944,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz",
+      "datos": {
+        "t_motor_ms": 65846,
+        "token_pista": 29,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP"
+          ],
+          "reutilizado": false,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 5944,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Búsqueda a 21240 ms (recorte de 0 frames)",
+      "datos": {
+        "t_motor_ms": 65847,
+        "token_pista": 29
+      }
+    },
+    {
+      "t_ms": 5944,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA",
+      "descripcion": "Reproducción desde 21240 ms",
+      "datos": {
+        "t_motor_ms": 65898,
+        "token_pista": 29,
+        "motor": {
+          "ms": 21240
+        }
+      }
+    },
+    {
+      "t_ms": 5944,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 65898,
+        "token_pista": 29,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 5944,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "BUSQUEDA_COMPLETADA",
+      "descripcion": "Búsqueda a 21240 ms lista en 83 ms (posicionar y decodificar 82 ms, rellenar el búfer 1 ms)",
+      "datos": {
+        "t_motor_ms": 65899,
+        "token_pista": 29,
+        "motor": {
+          "bufer_frames": 24000,
+          "ms": 21240,
+          "ms_posicionar": 82,
+          "ms_rellenar": 1,
+          "ms_total": 83
+        }
+      }
+    },
+    {
+      "t_ms": 5944,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_REANUDADA",
+      "descripcion": "Reanudada",
+      "datos": {
+        "t_motor_ms": 66406,
+        "token_pista": 29,
+        "motor": {
+          "posicion_ms": 21240
+        }
+      }
+    },
+    {
+      "t_ms": 6218,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 66462,
+        "token_pista": 30,
+        "motor": {
+          "extension": "flac",
+          "token": 30
+        }
+      }
+    },
+    {
+      "t_ms": 6218,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 10 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 66472,
+        "token_pista": 30,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 10,
+          "segundos_tramo": 1.5,
+          "token": 30
+        }
+      }
+    },
+    {
+      "t_ms": 8747,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 8753,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "SERPIENTE",
+          "artista": "Junior H",
+          "media_id": "584",
+          "archivo": "03 - SERPIENTE.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "577"
+      }
+    },
+    {
+      "t_ms": 8785,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 15 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 15,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 15,
+      "pista": "577",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 69266,
+        "token_pista": 29
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 16 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 69282,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 69282,
+        "token_pista": 31,
+        "motor": {
+          "bytes": 54193425,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10894392,
+          "duracion_ms": 226966,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10894392,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 69283,
+        "token_pista": 31,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 69287,
+        "token_pista": 31,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 8805,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 69288,
+        "token_pista": 31,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 9080,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 9085,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "LA CHERRY",
+          "artista": "Junior H",
+          "media_id": "563",
+          "archivo": "04 - LA CHERRY.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "584"
+      }
+    },
+    {
+      "t_ms": 9099,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 16 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 16,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 69322,
+        "token_pista": 32,
+        "motor": {
+          "extension": "flac",
+          "token": 32
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 69326,
+        "token_pista": 32,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 32
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 16,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 69589,
+        "token_pista": 31
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 17 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 69606,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 69606,
+        "token_pista": 33,
+        "motor": {
+          "bytes": 50607242,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10217663,
+          "duracion_ms": 212867,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10217663,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 69607,
+        "token_pista": 33,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 69611,
+        "token_pista": 33,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 9140,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 69611,
+        "token_pista": 33,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 9414,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 69656,
+        "token_pista": 34,
+        "motor": {
+          "extension": "flac",
+          "token": 34
+        }
+      }
+    },
+    {
+      "t_ms": 9414,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 69660,
+        "token_pista": 34,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 34
+        }
+      }
+    },
+    {
+      "t_ms": 9440,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 9445,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "MIÉNTELE",
+          "artista": "Junior H",
+          "media_id": "590",
+          "archivo": "05 - MIÉNTELE.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "563"
+      }
+    },
+    {
+      "t_ms": 9461,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 17 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 17,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 17,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 69949,
+        "token_pista": 33
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 18 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 69963,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 69963,
+        "token_pista": 35,
+        "motor": {
+          "bytes": 42962355,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8484280,
+          "duracion_ms": 176755,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8484280,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 69964,
+        "token_pista": 35,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 69965,
+        "token_pista": 35,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 9493,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 69970,
+        "token_pista": 35,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 9756,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 9762,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "Y LLORO",
+          "artista": "Junior H",
+          "media_id": "569",
+          "archivo": "06 - Y LLORO.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "590"
+      }
+    },
+    {
+      "t_ms": 9780,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 18 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 18,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 70011,
+        "token_pista": 36,
+        "motor": {
+          "extension": "flac",
+          "token": 36
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 70015,
+        "token_pista": 36,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 36
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 18,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 70265,
+        "token_pista": 35
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 19 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 70286,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 70286,
+        "token_pista": 37,
+        "motor": {
+          "bytes": 42326778,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8592952,
+          "duracion_ms": 179019,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8592952,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 70287,
+        "token_pista": 37,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 9812,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 70292,
+        "token_pista": 37,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 10027,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 10034,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "LAS NOCHES",
+          "artista": "Junior H",
+          "media_id": "588",
+          "archivo": "07 - LAS NOCHES.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "569"
+      }
+    },
+    {
+      "t_ms": 10049,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 19 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 19,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": null,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 70333,
+        "token_pista": 38,
+        "motor": {
+          "extension": "flac",
+          "token": 38
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 5 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 70340,
+        "token_pista": 38,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 5,
+          "segundos_tramo": 1.5,
+          "token": 38
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 19,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 70536,
+        "token_pista": 37
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 20 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 70554,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 70554,
+        "token_pista": 39,
+        "motor": {
+          "bytes": 51586656,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 70555,
+        "token_pista": 39,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 70555,
+        "token_pista": 39,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10862648,
+          "duracion_ms": 226305,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 70555,
+        "token_pista": 39,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 70555,
+        "token_pista": 39,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10862648,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 70555,
+        "token_pista": 39
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 70555,
+        "token_pista": 39,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 70556,
+        "token_pista": 39,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 70557,
+        "token_pista": 39,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 10084,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 70558,
+        "token_pista": 39,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 10256,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 10260,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "TRES BOTELLAS",
+          "artista": "Junior H",
+          "media_id": "572",
+          "archivo": "08 - TRES BOTELLAS.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "588"
+      }
+    },
+    {
+      "t_ms": 10288,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 20 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 20,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": null,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 70601,
+        "token_pista": 40,
+        "motor": {
+          "extension": "flac",
+          "token": 40
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 70605,
+        "token_pista": 40,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 40
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 20,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 70765,
+        "token_pista": 39
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 21 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 70781,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 70781,
+        "token_pista": 41,
+        "motor": {
+          "bytes": 39067969,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 7807416,
+          "duracion_ms": 162654,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 7807416,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 70782,
+        "token_pista": 41,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 70784,
+        "token_pista": 41,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 10322,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 70785,
+        "token_pista": 41,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 10602,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "580",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 70844,
+        "token_pista": 42,
+        "motor": {
+          "extension": "flac",
+          "token": 42
+        }
+      }
+    },
+    {
+      "t_ms": 10602,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "580",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 70847,
+        "token_pista": 42,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 42
+        }
+      }
+    },
+    {
+      "t_ms": 11615,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 11621,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "LAS NOCHES",
+          "artista": "Junior H",
+          "media_id": "588",
+          "archivo": "07 - LAS NOCHES.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "572"
+      }
+    },
+    {
+      "t_ms": 11648,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 21 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 21,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": 0,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 21,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 72131,
+        "token_pista": 41
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 22 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72152,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 72152,
+        "token_pista": 43,
+        "motor": {
+          "bytes": 51586656,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10862648,
+          "duracion_ms": 226305,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10862648,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 72153,
+        "token_pista": 43,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72154,
+        "token_pista": 43,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 11678,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 72155,
+        "token_pista": 43,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 11809,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 11813,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "Y LLORO",
+          "artista": "Junior H",
+          "media_id": "569",
+          "archivo": "06 - Y LLORO.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "588"
+      }
+    },
+    {
+      "t_ms": 11836,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 22 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 22,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": null,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 72194,
+        "token_pista": 44,
+        "motor": {
+          "extension": "flac",
+          "token": 44
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "572",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 72199,
+        "token_pista": 44,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 44
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 22,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 72318,
+        "token_pista": 43
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 23 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72335,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "bytes": 42326778,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8592952,
+          "duracion_ms": 179019,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8592952,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 72335,
+        "token_pista": 45,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72339,
+        "token_pista": 45,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 11870,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 72339,
+        "token_pista": 45,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 11976,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 11979,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "MIÉNTELE",
+          "artista": "Junior H",
+          "media_id": "590",
+          "archivo": "05 - MIÉNTELE.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "569"
+      }
+    },
+    {
+      "t_ms": 12001,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 23 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 23,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": null,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 72388,
+        "token_pista": 46,
+        "motor": {
+          "extension": "flac",
+          "token": 46
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "588",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 72392,
+        "token_pista": 46,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 46
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 23,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 72484,
+        "token_pista": 45
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 24 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72501,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 72501,
+        "token_pista": 47,
+        "motor": {
+          "bytes": 42962355,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 72502,
+        "token_pista": 47,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 72502,
+        "token_pista": 47,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8484280,
+          "duracion_ms": 176755,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 72502,
+        "token_pista": 47,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72502,
+        "token_pista": 47,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 8484280,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 72502,
+        "token_pista": 47
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72502,
+        "token_pista": 47,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 72503,
+        "token_pista": 47,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72503,
+        "token_pista": 47,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 12030,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 72504,
+        "token_pista": 47,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 12140,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 12146,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "LA CHERRY",
+          "artista": "Junior H",
+          "media_id": "563",
+          "archivo": "04 - LA CHERRY.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "590"
+      }
+    },
+    {
+      "t_ms": 12159,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 24 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 24,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": null,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 72550,
+        "token_pista": 48,
+        "motor": {
+          "extension": "flac",
+          "token": 48
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "569",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 4 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 72555,
+        "token_pista": 48,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 4,
+          "segundos_tramo": 1.5,
+          "token": 48
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 24,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 72649,
+        "token_pista": 47
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 25 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72666,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 72666,
+        "token_pista": 49,
+        "motor": {
+          "bytes": 50607242,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10217663,
+          "duracion_ms": 212867,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10217663,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 72667,
+        "token_pista": 49,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72668,
+        "token_pista": 49,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 12198,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 72670,
+        "token_pista": 49,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 12311,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "PLAN_SALIDA",
+      "descripcion": "Ruta mezclador: Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB",
+      "datos": {
+        "ruta": "MEZCLADOR",
+        "frecuencia_directa": "FIJA_384",
+        "calidad_directa": "ALTA",
+        "perfil": "CALIDAD",
+        "dispositivo_id": 3,
+        "directas": [],
+        "mezclador_hz": 48000,
+        "dispositivo": "Altavoz",
+        "dispositivo_android": {
+          "id": 3,
+          "tipo": "BOCINA_INTERNA",
+          "tipo_codigo": 2,
+          "nombre": "LM-G820",
+          "nombre_mostrado": "Altavoz"
+        }
+      }
+    },
+    {
+      "t_ms": 12315,
+      "origen": "USUARIO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "REPRODUCCION",
+      "codigo": "CAMBIO_PISTA_USUARIO",
+      "descripcion": "Cambio de pista (SALTO_PEDIDO)",
+      "datos": {
+        "cancion": {
+          "titulo": "SERPIENTE",
+          "artista": "Junior H",
+          "media_id": "584",
+          "archivo": "03 - SERPIENTE.flac"
+        },
+        "motivo": "SALTO_PEDIDO",
+        "pista_anterior": "563"
+      }
+    },
+    {
+      "t_ms": 12339,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "RESUMEN_SESION_MOTOR",
+      "descripcion": "Sesión 25 del motor terminó (CAMBIO_DE_CANCION)",
+      "datos": {
+        "sesion_motor": 25,
+        "motivo": "CAMBIO_DE_CANCION",
+        "estado": "REPRODUCIENDO",
+        "subdesbordamientos_motor": 0,
+        "subdesbordamientos_sistema_xrun": null,
+        "frames_descartados": null,
+        "frames_descartados_busqueda": 0,
+        "frames_omitidos_busqueda": 0,
+        "paquetes_danados": 0,
+        "errores_salida": 0,
+        "errores_recuperables": 0,
+        "errores_fatales": 0
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 72715,
+        "token_pista": 50,
+        "motor": {
+          "extension": "flac",
+          "token": 50
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "590",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 72719,
+        "token_pista": 50,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 50
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 25,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "REPRODUCCION_DETENIDA",
+      "descripcion": "Reproducción detenida",
+      "datos": {
+        "t_motor_ms": 72825,
+        "token_pista": 49
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "SESION_INICIADA",
+      "descripcion": "Sesión 26 con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72842,
+        "motor": {
+          "backend": "AAUDIO_NATIVO",
+          "exclusivo_pedido": false
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "ARCHIVO_ABIERTO",
+      "descripcion": "Archivo abierto",
+      "datos": {
+        "t_motor_ms": 72842,
+        "token_pista": 51,
+        "motor": {
+          "bytes": 54193425,
+          "extension": "flac"
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "GANANCIA_APLICADA",
+      "descripcion": "ReplayGain -8.41 dB (análisis de álbum)",
+      "datos": {
+        "t_motor_ms": 72843,
+        "token_pista": 51,
+        "motor": {
+          "base_db": -8.406815004376332,
+          "fuente": "Análisis EBU R128 de la app",
+          "ganancia_db": -8.406815004376332,
+          "limitada_por_pico": false,
+          "modo": "ALBUM",
+          "origen": "ANALISIS_ALBUM",
+          "pico": 1.0034494400024414,
+          "preamp_db": 0,
+          "referencia_lufs": -18,
+          "tiene_etiquetas": false
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "LECTOR",
+      "codigo": "FORMATO_DETECTADO",
+      "descripcion": "FLAC · flac",
+      "datos": {
+        "t_motor_ms": 72844,
+        "token_pista": 51,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "contenedor": "FLAC",
+          "conversion_pcm": "Decodificado a Float64 (el archivo declara 24 bits)",
+          "decodificador": "Symphonia 0.6.1",
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10894392,
+          "duracion_ms": 226966,
+          "formato_muestra": null,
+          "frecuencia": 48000,
+          "pista_seleccionada": 0,
+          "pistas_totales": 1,
+          "posiciones_canales": "FL FR"
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "DECODIFICADOR_CREADO",
+      "descripcion": "Decodificador Symphonia 0.6.1 para flac",
+      "datos": {
+        "t_motor_ms": 72844,
+        "token_pista": 51,
+        "motor": {
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+          "relleno_codificador_frames": null,
+          "retardo_codificador_frames": null
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "FORMATO_PCM_ELEGIDO",
+      "descripcion": "PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72844,
+        "token_pista": 51,
+        "motor": {
+          "bits_originales": 24,
+          "canales": 2,
+          "codificacion": {
+            "PCM": "FLOTANTE_64"
+          },
+          "distribucion": "ESTEREO",
+          "duracion_frames": 10894392,
+          "entrelazado": "ENTRELAZADO",
+          "frecuencia": 48000,
+          "precision_procesamiento": "FLOTANTE_64"
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "PCM",
+      "codigo": "REMUESTREO_NO_NECESARIO",
+      "descripcion": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador",
+      "datos": {
+        "t_motor_ms": 72844,
+        "token_pista": 51
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "DISPOSITIVO_SALIDA_ELEGIDO",
+      "descripcion": "Ruta mezclador a 48000 Hz con AAudio nativo",
+      "datos": {
+        "t_motor_ms": 72844,
+        "token_pista": 51,
+        "motor": {
+          "frecuencia_mezclador_sondeo": 48000,
+          "plan": {
+            "alterna": false,
+            "calidad_directa": "ALTA",
+            "directas": [],
+            "dispositivo": "Altavoz",
+            "dispositivo_id": 3,
+            "frecuencia_directa": "FIJA_384",
+            "mezclador_hz": 48000,
+            "perfil": "CALIDAD",
+            "ruta": "MEZCLADOR"
+          },
+          "ultimo_sondeo": {
+            "contenido": "MUSICA",
+            "frecuencia": 48000,
+            "uso": "MEDIA"
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_ABIERTO",
+      "descripcion": "Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)",
+      "datos": {
+        "t_motor_ms": 72844,
+        "token_pista": 51,
+        "motor": {
+          "backend": "AAudio nativo",
+          "canales_aceptados": 2,
+          "canales_solicitados": 2,
+          "capacidad_bufer_frames": 3840,
+          "configuraciones_reportadas": [],
+          "contenido": "MUSICA",
+          "dispositivo_id": 3,
+          "formato_aceptado": "ENTERO_32",
+          "formato_solicitado": "ENTERO_32",
+          "frames_por_rafaga": 480,
+          "frecuencia_aceptada": 48000,
+          "frecuencia_mezclador_sondeo": 48000,
+          "frecuencia_solicitada": 48000,
+          "latencia_estimada_ms": 80,
+          "mmap_en_uso": null,
+          "modo_compartido": "COMPARTIDO",
+          "modo_rendimiento": "BAJA_LATENCIA",
+          "notas": [
+            "El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP",
+            "Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)"
+          ],
+          "reutilizado": true,
+          "uso": "MEDIA"
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "FORMATO_DECODIFICADO",
+      "descripcion": "El decodificador entrega muestras ENTERO_32",
+      "datos": {
+        "t_motor_ms": 72847,
+        "token_pista": 51,
+        "motor": {
+          "formato": "ENTERO_32"
+        }
+      }
+    },
+    {
+      "t_ms": 12367,
+      "origen": "MOTOR",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "SALIDA",
+      "codigo": "FLUJO_SALIDA_INICIADO",
+      "descripcion": "Búfer listo: empieza a sonar",
+      "datos": {
+        "t_motor_ms": 72848,
+        "token_pista": 51,
+        "motor": {
+          "bufer_frames": 24000
+        }
+      }
+    },
+    {
+      "t_ms": 12636,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "MOTOR",
+      "codigo": "PREPARACION_PISTA_SIGUIENTE",
+      "descripcion": "Preparando la pista siguiente en segundo plano",
+      "datos": {
+        "t_motor_ms": 72885,
+        "token_pista": 52,
+        "motor": {
+          "extension": "flac",
+          "token": 52
+        }
+      }
+    },
+    {
+      "t_ms": 12636,
+      "origen": "AUTOMATICO",
+      "motor": "NEPANTLA_CORE",
+      "sesion": 26,
+      "pista": "563",
+      "nivel": "INFO",
+      "categoria": "DECODIFICADOR",
+      "codigo": "PREPARACION_PISTA_COMPLETADA",
+      "descripcion": "Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)",
+      "datos": {
+        "t_motor_ms": 72889,
+        "token_pista": 52,
+        "motor": {
+          "bits": 24,
+          "canales": 2,
+          "codec": "flac",
+          "estado_decodificador": "PRIMER_TRAMO_DECODIFICADO",
+          "frames_tramo": 72000,
+          "frames_tramo_salida": null,
+          "frecuencia": 48000,
+          "frecuencia_tramo_salida": null,
+          "fuente_medicion": "reloj del hilo de preparación",
+          "gapless": {
+            "metadatos_gapless": "NO_DISPONIBLES",
+            "recorte": "Sin recorte: el contenedor no declara retardo ni relleno",
+            "relleno_codificador_frames": null,
+            "retardo_codificador_frames": null
+          },
+          "ms_preparacion": 3,
+          "segundos_tramo": 1.5,
+          "token": 52
+        }
+      }
+    },
+    {
+      "t_ms": 13818,
+      "origen": "APLICACION",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "INSTANTANEA",
+      "codigo": "INSTANTANEA_CANCION",
+      "descripcion": "Datos técnicos de la canción actual",
+      "datos": {
+        "motor_activo": "NEPANTLA_CORE",
+        "transiciones": {
+          "siguiente": "LISTA",
+          "ms_preparacion": 3,
+          "ultima_tipo": null,
+          "ultima_continuidad": null,
+          "ultima_bit_perfecta": null,
+          "ultima_corte_ms": null,
+          "ultima_subdesbordamientos": null,
+          "metadatos_gapless": "NO_DISPONIBLES",
+          "retardo_codificador_frames": null,
+          "relleno_codificador_frames": null
+        },
+        "sesion_motor": 26,
+        "estado_motor": "REPRODUCIENDO",
+        "archivo": {
+          "contenedor": "FLAC",
+          "codec": "flac",
+          "frecuencia_hz": 48000,
+          "bits": 24,
+          "canales": 2,
+          "duracion_ms": 226966,
+          "formato_muestra": "ENTERO_32"
+        },
+        "decodificador": {
+          "nombre": "Symphonia",
+          "version": "0.6.1",
+          "codec": "flac",
+          "formato_pcm": "Decodificado como ENTERO_32 → Float64",
+          "precision_interna": "FLOTANTE_64"
+        },
+        "motor": {
+          "nombre": "Nepantla Core",
+          "version": "0.6.0",
+          "version_interfaz": "0.10.0",
+          "commit": "1aedf90"
+        },
+        "remuestreador": {
+          "solicitado": "SOXR",
+          "activo": false,
+          "estado": "NO_NECESARIO",
+          "algoritmo": "SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal",
+          "calidad": "MUY_ALTA",
+          "fase": "LINEAL",
+          "filtro_empinado": false,
+          "entrada_hz": 48000,
+          "salida_hz": 48000,
+          "motor_interno": null,
+          "nota": "El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador"
+        },
+        "salida": {
+          "backend": "AAudio nativo",
+          "dispositivo": "Altavoz · BOCINA_INTERNA (id 3)",
+          "frecuencia_solicitada_hz": 48000,
+          "frecuencia_aceptada_hz": 48000,
+          "formato_solicitado": "ENTERO_32",
+          "formato_aceptado": "ENTERO_32",
+          "canales": 2,
+          "modo": "COMPARTIDO",
+          "exclusivo_pedido": false,
+          "exclusivo_real": false,
+          "rafaga_frames": 480,
+          "capacidad_bufer_frames": 3840,
+          "latencia_estimada_ms": 80,
+          "modo_rendimiento": "BAJA_LATENCIA"
+        }
+      }
+    },
+    {
+      "t_ms": 90471,
+      "origen": "APLICACION",
+      "motor": "NEPANTLA_CORE",
+      "sesion": null,
+      "pista": "584",
+      "nivel": "INFO",
+      "categoria": "GRABACION",
+      "codigo": "GRABACION_DETENIDA",
+      "descripcion": "Grabación detenida por el usuario"
+    }
+  ]
+}

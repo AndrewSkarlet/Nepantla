@@ -1,0 +1,259 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T13:54:56.811-06:00 · fin 2026-12-11T13:55:20.849-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit 4b670c3
+LGE LM-G820 · Android 14 (SDK 34)
+Motor al empezar: NEPANTLA_CORE
+Canción al empezar: prueba insane — Artista desconocido
+Duración 24041 ms · eventos 234 (0 errores, 8 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=APE · codec=Monkey's Audio · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=200016 · formato_muestra=ENTERO_24
+decodificador: nombre=Symphonia · version=0.6.1 · codec=Monkey's Audio · formato_pcm=Entero 24 bits → Float64 (exacto) · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=4b670c3
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=384000 · motor_interno=libsoxr 0.1.3 (cr32) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 33) · frecuencia_solicitada_hz=384000 · frecuencia_aceptada_hz=384000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=15362 · capacidad_bufer_frames=30724 · latencia_estimada_ms=80.01041666666667 · modo_rendimiento=NINGUNO
+transiciones: siguiente=LISTA · ms_preparacion=21 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=M4A · codec=alac · frecuencia_hz=48000 · bits=No disponible · canales=2 · duracion_ms=167936 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=alac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=4b670c3
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=384000 · motor_interno=libsoxr 0.1.3 (cr32) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 33) · frecuencia_solicitada_hz=384000 · frecuencia_aceptada_hz=384000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=15362 · capacidad_bufer_frames=30724 · latencia_estimada_ms=80.01041666666667 · modo_rendimiento=NINGUNO
+transiciones: siguiente=LISTA · ms_preparacion=11 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (234) ==
+      26 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core · «prueba insane — Artista desconocido»
+      59 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      59 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      59 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Audífonos con cable · AUDIFONOS_CABLE conectado
+      59 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+    1891 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    1900 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «prueba normal — Artista desconocido»
+    1946 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 2 del motor terminó (CAMBIO_DE_CANCION)
+    1980 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+    1980 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+    1980 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 3 con AAudio nativo
+    1980 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+    1980 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+    1980 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+    1980 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador ape-decoder 0.3 (Rust) para Monkey's Audio
+    1980 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+    1980 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+    1980 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+    2080 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 101 ms en «sondeo_motor»
+    2262 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    2272 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Eyes Closed — Imagine Dragons»
+    2305 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 3 del motor terminó (CAMBIO_DE_CANCION)
+    2343 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 384000 Hz (sin cerrar ni esperar a Android)
+    2343 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+    2343 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+    2343 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+    2343 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+    2343 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 4 con AAudio nativo
+    2343 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+    2343 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -9.06 dB (análisis de pista)
+    2343 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: WV · WavPack
+    2343 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador libwavpack 5.6.0 para WavPack
+    2343 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+    2343 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+    2343 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+    2421 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 79 ms en «sondeo_motor»
+    2943 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    2950 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «MMC (feat. Lenny Tavárez, Justin Quiles & Dímelo Flow) [Remix] [Mixed] — Rich Music LTD, Jowell & Randy & Dalex»
+    3303 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    3312 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Maripilili (EZYA Remix) [Mixed] — Ezya»
+    3436 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 4 del motor terminó (CAMBIO_DE_CANCION)
+    3459 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+    3459 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+    3459 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+    3459 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 5 con AAudio nativo
+    3459 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+    3459 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+    3459 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+    3459 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+    3459 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+    3459 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+    3459 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+    3534 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 75 ms en «sondeo_motor»
+    3662 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    3670 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Dale Traviesa (Mixed) — El Piripituchy Cru»
+    4023 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    4031 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ID7 (from Mix: Música para hacer el amor) [Mixed] — ID»
+    4366 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    4374 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ID6 (from Mix: Música para hacer el amor) [Mixed] — ID»
+    4543 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 5 del motor terminó (CAMBIO_DE_CANCION)
+    4559 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+    4559 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+    4559 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+    4559 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 6 con AAudio nativo
+    4559 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+    4559 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+    4559 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+    4559 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+    4559 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+    4559 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+    4559 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+    4642 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 84 ms en «sondeo_motor»
+    4716 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    4724 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Enrola (Mixed) — Cachirula, Alnz G & LOOJAN»
+    5120 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    5129 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «culo && teta (Mixed) — Cachirula, Joss ML & LOOJAN»
+    5661 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 6 del motor terminó (CAMBIO_DE_CANCION)
+    5691 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+    5691 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+    5691 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+    5691 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 7 con AAudio nativo
+    5691 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+    5691 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+    5691 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+    5691 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+    5691 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+    5691 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+    5691 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+    5760 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 70 ms en «sondeo_motor»
+    6639 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+    6773 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+    6773 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+    7790 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+    7790 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+    7790 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 24 ms (alac; 1.5 s decodificados)
+    7989 ms  INFO        USUARIO    Core REPRODUCCION  REANUDACION_USUARIO: Reproducir (USUARIO)
+    7998 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_REANUDADA: Reanudada
+    9929 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+    9940 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Enrola (Mixed) — Cachirula, Alnz G & LOOJAN»
+    9994 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 7 del motor terminó (CAMBIO_DE_CANCION)
+   10012 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   10012 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 8 con AAudio nativo
+   10012 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   10012 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+   10012 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+   10012 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+   10012 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   10012 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   10012 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   10086 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 74 ms en «sondeo_motor»
+   11128 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   11128 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   11128 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   11390 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   11390 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 15 ms (alac; 1.5 s decodificados)
+   11442 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+   12087 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   12097 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «culo && teta (Mixed) — Cachirula, Joss ML & LOOJAN»
+   12114 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 8 del motor terminó (CAMBIO_DE_CANCION)
+   12165 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   12165 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 9 con AAudio nativo
+   12165 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   12165 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+   12165 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+   12165 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+   12165 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   12165 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   12165 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   12319 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   12331 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Uii (Mixed) — Cachirula, Fuentes Prod & LOOJAN»
+   12527 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   12535 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Awito (Mixed) — Cachirula, Los Menores & LOOJAN»
+   12742 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   12750 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ID2 (from Mix: Música para hacer el amor) [Mixed] — ID»
+   12980 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   12988 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «SUPREME (Mixed) — Cachirula, Enayy & LOOJAN»
+   13221 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   13229 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Chaka (Mixed) — Cachirula & LOOJAN»
+   13232 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 9 del motor terminó (CAMBIO_DE_CANCION)
+   13421 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   13429 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «RIKACHU (Mixed) — Cachirula & LOOJAN»
+   13632 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   13640 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Грустная сука — IC3PEAK»
+   14345 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   14345 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   14345 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 10 con AAudio nativo
+   14345 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   14345 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+   14345 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+   14345 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+   14345 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   14345 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   14345 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   14345 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   14345 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   14345 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 11 con AAudio nativo
+   14345 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   14345 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (sin etiquetas ni análisis)
+   14345 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   14345 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   14345 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   14345 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 44100 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   14345 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   14409 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 65 ms en «sondeo_motor»
+   15142 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+   15711 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   15711 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   15711 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   15981 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   15981 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 42 ms (flac; 1.6 s decodificados)
+   17297 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   17307 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «RIKACHU (Mixed) — Cachirula & LOOJAN»
+   17327 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 11 del motor terminó (CAMBIO_DE_CANCION)
+   17396 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   17396 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 12 con AAudio nativo
+   17396 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   17396 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+   17396 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+   17396 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+   17396 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   17396 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   17396 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   17459 ms  ADVERTENCIA APLICACION Core RENDIMIENTO   HILO_PRINCIPAL_LENTO: El hilo principal tardó 64 ms en «sondeo_motor»
+   17502 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   17513 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Chaka (Mixed) — Cachirula & LOOJAN»
+   17669 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   17677 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «SUPREME (Mixed) — Cachirula, Enayy & LOOJAN»
+   17835 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   17844 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ID2 (from Mix: Música para hacer el amor) [Mixed] — ID»
+   18015 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   18024 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Awito (Mixed) — Cachirula, Los Menores & LOOJAN»
+   18221 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   18229 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Uii (Mixed) — Cachirula, Fuentes Prod & LOOJAN»
+   18393 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   18402 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «culo && teta (Mixed) — Cachirula, Joss ML & LOOJAN»
+   18447 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 12 del motor terminó (CAMBIO_DE_CANCION)
+   18472 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   18472 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18472 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 13 con AAudio nativo
+   18472 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18472 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+   18472 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+   18472 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+   18472 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   18472 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   18472 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   18573 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   18582 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Enrola (Mixed) — Cachirula, Alnz G & LOOJAN»
+   18770 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   18778 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ID6 (from Mix: Música para hacer el amor) [Mixed] — ID»
+   18984 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   18992 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ID7 (from Mix: Música para hacer el amor) [Mixed] — ID»
+   19192 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   19201 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Dale Traviesa (Mixed) — El Piripituchy Cru»
+   19338 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta directa: Perfil directo PCM 32 bits a 352.8 kHz, 384 kHz en audífonos con cable
+   19347 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Maripilili (EZYA Remix) [Mixed] — Ezya»
+   19567 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 13 del motor terminó (CAMBIO_DE_CANCION)
+   19602 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   19602 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   19602 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 14 con AAudio nativo
+   19602 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   19602 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -10.43 dB (análisis de álbum)
+   19602 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: M4A · alac
+   19602 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para alac
+   19602 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   19602 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+   19602 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+   20685 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+   20685 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   20851 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+   20944 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   20944 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   20944 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 11 ms (alac; 1.5 s decodificados)
+   24037 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario

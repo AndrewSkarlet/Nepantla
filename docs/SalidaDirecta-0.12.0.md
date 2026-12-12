@@ -1,7 +1,7 @@
 # Salida directa en Android 14: qué puede pedir una app sin root
 
 Investigación del bloque 2 de Nepantla 0.12.0. Fuentes: código de AOSP en la etiqueta
-`android-14.0.0_r1` (enlaces al final) y los dumps de `docs/DumpsAudio/`.
+`android-14.0.0_r1` (enlaces al final) y los dumps de `docs/DumpsAudio/` (índice por versión en su `LEEME.md`).
 
 ## Por qué el bloque 1 cayó en `deep_buffer`
 
@@ -61,7 +61,7 @@ cae en `deep_buffer`, como Nepantla. El dump no permite saber cómo carga `libau
 
 ## Resultados del Laboratorio (bloque 1b)
 
-Dumps en `docs/DumpsAudio/` (`g8_*`, `moto_*`, `policy_*_3528/384`, `*_g8_pa2`).
+Dumps en `docs/DumpsAudio/02_bloque1_salida_directa/` (`g8_*`, `moto_*`, `policy_*_3528/384`, `*_g8_pa2`).
 
 | Prueba | Resultado |
 |---|---|
@@ -101,7 +101,7 @@ Límites conocidos:
 
 ## Pruebas del detector (bloque 2) y la caída a `deep_buffer`
 
-Dumps `docs/DumpsAudio/g8_det_aud_*` y `moto_det_aud_*`. Línea de tiempo del G8 sacada del historial
+Dumps `docs/DumpsAudio/03_bloque2_detector/` (`g8_det_aud_*` y `moto_det_aud_*`). Línea de tiempo del G8 sacada del historial
 de hilos de `media.audio_flinger` (pistas de Nepantla):
 
 | Hora | Prueba | Aperturas | Resultado |

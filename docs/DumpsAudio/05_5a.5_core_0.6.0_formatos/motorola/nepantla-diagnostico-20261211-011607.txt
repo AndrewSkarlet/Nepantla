@@ -1,0 +1,97 @@
+NEPANTLA · INFORME DE DIAGNÓSTICO DE AUDIO
+Esquema 3 · 2026-12-11T01:16:07-06:00
+Marcas: [medido] lo contó el motor o la API · [estimado] calculado · desconocido/no disponible = sin dato
+
+== Aplicación ==
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0
+Compilación debug · commit 6abf16f
+
+== Dispositivo ==
+motorola motorola edge 60 fusion · Android 17 (SDK 37)
+ROM: A171VCH.41-15
+Mezclador de Android: 48000 Hz · 256 frames por búfer
+Uso según Android (AudioPlaybackConfiguration): MEDIA / UNKNOWN
+  Salida Auricular · AURICULAR_INTERNO: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+  Salida Altavoz · BOCINA_INTERNA: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+  Salida Salida de audio · TELEFONIA: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+Canción: Pretty Savage — BLACKPINK
+
+== Sesión 40 ==
+Backend: AAUDIO_NATIVO · modo exclusivo pedido: no
+Estado final: EN_PAUSA · motivo: desconocido
+Duración de la sesión: 105429 ms
+
+== Formato por etapa ==
+Origen:  DSF · DSD · 352800 Hz · 1 bits · 2 canales
+  Formato de muestra del archivo: DSD128 · 1 bit a 5.6448 MHz
+Decodificador: DSD → PCM de Nepantla Core (FIR ×16, 576 coeficientes, Kaiser 110 dB) · DSD 5.6448 MHz → PCM 352.8 kHz en f64 (diezmado ×16; paso hasta 30 kHz, rechazo desde 100 kHz)
+PCM interno: 352800 Hz · 2 canales · precisión FLOTANTE_64
+Remuestreo del motor: ACTIVO · SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  libsoxr 0.1.3 (cr64) · 352800 Hz → 48000 Hz · retardo 284.11 frames
+  Vaciado final: desconocido · desconocido
+ReplayGain: Apagado
+  Modo APAGADO · preamp 0.0 dB · referencia -18.0 LUFS · pico desconocido
+  Fuente: DSF ID3v2 (TXXX)
+Salida (AAudio nativo):
+  Frecuencia pedida 48000 Hz · aceptada 48000 Hz
+  Formato pedido ENTERO_32 · aceptado ENTERO_32
+  Modo COMPARTIDO · rendimiento BAJA_LATENCIA · ráfaga 256 frames
+  Mezclador (sondeo) 48000 Hz · latencia 42.67 ms [estimado]
+  Dispositivo AAudio (id) 3 · MMAP no consultable
+  Nota: El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP
+DAC físico: NO verificado · Android no da evidencia de la frecuencia y el formato físicos del DAC. Lo aceptado por AAudio es lo que entra al sistema de audio; puede convertirse después (mezclador, HAL, DSP).
+Conversiones:
+  • DSD 5.6448 MHz → PCM 352.8 kHz en f64 (diezmado ×16; paso hasta 30 kHz, rechazo desde 100 kHz)
+  • Margen de 0.0 dB antes de remuestrear (picos entre muestras)
+  • 352800 → 48000 Hz (libsoxr 0.1.3 (cr64))
+  • Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)
+
+== Rendimiento (común a ambos backends) ==
+Lectura: 149568017 bytes en 764 ms · errores 0 [medido]
+Decodificación: 18241 paquetes · 0 dañados · 37357550 frames [medido]
+  Por paquete: prom 1.21 ms · máx 13.54 ms
+  Tiempo real: prom 4.63× · mín 3.90× · máx 17.73×
+Búfer: 48000 frames · ocupación prom 98.65 % · máx 100 % (405 muestras cada 250 ms)
+  Escritos en el búfer: 5082240 frames · esperas por búfer lleno 3827 (normal)
+Remuestreo: 37357550 → 5082486 frames en 4541 ms de CPU · 23.32× tiempo real · desviación -174 frames [medido]
+Nivel antes de 32 bits [medido en f64]:
+  Pico tras remuestreo: Pista: −8.09 dBFS · Sesión: −8.09 dBFS
+  Muestras saturadas: Pista: 0 · Sesión: 0
+  Muestras limitadas: Limitador apagado
+  Margen: +0.00 dB antes de SoXR
+Callbacks de salida: 19771 (106 en silencio) [medido por el motor]
+  Frames por callback: mín 256 · máx 256 · prom 256
+  Frames pedidos 5061376 · escritos 5061376 · audio 5034240 · silencio 27136
+Subdesbordamientos del motor: 0 [medido por el motor]
+Errores de salida: 0 · inicialización 19 ms · recuperables 0 · fatales 0
+
+== Propio del backend ==
+Subdesbordamientos del sistema: 0 [medido · AAudioStream_getXRunCount (AAudio nativo)]
+Desbordamientos del sistema: no aplica [Un flujo de SALIDA de AAudio solo reporta subdesbordamientos]
+
+== Cierre y coherencia ==
+Decodificados 37357550 → convertidos 5082486 = escritos en búfer 5082240 + no escritos 0 → sesión sin terminar
+Escritos en búfer 5082240 = sonaron 5034240 + pendientes al final desconocido → sesión sin terminar
+Descartados (no sonaron): desconocido
+
+== Limitaciones conocidas ==
+• Procesamiento de Core: solo ReplayGain, el margen antes de remuestrear, el limitador suave (con remuestreo) y el downmix multicanal (ITU-R BS.775); sin ecualizador
+• Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito
+• Opus multicanal (más de 2 canales), DSD comprimido (DST), DoP y WavPack DSD no se soportan todavía
+• Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android
+• La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento
+• No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API
+
+== Eventos (12) ==
+ 600195 ms  INFO        MOTOR         SESION_INICIADA: Sesión 40 con AAudio nativo
+ 600195 ms  INFO        LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+ 600195 ms  INFO        PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+ 600195 ms  INFO        LECTOR        FORMATO_DETECTADO: DSF · DSD
+ 600195 ms  INFO        DECODIFICADOR DECODIFICADOR_CREADO: Decodificador de Symphonia para DSD
+ 600195 ms  INFO        PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+ 600195 ms  INFO        PCM           REMUESTREO_ACTIVO: Ruta mezclador: el motor convierte 352800 → 48000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+ 600195 ms  INFO        SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+ 600214 ms  INFO        SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+ 600215 ms  INFO        DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras DSD128 · 1 bit a 5.6448 MHz
+ 600251 ms  INFO        SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+ 705134 ms  INFO        MOTOR         REPRODUCCION_PAUSADA: En pausa

@@ -1,0 +1,83 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T13:53:34.609-06:00 · fin 2026-12-11T13:54:43.951-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit 4b670c3
+LGE LM-G820 · Android 14 (SDK 34)
+Motor al empezar: NEPANTLA_CORE
+Canción al empezar: prueba insane — Artista desconocido
+Duración 69346 ms · eventos 58 (0 errores, 0 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=APE · codec=Monkey's Audio · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=200016 · formato_muestra=ENTERO_24
+decodificador: nombre=Symphonia · version=0.6.1 · codec=Monkey's Audio · formato_pcm=Entero 24 bits → Float64 (exacto) · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=4b670c3
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=384000 · motor_interno=libsoxr 0.1.3 (cr32) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 33) · frecuencia_solicitada_hz=384000 · frecuencia_aceptada_hz=384000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=15362 · capacidad_bufer_frames=30724 · latencia_estimada_ms=80.01041666666667 · modo_rendimiento=NINGUNO
+transiciones: siguiente=LISTA · ms_preparacion=21 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=APE · codec=Monkey's Audio · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=200016 · formato_muestra=ENTERO_24
+decodificador: nombre=Symphonia · version=0.6.1 · codec=Monkey's Audio · formato_pcm=Entero 24 bits → Float64 (exacto) · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=4b670c3
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=384000 · motor_interno=libsoxr 0.1.3 (cr32) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Audífonos con cable · AUDIFONOS_CABLE (id 33) · frecuencia_solicitada_hz=384000 · frecuencia_aceptada_hz=384000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=15362 · capacidad_bufer_frames=30724 · latencia_estimada_ms=80.01041666666667 · modo_rendimiento=NINGUNO
+transiciones: siguiente=LISTA · ms_preparacion=21 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (58) ==
+      28 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core · «prueba insane — Artista desconocido»
+      76 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      76 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      76 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Audífonos con cable · AUDIFONOS_CABLE conectado
+      76 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+    3764 ms  INFO        USUARIO    Core REPRODUCCION  REANUDACION_USUARIO: Reproducir (USUARIO)
+    3775 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_REANUDADA: Reanudada
+   37686 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 34385 a 128935 ms
+   37719 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 128933 ms
+   37720 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 128933 ms
+   39058 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 128933 ms lista en 1198 ms (posicionar y decodificar 31 ms, rellenar el búfer 1166 ms)
+   40394 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 130448 a 39544 ms
+   40420 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 39541 ms
+   40677 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 39541 ms
+   41755 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 39541 ms lista en 1155 ms (posicionar y decodificar 44 ms, rellenar el búfer 1111 ms)
+   42760 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 40768 a 90009 ms
+   42827 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 90007 ms
+   42827 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 90007 ms
+   44168 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 90007 ms lista en 1157 ms (posicionar y decodificar 72 ms, rellenar el búfer 1084 ms)
+   44464 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 90527 a 176939 ms
+   45264 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 176937 ms
+   45264 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 176937 ms
+   46347 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 176937 ms lista en 1714 ms (posicionar y decodificar 611 ms, rellenar el búfer 1102 ms)
+   46746 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 177529 a 30465 ms
+   46885 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 30463 ms
+   46885 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 30463 ms
+   47977 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 30463 ms lista en 1150 ms (posicionar y decodificar 18 ms, rellenar el búfer 1131 ms)
+   48356 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 30877 a 164938 ms
+   48883 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 165019 a 27082 ms
+   49055 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 27079 ms
+   49055 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 27079 ms
+   49660 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 27131 a 119550 ms
+   50135 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 119548 ms
+   50135 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 119548 ms
+   50216 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 119619 a 52776 ms
+   50629 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 52988 a 4772 ms
+   51016 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 4845 a 163861 ms
+   51192 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 163859 ms
+   51192 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 163859 ms
+   51622 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 164003 a 103087 ms
+   52060 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 103135 a 37389 ms
+   52265 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 37387 ms
+   52551 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 37657 a 138938 ms
+   52559 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 37387 ms
+   53358 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 138934 ms
+   53627 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 138934 ms
+   54716 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 138934 ms lista en 1934 ms (posicionar y decodificar 847 ms, rellenar el búfer 1086 ms)
+   58033 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 142523 a 180325 ms
+   58136 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 180322 ms
+   58136 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 180322 ms
+   59462 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 180322 ms lista en 1192 ms (posicionar y decodificar 12 ms, rellenar el búfer 1179 ms)
+   60175 ms  INFO        USUARIO    Core REPRODUCCION  SEEK_USUARIO: Búsqueda de 181277 a 30772 ms
+   60274 ms  INFO        MOTOR      Core DECODIFICADOR BUSQUEDA: Búsqueda a 30771 ms
+   60274 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA: Reproducción desde 30771 ms
+   61357 ms  INFO        MOTOR      Core MOTOR         BUSQUEDA_COMPLETADA: Búsqueda a 30771 ms lista en 1148 ms (posicionar y decodificar 19 ms, rellenar el búfer 1129 ms)
+   66116 ms  INFO        USUARIO    Core REPRODUCCION  PAUSA_USUARIO: Pausa (USUARIO)
+   66240 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_PAUSADA: En pausa
+   69339 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario
