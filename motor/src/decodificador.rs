@@ -473,11 +473,24 @@ pub fn decodificar(
     for (c, n, t) in preludio.avisos.drain(..) {
         aviso(c, n, t);
     }
+    // Frames de un bloque entrelazado
+    let frames_de = |m: &[f64], c: usize| (m.len() / c.max(1)) as u64;
+    let total_preludio: u64 = preludio.bloques.iter().map(|(m, c)| frames_de(m, *c)).sum();
+    // Lo decodificado que no se entregó (detener o buscar) se cuenta: no es pérdida
+    let tirar = |n: u64| { metricas.frames_adelanto_descartados.fetch_add(n, Relaxed); };
     if let Some(fin) = preludio.fin.take() {
         // La predecodificación ya encontró un error: lo legible suena y se informa
+        let mut dados = 0u64;
         for (m, c) in &preludio.bloques {
             for trozo in m.chunks(FRAMES_POR_TROZO * (*c).max(1)) {
-                if parar.load(Relaxed) || !entregar(Entrega::Audio(trozo, *c)) {
+                if parar.load(Relaxed) {
+                    tirar(total_preludio - dados);
+                    return FinDecodificacion::Detenido;
+                }
+                // Un trozo entregado ya cuenta como convertido aunque la sesión se detenga
+                dados += frames_de(trozo, *c);
+                if !entregar(Entrega::Audio(trozo, *c)) {
+                    tirar(total_preludio - dados);
                     return FinDecodificacion::Detenido;
                 }
             }
@@ -491,7 +504,7 @@ pub fn decodificar(
     // pasa al decodificador por aquí
     let buscar_interno = AtomicU64::new(SIN_BUSQUEDA);
     let espera = std::time::Duration::from_millis(20);
-    std::thread::scope(|ambito| {
+    let resultado = std::thread::scope(|ambito| {
         let (cola, senal, cortar, buscar_interno) = (&cola, &senal, &cortar, &buscar_interno);
         let hilo = std::thread::Builder::new().name("nepantla-decodificador".into()).spawn_scoped(ambito, move || {
             let mut desde = Instant::now();
@@ -524,6 +537,7 @@ pub fn decodificar(
                     Entrega::Busqueda { ms } => {
                         // Lo decodificado antes de la búsqueda ya no debe sonar
                         g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
+                        tirar(g.frames);
                         g.frames = 0;
                         g.mensajes.push_back(Mensaje::Busqueda { ms });
                         senal.notify_all();
@@ -555,6 +569,7 @@ pub fn decodificar(
             senal.notify_all();
             FinDecodificacion::Detenido
         };
+        let mut dados_preludio = 0u64;
         // Mientras el decodificador sigue en su hilo, sale lo que ya estaba decodificado
         // (una búsqueda o detener lo interrumpen: lo atiende el ciclo de abajo)
         for trozo in preludio.convertido.chunks(FRAMES_POR_TROZO * 2) {
@@ -568,9 +583,12 @@ pub fn decodificar(
         'preludio: for (m, c) in &preludio.bloques {
             for trozo in m.chunks(FRAMES_POR_TROZO * (*c).max(1)) {
                 if buscar.load(Relaxed) != SIN_BUSQUEDA || parar.load(Relaxed) {
+                    tirar(total_preludio - dados_preludio);
                     break 'preludio;
                 }
+                dados_preludio += frames_de(trozo, *c);
                 if !entregar(Entrega::Audio(trozo, *c)) {
+                    tirar(total_preludio - dados_preludio);
                     return detener();
                 }
             }
@@ -589,6 +607,7 @@ pub fn decodificar(
                 let pedido = buscar.swap(SIN_BUSQUEDA, Relaxed);
                 buscar_interno.store(pedido, Relaxed);
                 g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
+                tirar(g.frames);
                 g.frames = 0;
                 esperando_busqueda = true;
                 senal.notify_all();
@@ -638,22 +657,34 @@ pub fn decodificar(
                     }
                 }
                 Some(Mensaje::Audio { muestras, canales, .. }) => {
+                    let total = frames_de(&muestras, canales);
                     if esperando_busqueda {
+                        tirar(total);
                         continue; // audio de antes de la búsqueda
                     }
+                    let mut dados = 0u64;
                     for trozo in muestras.chunks(FRAMES_POR_TROZO * canales.max(1)) {
                         // Llegó una búsqueda mientras se entregaba este paquete: el resto ya no va
                         if buscar.load(Relaxed) != SIN_BUSQUEDA {
+                            tirar(total - dados);
                             break;
                         }
+                        dados += frames_de(trozo, canales);
                         if !entregar(Entrega::Audio(trozo, canales)) {
+                            tirar(total - dados);
                             return detener();
                         }
                     }
                 }
             }
         }
-    })
+    });
+    // Lo que quedó decodificado por adelantado en la cola (al detener, o una pista terminada
+    // con una búsqueda pendiente): el hilo ya terminó, así que no llega nada más
+    let g = cola.lock().unwrap_or_else(|p| p.into_inner());
+    tirar(g.frames);
+    drop(g);
+    resultado
 }
 
 /// La decodificación en el hilo que llama (la usa el hilo de adelanto)
