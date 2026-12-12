@@ -14,6 +14,8 @@ enum class MotorReproduccion(val clave: String, val nombre: String) {
 }
 
 internal const val CLAVE_MOTOR = "motor_reproduccion"
+// Perfil del ecualizador v1 (JSON); la versión va también dentro del perfil
+internal const val CLAVE_ECUALIZADOR = "ecualizador_perfil_v1"
 
 // ---------- ¿Hay respaldo con ExoPlayer cuando el motor nativo no carga? ----------
 //

@@ -329,6 +329,27 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("opcionesDesarrollador", valor)?.apply()
     }
 
+    // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
+    // Perfil guardado (JSON v1, motor/ECUALIZADOR.md); "" = sin ecualizador. Solo lo aplica Core.
+    // Por ahora uno global; el EQ por canción o playlist elegirá cuál mandar sin cambiar el formato.
+    var perfilEcualizador by mutableStateOf("")
+        private set
+
+    // Lo valida el motor: si lo rechaza, no se guarda y se devuelve el error ({"error": …}).
+    // Sin motor (no cargó) se guarda igual para cuando esté. Devuelve la respuesta del motor.
+    fun cambiarEcualizador(perfil: String): org.json.JSONObject? {
+        val r = MotorNepantla.fijarEcualizador(perfil)
+        if (r?.has("error") == true) return r
+        perfilEcualizador = perfil
+        prefs?.edit()?.putString(CLAVE_ECUALIZADOR, perfil)?.apply()
+        return r
+    }
+
+    // Manda el perfil guardado al motor (al cargarse el motor o los ajustes; repetirlo no cambia nada)
+    fun aplicarEcualizador() {
+        if (prefs != null && perfilEcualizador.isNotEmpty()) MotorNepantla.fijarEcualizador(perfilEcualizador)
+    }
+
     private var prefs: SharedPreferences? = null
 
     fun iniciar(context: Context) {
@@ -357,6 +378,8 @@ object AjustesAudio {
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
+        perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
+        aplicarEcualizador()
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo_v2"
