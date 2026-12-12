@@ -192,6 +192,11 @@ impl Perfil {
             "preamp_db": redondear(self.preamp_db(fs)),
             "pico_db": redondear(pico_db(&self.bandas, fs)),
             "frecuencia_referencia": fs as u32,
+            // Lo que suena, banda por banda (para el informe)
+            "detalle": self.bandas.iter().map(|b| json!({
+                "tipo": b.tipo, "frecuencia_hz": redondear(b.frecuencia_hz), "q": redondear(b.q),
+                "pendiente": b.pendiente, "ganancia_db": redondear(b.ganancia_db),
+            })).collect::<Vec<_>>(),
         })
     }
 }
