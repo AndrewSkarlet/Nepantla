@@ -15,7 +15,8 @@ import java.util.TimeZone
 //
 // .nadreport = JSON versionado (para analizarlo con herramientas)
 // .txt       = el mismo contenido, legible por personas
-// Privacidad: por defecto NO incluye el nombre de la canción ni rutas.
+// Privacidad: incluye el título de la canción (se puede quitar al exportar); nunca rutas.
+// Solo los nombres de dispositivos Bluetooth se cambian por «Bluetooth» por defecto.
 object InformeDiagnostico {
     const val VERSION_ESQUEMA = 3
 
@@ -58,11 +59,16 @@ object InformeDiagnostico {
     }
 
     // Copia lista para compartir: sin nombre de canción salvo que se pida
-    fun paraCompartir(original: Informe, incluirNombre: Boolean): Informe {
-        val copia = JSONObject(original.json.toString())
+    // y sin nombres Bluetooth salvo que se pidan (corrección 5); los de chips USB quedan
+    fun paraCompartir(original: Informe, incluirNombre: Boolean, incluirDispositivos: Boolean = false): Informe {
+        val base = JSONObject(original.json.toString())
+        val copia = if (incluirDispositivos) base else PrivacidadDispositivos.json(base)
+        copia.optJSONObject("privacidad")?.put("nombres_de_dispositivos_incluidos", incluirDispositivos)
         if (!incluirNombre) {
+            val habia = !copia.isNull("cancion")
             copia.put("cancion", JSONObject.NULL)
             copia.optJSONObject("privacidad")?.put("nombre_de_archivo_incluido", false)
+            copia.optJSONObject("privacidad")?.put("nombre_quitado_al_exportar", habia)
         }
         return Informe(copia, aTexto(copia), original.nombreBase)
     }
@@ -91,6 +97,8 @@ object InformeDiagnostico {
             else -> "no disponible [${o.optString("fuente")}]"
         }
     }
+
+    private fun motor0(j: JSONObject): JSONObject? = j.optJSONObject("motor")
 
     fun aTexto(j: JSONObject): String = buildString {
         val app = j.optJSONObject("aplicacion")
@@ -123,13 +131,17 @@ object InformeDiagnostico {
         appendLine("${v(disp, "fabricante")} ${v(disp, "modelo")} · Android ${v(disp, "android")} (SDK ${v(disp, "sdk")})")
         appendLine("ROM: ${v(disp, "compilacion_rom")}")
         appendLine("Mezclador de Android: ${v(audio, "frecuencia_salida_nativa", " Hz")} · ${v(audio, "frames_por_bufer_nativo")} frames por búfer")
+        audio?.optJSONArray("reproducciones_activas")?.let { a ->
+            val lista = (0 until a.length()).map { a.getJSONObject(it) }
+            val id = motor0(j)?.optJSONObject("salida")?.let { if (it.isNull("dispositivo_id")) null else it.optInt("dispositivo_id") }
+            appendLine("Uso según Android (AudioPlaybackConfiguration): ${textoUsoAndroid(lista, id)}")
+        }
         audio?.optJSONArray("dispositivos_salida")?.let { a ->
             for (i in 0 until a.length()) a.getJSONObject(i).let { d ->
-                appendLine("  Salida ${d.optString("tipo")}: ${d.optJSONArray("frecuencias")?.join(", ")} Hz · ${d.optJSONArray("codificaciones")?.join(", ")?.replace("\"", "")}")
+                appendLine("  Salida ${d.textoONulo("nombre")?.let { "$it · " } ?: ""}${d.optString("tipo")}: ${d.optJSONArray("frecuencias")?.join(", ")} Hz · ${d.optJSONArray("codificaciones")?.join(", ")?.replace("\"", "")}")
             }
         }
-        j.optJSONObject("cancion")?.let { appendLine("Canción: ${it.optString("titulo")} — ${it.optString("artista")}") }
-            ?: appendLine("Canción: (nombre oculto por privacidad)")
+        appendLine("Canción: ${textoCancion(j.optJSONObject("cancion"), j.optJSONObject("privacidad")?.optBoolean("nombre_quitado_al_exportar") == true)}")
         appendLine()
         if (motor == null) { appendLine("Sin datos del motor"); return@buildString }
         appendLine("== Sesión ${motor.optLong("id_sesion")} ==")
@@ -150,7 +162,11 @@ object InformeDiagnostico {
             }
             rem.textoONulo("nota")?.let { appendLine("  Nota: $it") }
         }
-        appendLine("DSP: no implementado (sin procesamiento)")
+        appendLine("ReplayGain: ${textoGanancia(motor.optJSONObject("remuestreo")?.optJSONObject("ganancia"))}")
+        motor.optJSONObject("remuestreo")?.optJSONObject("ganancia")?.let { g ->
+            appendLine("  Modo ${g.optString("modo")} · preamp ${g.optDouble("preamp_db")} dB · referencia ${g.optDouble("referencia_lufs")} LUFS · pico ${if (g.isNull("pico")) "desconocido" else g.optDouble("pico").toString()}")
+            g.textoONulo("fuente")?.let { appendLine("  Fuente: $it") }
+        }
         appendLine("Salida (${v(salida, "backend")}):")
         appendLine("  Frecuencia pedida ${v(salida, "frecuencia_solicitada", " Hz")} · aceptada ${v(salida, "frecuencia_aceptada", " Hz")}")
         appendLine("  Formato pedido ${v(salida, "formato_solicitado")} · aceptado ${v(salida, "formato_aceptado")}")
@@ -174,6 +190,16 @@ object InformeDiagnostico {
         if (mrem?.optBoolean("activo") == true) {
             appendLine("Remuestreo: ${v(mrem, "frames_entrada")} → ${v(mrem, "frames_salida")} frames en ${v(mrem, "ms", " ms")} de CPU · ${v(mrem, "factor_tiempo_real", "×")} tiempo real · desviación ${v(mrem, "desviacion_frames", " frames")} [medido]")
         }
+        // Nivel antes de convertir a 32 bits (f64, después de SoXR y del margen si hay remuestreo)
+        val nivel = m?.optJSONObject("nivel")
+        appendLine("Nivel antes de 32 bits [medido en f64]:")
+        appendLine("  ${etiquetaPicoSalida(rem)}: ${textoPicoSalida(rem, nivel)}")
+        appendLine("  Nivel RMS: ${textoRmsSalida(rem, nivel)}")
+        appendLine("  Muestras saturadas: ${textoMuestrasSaturadas(rem, nivel)}")
+        appendLine("  Muestras limitadas: ${textoMuestrasLimitadas(rem, nivel)}")
+        appendLine("  Margen: ${textoMargenAplicado(rem)}")
+        appendLine("Búsquedas: ${textoBusquedas(m?.optJSONObject("busquedas"))} [medido: de pedirla a volver a sonar]")
+        appendLine("Hilo principal: ${MedidorHiloPrincipal.resumen()} [medido en la app]")
         appendLine("Callbacks de salida: ${v(sal, "callbacks")} (${v(sal, "callbacks_en_silencio")} en silencio) [medido por el motor]")
         appendLine("  Frames por callback: mín ${v(sal, "frames_por_callback_min")} · máx ${v(sal, "frames_por_callback_max")} · prom ${v(sal, "frames_por_callback_promedio")}")
         appendLine("  Frames pedidos ${v(sal, "frames_solicitados")} · escritos ${v(sal, "frames_escritos")} · audio ${v(sal, "frames_consumidos")} · silencio ${v(sal, "frames_silencio")}")
@@ -221,8 +247,11 @@ object InformeDiagnostico {
 
     // Preparar y escribir las copias es E/S: va en Dispatchers.IO. La hoja de compartir
     // del sistema se abre después, en el hilo de quien llama (Main).
-    suspend fun compartir(context: Context, original: Informe, incluirNombre: Boolean) {
-        val (json, txt) = withContext(Dispatchers.IO) { guardar(context, paraCompartir(original, incluirNombre)) }
+    suspend fun compartir(context: Context, original: Informe, incluirNombre: Boolean, incluirDispositivos: Boolean = false) {
+        val (json, txt) = withContext(Dispatchers.IO) {
+            PrivacidadDispositivos.recordarConectados(context)
+            guardar(context, paraCompartir(original, incluirNombre, incluirDispositivos))
+        }
         ContextoInforme.compartirArchivos(context, listOf(json, txt), "Diagnóstico de audio de Nepantla", "Compartir informe")
     }
 }
@@ -237,6 +266,10 @@ object HistorialMotor {
     private val almacen = AlmacenInformes("historial_motor", maximo = 60)
     // Sesiones ya guardadas en este arranque del motor (para no duplicar)
     private val guardadas = mutableSetOf<Long>()
+
+    // Sin armar el informe: el sondeo del Laboratorio lo pregunta 4 veces por segundo
+    @Synchronized
+    fun yaGuardada(sesion: Long): Boolean = sesion in guardadas
 
     @Synchronized
     fun guardarSiFalta(context: Context, cancion: Cancion?): Boolean {

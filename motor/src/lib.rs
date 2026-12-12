@@ -1,7 +1,7 @@
 //! Motor de audio de Nepantla 0.3 — diagnóstico, remuestreo y base del pipeline.
 //!
-//! Pipeline: archivo → lector → Symphonia → PCM Float32 → remuestreo (opcional) → búfer SPSC → salida
-//! (AAudio directo o cpal/Oboe, a elegir) → Android.
+//! Pipeline: archivo → lector → Symphonia → PCM Float64 → remuestreo SoXR (f64) → entero 32 bits → búfer SPSC → salida AAudio I32
+//! (AAudio nativo o cpal/Oboe, a elegir) → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
 //! función JNI atrapa los pánicos: un error del motor nunca cierra la app.
@@ -11,14 +11,22 @@
 
 pub mod contratos;
 pub mod decodificador;
+pub mod dsd;
+pub mod propios;
 pub mod etiquetas;
+pub mod experimento_salida;
 pub mod generador;
 pub mod diagnostico;
 pub mod remuestreo;
+pub mod replaygain;
+pub mod limitador;
+pub mod metadatos;
 pub mod salida;
 pub mod sesion;
 #[cfg(test)]
 mod pruebas_cadena;
+#[cfg(test)]
+mod pruebas_formatos;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
@@ -47,26 +55,79 @@ fn sesion_actual() -> Option<Arc<Sesion>> {
     ACTUAL.lock().ok().and_then(|a| a.as_ref().map(|a| a.sesion.clone()))
 }
 
-/// Detiene la sesión en curso y espera a que su hilo termine
+/// Cuánto se espera a que el hilo de una sesión termine al detenerla
+const ESPERA_CIERRE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Detiene la sesión en curso y espera a que su hilo termine (con límite: un hilo
+/// atorado no debe bloquear a la app; si no termina, se registra y su salida no se reutiliza)
 fn detener_actual() {
-    let hilo = match ACTUAL.lock() {
-        Ok(mut a) => a.as_mut().and_then(|a| {
+    let actual = match ACTUAL.lock() {
+        Ok(mut a) => a.as_mut().map(|a| {
             a.sesion.parar.store(true, Relaxed);
             // Si el hilo espera (pausa, búfer lleno), que se entere ya
             a.sesion.despertar();
             if !a.sesion.estado().es_final() {
                 a.sesion.pasar_a(EstadoPipeline::Deteniendo);
             }
-            a.hilo.take()
+            (a.sesion.clone(), a.hilo.take())
         }),
         Err(_) => None,
     };
-    if let Some(h) = hilo {
-        let _ = h.join();
+    if let Some((sesion, Some(h))) = actual {
+        if !esperar_hilo(h, ESPERA_CIERRE) {
+            sesion.compartido.reutilizable.store(false, Relaxed);
+            sesion.evento(Modulo::Motor, Nivel::Error, codigo::HILO_NO_TERMINO,
+                format!("El hilo de la sesión no terminó en {} s: se abandona (su salida se cerrará al terminar, sin reutilizarse)", ESPERA_CIERRE.as_secs()),
+                None);
+        }
     }
 }
 
+/// Espera a que el hilo termine, como mucho `limite`. true si terminó.
+fn esperar_hilo(h: JoinHandle<()>, limite: std::time::Duration) -> bool {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = std::thread::Builder::new().name("nepantla-cierre".into()).spawn(move || {
+        let _ = h.join();
+        let _ = tx.send(());
+    });
+    rx.recv_timeout(limite).is_ok()
+}
+
+/// Vigilancia de sesiones atoradas (bloque 6): un solo hilo para el proceso
+fn arrancar_vigilante() {
+    static ARRANCADO: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    ARRANCADO.get_or_init(|| {
+        let _ = std::thread::Builder::new().name("nepantla-vigilante".into()).spawn(|| {
+            let mut v = sesion::Vigilante::default();
+            let mut id = 0u64;
+            let mut espera = 250;
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(espera));
+                // Sin sesión que deba avanzar (nada suena, pausa, terminada) despierta poco:
+                // el límite (8 s) sobra para notar después una que se atore
+                espera = if sesion_actual().is_some_and(|s| s.deberia_avanzar()) { 250 } else { 2_000 };
+                let Some(s) = sesion_actual() else { continue };
+                if s.id != id {
+                    id = s.id;
+                    v = sesion::Vigilante::default();
+                }
+                v.revisar(&s, std::time::Instant::now(), sesion::LIMITE_ATORADA);
+            }
+        });
+    });
+}
+
 /// Corre `f` atrapando pánicos; si truena, registra el evento y devuelve `por_defecto`
+/// El descriptor que Kotlin le pasó al motor (con detachFd): se toma ANTES de cualquier
+/// validación, para que un regreso temprano lo cierre (revisión del motor: antes, con un JSON
+/// inválido, quedaba abierto para siempre). None si es inválido.
+#[cfg(unix)]
+fn tomar_descriptor(fd: jint) -> Option<std::fs::File> {
+    use std::os::fd::FromRawFd;
+    // SAFETY: Kotlin hizo detachFd(): el descriptor ya es solo del motor
+    (fd >= 0).then(|| unsafe { std::fs::File::from_raw_fd(fd) })
+}
+
 fn protegido<T>(nombre: &str, por_defecto: T, f: impl FnOnce() -> T) -> T {
     match catch_unwind(AssertUnwindSafe(f)) {
         Ok(v) => v,
@@ -82,6 +143,14 @@ fn protegido<T>(nombre: &str, por_defecto: T, f: impl FnOnce() -> T) -> T {
 
 fn a_java(env: &mut JNIEnv, texto: String) -> jstring {
     env.new_string(texto).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// Petición de ReplayGain que manda la app por pista (vacío o inválido = sin ReplayGain)
+fn peticion_ganancia(texto: &str) -> Option<replaygain::PeticionGanancia> {
+    if texto.trim().is_empty() {
+        return None;
+    }
+    serde_json::from_str(texto).ok()
 }
 
 fn error_json(codigo: &str, mensaje: &str) -> String {
@@ -112,17 +181,30 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 }
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
-/// `backend`: 0 = AAudio directo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
-/// (vacío = ninguno). `token`: con qué número identifica la app a esta pista.
+/// `backend`: 0 = AAudio nativo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
+/// (vacío = ninguno). `salida`: JSON de `PlanSalida` del detector (vacío = sin plan: frecuencia
+/// del archivo o del mezclador, como antes; "PENDIENTE" = la app lo manda después con
+/// nativeFijarPlan y la sesión lo espera antes de abrir la salida). `token`: con qué número
+/// identifica la app a esta pista.
 /// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, token: jlong,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, salida: JString,
+    ganancia: JString, token: jlong,
 ) -> jstring {
+    let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
     let remuestreo: String = env.get_string(&remuestreo).map(|s| s.into()).unwrap_or_default();
-    let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
+    let salida: String = env.get_string(&salida).map(|s| s.into()).unwrap_or_default();
+    #[cfg(unix)]
+    let archivo = tomar_descriptor(fd);
+    let respuesta = protegido("nativeReproducir", error_json("PANICO_ATRAPADO", "Error interno del motor"), move || {
         detener_actual();
+        #[cfg(unix)]
+        let Some(archivo) = archivo else {
+            return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+        };
+        #[cfg(not(unix))]
         if fd < 0 {
             return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
         }
@@ -134,17 +216,29 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
                 Err(e) => return error_json("REMUESTREO_INVALIDO", &format!("Configuración de remuestreo inválida: {e}")),
             }
         };
+        let pendiente = salida.trim() == "PENDIENTE";
+        let plan: Option<salida::plan::PlanSalida> = if salida.trim().is_empty() || pendiente {
+            None
+        } else {
+            match serde_json::from_str(&salida) {
+                Ok(p) => Some(p),
+                Err(e) => return error_json("PLAN_SALIDA_INVALIDO", &format!("Plan de salida inválido: {e}")),
+            }
+        };
+        arrancar_vigilante();
         let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE, remuestreador);
+        sesion.fijar_plan(plan);
+        if pendiente {
+            sesion.marcar_plan_pendiente();
+        }
         let id = sesion.id;
         #[cfg(target_os = "android")]
         {
-            use std::os::fd::FromRawFd;
-            // SAFETY: Kotlin hizo detachFd(): el descriptor ya es solo del motor
-            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
             let para_hilo = sesion.clone();
             let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
                 let s = para_hilo.clone();
-                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64))).is_err() {
+                let ganancia = peticion_ganancia(&ganancia);
+                if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64, ganancia))).is_err() {
                     s.metricas.errores_fatales.fetch_add(1, Relaxed);
                     s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
                     s.pasar_a(EstadoPipeline::ErrorFatal);
@@ -162,11 +256,37 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         }
         #[cfg(not(target_os = "android"))]
         {
-            let _ = (sesion, extension, token);
+            #[cfg(unix)]
+            drop(archivo);
+            let _ = (sesion, extension, token, ganancia);
             error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
         }
     });
     a_java(&mut env, respuesta)
+}
+
+/// Entrega el plan de salida que la app calculó en segundo plano (vacío = sin plan). Solo
+/// para la sesión `sesion` si sigue siendo la actual. true si se entregó.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarPlan(mut env: JNIEnv, _yo: JObject, sesion: jlong, salida: JString) -> jboolean {
+    let salida: String = env.get_string(&salida).map(|s| s.into()).unwrap_or_default();
+    let hecho = protegido("nativeFijarPlan", false, || {
+        let Some(s) = sesion_actual().filter(|s| s.id as i64 == sesion) else { return false };
+        let plan = if salida.trim().is_empty() {
+            None
+        } else {
+            match serde_json::from_str::<salida::plan::PlanSalida>(&salida) {
+                Ok(p) => Some(p),
+                Err(e) => {
+                    s.evento(Modulo::Salida, Nivel::Error, "PLAN_SALIDA_INVALIDO", format!("Plan de salida inválido: {e}"), None);
+                    None
+                }
+            }
+        };
+        s.fijar_plan(plan);
+        true
+    });
+    if hecho { JNI_TRUE } else { JNI_FALSE }
 }
 
 #[no_mangle]
@@ -200,9 +320,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(_env
 /// queda con `fd`. Devuelve {"ok": true} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSiguiente(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, token: jlong,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, ganancia: JString, token: jlong,
 ) -> jstring {
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
     let respuesta = protegido("nativePrepararSiguiente", error_json("PANICO_ATRAPADO", "Error interno del motor"), || {
         if fd < 0 {
             return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
@@ -215,12 +336,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSig
             let Some(s) = sesion_actual().filter(|s| !s.estado().es_final()) else {
                 return error_json("SIN_SESION", "No hay una sesión sonando");
             };
-            let fuente = sesion::fuente_de_archivo(&s, archivo, extension, token.max(0) as u64);
+            let fuente = sesion::fuente_de_archivo(&s, archivo, extension, token.max(0) as u64)
+                .con_ganancia(peticion_ganancia(&ganancia));
             s.preparar_siguiente(fuente);
             json!({"ok": true, "sesion": s.id}).to_string()
         }
         #[cfg(not(unix))]
-        { let _ = (extension, token); error_json("SOLO_ANDROID", "Solo en Android") }
+        { let _ = (extension, token, ganancia); error_json("SOLO_ANDROID", "Solo en Android") }
     });
     a_java(&mut env, respuesta)
 }
@@ -242,6 +364,16 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeDetener(_en
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEstado(mut env: JNIEnv, _yo: JObject) -> jstring {
     let texto = protegido("nativeEstado", "{}".to_string(), || match sesion_actual() {
         Some(s) => s.foto().to_string(),
+        None => json!({"estado": EstadoPipeline::Inactivo}).to_string(),
+    });
+    a_java(&mut env, texto)
+}
+
+/// Estado ligero para el sondeo del reproductor (sin métricas): ver Sesion::foto_ligera
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEstadoLigero(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeEstadoLigero", "{}".to_string(), || match sesion_actual() {
+        Some(s) => s.foto_ligera().to_string(),
         None => json!({"estado": EstadoPipeline::Inactivo}).to_string(),
     });
     a_java(&mut env, texto)
@@ -276,7 +408,9 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo
 /// (el motor lo cierra). Devuelve {"bytes": n, "archivo": nombre} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrueba(mut env: JNIEnv, _yo: JObject, fd: jint, formato: jint) -> jstring {
-    let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), || {
+    #[cfg(unix)]
+    let archivo = tomar_descriptor(fd);
+    let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), move || {
         let Some(f) = generador::ArchivoPrueba::desde_codigo(formato) else {
             return error_json("FORMATO_INVALIDO", "Archivo de prueba desconocido");
         };
@@ -285,9 +419,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrue
         #[cfg(unix)]
         {
             use std::io::Write;
-            use std::os::fd::FromRawFd;
-            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor
-            let mut archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            let Some(mut archivo) = archivo else { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido") };
             if let Err(e) = archivo.write_all(&datos).and_then(|_| archivo.flush()) {
                 return error_json("ESCRITURA_FALLIDA", &e.to_string());
             }
@@ -320,6 +452,153 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAdvertencia
     a_java(&mut env, texto)
 }
 
+/// Metadatos de un archivo para la biblioteca propia (bloque 5b): JSON de `Metadatos`
+/// (sin los bytes de la portada; `portada` dice si hay)
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeMetadatos(mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeMetadatos", error_json("PANICO_ATRAPADO", "Error interno"), || {
+        if fd < 0 { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido"); }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor (se cierra al soltar el File)
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            serde_json::to_string(&metadatos::leer(Box::new(archivo), &extension)).unwrap_or_else(|e| error_json("JSON", &e.to_string()))
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
+    });
+    a_java(&mut env, texto)
+}
+
+/// Bytes de la portada incrustada (JPEG/PNG tal cual), o null si no hay
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePortada(env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jni::sys::jbyteArray {
+    let mut env = env;
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let imagen: Option<Vec<u8>> = protegido("nativePortada", None, || {
+        if fd < 0 { return None; }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            metadatos::leer(Box::new(archivo), &extension).imagen
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; None }
+    });
+    match imagen.and_then(|b| env.byte_array_from_slice(&b).ok()) {
+        Some(a) => a.into_raw(),
+        None => std::ptr::null_mut(),
+    }
+}
+
+// ---------- Experimento de salida directa (0.12.0, bloque 1) ----------
+// Flujo AAudio aparte del motor de reproducción, con un tono de prueba.
+
+/// `formato`: código AAUDIO_FORMAT_* (4 = entero 32, 2 = flotante).
+/// `rendimiento`: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 11 ahorro, 12 baja latencia).
+/// `contenido`: AAUDIO_CONTENT_TYPE_* (2 música; 0 = no fijarlo). `compartido`: 1 compartido, 0 exclusivo.
+/// Devuelve lo que Android aceptó o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoSalida(
+    mut env: JNIEnv, _yo: JObject, frecuencia: jint, formato: jint, rendimiento: jint, contenido: jint, compartido: jint,
+) -> jstring {
+    let texto = protegido("nativeExperimentoSalida", error_json("PANICO", "Error interno del motor"), || {
+        match experimento_salida::PeticionExperimento::desde(frecuencia, formato, rendimiento, contenido, compartido) {
+            Ok(p) => experimento_salida::iniciar(p).to_string(),
+            Err(e) => error_json("PETICION_INVALIDA", &e),
+        }
+    });
+    a_java(&mut env, texto)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoDetener(_env: JNIEnv, _yo: JObject) {
+    protegido("nativeExperimentoDetener", (), experimento_salida::detener)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoEstado(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeExperimentoEstado", "{\"activo\":false}".to_string(), || experimento_salida::estado().to_string());
+    a_java(&mut env, texto)
+}
+
+/// Análisis EBU R128 de un archivo sin etiquetas ReplayGain (bloque 4). Lo llama la app en
+/// un hilo de fondo; decodifica el archivo completo sin tocar la sesión ni la salida, y nunca
+/// escribe en él. Devuelve el ResultadoAnalisis en JSON o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSonoridad(mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString) -> jstring {
+    let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeAnalizarSonoridad", error_json("PANICO", "Error interno del motor"), || {
+        if fd < 0 {
+            return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+        }
+        #[cfg(unix)]
+        {
+            use std::os::fd::FromRawFd;
+            // SAFETY: Kotlin hizo detachFd(): el descriptor es del motor (se cierra al soltar el File)
+            let archivo = unsafe { std::fs::File::from_raw_fd(fd) };
+            // Revisión del motor: prioridad baja, se puede cancelar y espera mientras suena
+            // algo pesado (DSD, APE)
+            sesion::bajar_prioridad();
+            ANALISIS_PARAR.store(false, Relaxed);
+            let esperar = || sesion_actual().is_some_and(|s| s.deberia_avanzar() && s.es_pesada());
+            match replaygain::analizar(Box::new(archivo), &extension, &ANALISIS_PARAR, &esperar) {
+                Ok(r) => serde_json::to_string(&r).unwrap_or_else(|e| error_json("JSON", &e.to_string())),
+                Err(e) => error_json(e.codigo, &e.mensaje),
+            }
+        }
+        #[cfg(not(unix))]
+        { let _ = extension; error_json("SOLO_ANDROID", "Solo en Android") }
+    });
+    a_java(&mut env, texto)
+}
+
+/// Cancela el análisis de sonoridad en curso (vuelve con ANALISIS_CANCELADO)
+static ANALISIS_PARAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarAnalisis(_env: JNIEnv, _yo: JObject) {
+    ANALISIS_PARAR.store(true, Relaxed);
+}
+
+/// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
+/// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
+/// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
+/// Pausa (true) o reanuda (false) el flujo del experimento. false = no hay flujo o AAudio lo rechazó.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoPausar(_env: JNIEnv, _yo: JObject, pausa: jboolean) -> jboolean {
+    let hecho = protegido("nativeExperimentoPausar", false, || experimento_salida::pausar(pausa != JNI_FALSE));
+    if hecho { JNI_TRUE } else { JNI_FALSE }
+}
+
+/// Bitácora de aperturas del experimento (JSON, lista de eventos con hora en ms epoch)
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoBitacora(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeExperimentoBitacora", "[]".to_string(), || experimento_salida::bitacora().to_string());
+    a_java(&mut env, texto)
+}
+
+/// Extensiones que Core sabe leer (bloque 5a): JSON [{"extension", "descripcion"}]
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFormatosSoportados(mut env: JNIEnv, _yo: JObject) -> jstring {
+    let texto = protegido("nativeFormatosSoportados", "[]".to_string(), || decodificador::formatos_soportados().to_string());
+    a_java(&mut env, texto)
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearMezclador(_env: JNIEnv, _yo: JObject) -> jint {
+    protegido("nativeSondearMezclador", 0, || {
+        #[cfg(target_os = "android")]
+        { salida::sondear_mezclador().map(|s| s.frecuencia as jint).unwrap_or(0) }
+        #[cfg(not(target_os = "android"))]
+        { 0 }
+    })
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVersion(mut env: JNIEnv, _yo: JObject) -> jstring {
     a_java(&mut env, env!("CARGO_PKG_VERSION").to_string())
@@ -328,6 +607,18 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVersion(mut
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_descriptor_se_cierra_aunque_se_regrese_antes() {
+        use std::os::fd::IntoRawFd;
+        let fd = std::fs::File::open("/dev/null").unwrap().into_raw_fd();
+        let ruta = format!("/proc/self/fd/{fd}");
+        assert!(std::fs::read_link(&ruta).is_ok());
+        // Como un regreso temprano (JSON inválido): se suelta sin usarlo
+        drop(super::tomar_descriptor(fd));
+        assert!(std::fs::read_link(&ruta).is_err(), "quedó abierto");
+        assert!(super::tomar_descriptor(-1).is_none());
+    }
 
     #[test]
     fn protegido_atrapa_panicos() {
@@ -340,6 +631,17 @@ mod pruebas {
     fn error_json_es_valido() {
         let v: serde_json::Value = serde_json::from_str(&error_json("X", "dice \"hola\"")).unwrap();
         assert_eq!(v["error"]["codigo"], "X");
+    }
+
+    #[test]
+    fn esperar_hilo_con_limite() {
+        // Un hilo atorado no bloquea a quien detiene la sesión
+        let lento = std::thread::spawn(|| std::thread::sleep(std::time::Duration::from_millis(1_500)));
+        let t = std::time::Instant::now();
+        assert!(!esperar_hilo(lento, std::time::Duration::from_millis(100)));
+        assert!(t.elapsed() < std::time::Duration::from_millis(600));
+        let rapido = std::thread::spawn(|| {});
+        assert!(esperar_hilo(rapido, std::time::Duration::from_secs(2)));
     }
 
     #[test]

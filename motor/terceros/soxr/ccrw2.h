@@ -62,11 +62,18 @@ typedef struct {
 
 #else
 
-typedef int ccrw2_t;
-#define ccrw2_become_reader(x) (void)(x)
-#define ccrw2_cease_reading(x) (void)(x)
-#define ccrw2_become_writer(x) (void)(x)
-#define ccrw2_cease_writing(x) (void)(x)
+/* Nepantla (bloque 7, #7.12; ver docs/Parches-libsoxr.md, conservar si se actualiza): sin OpenMP, estas macros no hacían nada y la caché global de tablas
+ * FFT (fft4g_cache.h) crecía con realloc mientras otro hilo la leía: con dos remuestreadores
+ * en hilos distintos (la sesión y la preparación de la pista siguiente) salían tablas
+ * corruptas de vez en cuando. Con pthreads: lectores y escritores de verdad. Un
+ * pthread_rwlock_t en ceros es PTHREAD_RWLOCK_INITIALIZER en bionic y glibc: la variable
+ * estática ya está lista sin init (y no se destruye: la usan otros hilos hasta el final). */
+#include <pthread.h>
+typedef pthread_rwlock_t ccrw2_t;
+#define ccrw2_become_reader(x) pthread_rwlock_rdlock(&(x))
+#define ccrw2_cease_reading(x) pthread_rwlock_unlock(&(x))
+#define ccrw2_become_writer(x) pthread_rwlock_wrlock(&(x))
+#define ccrw2_cease_writing(x) pthread_rwlock_unlock(&(x))
 #define ccrw2_init(x) (void)(x)
 #define ccrw2_clear(x) (void)(x)
 

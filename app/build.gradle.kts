@@ -148,8 +148,28 @@ val compilarMotor = tasks.register<Exec>("compilarMotor") {
     val sdk = Properties().apply {
         rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
     }.getProperty("sdk.dir")
-    File(sdk ?: "", "ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }?.let {
-        environment("ANDROID_NDK_HOME", it.absolutePath)
+    val ndk = System.getenv("ANDROID_NDK_HOME")?.let(::File)?.takeIf { it.isDirectory }
+        ?: File(sdk ?: "", "ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+    ndk?.let { environment("ANDROID_NDK_HOME", it.absolutePath) }
+    // libopus (opusic-sys) se compila con CMake: el del SDK Manager (trae Ninja). Con Ninja
+    // como generador; sin eso, en Windows CMake intenta Visual Studio y falla con el NDK.
+    val cmakeSdk = File(sdk ?: "", "cmake").listFiles()?.filter { File(it, "bin").isDirectory }?.maxByOrNull { it.name }
+    val ruta = System.getenv("PATH") ?: ""
+    val cmakeEnRuta = ruta.split(File.pathSeparator).any { File(it, "cmake").exists() || File(it, "cmake.exe").exists() }
+    cmakeSdk?.let {
+        environment("PATH", File(it, "bin").absolutePath + File.pathSeparator + ruta)
+        environment("CMAKE_GENERATOR", "Ninja")
+    }
+    // Un error claro antes de que falle «opusic-sys» sin explicar qué falta (ver README)
+    doFirst {
+        val faltan = buildList {
+            if (ndk == null) add("el NDK de Android (SDK Manager › SDK Tools › NDK (Side by side), o ANDROID_NDK_HOME)")
+            if (cmakeSdk == null && !cmakeEnRuta) add("CMake 3.22 o más nuevo (SDK Manager › SDK Tools › CMake, o en el PATH)")
+        }
+        if (faltan.isNotEmpty()) {
+            throw GradleException("Para compilar el motor Nepantla (Rust) falta: " + faltan.joinToString("; ") +
+                ". Requisitos completos en el README (sección «Compilar en la PC»).")
+        }
     }
 }
 tasks.named("preBuild") { dependsOn(compilarMotor) }

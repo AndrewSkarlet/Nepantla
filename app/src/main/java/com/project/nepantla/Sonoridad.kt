@@ -1,0 +1,257 @@
+package com.project.nepantla
+
+import android.content.ContentUris
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import android.net.Uri
+import android.provider.MediaStore
+import android.util.Log
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlin.math.log10
+import kotlin.math.pow
+
+// ---------- Sonoridad para ReplayGain (0.12.0, bloque 4) ----------
+//
+// Archivos SIN etiquetas ReplayGain: Nepantla Core mide su sonoridad (EBU R128) en un hilo
+// de fondo y el resultado se guarda aquí, en una base de datos propia de la app. Se usa
+// desde la siguiente reproducción. NUNCA se escribe en los archivos del usuario.
+//
+// Álbum: cuando todas las pistas del álbum (según MediaStore) están analizadas, su
+// sonoridad es la media de potencia de las pistas ponderada por duración (aproximación
+// de la integrada del álbum: no repite el compuerteo sobre los bloques de todas a la vez).
+
+// ---------- Ajustes de ReplayGain ----------
+
+enum class ModoRg(val clave: String, val nombre: String) {
+    ALBUM("ALBUM", "Álbum"),
+    PISTA("PISTA", "Pista"),
+    APAGADO("APAGADO", "Apagado");
+
+    companion object {
+        fun desdeClave(c: String?) = entries.firstOrNull { it.clave == c } ?: ALBUM
+    }
+}
+
+const val PREAMP_RG_MIN = -6.0
+const val PREAMP_RG_MAX = 6.0
+// ReplayGain 2.0 (−18 LUFS) es la de las etiquetas; las demás suben o bajan todo por igual
+val REFERENCIAS_RG = listOf(-23.0, -18.0, -16.0, -14.0)
+const val REFERENCIA_RG_PREDETERMINADA = -18.0
+
+// Petición por pista para Core (JSON de replaygain::PeticionGanancia)
+// Lleva también el margen antes de remuestrear y el limitador (corrección 3): son la etapa
+// de ganancia de Core además de ReplayGain
+fun peticionGanancia(
+    modo: ModoRg, preampDb: Double, referenciaLufs: Double, analisis: JSONObject?,
+    margenDb: Double = MARGEN_PREDETERMINADO_DB, limitador: Boolean = true
+): String =
+    JSONObject().apply {
+        put("modo", modo.clave)
+        put("preamp_db", preampDb.coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX))
+        put("referencia_lufs", referenciaLufs)
+        analisis?.let { put("analisis", it) }
+        put("margen_db", margenDb.coerceIn(MARGEN_MINIMO_DB, 0.0))
+        put("limitador", limitador)
+    }.toString()
+
+// ---------- Margen antes de remuestrear (corrección 3 de 0.12.0) ----------
+const val MARGEN_PREDETERMINADO_DB = -3.0
+const val MARGEN_MINIMO_DB = -9.0
+
+// Pasos de 0.5 dB entre 0 y −9
+fun redondearMargen(v: Double): Double = (Math.round(v * 2) / 2.0).coerceIn(MARGEN_MINIMO_DB, 0.0)
+
+fun textoMargen(db: Double): String =
+    if (db == 0.0) "0 dB (sin margen)" else String.format(java.util.Locale.US, "%.1f dB", db).replace('-', '−')
+
+// Sonoridad de un álbum: media de potencia ponderada por duración. null si no hay pistas.
+fun sonoridadAlbum(pistas: List<Pair<Double, Long>>): Double? {
+    val validas = pistas.filter { it.second > 0 && it.first.isFinite() }
+    if (validas.isEmpty()) return null
+    val total = validas.sumOf { it.second }.toDouble()
+    val potencia = validas.sumOf { (lufs, ms) -> ms * 10.0.pow(lufs / 10.0) } / total
+    return 10.0 * log10(potencia)
+}
+
+// «−6.20 dB · etiqueta de álbum (limitada por el pico)» para el Laboratorio y el informe
+fun textoGanancia(g: JSONObject?): String {
+    if (g == null) return "Sin datos (sesión sin ReplayGain)"
+    val origen = when (g.optString("origen")) {
+        "ETIQUETA_ALBUM" -> "etiqueta de álbum"
+        "ETIQUETA_PISTA" -> "etiqueta de pista"
+        "ANALISIS_ALBUM" -> "análisis de álbum"
+        "ANALISIS_PISTA" -> "análisis de pista"
+        "NINGUNO" -> return if (g.optBoolean("tiene_etiquetas")) "Ninguna" else "Ninguna: sin etiquetas (se analiza en segundo plano)"
+        "APAGADO" -> return "Apagado"
+        else -> return "Desconocido"
+    }
+    val db = String.format(java.util.Locale.US, "%+.2f dB", g.optDouble("ganancia_db")).replace('-', '−')
+    return "$db · $origen" + if (g.optBoolean("limitada_por_pico")) " (limitada por el pico)" else ""
+}
+
+fun gananciaActiva(g: JSONObject?): Boolean =
+    g?.optString("origen") in setOf("ETIQUETA_ALBUM", "ETIQUETA_PISTA", "ANALISIS_ALBUM", "ANALISIS_PISTA")
+
+object Sonoridad {
+    data class Medida(val lufs: Double, val picoReal: Double?, val duracionMs: Long, val album: String?, val version: Int)
+
+    private const val VERSION_ANALISIS = 1 // replaygain::VERSION_ANALISIS en Core
+
+    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_sonoridad.db", null, 1) {
+        override fun onCreate(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE sonoridad (media_id INTEGER PRIMARY KEY, album TEXT, lufs REAL NOT NULL, " +
+                    "pico_real REAL, duracion_ms INTEGER NOT NULL, version INTEGER NOT NULL, fecha INTEGER NOT NULL)"
+            )
+        }
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {}
+    }
+
+    private val medidas = ConcurrentHashMap<Long, Medida>()
+    // Pistas de cada álbum según MediaStore (id → duración); solo en memoria
+    private val albumes = ConcurrentHashMap<String, Map<Long, Long>>()
+    private val pedidas: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    private val hilo = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "nepantla-sonoridad").apply { priority = Thread.MIN_PRIORITY }
+    }
+    @Volatile private var base: Base? = null
+    @Volatile private var contexto: Context? = null
+
+    fun iniciar(context: Context) {
+        if (base != null) return
+        synchronized(this) {
+            if (base != null) return
+            contexto = context.applicationContext
+            base = Base(context.applicationContext)
+        }
+        hilo.execute { cargar() }
+    }
+
+    private fun cargar() {
+        runCatching {
+            base?.readableDatabase?.query("sonoridad", null, null, null, null, null, null)?.use { c ->
+                while (c.moveToNext()) {
+                    val version = c.getInt(c.getColumnIndexOrThrow("version"))
+                    if (version != VERSION_ANALISIS) continue // analizador nuevo: se vuelve a medir
+                    medidas[c.getLong(c.getColumnIndexOrThrow("media_id"))] = Medida(
+                        lufs = c.getDouble(c.getColumnIndexOrThrow("lufs")),
+                        picoReal = c.getColumnIndexOrThrow("pico_real").let { if (c.isNull(it)) null else c.getDouble(it) },
+                        duracionMs = c.getLong(c.getColumnIndexOrThrow("duracion_ms")),
+                        album = c.getColumnIndexOrThrow("album").let { if (c.isNull(it)) null else c.getString(it) },
+                        version = version
+                    )
+                }
+            }
+        }.onFailure { Log.w("NepantlaSonoridad", "No se pudo leer la base", it) }
+    }
+
+    // ---------- Para el reproductor (hilo principal: solo memoria) ----------
+
+    // Petición de ReplayGain de una pista: ajustes actuales y su análisis si lo hay
+    fun peticion(mediaId: Long?, album: String?): String =
+        peticionGanancia(AjustesAudio.modoRg, AjustesAudio.preampRg, AjustesAudio.referenciaRg, analisisJson(mediaId, album),
+            AjustesAudio.margenRemuestreo, AjustesAudio.limitadorSuave)
+
+    private fun analisisJson(mediaId: Long?, album: String?): JSONObject? {
+        val m = mediaId?.let { medidas[it] } ?: return null
+        return JSONObject().apply {
+            put("pista_lufs", m.lufs)
+            m.picoReal?.let { put("pista_pico", it) }
+            album?.let { medidaAlbum(it) }?.let { (lufs, pico) ->
+                put("album_lufs", lufs)
+                pico?.let { put("album_pico", it) }
+            }
+        }
+    }
+
+    // Sonoridad y pico del álbum, solo si todas sus pistas conocidas están analizadas
+    private fun medidaAlbum(album: String): Pair<Double, Double?>? {
+        val pistas = albumes[album] ?: run { conocerAlbum(album); return null }
+        if (pistas.isEmpty()) return null
+        val ms = pistas.keys.map { medidas[it] ?: return null }
+        val lufs = sonoridadAlbum(ms.map { it.lufs to it.duracionMs }) ?: return null
+        val pico = ms.mapNotNull { it.picoReal }.maxOrNull()
+        return lufs to pico
+    }
+
+    // Core dijo que la pista no trae etiquetas: se analizan ella y su álbum (una vez)
+    // Revisión del motor: el análisis decodifica pistas y álbumes completos; se cancela al
+    // liberar el reproductor (en Core además corre con prioridad baja y espera mientras
+    // suena DSD o APE)
+    fun cancelar() = MotorNepantla.cancelarAnalisis()
+
+    fun pedirAnalisis(mediaId: Long, uri: Uri, album: String?) {
+        if (medidas.containsKey(mediaId) || !pedidas.add(mediaId)) return
+        hilo.execute {
+            analizar(mediaId, uri, album)
+            album?.let { a ->
+                cargarAlbum(a)?.keys?.filter { it != mediaId && !medidas.containsKey(it) && pedidas.add(it) }?.forEach { id ->
+                    analizar(id, UrisCanciones.de(id), a)
+                }
+            }
+        }
+    }
+
+    private fun conocerAlbum(album: String) {
+        if (albumes.containsKey(album)) return
+        hilo.execute { cargarAlbum(album) }
+    }
+
+    // Pistas del álbum en MediaStore (solo con ALBUM_ID; por nombre no se agrupa)
+    private fun cargarAlbum(album: String): Map<Long, Long>? {
+        albumes[album]?.let { return it }
+        val albumId = album.removePrefix("id:").takeIf { album.startsWith("id:") }?.toLongOrNull()
+        val pistas = if (albumId == null) emptyMap() else runCatching {
+            contexto?.contentResolver?.query(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DURATION),
+                "${MediaStore.Audio.Media.ALBUM_ID}=?", arrayOf(albumId.toString()), null
+            )?.use { c ->
+                buildMap { while (c.moveToNext()) put(c.getLong(0), c.getLong(1)) }
+            } ?: emptyMap()
+        }.getOrDefault(emptyMap())
+        albumes[album] = pistas
+        return pistas
+    }
+
+    // En el hilo de fondo: Core decodifica y mide; el resultado va a la base
+    private fun analizar(mediaId: Long, uri: Uri, album: String?) {
+        val context = contexto ?: return
+        val resultado = runCatching {
+            val fd = context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return
+            MotorNepantla.analizarSonoridad(fd, MotorNepantla.extensionDeArchivo(context, uri))
+        }.getOrNull() ?: return
+        if (resultado.has("error")) {
+            Log.i("NepantlaSonoridad", "Sin análisis para $mediaId: ${resultado.optJSONObject("error")}")
+            // Cancelado (la app se cerró a medias): se puede volver a pedir después
+            if (resultado.optJSONObject("error")?.optString("codigo") == "ANALISIS_CANCELADO") pedidas.remove(mediaId)
+            return
+        }
+        val m = Medida(
+            lufs = resultado.optDouble("lufs"),
+            picoReal = resultado.optDouble("pico_real").takeIf { !it.isNaN() && it > 0 },
+            duracionMs = resultado.optLong("duracion_ms"),
+            album = album,
+            version = resultado.optInt("version", VERSION_ANALISIS)
+        )
+        if (!m.lufs.isFinite()) return
+        medidas[mediaId] = m
+        runCatching {
+            base?.writableDatabase?.insertWithOnConflict("sonoridad", null, ContentValues().apply {
+                put("media_id", mediaId)
+                put("album", album)
+                put("lufs", m.lufs)
+                m.picoReal?.let { put("pico_real", it) }
+                put("duracion_ms", m.duracionMs)
+                put("version", m.version)
+                put("fecha", System.currentTimeMillis())
+            }, SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    fun analizadas(): Int = medidas.size
+}

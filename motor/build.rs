@@ -11,8 +11,23 @@ fn main() {
         c.file(format!("{dir}/{f}"));
         println!("cargo:rerun-if-changed={dir}/{f}");
     }
-    println!("cargo:rerun-if-changed={dir}/soxr-config.h");
+    // Toda la carpeta: también los encabezados (ccrw2.h, fft4g_cache.h…)
+    println!("cargo:rerun-if-changed={dir}");
     c.compile("soxr");
+
+    // libwavpack (BSD): solo C, sin cmake ni bindgen (bloque 5a)
+    let wv = "terceros/wavpack";
+    let mut w = cc::Build::new();
+    w.include(format!("{wv}/include")).include(format!("{wv}/src")).opt_level(3).warnings(false);
+    w.define("HAVE___BUILTIN_CLZ", None);
+    for f in std::fs::read_dir(format!("{wv}/src")).expect("terceros/wavpack/src") {
+        let p = f.expect("entrada").path();
+        if p.extension().is_some_and(|e| e == "c") {
+            println!("cargo:rerun-if-changed={}", p.display());
+            w.file(p);
+        }
+    }
+    w.compile("wavpack");
     if std::env::var("CARGO_CFG_TARGET_OS").map(|o| o != "windows").unwrap_or(true) {
         println!("cargo:rustc-link-lib=m");
     }

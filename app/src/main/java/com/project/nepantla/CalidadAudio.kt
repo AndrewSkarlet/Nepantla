@@ -49,7 +49,7 @@ private val cacheInfo = java.util.concurrent.ConcurrentHashMap<Long, InfoAudio>(
 
 suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Dispatchers.IO) {
     cacheInfo[id]?.let { return@withContext it }
-    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
+    val uri = UrisCanciones.de(id)
 
     // Extensión del archivo (para WavPack / DSD, que Android no sabe abrir)
     val nombre = try {
@@ -126,10 +126,51 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
         .also { cacheInfo[id] = it }
 }
 
+// ---------- Ruta de salida activa (0.12.0, bloque 3) ----------
+//
+// La escribe el reproductor con lo que informa Nepantla Core (foto «ruta_salida»).
+// null = no se sabe (ExoPlayer, o sin sesión de Core).
+object RutaSalidaActual {
+    var texto by mutableStateOf<String?>(null)
+        private set
+    // ReplayGain aplicado a la pista que suena (la píldora muestra «RG»)
+    var replayGain by mutableStateOf(false)
+        private set
+    // Nombre del dispositivo de salida («FiiO KA3», «Audífonos USB»…)
+    var dispositivo by mutableStateOf<String?>(null)
+        private set
+
+    // dispositivo: nombre para mostrar del detector (si cambia sin reabrir la salida, el de Core queda viejo)
+    fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null, dispositivo: String? = null) {
+        this.dispositivo = dispositivo ?: ruta?.textoONulo("dispositivo")
+        texto = textoRuta(ruta, this.dispositivo)
+        replayGain = gananciaActiva(ganancia)
+    }
+
+    fun limpiar() { texto = null; replayGain = false; dispositivo = null }
+}
+
+// «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
+fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONulo("dispositivo")): String? {
+    if (ruta == null) return null
+    val nombre = when (ruta.optString("ruta")) {
+        "DIRECTA" -> "Directa"
+        "MEZCLADOR" -> "Mezclador"
+        else -> return null
+    }
+    val hz = ruta.optInt("frecuencia")
+    return buildString {
+        append(nombre)
+        if (hz > 0) append(" ").append(textoKhz(hz))
+        if (ruta.optBoolean("alterna")) append(" · alterna")
+        if (!dispositivo.isNullOrBlank()) append(" · ").append(dispositivo)
+    }
+}
+
 // ---------- Ajustes del motor de audio ----------
 //
-// Por ahora se cambian a mano en Ajustes para probar la interfaz. Cuando exista
-// el motor (decodificador propio), él escribirá salidaDirecta según la ruta real.
+// «Salida directa (prueba)» solo cambia el texto de la píldora cuando suena ExoPlayer:
+// con Nepantla Core la píldora muestra la ruta real (RutaSalidaActual).
 object AjustesAudio {
     // Muestra la ruta de salida (BitPerfect…) en vez del formato del archivo
     var modoAvanzado by mutableStateOf(false)
@@ -162,9 +203,98 @@ object AjustesAudio {
         get() = if (motor == MotorReproduccion.NEPANTLA && MotorNepantla.disponible) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER
 
     // Remuestreo del motor Nepantla cuando reproduce para toda la app.
-    // Predeterminado: SoXr Muy alta, fase lineal (se puede cambiar en Ajustes).
+    // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR
+    // de calidad alta o muy alta (se elige en Ajustes).
     var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
         private set
+
+    // «Frecuencia en salida directa»: 384 kHz fijos (predeterminado) o por familia
+    var frecuenciaDirecta by mutableStateOf(ReglaSalida.FrecuenciaDirecta.FIJA_384)
+        private set
+    // Perfil de salida: calidad (predeterminado) o eficiente
+    var perfilSalida by mutableStateOf(ReglaSalida.PerfilSalida.CALIDAD)
+        private set
+    // Calidad de SoXR en la ruta directa (bloque 7): «alta» por defecto
+    var calidadDirecta by mutableStateOf(ReglaSalida.CalidadDirecta.ALTA)
+        private set
+
+    // ----- ReplayGain (bloque 4) -----
+    var modoRg by mutableStateOf(ModoRg.ALBUM)
+        private set
+    var preampRg by mutableStateOf(0.0)
+        private set
+    var referenciaRg by mutableStateOf(REFERENCIA_RG_PREDETERMINADA)
+        private set
+
+    // ----- Margen antes de remuestrear y limitador (corrección 3) -----
+    var margenRemuestreo by mutableStateOf(MARGEN_PREDETERMINADO_DB)
+        private set
+    var limitadorSuave by mutableStateOf(true)
+        private set
+
+    fun cambiarMargenRemuestreo(valor: Double) {
+        val v = redondearMargen(valor)
+        if (v == margenRemuestreo) return
+        margenRemuestreo = v
+        prefs?.edit()?.putFloat(CLAVE_MARGEN, v.toFloat())?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarLimitadorSuave(valor: Boolean) {
+        if (valor == limitadorSuave) return
+        limitadorSuave = valor
+        prefs?.edit()?.putBoolean("limitador_suave", valor)?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    // El reproductor se registra para aplicar el cambio en la canción que suena
+    var alCambiarGanancia: (() -> Unit)? = null
+
+    fun cambiarModoRg(valor: ModoRg) {
+        if (valor == modoRg) return
+        modoRg = valor
+        prefs?.edit()?.putString("rg_modo", valor.clave)?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarPreampRg(valor: Double) {
+        val v = (Math.round(valor * 2) / 2.0).coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
+        if (v == preampRg) return
+        preampRg = v
+        prefs?.edit()?.putFloat("rg_preamp", v.toFloat())?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarReferenciaRg(valor: Double) {
+        if (valor == referenciaRg) return
+        referenciaRg = valor
+        prefs?.edit()?.putFloat("rg_referencia", valor.toFloat())?.apply()
+        alCambiarGanancia?.invoke()
+    }
+
+    fun cambiarPerfilSalida(valor: ReglaSalida.PerfilSalida) {
+        if (valor == perfilSalida) return
+        perfilSalida = valor
+        prefs?.edit()?.putString(CLAVE_PERFIL_SALIDA, valor.clave)?.apply()
+        // Se vuelve a calcular el plan y se reabre en la misma posición
+        PropiedadesAudio.refrescar()
+    }
+
+    fun cambiarCalidadDirecta(valor: ReglaSalida.CalidadDirecta) {
+        if (valor == calidadDirecta) return
+        calidadDirecta = valor
+        prefs?.edit()?.putString(CLAVE_CALIDAD_DIRECTA, valor.clave)?.apply()
+        // Como la frecuencia: se vuelve a calcular el plan y, si cambió, se reabre donde va
+        PropiedadesAudio.refrescar()
+    }
+
+    fun cambiarFrecuenciaDirecta(valor: ReglaSalida.FrecuenciaDirecta) {
+        if (valor == frecuenciaDirecta) return
+        frecuenciaDirecta = valor
+        prefs?.edit()?.putString(CLAVE_FRECUENCIA_DIRECTA, valor.clave)?.apply()
+        // El reproductor vuelve a calcular el plan y, si cambió, reabre en la misma posición
+        PropiedadesAudio.refrescar()
+    }
 
     // Opciones de desarrollador (dan acceso al Laboratorio)
     var opcionesDesarrollador by mutableStateOf(false)
@@ -209,12 +339,24 @@ object AjustesAudio {
         // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
         // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
         motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))
-        remuestreo = leerRemuestreo(
+        remuestreo = soxrParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
-        )
+        ))
+        frecuenciaDirecta = ReglaSalida.FrecuenciaDirecta.desdeClave(p.getString(CLAVE_FRECUENCIA_DIRECTA, null))
+        calidadDirecta = ReglaSalida.CalidadDirecta.desdeClave(p.getString(CLAVE_CALIDAD_DIRECTA, null))
+        perfilSalida = ReglaSalida.PerfilSalida.desdeClave(p.getString(CLAVE_PERFIL_SALIDA, null))
+        modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
+        preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
+        referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
+            .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
+        // Clave nueva: si alguien tenía guardado el margen anterior (−1 dB fijo), pasa a −3 dB
+        margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
+        limitadorSuave = p.getBoolean("limitador_suave", true)
         opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
     }
+
+    private const val CLAVE_MARGEN = "margen_remuestreo_v2"
 
     fun cambiarVolumenVisible(valor: Boolean) {
         volumenVisible = valor
@@ -234,11 +376,16 @@ object AjustesAudio {
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
         val inicio = if (modoAvanzado) {
-            if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
-        } else info.formato
-        return listOf(inicio, info.detalle).filter { it.isNotEmpty() }.joinToString(" · ")
+            // Con Nepantla Core, la ruta real; si no, el texto de prueba del interruptor
+            RutaSalidaActual.texto ?: if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
+        } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")
+        return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
     }
 }
+
+// «BitPerfect · 24 bits / 96 kHz · RG»: «RG» solo con ReplayGain aplicado
+fun unirPildora(inicio: String, detalle: String, replayGain: Boolean): String =
+    listOf(inicio, detalle, if (replayGain) "RG" else "").filter { it.isNotEmpty() }.joinToString(" · ")
 
 // ---------- Calidad de un álbum o sencillo ----------
 //

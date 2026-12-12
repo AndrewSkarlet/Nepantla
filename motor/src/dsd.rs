@@ -1,0 +1,1144 @@
+//! DSD (DSF / DFF) → PCM en Core (bloque 5a, paso 3).
+//!
+//! El flujo de 1 bit se convierte a PCM f64 con un FIR de diezmado de fase lineal:
+//! - Salida a 352.8 kHz (DSD64/128/256/512 de la familia de 44.1 kHz) o 384 kHz (familia
+//!   de 48 kHz). Después, la cadena de siempre la lleva a la frecuencia del plan (directa
+//!   por familia: sin remuestrear; fija a 384 kHz o mezclador: SoXR).
+//! - Filtro: ventana de Kaiser (≈110 dB), paso plano hasta 30 kHz y rechazo desde 100 kHz:
+//!   quita el ruido ultrasónico que el modulador sigma-delta empuja arriba y evita que el
+//!   que queda se pliegue al diezmar. Ganancia 1: 0 dB SACD (modulación del 50 %) = −6 dBFS.
+//! - Rápido: el filtro se aplica por bytes con tablas de 256 entradas (8 coeficientes por
+//!   consulta), sin multiplicar bit a bit.
+//! - DST (DSD comprimido) no se soporta; DoP queda para después.
+
+use std::io::{Seek, SeekFrom};
+
+use symphonia::core::io::MediaSource;
+
+use crate::contratos::ErrorMotor;
+use crate::propios::{Descripcion, FuentePropia, Tipo};
+
+/// Byte de silencio DSD (01101001: media cero)
+pub const SILENCIO_DSD: u8 = 0x69;
+/// Bytes por canal que se convierten por vuelta (DSD128: ~93 ms): así el hilo aparte compensa
+const BYTES_POR_VUELTA: usize = 64 * 1024;
+/// ...pero cada canal pasa por las tres etapas de a 4 KB: lo intermedio cabe en la caché
+const SUB_BLOQUE: usize = 4096;
+const PASO_HZ: f64 = 30_000.0;
+const RECHAZO_HZ: f64 = 100_000.0;
+const ATENUACION_DB: f64 = 110.0;
+
+/// FIR pasa-bajos de fase lineal (ventana de Kaiser, ATENUACION_DB): plano hasta `paso` Hz,
+/// atenuado desde `rechazo` Hz, a `fs`. Suma 1 (ganancia 1). Largo múltiplo de 8 (para las
+/// tablas por byte) o impar (retardo entero).
+pub fn disenar(fs: f64, paso: f64, rechazo: f64, multiplo_8: bool) -> Vec<f64> {
+    let delta = 2.0 * std::f64::consts::PI * (rechazo - paso) / fs;
+    // La fórmula de Kaiser estima el largo justo; 10 % más para asegurar la atenuación
+    let n_min = ((ATENUACION_DB - 8.0) / (2.285 * delta) * 1.1).ceil() as usize;
+    let n = if multiplo_8 { n_min.div_ceil(8).max(1) * 8 } else { n_min | 1 };
+    let beta = 0.1102 * (ATENUACION_DB - 8.7);
+    let corte = (paso + rechazo) / 2.0 / fs; // ciclos por muestra
+    let centro = (n as f64 - 1.0) / 2.0;
+    let i0_beta = bessel_i0(beta);
+    let mut h: Vec<f64> = (0..n).map(|k| {
+        let x = k as f64 - centro;
+        let sinc = if x.abs() < 1e-12 { 2.0 * corte } else { (2.0 * std::f64::consts::PI * corte * x).sin() / (std::f64::consts::PI * x) };
+        let r = if centro > 0.0 { x / centro } else { 0.0 };
+        let ventana = bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / i0_beta;
+        sinc * ventana
+    }).collect();
+    let suma: f64 = h.iter().sum();
+    for c in &mut h {
+        *c /= suma;
+    }
+    h
+}
+
+/// Las etapas de la conversión (bloque 6: antes era un solo FIR de 576 coeficientes en
+/// DSD128, con tablas de 147 KB que no cabían en la caché del teléfono):
+/// - A: 1 bit → frecuencia intermedia, por tablas de bytes (pocas: caben en L1). Solo
+///   protege 0–100 kHz del plegado.
+/// - B (DSD128 y más): media banda ×2 hacia la salida (la mitad de sus coeficientes son 0).
+/// - C: a la frecuencia de salida, el filtro fino: plano hasta 30 kHz, rechazo desde 100 kHz.
+pub struct PlanDsd {
+    pub salida: u32,
+    pub razon: u32,
+    pub razon_a: u32,
+    pub a: Vec<f64>,
+    pub b: Option<Vec<f64>>,
+    pub c: Vec<f64>,
+}
+
+pub fn plan(frecuencia_dsd: u32) -> Option<PlanDsd> {
+    let (salida, razon) = salida_de(frecuencia_dsd)?;
+    let fs = frecuencia_dsd as f64;
+    let f = salida as f64;
+    let intermedia = if razon >= 16 { 2.0 * f } else { f };
+    let a = disenar(fs, RECHAZO_HZ, intermedia - RECHAZO_HZ, true);
+    let b = (intermedia > f).then(|| disenar(intermedia, RECHAZO_HZ, f - RECHAZO_HZ, false));
+    let c = disenar(f, PASO_HZ, RECHAZO_HZ, false);
+    Some(PlanDsd { salida, razon, razon_a: (fs / intermedia) as u32, a, b, c })
+}
+
+impl PlanDsd {
+    /// Retardo total (fase lineal) en frames de salida
+    pub fn retardo(&self) -> u64 {
+        let a = (self.a.len() - 1) as f64 / 2.0 / self.razon as f64;
+        let b = self.b.as_ref().map(|b| (b.len() - 1) as f64 / 2.0 / 2.0).unwrap_or(0.0);
+        let c = (self.c.len() - 1) as f64 / 2.0;
+        (a + b + c).round() as u64
+    }
+
+    /// Respuesta en dB de toda la cadena a `hz` (sin contar el plegado)
+    pub fn respuesta_db(&self, frecuencia_dsd: u32, hz: f64) -> f64 {
+        let g = |h: &[f64], fs: f64| {
+            let w = 2.0 * std::f64::consts::PI * hz / fs;
+            let (re, im) = h.iter().enumerate().fold((0.0, 0.0), |(x, y), (k, c)| (x + c * (w * k as f64).cos(), y - c * (w * k as f64).sin()));
+            (re * re + im * im).sqrt()
+        };
+        let fs = frecuencia_dsd as f64;
+        let mut m = g(&self.a, fs);
+        if let Some(b) = &self.b {
+            m *= g(b, fs / self.razon_a as f64);
+        }
+        if hz < self.salida as f64 / 2.0 {
+            m *= g(&self.c, self.salida as f64);
+        }
+        20.0 * m.max(1e-300).log10()
+    }
+}
+
+/// Producto de un FIR con la ventana `x` (mismo largo). En ARM (el teléfono), NEON con
+/// multiplicación y suma fusionadas (FMLA, 2 × f64 por instrucción, 4 acumuladores):
+/// el compilador ya vectorizaba, pero con FMUL + FADD por separado (bloque 7, punto 4)
+#[cfg(target_arch = "aarch64")]
+#[inline]
+fn punto(h: &[f64], x: &[f64]) -> f64 {
+    use std::arch::aarch64::*;
+    let n = h.len();
+    let x = &x[..n];
+    // SAFETY: NEON es parte de aarch64; toda lectura cae dentro de h y x (i + 2 ≤ n)
+    unsafe {
+        let (ph, px) = (h.as_ptr(), x.as_ptr());
+        let mut a0 = vdupq_n_f64(0.0);
+        let (mut a1, mut a2, mut a3) = (a0, a0, a0);
+        let mut i = 0;
+        while i + 8 <= n {
+            a0 = vfmaq_f64(a0, vld1q_f64(ph.add(i)), vld1q_f64(px.add(i)));
+            a1 = vfmaq_f64(a1, vld1q_f64(ph.add(i + 2)), vld1q_f64(px.add(i + 2)));
+            a2 = vfmaq_f64(a2, vld1q_f64(ph.add(i + 4)), vld1q_f64(px.add(i + 4)));
+            a3 = vfmaq_f64(a3, vld1q_f64(ph.add(i + 6)), vld1q_f64(px.add(i + 6)));
+            i += 8;
+        }
+        while i + 2 <= n {
+            a0 = vfmaq_f64(a0, vld1q_f64(ph.add(i)), vld1q_f64(px.add(i)));
+            i += 2;
+        }
+        let mut r = vaddvq_f64(vaddq_f64(vaddq_f64(a0, a1), vaddq_f64(a2, a3)));
+        if i < n {
+            r = h[i].mul_add(x[i], r);
+        }
+        r
+    }
+}
+
+/// Producto de un FIR con la ventana `x` (mismo largo) con ocho acumuladores: el
+/// compilador lo vectoriza (en la PC era el doble de rápido que plegando la simetría)
+#[cfg(not(target_arch = "aarch64"))]
+#[inline]
+fn punto(h: &[f64], x: &[f64]) -> f64 {
+    let mut acc = [0.0f64; 8];
+    let (hc, xc) = (h.chunks_exact(8), x.chunks_exact(8));
+    let (hr, xr) = (hc.remainder(), xc.remainder());
+    for (a, b) in hc.zip(xc) {
+        for l in 0..8 {
+            acc[l] += a[l] * b[l];
+        }
+    }
+    let mut r = 0.0;
+    for (a, b) in hr.iter().zip(xr) {
+        r += a * b;
+    }
+    ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7])) + r
+}
+
+/// Etapa A: una salida cada `paso` bytes con las tablas por byte. `trabajo` = cola (largo
+/// de las tablas − 1) + bloque de `n` bytes. `cuenta`: bytes desde la última salida.
+fn etapa_a(tablas: &[[f64; 256]], trabajo: &[u8], n: usize, paso: usize, cuenta: &mut usize, salida: &mut Vec<f64>) {
+    let ba = tablas.len();
+    salida.clear();
+    let mut k = *cuenta;
+    for j in 0..n {
+        k += 1;
+        if k < paso {
+            continue;
+        }
+        k = 0;
+        let ventana = &trabajo[j..j + ba];
+        let mut acc = [0.0f64; 4];
+        let (tc, vc) = (tablas.chunks_exact(4), ventana.chunks_exact(4));
+        let (tr, vr) = (tc.remainder(), vc.remainder());
+        for (t, v) in tc.zip(vc) {
+            for l in 0..4 {
+                acc[l] += t[l][v[l] as usize];
+            }
+        }
+        let mut r = 0.0;
+        for (t, &v) in tr.iter().zip(vr) {
+            r += t[v as usize];
+        }
+        salida.push((acc[0] + acc[1]) + (acc[2] + acc[3]) + r);
+    }
+    *cuenta = k;
+}
+
+/// Etapas B y C: FIR sobre `trabajo` = cola (largo − 1) + entrada. Con `diezmar`, una
+/// salida de cada dos según la paridad de `indice` (muestras desde el inicio del archivo).
+fn etapa_fir(h: &[f64], trabajo: &[f64], entradas: usize, diezmar: bool, indice: &mut u64, salida: &mut Vec<f64>) {
+    let n = h.len();
+    salida.clear();
+    if !diezmar {
+        for q in 0..entradas {
+            salida.push(punto(h, &trabajo[q..q + n]));
+        }
+        return;
+    }
+    let mut i = *indice;
+    for q in 0..entradas {
+        i += 1;
+        if i % 2 == 1 {
+            continue;
+        }
+        salida.push(punto(h, &trabajo[q..q + n]));
+    }
+    *indice = i;
+}
+
+/// Media banda ×2 (polifásica): de los coeficientes solo cuentan el central y los de
+/// posición impar respecto de él (los otros son cero). Para cada salida, esos impares caen
+/// en muestras de una misma paridad: se separan las dos fases y el producto queda continuo.
+/// `impares` = h[1], h[3], …; `centro` = h[(n−1)/2], con (n−1)/2 par.
+#[allow(clippy::too_many_arguments)]
+fn etapa_media_banda(impares: &[f64], centro: f64, n: usize, trabajo: &[f64], entradas: usize, indice: &mut u64,
+    fases: &mut [Vec<f64>; 2], salida: &mut Vec<f64>) {
+    salida.clear();
+    for f in fases.iter_mut() {
+        f.clear();
+    }
+    for (k, &x) in trabajo.iter().enumerate() {
+        fases[k % 2].push(x);
+    }
+    let medio = (n - 1) / 2;
+    let mut i = *indice;
+    for q in 0..entradas {
+        i += 1;
+        if i % 2 == 1 {
+            continue;
+        }
+        // x[q + 1 + 2j] para los impares; x[q + medio] para el central
+        let inicio = q + 1;
+        let fase = &fases[inicio % 2];
+        let desde = inicio / 2;
+        let y = punto(impares, &fase[desde..desde + impares.len()]) + centro * trabajo[q + medio];
+        salida.push(y);
+    }
+    *indice = i;
+}
+
+fn bessel_i0(x: f64) -> f64 {
+    let (mut suma, mut termino, mut k) = (1.0, 1.0, 1.0);
+    loop {
+        termino *= (x / (2.0 * k)) * (x / (2.0 * k));
+        suma += termino;
+        if termino < suma * 1e-17 {
+            return suma;
+        }
+        k += 1.0;
+    }
+}
+
+/// Tablas por byte: tabla[j][b] = Σ_t h[8j+t]·(±1 según el bit del instante t)
+fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
+    h.chunks_exact(8).map(|c| {
+        let mut t = [0.0; 256];
+        for (b, v) in t.iter_mut().enumerate() {
+            *v = (0..8).map(|i| {
+                let bit = if lsb_primero { (b >> i) & 1 } else { (b >> (7 - i)) & 1 };
+                if bit == 1 { c[i] } else { -c[i] }
+            }).sum();
+        }
+        t
+    }).collect()
+}
+
+/// Dónde están los bytes de cada canal en el archivo
+#[derive(Clone, Copy, Debug)]
+enum Disposicion {
+    /// DSF: bloques de `bloque` bytes por canal, uno tras otro (LSB primero)
+    Bloques { bloque: u64 },
+    /// DFF: un byte de cada canal, entrelazado (MSB primero)
+    Entrelazada,
+}
+
+pub struct Dsd {
+    fuente: Box<dyn MediaSource>,
+    datos: u64,
+    disposicion: Disposicion,
+    canales: usize,
+    /// Bytes válidos por canal
+    bytes_canal: u64,
+    /// Bytes de entrada por frame de salida (razón / 8)
+    paso: usize,
+    /// Bytes de entrada por salida de la etapa A
+    paso_a: usize,
+    /// Los filtros de las tres etapas (de solo lectura: los comparten los hilos)
+    filtros: Filtros,
+    /// Estado de cada canal (colas y memoria de trabajo): cada uno puede ir en su hilo
+    estados: Vec<Canal>,
+    /// Hilos para los canales (bloque 7, punto 4): 1 = todo en el hilo del decodificador
+    pub hilos: usize,
+    /// Salidas de la etapa A desde el inicio del archivo (fase del diezmado ×2 de B)
+    indice_a: u64,
+    /// Siguiente byte por canal que se leerá
+    siguiente_byte: u64,
+    /// Frames de salida que se tiran (retardo del filtro, o hasta el destino de una búsqueda)
+    descartar: u64,
+    frames_total: u64,
+    frames_entregados: u64,
+    retardo: u64,
+    lectura: Vec<u8>,
+    por_canal: Vec<Vec<u8>>,
+    /// Bytes empujados desde la última salida de la etapa A
+    cuenta: usize,
+    /// Silencio con el orden de bits del formato (la misma secuencia en el tiempo)
+    silencio: u8,
+    /// Para la descripción
+    pub largo_a: usize,
+    pub largo_b: Option<usize>,
+    pub largo_c: usize,
+    pub razon_a: u32,
+}
+
+impl Dsd {
+    fn nuevo(fuente: Box<dyn MediaSource>, datos: u64, disposicion: Disposicion, canales: usize, frecuencia_dsd: u32, bits_canal: u64) -> Result<(Self, u32, u32), ErrorMotor> {
+        let p = plan(frecuencia_dsd)
+            .ok_or_else(|| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Frecuencia DSD no soportada: {frecuencia_dsd} Hz")))?;
+        if canales == 0 || canales > 8 {
+            return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("DSD con {canales} canales")));
+        }
+        let lsb = matches!(disposicion, Disposicion::Bloques { .. });
+        let tablas = tablas(&p.a, lsb);
+        let ba = tablas.len();
+        let retardo = p.retardo();
+        let bytes_canal = bits_canal / 8;
+        // 0x69 con MSB primero (DFF) es 0x96 con LSB primero (DSF)
+        let silencio = if lsb { SILENCIO_DSD.reverse_bits() } else { SILENCIO_DSD };
+        let b = p.b.as_ref().map(|h| {
+            let medio = (h.len() - 1) / 2;
+            debug_assert!(medio % 2 == 0, "media banda con el centro en posición par");
+            ((1..h.len()).step_by(2).map(|k| h[k]).collect::<Vec<_>>(), h[medio], h.len())
+        });
+        let c = p.c.clone();
+        let nb = p.b.as_ref().map(|h| h.len()).unwrap_or(1);
+        let nc = p.c.len();
+        let canal = Canal {
+            cola_a: vec![silencio; ba - 1], cola_b: vec![0.0; nb - 1], cola_c: vec![0.0; nc - 1],
+            ..Default::default()
+        };
+        // Un hilo más si el teléfono tiene núcleos de sobra (el G8 tiene 8)
+        let hilos = if canales > 1 && std::thread::available_parallelism().map(|n| n.get() >= 2).unwrap_or(false) { 2 } else { 1 };
+        let mut d = Self {
+            fuente, datos, disposicion, canales, bytes_canal, paso: (p.razon / 8) as usize, paso_a: (p.razon_a / 8) as usize,
+            filtros: Filtros { tablas, b, c },
+            estados: vec![canal; canales],
+            hilos,
+            indice_a: 0,
+            siguiente_byte: 0, descartar: retardo, frames_total: bits_canal / p.razon as u64, frames_entregados: 0,
+            retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio,
+            largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
+        };
+        d.ir_a_byte(0)?;
+        Ok((d, p.salida, p.razon))
+    }
+
+    fn ir_a_byte(&mut self, byte: u64) -> Result<(), ErrorMotor> {
+        self.siguiente_byte = byte;
+        let pos = match self.disposicion {
+            Disposicion::Bloques { bloque } => self.datos + (byte / bloque) * bloque * self.canales as u64,
+            Disposicion::Entrelazada => self.datos + byte * self.canales as u64,
+        };
+        self.fuente.seek(SeekFrom::Start(pos)).map(|_| ())
+            .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el DSD: {e}")))
+    }
+
+    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal
+    fn leer(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
+        let restantes = self.bytes_canal.saturating_sub(self.siguiente_byte);
+        if restantes == 0 {
+            return Ok(0);
+        }
+        match self.disposicion {
+            Disposicion::Bloques { bloque } => {
+                // Un grupo de bloques completo (todos los canales); se usa desde el desplazamiento
+                let desde = (self.siguiente_byte % bloque) as usize;
+                self.lectura.resize(bloque as usize * self.canales, 0);
+                leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let n = ((bloque as usize - desde) as u64).min(restantes) as usize;
+                for (c, v) in por_canal.iter_mut().enumerate() {
+                    let base = c * bloque as usize + desde;
+                    v.extend_from_slice(&self.lectura[base..base + n]);
+                }
+                self.siguiente_byte += n as u64;
+                Ok(n)
+            }
+            Disposicion::Entrelazada => {
+                let n = restantes.min(4096) as usize;
+                self.lectura.resize(n * self.canales, 0);
+                leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                for (c, v) in por_canal.iter_mut().enumerate() {
+                    v.extend(self.lectura.chunks_exact(self.canales).map(|f| f[c]));
+                }
+                self.siguiente_byte += n as u64;
+                Ok(n)
+            }
+        }
+    }
+
+    /// Procesa `n` bytes por canal (`bytes(c)` da los del canal c) por las tres etapas y
+    /// agrega los frames que salen. Todo por bloques y sobre memoria continua. Con dos
+    /// hilos, la mitad de los canales va en un hilo aparte (cada canal es independiente).
+    fn procesar(&mut self, n: usize, bytes: impl Fn(usize) -> std::ops::Range<usize> + Sync, origen: &[Vec<u8>], salida: &mut Vec<f64>) {
+        let (cuenta0, indice0, paso_a, silencio) = (self.cuenta, self.indice_a, self.paso_a, self.silencio);
+        let filtros = &self.filtros;
+        let uno = |c: usize, e: &mut Canal| {
+            let entrada = origen.get(c).map(|o| &o[bytes(c)]);
+            e.procesar(filtros, entrada, n, paso_a, silencio, cuenta0, indice0)
+        };
+        let (cuenta, indice) = if self.hilos > 1 && self.estados.len() > 1 {
+            let k = self.estados.len() / 2;
+            let (primeros, resto) = self.estados.split_at_mut(k);
+            std::thread::scope(|ambito| {
+                let h = ambito.spawn(|| {
+                    for (c, e) in primeros.iter_mut().enumerate() {
+                        uno(c, e);
+                    }
+                });
+                let mut r = (cuenta0, indice0);
+                for (j, e) in resto.iter_mut().enumerate() {
+                    r = uno(k + j, e);
+                }
+                // Un pánico en el otro hilo se propaga (el decodificador lo vuelve error)
+                if let Err(p) = h.join() {
+                    std::panic::resume_unwind(p);
+                }
+                r
+            })
+        } else {
+            let mut r = (cuenta0, indice0);
+            for (c, e) in self.estados.iter_mut().enumerate() {
+                r = uno(c, e);
+            }
+            r
+        };
+        self.cuenta = cuenta;
+        if self.filtros.b.is_some() {
+            self.indice_a = indice;
+        }
+        let salidas = self.estados.first().map_or(0, |e| e.salida.len());
+        // Entrelazado, descontando el retardo (o lo anterior al destino de una búsqueda)
+        for i in 0..salidas {
+            if self.descartar > 0 {
+                self.descartar -= 1;
+                continue;
+            }
+            if self.frames_entregados >= self.frames_total {
+                break;
+            }
+            for e in &self.estados {
+                salida.push(e.salida[i]);
+            }
+            self.frames_entregados += 1;
+        }
+    }
+}
+
+/// Filtros de las tres etapas
+struct Filtros {
+    tablas: Vec<[f64; 256]>,
+    /// Etapa B (media banda: coeficientes impares, central y largo) y C (completa, impar)
+    b: Option<(Vec<f64>, f64, usize)>,
+    c: Vec<f64>,
+}
+
+/// Estado de un canal: lo último de cada etapa (largo de su filtro − 1) para la ventana
+/// siguiente, y memoria de trabajo que se reusa (sin asignar por bloque)
+/// Alineado a 128 bytes: cada hilo escribe en su canal sin compartir líneas de caché
+/// con el otro (sin esto, dos hilos iban más lento que uno)
+#[derive(Clone, Default)]
+#[repr(align(128))]
+struct Canal {
+    cola_a: Vec<u8>,
+    cola_b: Vec<f64>,
+    cola_c: Vec<f64>,
+    trabajo_a: Vec<u8>,
+    trabajo_b: Vec<f64>,
+    trabajo_c: Vec<f64>,
+    salida_a: Vec<f64>,
+    salida_b: Vec<f64>,
+    fases: [Vec<f64>; 2],
+    salida_c: Vec<f64>,
+    /// Lo que sale de la etapa C en esta vuelta
+    salida: Vec<f64>,
+}
+
+impl Canal {
+    /// `n` bytes de este canal (None = silencio) por las tres etapas, en sub-bloques que
+    /// caben en la caché. Devuelve la cuenta de la etapa A y el índice de B al terminar
+    /// (iguales en todos los canales).
+    #[allow(clippy::too_many_arguments)]
+    fn procesar(&mut self, f: &Filtros, entrada: Option<&[u8]>, n: usize, paso_a: usize, silencio: u8, cuenta0: usize, indice0: u64) -> (usize, u64) {
+        self.salida.clear();
+        let (mut cuenta, mut indice) = (cuenta0, indice0);
+        let mut hecho = 0;
+        while hecho < n {
+            let k = (n - hecho).min(SUB_BLOQUE);
+            let parte = entrada.map(|o| &o[hecho..hecho + k]);
+            self.sub_bloque(f, parte, k, paso_a, silencio, &mut cuenta, &mut indice);
+            hecho += k;
+        }
+        (cuenta, indice)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sub_bloque(&mut self, f: &Filtros, entrada: Option<&[u8]>, n: usize, paso_a: usize, silencio: u8, cuenta: &mut usize, indice: &mut u64) {
+        let ba = f.tablas.len();
+        // Etapa A: cola + bloque; una muestra cada `paso_a` bytes
+        self.trabajo_a.clear();
+        self.trabajo_a.extend_from_slice(&self.cola_a);
+        match entrada {
+            Some(o) => self.trabajo_a.extend_from_slice(o),
+            None => self.trabajo_a.extend(std::iter::repeat_n(silencio, n)),
+        }
+        etapa_a(&f.tablas, &self.trabajo_a, n, paso_a, cuenta, &mut self.salida_a);
+        let largo = self.trabajo_a.len();
+        self.cola_a.clear();
+        self.cola_a.extend_from_slice(&self.trabajo_a[largo - (ba - 1)..]);
+        // Etapa B (media banda ×2), si hay
+        if let Some((impares, centro, nb)) = &f.b {
+            let nb = *nb;
+            self.trabajo_b.clear();
+            self.trabajo_b.extend_from_slice(&self.cola_b);
+            self.trabajo_b.extend_from_slice(&self.salida_a);
+            etapa_media_banda(impares, *centro, nb, &self.trabajo_b, self.salida_a.len(), indice, &mut self.fases, &mut self.salida_b);
+            let largo = self.trabajo_b.len();
+            self.cola_b.clear();
+            self.cola_b.extend_from_slice(&self.trabajo_b[largo - (nb - 1)..]);
+        }
+        // Etapa C: el filtro fino a la frecuencia de salida
+        let nc = f.c.len();
+        let entrada_c: &[f64] = if f.b.is_some() { &self.salida_b } else { &self.salida_a };
+        self.trabajo_c.clear();
+        self.trabajo_c.extend_from_slice(&self.cola_c);
+        self.trabajo_c.extend_from_slice(entrada_c);
+        let entradas = entrada_c.len();
+        let mut sin_uso = 0;
+        etapa_fir(&f.c, &self.trabajo_c, entradas, false, &mut sin_uso, &mut self.salida_c);
+        self.salida.extend_from_slice(&self.salida_c);
+        let largo = self.trabajo_c.len();
+        self.cola_c.clear();
+        self.cola_c.extend_from_slice(&self.trabajo_c[largo - (nc - 1)..]);
+    }
+}
+
+fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<()> {
+    let mut n = 0;
+    while n < b.len() {
+        match r.read(&mut b[n..]) {
+            Ok(0) => {
+                // Último bloque más corto: se completa con silencio
+                b[n..].fill(SILENCIO_DSD);
+                return Ok(());
+            }
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Frecuencia PCM de salida y razón de diezmado
+pub fn salida_de(frecuencia_dsd: u32) -> Option<(u32, u32)> {
+    for base in [352_800u32, 384_000] {
+        if frecuencia_dsd.is_multiple_of(base) {
+            let r = frecuencia_dsd / base;
+            if [8, 16, 32, 64].contains(&r) {
+                return Some((base, r));
+            }
+        }
+    }
+    None
+}
+
+pub fn nombre_dsd(frecuencia_dsd: u32) -> String {
+    let multiplo = frecuencia_dsd as f64 / 44_100.0;
+    if frecuencia_dsd.is_multiple_of(44_100) {
+        format!("DSD{}", multiplo as u32)
+    } else {
+        format!("DSD{} (familia de 48 kHz)", (frecuencia_dsd / 48_000))
+    }
+}
+
+impl FuentePropia for Dsd {
+    fn fijar_hilos(&mut self, hilos: usize) {
+        self.hilos = hilos.max(1);
+    }
+
+    fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
+        salida.clear();
+        if self.frames_entregados >= self.frames_total {
+            return Ok(false);
+        }
+        let mut por_canal = std::mem::take(&mut self.por_canal);
+        for v in por_canal.iter_mut() {
+            v.clear();
+        }
+        // Varios bloques por vez (~32 KB por canal): así el hilo por canal compensa
+        let mut n = 0;
+        while n < BYTES_POR_VUELTA {
+            match self.leer(&mut por_canal) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if n == 0 => return Err(e),
+                Err(_) => break,
+            }
+        }
+        if n > 0 {
+            salida.reserve(n / self.paso * self.canales);
+            self.procesar(n, |_| 0..n, &por_canal, salida);
+            self.por_canal = por_canal;
+        } else {
+            self.por_canal = por_canal;
+            // Fin: el retardo de los filtros se vacía empujando silencio
+            let mut vueltas = 0;
+            while self.frames_entregados < self.frames_total && vueltas < 64 {
+                self.procesar(self.paso * 1024, |_| 0..0, &[], salida);
+                vueltas += 1;
+            }
+        }
+        Ok(true)
+    }
+
+    fn buscar(&mut self, frame: u64) -> Result<u64, String> {
+        let frame = frame.min(self.frames_total);
+        // Se arranca antes del destino para llenar las tres etapas con audio real
+        let ventanas = (self.filtros.tablas.len() as u64 * 8).div_ceil(self.paso as u64 * 8)
+            + self.largo_b.map(|n| n as u64).unwrap_or(0).div_ceil(2) + self.largo_c as u64;
+        let previo = ventanas + self.retardo + 2;
+        let desde_frame = frame.saturating_sub(previo);
+        let byte = desde_frame * self.paso as u64;
+        let s = self.silencio;
+        for e in &mut self.estados {
+            e.cola_a.fill(s);
+            e.cola_b.fill(0.0);
+            e.cola_c.fill(0.0);
+        }
+        self.cuenta = 0;
+        // Misma fase del diezmado ×2 que leyendo desde el principio
+        self.indice_a = byte / self.paso_a as u64;
+        self.ir_a_byte(byte).map_err(|e| e.mensaje)?;
+        // Con la lectura desde `byte`, el frame k que sale es desde_frame + k − retardo
+        self.descartar = (frame - desde_frame) + self.retardo;
+        self.frames_entregados = frame;
+        Ok(frame)
+    }
+}
+
+fn error_lectura(e: std::io::Error) -> ErrorMotor {
+    ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El DSD está dañado o incompleto: {e}"))
+}
+
+fn u32_le(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b).map_err(error_lectura)?;
+    Ok(u32::from_le_bytes(b))
+}
+
+fn u64_le(r: &mut dyn MediaSource) -> Result<u64, ErrorMotor> {
+    let mut b = [0u8; 8];
+    r.read_exact(&mut b).map_err(error_lectura)?;
+    Ok(u64::from_le_bytes(b))
+}
+
+fn etiqueta(r: &mut dyn MediaSource) -> Result<[u8; 4], ErrorMotor> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b).map_err(error_lectura)?;
+    Ok(b)
+}
+
+/// Lo que se lee de la cabecera de un DSD
+pub struct CabeceraDsd {
+    pub frecuencia: u32,
+    pub canales: usize,
+    pub bits_canal: u64,
+    pub datos: u64,
+    /// DSF: posición del ID3v2 (0 = sin etiquetas)
+    pub metadatos: u64,
+    /// Posiciones de los canales (DSF las declara por tipo); vacío = por cantidad
+    pub posiciones: Vec<u64>,
+}
+
+pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), ErrorMotor> {
+    f.seek(SeekFrom::Start(0)).map_err(error_lectura)?;
+    if &etiqueta(f)? != b"DSD " {
+        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta la cabecera DSD de DSF"));
+    }
+    let tam_dsd = u64_le(f)?;
+    let _total = u64_le(f)?;
+    let metadatos = u64_le(f)?;
+    f.seek(SeekFrom::Start(tam_dsd)).map_err(error_lectura)?;
+    if &etiqueta(f)? != b"fmt " {
+        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta el bloque fmt de DSF"));
+    }
+    let tam_fmt = u64_le(f)?;
+    let _version = u32_le(f)?;
+    let id_formato = u32_le(f)?;
+    let tipo_canales = u32_le(f)?;
+    let canales = u32_le(f)? as usize;
+    let frecuencia = u32_le(f)?;
+    let bits_muestra = u32_le(f)?;
+    let muestras = u64_le(f)?;
+    let bloque = u32_le(f)? as u64;
+    if id_formato != 0 {
+        return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSF con formato distinto de DSD crudo"));
+    }
+    if bits_muestra != 1 {
+        return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSF con bits MSB primero (8 bits por muestra) no soportado"));
+    }
+    f.seek(SeekFrom::Start(tam_dsd + tam_fmt)).map_err(error_lectura)?;
+    if &etiqueta(f)? != b"data" {
+        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta el bloque data de DSF"));
+    }
+    let _tam_datos = u64_le(f)?;
+    let datos = tam_dsd + tam_fmt + 12;
+    use crate::contratos::{BL, BR, FC, FL, FR, LFE};
+    // Tipos de canal de DSF (especificación de Sony)
+    let posiciones = match tipo_canales {
+        3 => vec![FL, FR, FC],
+        4 => vec![FL, FR, BL, BR],
+        5 => vec![FL, FR, FC, LFE],
+        6 => vec![FL, FR, FC, BL, BR],
+        7 => vec![FL, FR, FC, LFE, BL, BR],
+        _ => Vec::new(),
+    };
+    let posiciones = if posiciones.len() == canales { posiciones } else { Vec::new() };
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque.max(1)))
+}
+
+fn u32_be(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
+    let mut b = [0u8; 4];
+    r.read_exact(&mut b).map_err(error_lectura)?;
+    Ok(u32::from_be_bytes(b))
+}
+
+fn u64_be(r: &mut dyn MediaSource) -> Result<u64, ErrorMotor> {
+    let mut b = [0u8; 8];
+    r.read_exact(&mut b).map_err(error_lectura)?;
+    Ok(u64::from_be_bytes(b))
+}
+
+/// DSDIFF: FRM8 / PROP (FS, CHNL, CMPR) / DSD (datos). Devuelve también dónde está «ID3 »
+pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64, u64)>), ErrorMotor> {
+    f.seek(SeekFrom::Start(0)).map_err(error_lectura)?;
+    if &etiqueta(f)? != b"FRM8" {
+        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta la cabecera FRM8 de DSDIFF"));
+    }
+    let tam_frm = u64_be(f)?;
+    if &etiqueta(f)? != b"DSD " {
+        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin tipo DSD"));
+    }
+    let fin = 12 + tam_frm;
+    let (mut frecuencia, mut canales, mut datos, mut tam_datos, mut id3) = (0u32, 0usize, 0u64, 0u64, None);
+    let mut pos = 16u64;
+    while pos + 12 <= fin {
+        f.seek(SeekFrom::Start(pos)).map_err(error_lectura)?;
+        let id = etiqueta(f)?;
+        let tam = u64_be(f)?;
+        let contenido = pos + 12;
+        match &id {
+            b"PROP" => {
+                // «SND » y sus sub-bloques
+                let mut p = contenido + 4;
+                while p + 12 <= contenido + tam {
+                    f.seek(SeekFrom::Start(p)).map_err(error_lectura)?;
+                    let sid = etiqueta(f)?;
+                    let stam = u64_be(f)?;
+                    match &sid {
+                        b"FS  " => frecuencia = u32_be(f)?,
+                        b"CHNL" => {
+                            let mut b = [0u8; 2];
+                            f.read_exact(&mut b).map_err(error_lectura)?;
+                            canales = u16::from_be_bytes(b) as usize;
+                        }
+                        b"CMPR" if &etiqueta(f)? != b"DSD " => {
+                            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF comprimido (DST): no soportado"));
+                        }
+                        _ => {}
+                    }
+                    p += 12 + stam + (stam & 1);
+                }
+            }
+            b"DSD " => {
+                datos = contenido;
+                tam_datos = tam;
+            }
+            b"DST " => return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSDIFF comprimido (DST): no soportado")),
+            b"ID3 " => id3 = Some((contenido, tam)),
+            _ => {}
+        }
+        pos = contenido + tam + (tam & 1);
+    }
+    if frecuencia == 0 || canales == 0 || datos == 0 {
+        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin frecuencia, canales o datos"));
+    }
+    let bits_canal = tam_datos / canales as u64 * 8;
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new() }, id3))
+}
+
+pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    let (cab, disposicion, contenedor) = match tipo {
+        Tipo::Dsf => {
+            let (c, bloque) = cabecera_dsf(&mut *fuente)?;
+            (c, Disposicion::Bloques { bloque }, "DSF")
+        }
+        _ => {
+            let (c, _) = cabecera_dff(&mut *fuente)?;
+            (c, Disposicion::Entrelazada, "DFF")
+        }
+    };
+    let (d, salida, razon) = Dsd::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal)?;
+    let etapas = match d.largo_b {
+        Some(nb) => format!("A ×{} ({} coef. por tablas de bytes) · B ×2 media banda ({nb}) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
+        None => format!("A ×{} ({} coef. por tablas de bytes) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
+    };
+    let frames = d.frames_total;
+    let desc = Descripcion {
+        contenedor,
+        codec: "DSD",
+        decodificador: format!("DSD → PCM de Nepantla Core ({etapas}; Kaiser {ATENUACION_DB:.0} dB{})",
+            if d.hilos > 1 { format!("; {} hilos", d.hilos) } else { String::new() }),
+        frecuencia: salida,
+        canales: cab.canales as u16,
+        bits: Some(1),
+        formato_muestra: format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6),
+        conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en f64 (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz)",
+            cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0),
+        duracion_frames: Some(frames),
+        posiciones: cab.posiciones.clone(),
+    };
+    Ok((Box::new(d), desc))
+}
+
+#[cfg(test)]
+pub mod pruebas {
+    use super::*;
+
+    /// Modulador sigma-delta de 2.º orden (≈85 dB de SNR en 20 kHz a DSD64)
+    pub fn modular(x: &[f64]) -> Vec<bool> {
+        let (mut a, mut b) = (0.0f64, 0.0f64);
+        let mut y = 1.0f64;
+        x.iter().map(|&v| {
+            a += v - y;
+            b += a - y;
+            y = if b >= 0.0 { 1.0 } else { -1.0 };
+            y > 0.0
+        }).collect()
+    }
+
+    /// Bits por canal → bytes con el orden de bits del formato
+    fn empaquetar(bits: &[bool], lsb: bool) -> Vec<u8> {
+        bits.chunks(8).map(|c| {
+            let mut b = 0u8;
+            for (i, &x) in c.iter().enumerate() {
+                if x { b |= if lsb { 1 << i } else { 0x80 >> i }; }
+            }
+            if c.len() < 8 { for i in c.len()..8 { if (SILENCIO_DSD >> (if lsb { i } else { 7 - i })) & 1 == 1 { b |= if lsb { 1 << i } else { 0x80 >> i }; } } }
+            b
+        }).collect()
+    }
+
+    pub fn senal(frecuencia_dsd: u32, segundos: f64, hz: [f64; 2], amplitud: f64) -> [Vec<bool>; 2] {
+        let n = (frecuencia_dsd as f64 * segundos) as usize;
+        let canal = |f: f64| -> Vec<f64> { (0..n).map(|i| amplitud * (2.0 * std::f64::consts::PI * f * i as f64 / frecuencia_dsd as f64).sin()).collect() };
+        [modular(&canal(hz[0])), modular(&canal(hz[1]))]
+    }
+
+    pub fn dsf(frecuencia_dsd: u32, canales: &[Vec<bool>]) -> Vec<u8> {
+        let bloque = 4096usize;
+        let por_canal: Vec<Vec<u8>> = canales.iter().map(|c| empaquetar(c, true)).collect();
+        let bytes = por_canal[0].len();
+        let grupos = bytes.div_ceil(bloque);
+        let mut datos = Vec::new();
+        for g in 0..grupos {
+            for c in &por_canal {
+                let mut b = c[g * bloque..((g + 1) * bloque).min(bytes)].to_vec();
+                b.resize(bloque, 0);
+                datos.extend_from_slice(&b);
+            }
+        }
+        let mut v = Vec::new();
+        let total = 28 + 52 + 12 + datos.len() as u64;
+        v.extend_from_slice(b"DSD "); v.extend_from_slice(&28u64.to_le_bytes()); v.extend_from_slice(&total.to_le_bytes()); v.extend_from_slice(&0u64.to_le_bytes());
+        v.extend_from_slice(b"fmt "); v.extend_from_slice(&52u64.to_le_bytes());
+        for x in [1u32, 0, 2, canales.len() as u32, frecuencia_dsd, 1] { v.extend_from_slice(&x.to_le_bytes()); }
+        v.extend_from_slice(&(canales[0].len() as u64).to_le_bytes());
+        v.extend_from_slice(&(bloque as u32).to_le_bytes()); v.extend_from_slice(&0u32.to_le_bytes());
+        v.extend_from_slice(b"data"); v.extend_from_slice(&(12 + datos.len() as u64).to_le_bytes());
+        v.extend_from_slice(&datos);
+        v
+    }
+
+    pub fn dff(frecuencia_dsd: u32, canales: &[Vec<bool>]) -> Vec<u8> {
+        let por_canal: Vec<Vec<u8>> = canales.iter().map(|c| empaquetar(c, false)).collect();
+        let mut datos = Vec::new();
+        for i in 0..por_canal[0].len() { for c in &por_canal { datos.push(c[i]); } }
+        let mut prop = Vec::new();
+        prop.extend_from_slice(b"SND ");
+        prop.extend_from_slice(b"FS  "); prop.extend_from_slice(&4u64.to_be_bytes()); prop.extend_from_slice(&frecuencia_dsd.to_be_bytes());
+        prop.extend_from_slice(b"CHNL"); prop.extend_from_slice(&10u64.to_be_bytes()); prop.extend_from_slice(&(canales.len() as u16).to_be_bytes()); prop.extend_from_slice(b"SLFTSRGT");
+        prop.extend_from_slice(b"CMPR"); prop.extend_from_slice(&20u64.to_be_bytes()); prop.extend_from_slice(b"DSD "); prop.push(14); prop.extend_from_slice(b"not compressed"); prop.push(0);
+        let mut cuerpo = Vec::new();
+        cuerpo.extend_from_slice(b"FVER"); cuerpo.extend_from_slice(&4u64.to_be_bytes()); cuerpo.extend_from_slice(&0x0105_0000u32.to_be_bytes());
+        cuerpo.extend_from_slice(b"PROP"); cuerpo.extend_from_slice(&(prop.len() as u64).to_be_bytes()); cuerpo.extend_from_slice(&prop);
+        cuerpo.extend_from_slice(b"DSD "); cuerpo.extend_from_slice(&(datos.len() as u64).to_be_bytes()); cuerpo.extend_from_slice(&datos);
+        let mut v = Vec::new();
+        v.extend_from_slice(b"FRM8"); v.extend_from_slice(&(4 + cuerpo.len() as u64).to_be_bytes()); v.extend_from_slice(b"DSD ");
+        v.extend_from_slice(&cuerpo);
+        v
+    }
+
+    #[test]
+    fn filtro_simetrico_de_ganancia_1_y_bytes_enteros() {
+        for f in [2_822_400u32, 5_644_800, 11_289_600, 22_579_200, 3_072_000] {
+            let p = plan(f).unwrap();
+            assert_eq!(p.a.len() % 8, 0);
+            assert_eq!(p.c.len() % 2, 1);
+            for h in [Some(&p.a), p.b.as_ref(), Some(&p.c)].into_iter().flatten() {
+                assert!((h.iter().sum::<f64>() - 1.0).abs() < 1e-12, "ganancia 1");
+                assert!(h.iter().zip(h.iter().rev()).all(|(a, b)| (a - b).abs() < 1e-15), "fase lineal");
+            }
+            // Toda la cadena: plana a 20 kHz, −100 dB o menos desde 100 kHz
+            assert!(p.respuesta_db(f, 20_000.0).abs() < 0.01, "{f}: 20 kHz {:.4} dB", p.respuesta_db(f, 20_000.0));
+            for hz in [100_000.0, 150_000.0] {
+                assert!(p.respuesta_db(f, hz) < -100.0, "{f}: {hz} Hz {:.1} dB", p.respuesta_db(f, hz));
+            }
+            // Lo que se plegaría sobre 0–20 kHz al diezmar a la salida y a la intermedia
+            let salida = p.salida as f64;
+            for hz in [salida - 20_000.0, 2.0 * salida - 20_000.0] {
+                if hz < f as f64 / 2.0 {
+                    assert!(p.respuesta_db(f, hz) < -100.0, "{f}: plegado desde {hz} Hz {:.1} dB", p.respuesta_db(f, hz));
+                }
+            }
+            // B es de media banda: ceros a distancia par del centro (la polifásica los salta)
+            if let Some(h) = &p.b {
+                let medio = (h.len() - 1) / 2;
+                assert_eq!(medio % 2, 0);
+                for k in (0..h.len()).filter(|k| (*k as i64 - medio as i64) % 2 == 0 && *k != medio) {
+                    assert!(h[k].abs() < 1e-15, "{f}: h[{k}] = {}", h[k]);
+                }
+            }
+            // La etapa A cabe en la caché L1 aun en DSD512 (tablas de 2 KB por byte)
+            assert!(p.a.len() / 8 * 256 * 8 <= 96 * 1024, "{f}: tablas de {} KB", p.a.len() / 8 * 2);
+        }
+        assert_eq!(salida_de(2_822_400), Some((352_800, 8)));
+        assert_eq!(salida_de(5_644_800), Some((352_800, 16)));
+        assert_eq!(salida_de(3_072_000), Some((384_000, 8)));
+        assert_eq!(salida_de(1_000_000), None);
+        assert_eq!(nombre_dsd(2_822_400), "DSD64");
+        assert_eq!(nombre_dsd(11_289_600), "DSD256");
+    }
+}
+
+#[cfg(test)]
+mod medicion {
+    use super::*;
+
+    /// DSF de `segundos` con bits pseudoaleatorios (para medir velocidad, no calidad)
+    fn dsf_aleatorio(frecuencia: u32, segundos: f64) -> Vec<u8> {
+        let n = (frecuencia as f64 * segundos) as usize;
+        let mut x = 0x1234_5678u32;
+        let mut bits = || { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x & 1 == 1 };
+        let canales: Vec<Vec<bool>> = (0..2).map(|_| (0..n).map(|_| bits()).collect()).collect();
+        super::pruebas::dsf(frecuencia, &canales)
+    }
+
+    /// Veces tiempo real de la conversión DSD → PCM (sin el resto de la cadena) con un
+    /// número de hilos fijo (None = el que elige el conversor)
+    pub fn veces_con_hilos(frecuencia: u32, segundos: f64, hilos: Option<usize>) -> f64 {
+        let bytes = dsf_aleatorio(frecuencia, segundos);
+        let (mut f, _) = abrir(Tipo::Dsf, Box::new(std::io::Cursor::new(bytes))).unwrap();
+        if let Some(h) = hilos {
+            f.fijar_hilos(h);
+        }
+        let mut v = Vec::new();
+        let t = std::time::Instant::now();
+        while f.siguiente(&mut v).unwrap() {}
+        segundos / t.elapsed().as_secs_f64()
+    }
+
+    /// cargo test --release tabla_dsd -- --nocapture
+    #[test]
+    fn tabla_dsd() {
+        println!("| DSD | 1 hilo | 2 hilos |");
+        println!("|---|---|---|");
+        for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD128", 5_644_800), ("DSD256", 11_289_600)] {
+            let s = if cfg!(debug_assertions) { 0.2 } else { 8.0 };
+            let (x1, x2) = (veces_con_hilos(f, s, Some(1)), veces_con_hilos(f, s, Some(2)));
+            println!("| {nombre} | {x1:.1}× | {x2:.1}× |");
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_punto {
+    use super::*;
+
+    /// El producto (NEON en ARM, ocho acumuladores en la PC) coincide con la suma directa
+    /// para todos los largos (el resto de 8 y de 2 incluidos)
+    #[test]
+    fn punto_coincide_con_la_suma_directa() {
+        let mut x = 0x9e37_79b9u32;
+        let mut azar = || { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x as f64 / u32::MAX as f64 - 0.5 };
+        for n in 1..=64 {
+            let h: Vec<f64> = (0..n).map(|_| azar()).collect();
+            let v: Vec<f64> = (0..n + 5).map(|_| azar()).collect();
+            let directo: f64 = h.iter().zip(&v).map(|(a, b)| a * b).sum();
+            let p = punto(&h, &v[..n]);
+            assert!((p - directo).abs() < 1e-13, "n={n}: {p} ≠ {directo}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod pruebas_hilos {
+    use super::*;
+
+    /// Un hilo por mitad de los canales da exactamente el mismo PCM que uno solo (también
+    /// tras buscar), con 2 y con 6 canales
+    #[test]
+    fn dos_hilos_dan_lo_mismo_que_uno() {
+        for canales in [2usize, 6] {
+            let bits: Vec<Vec<bool>> = (0..canales)
+                .map(|c| super::pruebas::senal(5_644_800, 0.15, [300.0 * (c + 1) as f64, 500.0], 0.4)[0].clone())
+                .collect();
+            let dsf = super::pruebas::dsf(5_644_800, &bits);
+            let correr = |hilos: usize, buscar: Option<u64>| {
+                let (mut f, _) = abrir(Tipo::Dsf, Box::new(std::io::Cursor::new(dsf.clone()))).unwrap();
+                f.fijar_hilos(hilos);
+                if let Some(fr) = buscar {
+                    f.buscar(fr).unwrap();
+                }
+                let (mut todo, mut v) = (Vec::new(), Vec::new());
+                while f.siguiente(&mut v).unwrap() {
+                    todo.extend_from_slice(&v);
+                }
+                todo
+            };
+            for b in [None, Some(20_000)] {
+                let (uno, dos) = (correr(1, b), correr(2, b));
+                assert!(!uno.is_empty());
+                assert_eq!(uno.len(), dos.len(), "{canales} canales");
+                assert!(uno.iter().zip(&dos).all(|(a, b)| a == b), "{canales} canales, búsqueda {b:?}: distinto");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod perfil {
+    use super::*;
+    /// cargo test --release perfil_etapas -- --nocapture --ignored
+    #[test]
+    #[ignore]
+    fn perfil_etapas() {
+        for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD128", 5_644_800), ("DSD256", 11_289_600)] {
+            let p = plan(f).unwrap();
+            let lsb = true;
+            let filtros = Filtros {
+                tablas: tablas(&p.a, lsb),
+                b: p.b.as_ref().map(|h| ((1..h.len()).step_by(2).map(|k| h[k]).collect::<Vec<_>>(), h[(h.len() - 1) / 2], h.len())),
+                c: p.c.clone(),
+            };
+            let segundos = 3.0;
+            let n = (f as f64 * segundos / 8.0) as usize;
+            let mut x = 0x1234_5678u32;
+            let datos: Vec<u8> = (0..n).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x as u8 }).collect();
+            let mut e = Canal {
+                cola_a: vec![0x69; filtros.tablas.len() - 1],
+                cola_b: vec![0.0; p.b.as_ref().map(|h| h.len()).unwrap_or(1) - 1],
+                cola_c: vec![0.0; p.c.len() - 1],
+                ..Default::default()
+            };
+            let (mut ta, mut tb, mut tc) = (0f64, 0f64, 0f64);
+            let paso_a = (p.razon_a / 8) as usize;
+            let (mut cuenta, mut indice) = (0usize, 0u64);
+            for bloque in datos.chunks(32 * 1024) {
+                let t = std::time::Instant::now();
+                e.trabajo_a.clear();
+                e.trabajo_a.extend_from_slice(&e.cola_a);
+                e.trabajo_a.extend_from_slice(bloque);
+                etapa_a(&filtros.tablas, &e.trabajo_a, bloque.len(), paso_a, &mut cuenta, &mut e.salida_a);
+                let l = e.trabajo_a.len();
+                let ba = filtros.tablas.len();
+                e.cola_a = e.trabajo_a[l - (ba - 1)..].to_vec();
+                ta += t.elapsed().as_secs_f64();
+                let t = std::time::Instant::now();
+                if let Some((imp, cen, nb)) = &filtros.b {
+                    e.trabajo_b.clear();
+                    e.trabajo_b.extend_from_slice(&e.cola_b);
+                    e.trabajo_b.extend_from_slice(&e.salida_a);
+                    etapa_media_banda(imp, *cen, *nb, &e.trabajo_b, e.salida_a.len(), &mut indice, &mut e.fases, &mut e.salida_b);
+                    let l = e.trabajo_b.len();
+                    e.cola_b = e.trabajo_b[l - (nb - 1)..].to_vec();
+                }
+                tb += t.elapsed().as_secs_f64();
+                let t = std::time::Instant::now();
+                let ent: &[f64] = if filtros.b.is_some() { &e.salida_b } else { &e.salida_a };
+                e.trabajo_c.clear();
+                e.trabajo_c.extend_from_slice(&e.cola_c);
+                e.trabajo_c.extend_from_slice(ent);
+                let k = ent.len();
+                let mut z = 0;
+                etapa_fir(&filtros.c, &e.trabajo_c, k, false, &mut z, &mut e.salida);
+                let l = e.trabajo_c.len();
+                e.cola_c = e.trabajo_c[l - (filtros.c.len() - 1)..].to_vec();
+                tc += t.elapsed().as_secs_f64();
+            }
+            // Dos canales a la vez en dos hilos, todo el archivo (sin sincronizar por vuelta)
+            let correr_canal = || {
+                let mut e = Canal {
+                    cola_a: vec![0x69; filtros.tablas.len() - 1],
+                    cola_b: vec![0.0; p.b.as_ref().map(|h| h.len()).unwrap_or(1) - 1],
+                    cola_c: vec![0.0; p.c.len() - 1],
+                    ..Default::default()
+                };
+                let (mut cu, mut ix) = (0usize, 0u64);
+                for bloque in datos.chunks(64 * 1024) {
+                    let r = e.procesar(&filtros, Some(bloque), bloque.len(), paso_a, 0x69, cu, ix);
+                    cu = r.0;
+                    ix = r.1;
+                }
+            };
+            let t = std::time::Instant::now();
+            correr_canal();
+            let uno = t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            std::thread::scope(|sc| { sc.spawn(correr_canal); correr_canal(); });
+            let dos = t.elapsed().as_secs_f64();
+            println!("{nombre}: 1 canal {:.1} ms · 2 canales en 2 hilos {:.1} ms (escala {:.2}×)", uno * 1e3, dos * 1e3, 2.0 * uno / dos);
+            let tot = ta + tb + tc;
+            println!("{nombre}: un canal {:.1}× · A {:.0}% · B {:.0}% · C {:.0}% (A {} coef/{} tablas, B {:?}, C {})",
+                segundos / tot, ta / tot * 100.0, tb / tot * 100.0, tc / tot * 100.0, p.a.len(), filtros.tablas.len(), p.b.as_ref().map(|b| b.len()), p.c.len());
+        }
+    }
+}

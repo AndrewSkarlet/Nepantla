@@ -28,7 +28,7 @@ impl FlujoActivo for FlujoCpal {
 
 pub fn abrir(
     peticion: Peticion,
-    mut consumidor: HeapCons<f32>,
+    mut consumidor: HeapCons<i32>,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     let host = cpal::default_host();
@@ -76,6 +76,7 @@ pub fn abrir(
     let flujo = dispositivo
         .build_output_stream(
             &config,
+            // El búfer es entero de 32 bits: llenar() lo convierte a float en el callback
             move |datos: &mut [f32], _| llenar(datos, &mut consumidor, &comp_datos),
             move |_e| {
                 comp_error.metricas.errores_salida.fetch_add(1, Relaxed);
@@ -104,8 +105,12 @@ pub fn abrir(
         capacidad_bufer_frames: None,
         latencia_estimada_ms: None,
         frecuencia_mezclador_sondeo: None,
+        // Oboe pide MEDIA / MUSIC por defecto, pero cpal no deja consultarlo
+        uso: None,
+        contenido: None,
         configuraciones_reportadas: reportadas,
         notas: vec!["cpal no permite consultar la configuración aceptada: esos valores quedan como desconocidos".into()],
+        reutilizado: false,
     };
     Ok((Box::new(FlujoCpal { _flujo: flujo }), info))
 }

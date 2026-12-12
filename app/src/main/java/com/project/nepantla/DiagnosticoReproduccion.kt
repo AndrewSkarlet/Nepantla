@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedWriter
 import java.io.File
@@ -119,7 +120,7 @@ object DiagnosticoReproduccion {
     }
     private var tarea: ScheduledFuture<*>? = null
     // Último evento del registro del motor ya reenviado
-    private var ultimoEventoMotor = 0L
+    @Volatile private var ultimoEventoMotor = 0L
 
     // ¿Hay que producir eventos? (barato: una lectura volátil)
     val activo: Boolean get() = activa != null
@@ -175,8 +176,16 @@ object DiagnosticoReproduccion {
     // Reenvía los eventos nuevos del registro del motor (lo llama el sondeo del reproductor)
     fun reenviarEventosMotor() {
         if (activa == null) return
+        registrarEventosMotor(leerEventosMotor() ?: return)
+    }
+
+    // En un hilo de fondo (sondeo del reproductor): pide a Core los eventos nuevos
+    fun leerEventosMotor(): JSONArray? = if (activa == null) null else runCatching { MotorNepantla.eventos(ultimoEventoMotor) }.getOrNull()
+
+    // En el hilo principal: los registra (resuelve el token de la pista)
+    fun registrarEventosMotor(nuevos: JSONArray) {
+        if (activa == null) return
         runCatching {
-            val nuevos = MotorNepantla.eventos(ultimoEventoMotor)
             for (i in 0 until nuevos.length()) {
                 val e = nuevos.getJSONObject(i)
                 ultimoEventoMotor = maxOf(ultimoEventoMotor, e.optLong("id"))
@@ -250,8 +259,8 @@ object DiagnosticoReproduccion {
         if (AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA) {
             val am = context.getSystemService(AudioManager::class.java)
             InstantaneaAudio.desdeNepantla(MotorNepantla.estado(), BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT) { id ->
-                // Solo el tipo (bocina, USB…); el nombre comercial puede ser personal (Bluetooth)
-                am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.id == id }?.let { ContextoInforme.tipoDispositivo(it.type) }
+                // Nombre mostrado y tipo («FiiO KA3 · USB_DIADEMA»)
+                am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.id == id }?.let { ContextoInforme.describirSalida(it) }
             }
         } else {
             InstantaneaAudio.desdeExo(datosExo, versionMedia3(), BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT, duracionMs)
@@ -399,7 +408,7 @@ object DiagnosticoReproduccion {
         val id = mediaId.toLongOrNull() ?: return@getOrPut null
         runCatching {
             c.contentResolver.query(
-                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                UrisCanciones.de(id),
                 arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
             )?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull()
@@ -454,9 +463,12 @@ object DiagnosticoReproduccion {
         private fun avisar(lista: Array<out AudioDeviceInfo>, conectado: Boolean) {
             lista.filter { it.isSink }.forEach { d ->
                 registrar("DISPOSITIVO", NivelDiag.INFO, if (conectado) "DISPOSITIVO_CONECTADO" else "DISPOSITIVO_DESCONECTADO",
-                    "${ContextoInforme.tipoDispositivo(d.type)} ${if (conectado) "conectado" else "desconectado"}", OrigenDiag.SISTEMA,
+                    "${ContextoInforme.describirSalida(d)} ${if (conectado) "conectado" else "desconectado"}", OrigenDiag.SISTEMA,
                     JSONObject().apply {
                         put("tipo", ContextoInforme.tipoDispositivo(d.type))
+                        put("tipo_codigo", d.type)
+                        put("nombre", d.productName?.toString() ?: JSONObject.NULL)
+                        put("nombre_mostrado", ContextoInforme.nombreMostrado(d))
                         put("id", d.id)
                         put("frecuencias", org.json.JSONArray(d.sampleRates.toList()))
                     })
@@ -477,10 +489,11 @@ object DiagnosticoReproduccion {
 
     // Leer, quitar nombres y escribir las copias es E/S: va en Dispatchers.IO. La hoja
     // de compartir del sistema se abre después, en el hilo de quien llama (Main).
-    suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean) {
+    suspend fun compartir(context: Context, archivo: File, incluirNombres: Boolean, incluirDispositivos: Boolean = false) {
         val archivos = withContext(Dispatchers.IO) {
             val original = leer(archivo) ?: error("El informe está dañado")
-            val copia = InformeReproduccion.paraCompartir(original, incluirNombres)
+            PrivacidadDispositivos.recordarConectados(context)
+            val copia = InformeReproduccion.paraCompartir(original, incluirNombres, incluirDispositivos)
             val base = archivo.nameWithoutExtension
             listOf(
                 ContextoInforme.copiaTemporal(context, "$base.${InformeReproduccion.EXTENSION}", copia.toString(2)),
@@ -528,9 +541,13 @@ class OyenteReproduccion(private val player: Player) : Player.Listener {
         d.registrar("REPRODUCCION", NivelDiag.INFO, codigo, "Cambio de pista ($motivo)", origen,
             datos = datosCancion(mediaItem).put("motivo", motivo).put("pista_anterior", anterior ?: JSONObject.NULL),
             pista = mediaItem?.mediaId)
-        // Instantánea cuando el motor ya abrió la nueva canción
-        principal.postDelayed({ if (d.activo) instantaneaDiferida() }, 1500)
+        // Instantánea cuando el motor ya abrió la nueva canción. Con saltos rápidos solo
+        // cuenta la última (bloque 7: antes se tomaban todas seguidas en el hilo principal)
+        principal.removeCallbacks(instantaneaPendiente)
+        principal.postDelayed(instantaneaPendiente, 1500)
     }
+
+    private val instantaneaPendiente = Runnable { if (d.activo) instantaneaDiferida() }
 
     private fun instantaneaDiferida() {
         val ctx = d.contextoApp ?: return

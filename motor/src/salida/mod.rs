@@ -1,11 +1,11 @@
 //! Salida de audio. Dos backends intercambiables para compararlos:
-//! - AAudio directo (crate `ndk`): pide y CONSULTA la configuración aceptada.
+//! - AAudio nativo (crate `ndk`): pide y CONSULTA la configuración aceptada.
 //! - cpal (Oboe por dentro): más simple, pero no expone lo que aceptó Android.
 //!
 //! Ambos usan el mismo `llenar()` en su callback de tiempo real: sin bloqueos,
 //! sin asignar memoria, sin registrar, sin JNI. Solo atómicos y el búfer SPSC.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 
 use ringbuf::traits::{Consumer, Observer};
@@ -15,6 +15,11 @@ use serde::Serialize;
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
 
+pub mod codigos;
+pub mod liberacion;
+pub mod plan;
+#[cfg(target_os = "android")]
+pub mod aaudio_ffi;
 #[cfg(target_os = "android")]
 pub mod aaudio;
 #[cfg(target_os = "android")]
@@ -22,7 +27,7 @@ pub mod cpal_oboe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Backend {
-    #[serde(rename = "AAUDIO_DIRECTO")] AAudio,
+    #[serde(rename = "AAUDIO_NATIVO")] AAudio,
     #[serde(rename = "CPAL_OBOE")] Cpal,
 }
 
@@ -32,7 +37,7 @@ impl Backend {
     }
     pub fn nombre(self) -> &'static str {
         match self {
-            Self::AAudio => "AAudio directo",
+            Self::AAudio => "AAudio nativo",
             Self::Cpal => "cpal / Oboe",
         }
     }
@@ -40,6 +45,8 @@ impl Backend {
 
 /// Estado que comparten la sesión y el callback (solo atómicos)
 pub struct Compartido {
+    /// false si la sesión terminó mal (error o atorada): su salida no se reutiliza
+    pub reutilizable: AtomicBool,
     pub pausa: AtomicBool,
     /// false mientras se llena el búfer al inicio: se entrega silencio sin contar faltantes
     pub listo: AtomicBool,
@@ -52,11 +59,16 @@ pub struct Compartido {
     pub descartar: AtomicBool,
     /// Posición de reproducción en frames de salida (la ajusta una búsqueda)
     pub posicion_frames: AtomicU64,
+    /// Largo de los fundidos de una búsqueda en frames de salida (lo fija la sesión al abrir)
+    pub fundido_frames: AtomicU32,
+    /// Frames que faltan del fundido de entrada tras una búsqueda (solo lo baja el callback)
+    pub rampa_entrada: AtomicU32,
 }
 
 impl Compartido {
     pub fn nuevo(metricas: Arc<Metricas>) -> Self {
         Self {
+            reutilizable: AtomicBool::new(true),
             pausa: AtomicBool::new(false),
             listo: AtomicBool::new(false),
             sin_mas_audio: AtomicBool::new(false),
@@ -64,36 +76,134 @@ impl Compartido {
             error_backend: AtomicU64::new(0),
             descartar: AtomicBool::new(false),
             posicion_frames: AtomicU64::new(0),
+            fundido_frames: AtomicU32::new(0),
+            rampa_entrada: AtomicU32::new(0),
         }
     }
 }
 
+/// Tipo de muestra que pide un backend. El búfer del motor siempre lleva entero de 32
+/// bits (0.12.0): AAudio lo recibe tal cual; cpal/Oboe (float) lo convierte aquí.
+pub trait MuestraSalida: Copy {
+    const SILENCIO: Self;
+    fn desde_i32(v: i32) -> Self;
+    /// Multiplica por una ganancia entre 0 y 1 (fundidos de una búsqueda)
+    fn escalar(self, g: f64) -> Self;
+    /// Saca del búfer y convierte; devuelve las muestras copiadas
+    #[inline]
+    fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
+        copiar(destino, consumidor)
+    }
+}
+
+impl MuestraSalida for i32 {
+    const SILENCIO: Self = 0;
+    #[inline]
+    fn desde_i32(v: i32) -> Self { v }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { (self as f64 * g) as i32 }
+    /// Mismo formato que el búfer: directo, sin tramo intermedio
+    #[inline]
+    fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
+        consumidor.pop_slice(destino)
+    }
+}
+
+/// Perfil eficiente: entero de 16 bits (redondeo de los 16 bits altos, con saturación)
+impl MuestraSalida for i16 {
+    const SILENCIO: Self = 0;
+    #[inline]
+    fn desde_i32(v: i32) -> Self { ((v as i64 + 0x8000) >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16 }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { (self as f64 * g) as i16 }
+}
+
+impl MuestraSalida for f32 {
+    const SILENCIO: Self = 0.0;
+    #[inline]
+    fn desde_i32(v: i32) -> Self { v as f32 / 2_147_483_648.0 }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { (self as f64 * g) as f32 }
+}
+
+/// Fundido lineal sobre frames estéreo: el frame `i` (de `total`) lleva `ganancia(i)`
+#[inline]
+fn fundir<T: MuestraSalida>(frames: &mut [T], ganancia: impl Fn(usize) -> f64) {
+    for (i, f) in frames.chunks_exact_mut(2).enumerate() {
+        let g = ganancia(i);
+        f[0] = f[0].escalar(g);
+        f[1] = f[1].escalar(g);
+    }
+}
+
+/// Copia del búfer al destino convirtiendo por tramos (sin asignar memoria). Devuelve las muestras copiadas.
+#[inline]
+fn copiar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>) -> usize {
+    let mut tramo = [0i32; 256];
+    let mut hechas = 0;
+    while hechas < destino.len() {
+        let n = (destino.len() - hechas).min(tramo.len());
+        let leidas = consumidor.pop_slice(&mut tramo[..n]);
+        for (d, v) in destino[hechas..hechas + leidas].iter_mut().zip(&tramo[..leidas]) {
+            *d = T::desde_i32(*v);
+        }
+        hechas += leidas;
+        if leidas < n {
+            break;
+        }
+    }
+    hechas
+}
+
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
 /// `destino.len() / 2` es el tamaño REAL de esta llamada (puede variar).
-pub fn llenar(destino: &mut [f32], consumidor: &mut HeapCons<f32>, c: &Compartido) {
+pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>, c: &Compartido) {
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
     if c.descartar.load(Relaxed) {
-        // Búsqueda: lo que quedaba en el búfer ya no corresponde a la nueva posición
+        // Búsqueda (bloque 7, punto 1): si estaba sonando, lo que quedaba se apaga con un
+        // fundido corto (sin chasquido); el resto del búfer ya no corresponde a la nueva
+        // posición y se tira. Después, silencio hasta que la sesión vuelva a llenarlo.
+        let mut fundidos = 0;
+        if !c.pausa.load(Relaxed) && c.listo.load(Relaxed) {
+            let n = (c.fundido_frames.load(Relaxed) as usize)
+                .min(consumidor.occupied_len() / 2)
+                .min(destino.len() / 2);
+            fundidos = T::copiar_desde(&mut destino[..n * 2], consumidor) / 2;
+            fundir(&mut destino[..fundidos * 2], |i| 1.0 - (i + 1) as f64 / fundidos as f64);
+        }
+        destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.skip(consumidor.occupied_len() & !1);
         m.frames_descartados_busqueda.fetch_add((tirados / 2) as u64, Relaxed);
+        c.rampa_entrada.store(0, Relaxed);
+        // Hasta que la sesión vuelva a llenar el búfer: silencio que no cuenta como corte
+        c.listo.store(false, Relaxed);
         c.descartar.store(false, Relaxed);
-        destino.fill(0.0);
-        m.registrar_callback(solicitados, 0);
+        m.registrar_callback(solicitados, fundidos as u64);
+        c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
         return;
     }
     if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
         // En pausa o llenando: silencio, sin consumir y sin avanzar la posición
-        destino.fill(0.0);
+        destino.fill(T::SILENCIO);
         m.registrar_callback(solicitados, 0);
         return;
     }
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
     let a_leer = disponibles.min(destino.len() & !1);
-    let leidos = consumidor.pop_slice(&mut destino[..a_leer]);
+    let leidos = T::copiar_desde(&mut destino[..a_leer], consumidor);
+    // Fundido de entrada tras una búsqueda
+    let rampa = c.rampa_entrada.load(Relaxed) as usize;
+    if rampa > 0 && leidos > 0 {
+        let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
+        let n = rampa.min(leidos / 2);
+        let hecho = total - rampa;
+        fundir(&mut destino[..n * 2], |i| (hecho + i + 1) as f64 / total as f64);
+        c.rampa_entrada.store((rampa - n) as u32, Relaxed);
+    }
     if leidos < destino.len() {
-        destino[leidos..].fill(0.0);
+        destino[leidos..].fill(T::SILENCIO);
         if !c.sin_mas_audio.load(Relaxed) {
             m.subdesbordamientos_motor.fetch_add(1, Relaxed);
         }
@@ -109,6 +219,55 @@ pub struct Peticion {
     pub canales: u16,
     /// Solo AAudio: pedir modo exclusivo (Android puede negarlo)
     pub exclusivo: bool,
+    /// Solo AAudio: AAUDIO_PERFORMANCE_MODE_* (lo decide el plan de salida)
+    pub rendimiento: i32,
+    /// Solo AAudio: AAUDIO_FORMAT_PCM_I32 (siempre) o I16 (perfil eficiente)
+    pub formato: i32,
+    /// Id de Android del dispositivo al que debe ir (del plan); None = no se sabe
+    pub dispositivo: Option<i32>,
+}
+
+/// Lo que debe coincidir para reutilizar un flujo abierto (corrección 2 de 0.12.0):
+/// frecuencia, formato y dispositivo (más canales, rendimiento y modo, que también
+/// cambian la salida de Android). El dispositivo cuenta por generación: cada cambio de
+/// dispositivo (la app vuelve a detectar y sondea) descarta el flujo estacionado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ClaveFlujo {
+    pub frecuencia: u32,
+    pub canales: u16,
+    pub formato: i32,
+    pub rendimiento: i32,
+    pub exclusivo: bool,
+    /// Dispositivo de Android al que debe ir (del plan). Sin saberlo no se reutiliza.
+    pub dispositivo: Option<i32>,
+}
+
+impl ClaveFlujo {
+    pub fn de(p: &Peticion) -> Self {
+        Self { frecuencia: p.frecuencia, canales: p.canales, formato: p.formato, rendimiento: p.rendimiento, exclusivo: p.exclusivo, dispositivo: p.dispositivo }
+    }
+
+    /// ¿Un flujo abierto con `self`, cuyo dispositivo real es `real`, sirve para `pedida`?
+    /// Misma frecuencia, canales, formato, rendimiento y modo (el perfil queda en formato y
+    /// rendimiento), y el dispositivo que pide el plan es el del flujo. Un flujo directo de
+    /// audífonos nunca sirve para el altavoz.
+    pub fn sirve_para(&self, pedida: &ClaveFlujo, real: Option<i32>) -> bool {
+        self.frecuencia == pedida.frecuencia && self.canales == pedida.canales && self.formato == pedida.formato
+            && self.rendimiento == pedida.rendimiento && self.exclusivo == pedida.exclusivo
+            && pedida.dispositivo.is_some() && pedida.dispositivo == self.dispositivo && pedida.dispositivo == real
+    }
+}
+
+/// Cuánto espera un flujo estacionado a la siguiente sesión antes de cerrarse
+pub const ESPERA_ESTACIONADO_MS: u64 = 2_500;
+
+/// Antes de esperar la liberación de Android: si hay un flujo estacionado que no sirve
+/// para `clave`, se cierra ya (así la espera cuenta desde su cierre). Sin efecto fuera de Android.
+pub fn preparar_apertura(clave: &ClaveFlujo, backend: Backend) {
+    #[cfg(target_os = "android")]
+    aaudio::descartar_estacionado_si(|c| backend != Backend::AAudio || c != clave);
+    #[cfg(not(target_os = "android"))]
+    let _ = (clave, backend);
 }
 
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
@@ -126,7 +285,7 @@ pub trait FlujoActivo {
 pub fn abrir(
     backend: Backend,
     peticion: Peticion,
-    consumidor: HeapCons<f32>,
+    consumidor: HeapCons<i32>,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     match backend {
@@ -135,10 +294,54 @@ pub fn abrir(
     }
 }
 
-/// Frecuencia nativa del mezclador de Android (flujo de sondeo sin frecuencia pedida)
+/// Último sondeo del mezclador (0.12.0): se sondea al cambiar de dispositivo (la app lo
+/// pide al detectar) y no en cada canción. Cada sondeo abre un flujo que nunca arranca.
+static MEZCLADOR_EN_CACHE: std::sync::Mutex<Option<Sondeo>> = std::sync::Mutex::new(None);
+
+/// Resultado de un sondeo: frecuencia y el uso / contenido con que quedó el flujo
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Sondeo {
+    pub frecuencia: u32,
+    pub uso: Option<i32>,
+    pub contenido: Option<i32>,
+}
+
+impl Sondeo {
+    /// Para la bitácora: confirma que el sondeo también fue MEDIA / MÚSICA
+    pub fn a_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "frecuencia": self.frecuencia,
+            "uso": self.uso.map(codigos::texto_uso),
+            "contenido": self.contenido.map(codigos::texto_contenido),
+        })
+    }
+}
+
+pub fn guardar_sondeo(s: Option<Sondeo>) {
+    if let Ok(mut g) = MEZCLADOR_EN_CACHE.lock() {
+        *g = s;
+    }
+}
+
+pub fn sondeo_en_cache() -> Option<Sondeo> {
+    MEZCLADOR_EN_CACHE.lock().ok().and_then(|g| *g)
+}
+
+/// Frecuencia nativa del mezclador de Android: abre un flujo de sondeo (sin frecuencia
+/// pedida, MEDIA / MÚSICA) y guarda el resultado. Solo al detectar (cambio de dispositivo).
 #[cfg(target_os = "android")]
-pub fn sondear_mezclador() -> Option<u32> {
-    aaudio::sondear_mezclador()
+pub fn sondear_mezclador() -> Option<Sondeo> {
+    // Se sondea al cambiar de dispositivo: un flujo estacionado ya no es del dispositivo actual
+    aaudio::descartar_estacionado_si(|_| true);
+    let s = aaudio::sondear_mezclador();
+    guardar_sondeo(s);
+    s
+}
+
+/// Lo del caché; si nunca se sondeó en este proceso, se sondea una vez
+#[cfg(target_os = "android")]
+pub fn mezclador_conocido() -> Option<u32> {
+    sondeo_en_cache().or_else(sondear_mezclador).map(|s| s.frecuencia)
 }
 
 #[cfg(test)]
@@ -147,18 +350,42 @@ mod pruebas {
     use ringbuf::traits::{Producer, Split};
     use ringbuf::HeapRb;
 
-    fn preparar(cap: usize) -> (ringbuf::HeapProd<f32>, HeapCons<f32>, Compartido) {
-        let (p, c) = HeapRb::<f32>::new(cap).split();
+    /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
+    #[test]
+    fn clave_de_reutilizacion() {
+        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32, dispositivo: Some(239) };
+        assert_eq!(ClaveFlujo::de(&p), ClaveFlujo::de(&p.clone()));
+        assert_eq!(ClaveFlujo::de(&p).formato, codigos::FORMATO_I32);
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { frecuencia: 352_800, ..p }), "otra frecuencia");
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { rendimiento: codigos::RENDIMIENTO_BAJA_LATENCIA, ..p }), "otra ruta");
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { exclusivo: true, ..p }));
+        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I16, ..p }), "otro formato");
+        // Pruebas de la #7.20: solo con el mismo dispositivo, y el real del flujo
+        let k = ClaveFlujo::de(&p);
+        assert!(k.sirve_para(&ClaveFlujo::de(&p), Some(239)));
+        assert!(!k.sirve_para(&ClaveFlujo::de(&Peticion { dispositivo: Some(2), ..p }), Some(239)), "audífonos → altavoz: no");
+        assert!(!k.sirve_para(&ClaveFlujo::de(&p), Some(2)), "Android lo desvió a otro dispositivo: no");
+        assert!(!k.sirve_para(&ClaveFlujo::de(&Peticion { dispositivo: None, ..p }), Some(239)), "sin saber el dispositivo: no");
+        // El perfil eficiente (16 bits, ahorro) se reutiliza igual que el de calidad
+        let e = Peticion { frecuencia: 48_000, formato: codigos::FORMATO_I16, rendimiento: codigos::RENDIMIENTO_AHORRO, ..p };
+        assert!(ClaveFlujo::de(&e).sirve_para(&ClaveFlujo::de(&e), Some(239)));
+        assert!(!ClaveFlujo::de(&e).sirve_para(&ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I32, ..e }), Some(239)));
+        // Fuera de Android no hay flujo estacionado: no hace nada
+        preparar_apertura(&ClaveFlujo::de(&p), Backend::AAudio);
+    }
+
+    fn preparar(cap: usize) -> (ringbuf::HeapProd<i32>, HeapCons<i32>, Compartido) {
+        let (p, c) = HeapRb::<i32>::new(cap).split();
         (p, c, Compartido::nuevo(Arc::new(Metricas::nuevas())))
     }
 
     #[test]
     fn llenando_entrega_silencio_sin_contar() {
         let (mut p, mut c, comp) = preparar(64);
-        p.push_slice(&[0.5; 8]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 8]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.0; 8]);
+        assert_eq!(d, [0; 8]);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 0);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         assert_eq!(c.occupied_len(), 8); // no consumió
@@ -169,10 +396,10 @@ mod pruebas {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
         comp.pausa.store(true, Relaxed);
-        p.push_slice(&[0.5; 8]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 8]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.0; 8]);
+        assert_eq!(d, [0; 8]);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 0);
     }
 
@@ -180,11 +407,11 @@ mod pruebas {
     fn faltante_cuenta_subdesbordamiento_y_completa_con_ceros() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.5; 4]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 4]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(&d[..4], &[0.5; 4]);
-        assert_eq!(&d[4..], &[0.0; 4]);
+        assert_eq!(&d[..4], &[5; 4]);
+        assert_eq!(&d[4..], &[0; 4]);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 2);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 1);
     }
@@ -194,8 +421,8 @@ mod pruebas {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
         comp.sin_mas_audio.store(true, Relaxed);
-        p.push_slice(&[0.5; 2]);
-        let mut d = [1.0f32; 8];
+        p.push_slice(&[5; 2]);
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
@@ -205,8 +432,8 @@ mod pruebas {
     fn nunca_lee_medio_frame() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.5; 3]); // 1.5 frames
-        let mut d = [1.0f32; 4];
+        p.push_slice(&[5; 3]); // 1.5 frames
+        let mut d = [1i32; 4];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(c.occupied_len(), 1);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
@@ -216,9 +443,9 @@ mod pruebas {
     fn callbacks_variables_se_cuentan_uno_por_uno() {
         let (mut p, mut c, comp) = preparar(8192);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.1; 4000]);
+        p.push_slice(&[1; 4000]);
         for frames in [192usize, 960, 2004] {
-            let mut d = vec![0.0f32; frames * 2];
+            let mut d = vec![0i32; frames * 2];
             llenar(&mut d, &mut c, &comp);
         }
         let f = comp.metricas.foto(Some(48_000), None, crate::diagnostico::metricas::CapacidadBackend::Cpal).salida;
@@ -234,17 +461,105 @@ mod pruebas {
     fn descartar_vacia_el_bufer_una_vez() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
-        p.push_slice(&[0.5; 20]);
+        p.push_slice(&[5; 20]);
         comp.descartar.store(true, Relaxed);
-        let mut d = [1.0f32; 8];
+        let mut d = [1i32; 8];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.0; 8]);
+        assert_eq!(d, [0; 8]);
         assert_eq!(c.occupied_len(), 0);
         assert!(!comp.descartar.load(Relaxed));
         assert_eq!(comp.metricas.frames_descartados_busqueda.load(Relaxed), 10);
         assert_eq!(comp.posicion_frames.load(Relaxed), 0);
-        p.push_slice(&[0.25; 8]);
+        // Silencio sin contar faltantes hasta que la sesión vuelva a llenar el búfer
+        assert!(!comp.listo.load(Relaxed));
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+        p.push_slice(&[3; 8]);
+        comp.listo.store(true, Relaxed);
         llenar(&mut d, &mut c, &comp);
         assert_eq!(comp.posicion_frames.load(Relaxed), 4);
+    }
+
+    /// Bloque 7, punto 1: al buscar sonando, lo que quedaba se apaga con un fundido
+    /// (sin escalón) y al volver entra con otro fundido
+    #[test]
+    fn busqueda_con_fundido_de_salida_y_de_entrada() {
+        let (mut p, mut c, comp) = preparar(4096);
+        comp.listo.store(true, Relaxed);
+        comp.fundido_frames.store(8, Relaxed);
+        p.push_slice(&[1_000_000; 200]);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [7i32; 40];
+        llenar(&mut d, &mut c, &comp);
+        // 8 frames que bajan de forma monótona hasta 0, después silencio
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert!(izq[0] < 1_000_000 && izq[0] > 800_000, "{izq:?}");
+        assert!(izq[..8].windows(2).all(|w| w[1] < w[0]), "{izq:?}");
+        assert_eq!(izq[7], 0);
+        assert!(d[16..].iter().all(|&v| v == 0));
+        assert_eq!(c.occupied_len(), 0, "el resto se tiró");
+        assert_eq!(comp.posicion_frames.load(Relaxed), 8);
+        assert_eq!(comp.metricas.frames_descartados_busqueda.load(Relaxed), 92);
+        // De vuelta: fundido de entrada repartido entre callbacks
+        p.push_slice(&[1_000_000; 200]);
+        comp.rampa_entrada.store(8, Relaxed);
+        comp.listo.store(true, Relaxed);
+        let mut d = [0i32; 10];
+        llenar(&mut d, &mut c, &comp);
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert_eq!(izq, vec![125_000, 250_000, 375_000, 500_000, 625_000]);
+        llenar(&mut d, &mut c, &comp);
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert_eq!(izq, vec![750_000, 875_000, 1_000_000, 1_000_000, 1_000_000]);
+        assert_eq!(comp.rampa_entrada.load(Relaxed), 0);
+    }
+
+    /// En pausa no hay fundido: se tira todo y la posición no avanza
+    #[test]
+    fn busqueda_en_pausa_sin_fundido() {
+        let (mut p, mut c, comp) = preparar(256);
+        comp.listo.store(true, Relaxed);
+        comp.pausa.store(true, Relaxed);
+        comp.fundido_frames.store(8, Relaxed);
+        p.push_slice(&[5; 100]);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [1i32; 40];
+        llenar(&mut d, &mut c, &comp);
+        assert!(d.iter().all(|&v| v == 0));
+        assert_eq!(comp.posicion_frames.load(Relaxed), 0);
+        assert_eq!(c.occupied_len(), 0);
+    }
+
+    #[test]
+    fn copia_en_tramos_largos_sin_perder_orden() {
+        // Más de un tramo interno (256): el orden y los valores se conservan
+        let (mut p, mut c, comp) = preparar(4096);
+        comp.listo.store(true, Relaxed);
+        let datos: Vec<i32> = (0..1000).map(|i| i * 7 - 3000).collect();
+        p.push_slice(&datos);
+        let mut d = vec![0i32; 1000];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, datos);
+    }
+
+    /// Perfil eficiente: 16 bits con redondeo y sin desbordar
+    #[test]
+    fn a_16_bits_redondea_y_satura() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0x0001_8000, -0x0001_8000, i32::MAX, i32::MIN, 0x7fff_7fff, 0]);
+        let mut d = [9i16; 6];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [2, -1, i16::MAX, i16::MIN, i16::MAX, 0]);
+    }
+
+    #[test]
+    fn cpal_recibe_float_escalado() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[1 << 30, -(1 << 30), i32::MAX, i32::MIN]);
+        let mut d = [9.0f32; 4];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d, [0.5, -0.5, 1.0, -1.0]);
     }
 }

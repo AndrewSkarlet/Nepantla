@@ -69,7 +69,7 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
             withContext(Dispatchers.IO) {
                 runCatching {
                     context.contentResolver.query(
-                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.id),
+                        c.uri,
                         arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
                     )?.use { if (it.moveToFirst()) it.getString(0) else null }
                 }.getOrNull()
@@ -366,7 +366,9 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
         )
     }
     exportando?.let { archivo ->
-        var incluirNombres by remember(archivo) { mutableStateOf(false) }
+        // Bloque 6: títulos incluidos por defecto; solo se anonimizan los nombres Bluetooth
+        var incluirNombres by remember(archivo) { mutableStateOf(true) }
+        var incluirDispositivos by remember(archivo) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { exportando = null },
             title = { BarrasDeHoja(ajustarBordes = false); Text("Exportar informe") },
@@ -377,6 +379,12 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
                         Text("Incluir títulos y nombres de archivo", modifier = Modifier.weight(1f))
                         Switch(checked = incluirNombres, onCheckedChange = { incluirNombres = it })
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                        Text("Incluir nombres de dispositivos al exportar", modifier = Modifier.weight(1f))
+                        Switch(checked = incluirDispositivos, onCheckedChange = { incluirDispositivos = it })
+                    }
+                    Text("Apagado: los nombres Bluetooth se cambian por «Bluetooth». Los de USB se quedan.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
             confirmButton = {
@@ -384,7 +392,7 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
                     // La preparación del informe va fuera del hilo principal
                     alcance.launch {
                         try {
-                            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres)
+                            DiagnosticoReproduccion.compartir(context, archivo, incluirNombres, incluirDispositivos)
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Throwable) {

@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import android.content.ClipData
 import androidx.compose.ui.platform.ClipEntry
@@ -125,14 +126,17 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             headlineContent = { Text("Salida directa (prueba)") },
             supportingContent = {
                 Text(
-                    if (AjustesAudio.salidaDirecta) "BitPerfect: directo al DAC, sin remuestreo"
-                    else "BitPerfect × Mixed: pasa por el mezclador de Android"
+                    when {
+                        AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA -> "Con Nepantla Core el reproductor muestra la ruta real (Directa o Mezclador)"
+                        AjustesAudio.salidaDirecta -> "BitPerfect: directo al DAC, sin remuestreo"
+                        else -> "BitPerfect × Mixed: pasa por el mezclador de Android"
+                    }
                 )
             },
             trailingContent = {
                 Switch(
                     checked = AjustesAudio.salidaDirecta,
-                    enabled = AjustesAudio.modoAvanzado,
+                    enabled = AjustesAudio.modoAvanzado && AjustesAudio.motorEfectivo != MotorReproduccion.NEPANTLA,
                     onCheckedChange = { AjustesAudio.cambiarSalidaDirecta(it) }
                 )
             },
@@ -173,15 +177,160 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     onEmpinado = { AjustesAudio.cambiarRemuestreo(r.copy(empinado = it)) },
                     onLongitud = {},
                     activo = true,
-                    // En la reproducción normal solo los de razón fija ya probados
-                    tipos = listOf(MotorNepantla.TipoRemuestreo.NINGUNO, MotorNepantla.TipoRemuestreo.SOXR, MotorNepantla.TipoRemuestreo.RUBATO_FFT),
-                    titulo = "Remuestreo"
+                    // Con el plan de salida siempre SoXR, calidad alta o muy alta
+                    tipos = listOf(MotorNepantla.TipoRemuestreo.SOXR),
+                    calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA),
+                    titulo = "Remuestreo (SoXR)",
+                    destino = "Convierte a la frecuencia exacta de la salida: la directa (352.8 o 384 kHz) o la del mezclador"
                 )
                 if (r != REMUESTREO_PREDETERMINADO) {
                     TextButton(onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }) { Text("Volver a SoXr Muy alta, fase lineal") }
                 }
+                // ----- Perfil de salida: calidad o eficiente -----
+                Text("Perfil de salida", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val opcionesPerfil = ReglaSalida.PerfilSalida.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opcionesPerfil.forEachIndexed { i, p ->
+                        SegmentedButton(
+                            selected = AjustesAudio.perfilSalida == p,
+                            onClick = { AjustesAudio.cambiarPerfilSalida(p) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opcionesPerfil.size)
+                        ) { Text(p.nombre) }
+                    }
+                }
+                Text(AjustesAudio.perfilSalida.descripcion + ".", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+                // ----- Frecuencia en salida directa -----
+                Text("Frecuencia en salida directa", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val opcionesDirecta = ReglaSalida.FrecuenciaDirecta.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opcionesDirecta.forEachIndexed { i, f ->
+                        SegmentedButton(
+                            selected = AjustesAudio.frecuenciaDirecta == f,
+                            onClick = { AjustesAudio.cambiarFrecuenciaDirecta(f) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opcionesDirecta.size)
+                        ) { Text(f.nombre) }
+                    }
+                }
+                Text(
+                    AjustesAudio.frecuenciaDirecta.descripcion +
+                        ". Solo con audífonos con cable, línea o USB con salida directa; en el resto, el mezclador.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                // ----- Calidad de SoXR en la ruta directa (bloque 7) -----
+                Text("Calidad de SoXr en la salida directa", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val opcionesCalidad = ReglaSalida.CalidadDirecta.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    opcionesCalidad.forEachIndexed { i, c ->
+                        SegmentedButton(
+                            selected = AjustesAudio.calidadDirecta == c,
+                            onClick = { AjustesAudio.cambiarCalidadDirecta(c) },
+                            shape = SegmentedButtonDefaults.itemShape(i, opcionesCalidad.size)
+                        ) { Text(c.nombre) }
+                    }
+                }
+                Text(
+                    AjustesAudio.calidadDirecta.descripcion + ". En el mezclador se usa la calidad de arriba.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                RutaSalidaActual.texto?.let {
+                    Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+                }
+                // ----- Margen antes de remuestrear y limitador (corrección 3) -----
+                Text("Margen antes de remuestrear", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 4.dp))
+                Text(textoMargen(AjustesAudio.margenRemuestreo), style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.padding(start = 6.dp))
+                Slider(
+                    value = AjustesAudio.margenRemuestreo.toFloat(),
+                    onValueChange = { AjustesAudio.cambiarMargenRemuestreo(it.toDouble()) },
+                    valueRange = MARGEN_MINIMO_DB.toFloat()..0f,
+                    steps = 17 // pasos de 0.5 dB
+                )
+                Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Limitador suave de picos", style = MaterialTheme.typography.bodyLarge)
+                        Text("Después del remuestreo, baja con suavidad lo que pasaría de −0.3 dBFS en lugar de recortarlo",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = AjustesAudio.limitadorSuave, onCheckedChange = { AjustesAudio.cambiarLimitadorSuave(it) })
+                }
+                Text(
+                    "Solo cuando Core remuestrea: baja la señal antes de SoXR para que los picos entre muestras no saturen. " +
+                        "Si ReplayGain ya la baja, se aplica solo lo que falte. Sin remuestreo la salida no se toca.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                if (AjustesAudio.margenRemuestreo != MARGEN_PREDETERMINADO_DB || !AjustesAudio.limitadorSuave) {
+                    TextButton(onClick = {
+                        AjustesAudio.cambiarMargenRemuestreo(MARGEN_PREDETERMINADO_DB)
+                        AjustesAudio.cambiarLimitadorSuave(true)
+                    }) { Text("Volver a −3 dB con limitador") }
+                }
+                // ----- ReplayGain (bloque 4) -----
+                Text("ReplayGain", style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
+                val modosRg = ModoRg.entries
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    modosRg.forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = AjustesAudio.modoRg == m,
+                            onClick = { AjustesAudio.cambiarModoRg(m) },
+                            shape = SegmentedButtonDefaults.itemShape(i, modosRg.size)
+                        ) { Text(m.nombre) }
+                    }
+                }
+                Text(
+                    when (AjustesAudio.modoRg) {
+                        ModoRg.ALBUM -> "Ganancia del álbum (si falta, la de la pista): respeta las diferencias entre canciones"
+                        ModoRg.PISTA -> "Ganancia de cada pista: todas suenan parejo"
+                        ModoRg.APAGADO -> "Sin ReplayGain: Core no aplica ninguna ganancia"
+                    } + ". Sin etiquetas, Core mide la sonoridad (EBU R128) en segundo plano y la usa desde la siguiente reproducción; nunca se escribe en tus archivos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
+                )
+                if (AjustesAudio.modoRg != ModoRg.APAGADO) {
+                    val preamp = AjustesAudio.preampRg
+                    Text(
+                        "Preamp: " + String.format(java.util.Locale.US, "%+.1f dB", preamp).replace('-', '−'),
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 10.dp)
+                    )
+                    Slider(
+                        value = preamp.toFloat(),
+                        onValueChange = { AjustesAudio.cambiarPreampRg(it.toDouble()) },
+                        valueRange = PREAMP_RG_MIN.toFloat()..PREAMP_RG_MAX.toFloat(),
+                        steps = 23 // pasos de 0.5 dB
+                    )
+                    Text("Nivel de referencia", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        REFERENCIAS_RG.forEach { r ->
+                            FilterChip(
+                                selected = AjustesAudio.referenciaRg == r,
+                                onClick = { AjustesAudio.cambiarReferenciaRg(r) },
+                                label = { Text(String.format(java.util.Locale.US, "%.0f LUFS", r).replace('-', '−')) }
+                            )
+                        }
+                    }
+                    Text(
+                        "−18 LUFS es el de ReplayGain 2.0 (el de las etiquetas). Con la protección de pico, la ganancia nunca hace pasar de 0 dBFS. El volumen del sistema no cambia.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp, top = 4.dp)
+                    )
+                }
             }
         }
+        CarpetasDeMusica(sinFondo)
         var historialDiagnostico by remember { mutableStateOf(false) }
         ListItem(
             headlineContent = { Text("Diagnóstico de reproducción") },
@@ -343,5 +492,77 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             supportingContent = { Text(BuildConfig.VERSION_INTERFAZ) },
             colors = sinFondo
         )
+    }
+}
+
+
+// ---------- Carpetas de música (0.12.0, bloque 5b) ----------
+// MediaStore no indexa APE, WavPack ni DSD: la app también recorre estas carpetas
+@Composable
+private fun CarpetasDeMusica(colores: ListItemColors) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
+    var abierto by remember { mutableStateOf(false) }
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
+        if (arbol != null) {
+            CarpetasMusica.agregar(context, arbol)
+            carpetas = CarpetasMusica.lista(context)
+            BibliotecaCompartida.de(context).actualizar()
+            Toast.makeText(context, "Buscando música en ${CarpetasMusica.nombre(arbol)}…", Toast.LENGTH_SHORT).show()
+        }
+    }
+    ListItem(
+        headlineContent = { Text("Carpetas de música") },
+        supportingContent = {
+            Text(if (carpetas.isEmpty()) "Para ver APE, WavPack y DSD, que Android no indexa"
+                 else "${carpetas.size} ${if (carpetas.size == 1) "carpeta" else "carpetas"} · ${EscaneoPropio.ultimoResumen}")
+        },
+        colors = colores,
+        modifier = Modifier.clickable { abierto = !abierto }
+    )
+    AnimatedVisibility(abierto) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            carpetas.forEach { c ->
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(CarpetasMusica.nombre(c), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                    TextButton(onClick = {
+                        CarpetasMusica.quitar(context, c)
+                        carpetas = CarpetasMusica.lista(context)
+                        BibliotecaCompartida.de(context).actualizar()
+                    }) { Text("Quitar") }
+                }
+            }
+            if (carpetas.isNotEmpty()) {
+                var solo by remember { mutableStateOf(CarpetasMusica.soloEstas(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(start = 6.dp, top = 4.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Solo estas carpetas", style = MaterialTheme.typography.bodyLarge)
+                        Text(if (solo) "La biblioteca muestra solo lo que está dentro de estas carpetas"
+                             else "Toda la música que Android conoce, más lo que Core encuentra en estas carpetas",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(checked = solo, onCheckedChange = {
+                        solo = it
+                        CarpetasMusica.fijarSoloEstas(context, it)
+                        BibliotecaCompartida.de(context).actualizar()
+                    })
+                }
+            }
+            Text(
+                "Se agregan los archivos que Core lee y que Android no tiene en su biblioteca; " +
+                    "lo que ya está en MediaStore se toma de ahí. Etiquetas y portadas las lee Core. Solo lectura: nada se escribe en tus archivos.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 6.dp, top = 4.dp)
+            )
+            Row {
+                TextButton(onClick = {
+                    // Empieza en la carpeta Música de la memoria interna
+                    val inicio = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
+                    runCatching { elegir.launch(inicio) }.onFailure { runCatching { elegir.launch(null) } }
+                }) { Text("Agregar carpeta") }
+                TextButton(onClick = { BibliotecaCompartida.de(context).actualizar() }) { Text("Volver a buscar") }
+            }
+        }
     }
 }
