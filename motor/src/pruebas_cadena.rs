@@ -1984,3 +1984,38 @@ fn apagar_el_eq_a_mitad_de_pista_saca_su_limitador() {
     let n = esperado.len();
     comparar(&r[0].consumido[n - 100_000..], &esperado[n - 100_000..], "después de apagar el EQ");
 }
+
+
+// ---------- Cierre: el adelanto del decodificador que se tira cuenta (0.13.0, #2.9) ----------
+
+/// El decodificador mantiene ≥ 2 s decodificados por adelantado. Al detener a media pista,
+/// eso se tira: no es una pérdida y el cierre debe cuadrar (antes: «NO CUADRA»)
+#[test]
+fn detener_a_media_pista_cuadra_con_el_adelanto_descartado() {
+    let a = wav(48_000, 480_000, 4, None); // 10 s
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.compartido.posicion_frames.load(Relaxed) > 48_000, "suena 1 s");
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    let f = s.foto();
+    let cierre = &f["metricas"]["cierre"];
+    assert!(cierre["frames_adelanto_descartados"].as_u64().unwrap() > 0, "{cierre}");
+    assert_eq!(cierre["cuadra_decodificacion"], true, "{cierre}");
+}
+
+/// Buscar a media pista tira lo decodificado de la posición anterior: también cuenta
+#[test]
+fn buscar_a_media_pista_cuadra_con_el_adelanto_descartado() {
+    let a = wav(48_000, 480_000, 6, None); // 10 s
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.compartido.posicion_frames.load(Relaxed) > 48_000, "suena 1 s");
+    assert!(s.buscar(8_000));
+    esperar_fin(&s, h);
+    let f = s.foto();
+    let cierre = &f["metricas"]["cierre"];
+    assert_eq!(cierre["cuadra_decodificacion"], true, "{cierre}");
+    assert_eq!(cierre["cuadra_bufer"], true, "{cierre}");
+}
