@@ -185,6 +185,11 @@ const ESPERA_SONANDO: Duration = Duration::from_millis(20);
 const ESPERA_BUFER_LLENO_MAX: Duration = Duration::from_millis(250);
 /// Vaciado antes de reabrir la salida: se mantiene fino para medir bien el corte
 const ESPERA_DRENADO: Duration = Duration::from_millis(2);
+/// Búfer adaptable (bloque 2): con la pantalla del ecualizador abierta el decodificador deja
+/// solo esto en el búfer, para que un ajuste se oiga pronto. Los formatos con bloques pesados
+/// (APE, DSD) dejan más, para no quedarse sin audio.
+pub const BUFER_BAJO_MS: u64 = 200;
+pub const BUFER_BAJO_PESADOS_MS: u64 = 400;
 /// Transiciones y errores recientes que se guardan para la foto
 const MAX_RECIENTES: usize = 8;
 
@@ -209,6 +214,8 @@ pub struct Sesion {
     pub id: u64,
     /// De dónde lee la cadena el perfil del ecualizador (en el motor, la del proceso)
     pub ecualizador: Arc<crate::ecualizador::FuentePerfil>,
+    /// Búfer bajo (pantalla del EQ abierta) para el formato que se decodifica, en ms
+    bufer_bajo_ms: AtomicU64,
     pub backend: Backend,
     pub exclusivo: bool,
     pub remuestreador: Remuestreador,
@@ -294,6 +301,7 @@ impl Sesion {
         Arc::new(Self {
             id: SIGUIENTE_SESION.fetch_add(1, Relaxed),
             ecualizador,
+            bufer_bajo_ms: AtomicU64::new(BUFER_BAJO_MS),
             backend,
             // El modo exclusivo solo existe en AAudio nativo
             exclusivo: exclusivo && backend == Backend::AAudio,
@@ -766,6 +774,15 @@ impl Sesion {
         })
     }
 
+    /// Frames que el decodificador deja en el búfer de `capacidad_frames` (1 s): todo, o con la
+    /// pantalla del EQ abierta (aviso vigente), lo del búfer bajo del formato
+    fn objetivo_bufer_frames(&self, capacidad_frames: usize) -> usize {
+        if !self.ecualizador.pantalla_abierta() {
+            return capacidad_frames;
+        }
+        ((capacidad_frames as u64 * self.bufer_bajo_ms.load(Relaxed) / 1000) as usize).clamp(1, capacidad_frames)
+    }
+
     pub fn foto(&self) -> serde_json::Value {
         let (f, fs) = self.frecuencias();
         let (origen, pcm, salida, conversiones, motivo, remuestreo, gapless, ecualizador) = self
@@ -807,6 +824,8 @@ impl Sesion {
             "remuestreo": remuestreo,
             "dsp": SeccionDsp::no_implementado(),
             "ecualizador": ecualizador,
+            // Búfer que deja el decodificador (1 s, o el bajo con la pantalla del EQ abierta)
+            "bufer_objetivo_ms": if self.ecualizador.pantalla_abierta() { self.bufer_bajo_ms.load(Relaxed) } else { 1000 },
             "salida": salida,
             "ruta_salida": self.ruta_salida(),
             "metricas": self.metricas.foto(f, fs, self.capacidad()),
@@ -1585,6 +1604,22 @@ impl Nivelador {
     }
 }
 
+/// Esperando la pista siguiente, con menos de esto en el búfer la cola del remuestreador ya no
+/// espera: un cuarto de segundo, o la mitad de lo que se deja con el búfer bajo (si fuera el
+/// cuarto de segundo, con 200 ms en el búfer se vaciaría siempre de inmediato y la siguiente
+/// ya no podría seguir con el mismo remuestreador)
+fn umbral_vaciado_frames(capacidad_frames: usize, objetivo_frames: usize) -> usize {
+    (capacidad_frames / 4).min(objetivo_frames / 2)
+}
+
+/// Búfer bajo según el formato: APE y DSD tienen bloques que tardan en decodificarse
+fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
+    match codec {
+        Some(c) if c.starts_with("Monkey") || c.starts_with("DSD") => BUFER_BAJO_PESADOS_MS,
+        _ => BUFER_BAJO_MS,
+    }
+}
+
 /// Ecualizador v1 antes del nivelador: devuelve lo que sigue y si se alteró. Cuando aplica un
 /// perfil nuevo, su resumen queda en la foto.
 fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos: &'a [f64]) -> (&'a [f64], bool) {
@@ -1598,6 +1633,7 @@ fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos:
 
 /// Decodifica UNA pista hacia el búfer (con su remuestreador) y vacía su filtro al final
 fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> FinDecodificacion {
+    s.bufer_bajo_ms.store(bufer_bajo_ms_de(p.info.codec.as_deref()), Relaxed);
     let mut estereo: Vec<f64> = Vec::with_capacity(8192);
     let mut convertido: Vec<f64> = Vec::with_capacity(16384);
     let mut error_conversion: Option<String> = None;
@@ -1884,7 +1920,10 @@ fn esperar_siguiente(s: &Sesion, pista: &mut PistaConfigurada, salida: &mut Sali
                 // cuenta). El vigilante no cuenta esta espera: tiene su propio límite.
                 s.esperando_preparacion.store(true, Relaxed);
                 // Si se acaba lo escrito antes de que llegue, la cola del remuestreador va ya
-                if pista.vaciado_pendiente && salida.productor.occupied_len() / 2 < salida.frecuencia as usize / 4 {
+                // (con el búfer bajo, a la mitad de lo que se deja: si no, se vaciaría siempre de
+                // inmediato y la pista siguiente ya no podría seguir con el mismo remuestreador)
+                let umbral_vaciado = umbral_vaciado_frames(salida.frecuencia as usize, s.objetivo_bufer_frames(salida.frecuencia as usize));
+                if pista.vaciado_pendiente && salida.productor.occupied_len() / 2 < umbral_vaciado {
                     if let Some(e) = vaciar_pendiente(s, pista, salida, vigia, umbral) {
                         s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e, None);
                     }
@@ -2382,13 +2421,17 @@ fn empujar(
             sesion.metricas.frames_omitidos_busqueda.fetch_add((resto.len() / 2) as u64, Relaxed);
             return true;
         }
-        let n = productor.push_slice(resto);
+        // Con la pantalla del EQ abierta se deja menos en el búfer (siempre frames completos)
+        let objetivo = sesion.objetivo_bufer_frames(productor.capacity().get() / 2) * 2;
+        let libre = objetivo.saturating_sub(productor.occupied_len()) & !1;
+        let n = productor.push_slice(&resto[..resto.len().min(libre)]);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len();
         sesion.metricas.actualizar_ocupacion((ocupado / 2) as u64);
         // Tras una búsqueda se rellena al menos medio búfer (0.5 s) antes de volver a sonar
         let umbral = if sesion.rellenando_tras_busqueda() { umbral_inicio.max(productor.capacity().get() / 2) } else { umbral_inicio };
+        let umbral = umbral.min(objetivo);
         if !sesion.compartido.listo.load(Relaxed) && ocupado >= umbral {
             sesion.empezar_a_sonar(ocupado / 2);
         }
@@ -2411,7 +2454,7 @@ fn empujar(
         // Búfer lleno: se duerme hasta que quede la mitad (máximo 250 ms; revisión del motor:
         // antes despertaba cada 20 ms, ~50 veces por segundo); un aviso (pausa, buscar,
         // detener) despierta antes. En pausa no hay nada que llenar hasta un aviso.
-        let dormir = vigia.dormir_con_bufer_lleno(sesion, ocupado / 2, productor.capacity().get() / 2);
+        let dormir = vigia.dormir_con_bufer_lleno(sesion, ocupado / 2, objetivo / 2);
         sesion.esperar_aviso(marca, sesion.espera_en(dormir));
     }
 }
@@ -2439,6 +2482,26 @@ mod pruebas {
         assert!(s.pasar_a(EstadoPipeline::Completado));
         assert!(s.fin_ms.load(Relaxed) < 1000);
         assert!(!s.pasar_a(EstadoPipeline::Reproduciendo)); // después de completar, no
+    }
+
+    #[test]
+    fn bufer_bajo_por_formato_y_umbral_de_vaciado() {
+        assert_eq!(bufer_bajo_ms_de(Some("FLAC")), BUFER_BAJO_MS);
+        assert_eq!(bufer_bajo_ms_de(None), BUFER_BAJO_MS);
+        assert_eq!(bufer_bajo_ms_de(Some("Monkey's Audio")), BUFER_BAJO_PESADOS_MS);
+        assert_eq!(bufer_bajo_ms_de(Some("DSD")), BUFER_BAJO_PESADOS_MS);
+        // 1 s a 48 kHz: sin pantalla, el cuarto de segundo de siempre
+        assert_eq!(umbral_vaciado_frames(48_000, 48_000), 12_000);
+        // Búfer bajo (200 ms): la mitad, alcanzable mientras se espera la siguiente
+        assert_eq!(umbral_vaciado_frames(48_000, 9_600), 4_800);
+        let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
+        assert_eq!(s.objetivo_bufer_frames(48_000), 48_000);
+        s.ecualizador.pantalla(true);
+        assert_eq!(s.objetivo_bufer_frames(48_000), 9_600);
+        s.bufer_bajo_ms.store(BUFER_BAJO_PESADOS_MS, Relaxed);
+        assert_eq!(s.objetivo_bufer_frames(48_000), 19_200);
+        s.ecualizador.pantalla(false);
+        assert_eq!(s.objetivo_bufer_frames(48_000), 48_000);
     }
 
     #[test]
