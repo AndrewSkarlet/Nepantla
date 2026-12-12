@@ -18,7 +18,7 @@
 //!   cruzado de `FUNDIDO_MS` entre la cadena vieja (o la señal seca) y la nueva.
 //! - Preamp automático: −máx(0, pico de |H(f)| de toda la cascada); manual: el valor pedido.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Deserialize;
@@ -427,11 +427,38 @@ pub fn pico_db(bandas: &[Banda], fs: f64) -> f64 {
 pub struct FuentePerfil {
     generacion: AtomicU64,
     perfil: Mutex<Option<Arc<Perfil>>>,
+    /// Hasta cuándo vale el último aviso de «pantalla del EQ abierta» (ms de `reloj_ms`; 0 = cerrada)
+    pantalla_hasta_ms: AtomicU64,
+}
+
+/// Cuánto vale un aviso de «pantalla abierta»: la app lo renueva antes; si deja de hacerlo
+/// (se cerró mal, murió), el búfer vuelve solo a 1 s
+pub const VIGENCIA_PANTALLA: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Reloj monótono del proceso en ms (siempre > 0)
+fn reloj_ms() -> u64 {
+    static EPOCA: OnceLock<std::time::Instant> = OnceLock::new();
+    EPOCA.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
 }
 
 impl FuentePerfil {
     pub fn nueva() -> Arc<Self> {
-        Arc::new(Self { generacion: AtomicU64::new(0), perfil: Mutex::new(None) })
+        Arc::new(Self { generacion: AtomicU64::new(0), perfil: Mutex::new(None), pantalla_hasta_ms: AtomicU64::new(0) })
+    }
+
+    /// La pantalla del EQ se abrió (o sigue abierta: renovar antes de `VIGENCIA_PANTALLA`) o se cerró
+    pub fn pantalla(&self, abierta: bool) {
+        self.pantalla_por(abierta, VIGENCIA_PANTALLA);
+    }
+
+    pub fn pantalla_por(&self, abierta: bool, vigencia: std::time::Duration) {
+        let hasta = if abierta { reloj_ms() + vigencia.as_millis() as u64 } else { 0 };
+        self.pantalla_hasta_ms.store(hasta, Relaxed);
+    }
+
+    /// ¿Hay un aviso de pantalla abierta vigente?
+    pub fn pantalla_abierta(&self) -> bool {
+        reloj_ms() < self.pantalla_hasta_ms.load(Relaxed)
     }
 
     pub fn fijar(&self, perfil: Option<Perfil>) {
@@ -474,16 +501,9 @@ pub fn fijar_global(texto: &str) -> Value {
     }
 }
 
-/// La pantalla del ecualizador está abierta (la app lo avisa). Reservado para el búfer
-/// adaptable; por ahora solo se guarda.
-static PANTALLA_ABIERTA: AtomicBool = AtomicBool::new(false);
-
+/// La pantalla del ecualizador está abierta (la app lo avisa y lo renueva): búfer bajo
 pub fn fijar_pantalla_abierta(abierta: bool) {
-    PANTALLA_ABIERTA.store(abierta, Relaxed);
-}
-
-pub fn pantalla_abierta() -> bool {
-    PANTALLA_ABIERTA.load(Relaxed)
+    fuente_global().pantalla(abierta);
 }
 
 // ---------- Procesamiento ----------
@@ -1193,5 +1213,22 @@ mod pruebas {
             let ns = t.elapsed().as_nanos() as f64 / (fs as f64 * 10.0);
             println!("{n} bandas a {fs} Hz: {ns:.1} ns por frame estéreo ({:.3} % de un núcleo)", ns * fs as f64 / 1e7);
         }
+    }
+
+    #[test]
+    fn el_aviso_de_pantalla_caduca_si_no_se_renueva() {
+        let f = FuentePerfil::nueva();
+        assert!(!f.pantalla_abierta());
+        f.pantalla_por(true, std::time::Duration::from_millis(60));
+        assert!(f.pantalla_abierta());
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        f.pantalla_por(true, std::time::Duration::from_millis(60)); // renovado
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        assert!(f.pantalla_abierta(), "la renovación extiende el plazo");
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        assert!(!f.pantalla_abierta(), "sin renovar vuelve solo a 1 s");
+        f.pantalla(true);
+        f.pantalla(false);
+        assert!(!f.pantalla_abierta());
     }
 }

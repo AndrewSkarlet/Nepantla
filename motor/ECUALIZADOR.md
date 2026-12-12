@@ -40,8 +40,19 @@ que pase de escala mientras tanto se recorta y se cuenta (`MUESTRAS_SATURADAS`).
 **bit_perfecta**: se marca al entrar la pista al búfer (~1 s antes de oírse). Si el EQ se enciende en ese
 segundo, la transición de esa pista no lo refleja.
 
-**Latencia de los controles**: el EQ corre en el hilo de decodificación, que va adelantado por el búfer
-(~1 s). El búfer adaptable (pantalla del EQ abierta) está pendiente de aprobación.
+**Latencia de los controles (búfer adaptable)**: el EQ corre en el hilo de decodificación, que va
+adelantado por el búfer (1 s). Mientras la app avisa que la pantalla del EQ está abierta, el decodificador
+deja solo **200 ms** en el búfer (**400 ms** con APE y DSD, de bloques pesados): un ajuste se oye en
+~200 ms más el búfer de AAudio. El anillo no cambia de tamaño (es un límite al escribir) y el callback no
+se toca. Al abrir la pantalla, lo que ya estaba en el búfer (≤1 s) se vacía una vez.
+
+- El aviso vale **30 s**: la app lo renueva antes (cada ~10 s). Si deja de renovarlo (se cerró mal o la app
+  murió), el búfer vuelve solo a 1 s.
+- Con el búfer bajo, la cola del remuestreador espera a la pista siguiente hasta que queden 100 ms (la
+  mitad de lo que se deja) en lugar de 250 ms; si no, se vaciaría de inmediato y la siguiente ya no podría
+  seguir con el mismo remuestreador (frontera continua).
+- Costo: el hilo despierta ~10 veces por segundo en lugar de ~2, solo con la pantalla abierta.
+- La foto del motor dice el objetivo: `"bufer_objetivo_ms"` (1000, 200 o 400).
 
 ## Perfil v1 (JSON)
 
@@ -119,8 +130,8 @@ esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo
 ## API
 
 - JNI `nativeFijarEcualizador(perfil)` → `{"ok": true, "ecualizador": {resumen}}` o `{"error": {"codigo", "mensaje"}}`.
-- JNI `nativePantallaEcualizador(abierta)`: la app avisa que la pantalla del EQ se abrió o se cerró
-  (reservado para el búfer adaptable).
+- JNI `nativePantallaEcualizador(abierta)`: la app avisa que la pantalla del EQ se abrió (renovar cada
+  ~10 s; vale 30 s) o se cerró. Baja el búfer a 200/400 ms.
 - Foto del motor (`estado()`): `"ecualizador": {"version", "activo", "plano", "modo", "bandas",
   "preamp_automatico", "preamp_db", "pico_db", "frecuencia_referencia", "en_fundido"}`.
 

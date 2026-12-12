@@ -78,7 +78,7 @@ pub struct Metricas {
     // Búfer
     pub capacidad_frames: AtomicU64,
     pub ocupacion_frames: AtomicU64,
-    ocupacion_max: AtomicU64,
+    pub(crate) ocupacion_max: AtomicU64,
     suma_ocupacion: AtomicU64,
     muestras_ocupacion: AtomicU64,
     /// Frames que el decodificador escribió en el búfer circular

@@ -417,8 +417,9 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcuali
     a_java(&mut env, texto)
 }
 
-/// La pantalla del ecualizador se abrió (true) o se cerró (false). Reservado para el búfer
-/// adaptable (menos latencia al ajustar); por ahora el motor solo lo guarda.
+/// La pantalla del ecualizador se abrió (true) o se cerró (false): con ella abierta el búfer baja
+/// a 200 ms (400 con APE y DSD) para que un ajuste se oiga pronto. El aviso vale 30 s: la app
+/// lo renueva mientras la pantalla siga abierta; si deja de hacerlo, el búfer vuelve a 1 s.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePantallaEcualizador(_env: JNIEnv, _yo: JObject, abierta: jboolean) {
     protegido("nativePantallaEcualizador", (), || ecualizador::fijar_pantalla_abierta(abierta != JNI_FALSE))

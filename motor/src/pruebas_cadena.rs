@@ -1871,3 +1871,47 @@ fn sin_perfil_la_foto_dice_que_no_hay_ecualizador() {
     comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "sin ecualizador");
     assert_eq!(s.foto()["ecualizador"]["activo"], false);
 }
+
+// ---------- Búfer adaptable (0.13.0, bloque 2) ----------
+
+/// Con la pantalla del EQ abierta el decodificador deja ~200 ms en el búfer y el gapless con
+/// remuestreo sigue siendo continuo: B sigue con el remuestreador de A (umbral de vaciado
+/// ajustado al búfer bajo)
+#[test]
+fn bufer_bajo_conserva_el_gapless_con_remuestreo() {
+    let a = wav(44_100, 30_000, 5, None);
+    let b = wav(44_100, 25_000, 9, None);
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.pantalla(true);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    s.fijar_plan(Some(plan_directa(FrecuenciaDirecta::Fija384)));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"), "con el búfer bajo se perdió la frontera continua");
+    let mut juntos = decodificado_f64(&a, "wav");
+    juntos.extend(decodificado_f64(&b, "wav"));
+    let esperado = remuestreado(&juntos, SOXR, 44_100, 384_000);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    comparar(&r[0].consumido, &esperado, "A y B de corrido con el búfer bajo");
+    // Nunca pasó de 200 ms de búfer (a 384 kHz: 76 800 frames)
+    let max = s.metricas.ocupacion_max.load(Relaxed);
+    assert!(max <= 76_800, "ocupación máxima {max} frames");
+    assert!(max > 0);
+    assert_eq!(s.foto()["bufer_objetivo_ms"], 200);
+    assert_eq!(s.metricas.subdesbordamientos_motor.load(Relaxed), 0);
+}
+
+#[test]
+fn sin_aviso_de_pantalla_el_bufer_es_de_un_segundo() {
+    let a = wav(48_000, 96_000, 2, None);
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "pista");
+    assert!(s.metricas.ocupacion_max.load(Relaxed) > 9_600, "llenó más que el búfer bajo");
+    assert_eq!(s.foto()["bufer_objetivo_ms"], 1000);
+}
