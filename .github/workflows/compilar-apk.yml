@@ -1,11 +1,11 @@
-# Compila la APK de Nepantla en los servidores de GitHub.
+# Compila la APK de Nepantla (y la de Nepantla Sonda) en los servidores de GitHub.
 # Se ejecuta sola en cada push a main y en cada pull request hacia main, o a mano desde la pestaña Actions.
 name: Compilar APK
 
 on:
-  # main y las ramas de trabajo (motor/, interfaz/, estabilizacion/, claude/) compilan solas en cada push
+  # main y las ramas de trabajo (motor/, interfaz/, estabilizacion/, claude/, sonda/) compilan solas en cada push
   push:
-    branches: [ main, 'motor/**', 'interfaz/**', 'estabilizacion/**', 'claude/**' ]
+    branches: [ main, 'motor/**', 'interfaz/**', 'estabilizacion/**', 'claude/**', 'sonda/**' ]
   # Un pull request hacia main compila y prueba antes del merge
   pull_request:
     branches: [ main ]
@@ -85,7 +85,7 @@ jobs:
           FIRMA_CLAVE_ALIAS: ${{ secrets.FIRMA_CLAVE_ALIAS }}
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew :app:assembleDebug --stacktrace
 
       - name: Revisar firma y librerías nativas
         run: |
@@ -117,12 +117,70 @@ jobs:
 
       - name: Pruebas de la app (después de subir el APK, para que esté aunque una prueba falle)
         run: |
-          ./gradlew testDebugUnitTest --stacktrace
+          ./gradlew :app:testDebugUnitTest --stacktrace
           echo "### Pruebas unitarias de la app" >> "$GITHUB_STEP_SUMMARY"
           python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import glob, xml.etree.ElementTree as ET
           total = fallas = 0
           for f in glob.glob("app/build/test-results/testDebugUnitTest/*.xml"):
+              r = ET.parse(f).getroot()
+              total += int(r.get("tests", 0)); fallas += int(r.get("failures", 0)) + int(r.get("errors", 0))
+              print(f"- {r.get('name').split('.')[-1]}: {r.get('tests')} pruebas, {int(r.get('failures',0))+int(r.get('errors',0))} fallas")
+          print(f"\n**Total: {total} pruebas, {fallas} fallas**")
+          PY
+
+      # ---------- Nepantla Sonda (:sonda) ----------
+      # Va después de la APK y las pruebas de Nepantla: si la Sonda falla, la APK de Nepantla ya está subida.
+      - name: Compilar APK de la Sonda
+        id: sonda
+        if: ${{ !cancelled() }}
+        env:
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+          FIRMA_CLAVE_ALIAS: ${{ secrets.FIRMA_CLAVE_ALIAS }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :sonda:assembleDebug --stacktrace
+
+      - name: Revisar firma de la Sonda
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        run: |
+          APK=$(ls sonda/build/outputs/apk/debug/*.apk | head -1)
+          FIRMADOR=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$FIRMADOR" verify --print-certs "$APK" | grep -E "DN:|SHA-256" | head -2
+          echo "Librerías nativas dentro del APK:"
+          unzip -l "$APK" | grep -E "\.so$" || echo "(ninguna)"
+
+      # "Nepantla Sonda 0.1.0 #6 - Pruebas AAudio y AudioTrack"; la rama va al final entre
+      # paréntesis solo si no es sonda/* ("… (Rama Main)", "… (Rama Motor 0.13.0)")
+      - name: Nombre de la APK de la Sonda
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        env:
+          PRODUCTO: sonda
+          EVENTO: ${{ github.event_name }}
+          RAMA_REF: ${{ github.ref_name }}
+          RAMA_PR: ${{ github.head_ref }}
+          TITULO_PR: ${{ github.event.pull_request.title }}
+          NUMERO_PR: ${{ github.event.pull_request.number }}
+        run: bash .github/scripts/nombre-apk.sh
+
+      - name: Subir APK de la Sonda
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ env.NOMBRE_APK_SONDA }}
+          path: sonda/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Pruebas de la Sonda
+        if: ${{ !cancelled() && steps.sonda.outcome == 'success' }}
+        run: |
+          ./gradlew :sonda:testDebugUnitTest --stacktrace
+          echo "### Pruebas unitarias de la Sonda" >> "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          total = fallas = 0
+          for f in glob.glob("sonda/build/test-results/testDebugUnitTest/*.xml"):
               r = ET.parse(f).getroot()
               total += int(r.get("tests", 0)); fallas += int(r.get("failures", 0)) + int(r.get("errors", 0))
               print(f"- {r.get('name').split('.')[-1]}: {r.get('tests')} pruebas, {int(r.get('failures',0))+int(r.get('errors',0))} fallas")
