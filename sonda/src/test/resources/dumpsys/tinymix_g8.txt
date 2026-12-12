@@ -1,0 +1,28 @@
+47	INT	1	HPHL Impedance                           854
+48	INT	1	HPHR Impedance                           0
+49	INT	1	HPH Type                                 1
+120	ENUM	1	RX HPH Mode                              CLS_H_HIFI
+3163	BOOL	1	HiFi Filter                              Off
+3200	INT	1	Es9018 Left Volume                       0
+3201	INT	1	Es9018 Right Volume                      0
+3202	INT	1	Es9018 Master Volume                     0
+3203	INT	1	HIFI Custom Filter                       9
+3204	INT	1	LGE ESS FADE INOUT                       0
+3205	INT	1	LGE ESS DIGITAL FILTER SETTING           9
+3206	ENUM	1	Es9018 State                             Bypass
+3207	ENUM	1	Es9018 CLK Divider                       (null)
+3208	BOOL	1	Es9018 Chip State                        On
+3209	INT	1	Es9018 AVC Volume                        10
+3210	INT	1	Es9018 HEADSET TYPE                      1
+3211	INT	1	Es9018 Dop                               0
+3212	BOOL	1	Es9218 AUTO_MUTE                         Off
+3213	BOOL	1	Es9218 Bypass                            On
+3214	INT	4	Es9218 NORMAL_HARMONIC LEFT              -1 -1 -1 -1
+3215	INT	4	Es9218 ADVANCE_HARMONIC LEFT             -1 -1 -1 -1
+3216	INT	4	ES9218 AUX_HARMONIC LEFT                 -1 -1 -1 -1
+3217	INT	4	Es9218 NORMAL_HARMONIC RIGHT             -1 -1 -1 -1
+3218	INT	4	Es9218 ADVANCE_HARMONIC RIGHT            -1 -1 -1 -1
+3219	INT	4	Es9218 AUX_HARMONIC RIGHT                -1 -1 -1 -1
+3340	BOOL	1	DAC Down Conversion(1:Down Con,0:Normal) Off
+3342	BOOL	1	SDO data selection(1:DAC(48kHz only,0:DAC) Off
+3724	ENUM	1	HiFi Function                            Off

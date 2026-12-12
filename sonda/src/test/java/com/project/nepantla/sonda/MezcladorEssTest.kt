@@ -24,7 +24,7 @@ class MezcladorEssTest {
         RX HPH Mode: CLS_H_INVALID >CLS_H_HIFI CLS_H_LP CLS_AB CLS_H_LOHIFI CLS_H_ULP CLS_AB_HIFI
         LGE ESS DIGITAL FILTER SETTING: 9 (dsrange 0->12)
         Es9218 NORMAL_HARMONIC LEFT: -1 -1 -1 -1 (dsrange 0->256)
-        ES9218 AUX_HARMONIC RIGHT: 12 34 56 78 (dsrange 0->256)
+        Es9218 AUX_HARMONIC RIGHT: 12 34 56 78 (dsrange 0->256)
         HPHL Impedance: 854
         Failed to mixer_ctl_get_array
         Otro control: 5
@@ -45,6 +45,19 @@ class MezcladorEssTest {
         assertTrue(runCatching { MezcladorEss.lectura("X' 1 '") }.isFailure)
     }
 
+    /** Cada nombre de la lista existe tal cual en el listado real de tinymix del G8 (mayúsculas incluidas). */
+    @Test
+    fun losNombresExistenEnElG8() {
+        val listado = javaClass.getResource("/dumpsys/tinymix_g8.txt")!!.readText().lines()
+            .filter { it.isNotBlank() }
+            .map { it.split('\t')[3] } // "<nombre> <valor>" (el nombre ocupa 40 columnas)
+        MezcladorEss.CONTROLES.forEach { n ->
+            assertTrue("No existe en el G8: $n", listado.any { it.startsWith("$n ") })
+        }
+        // El nombre mal escrito que tuvo la 0.1.0 #15 no existe
+        assertTrue(listado.none { it.startsWith("ES9218 AUX_HARMONIC RIGHT ") })
+    }
+
     @Test
     fun interpretaLaSalidaDeTinymix() {
         val ess = MezcladorEss.parsear(salida)
@@ -55,7 +68,7 @@ class MezcladorEssTest {
         assertEquals("CLS_H_HIFI", ess.controles["RX HPH Mode"])
         assertEquals("9", ess.controles["LGE ESS DIGITAL FILTER SETTING"])
         assertEquals("-1 -1 -1 -1", ess.controles["Es9218 NORMAL_HARMONIC LEFT"])
-        assertEquals("12 34 56 78", ess.controles["ES9218 AUX_HARMONIC RIGHT"])
+        assertEquals("12 34 56 78", ess.controles["Es9218 AUX_HARMONIC RIGHT"])
         assertEquals("854", ess.controles["HPHL Impedance"])
         // Ruido y controles fuera de la lista no entran
         assertEquals(7, ess.controles.size)

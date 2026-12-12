@@ -57,8 +57,9 @@ object MezcladorEss {
         "Es9218 NORMAL_HARMONIC RIGHT",
         "Es9218 ADVANCE_HARMONIC LEFT",
         "Es9218 ADVANCE_HARMONIC RIGHT",
+        // Así en el G8: el izquierdo con "ES9218" y el derecho con "Es9218"
         "ES9218 AUX_HARMONIC LEFT",
-        "ES9218 AUX_HARMONIC RIGHT",
+        "Es9218 AUX_HARMONIC RIGHT",
         "HPH Type",
         "HPHL Impedance",
         "HPHR Impedance",
