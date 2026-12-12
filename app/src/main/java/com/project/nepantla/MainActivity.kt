@@ -51,7 +51,7 @@ class MainActivity : ComponentActivity() {
         reproducir = { lista, indice -> reproducir(lista, indice) },
         mezclar = { lista -> mezclar(lista) },
         alternar = {
-            controller?.let { if (it.isPlaying) it.pause() else it.play() }
+            controller?.let { if (it.isPlaying) it.pause() else if (motorListo()) it.play() }
         },
         siguiente = { controller?.seekToNextMediaItem() },
         anterior = { controller?.seekToPreviousMediaItem() },
@@ -89,8 +89,10 @@ class MainActivity : ComponentActivity() {
         pausar = { controller?.pause() },
         saltarA = { i ->
             controller?.let {
-                it.seekTo(i, 0L)
-                it.play()
+                if (motorListo()) {
+                    it.seekTo(i, 0L)
+                    it.play()
+                }
             }
         },
         moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
@@ -240,10 +242,19 @@ class MainActivity : ComponentActivity() {
     // Así funcionan "siguiente" y "anterior" en la notificación.
     private fun reproducir(lista: List<Cancion>, indice: Int) {
         val c = controller ?: return
+        if (!motorListo()) return
         c.shuffleModeEnabled = false
         c.setMediaItems(aMediaItems(lista), indice, 0L)
         c.prepare()
         c.play()
+    }
+
+    // Sin la librería nativa y sin respaldo con ExoPlayer no hay con qué reproducir: se muestra el
+    // diálogo en vez de mandar la orden (hoy siempre hay motor: RESPALDO_EXOPLAYER es true)
+    private fun motorListo(): Boolean {
+        if (!AjustesAudio.motorNoDisponible) return true
+        EstadoUI.avisoMotorNoDisponible = true
+        return false
     }
 
     // Agrega canciones a la cola sin cortar lo que suena.
@@ -265,7 +276,7 @@ class MainActivity : ComponentActivity() {
 
     private fun mezclar(lista: List<Cancion>) {
         val c = controller ?: return
-        if (lista.isEmpty()) return
+        if (lista.isEmpty() || !motorListo()) return
         c.setMediaItems(aMediaItems(lista), lista.indices.random(), 0L)
         c.shuffleModeEnabled = true
         c.prepare()

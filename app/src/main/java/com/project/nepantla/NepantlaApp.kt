@@ -147,6 +147,22 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         }
     }
 
+    // Sin motor de audio (solo sin respaldo con ExoPlayer): diálogo corto al tocar reproducir
+    if (EstadoUI.avisoMotorNoDisponible) {
+        AlertDialog(
+            onDismissRequest = { EstadoUI.avisoMotorNoDisponible = false },
+            title = { Text("Motor no disponible") },
+            text = {
+                Text(
+                    "Nepantla Core no se pudo cargar en este dispositivo, así que no puede reproducir música. " +
+                        "El motor solo está compilado para teléfonos arm64." +
+                        (MotorNepantla.errorCarga?.let { "\n\nDetalle: $it" } ?: "")
+                )
+            },
+            confirmButton = { TextButton(onClick = { EstadoUI.avisoMotorNoDisponible = false }) { Text("Entendido") } }
+        )
+    }
+
     // Íconos de la barra de notificaciones y de gestos: oscuros en modo día, claros
     // en modo noche y siempre claros con el reproductor abierto (su fondo es oscuro)
     val vista = LocalView.current
