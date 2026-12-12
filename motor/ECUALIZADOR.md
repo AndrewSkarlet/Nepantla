@@ -127,6 +127,15 @@ esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo
   en 512 frecuencias logarítmicas (10 Hz … 0.49·fs) más los centros de las bandas; así cuenta que bandas
   vecinas se sumen. Solo cortes → 0 dB.
 - **Manual**: exactamente el valor pedido (puede saturar: el limitador lo atrapa).
+- **Adaptativo** (solo con automático, #2.14): el automático mira la respuesta en frecuencia, pero en
+  masters muy recortados el pico real tras el EQ puede pasar de 0 dBFS (al quitar contenido, los picos
+  que el recorte había aplanado reaparecen; también con cortes). El motor mide el pico de cada trozo
+  ecualizado y, si con la ganancia actual pasaría del techo del limitador (−0.3 dBFS), baja el preamp lo
+  justo. La rampa (hasta 50 ms) termina **antes** de la primera muestra que se pasaría, porque el trozo
+  entero está a la vista: el limitador casi no trabaja. Nunca baja de −12 dB y **nunca sube a mitad de
+  pista**: vuelve a 0 dB (con rampa) al empezar otra pista o al cambiar de perfil, y se mide de nuevo.
+  La foto y el informe dicen `preamp_adaptativo_db`, `preamp_adaptativo_origen` (`NINGUNO` o
+  `MEDICION`; `MEMORIA` cuando exista la memoria por canción y perfil) y `preamp_total_db`.
 
 ### Para después (sin cambiar este formato)
 

@@ -46,6 +46,9 @@ pub const PREAMP_MIN_DB: f64 = -24.0;
 pub const PREAMP_MAX_DB: f64 = 12.0;
 /// En tiempo de ejecución ninguna frecuencia pasa de esta fracción de la de muestreo
 const LIMITE_NYQUIST: f64 = 0.45;
+/// Preamp adaptativo (#2.14): lo más que baja y su rampa
+pub const ADAPTATIVO_TOPE_DB: f64 = -12.0;
+pub const ADAPTATIVO_RAMPA_MS: f64 = 50.0;
 /// Estados de filtro por debajo de esto pasan a cero (evita números subnormales en silencio)
 const UMBRAL_DESNORMAL: f64 = 1e-30;
 
@@ -697,8 +700,58 @@ pub struct Ecualizador {
     pendiente: Option<Option<Arc<Perfil>>>,
     salida: Vec<f64>,
     otra: Vec<f64>,
-    /// Se aplicó un perfil desde la última vez que se preguntó (para la foto)
+    /// Se aplicó un perfil (o cambió el preamp adaptativo) desde la última vez que se preguntó
     cambio: bool,
+    /// Preamp adaptativo (#2.14): solo con headroom automático. Si el pico real tras el EQ pasa
+    /// del techo del limitador (masters recortados: la respuesta en frecuencia no lo prevé), baja
+    /// lo justo, con rampa, hasta −12 dB. Nunca sube a mitad de pista: vuelve a 0 dB al empezar
+    /// otra pista o al cambiar de perfil (y se mide de nuevo).
+    adaptativo: Rampa,
+    adaptativo_origen: &'static str,
+}
+
+/// Ganancia lineal: `desde` hasta el frame `inicio`, y de ahí a `hacia` en `largo` frames
+#[derive(Clone, Copy, Debug)]
+struct Rampa {
+    desde: f64,
+    hacia: f64,
+    pos: usize,
+    inicio: usize,
+    largo: usize,
+}
+
+impl Rampa {
+    const UNO: Rampa = Rampa { desde: 1.0, hacia: 1.0, pos: 0, inicio: 0, largo: 0 };
+
+    /// Ganancia del frame `pos` (contado desde que empezó la rampa)
+    fn en(&self, pos: usize) -> f64 {
+        if pos < self.inicio {
+            return self.desde;
+        }
+        let k = pos - self.inicio;
+        if self.largo == 0 || k >= self.largo { self.hacia } else { self.desde + (self.hacia - self.desde) * (k + 1) as f64 / self.largo as f64 }
+    }
+
+    /// La del próximo frame
+    fn actual(&self) -> f64 {
+        self.en(self.pos)
+    }
+
+    /// Desde donde va ahora hacia `hacia`, empezando ya
+    fn hacia(&mut self, hacia: f64, largo: usize) {
+        *self = Rampa { desde: self.actual(), hacia, pos: 0, inicio: 0, largo };
+    }
+
+    /// Desde donde va ahora hacia `hacia`, llegando justo en el frame `llegar` del trozo que
+    /// empieza (como mucho `largo` frames de rampa: si el exceso está más adelante, empieza después)
+    fn llegar_en(&mut self, hacia: f64, llegar: usize, largo: usize) {
+        let l = largo.min(llegar);
+        *self = Rampa { desde: self.actual(), hacia, pos: 0, inicio: llegar - l, largo: l };
+    }
+
+    fn es_uno(&self) -> bool {
+        self.hacia == 1.0 && self.actual() == 1.0
+    }
 }
 
 impl Ecualizador {
@@ -706,16 +759,42 @@ impl Ecualizador {
     pub fn nuevo(fs: u32, canales: usize, fuente: Arc<FuentePerfil>) -> Self {
         ULTIMA_FRECUENCIA.store(fs as u64, Relaxed);
         let (generacion, perfil) = fuente.leer();
-        let mut e = Self { fs: fs as f64, canales, fuente, generacion, actual: None, perfil: None, pedido: perfil.clone(), fundido: None, pendiente: None, salida: Vec::new(), otra: Vec::new(), cambio: true };
+        let mut e = Self { fs: fs as f64, canales, fuente, generacion, actual: None, perfil: None, pedido: perfil.clone(), fundido: None, pendiente: None, salida: Vec::new(), otra: Vec::new(), cambio: true,
+            adaptativo: Rampa::UNO, adaptativo_origen: "NINGUNO" };
         let objetivo = perfil.filter(|p| !p.plano());
         e.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, e.fs, canales));
         e.perfil = objetivo;
         e
     }
 
-    /// ¿Cambia las muestras? (activo o en un fundido). Con false, `procesar` es la identidad.
+    /// ¿Cambia las muestras? (activo, en un fundido o con preamp adaptativo que aún no vuelve a
+    /// 0 dB). Con false, `procesar` es la identidad.
     pub fn altera(&self) -> bool {
-        self.actual.is_some() || self.fundido.is_some()
+        self.actual.is_some() || self.fundido.is_some() || !self.adaptativo.es_uno()
+    }
+
+    /// Preamp adaptativo hacia el que va (dB, ≤ 0)
+    pub fn preamp_adaptativo_db(&self) -> f64 {
+        20.0 * self.adaptativo.hacia.log10()
+    }
+
+    fn largo_rampa(&self) -> usize {
+        ((ADAPTATIVO_RAMPA_MS / 1000.0) * self.fs).round().max(1.0) as usize
+    }
+
+    /// Vuelve a 0 dB (con rampa) y se mide de nuevo
+    fn reiniciar_adaptativo(&mut self) {
+        if self.adaptativo.hacia != 1.0 {
+            let largo = self.largo_rampa();
+            self.adaptativo.hacia(1.0, largo);
+            self.cambio = true;
+        }
+        self.adaptativo_origen = "NINGUNO";
+    }
+
+    /// Empieza otra pista (no una búsqueda en la misma): el preamp adaptativo vuelve a 0 dB
+    pub fn nueva_pista(&mut self) {
+        self.reiniciar_adaptativo();
     }
 
     /// Resumen de lo que aplica ahora (para la foto del motor)
@@ -724,6 +803,10 @@ impl Ecualizador {
             Some(p) => {
                 let mut r = p.resumen(self.fs);
                 r["en_fundido"] = json!(self.fundido.is_some());
+                let adaptativo = redondear(self.preamp_adaptativo_db());
+                r["preamp_adaptativo_db"] = json!(adaptativo);
+                r["preamp_adaptativo_origen"] = json!(self.adaptativo_origen);
+                r["preamp_total_db"] = json!(redondear(r["preamp_db"].as_f64().unwrap_or(0.0) + adaptativo));
                 r
             }
             None => json!({"activo": false, "plano": true, "en_fundido": self.fundido.is_some(), "frecuencia_referencia": self.fs as u32}),
@@ -749,6 +832,8 @@ impl Ecualizador {
     }
 
     fn fijar(&mut self, perfil: Option<Arc<Perfil>>) {
+        // Otro perfil: el preamp adaptativo se mide de nuevo
+        self.reiniciar_adaptativo();
         self.pedido = perfil.clone();
         let objetivo = perfil.filter(|p| !p.plano());
         // Misma estructura: rampa de parámetros (también a mitad de un fundido)
@@ -828,7 +913,42 @@ impl Ecualizador {
                 }
             }
         }
+        self.adaptar();
         (&self.salida, true)
+    }
+
+    /// Preamp adaptativo: mide el pico de lo que salió del EQ (antes de esta ganancia) y, si
+    /// pasa del techo del limitador, baja el objetivo lo justo; luego aplica la rampa
+    fn adaptar(&mut self) {
+        let automatico = self.perfil.as_ref().is_some_and(|p| p.preamp == Preamp::Automatico);
+        if automatico {
+            let techo = 10f64.powf(crate::limitador::TECHO_DBFS / 20.0);
+            let tope = 10f64.powf(ADAPTATIVO_TOPE_DB / 20.0);
+            let pico = self.salida.iter().fold(0f64, |m, x| m.max(x.abs()));
+            let necesario = if pico > 0.0 { (techo / pico).max(tope) } else { 1.0 };
+            if necesario < self.adaptativo.hacia - 1e-12 {
+                // La rampa termina ANTES de la primera muestra que pasaría con la ganancia de
+                // ahora (el trozo entero está a la vista): nada de él llega al limitador sobre el techo
+                let ahora = self.adaptativo.actual().max(self.adaptativo.hacia);
+                let primero = self.salida.chunks(self.canales)
+                    .position(|f| f.iter().any(|x| x.abs() * ahora > techo))
+                    .unwrap_or(0);
+                let largo = self.largo_rampa();
+                self.adaptativo.llegar_en(necesario, primero, largo);
+                self.adaptativo_origen = "MEDICION";
+                self.cambio = true;
+            }
+        }
+        if self.adaptativo.es_uno() {
+            return;
+        }
+        let r = self.adaptativo;
+        for (k, frame) in self.salida.chunks_mut(self.canales).enumerate() {
+            let g = r.en(r.pos + k);
+            frame.iter_mut().for_each(|x| *x *= g);
+        }
+        let frames = self.salida.len() / self.canales;
+        self.adaptativo.pos = (r.pos + frames).min(r.inicio + r.largo);
     }
 }
 
@@ -1071,7 +1191,8 @@ mod pruebas {
         // Régimen estacionario (sin el transitorio del arranque)
         let pico = out[48_000..].iter().fold(0f64, |m, x| m.max(x.abs()));
         assert!(pico <= 1.0 + 1e-6, "{pico}");
-        assert!(pico > 0.99, "el preamp no baja de más: {pico}");
+        // El adaptativo (#2.14) deja el pico justo en el techo del limitador, sin bajar de más
+        assert!(pico > techo() * 0.999, "el preamp no baja de más: {pico}");
     }
 
     // ---- Procesamiento ----
@@ -1269,5 +1390,95 @@ mod pruebas {
                 }
             }
         }
+    }
+
+    // ---- Preamp adaptativo (#2.14) ----
+
+    /// Master «ladrillo»: ruido con mucho grave, recortado a ±1 (RMS ~ −4 dBFS)
+    fn master_recortado(frames: usize) -> Vec<f64> {
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let (mut b1, mut b2) = (0.0f64, 0.0f64);
+        let crudo: Vec<f64> = (0..frames).map(|_| {
+            x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+            let w = (x as f64 / u64::MAX as f64) * 2.0 - 1.0;
+            b1 = 0.995 * b1 + 0.05 * w;
+            b2 = 0.9 * b2 + 0.1 * w;
+            3.0 * b1 + 1.5 * b2 + 0.3 * w
+        }).collect();
+        let pk = crudo.iter().fold(0f64, |m, a| m.max(a.abs()));
+        crudo.iter().flat_map(|a| { let y = (a / pk * 4.0).clamp(-1.0, 1.0); [y, y] }).collect()
+    }
+
+    const CORTE_EN_MEDIOS: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#;
+
+    fn techo() -> f64 {
+        10f64.powf(crate::limitador::TECHO_DBFS / 20.0)
+    }
+
+    #[test]
+    fn el_adaptativo_atrapa_los_picos_de_un_master_recortado_y_nunca_sube() {
+        let datos = master_recortado(480_000);
+        let (mut eq, _) = con_perfil(48_000, leer_perfil(CORTE_EN_MEDIOS).unwrap());
+        let mut salida = Vec::new();
+        let mut anterior = 0.0;
+        for t in datos.chunks(1024) {
+            salida.extend_from_slice(eq.procesar(t));
+            let db = eq.preamp_adaptativo_db();
+            assert!(db <= anterior + 1e-12, "subió a mitad de pista: {anterior} → {db}");
+            anterior = db;
+        }
+        assert!(anterior < -0.5 && anterior >= ADAPTATIVO_TOPE_DB, "{anterior}");
+        let sobre = salida.iter().filter(|x| x.abs() > techo() + 1e-9).count() as f64 / salida.len() as f64;
+        assert!(sobre < 0.002, "{:.3} % sobre el techo (sin adaptativo: ~15 %)", sobre * 100.0);
+        assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "MEDICION");
+    }
+
+    #[test]
+    fn con_preamp_manual_el_adaptativo_no_toca_nada() {
+        let manual = r#"{"version":1,"modo":"PARAMETRICO","preamp":{"modo":"MANUAL","db":0},"parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#;
+        let (mut eq, _) = con_perfil(48_000, leer_perfil(manual).unwrap());
+        procesar_todo(&mut eq, &master_recortado(96_000), 1024);
+        assert_eq!(eq.preamp_adaptativo_db(), 0.0);
+        assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "NINGUNO");
+    }
+
+    #[test]
+    fn el_adaptativo_no_baja_de_menos_12_db() {
+        let fuerte: Vec<f64> = master_recortado(48_000).iter().map(|x| x * 20.0).collect();
+        let (mut eq, _) = con_perfil(48_000, leer_perfil(CORTE_EN_MEDIOS).unwrap());
+        procesar_todo(&mut eq, &fuerte, 1024);
+        assert!(cerca(eq.preamp_adaptativo_db(), ADAPTATIVO_TOPE_DB, 1e-9));
+    }
+
+    #[test]
+    fn otra_pista_u_otro_perfil_vuelven_a_0_db_con_rampa() {
+        let datos = master_recortado(96_000);
+        let (mut eq, fuente) = con_perfil(48_000, leer_perfil(CORTE_EN_MEDIOS).unwrap());
+        procesar_todo(&mut eq, &datos, 1024);
+        assert!(eq.preamp_adaptativo_db() < -0.5);
+        eq.nueva_pista();
+        assert_eq!(eq.preamp_adaptativo_db(), 0.0);
+        assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "NINGUNO");
+        // La subida va por rampa de 50 ms: el primer frame casi no cambia
+        assert!(eq.adaptativo.en(0) < 0.95);
+        assert_eq!(eq.adaptativo.largo, 2_400);
+        procesar_todo(&mut eq, &datos, 1024);
+        assert!(eq.preamp_adaptativo_db() < -0.5, "se mide de nuevo");
+        fuente.fijar(leer_perfil(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PASO_ALTO","frecuencia_hz":200,"q":0.7071}]}}"#).unwrap());
+        eq.procesar(&datos[..2048]);
+        assert_eq!(eq.resumen()["modo"], "PARAMETRICO");
+        assert!(eq.resumen()["preamp_adaptativo_db"].as_f64().unwrap() <= 0.0);
+    }
+
+    #[test]
+    fn apagar_el_eq_con_adaptativo_termina_exacto_en_la_entrada() {
+        let datos = master_recortado(96_000);
+        let (mut eq, fuente) = con_perfil(48_000, leer_perfil(CORTE_EN_MEDIOS).unwrap());
+        procesar_todo(&mut eq, &datos, 1024);
+        assert!(eq.preamp_adaptativo_db() < -0.5);
+        fuente.fijar(None);
+        let out = procesar_todo(&mut eq, &datos, 1024);
+        assert!(!eq.altera(), "volvió a 0 dB y se salta");
+        assert_eq!(&out[out.len() - 4096..], &datos[datos.len() - 4096..]);
     }
 }
