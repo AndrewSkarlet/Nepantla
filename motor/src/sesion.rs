@@ -1480,15 +1480,17 @@ struct Nivelador {
     dither: Option<crate::contratos::DitherTpdf>,
     /// Salida de 16 bits: si el ecualizador altera el audio se agrega el dither
     salida_16: bool,
+    /// El limitador está solo por el ecualizador (no por el remuestreo): sale si el EQ se apaga
+    limitador_por_eq: bool,
 }
 
 impl Nivelador {
     /// `con_eq`: el ecualizador altera el audio al empezar. Entonces también va el limitador
-    /// (sus picos pueden pasar de 0 dBFS aunque el preamp automático los cuide). Si se
-    /// enciende a mitad de la pista, el limitador llega con la pista siguiente: meterlo a
-    /// mitad agregaría de golpe su retardo de 1.5 ms (lo que pase de escala se recorta y cuenta).
+    /// (sus picos pueden pasar de 0 dBFS aunque el preamp automático los cuide). Si el EQ se
+    /// enciende o se apaga a mitad de la pista, `procesar` lo agrega o lo quita en ese momento.
     fn nuevo(p: &PistaConfigurada, con_eq: bool) -> Self {
-        let con_limitador = (p.convertidor.is_some() && p.remuestreo.limitador == Some(true)) || con_eq;
+        let por_remuestreo = p.convertidor.is_some() && p.remuestreo.limitador == Some(true);
+        let con_limitador = por_remuestreo || con_eq;
         Self {
             limitador: con_limitador.then(|| crate::limitador::Limitador::nuevo(p.destino)),
             destino: p.destino,
@@ -1503,6 +1505,7 @@ impl Nivelador {
             energia: (0.0, 0, 0),
             dither: (p.dither_16 || (con_eq && p.salida_16)).then(crate::contratos::DitherTpdf::default),
             salida_16: p.salida_16,
+            limitador_por_eq: con_eq && !por_remuestreo,
         }
     }
 
@@ -1535,8 +1538,28 @@ impl Nivelador {
         if ecualizado && self.salida_16 && self.dither.is_none() {
             self.dither = Some(crate::contratos::DitherTpdf::default());
         }
+        // El EQ se encendió a mitad de la pista: el limitador entra ya. En reposo deja pasar las
+        // mismas muestras, solo 1.5 ms después: este trozo escribe 1.5 ms menos, pero no se pierde
+        // ni se repite ninguna (el búfer va adelantado), así que no hace falta fundido
+        if ecualizado && self.limitador.is_none() {
+            self.limitador = Some(crate::limitador::Limitador::nuevo(self.destino));
+            self.limitado.reserve(16384);
+            self.limitador_por_eq = true;
+        }
+        // El EQ se apagó y el limitador era solo suyo: entrega su anticipación y sale de la cadena
+        // (si no, seguiría tocando los picos de una pista que vuelve a ser bit-perfect)
+        let mut soltado = false;
+        if self.limitador_por_eq && !ecualizado && !ultimo {
+            if let Some(mut l) = self.limitador.take() {
+                self.limitadas_previas = self.limitadas_previas.wrapping_add(l.muestras_limitadas);
+                l.vaciar(&mut self.limitado);
+                self.limitado.extend_from_slice(datos);
+                soltado = true;
+            }
+            self.limitador_por_eq = false;
+        }
         let token = self.token;
-        let datos: &[f64] = match self.limitador.as_mut() {
+        let datos: &[f64] = if soltado { &self.limitado } else { match self.limitador.as_mut() {
             Some(l) => {
                 let antes = pico_abs(datos);
                 l.procesar(datos, &mut self.limitado);
@@ -1559,7 +1582,7 @@ impl Nivelador {
                 &self.limitado
             }
             None => datos,
-        };
+        } };
         s.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
         let (sat, pico, cuadrados) = match self.dither.as_mut() {
             Some(d) => crate::contratos::cuantizar_i16_tpdf_con_nivel(datos, &mut self.enteros, d),

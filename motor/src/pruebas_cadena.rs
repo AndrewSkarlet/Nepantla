@@ -1915,3 +1915,56 @@ fn sin_aviso_de_pantalla_el_bufer_es_de_un_segundo() {
     assert!(s.metricas.ocupacion_max.load(Relaxed) > 9_600, "llenó más que el búfer bajo");
     assert_eq!(s.foto()["bufer_objetivo_ms"], 1000);
 }
+
+// ---------- Limitador del EQ a mitad de pista (0.13.0, #2.6) ----------
+
+/// WAV estéreo de 16 bits fuerte: picos cerca de escala completa (nunca cero)
+fn wav_fuerte(frecuencia: u32, frames: u32) -> Vec<u8> {
+    let mut v = wav(frecuencia, frames, 0, None);
+    let datos = v.len() - frames as usize * 4;
+    for i in 0..frames as usize {
+        let x = ((i as i64 * 7919) % 65_000 - 32_500) as i16;
+        let x = if x == 0 { 1 } else { x };
+        v[datos + i * 4..datos + i * 4 + 2].copy_from_slice(&x.to_le_bytes());
+        v[datos + i * 4 + 2..datos + i * 4 + 4].copy_from_slice(&(-x).to_le_bytes());
+    }
+    v
+}
+
+const EQ_REALCE: &str = r#"{"version":1,"modo":"PARAMETRICO","preamp":{"modo":"MANUAL","db":0},"parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":1,"ganancia_db":6}]}}"#;
+
+#[test]
+fn encender_el_eq_a_mitad_de_pista_trae_el_limitador_ya() {
+    let a = wav_fuerte(48_000, 480_000);
+    let esperado = decodificado(&a, "wav");
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone());
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    // A media decodificación: +6 dB sin preamp (pasa de escala completa)
+    esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 60_000, "decodificación a medias");
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_REALCE).unwrap());
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    // Ni una muestra perdida ni repetida (el retardo del limitador no abre hueco)
+    assert_eq!(r[0].consumido.len(), esperado.len());
+    // Antes del cambio, intacta
+    comparar(&r[0].consumido[..60_000 * 2], &esperado[..60_000 * 2], "antes de encender el EQ");
+    assert!(s.metricas.muestras_limitadas.load(Relaxed) > 0, "el limitador no actuó");
+    assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"), "se recortó en seco: el limitador no entró a tiempo");
+}
+
+#[test]
+fn apagar_el_eq_a_mitad_de_pista_saca_su_limitador() {
+    let a = wav_fuerte(48_000, 480_000);
+    let esperado = decodificado(&a, "wav");
+    let (s, fuente_eq) = con_ecualizador(EQ_CORTE);
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 60_000, "decodificación a medias");
+    fuente_eq.fijar(None);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].consumido.len(), esperado.len(), "la anticipación del limitador se entregó completa");
+    // El final vuelve a ser bit-perfect: los picos cerca de 0 dBFS ya no pasan por el limitador
+    let n = esperado.len();
+    comparar(&r[0].consumido[n - 100_000..], &esperado[n - 100_000..], "después de apagar el EQ");
+}
