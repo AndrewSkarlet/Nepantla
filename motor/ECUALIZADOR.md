@@ -1,0 +1,131 @@
+# Ecualizador v1 de Nepantla Core (0.13.0)
+
+Código: `src/ecualizador.rs` (filtros, perfil, procesamiento) y su enganche en `src/sesion.rs`.
+
+## Dónde va
+
+```
+decodificador → a estéreo + ReplayGain + margen → remuestreador (SoXR) → ECUALIZADOR → limitador → entero 32/16 bits → búfer → AAudio
+```
+
+- A la **frecuencia de salida**, después del remuestreador: todas las pistas de una cadena gapless salen
+  a esa frecuencia, así que los coeficientes no cambian y el estado de los filtros cruza la frontera sin
+  clics (prueba: `ecualizador_activo_sigue_sin_cortes_entre_pistas_y_no_es_bit_perfecto`).
+- Vive **con la salida**: si la frecuencia de salida cambia, la salida se reabre (no hay gapless) y el
+  ecualizador se crea de nuevo a la frecuencia nueva.
+- **Estéreo**: el downmix ITU a estéreo es anterior. El estado de los filtros es por canal (listo para más).
+- Biquads RBJ (Audio EQ Cookbook) en **f64**, forma directa transpuesta II, en cascada.
+
+## Comportamiento
+
+| Situación | Qué hace |
+|---|---|
+| Sin perfil, `activo: false` o perfil **plano** | Se salta: las muestras salen intactas y sin copia (bit-perfect posible) |
+| Mover ganancia, frecuencia, Q o preamp (misma estructura) | Rampa de parámetros de 30 ms; coeficientes cada 32 frames, preamp por muestra |
+| Cambiar tipos, número de bandas o modo; encender o apagar | Fundido cruzado de 30 ms (cadena vieja o señal seca → nueva) |
+| Cambio a mitad de un fundido | Si es de la misma estructura va por rampa; si no, se aplica al terminar el fundido |
+| Búsqueda | El estado de los filtros vuelve a cero (el audio anterior ya no sigue) |
+| Silencio largo | Estados bajo 1e-30 pasan a 0 (sin números subnormales) |
+| EQ activo | Limitador (techo −0.3 dBFS) en la pista; a 16 bits, dither TPDF; `bit_perfecta: false` en las transiciones |
+
+**Plano** = todas las bandas de pico o shelf a 0 dB y preamp efectivo 0 dB, sin filtros de paso alto, paso
+bajo, paso banda, notch ni paso todo (estos cambian las muestras aunque no tengan ganancia).
+
+**Limitador**: aunque el preamp automático deja |H(f)| ≤ 0 dB, el pico en el tiempo puede subir (la fase
+cambia el factor de cresta). El limitador que ya existía (anticipación de 1.5 ms, camino rápido en reposo)
+se activa en las pistas que empiezan con el EQ activo. Si el EQ se enciende a mitad de una pista sin
+limitador, el limitador llega con la pista siguiente: meterlo a mitad agregaría de golpe su retardo; lo
+que pase de escala mientras tanto se recorta y se cuenta (`MUESTRAS_SATURADAS`).
+
+**bit_perfecta**: se marca al entrar la pista al búfer (~1 s antes de oírse). Si el EQ se enciende en ese
+segundo, la transición de esa pista no lo refleja.
+
+**Latencia de los controles**: el EQ corre en el hilo de decodificación, que va adelantado por el búfer
+(~1 s). El búfer adaptable (pantalla del EQ abierta) está pendiente de aprobación.
+
+## Perfil v1 (JSON)
+
+```json
+{
+  "version": 1,
+  "activo": true,
+  "modo": "GRAFICO",
+  "preamp": {"modo": "AUTOMATICO"},
+  "grafico": {"ganancias_db": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+  "parametrico": {"bandas": [
+    {"tipo": "PICO", "frecuencia_hz": 1000, "q": 1.0, "ganancia_db": 3.0, "activa": true}
+  ]}
+}
+```
+
+| Campo | Valores | Notas |
+|---|---|---|
+| `version` | `1` | Obligatorio. Otra versión → error `VERSION_DESCONOCIDA` |
+| `activo` | `true` / `false` | Opcional (true). `false` = se salta |
+| `modo` | `GRAFICO` / `PARAMETRICO` | Solo suena la sección del modo; la otra se conserva (cambiar de modo no pierde ajustes) |
+| `preamp` | `{"modo": "AUTOMATICO"}` o `{"modo": "MANUAL", "db": x}` | Opcional (automático). Manual: −24 … +12 dB |
+| `grafico.ganancias_db` | 10 valores, −12 … +12 dB | El número de bandas sale de la longitud (v1: 10) |
+| `parametrico.bandas` | hasta 16 | Ver la tabla de tipos |
+| `banda.tipo` | ver abajo | |
+| `banda.frecuencia_hz` | 20 … 20 000 | En tiempo de ejecución no pasa de 0.45 × la frecuencia de salida |
+| `banda.q` | 0.1 … 10 (notch hasta 30) | Opcional: 0.7071 (Butterworth) |
+| `banda.pendiente` | 0.1 … 1.0 | Solo shelves: pendiente S de RBJ en lugar de Q (1 = la más empinada sin sobrepaso) |
+| `banda.ganancia_db` | −15 … +15 | Solo pico y shelves; en los demás se ignora |
+| `banda.activa` | `true` / `false` | Opcional (true). Inactiva: se valida pero no suena |
+
+- Los **campos desconocidos se ignoran** (un perfil más nuevo con campos extra sigue sirviendo si su versión es 1).
+- Un valor fuera de rango es un **error** (`FUERA_DE_RANGO`), no se ajusta en silencio, y no cambia nada.
+- Otros errores: `JSON_INVALIDO`, `SIN_VERSION`, `PERFIL_INVALIDO` (tipo desconocido, falta un campo),
+  `FALTA_SECCION`, `BANDAS_NO_ADMITIDAS`, `DEMASIADAS_BANDAS`.
+- Texto vacío = sin ecualizador.
+
+### Modo gráfico
+
+10 bandas de pico, una octava, centros exactos `1000 · 2^k` Hz: 31.25, 62.5, 125, 250, 500, 1000, 2000,
+4000, 8000, 16 000; Q = √2 (una octava). Ofrecer 15 (2/3 de octava) o 31 (1/3 de octava) es agregar su
+tabla en `tabla_grafico`: el perfil, la validación y el procesamiento no cambian.
+
+### Tipos del paramétrico y Equalizer APO / AutoEq
+
+| `tipo` | Filtro (RBJ) | Usa | APO |
+|---|---|---|---|
+| `PICO` | Campana | f, Q, ganancia | `PK` |
+| `SHELF_BAJO` | Low shelf | f, Q o pendiente, ganancia | `LSC` |
+| `SHELF_ALTO` | High shelf | f, Q o pendiente, ganancia | `HSC` |
+| `PASO_BAJO` | Low-pass 2.º orden | f, Q | `LPQ` (`LP` = `LPQ` con Q 0.7071) |
+| `PASO_ALTO` | High-pass 2.º orden | f, Q | `HPQ` (`HP` = `HPQ` con Q 0.7071) |
+| `PASO_BANDA` | Band-pass, pico de 0 dB | f, Q | `BP` |
+| `NOTCH` | Notch | f, Q | `NO` |
+| `PASO_TODO` | All-pass (solo fase) | f, Q | `AP` |
+
+`TipoFiltro::codigo_apo()` y `TipoFiltro::desde_codigo_apo()` llevan esta tabla en el código. Pendiente
+para el importador (no implementado): convertir el `Preamp:` de APO a preamp manual, el ancho de banda
+(`BW oct`) a Q, y verificar contra APO las variantes `LS`/`HS` sin "C" (frecuencia central en vez de
+esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo aquí.
+
+### Preamp
+
+- **Automático**: −máx(0, pico de |H(f)|) de toda la cascada a la frecuencia de salida. El pico se busca
+  en 512 frecuencias logarítmicas (10 Hz … 0.49·fs) más los centros de las bandas; así cuenta que bandas
+  vecinas se sumen. Solo cortes → 0 dB.
+- **Manual**: exactamente el valor pedido (puede saturar: el limitador lo atrapa).
+
+### Para después (sin cambiar este formato)
+
+- **EQ por canción o por playlist**: la app elige qué perfil mandar; el motor podrá recibir un perfil por
+  pista junto con la pista siguiente (como hoy recibe `ganancia`) y cambiarlo en la frontera con el
+  fundido. Campos como `id` o `nombre` se pueden agregar ya: el motor los ignora.
+
+## API
+
+- JNI `nativeFijarEcualizador(perfil)` → `{"ok": true, "ecualizador": {resumen}}` o `{"error": {"codigo", "mensaje"}}`.
+- JNI `nativePantallaEcualizador(abierta)`: la app avisa que la pantalla del EQ se abrió o se cerró
+  (reservado para el búfer adaptable).
+- Foto del motor (`estado()`): `"ecualizador": {"version", "activo", "plano", "modo", "bandas",
+  "preamp_automatico", "preamp_db", "pico_db", "frecuencia_referencia", "en_fundido"}`.
+
+## Pruebas
+
+`cargo test --lib ecualizador` (módulo) y `cargo test --lib pruebas_cadena::ecualizador` (cadena).
+Costo en la PC: `cargo test --release --lib -- --ignored costo --nocapture` (≈ 60 ns por frame estéreo
+con 10 bandas; en el teléfono hay que medirlo).
