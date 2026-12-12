@@ -326,6 +326,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             siguientePedido = null
             pausaPorFoco.cancelar()
             if (playWhenReady) { playWhenReady = false; invalidateState() }
+            abandonarFoco()
             actualizarWakeLock()
             return
         }
@@ -365,7 +366,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                                 pausaPorFoco.cancelar()
                                 motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
                                 playWhenReady = true
-                                pedirFoco()
+                                if (!pedirFoco()) negarPorFoco()
                             }
                         }
                         reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.ruta ?: "?"} → ${nuevo.ruta}")
@@ -581,6 +582,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         pausaPorFoco.cancelar()
         motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
         playWhenReady = false
+        abandonarFoco() // terminó la cola: ya no se necesita el foco
         actualizarWakeLock()
         posicionMs = 0
         siguientePedido = null
@@ -645,6 +647,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             pausaPorFoco.cancelar()
             motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
             playWhenReady = false
+            abandonarFoco()
             actualizarWakeLock()
             return
         }
@@ -729,7 +732,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         tokenActual = token
         posicionMs = desdeMs
         sincronizador.buscar(desdeMs, ahora())
-        if (playWhenReady) pedirFoco()
+        if (playWhenReady && !pedirFoco()) negarPorFoco()
         actualizarWakeLock()
         val remuestreo = configRemuestreo()
         val gan = ganancia(el)
@@ -760,6 +763,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // Reproducir no puede cumplirse: Media3 lo ve como pausa suprimida
         motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_SUPPRESSED_TOO_LONG
         playWhenReady = false
+        abandonarFoco()
         actualizarWakeLock()
         RegistroErrores.anotar(context, "Motor Nepantla no disponible: ${MotorNepantla.errorCarga ?: "no está incluido en esta compilación"}")
         avisar("Nepantla Core no está disponible en este dispositivo: no se puede reproducir")
@@ -818,6 +822,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         motivoPlayWhenReady = motivo
         playWhenReady = false
         MotorNepantla.pausar(true)
+        // Pérdida transitoria: el foco se conserva para que llegue el GAIN. Cualquier otra pausa
+        // del sistema (permanente, audífonos) lo abandona.
+        if (pausaPorFoco.abandonaAlPausar()) abandonarFoco()
         actualizarWakeLock()
         invalidateState()
         return true
@@ -837,7 +844,22 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         invalidateState()
     }
 
-    private fun pedirFoco() { audioManager?.requestAudioFocus(solicitudFoco) }
+    // true = el foco se concedió (o no hay AudioManager). Negado (p. ej. llamada en curso): no se reproduce.
+    private fun pedirFoco(): Boolean = focoConcedido(audioManager?.requestAudioFocus(solicitudFoco))
+
+    private fun abandonarFoco() { audioManager?.abandonAudioFocusRequest(solicitudFoco) }
+
+    // Android negó el foco: se queda en pausa (sin mandar nada al motor) y se avisa. No queda
+    // nada pendiente de reanudar: el GAIN de una petición negada no llega.
+    private fun negarPorFoco() {
+        pausaPorFoco.cancelar()
+        motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS
+        playWhenReady = false
+        MotorNepantla.pausar(true)
+        actualizarWakeLock()
+        avisar("No se puede reproducir ahora: otra app tiene el audio (¿una llamada?)")
+        invalidateState()
+    }
 
     // ----- Estado para Media3 -----
     override fun getState(): State {
@@ -943,14 +965,18 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             reconexion.ordenDelUsuario()
             // Play o pausa del usuario: la pausa ya no es «por el foco»
             pausaPorFoco.cancelar()
-            // Sonará por el altavoz porque se acaban de ir los audífonos: que no sea sorpresa
-            if (playWhenReady && reconexion.avisarAltavoz(dispositivoEnCache().second, ahora())) avisar("Sonando por el altavoz")
-            if (playWhenReady) {
+            if (playWhenReady && !pedirFoco()) {
+                // Foco negado (llamada en curso…): no se reproduce, se queda en pausa
+                negarPorFoco()
+            } else if (playWhenReady) {
+                // Sonará por el altavoz porque se acaban de ir los audífonos: que no sea sorpresa
+                if (reconexion.avisarAltavoz(dispositivoEnCache().second, ahora())) avisar("Sonando por el altavoz")
                 if (terminado) { indice = 0; posicionMs = 0; terminado = false }
-                if (preparado && sesionViva()) { MotorNepantla.pausar(false); pedirFoco(); activarSondeo() }
+                if (preparado && sesionViva()) { MotorNepantla.pausar(false); activarSondeo() }
                 else if (preparado && lista.isNotEmpty()) arrancar(posicionMs)
             } else {
                 MotorNepantla.pausar(true)
+                abandonarFoco() // pausa del usuario: ya no se necesita el foco
             }
             actualizarWakeLock()
             Futures.immediateVoidFuture()
@@ -998,6 +1024,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     override fun handleStop(): ListenableFuture<*> {
         pausaPorFoco.cancelar()
+        abandonarFoco()
         cerrarSesion("DETENIDO")
         RutaSalidaActual.limpiar()
         preparado = false
