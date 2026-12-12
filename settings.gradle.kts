@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Nepantla"
 include(":app")
+// Nepantla Sonda: APK aparte que mapea el audio del teléfono (no depende de :app ni de Core)
+include(":sonda")
