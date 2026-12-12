@@ -1261,12 +1261,14 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     }
     // A 16 bits hace falta dither salvo que el audio ya sea de 16 bits y nada lo cambie
     // (entonces el paso es exacto y el dither solo agregaría ruido)
-    let exacto_16 = info.bits.is_some_and(|b| b <= 16) && convertidor.is_none() && downmix.is_none() && !ganancia.activa();
+    // (con el ecualizador activo el audio sí se procesa: no es exacto)
+    let eq_activo = s.ecualizador.leer().1.is_some_and(|p| !p.plano());
+    let exacto_16 = info.bits.is_some_and(|b| b <= 16) && convertidor.is_none() && downmix.is_none() && !ganancia.activa() && !eq_activo;
     let dither_16 = salida_16 && !exacto_16;
     conversiones.push(match (salida_16, dither_16) {
         (false, _) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
-        (true, true) => "Float64 → Entero 16 con dither TPDF (perfil eficiente; piso de ruido ~−98 dBFS)".into(),
-        (true, false) => "Float64 → Entero 16 exacto, sin dither (el audio ya es de 16 bits y no se procesa)".into(),
+        (true, true) => CONVERSION_16_DITHER.into(),
+        (true, false) => CONVERSION_16_EXACTO.into(),
     });
     PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16, salida_16 }
 }
@@ -1417,6 +1419,15 @@ impl Sesion {
         }
     }
 
+    /// Lo mismo para la lista de conversiones de la pista `token`
+    fn con_conversiones_de(&self, token: u64, f: impl FnOnce(&mut Vec<String>)) {
+        if self.token_actual.load(Relaxed) == token {
+            self.con_datos(|d| f(&mut d.conversiones));
+        } else if let Ok(mut l) = self.fronteras.lock() {
+            if let Some(fr) = l.iter_mut().find(|x| x.token == token) { f(&mut fr.conversiones) }
+        }
+    }
+
     fn con_remuestreo_de(&self, token: u64, f: impl FnOnce(&mut InfoRemuestreo)) {
         if self.token_actual.load(Relaxed) == token {
             self.con_datos(|d| if let Some(r) = d.remuestreo.as_mut() { f(r) });
@@ -1492,6 +1503,8 @@ struct Nivelador {
     salida_16: bool,
     /// El limitador está solo por el ecualizador (no por el remuestreo): sale si el EQ se apaga
     limitador_por_eq: bool,
+    /// La lista de conversiones de la pista ya dice que pasó por el ecualizador
+    eq_en_conversiones: bool,
 }
 
 impl Nivelador {
@@ -1516,6 +1529,7 @@ impl Nivelador {
             dither: (p.dither_16 || (con_eq && p.salida_16)).then(crate::contratos::DitherTpdf::default),
             salida_16: p.salida_16,
             limitador_por_eq: con_eq && !por_remuestreo,
+            eq_en_conversiones: false,
         }
     }
 
@@ -1547,6 +1561,13 @@ impl Nivelador {
     fn procesar(&mut self, s: &Sesion, datos: &[f64], ultimo: bool, ecualizado: bool) -> &[i32] {
         if ecualizado && self.salida_16 && self.dither.is_none() {
             self.dither = Some(crate::contratos::DitherTpdf::default());
+        }
+        // La primera vez que el EQ toca esta pista, su lista de conversiones lo dice (y deja de
+        // decir «16 bits exacto»: desde aquí va con dither)
+        if ecualizado && !self.eq_en_conversiones {
+            self.eq_en_conversiones = true;
+            let limitador_eq = self.limitador.is_none() || self.limitador_por_eq;
+            s.con_conversiones_de(self.token, |c| marcar_ecualizada(c, limitador_eq));
         }
         // El EQ se encendió a mitad de la pista: el limitador entra ya. En reposo deja pasar las
         // mismas muestras, solo 1.5 ms después: este trozo escribe 1.5 ms menos, pero no se pierde
@@ -1644,6 +1665,30 @@ impl Nivelador {
 /// ya no podría seguir con el mismo remuestreador)
 fn umbral_vaciado_frames(capacidad_frames: usize, objetivo_frames: usize) -> usize {
     (capacidad_frames / 4).min(objetivo_frames / 2)
+}
+
+pub(crate) const CONVERSION_16_EXACTO: &str = "Float64 → Entero 16 exacto, sin dither (el audio ya es de 16 bits y no se procesa)";
+pub(crate) const CONVERSION_16_DITHER: &str = "Float64 → Entero 16 con dither TPDF (perfil eficiente; piso de ruido ~−98 dBFS)";
+
+/// La pista pasó por el ecualizador: su lista de conversiones lo agrega antes del paso a entero
+/// y, si decía «16 bits exacto», pasa a decir dither (el nivelador ya lo aplica)
+fn marcar_ecualizada(conversiones: &mut Vec<String>, con_limitador: bool) {
+    if conversiones.iter().any(|c| c.starts_with("Ecualizador v1")) {
+        return;
+    }
+    let paso_a_entero = conversiones.iter().position(|c| c.starts_with("Float64 → Entero")).unwrap_or(conversiones.len());
+    let mut nuevas = vec!["Ecualizador v1 en f64 (biquads; preamp automático o manual)".to_string()];
+    if con_limitador && !conversiones.iter().any(|c| c.starts_with("Limitador")) {
+        nuevas.push("Limitador suave con anticipación por el ecualizador (techo −0.3 dBFS de pico de muestra)".into());
+    }
+    for (k, n) in nuevas.into_iter().enumerate() {
+        conversiones.insert(paso_a_entero + k, n);
+    }
+    for c in conversiones.iter_mut() {
+        if c == CONVERSION_16_EXACTO {
+            *c = CONVERSION_16_DITHER.into();
+        }
+    }
 }
 
 /// Búfer bajo según el formato: APE y DSD tienen bloques que tardan en decodificarse
