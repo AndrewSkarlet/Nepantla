@@ -74,6 +74,9 @@ object InformeJson {
         put("duracionMs", e.duracionMs)
         put("completo", e.completo)
         put("dispositivoElegido", e.dispositivo)
+        put("propiedades", JSONObject(e.propiedades.toSortedMap() as Map<*, *>))
+        put("fuentePropiedades", e.fuentePropiedades)
+        put("essReposo", e.essReposo?.toJson() ?: JSONObject.NULL)
         put("android", e.android)
         put("pruebas", JSONArray(e.pruebas.map { prueba(e.id, it) }))
         put("resumen", e.resumen.toJson())
@@ -109,6 +112,7 @@ object InformeJson {
             }
         } ?: JSONObject.NULL)
         put("hilo", r.hilo?.toJson() ?: JSONObject.NULL)
+        put("ess", r.ess?.toJson() ?: JSONObject.NULL)
         put("veredicto", r.veredicto)
         put("zip", if (r.textoZip != null) rutaHilo(idEscenario, r.indice) else JSONObject.NULL)
     }

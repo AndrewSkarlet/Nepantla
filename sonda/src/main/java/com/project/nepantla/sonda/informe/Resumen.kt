@@ -18,9 +18,25 @@ class Resumen(
     val porVeredicto: Map<String, List<Fila>>,
     /** tasa del HAL → número de pruebas que quedaron ahí. */
     val tasasHal: Map<Int, Int>,
+    /** Por ruta (direct_pcm, hifi_playback, dop, mezclador…): en cuántas pruebas el ESS estaba activo. Vacío sin nivel 3. */
+    val essPorRuta: Map<String, ConteoEss>,
 ) {
     /** Una línea: "AAudio 384000 Hz I32 EXCLUSIVE LOW_LATENCY" → "DIRECT AudioOut_10D · 384000 Hz · PCM_32_BIT". */
-    data class Fila(val indice: Int, val pedido: String, val ruta: String, val tasaHal: Int?)
+    data class Fila(
+        val indice: Int,
+        val pedido: String,
+        val ruta: String,
+        val tasaHal: Int?,
+        /** true si Es9218 Bypass estaba en Off (ESS activo) con el stream abierto; null si no se leyó. */
+        val essActivo: Boolean? = null,
+        /** Es9018 State con el stream abierto ("Hifi", "Bypass"…), o null. */
+        val essEstado: String? = null,
+        /** direct_pcm, hifi_playback, dop o mezclador (para el resumen del ESS). */
+        val rutaEss: String? = null,
+    )
+
+    /** pruebas: con lectura del ESS; activo: Bypass en Off; bypass: Bypass en On; estadoHifi: Es9018 State = Hifi. */
+    data class ConteoEss(val pruebas: Int, val activo: Int, val bypass: Int, val estadoHifi: Int = 0)
 
     val sinMezclador: List<Fila> get() = Veredicto.SIN_MEZCLADOR.flatMap { porVeredicto[it].orEmpty() }.sortedBy { it.indice }
     val mezclador: List<Fila> get() = porVeredicto[Veredicto.MEZCLADOR].orEmpty()
@@ -34,6 +50,12 @@ class Resumen(
         put("sinMezclador", JSONArray(sinMezclador.map { it.indice }))
         put("mezclador", JSONArray(mezclador.map { it.indice }))
         put("tasasHal", JSONObject().apply { tasasHal.toSortedMap().forEach { (t, n) -> put(t.toString(), n) } })
+        put("essPorRuta", JSONObject().apply {
+            essPorRuta.forEach { (ruta, c) ->
+                put(ruta, JSONObject().put("pruebas", c.pruebas).put("activo", c.activo).put("bypass", c.bypass)
+                    .put("estadoHifi", c.estadoHifi))
+            }
+        })
     }
 
     companion object {
@@ -66,7 +88,25 @@ class Resumen(
                 noDisponibles = pruebas.count { it.resultado == "no_disponible" },
                 porVeredicto = ordenadas,
                 tasasHal = pruebas.mapNotNull { it.hilo?.tasa }.groupingBy { it }.eachCount(),
+                essPorRuta = pruebas.filter { it.ess?.activo != null }.groupBy { rutaEss(it) }.mapValues { (_, l) ->
+                    ConteoEss(
+                        l.size, l.count { it.ess?.activo == true }, l.count { it.ess?.activo == false },
+                        l.count { it.ess?.estadoHifi == true },
+                    )
+                },
             )
+        }
+
+        private val PUERTOS_ESS = setOf("direct_pcm", "hifi_playback", "dop")
+
+        /** Ruta para el resumen del ESS: el mixPort si es uno de los clave, si no "mezclador" u otro veredicto. */
+        fun rutaEss(r: ResultadoPrueba): String {
+            val mix = r.hilo?.mixPort
+            return when {
+                mix != null && mix in PUERTOS_ESS -> mix
+                r.veredicto == Veredicto.MEZCLADOR -> "mezclador"
+                else -> r.veredicto
+            }
         }
 
         private fun fila(r: ResultadoPrueba): Fila {
@@ -86,7 +126,7 @@ class Resumen(
                     ).joinToString(" · ")
                 }.orEmpty()
             }
-            return Fila(r.indice, r.combinacion.etiqueta, ruta, h?.tasa)
+            return Fila(r.indice, r.combinacion.etiqueta, ruta, h?.tasa, r.ess?.activo, r.ess?.estadoChip, rutaEss(r))
         }
     }
 }

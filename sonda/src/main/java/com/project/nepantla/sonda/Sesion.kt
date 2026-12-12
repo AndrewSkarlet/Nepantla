@@ -21,6 +21,8 @@ import com.project.nepantla.sonda.mapeo.Sistema
 import com.project.nepantla.sonda.pruebas.CapturaCompleta
 import com.project.nepantla.sonda.pruebas.Capturas
 import com.project.nepantla.sonda.pruebas.Combinaciones
+import com.project.nepantla.sonda.pruebas.EstadoEss
+import com.project.nepantla.sonda.pruebas.MezcladorEss
 import com.project.nepantla.sonda.pruebas.Modo
 import com.project.nepantla.sonda.pruebas.PruebasApertura
 import com.project.nepantla.sonda.pruebas.ResultadoPrueba
@@ -57,6 +59,11 @@ class Escenario(
     val duracionMs: Long,
     val dispositivo: JSONObject,
     val android: JSONObject,
+    /** Propiedades de audio (getprop) al empezar este escenario: cambian con los ajustes del DAC. */
+    val propiedades: Map<String, String>,
+    val fuentePropiedades: String,
+    /** Controles del ESS en reposo al empezar este escenario (nivel 3), o null. */
+    val essReposo: EstadoEss?,
     val pruebas: List<ResultadoPrueba>,
     val completo: Boolean,
 ) {
@@ -161,6 +168,11 @@ object Sesion {
         }
         if (cancelado.get()) return null
 
+        // Propiedades de audio y ESS en reposo de este escenario (los ajustes del DAC cambian entre escenarios)
+        estado = EstadoCorrida.Corriendo("Propiedades y estado del DAC")
+        val propiedades = Sistema.leer(ejecutor)
+        val essReposo = if (nivel == NivelAcceso.ROOT && ejecutor != null) MezcladorEss.leer(ejecutor) else null
+
         // C) lo que dice Android en este escenario
         estado = EstadoCorrida.Corriendo("C · Dispositivos de salida")
         val inicio = OffsetDateTime.now()
@@ -171,7 +183,7 @@ object Sesion {
 
         // D) pruebas de apertura
         val combinaciones = Combinaciones.de(config.modo)
-        val resultados = PruebasApertura(dispositivo, ejecutor).correr(
+        val resultados = PruebasApertura(dispositivo, ejecutor, leerEss = nivel == NivelAcceso.ROOT).correr(
             combinaciones,
             alAvanzar = { i, total, c -> estado = EstadoCorrida.Corriendo("D · Pruebas de apertura", i + 1, total, c.etiqueta) },
             cancelado = { cancelado.get() },
@@ -185,6 +197,9 @@ object Sesion {
             duracionMs = (System.nanoTime() - t0) / 1_000_000,
             dispositivo = DispositivosSalida.resumen(dispositivo),
             android = android,
+            propiedades = propiedades.propiedades,
+            fuentePropiedades = propiedades.fuentePropiedades,
+            essReposo = essReposo,
             pruebas = resultados,
             completo = resultados.size == combinaciones.size,
         )

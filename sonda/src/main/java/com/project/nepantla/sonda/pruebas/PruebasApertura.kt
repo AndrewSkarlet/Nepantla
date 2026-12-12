@@ -49,6 +49,8 @@ class ResultadoPrueba(
     val esperaPreviaMs: Long = 0,
     /** Reintentos por AAUDIO_ERROR_INVALID_STATE (la salida directa seguía ocupada). */
     val reintentos: Int = 0,
+    /** Controles del ESS leídos con tinymix mientras el stream estaba abierto (nivel 3). */
+    val ess: EstadoEss? = null,
     /** Hilo de audio_flinger que atendió el stream (nivel 2/3). */
     val hilo: HiloAudio? = null,
     val veredicto: String = Veredicto.SIN_DATOS,
@@ -68,7 +70,13 @@ class ResultadoPrueba(
 class PruebasApertura(
     private val dispositivo: AudioDeviceInfo,
     private val ejecutor: EjecutorShell?,
+    /** Nivel 3: leer también los controles del ESS (tinymix, solo lectura) con cada stream abierto. */
+    private val leerEss: Boolean = false,
 ) {
+    /** dumpsys de cada prueba y, con [leerEss], las lecturas de tinymix. */
+    private val comandoCaptura: String =
+        if (leerEss) "$COMANDO_HILOS; echo '${MezcladorEss.MARCA}'; ${MezcladorEss.comando()}" else COMANDO_HILOS
+
     private val miPid = android.os.Process.myPid()
     /** Dumps enteros guardados cuando no se encontró el hilo (se limitan para no llenar el ZIP). */
     private var dumpsSinHilo = 0
@@ -114,7 +122,10 @@ class PruebasApertura(
 
     /** Extrae el hilo del dump capturado y decide el veredicto. */
     private fun conHilo(r: ResultadoPrueba): ResultadoPrueba {
-        val dump = r.captura?.texto.orEmpty()
+        val captura = r.captura?.texto.orEmpty()
+        val dump = captura.substringBefore(MezcladorEss.MARCA)
+        val ess = if (leerEss && r.abrio) captura.substringAfter(MezcladorEss.MARCA, "")
+            .takeIf { it.isNotBlank() }?.let { MezcladorEss.parsear(it) }?.takeIf { it.controles.isNotEmpty() } else null
         val hilo = if (dump.isNotEmpty() && r.abrio) ExtractorHilos.buscarConMixPort(dump, r.sesion, miPid) else null
         val textoZip = when {
             hilo != null -> hilo.texto
@@ -125,7 +136,7 @@ class PruebasApertura(
         return ResultadoPrueba(
             r.indice, r.combinacion, r.deviceIdPedido, r.resultado, r.error, r.codigo, r.obtenido, r.sesion,
             r.abiertoMs, r.captura?.let { CapturaDump("", it.ms, it.completo, it.conStreamAbierto, it.error) },
-            r.esperaPreviaMs, r.reintentos, hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
+            r.esperaPreviaMs, r.reintentos, ess, hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
         )
     }
 
@@ -332,7 +343,7 @@ class PruebasApertura(
             dormir(TOPE_SIN_SHELL_MS - MARGEN_CIERRE_MS - msDesde(inicio))
             return null
         }
-        val futuro = hiloDump.submit<ResultadoComando> { ej.ejecutar(COMANDO_HILOS, TOPE_DUMP_MS) }
+        val futuro = hiloDump.submit<ResultadoComando> { ej.ejecutar(comandoCaptura, TOPE_DUMP_MS) }
         val resta = (TOPE_CON_SHELL_MS - MARGEN_CIERRE_MS - msDesde(inicio)).coerceAtLeast(1)
         return try {
             Pendiente(null, futuro.get(resta, TimeUnit.MILLISECONDS))

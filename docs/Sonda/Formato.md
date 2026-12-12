@@ -180,6 +180,8 @@ Una sola vez por informe, en reposo (antes de abrir streams), solo con nivel 2/3
 | `nivelForzado` | `true` si ese nivel se forzó a mano. |
 | `completo` | `false` si el usuario canceló a la mitad. |
 | `dispositivoElegido` | El dispositivo de salida de las pruebas D. `tipo` es `AudioDeviceInfo.TYPE_*`. |
+| `propiedades`, `fuentePropiedades` | Las propiedades de audio (mismo filtro y formato que `sistema.propiedades`) leídas al empezar **este** escenario: cambian con los ajustes del DAC (`persist.vendor.audio.hifi.enabled`, `persist.vendor.audio.ess.mode`…). `sistema.propiedades` queda como las del primer escenario. |
+| `essReposo` | Solo nivel 3: controles del DAC ESS leídos con tinymix al empezar el escenario, sin streams abiertos. Ver [ESS](#ess-tinymix). `null` sin nivel 3 o si el teléfono no tiene esos controles. |
 
 ### `android` (C): lo que dice Android
 
@@ -243,6 +245,7 @@ Dispositivo:
 | `reintentos` | Veces que AAudio devolvió `AAUDIO_ERROR_INVALID_STATE` a más de 192 kHz y se volvió a intentar (hasta 4, cada 250 ms; igual que el motor). Si sigue fallando, `resultado` es `error`. |
 | `dump` | Solo con nivel 2/3: `dumpsys media.audio_flinger` y las líneas `IOProfile name:` de `dumpsys media.audio_policy`, capturados juntos mientras el stream estaba abierto. `ms` = cuánto tardó dumpsys; `conStreamAbierto` = si terminó antes de cerrar el stream (si es `false`, el stream se cerró por el tope de 3 s antes de que dumpsys acabara). |
 | `hilo` | El hilo de audio_flinger que atendió el stream, o `null`. `tipo` ∈ `MIXER`, `DIRECT`, `OFFLOAD`, `MMAP_PLAYBACK`, `DUPLICATING`, `SPATIALIZER`, `BIT_PERFECT`. `tasaHal`, `formatoHal`, `canales`, `framesHal` y `flagsHal` son los del stream del HAL (no los del cliente). `coincidencia`: `sesion` (se encontró la sesión del stream), `pid` (un track de la Sonda en ese hilo) o `mmap_activo` (no se vio la sesión pero había un hilo MMAP activo: en MMAP compartido el cliente es el servicio de AAudio). `mixPort`: el mixPort de la política que abrió ese hilo (se une por el I/O handle con los outputs abiertos de audio_policy), o `null` si no apareció. |
+| `ess` | Solo nivel 3: los mismos controles del ESS leídos mientras el stream estaba abierto (en la misma llamada que dumpsys). Ver [ESS](#ess-tinymix). |
 | `veredicto` | Ver la tabla de abajo. |
 | `zip` | Texto del hilo en el ZIP (`hilos/e<escenario>/p<indice>.txt`): el bloque de ese hilo en el dump o, si no se encontró, el dump entero (máximo 5 por escenario). `null` si no hay. |
 
@@ -301,8 +304,37 @@ Sección aparte para los mixPorts de la salida directa del G8: `dop`, `hifi_play
 }
 ```
 
+`essPorRuta` (solo nivel 3): por ruta (`direct_pcm`, `hifi_playback`, `dop`, `mezclador` u otro
+veredicto), `{ "pruebas", "activo", "bypass", "estadoHifi" }`: en cuántas pruebas con lectura del ESS el
+`Es9218 Bypass` estaba en Off o en On, y en cuántas `Es9018 State` era `Hifi`.
+
 `sinMezclador` y `mezclador` son `indice` de `pruebas`. `sinMezclador` junta `directo`,
 `bit_perfect`, `mmap` y `offload`. `tasasHal`: tasa del HAL → número de pruebas (solo con nivel 2/3).
+
+## ESS (tinymix)
+
+Solo con nivel 3 (root). Controles del Quad DAC (ESS Sabre) del LG leídos con `tinymix '<nombre>'`,
+**solo lectura**: cada lectura lleva un único argumento, el nombre del control; nunca se escribe un
+valor. Se leen en reposo al empezar cada escenario (`essReposo`) y con cada stream abierto
+(`pruebas[].ess`).
+
+```json
+"ess": {
+  "bypass": false, "activo": true,
+  "controles": { "Es9218 Bypass": "Off", "Es9018 State": "…", "RX HPH Mode": "CLS_H_HIFI",
+                 "LGE ESS DIGITAL FILTER SETTING": "9", "Es9218 NORMAL_HARMONIC LEFT": "-1 -1 -1 -1", … }
+}
+```
+
+- `bypass`: `true` si `Es9218 Bypass` = On; `activo` = lo contrario. `null` si no se pudo leer.
+- `estadoChip`: `Es9018 State`. En el G8 vale `Bypass` en reposo y `Hifi` con un stream abierto hacia los
+  audífonos con el DAC activado, mientras `Es9218 Bypass` sigue en On: por eso el resumen cuenta los dos.
+- `controles`: nombre → valor como lo muestra tinymix (en los enum, la opción elegida; en los enteros, sin el rango).
+  Se leen: `Es9218 Bypass`, `Es9018 State`, `Es9018 Chip State`, `HiFi Function`, `RX HPH Mode`,
+  `HiFi Filter`, `HIFI Custom Filter`, `LGE ESS DIGITAL FILTER SETTING`, `Es9018 AVC Volume`,
+  `Es9018 HEADSET TYPE`, `Es9018 Dop`, `Es9218 AUTO_MUTE`, `LGE ESS FADE INOUT`, los seis
+  `*_HARMONIC` (NORMAL, ADVANCE y AUX, izquierdo y derecho), `HPH Type`, `HPHL Impedance`,
+  `HPHR Impedance`, `DAC Down Conversion(…)` y `SDO data selection(…)`. Los que no existen en el teléfono no aparecen.
 
 ## ZIP
 

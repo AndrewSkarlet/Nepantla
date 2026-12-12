@@ -23,6 +23,7 @@ import com.project.nepantla.sonda.informe.InformeJson
 import com.project.nepantla.sonda.informe.MixPortClave
 import com.project.nepantla.sonda.informe.Resumen
 import com.project.nepantla.sonda.pruebas.ApiPrueba
+import com.project.nepantla.sonda.pruebas.EstadoEss
 
 /** Resumen legible de un escenario. */
 @Composable
@@ -57,6 +58,30 @@ fun TarjetaEscenario(e: Escenario) {
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
+            if (r.essPorRuta.isNotEmpty()) {
+                Text(
+                    "ESS con el stream abierto — Bypass en Off: " +
+                        r.essPorRuta.entries.joinToString(" · ") { (ruta, c) -> "$ruta ${c.activo}/${c.pruebas}" } +
+                        "\nEs9018 State = Hifi: " +
+                        r.essPorRuta.entries.joinToString(" · ") { (ruta, c) -> "$ruta ${c.estadoHifi}/${c.pruebas}" },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            e.essReposo?.let { ess ->
+                Text(
+                    "ESS en reposo: Bypass ${ess.controles[EstadoEss.BYPASS] ?: "?"} · " +
+                        listOf("Es9018 State", "HiFi Function", "RX HPH Mode", "LGE ESS DIGITAL FILTER SETTING")
+                            .joinToString(" · ") { "$it ${ess.controles[it] ?: "?"}" },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            e.propiedades["persist.vendor.audio.ess.mode"]?.let { modo ->
+                Text(
+                    "Propiedades del DAC: hifi.enabled ${e.propiedades["persist.vendor.audio.hifi.enabled"] ?: "?"} · ess.mode $modo · " +
+                        "digitalFilter ${e.propiedades["persist.vendor.audio.ess.digitalFilter"] ?: "?"}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             r.porVeredicto.forEach { (veredicto, filas) -> Grupo(Resumen.titulo(veredicto), filas) }
             SeccionMixPorts(InformeJson.mixPortsClave(e, Sesion.politica, Sesion.capturas))
         }
@@ -70,7 +95,11 @@ private fun Grupo(titulo: String, filas: List<Resumen.Fila>) {
     val visibles = if (todas) filas else filas.take(MAX_FILAS)
     visibles.forEach { f ->
         Text(
-            "${f.pedido}\n   → ${f.ruta}",
+            "${f.pedido}\n   → ${f.ruta}" + when (f.essActivo) {
+                true -> " · ESS activo, Bypass Off, State ${f.essEstado} (${f.rutaEss})"
+                false -> " · Bypass On, State ${f.essEstado} (${f.rutaEss})"
+                null -> ""
+            },
             style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
         )
     }
