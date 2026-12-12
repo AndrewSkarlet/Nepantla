@@ -8,6 +8,7 @@ import android.os.Build
 import com.project.nepantla.sonda.acceso.EjecutorShell
 import com.project.nepantla.sonda.acceso.ResultadoComando
 import com.project.nepantla.sonda.informe.Nombres
+import com.project.nepantla.sonda.informe.Privacidad
 import org.json.JSONObject
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
@@ -20,6 +21,7 @@ import kotlin.concurrent.thread
 
 /** dumpsys capturado mientras el stream estaba abierto. */
 class CapturaDump(
+    /** Se vacía después de extraer el hilo, para no guardar cientos de dumps en memoria. */
     val texto: String,
     /** Cuánto tardó dumpsys (ms). */
     val ms: Long,
@@ -43,6 +45,11 @@ class ResultadoPrueba(
     /** Cuánto estuvo abierto el stream (ms), desde que se pidió hasta que se cerró. */
     val abiertoMs: Long = 0,
     val captura: CapturaDump? = null,
+    /** Hilo de audio_flinger que atendió el stream (nivel 2/3). */
+    val hilo: HiloAudio? = null,
+    val veredicto: String = Veredicto.SIN_DATOS,
+    /** Texto que va al ZIP: el bloque del hilo, o el dump entero si no se encontró. */
+    val textoZip: String? = null,
 ) {
     val abrio: Boolean get() = resultado == "ok"
 }
@@ -58,6 +65,10 @@ class PruebasApertura(
     private val dispositivo: AudioDeviceInfo,
     private val ejecutor: EjecutorShell?,
 ) {
+    private val miPid = android.os.Process.myPid()
+    /** Dumps enteros guardados cuando no se encontró el hilo (se limitan para no llenar el ZIP). */
+    private var dumpsSinHilo = 0
+
     private val hiloDump: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "sonda-dumpsys").apply { isDaemon = true }
     }
@@ -72,12 +83,13 @@ class PruebasApertura(
             for ((i, c) in combinaciones.withIndex()) {
                 if (cancelado()) break
                 alAvanzar(i, combinaciones.size, c)
-                resultados += runCatching {
+                val r = runCatching {
                     when (c.api) {
                         ApiPrueba.AAUDIO -> probarAAudio(i, c)
                         ApiPrueba.AUDIOTRACK -> probarAudioTrack(i, c)
                     }
                 }.getOrElse { ResultadoPrueba(i, c, dispositivo.id, "error", error = it.toString()) }
+                resultados += conHilo(r)
                 // Pausa para que el sistema suelte la salida antes de la siguiente prueba
                 Thread.sleep(PAUSA_ENTRE_PRUEBAS_MS)
             }
@@ -85,6 +97,23 @@ class PruebasApertura(
             hiloDump.shutdown()
         }
         return resultados
+    }
+
+    /** Extrae el hilo del dump capturado y decide el veredicto. */
+    private fun conHilo(r: ResultadoPrueba): ResultadoPrueba {
+        val dump = r.captura?.texto.orEmpty()
+        val hilo = if (dump.isNotEmpty() && r.abrio) ExtractorHilos.buscar(dump, r.sesion, miPid) else null
+        val textoZip = when {
+            hilo != null -> hilo.texto
+            dump.isNotEmpty() && r.abrio && dumpsSinHilo < MAX_DUMPS_SIN_HILO -> { dumpsSinHilo++; dump }
+            else -> null
+        }?.let { Privacidad.enmascararMac(it) }
+        val sharing = if (r.combinacion.api == ApiPrueba.AAUDIO) r.obtenido?.optString("sharing") else null
+        return ResultadoPrueba(
+            r.indice, r.combinacion, r.deviceIdPedido, r.resultado, r.error, r.codigo, r.obtenido, r.sesion,
+            r.abiertoMs, r.captura?.let { CapturaDump("", it.ms, it.completo, it.conStreamAbierto, it.error) },
+            hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
+        )
     }
 
     // ---------------------------------------------------------------- AAudio
@@ -286,5 +315,6 @@ class PruebasApertura(
         const val TOPE_CON_SHELL_MS = 3_000L
         const val TOPE_DUMP_MS = 8_000L
         const val PAUSA_ENTRE_PRUEBAS_MS = 150L
+        const val MAX_DUMPS_SIN_HILO = 5
     }
 }
