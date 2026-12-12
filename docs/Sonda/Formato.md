@@ -1,0 +1,290 @@
+# Nepantla Sonda: formato del informe
+
+La Sonda (`:sonda`, `com.project.nepantla.sonda`) genera dos archivos por informe en
+`Descargas/Nepantla Sonda`:
+
+- `sonda-<modelo>-<fecha>.json`: el informe (este documento).
+- `sonda-<modelo>-<fecha>.zip`: el mismo JSON y los archivos crudos.
+
+`<modelo>` es `Build.MODEL` sin caracteres raros (`LM-G820`); `<fecha>` es `yyyyMMdd-HHmmss` de
+cuando se guardó.
+
+Core lo va a leer más adelante. **Regla:** si cambia algo que ya existe (nombre, tipo o significado
+de un campo), se sube `schemaVersion` y se anota aquí. Agregar campos nuevos no sube la versión: el
+lector debe ignorar lo que no conoce.
+
+## Convenciones
+
+- Texto en UTF-8, JSON con sangría de 2 espacios.
+- Un campo que no aplica (API demasiado vieja, nivel de acceso insuficiente) vale `null`, no se omite.
+- Fechas en ISO 8601 con zona: `2026-12-12T15:24:07.123-06:00`.
+- Tiempos en milisegundos (`…Ms`, `ms`).
+- Las direcciones MAC se enmascaran: `XX:XX:XX:XX:9A:0B`. No se recolectan IMEI, número de serie ni cuentas.
+
+## Raíz
+
+| Campo | Tipo | Qué es |
+|---|---|---|
+| `schemaVersion` | int | Versión de este formato. Hoy `1`. |
+| `sonda` | objeto | `version` ("0.1.0"), `versionCode`, `commit` (git corto con que se compiló), `applicationId`. |
+| `fecha` | texto | Inicio del informe (primer escenario). |
+| `generado` | texto | Cuándo se guardó. |
+| `nivel` | objeto | Ver [Nivel](#nivel). |
+| `sistema` | objeto o null | A. Ver [Sistema](#sistema-a). |
+| `politica` | objeto o null | B. Ver [Política](#política-del-fabricante-b). Se guarda una vez. |
+| `capturas` | objeto o null | E. Ver [Capturas](#capturas-e). `null` sin nivel 2/3. Se guarda una vez. |
+| `escenarios` | arreglo | Uno por escenario corrido, con C y D. Ver [Escenario](#escenario). |
+| `zip` | texto | Nombre del ZIP que acompaña al JSON. |
+
+## Nivel
+
+```json
+"nivel": { "usado": "root", "numero": 3, "detectados": ["sin_permisos", "root"], "capturas": "root" }
+```
+
+| Clave | Número | Qué permite |
+|---|---|---|
+| `sin_permisos` | 1 | APIs públicas y archivos legibles. Sin dumpsys. |
+| `shizuku` | 2 | Comandos como shell con Shizuku (UserService). dumpsys, getprop completo, `cat`/`ls` de carpetas cerradas. |
+| `root` | 3 | Lo mismo con `su`. Si `su` responde, se usa en lugar de Shizuku. |
+
+- `usado`: el nivel más alto con que se corrió algún escenario (cada escenario trae el suyo).
+- `detectados`: niveles disponibles al guardar.
+- `capturas`: nivel con que se hicieron las capturas E (`null` si no hay).
+
+## Sistema (A)
+
+| Campo | Fuente |
+|---|---|
+| `fabricante`, `marca`, `modelo`, `dispositivo`, `producto`, `hardware` | `Build.*` |
+| `display` | `Build.DISPLAY` |
+| `fingerprint` | `Build.FINGERPRINT` |
+| `sdk`, `version`, `parcheSeguridad` | `Build.VERSION.*` |
+| `plataforma` | `ro.board.platform` (p. ej. `msmnile`) |
+| `socFabricante`, `socModelo` | `Build.SOC_*` (API 31+, si no `null`) |
+| `propiedades` | Objeto clave → valor (texto) de `getprop`, solo `ro.board.platform` y los prefijos `ro.vendor.audio.`, `ro.audio.`, `persist.vendor.audio.`, `af.`, `vendor.audio.`. |
+| `fuentePropiedades` | `app` (getprop como la app: SELinux oculta casi todas las del fabricante), `shizuku` o `root`. |
+
+## Política del fabricante (B)
+
+```json
+"politica": {
+  "carpetas": ["/vendor/etc", "/vendor/etc/audio", "/odm/etc", "/system/etc"],
+  "carpetasSinAcceso": [],
+  "principal": "/vendor/etc/audio_policy_configuration.xml",
+  "archivos": [ … ],
+  "politicas": [ … ],
+  "errores": []
+}
+```
+
+- `principal`: la que Android probablemente carga, por su orden de búsqueda
+  (`/odm/etc`, `/vendor/etc/audio`, `/vendor/etc`, `/system/etc`), o `null`.
+- `carpetasSinAcceso`: carpetas que existen pero no se pudieron listar.
+
+### `archivos[]`: copiados tal cual al ZIP
+
+| Campo | Qué es |
+|---|---|
+| `ruta` | Ruta en el teléfono. |
+| `tipo` | `policy` (audio_policy_configuration\*.xml), `include` (archivo incluido por una política), `mixer_paths` (mixer_paths\*.xml), `platform_info` (audio_platform_info\*.xml). Los dos últimos solo se copian, no se parsean. |
+| `zip` | Ruta dentro del ZIP: `politica` + ruta (`politica/vendor/etc/mixer_paths_tavil.xml`). |
+| `bytes`, `sha256` | Tamaño y hash del archivo copiado. |
+| `fuente` | `app` (lectura directa) o el nivel con que se leyó (`cat`). |
+| `incluidoPor` | Solo en `include`: el archivo que lo incluye. |
+
+### `politicas[]`: una por cada audio_policy_configuration\*.xml, ya con sus includes
+
+| Campo | Qué es |
+|---|---|
+| `archivo` | Ruta del archivo parseado. |
+| `version` | Atributo `version` de la raíz. |
+| `configuracionGlobal` | Atributos de `<globalConfiguration>`. |
+| `modulos[]` | Ver abajo. Incluye los módulos que vienen de `xi:include`. |
+| `includes[]` | `{ desde, href, ruta, leido }`. `href` como está en el XML; `ruta` resuelta (relativa al archivo que incluye, absoluta, o encontrada por nombre en las otras carpetas); `ruta: null, leido: false` si no se encontró. |
+| `errores[]` | Texto. XML inválido, includes que faltan, etc. |
+
+Módulo:
+
+```json
+{
+  "nombre": "primary", "halVersion": "2.0",
+  "archivo": "/vendor/etc/audio_policy_configuration.xml",
+  "attachedDevices": ["Earpiece", "Speaker"],
+  "defaultOutputDevice": "Speaker",
+  "mixPorts": [
+    {
+      "nombre": "direct_pcm", "role": "source",
+      "flags": ["AUDIO_OUTPUT_FLAG_DIRECT"],
+      "perfiles": [
+        { "formato": "AUDIO_FORMAT_PCM_32_BIT", "tasas": [44100, 48000, 352800, 384000],
+          "canales": ["AUDIO_CHANNEL_OUT_MONO", "AUDIO_CHANNEL_OUT_STEREO"], "dinamico": false }
+      ],
+      "maxOpenCount": 1, "maxActiveCount": 1
+    }
+  ],
+  "devicePorts": [
+    { "tagName": "Wired Headphones", "tipo": "AUDIO_DEVICE_OUT_WIRED_HEADPHONE", "role": "sink",
+      "direccion": "…", "perfiles": [ … ], "formatosCodificados": ["AUDIO_FORMAT_AC3"] }
+  ],
+  "routes": [ { "tipo": "mix", "sink": "Wired Headphones", "sources": ["primary output", "direct_pcm"] } ]
+}
+```
+
+- `flags`: los del atributo `flags` separados por `|` (`PRIMARY`, `FAST`, `DEEP_BUFFER`, `DIRECT`,
+  `COMPRESS_OFFLOAD`, `NON_BLOCKING`, `HW_AV_SYNC`, `MMAP_NOIRQ`, …), tal cual, con el prefijo
+  `AUDIO_OUTPUT_FLAG_` o `AUDIO_INPUT_FLAG_`. Arreglo vacío si no hay.
+- `perfiles[].dinamico`: `true` si el perfil no tiene formato (lo decide el HAL al conectar).
+- `maxOpenCount`, `maxActiveCount`, `direccion`, `formatosCodificados`: solo si están en el XML.
+- `archivo`: dónde está declarado el módulo (puede ser un include).
+
+## Capturas (E)
+
+Una sola vez por informe, en reposo (antes de abrir streams), solo con nivel 2/3:
+
+```json
+"capturas": {
+  "audio_flinger": { "comando": "dumpsys media.audio_flinger", "zip": "capturas/audio_flinger.txt",
+                     "bytes": 412345, "ms": 180, "completo": true, "error": null },
+  "audio_policy":  { … "zip": "capturas/audio_policy.txt" … },
+  "audio":         { … "zip": "capturas/audio.txt" … }
+}
+```
+
+`completo: false` si el comando pasó su tope (20 s); el texto guardado es lo que alcanzó a salir.
+
+## Escenario
+
+```json
+{
+  "id": 1, "tipo": "audifonos_cable", "etiqueta": "Sennheiser HD 600", "codec": null,
+  "modo": "rapido", "nivel": "root",
+  "inicio": "2026-12-12T15:24:07-06:00", "duracionMs": 14012, "completo": true,
+  "dispositivoElegido": { "id": 41, "tipo": 4, "tipoNombre": "WIRED_HEADPHONES", "nombre": "LM-G820" },
+  "android": { … },
+  "pruebas": [ … ],
+  "resumen": { … }
+}
+```
+
+| Campo | Qué es |
+|---|---|
+| `tipo` | `altavoz`, `audifonos_cable`, `bluetooth`, `usb_dac`, `otro`. |
+| `etiqueta` | Texto libre del usuario (puede ser `""`). |
+| `codec` | Códec Bluetooth que escribió el usuario, o `null`. |
+| `modo` | `rapido` o `completo`. |
+| `nivel` | Nivel de acceso con que corrió este escenario. |
+| `completo` | `false` si el usuario canceló a la mitad. |
+| `dispositivoElegido` | El dispositivo de salida de las pruebas D. `tipo` es `AudioDeviceInfo.TYPE_*`. |
+
+### `android` (C): lo que dice Android
+
+| Campo | Fuente |
+|---|---|
+| `tasaSalida` | `PROPERTY_OUTPUT_SAMPLE_RATE` (int o null). |
+| `framesPorBuffer` | `PROPERTY_OUTPUT_FRAMES_PER_BUFFER`. |
+| `bajaLatencia`, `proAudio` | `FEATURE_AUDIO_LOW_LATENCY`, `FEATURE_AUDIO_PRO`. |
+| `dispositivos[]` | Cada salida de `getDevices(GET_DEVICES_OUTPUTS)`, ver abajo. |
+| `perfilesDirectos` | `getDirectProfilesForAttributes` (API 33+) para `USAGE_MEDIA`/`CONTENT_TYPE_MUSIC`: arreglo de perfiles. `null` antes de API 33; `{ "error": … }` si falló. |
+| `soporteDirecto` | `getDirectPlaybackSupport` (API 33+): `{ formato, tasa, canales, valor, banderas }` para PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT y PCM_FLOAT a 44,1–384 kHz, y MP3, AAC_LC, OPUS, AC3, E_AC3, DTS, DTS_HD y DOLBY_TRUEHD a 48 kHz, en estéreo. `banderas` ⊂ `OFFLOAD`, `OFFLOAD_GAPLESS`, `BITSTREAM` (en PCM, Android usa `BITSTREAM` para decir «salida directa sin offload»). |
+
+Dispositivo:
+
+| Campo | Fuente |
+|---|---|
+| `id`, `tipo`, `tipoNombre`, `nombre` | `getId`, `getType` (y su nombre: `BUILTIN_SPEAKER`, `WIRED_HEADPHONES`, `BLUETOOTH_A2DP`, `USB_DEVICE`…), `getProductName`. |
+| `direccion` | `getAddress`, MAC enmascarada. |
+| `tasas`, `canales`, `mascarasCanal`, `mascarasIndice` | `getSampleRates`, `getChannelCounts`, `getChannelMasks`, `getChannelIndexMasks` (enteros de Java: `12` = estéreo, `4` = mono). Vacío = cualquiera. |
+| `codificaciones` | `getEncodings` por nombre (`PCM_16BIT`, `PCM_FLOAT`, `PCM_24BIT_PACKED`, `PCM_32BIT`, `AC3`…). |
+| `modosEncapsulamiento` | `getEncapsulationModes` (API 30+). |
+| `perfiles` | `getAudioProfiles` (API 31+): `{ formato, tasas, mascarasCanal, mascarasIndice, encapsulamiento }`; `null` antes. |
+| `descriptores` | `getAudioDescriptors` (API 31+): `{ estandar, descriptor (hex), encapsulamiento }`; `null` antes. |
+| `mixerAttributes` | `getSupportedMixerAttributes` (API 34+): `{ formato, tasa, mascaraCanal, comportamiento }`, `comportamiento` = `DEFAULT` o `BIT_PERFECT`; `null` antes. |
+| `bitPerfect` | `true` si algún mixerAttribute es `MIXER_BEHAVIOR_BIT_PERFECT`; `null` antes de API 34. |
+
+### `pruebas[]` (D): pruebas de apertura en el dispositivo elegido
+
+```json
+{
+  "indice": 24, "api": "aaudio",
+  "pedido":   { "tasa": 384000, "formato": "I32", "canales": 2, "sharing": "EXCLUSIVE",
+                "performance": "LOW_LATENCY", "deviceId": 41 },
+  "resultado": "ok", "error": null, "codigo": null,
+  "obtenido": { "tasa": 384000, "formato": "I32", "canales": 2, "sharing": "SHARED",
+                "performance": "NONE", "deviceId": 41, "framesPerBurst": 7680,
+                "bufferCapacity": 15360, "bufferSize": 15360, "sessionId": 833, "callbacks": 3 },
+  "sesion": 833, "abiertoMs": 412,
+  "dump": { "ms": 350, "completo": true, "conStreamAbierto": true, "error": null },
+  "hilo": { "nombre": "AudioOut_10D", "tipo": "DIRECT", "ioHandle": 269, "standby": false,
+            "tasaHal": 384000, "formatoHal": "AUDIO_FORMAT_PCM_32_BIT", "canales": 2, "framesHal": 15360,
+            "dispositivos": "0x8 (AUDIO_DEVICE_OUT_WIRED_HEADPHONE)",
+            "flagsHal": ["AUDIO_OUTPUT_FLAG_DIRECT", "AUDIO_OUTPUT_FLAG_DEEP_BUFFER"], "coincidencia": "sesion" },
+  "veredicto": "directo",
+  "zip": "hilos/e1/p024.txt"
+}
+```
+
+| Campo | Qué es |
+|---|---|
+| `indice` | Orden de la prueba dentro del escenario (desde 0). |
+| `api` | `aaudio` o `audiotrack`. |
+| `pedido` | Lo que se pidió. AAudio: `formato` ∈ `I16`, `I24_PACKED`, `I32`, `FLOAT`; `sharing` ∈ `EXCLUSIVE`, `SHARED`; `performance` ∈ `NONE`, `LOW_LATENCY`. AudioTrack: `formato` ∈ `PCM_16BIT`, `PCM_24BIT_PACKED`, `PCM_32BIT`, `PCM_FLOAT`; `preferido` = si se llamó `setPreferredDevice`. Siempre estéreo. |
+| `resultado` | `ok` (abrió), `error` (no abrió) o `no_disponible` (el formato no existe en este Android: I24/I32 necesitan API 31). |
+| `error`, `codigo` | Texto del error (`AAUDIO_ERROR_INVALID_FORMAT`, excepción de Java…) y código numérico si lo hay. |
+| `obtenido` | Lo que concedió el sistema. AAudio: `tasa`, `formato`, `canales`, `sharing`, `performance`, `deviceId`, `framesPerBurst`, `bufferCapacity`, `bufferSize`, `sessionId`, `callbacks` (veces que el callback escribió silencio), y `errorInicio`/`errorStream` si hubo. AudioTrack: `minBufferSize` (de `getMinBufferSize`; negativo = la rechazó), `tasa`, `tasaReproduccion`, `formato`, `canales`, `routedDevice` (`{ id, tipoNombre, nombre }` o null), `sessionId`, `bufferSize`, `bufferCapacity`, `underruns`, `performance`. `null` si no abrió (AudioTrack puede traer solo `minBufferSize`). |
+| `sesion` | Id de sesión de audio del stream (para buscarlo en dumpsys). |
+| `abiertoMs` | Cuánto vivió el stream: desde que se pidió hasta que se cerró y liberó. Sin nivel 2/3, menos de 300 ms. Con nivel 2/3 sigue abierto (escribiendo ceros) hasta que dumpsys termina, con tope de 3 s. |
+| `dump` | Solo con nivel 2/3: el `dumpsys media.audio_flinger` capturado mientras el stream estaba abierto. `ms` = cuánto tardó dumpsys; `conStreamAbierto` = si terminó antes de cerrar el stream (si es `false`, el stream se cerró por el tope de 3 s antes de que dumpsys acabara). |
+| `hilo` | El hilo de audio_flinger que atendió el stream, o `null`. `tipo` ∈ `MIXER`, `DIRECT`, `OFFLOAD`, `MMAP_PLAYBACK`, `DUPLICATING`, `SPATIALIZER`, `BIT_PERFECT`. `tasaHal`, `formatoHal`, `canales`, `framesHal` y `flagsHal` son los del stream del HAL (no los del cliente). `coincidencia`: `sesion` (se encontró la sesión del stream), `pid` (un track de la Sonda en ese hilo) o `mmap_activo` (no se vio la sesión pero había un hilo MMAP activo: en MMAP compartido el cliente es el servicio de AAudio). |
+| `veredicto` | Ver la tabla de abajo. |
+| `zip` | Texto del hilo en el ZIP (`hilos/e<escenario>/p<indice>.txt`): el bloque de ese hilo en el dump o, si no se encontró, el dump entero (máximo 5 por escenario). `null` si no hay. |
+
+Veredictos:
+
+| Valor | Significa |
+|---|---|
+| `directo` | Hilo `DIRECT`: el stream llegó al HAL sin el mezclador del sistema. |
+| `bit_perfect` | Hilo `BIT_PERFECT`. |
+| `mmap` | Hilo `MMAP_*`: sin mezclador. |
+| `offload` | Hilo `OFFLOAD`. |
+| `mezclador` | Hilo `MIXER`, `DUPLICATING` o `SPATIALIZER`: el sistema mezcla y remuestrea a `tasaHal`. |
+| `mmap_probable` | Sin dumpsys (nivel 1), pero AAudio concedió `EXCLUSIVE`, lo que implica MMAP. |
+| `sin_datos` | Abrió, pero no se sabe la ruta (nivel 1, o no se encontró el hilo). |
+| `no_abrio` | `resultado` no es `ok`. |
+
+Combinaciones de cada modo:
+
+- **rapido** (39 pruebas). AAudio: tasas {44100, 48000, 96000, 192000, 352800, 384000} × {I16, FLOAT}, más I32 a 384000, cada una en (EXCLUSIVE + LOW_LATENCY) y (SHARED + NONE). AudioTrack: las mismas 13 tasa/formato, con `setPreferredDevice`.
+- **completo** (192 pruebas). AAudio: {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000} × {I16, I24_PACKED, I32, FLOAT} × {EXCLUSIVE, SHARED} × {NONE, LOW_LATENCY}. AudioTrack: las 8 tasas × {PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT, PCM_FLOAT} × con y sin `setPreferredDevice`.
+
+### `resumen`
+
+```json
+"resumen": {
+  "total": 39, "abrieron": 28, "fallaron": 11, "noDisponibles": 0,
+  "porVeredicto": { "directo": 6, "mezclador": 22, "no_abrio": 11 },
+  "sinMezclador": [18, 19, 22],
+  "mezclador": [0, 1, 2],
+  "tasasHal": { "48000": 22, "384000": 6 }
+}
+```
+
+`sinMezclador` y `mezclador` son `indice` de `pruebas`. `sinMezclador` junta `directo`,
+`bit_perfect`, `mmap` y `offload`. `tasasHal`: tasa del HAL → número de pruebas (solo con nivel 2/3).
+
+## ZIP
+
+```
+sonda-LM-G820-20261212-152407.json      el mismo informe
+politica/vendor/etc/…                    XML copiados tal cual (archivos[].zip)
+capturas/audio_flinger.txt               E (nivel 2/3)
+capturas/audio_policy.txt
+capturas/audio.txt
+hilos/e1/p024.txt                        bloque del hilo de cada prueba (pruebas[].zip)
+```
+
+## Seguridad de las pruebas
+
+- Todo lo que se escribe en un stream son ceros (silencio). No se cambia el volumen.
+- Cada stream se cierra y se libera siempre, aunque la prueba falle.
+- Sin nivel 2/3, cada prueba dura 300 ms como máximo. Con nivel 2/3, hasta que dumpsys termina, con tope de 3 s.
