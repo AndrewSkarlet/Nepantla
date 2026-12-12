@@ -3,12 +3,19 @@
 name: Compilar APK
 
 on:
+  # main y las ramas de trabajo (motor/, interfaz/, estabilizacion/, claude/) compilan solas en cada push
   push:
-    branches: [ main ]
+    branches: [ main, 'motor/**', 'interfaz/**', 'estabilizacion/**', 'claude/**' ]
   # Un pull request hacia main compila y prueba antes del merge
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+# En ramas de trabajo, un push nuevo cancela la compilación anterior de esa misma rama (ahorra minutos).
+# En main nunca se cancela: cada merge deja su APK.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   compilar:
@@ -88,19 +95,19 @@ jobs:
           echo "Librerías nativas dentro del APK:"
           unzip -l "$APK" | grep -E "\.so$" || echo "(ninguna)"
 
-      # Si el commit se llama "Nepantla Motor 0.2.1 #3: Algo", la APK se llama
-      # "Nepantla Motor 0.2.1 #3 - Algo" (GitHub no permite ":" en el nombre)
+      # Nombre de la APK según de dónde viene (GitHub no permite ":" ni "/" en el nombre):
+      #   main (merge de PR) → "Nepantla Rama Main - Motor 0.12.0 - <título del PR>"
+      #   main (push directo) → "Nepantla Rama Main - <título del commit>"
+      #   rama de trabajo     → "Nepantla Rama Motor 0.13.0 - 0.13.0 #1.4 - <título del commit>"
+      #   pull request a main → "Nepantla PR #4 Motor 0.12.0 - <título del PR>"
       - name: Nombre de la compilación
-        run: |
-          TITULO=$(git log -1 --format=%s)
-          if [[ "$TITULO" == Nepantla\ * ]]; then
-            NOMBRE=$(echo "$TITULO" | sed 's/: / - /; s/[":<>|*?\\/]//g')
-          else
-            NOMBRE="Nepantla-debug-${{ github.run_number }}"
-          fi
-          echo "NOMBRE_APK=$NOMBRE" >> "$GITHUB_ENV"
-          echo "APK: $NOMBRE"
-
+        env:
+          EVENTO: ${{ github.event_name }}
+          RAMA_REF: ${{ github.ref_name }}
+          RAMA_PR: ${{ github.head_ref }}
+          TITULO_PR: ${{ github.event.pull_request.title }}
+          NUMERO_PR: ${{ github.event.pull_request.number }}
+        run: bash .github/scripts/nombre-apk.sh
       - name: Subir APK
         uses: actions/upload-artifact@v5
         with:
