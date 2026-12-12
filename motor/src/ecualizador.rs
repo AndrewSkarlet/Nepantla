@@ -1231,4 +1231,38 @@ mod pruebas {
         f.pantalla(false);
         assert!(!f.pantalla_abierta());
     }
+
+    /// Los perfiles del Laboratorio, en todas las parejas y en cuatro momentos: el resultado en
+    /// régimen es el de una cadena nueva con el perfil final (nunca queda un preamp viejo)
+    #[test]
+    fn cambiar_entre_perfiles_nunca_deja_un_preamp_viejo() {
+        let perfiles = [
+            r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#,
+            r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}"#,
+            r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#,
+            r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PASO_ALTO","frecuencia_hz":200,"q":0.7071}]}}"#,
+            r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,0,0,0,0,0,0,0,0]}}"#,
+            "",
+        ];
+        // El preamp automático del de graves sí se calcula
+        assert!(cerca(leer_perfil(perfiles[1]).unwrap().unwrap().preamp_db(48_000.0), -6.0, 0.01));
+        let datos = seno(40.0, 48_000.0, 48_000, 0.5);
+        let regimen = |eq: &mut Ecualizador| {
+            let out = procesar_todo(eq, &datos, 512);
+            out[out.len() - 9600..].iter().fold(0f64, |m, x| m.max(x.abs()))
+        };
+        for a in 0..perfiles.len() {
+            for b in 0..perfiles.len() {
+                for antes in [0usize, 1, 3, 30] {
+                    let (mut eq, fuente) = con_perfil(48_000, leer_perfil(perfiles[a]).unwrap());
+                    procesar_todo(&mut eq, &datos[..antes * 1024], 512);
+                    fuente.fijar(leer_perfil(perfiles[b]).unwrap());
+                    let obtenido = regimen(&mut eq);
+                    let (mut nuevo, _) = con_perfil(48_000, leer_perfil(perfiles[b]).unwrap());
+                    let esperado = regimen(&mut nuevo);
+                    assert!(cerca(obtenido, esperado, 1e-6), "{a} → {b} tras {antes} trozos: {obtenido} vs {esperado}");
+                }
+            }
+        }
+    }
 }
