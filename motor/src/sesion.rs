@@ -1657,10 +1657,10 @@ fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
 /// Ecualizador v1 antes del nivelador: devuelve lo que sigue y si se alteró. Cuando aplica un
 /// perfil nuevo, su resumen queda en la foto.
 fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos: &'a [f64]) -> (&'a [f64], bool) {
-    if eq.revisar() || s.con_datos(|d| d.ecualizador.is_none()).unwrap_or(false) {
-        if let Some(r) = eq.tomar_cambio() {
-            s.con_datos(|d| d.ecualizador = Some(r));
-        }
+    // Un perfil nuevo o un cambio del preamp adaptativo (el del trozo anterior) va a la foto
+    eq.revisar();
+    if let Some(r) = eq.tomar_cambio() {
+        s.con_datos(|d| d.ecualizador = Some(r));
     }
     let (datos, ecualizado) = eq.procesar_con_marca(datos);
     if ecualizado {
@@ -1672,9 +1672,11 @@ fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos:
 /// Decodifica UNA pista hacia el búfer (con su remuestreador) y vacía su filtro al final
 fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> FinDecodificacion {
     s.bufer_bajo_ms.store(bufer_bajo_ms_de(p.info.codec.as_deref()), Relaxed);
-    // Una búsqueda vuelve a decodificar la misma pista: lo que ya la alteró sigue contando
-    if s.token_decodificando.load(Relaxed) != s.eq_pista.swap(p.token, Relaxed) {
+    // Otra pista (no una búsqueda, que vuelve a decodificar la misma): lo que la alteró vuelve a
+    // contar desde cero y el preamp adaptativo del ecualizador vuelve a 0 dB para medirla
+    if s.eq_pista.swap(p.token, Relaxed) != p.token {
         s.eq_altero_pista.store(false, Relaxed);
+        salida.eq.nueva_pista();
     }
     let mut estereo: Vec<f64> = Vec::with_capacity(8192);
     let mut convertido: Vec<f64> = Vec::with_capacity(16384);

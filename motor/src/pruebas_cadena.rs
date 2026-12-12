@@ -2078,3 +2078,51 @@ fn el_informe_dice_el_ecualizador_dsp_y_bit_perfecta() {
     assert_eq!(i["bit_perfecta"], true);
     assert!(i["remuestreo"]["limitador"].is_null());
 }
+
+// ---------- Preamp adaptativo (0.13.0, #2.14) ----------
+
+/// WAV de 16 bits de un master «ladrillo»: ruido con mucho grave recortado a escala completa
+fn wav_ladrillo(frecuencia: u32, frames: u32) -> Vec<u8> {
+    let mut v = wav(frecuencia, frames, 0, None);
+    let datos = v.len() - frames as usize * 4;
+    let mut x: u64 = 0x2545_F491_4F6C_DD1D;
+    let (mut b1, mut b2) = (0.0f64, 0.0f64);
+    let crudo: Vec<f64> = (0..frames).map(|_| {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        let w = (x as f64 / u64::MAX as f64) * 2.0 - 1.0;
+        b1 = 0.995 * b1 + 0.05 * w;
+        b2 = 0.9 * b2 + 0.1 * w;
+        3.0 * b1 + 1.5 * b2 + 0.3 * w
+    }).collect();
+    let pk = crudo.iter().fold(0f64, |m, a| m.max(a.abs()));
+    for (i, a) in crudo.iter().enumerate() {
+        let y = ((a / pk * 4.0).clamp(-1.0, 1.0) * 32_767.0) as i16;
+        let y = if y == 0 { 1 } else { y };
+        v[datos + i * 4..datos + i * 4 + 2].copy_from_slice(&y.to_le_bytes());
+        v[datos + i * 4 + 2..datos + i * 4 + 4].copy_from_slice(&y.to_le_bytes());
+    }
+    v
+}
+
+const EQ_CORTE_MEDIOS: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#;
+
+/// Como «Supersonic» en el Motorola: sin remuestreo (sin margen) y un corte de medios con
+/// headroom automático sobre un master recortado. El adaptativo baja el preamp tras el primer
+/// exceso: el limitador casi no trabaja (antes: decenas de % de las muestras)
+#[test]
+fn el_preamp_adaptativo_le_quita_el_trabajo_al_limitador() {
+    let a = wav_ladrillo(48_000, 240_000);
+    let (s, _) = con_ecualizador(EQ_CORTE_MEDIOS);
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let limitadas = s.metricas.muestras_limitadas.load(Relaxed) as f64;
+    assert!(limitadas / 480_000.0 < 0.005, "limitadas {limitadas} de 480000 muestras");
+    // El exceso se ve venir dentro del trozo: el pico antes del limitador no pasa del techo
+    let previo = s.foto()["remuestreo"]["pico_previo_dbfs"].as_f64().unwrap();
+    assert!(previo <= crate::limitador::TECHO_DBFS + 1e-6, "pico antes del limitador {previo:+.2} dBFS");
+    let eq = &s.foto()["ecualizador"];
+    assert_eq!(eq["preamp_adaptativo_origen"], "MEDICION", "{eq}");
+    let db = eq["preamp_adaptativo_db"].as_f64().unwrap();
+    assert!((-12.0..0.0).contains(&db), "{db}");
+    assert!((eq["preamp_total_db"].as_f64().unwrap() - (eq["preamp_db"].as_f64().unwrap() + db)).abs() < 0.02);
+}
