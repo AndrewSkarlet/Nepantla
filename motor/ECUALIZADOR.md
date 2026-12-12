@@ -32,10 +32,17 @@ decodificador → a estéreo + ReplayGain + margen → remuestreador (SoXR) → 
 bajo, paso banda, notch ni paso todo (estos cambian las muestras aunque no tengan ganancia).
 
 **Limitador**: aunque el preamp automático deja |H(f)| ≤ 0 dB, el pico en el tiempo puede subir (la fase
-cambia el factor de cresta). El limitador que ya existía (anticipación de 1.5 ms, camino rápido en reposo)
-se activa en las pistas que empiezan con el EQ activo. Si el EQ se enciende a mitad de una pista sin
-limitador, el limitador llega con la pista siguiente: meterlo a mitad agregaría de golpe su retardo; lo
-que pase de escala mientras tanto se recorta y se cuenta (`MUESTRAS_SATURADAS`).
+cambia el factor de cresta). Con el EQ activo se usa el limitador que ya existía (techo −0.3 dBFS,
+anticipación de 1.5 ms, camino rápido en reposo):
+
+- Si la pista empieza con el EQ activo, el limitador va desde el principio.
+- Si el EQ se **enciende a mitad de pista**, el limitador entra en ese mismo trozo. En reposo deja pasar las
+  mismas muestras, solo 1.5 ms después: ese trozo escribe 1.5 ms menos en el búfer, pero no se pierde ni
+  se repite ninguna muestra (el búfer va adelantado), así que no hace falta fundido.
+- Si el EQ se **apaga a mitad de pista** y el limitador estaba solo por él, entrega su anticipación y sale:
+  la pista vuelve a ser bit-perfect (no sigue tocando picos sobre −0.3 dBFS). Si el limitador está por el
+  remuestreo, se queda.
+- Al terminar la pista, su anticipación se entrega también sin remuestreo.
 
 **bit_perfecta**: se marca al entrar la pista al búfer (~1 s antes de oírse). Si el EQ se enciende en ese
 segundo, la transición de esa pista no lo refleja.
