@@ -135,12 +135,14 @@ object DispositivosSalida {
     private fun soporteDirecto(): JSONArray {
         val atributos = atributosMusica()
         val consultas = PCM.flatMap { cod -> TASAS.map { cod to it } } + COMPRIMIDOS.map { it to 48000 }
-        return JSONArray(consultas.mapNotNull { (cod, tasa) ->
-            val formato = runCatching {
-                AudioFormat.Builder().setEncoding(cod).setSampleRate(tasa)
+        return JSONArray(consultas.map { (cod, tasa) ->
+            // AudioFormat.Builder rechaza algunas tasas (en el G8, más de 192 kHz): se anota el error
+            // en vez de saltar la consulta, para que se sepa que no se pudo preguntar
+            val r = runCatching {
+                val formato = AudioFormat.Builder().setEncoding(cod).setSampleRate(tasa)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
-            }.getOrNull() ?: return@mapNotNull null
-            val r = runCatching { AudioManager.getDirectPlaybackSupport(formato, atributos) }
+                AudioManager.getDirectPlaybackSupport(formato, atributos)
+            }
             JSONObject().apply {
                 put("formato", Nombres.codificacion(cod))
                 put("tasa", tasa)

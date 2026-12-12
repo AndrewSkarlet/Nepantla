@@ -192,7 +192,7 @@ Una sola vez por informe, en reposo (antes de abrir streams), solo con nivel 2/3
 | `bajaLatencia`, `proAudio` | `FEATURE_AUDIO_LOW_LATENCY`, `FEATURE_AUDIO_PRO`. |
 | `dispositivos[]` | Cada salida de `getDevices(GET_DEVICES_OUTPUTS)`, ver abajo. |
 | `perfilesDirectos` | `getDirectProfilesForAttributes` (API 33+) para `USAGE_MEDIA`/`CONTENT_TYPE_MUSIC`: arreglo de perfiles. `null` antes de API 33; `{ "error": … }` si falló. |
-| `soporteDirecto` | `getDirectPlaybackSupport` (API 33+): `{ formato, tasa, canales, valor, banderas }` para PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT y PCM_FLOAT a 44,1–384 kHz, y MP3, AAC_LC, OPUS, AC3, E_AC3, DTS, DTS_HD y DOLBY_TRUEHD a 48 kHz, en estéreo. `banderas` ⊂ `OFFLOAD`, `OFFLOAD_GAPLESS`, `BITSTREAM` (en PCM, Android usa `BITSTREAM` para decir «salida directa sin offload»). |
+| `soporteDirecto` | `getDirectPlaybackSupport` (API 33+): `{ formato, tasa, canales, valor, banderas }` para PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT y PCM_FLOAT a 44,1–384 kHz, y MP3, AAC_LC, OPUS, AC3, E_AC3, DTS, DTS_HD y DOLBY_TRUEHD a 48 kHz, en estéreo. `banderas` ⊂ `OFFLOAD`, `OFFLOAD_GAPLESS`, `BITSTREAM` (en PCM, Android usa `BITSTREAM` para decir «salida directa sin offload»). Si no se pudo preguntar (p. ej. `AudioFormat.Builder` rechaza la tasa), la entrada trae `error` en lugar de `valor` y `banderas`. |
 
 Dispositivo:
 
