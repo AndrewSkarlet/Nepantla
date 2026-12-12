@@ -200,7 +200,10 @@ object AjustesAudio {
     val motorNepantla: Boolean get() = motor == MotorReproduccion.NEPANTLA
     // Motor que de verdad suena (el elegido, salvo que el nativo no esté)
     val motorEfectivo: MotorReproduccion
-        get() = if (motor == MotorReproduccion.NEPANTLA && MotorNepantla.disponible) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER
+        get() = motorEfectivoDe(motor, MotorNepantla.disponible, RESPALDO_EXOPLAYER)
+    // Sin librería nativa y sin respaldo con ExoPlayer: no se puede reproducir (hoy siempre false)
+    val motorNoDisponible: Boolean
+        get() = faltaMotorSinRespaldo(RESPALDO_EXOPLAYER, MotorNepantla.disponible)
 
     // Remuestreo del motor Nepantla cuando reproduce para toda la app.
     // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR

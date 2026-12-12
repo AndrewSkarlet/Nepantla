@@ -15,6 +15,22 @@ enum class MotorReproduccion(val clave: String, val nombre: String) {
 
 internal const val CLAVE_MOTOR = "motor_reproduccion"
 
+// ---------- ¿Hay respaldo con ExoPlayer cuando el motor nativo no carga? ----------
+//
+// Hoy sí: sin la librería (libnepantla_motor.so) el servicio usa ExoPlayer. El bloque que retira
+// ExoPlayer lo pone en false; entonces, sin la librería, el servicio sigue vivo con Core (que
+// no arranca nada), al tocar play se muestra el diálogo «motor no disponible» y Ajustes lo
+// dice en una línea (el .so solo existe para arm64-v8a). Con true, nada de eso se ve.
+internal const val RESPALDO_EXOPLAYER = true
+
+// ¿Se debe avisar que no hay motor? (sin librería y sin respaldo)
+internal fun faltaMotorSinRespaldo(respaldoExoPlayer: Boolean, motorCargado: Boolean): Boolean =
+    !respaldoExoPlayer && !motorCargado
+
+// Motor que de verdad suena: el elegido, salvo que Core no esté y haya respaldo
+internal fun motorEfectivoDe(elegido: MotorReproduccion, motorCargado: Boolean, respaldoExoPlayer: Boolean): MotorReproduccion =
+    if (elegido == MotorReproduccion.NEPANTLA && (motorCargado || !respaldoExoPlayer)) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER
+
 val REMUESTREO_PREDETERMINADO = MotorNepantla.ConfigRemuestreo(
     tipo = MotorNepantla.TipoRemuestreo.SOXR,
     calidad = MotorNepantla.CalidadSoxr.MUY_ALTA,
