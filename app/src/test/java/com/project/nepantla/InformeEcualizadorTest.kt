@@ -57,9 +57,11 @@ class InformeEcualizadorTest {
     @Test
     fun preamp_adaptativo_y_su_origen() {
         val eq = eqActivo().put("preamp_adaptativo_db", -1.97).put("preamp_adaptativo_origen", "MEDICION").put("preamp_total_db", -7.97)
-        assertEquals("Preamp adaptativo −1.97 dB (medido en esta pista) · total −7.97 dB", lineasEcualizador(eq)[3])
+        assertEquals("Preamp adaptativo −1.97 dB (medido en esta pista) · total −7.97 dB", lineasEcualizador(eq)[2])
         val memoria = eqActivo().put("preamp_adaptativo_db", -3.0).put("preamp_adaptativo_origen", "MEMORIA").put("preamp_total_db", -9.0)
-        assertTrue(lineasEcualizador(memoria)[3].contains("de memoria"))
+        assertTrue(lineasEcualizador(memoria)[2].contains("de memoria"))
+        // El perfil banda por banda sigue al final
+        assertTrue(lineasEcualizador(eq).last().startsWith("Perfil:"))
         // Sin el campo (antes del #2.14): no se agrega la línea
         assertEquals(3, lineasEcualizador(eqActivo()).size)
     }
