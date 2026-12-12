@@ -1,0 +1,183 @@
+package com.project.nepantla.sonda
+
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.project.nepantla.sonda.acceso.Acceso
+import com.project.nepantla.sonda.acceso.NivelAcceso
+import com.project.nepantla.sonda.informe.Resumen
+import com.project.nepantla.sonda.mapeo.ArchivosPolitica
+import com.project.nepantla.sonda.mapeo.DispositivosSalida
+import com.project.nepantla.sonda.mapeo.InfoSistema
+import com.project.nepantla.sonda.mapeo.PoliticaFabricante
+import com.project.nepantla.sonda.mapeo.Sistema
+import com.project.nepantla.sonda.pruebas.CapturaCompleta
+import com.project.nepantla.sonda.pruebas.Capturas
+import com.project.nepantla.sonda.pruebas.Combinaciones
+import com.project.nepantla.sonda.pruebas.Modo
+import com.project.nepantla.sonda.pruebas.PruebasApertura
+import com.project.nepantla.sonda.pruebas.ResultadoPrueba
+import org.json.JSONObject
+import java.time.OffsetDateTime
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
+
+/** Tipo de escenario que elige el usuario. [tiposSugeridos] son AudioDeviceInfo.TYPE_* que le corresponden. */
+enum class TipoEscenario(val clave: String, val nombre: String, val tiposSugeridos: List<Int>) {
+    ALTAVOZ("altavoz", "Altavoz", listOf(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)),
+    AUDIFONOS_CABLE("audifonos_cable", "Audífonos de cable", listOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET)),
+    BLUETOOTH("bluetooth", "Bluetooth", listOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, 26 /* BLE_HEADSET */, 27 /* BLE_SPEAKER */, AudioDeviceInfo.TYPE_HEARING_AID)),
+    USB_DAC("usb_dac", "USB DAC", listOf(AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET)),
+    OTRO("otro", "Otro", emptyList()),
+}
+
+data class ConfigEscenario(
+    val tipo: TipoEscenario,
+    val etiqueta: String,
+    val codec: String,
+    val dispositivoId: Int,
+    val modo: Modo,
+)
+
+/** Un escenario corrido: C (lo que dice Android) y D (pruebas de apertura). */
+class Escenario(
+    val id: Int,
+    val config: ConfigEscenario,
+    val nivel: NivelAcceso,
+    val inicio: OffsetDateTime,
+    val duracionMs: Long,
+    val dispositivo: JSONObject,
+    val android: JSONObject,
+    val pruebas: List<ResultadoPrueba>,
+    val completo: Boolean,
+) {
+    val resumen: Resumen by lazy { Resumen.de(pruebas) }
+}
+
+sealed interface EstadoCorrida {
+    data object Inactivo : EstadoCorrida
+    data class Corriendo(val paso: String, val indice: Int = 0, val total: Int = 0, val detalle: String = "") : EstadoCorrida
+    data class Fallo(val mensaje: String) : EstadoCorrida
+}
+
+/**
+ * Estado del informe en curso. Sobrevive a la rotación (es un objeto); se pierde si Android
+ * cierra la app. B y E se capturan una sola vez; C y D en cada escenario.
+ */
+object Sesion {
+    var estado by mutableStateOf<EstadoCorrida>(EstadoCorrida.Inactivo)
+        private set
+    val escenarios = mutableStateListOf<Escenario>()
+
+    var fecha: OffsetDateTime = OffsetDateTime.now()
+        private set
+    var sistema: InfoSistema? = null
+        private set
+    var politica: PoliticaFabricante? = null
+        private set
+    var capturas: List<CapturaCompleta>? = null
+        private set
+    /** Nivel con el que se hicieron las capturas E. */
+    var nivelCapturas: NivelAcceso? = null
+        private set
+
+    private val cancelado = AtomicBoolean(false)
+
+    val corriendo: Boolean get() = estado is EstadoCorrida.Corriendo
+
+    /** Nivel más alto usado en el informe. */
+    val nivelUsado: NivelAcceso
+        get() = escenarios.maxByOrNull { it.nivel.numero }?.nivel ?: Acceso.nivel
+
+    fun nuevoInforme() {
+        if (corriendo) return
+        escenarios.clear()
+        sistema = null
+        politica = null
+        capturas = null
+        nivelCapturas = null
+        fecha = OffsetDateTime.now()
+        estado = EstadoCorrida.Inactivo
+    }
+
+    fun cancelar() = cancelado.set(true)
+
+    fun correr(contexto: Context, config: ConfigEscenario) {
+        if (corriendo) return
+        val app = contexto.applicationContext
+        cancelado.set(false)
+        estado = EstadoCorrida.Corriendo("Preparando…")
+        thread(name = "sonda-escenario") {
+            val final: () -> Unit = try {
+                val escenario = correrEnHilo(app, config)
+                ({
+                    if (escenario != null) escenarios += escenario
+                    estado = EstadoCorrida.Inactivo
+                })
+            } catch (e: Throwable) {
+                Log.e("Sonda", "La corrida falló", e)
+                val causa = generateSequence(e) { it.cause }.last()
+                ({ estado = EstadoCorrida.Fallo(if (causa === e) e.toString() else "$e ← $causa") })
+            }
+            // La lista que observa la interfaz solo cambia en el hilo principal
+            Handler(Looper.getMainLooper()).post(final)
+        }
+    }
+
+    private fun correrEnHilo(app: Context, config: ConfigEscenario): Escenario? {
+        val nivel = Acceso.nivel
+        val ejecutor = Acceso.ejecutor
+        if (escenarios.isEmpty()) fecha = OffsetDateTime.now()
+
+        // A) una vez por informe (se vuelve a leer si ahora hay más acceso)
+        if (sistema == null || (ejecutor != null && sistema?.fuentePropiedades == "app")) {
+            estado = EstadoCorrida.Corriendo("A · Sistema y propiedades")
+            sistema = Sistema.leer(ejecutor)
+        }
+        // B) una vez por informe
+        if (politica == null) {
+            estado = EstadoCorrida.Corriendo("B · Política de audio del fabricante")
+            politica = ArchivosPolitica.mapear(ejecutor)
+        }
+        // E) una vez, en reposo (antes de abrir streams)
+        if (capturas == null && ejecutor != null) {
+            estado = EstadoCorrida.Corriendo("E · Captura completa de dumpsys (en reposo)")
+            capturas = Capturas.capturar(ejecutor)
+            nivelCapturas = nivel
+        }
+        if (cancelado.get()) return null
+
+        // C) lo que dice Android en este escenario
+        estado = EstadoCorrida.Corriendo("C · Dispositivos de salida")
+        val inicio = OffsetDateTime.now()
+        val t0 = System.nanoTime()
+        val android = DispositivosSalida.mapear(app)
+        val dispositivo = DispositivosSalida.salidas(app).firstOrNull { it.id == config.dispositivoId }
+            ?: throw IllegalStateException("El dispositivo elegido (id ${config.dispositivoId}) ya no está conectado")
+
+        // D) pruebas de apertura
+        val combinaciones = Combinaciones.de(config.modo)
+        val resultados = PruebasApertura(dispositivo, ejecutor).correr(
+            combinaciones,
+            alAvanzar = { i, total, c -> estado = EstadoCorrida.Corriendo("D · Pruebas de apertura", i + 1, total, c.etiqueta) },
+            cancelado = { cancelado.get() },
+        )
+        return Escenario(
+            id = (escenarios.maxOfOrNull { it.id } ?: 0) + 1,
+            config = config,
+            nivel = nivel,
+            inicio = inicio,
+            duracionMs = (System.nanoTime() - t0) / 1_000_000,
+            dispositivo = DispositivosSalida.resumen(dispositivo),
+            android = android,
+            pruebas = resultados,
+            completo = resultados.size == combinaciones.size,
+        )
+    }
+}

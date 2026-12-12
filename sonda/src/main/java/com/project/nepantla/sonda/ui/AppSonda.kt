@@ -1,23 +1,44 @@
 package com.project.nepantla.sonda.ui
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import com.project.nepantla.sonda.BuildConfig
+import com.project.nepantla.sonda.EstadoCorrida
+import com.project.nepantla.sonda.Sesion
 
 /** Raíz de la interfaz de la Sonda. */
 @Composable
 fun AppSonda() {
+    val contexto = LocalContext.current
+    var enEscenario by rememberSaveable { mutableStateOf(false) }
+    val estado = Sesion.estado
+    BackHandler(enabled = enEscenario && estado !is EstadoCorrida.Corriendo) { enEscenario = false }
+
     Scaffold { relleno ->
         Column(
             Modifier
@@ -27,17 +48,85 @@ fun AppSonda() {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("Nepantla Sonda ${BuildConfig.VERSION_SONDA}", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                "Mapea el audio del teléfono y genera un informe. No reproduce sonido audible: " +
-                    "todo lo que se escribe en un stream es silencio y no se cambia el volumen.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            TarjetaAcceso()
+            when {
+                estado is EstadoCorrida.Corriendo -> PantallaProgreso(estado)
+                enEscenario -> PantallaEscenario(
+                    alCorrer = { config ->
+                        enEscenario = false
+                        Sesion.correr(contexto, config)
+                    },
+                    alVolver = { enEscenario = false },
+                )
+                else -> Inicio(alNuevoEscenario = { enEscenario = true })
+            }
         }
     }
+}
+
+@Composable
+private fun Inicio(alNuevoEscenario: () -> Unit) {
+    Text("Nepantla Sonda ${BuildConfig.VERSION_SONDA}", style = MaterialTheme.typography.headlineSmall)
+    Text(
+        "${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Text(
+        "Mapea el audio del teléfono y genera un informe. No reproduce sonido audible: " +
+            "todo lo que se escribe en un stream es silencio y no se cambia el volumen.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    TarjetaAcceso()
+
+    (Sesion.estado as? EstadoCorrida.Fallo)?.let {
+        Text("La última corrida falló: ${it.mensaje}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = alNuevoEscenario) { Text(if (Sesion.escenarios.isEmpty()) "Correr un escenario" else "Agregar escenario") }
+        if (Sesion.escenarios.isNotEmpty()) {
+            OutlinedButton(onClick = { Sesion.nuevoInforme() }) { Text("Empezar de nuevo") }
+        }
+    }
+
+    if (Sesion.escenarios.isNotEmpty()) {
+        val politica = Sesion.politica
+        Text("Informe", style = MaterialTheme.typography.titleLarge)
+        if (politica != null) {
+            Text(
+                "Política del fabricante: ${politica.archivos.size} archivos, ${politica.politicas.size} audio_policy_configuration, " +
+                    "${politica.totalMixPorts} mixPorts" + (politica.principal?.let { " · principal $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Text(
+            Sesion.capturas?.let { c -> "Capturas completas: " + c.joinToString { "${it.clave} (${it.ms} ms)" } }
+                ?: "Sin capturas completas de dumpsys (se necesita nivel 2 o 3).",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Sesion.escenarios.forEach { TarjetaEscenario(it) }
+    }
+}
+
+@Composable
+private fun PantallaProgreso(estado: EstadoCorrida.Corriendo) {
+    // La pantalla queda encendida mientras corre la sonda
+    val vista = LocalView.current
+    DisposableEffect(Unit) {
+        vista.keepScreenOn = true
+        onDispose { vista.keepScreenOn = false }
+    }
+    Text("Corriendo la sonda…", style = MaterialTheme.typography.headlineSmall)
+    Text(estado.paso, style = MaterialTheme.typography.titleMedium)
+    if (estado.total > 0) {
+        LinearProgressIndicator(progress = { estado.indice.toFloat() / estado.total }, modifier = Modifier.fillMaxWidth())
+        Text("Prueba ${estado.indice} de ${estado.total}", style = MaterialTheme.typography.bodyMedium)
+        Text(estado.detalle, style = MaterialTheme.typography.bodySmall)
+    } else {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+    }
+    Text(
+        "Solo se escribe silencio. No desconectes el dispositivo de salida mientras corre.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    TextButton(onClick = { Sesion.cancelar() }) { Text("Cancelar") }
 }
