@@ -45,6 +45,10 @@ class ResultadoPrueba(
     /** Cuánto estuvo abierto el stream (ms), desde que se pidió hasta que se cerró. */
     val abiertoMs: Long = 0,
     val captura: CapturaDump? = null,
+    /** ms que se esperó antes de abrir para que Android soltara la salida directa de la prueba anterior. */
+    val esperaPreviaMs: Long = 0,
+    /** Reintentos por AAUDIO_ERROR_INVALID_STATE (la salida directa seguía ocupada). */
+    val reintentos: Int = 0,
     /** Hilo de audio_flinger que atendió el stream (nivel 2/3). */
     val hilo: HiloAudio? = null,
     val veredicto: String = Veredicto.SIN_DATOS,
@@ -69,6 +73,10 @@ class PruebasApertura(
     /** Dumps enteros guardados cuando no se encontró el hilo (se limitan para no llenar el ZIP). */
     private var dumpsSinHilo = 0
 
+    // Última prueba que abrió: cuándo se cerró y a qué tasa (para la espera de liberación)
+    private var ultimoCierreNs = 0L
+    private var ultimaTasa = 0
+
     private val hiloDump: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "sonda-dumpsys").apply { isDaemon = true }
     }
@@ -89,6 +97,11 @@ class PruebasApertura(
                         ApiPrueba.AUDIOTRACK -> probarAudioTrack(i, c)
                     }
                 }.getOrElse { ResultadoPrueba(i, c, dispositivo.id, "error", error = it.toString()) }
+                // Un intento fallido por INVALID_STATE también deja la salida directa ocupada un momento
+                if (r.abrio || r.codigo == AAUDIO_ERROR_INVALID_STATE) {
+                    ultimoCierreNs = System.nanoTime()
+                    ultimaTasa = c.tasa
+                }
                 resultados += conHilo(r)
                 // Pausa para que el sistema suelte la salida antes de la siguiente prueba
                 Thread.sleep(PAUSA_ENTRE_PRUEBAS_MS)
@@ -112,8 +125,20 @@ class PruebasApertura(
         return ResultadoPrueba(
             r.indice, r.combinacion, r.deviceIdPedido, r.resultado, r.error, r.codigo, r.obtenido, r.sesion,
             r.abiertoMs, r.captura?.let { CapturaDump("", it.ms, it.completo, it.conStreamAbierto, it.error) },
-            hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
+            r.esperaPreviaMs, r.reintentos, hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
         )
+    }
+
+    /**
+     * Android tarda en soltar una salida DIRECT después de cerrarla (en el G8, ~614 ms) y
+     * direct_pcm admite una sola abierta: si la prueba anterior y esta pasan de 192 kHz, se
+     * espera hasta [ESPERA_LIBERACION_MS] desde el cierre anterior (lo mismo que hace el motor).
+     */
+    private fun esperarLiberacion(tasa: Int): Long {
+        if (ultimaTasa <= MAX_SIN_DIRECTA || tasa <= MAX_SIN_DIRECTA) return 0
+        val falta = ESPERA_LIBERACION_MS - (System.nanoTime() - ultimoCierreNs) / 1_000_000
+        if (falta > 0) Thread.sleep(falta)
+        return falta.coerceAtLeast(0)
     }
 
     // ---------------------------------------------------------------- AAudio
@@ -122,12 +147,21 @@ class PruebasApertura(
         if (Build.VERSION.SDK_INT < c.formato.apiMinima) {
             return ResultadoPrueba(i, c, dispositivo.id, "no_disponible", error = "${c.formato.nombre} necesita API ${c.formato.apiMinima}")
         }
-        val inicio = System.nanoTime()
-        val r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing!!, c.performance!!, dispositivo.id, 2)
+        val espera = esperarLiberacion(c.tasa)
+        var inicio = System.nanoTime()
+        var r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing!!, c.performance!!, dispositivo.id, 2)
+        // La salida directa sigue ocupada por un stream que se acaba de cerrar: se reintenta como el motor
+        var reintentos = 0
+        while (r[0].toInt() == AAUDIO_ERROR_INVALID_STATE && c.tasa > MAX_SIN_DIRECTA && reintentos < REINTENTOS_DIRECTA) {
+            Thread.sleep(ESPERA_REINTENTO_MS)
+            reintentos++
+            inicio = System.nanoTime()
+            r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing, c.performance, dispositivo.id, 2)
+        }
         if (r[0] < 0) {
             return ResultadoPrueba(
                 i, c, dispositivo.id, "error", error = AAudioNativo.textoResultado(r[0].toInt()),
-                codigo = r[0].toInt(), abiertoMs = msDesde(inicio),
+                codigo = r[0].toInt(), abiertoMs = msDesde(inicio), esperaPreviaMs = espera, reintentos = reintentos,
             )
         }
         val handle = r[1]
@@ -162,7 +196,7 @@ class PruebasApertura(
         }
         return ResultadoPrueba(
             i, c, dispositivo.id, "ok", obtenido = obtenido, sesion = inf.sessionId.takeIf { it > 0 },
-            abiertoMs = abiertoMs, captura = captura,
+            abiertoMs = abiertoMs, captura = captura, esperaPreviaMs = espera, reintentos = reintentos,
         )
     }
 
@@ -172,6 +206,7 @@ class PruebasApertura(
         if (Build.VERSION.SDK_INT < c.formato.apiMinima) {
             return ResultadoPrueba(i, c, dispositivo.id, "no_disponible", error = "${c.formato.nombreEncoding} necesita API ${c.formato.apiMinima}")
         }
+        val espera = esperarLiberacion(c.tasa)
         val inicio = System.nanoTime()
         val canales = AudioFormat.CHANNEL_OUT_STEREO
         val bytesFrame = 2 * when (c.formato) {
@@ -263,6 +298,7 @@ class PruebasApertura(
         return ResultadoPrueba(
             i, c, dispositivo.id, if (error == null) "ok" else "error", error = error, obtenido = obtenido,
             sesion = obtenido?.optInt("sessionId")?.takeIf { it > 0 }, abiertoMs = abiertoMs, captura = captura,
+            esperaPreviaMs = espera,
         )
     }
 
@@ -324,5 +360,12 @@ class PruebasApertura(
         const val MARGEN_CIERRE_MS = 60L
         const val PAUSA_ENTRE_PRUEBAS_MS = 150L
         const val MAX_DUMPS_SIN_HILO = 5
+        /** Por encima de esto Android busca salida directa (G8: direct_pcm). */
+        const val MAX_SIN_DIRECTA = 192_000
+        /** Margen sobre los ~614 ms que tarda el G8 en soltar la salida directa (el motor usa lo mismo). */
+        const val ESPERA_LIBERACION_MS = 1_000L
+        const val REINTENTOS_DIRECTA = 4
+        const val ESPERA_REINTENTO_MS = 250L
+        const val AAUDIO_ERROR_INVALID_STATE = -895
     }
 }

@@ -98,6 +98,8 @@ object InformeJson {
         put("obtenido", r.obtenido ?: JSONObject.NULL)
         put("sesion", r.sesion ?: JSONObject.NULL)
         put("abiertoMs", r.abiertoMs)
+        put("esperaPreviaMs", r.esperaPreviaMs)
+        put("reintentos", r.reintentos)
         put("dump", r.captura?.let { c ->
             JSONObject().apply {
                 put("ms", c.ms)

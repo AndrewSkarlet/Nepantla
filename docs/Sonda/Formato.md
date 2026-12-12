@@ -217,7 +217,7 @@ Dispositivo:
   "obtenido": { "tasa": 384000, "formato": "I32", "canales": 2, "sharing": "SHARED",
                 "performance": "NONE", "deviceId": 41, "framesPerBurst": 7680,
                 "bufferCapacity": 15360, "bufferSize": 15360, "sessionId": 833, "callbacks": 3 },
-  "sesion": 833, "abiertoMs": 412,
+  "sesion": 833, "abiertoMs": 412, "esperaPreviaMs": 0, "reintentos": 0,
   "dump": { "ms": 350, "completo": true, "conStreamAbierto": true, "error": null },
   "hilo": { "nombre": "AudioOut_10D", "tipo": "DIRECT", "ioHandle": 269, "standby": false,
             "tasaHal": 384000, "formatoHal": "AUDIO_FORMAT_PCM_32_BIT", "canales": 2, "framesHal": 15360,
@@ -239,6 +239,8 @@ Dispositivo:
 | `obtenido` | Lo que concedió el sistema. AAudio: `tasa`, `formato`, `canales`, `sharing`, `performance`, `deviceId`, `framesPerBurst`, `bufferCapacity`, `bufferSize`, `sessionId`, `callbacks` (veces que el callback escribió silencio), y `errorInicio`/`errorStream` si hubo. AudioTrack: `minBufferSize` (de `getMinBufferSize`; negativo = la rechazó), `tasa`, `tasaReproduccion`, `formato`, `canales`, `routedDevice` (`{ id, tipoNombre, nombre }` o null), `sessionId`, `bufferSize`, `bufferCapacity`, `underruns`, `performance`. `null` si no abrió (AudioTrack puede traer solo `minBufferSize`). |
 | `sesion` | Id de sesión de audio del stream (para buscarlo en dumpsys). |
 | `abiertoMs` | Cuánto vivió el stream: desde que se pidió hasta que se cerró y liberó. Sin nivel 2/3, menos de 300 ms. Con nivel 2/3 sigue abierto (escribiendo ceros) hasta que dumpsys termina, con tope de 3 s. |
+| `esperaPreviaMs` | Cuánto se esperó antes de abrir para que Android soltara la salida directa de la prueba anterior: si la anterior y esta pasan de 192 kHz, hasta 1 s desde el cierre anterior (en el G8 Android tarda ~614 ms y `direct_pcm` admite una sola salida abierta). |
+| `reintentos` | Veces que AAudio devolvió `AAUDIO_ERROR_INVALID_STATE` a más de 192 kHz y se volvió a intentar (hasta 4, cada 250 ms; igual que el motor). Si sigue fallando, `resultado` es `error`. |
 | `dump` | Solo con nivel 2/3: `dumpsys media.audio_flinger` y las líneas `IOProfile name:` de `dumpsys media.audio_policy`, capturados juntos mientras el stream estaba abierto. `ms` = cuánto tardó dumpsys; `conStreamAbierto` = si terminó antes de cerrar el stream (si es `false`, el stream se cerró por el tope de 3 s antes de que dumpsys acabara). |
 | `hilo` | El hilo de audio_flinger que atendió el stream, o `null`. `tipo` ∈ `MIXER`, `DIRECT`, `OFFLOAD`, `MMAP_PLAYBACK`, `DUPLICATING`, `SPATIALIZER`, `BIT_PERFECT`. `tasaHal`, `formatoHal`, `canales`, `framesHal` y `flagsHal` son los del stream del HAL (no los del cliente). `coincidencia`: `sesion` (se encontró la sesión del stream), `pid` (un track de la Sonda en ese hilo) o `mmap_activo` (no se vio la sesión pero había un hilo MMAP activo: en MMAP compartido el cliente es el servicio de AAudio). `mixPort`: el mixPort de la política que abrió ese hilo (se une por el I/O handle con los outputs abiertos de audio_policy), o `null` si no apareció. |
 | `veredicto` | Ver la tabla de abajo. |
@@ -317,4 +319,5 @@ hilos/e1/p024.txt                        bloque del hilo de cada prueba (pruebas
 
 - Todo lo que se escribe en un stream son ceros (silencio). No se cambia el volumen.
 - Cada stream se cierra y se libera siempre, aunque la prueba falle.
+- La espera previa y los reintentos ocurren sin ningún stream abierto: no cuentan en `abiertoMs`.
 - Sin nivel 2/3, cada prueba dura 300 ms como máximo. Con nivel 2/3, hasta que dumpsys termina, con tope de 3 s.
