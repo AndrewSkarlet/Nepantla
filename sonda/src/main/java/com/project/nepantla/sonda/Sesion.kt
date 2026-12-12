@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.project.nepantla.sonda.acceso.Acceso
 import com.project.nepantla.sonda.acceso.NivelAcceso
+import com.project.nepantla.sonda.informe.InformeGuardado
 import com.project.nepantla.sonda.informe.Resumen
 import com.project.nepantla.sonda.mapeo.ArchivosPolitica
 import com.project.nepantla.sonda.mapeo.DispositivosSalida
@@ -87,6 +88,9 @@ object Sesion {
     var nivelCapturas: NivelAcceso? = null
         private set
 
+    /** Último informe guardado (JSON y ZIP), o null si todavía no se guarda. */
+    var guardado by mutableStateOf<InformeGuardado?>(null)
+
     private val cancelado = AtomicBoolean(false)
 
     val corriendo: Boolean get() = estado is EstadoCorrida.Corriendo
@@ -102,6 +106,7 @@ object Sesion {
         politica = null
         capturas = null
         nivelCapturas = null
+        guardado = null
         fecha = OffsetDateTime.now()
         estado = EstadoCorrida.Inactivo
     }

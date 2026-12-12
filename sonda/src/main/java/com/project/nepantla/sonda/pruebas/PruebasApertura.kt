@@ -174,10 +174,13 @@ class PruebasApertura(
         }
         val inicio = System.nanoTime()
         val canales = AudioFormat.CHANNEL_OUT_STEREO
-        val minimo = AudioTrack.getMinBufferSize(c.tasa, canales, c.formato.encoding)
-        if (minimo <= 0) {
-            return ResultadoPrueba(i, c, dispositivo.id, "error", error = "getMinBufferSize = $minimo", codigo = minimo, abiertoMs = msDesde(inicio))
+        val bytesFrame = 2 * when (c.formato) {
+            FormatoPrueba.I16 -> 2; FormatoPrueba.I24_PACKED -> 3; else -> 4
         }
+        // getMinBufferSize rechaza algunas tasas altas que el AudioTrack sí puede abrir: entonces
+        // se anota y se intenta con un búfer explícito de ~100 ms
+        val minBuffer = AudioTrack.getMinBufferSize(c.tasa, canales, c.formato.encoding)
+        val minimo = if (minBuffer > 0) minBuffer else c.tasa / 10 * bytesFrame
         val track = try {
             AudioTrack.Builder()
                 .setAudioAttributes(
@@ -192,7 +195,10 @@ class PruebasApertura(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } catch (e: Exception) {
-            return ResultadoPrueba(i, c, dispositivo.id, "error", error = e.toString(), abiertoMs = msDesde(inicio))
+            return ResultadoPrueba(
+                i, c, dispositivo.id, "error", error = e.toString(), abiertoMs = msDesde(inicio),
+                obtenido = JSONObject().put("minBufferSize", minBuffer),
+            )
         }
         val parar = AtomicBoolean(false)
         var escritor: Thread? = null
@@ -205,9 +211,6 @@ class PruebasApertura(
                 error = "AudioTrack no se inicializó (estado ${track.state})"
             } else {
                 if (c.preferido == true) track.setPreferredDevice(dispositivo)
-                val bytesFrame = 2 * when (c.formato) {
-                    FormatoPrueba.I16 -> 2; FormatoPrueba.I24_PACKED -> 3; else -> 4
-                }
                 val tam = (minimo / bytesFrame).coerceAtLeast(1) * bytesFrame
                 // Silencio: un búfer de ceros que se escribe una y otra vez
                 val ceros = ByteBuffer.allocateDirect(tam)
@@ -227,6 +230,7 @@ class PruebasApertura(
                 pendiente = sostener(inicio)
                 val ruta = track.routedDevice
                 obtenido = JSONObject().apply {
+                    put("minBufferSize", minBuffer)
                     put("tasa", track.sampleRate)
                     put("tasaReproduccion", track.playbackRate)
                     put("formato", Nombres.codificacion(track.audioFormat))
@@ -289,11 +293,11 @@ class PruebasApertura(
     private fun sostener(inicio: Long): Pendiente? {
         val ej = ejecutor
         if (ej == null) {
-            dormir(TOPE_SIN_SHELL_MS - msDesde(inicio))
+            dormir(TOPE_SIN_SHELL_MS - MARGEN_CIERRE_MS - msDesde(inicio))
             return null
         }
         val futuro = hiloDump.submit<ResultadoComando> { ej.ejecutar(COMANDO_HILOS, TOPE_DUMP_MS) }
-        val resta = (TOPE_CON_SHELL_MS - msDesde(inicio)).coerceAtLeast(1)
+        val resta = (TOPE_CON_SHELL_MS - MARGEN_CIERRE_MS - msDesde(inicio)).coerceAtLeast(1)
         return try {
             Pendiente(null, futuro.get(resta, TimeUnit.MILLISECONDS))
         } catch (_: TimeoutException) {
@@ -314,6 +318,8 @@ class PruebasApertura(
         const val TOPE_SIN_SHELL_MS = 300L
         const val TOPE_CON_SHELL_MS = 3_000L
         const val TOPE_DUMP_MS = 8_000L
+        /** Tiempo que se reserva para detener, cerrar y liberar dentro del tope. */
+        const val MARGEN_CIERRE_MS = 60L
         const val PAUSA_ENTRE_PRUEBAS_MS = 150L
         const val MAX_DUMPS_SIN_HILO = 5
     }

@@ -1,6 +1,9 @@
 package com.project.nepantla.sonda.ui
 
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -30,6 +34,9 @@ import androidx.compose.ui.unit.dp
 import com.project.nepantla.sonda.BuildConfig
 import com.project.nepantla.sonda.EstadoCorrida
 import com.project.nepantla.sonda.Sesion
+import com.project.nepantla.sonda.informe.Guardado
+import com.project.nepantla.sonda.informe.InformeGuardado
+import kotlin.concurrent.thread
 
 /** Raíz de la interfaz de la Sonda. */
 @Composable
@@ -91,6 +98,7 @@ private fun Inicio(alNuevoEscenario: () -> Unit) {
     if (Sesion.escenarios.isNotEmpty()) {
         val politica = Sesion.politica
         Text("Informe", style = MaterialTheme.typography.titleLarge)
+        BarraGuardar()
         if (politica != null) {
             Text(
                 "Política del fabricante: ${politica.archivos.size} archivos, ${politica.politicas.size} audio_policy_configuration, " +
@@ -104,6 +112,45 @@ private fun Inicio(alNuevoEscenario: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
         )
         Sesion.escenarios.forEach { TarjetaEscenario(it) }
+    }
+}
+
+/** Guardar en Descargas/Nepantla Sonda y compartir (JSON + ZIP). */
+@Composable
+private fun BarraGuardar() {
+    val contexto = LocalContext.current
+    var trabajando by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val guardado = Sesion.guardado?.takeIf { it.escenarios == Sesion.escenarios.size }
+
+    fun guardar(despues: (InformeGuardado) -> Unit = {}) {
+        trabajando = true
+        error = null
+        val principal = Handler(Looper.getMainLooper())
+        thread(name = "sonda-guardar") {
+            val r = runCatching { Guardado.guardar(contexto) }
+            principal.post {
+                trabajando = false
+                r.onSuccess { Sesion.guardado = it; despues(it) }
+                    .onFailure { error = it.toString(); Log.e("Sonda", "No se pudo guardar", it) }
+            }
+        }
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(enabled = !trabajando, onClick = { guardar() }) { Text("Guardar en Descargas") }
+        OutlinedButton(enabled = !trabajando, onClick = {
+            if (guardado != null) Guardado.compartir(contexto, guardado) else guardar { Guardado.compartir(contexto, it) }
+        }) { Text("Compartir") }
+    }
+    when {
+        trabajando -> Text("Guardando…", style = MaterialTheme.typography.bodySmall)
+        error != null -> Text("No se pudo guardar: $error", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        guardado != null -> Text(
+            "Guardado en ${guardado.carpetaDescargas}: ${guardado.json.name} (${guardado.json.length() / 1024} KB) y " +
+                "${guardado.zip.name} (${guardado.zip.length() / 1024} KB)",
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
