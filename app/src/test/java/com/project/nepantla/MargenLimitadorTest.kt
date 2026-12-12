@@ -33,7 +33,10 @@ class MargenLimitadorTest {
 
     @Test
     fun textos_del_limitador_y_del_margen() {
-        assertEquals("Sin limitador (no hay remuestreo)", textoMuestrasLimitadas(JSONObject().put("limitador", JSONObject.NULL), null))
+        assertEquals("Sin limitador (sin remuestreo ni ecualizador)", textoMuestrasLimitadas(JSONObject().put("limitador", JSONObject.NULL), null))
+        // Esquema 3 con el limitador del ecualizador: la pista no lo marcaba pero sí contaba
+        assertEquals("Pista: 0 · Sesión: 5202906 · pico antes del limitador +4.47 dBFS",
+            textoMuestrasLimitadas(JSONObject().put("limitador", JSONObject.NULL).put("pico_previo_dbfs", 4.472), JSONObject().put("muestras_limitadas", 5202906)))
         assertEquals("Limitador apagado", textoMuestrasLimitadas(JSONObject().put("limitador", false), null))
         val pista = JSONObject().put("limitador", true).put("muestras_limitadas", 2384).put("pico_previo_dbfs", 1.73)
         assertEquals("Pista: 2384 · Sesión: 3000 · pico antes del limitador +1.73 dBFS",
