@@ -140,7 +140,8 @@ esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo
 - JNI `nativePantallaEcualizador(abierta)`: la app avisa que la pantalla del EQ se abrió (renovar cada
   ~10 s; vale 30 s) o se cerró. Baja el búfer a 200/400 ms.
 - Foto del motor (`estado()`): `"ecualizador": {"version", "activo", "plano", "modo", "bandas",
-  "preamp_automatico", "preamp_db", "pico_db", "frecuencia_referencia", "en_fundido"}`.
+  "preamp_automatico", "preamp_db", "pico_db", "frecuencia_referencia", "detalle", "en_fundido"}`; el
+  informe del motor (esquema 4) lleva ese mismo bloque, `"bit_perfecta"` y `"dsp"` ACTIVO/INACTIVO.
 
 ## Pruebas
 

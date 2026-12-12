@@ -2049,3 +2049,32 @@ fn cambios_de_perfil_seguidos_con_senal_fuerte_no_saturan() {
     assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
     assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"));
 }
+
+// ---------- Informe del motor con el ecualizador (0.13.0, #2.11) ----------
+
+#[test]
+fn el_informe_dice_el_ecualizador_dsp_y_bit_perfecta() {
+    let a = wav(48_000, 30_000, 7, None);
+    let (s, _) = con_ecualizador(EQ_CORTE);
+    let (_reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["version_esquema"], 4);
+    assert_eq!(i["ecualizador"]["activo"], true);
+    assert_eq!(i["ecualizador"]["plano"], false);
+    assert_eq!(i["ecualizador"]["detalle"][0]["tipo"], "PICO");
+    assert_eq!(i["dsp"]["estado"], "ACTIVO");
+    assert_eq!(i["bit_perfecta"], false);
+    // El limitador está por el ecualizador (sin remuestreo): la pista lo dice
+    assert_eq!(i["remuestreo"]["limitador"], true);
+    assert!(i["limitaciones"].as_array().unwrap().iter().all(|l| !l.as_str().unwrap().contains("sin ecualizador")));
+
+    let (s, _) = con_ecualizador(EQ_PLANO);
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["ecualizador"]["plano"], true);
+    assert_eq!(i["dsp"]["estado"], "INACTIVO");
+    assert_eq!(i["bit_perfecta"], true);
+    assert!(i["remuestreo"]["limitador"].is_null());
+}

@@ -216,6 +216,10 @@ pub struct Sesion {
     pub ecualizador: Arc<crate::ecualizador::FuentePerfil>,
     /// Búfer bajo (pantalla del EQ abierta) para el formato que se decodifica, en ms
     bufer_bajo_ms: AtomicU64,
+    /// El ecualizador alteró la pista que se decodifica (para «bit_perfecta» del informe)
+    eq_altero_pista: AtomicBool,
+    /// Token de la pista a la que se refiere `eq_altero_pista`
+    eq_pista: AtomicU64,
     pub backend: Backend,
     pub exclusivo: bool,
     pub remuestreador: Remuestreador,
@@ -302,6 +306,8 @@ impl Sesion {
             id: SIGUIENTE_SESION.fetch_add(1, Relaxed),
             ecualizador,
             bufer_bajo_ms: AtomicU64::new(BUFER_BAJO_MS),
+            eq_altero_pista: AtomicBool::new(false),
+            eq_pista: AtomicU64::new(0),
             backend,
             // El modo exclusivo solo existe en AAudio nativo
             exclusivo: exclusivo && backend == Backend::AAudio,
@@ -822,7 +828,7 @@ impl Sesion {
             "conversiones": conversiones,
             "ganancia": remuestreo.as_ref().and_then(|r| r.ganancia.clone()),
             "remuestreo": remuestreo,
-            "dsp": SeccionDsp::no_implementado(),
+            "dsp": SeccionDsp::de_ecualizador(ecualizador.as_ref()),
             "ecualizador": ecualizador,
             // Búfer que deja el decodificador (1 s, o el bajo con la pantalla del EQ abierta)
             "bufer_objetivo_ms": if self.ecualizador.pantalla_abierta() { self.bufer_bajo_ms.load(Relaxed) } else { 1000 },
@@ -835,10 +841,12 @@ impl Sesion {
     pub fn informe(&self) -> InformeMotor {
         let (f, fs) = self.frecuencias();
         let d = self.datos.lock().ok();
-        let (origen, pcm, salida, conversiones, errores, extra, motivo, remuestreo) = match d {
-            Some(d) => (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.errores.clone(), d.limitaciones_extra.clone(), d.motivo.clone(), d.remuestreo.clone()),
-            None => (None, None, None, vec![], vec![], vec![], None, None),
+        let (origen, pcm, salida, conversiones, errores, extra, motivo, remuestreo, ecualizador) = match d {
+            Some(d) => (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.errores.clone(), d.limitaciones_extra.clone(), d.motivo.clone(), d.remuestreo.clone(), d.ecualizador.clone()),
+            None => (None, None, None, vec![], vec![], vec![], None, None, None),
         };
+        // Sin remuestreo del motor y sin que el ecualizador tocara la pista que se decodifica
+        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && !self.eq_altero_pista.load(Relaxed));
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
         let fin = self.fin_ms.load(Relaxed);
@@ -856,7 +864,9 @@ impl Sesion {
             pcm,
             conversiones_aplicadas: conversiones,
             remuestreo,
-            dsp: SeccionDsp::no_implementado(),
+            dsp: SeccionDsp::de_ecualizador(ecualizador.as_ref()),
+            ecualizador,
+            bit_perfecta,
             salida,
             dac: informe::SeccionDac::no_verificado(),
             metricas: self.metricas.foto(f, fs, self.capacidad()),
@@ -1545,6 +1555,7 @@ impl Nivelador {
             self.limitador = Some(crate::limitador::Limitador::nuevo(self.destino));
             self.limitado.reserve(16384);
             self.limitador_por_eq = true;
+            s.con_remuestreo_de(self.token, |r| r.limitador = Some(true));
         }
         // El EQ se apagó y el limitador era solo suyo: entrega su anticipación y sale de la cadena
         // (si no, seguiría tocando los picos de una pista que vuelve a ser bit-perfect)
@@ -1651,12 +1662,20 @@ fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos:
             s.con_datos(|d| d.ecualizador = Some(r));
         }
     }
-    eq.procesar_con_marca(datos)
+    let (datos, ecualizado) = eq.procesar_con_marca(datos);
+    if ecualizado {
+        s.eq_altero_pista.store(true, Relaxed);
+    }
+    (datos, ecualizado)
 }
 
 /// Decodifica UNA pista hacia el búfer (con su remuestreador) y vacía su filtro al final
 fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut SalidaAbierta, vigia: &mut Vigia, umbral: usize) -> FinDecodificacion {
     s.bufer_bajo_ms.store(bufer_bajo_ms_de(p.info.codec.as_deref()), Relaxed);
+    // Una búsqueda vuelve a decodificar la misma pista: lo que ya la alteró sigue contando
+    if s.token_decodificando.load(Relaxed) != s.eq_pista.swap(p.token, Relaxed) {
+        s.eq_altero_pista.store(false, Relaxed);
+    }
     let mut estereo: Vec<f64> = Vec::with_capacity(8192);
     let mut convertido: Vec<f64> = Vec::with_capacity(16384);
     let mut error_conversion: Option<String> = None;
@@ -1670,6 +1689,10 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
         Some(n) => n,
         None => Nivelador::nuevo(p, salida.eq.altera()),
     };
+    // El limitador también puede estar por el ecualizador (sin remuestreo): que la pista lo diga
+    if nivelador.limitador.is_some() {
+        s.con_remuestreo_de(p.token, |r| r.limitador = Some(true));
+    }
     // Al buscar se rehace con el MISMO remuestreador que eligió la pista (el plan de la
     // ruta directa puede usar SoXR aunque la sesión no lo pidiera)
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, p.remuestreo.solicitado);
