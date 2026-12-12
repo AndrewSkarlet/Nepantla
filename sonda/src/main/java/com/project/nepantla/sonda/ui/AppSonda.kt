@@ -37,6 +37,7 @@ fun AppSonda() {
                     "todo lo que se escribe en un stream es silencio y no se cambia el volumen.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            TarjetaAcceso()
         }
     }
 }
