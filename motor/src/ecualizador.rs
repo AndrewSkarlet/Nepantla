@@ -1,0 +1,1197 @@
+//! Ecualizador v1 de Nepantla Core (0.13.0, bloque 2).
+//!
+//! Biquads RBJ (Audio EQ Cookbook) en f64, forma directa transpuesta II, en cascada. Un solo
+//! motor para los dos modos: el gráfico (bandas fijas de pico) y el paramétrico (hasta
+//! `MAX_BANDAS_PARAMETRICO` bandas con tipo, frecuencia, Q y ganancia). El formato del
+//! perfil v1 está documentado en `motor/ECUALIZADOR.md`.
+//!
+//! Va DESPUÉS del remuestreador y antes del limitador y del paso a entero, a la frecuencia
+//! de salida: todas las pistas de una cadena gapless salen a esa frecuencia, así que los
+//! coeficientes no cambian entre pistas y el estado de los filtros sigue de una a otra sin
+//! clics. Vive con la salida (no con la pista): si la frecuencia de salida cambia, la salida
+//! se reabre (no hay gapless) y el ecualizador se crea de nuevo.
+//!
+//! - Apagado o plano: `procesar` devuelve la entrada tal cual (cero costo, muestras intactas).
+//! - Cambios de ganancia, frecuencia, Q y preamp: rampa de parámetros de `FUNDIDO_MS`; los
+//!   coeficientes se recalculan cada `BLOQUE_COEF` frames y el preamp por muestra.
+//! - Cambios de estructura (tipos, número de bandas, modo) y encender o apagar: fundido
+//!   cruzado de `FUNDIDO_MS` entre la cadena vieja (o la señal seca) y la nueva.
+//! - Preamp automático: −máx(0, pico de |H(f)| de toda la cascada); manual: el valor pedido.
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// Versión del formato de perfil que entiende este motor
+pub const VERSION_PERFIL: u32 = 1;
+pub const MAX_BANDAS_PARAMETRICO: usize = 16;
+/// Rampas de parámetros y fundidos cruzados
+pub const FUNDIDO_MS: f64 = 30.0;
+/// Cada cuántos frames se recalculan los coeficientes durante una rampa
+const BLOQUE_COEF: usize = 32;
+
+pub const FRECUENCIA_MIN_HZ: f64 = 20.0;
+pub const FRECUENCIA_MAX_HZ: f64 = 20_000.0;
+pub const Q_MIN: f64 = 0.1;
+pub const Q_MAX: f64 = 10.0;
+pub const Q_MAX_NOTCH: f64 = 30.0;
+/// Pendiente S de los shelves (RBJ): 1 = la más empinada sin sobrepaso
+pub const PENDIENTE_MIN: f64 = 0.1;
+pub const PENDIENTE_MAX: f64 = 1.0;
+pub const GANANCIA_GRAFICO_DB: f64 = 12.0;
+pub const GANANCIA_PARAMETRICO_DB: f64 = 15.0;
+pub const PREAMP_MIN_DB: f64 = -24.0;
+pub const PREAMP_MAX_DB: f64 = 12.0;
+/// En tiempo de ejecución ninguna frecuencia pasa de esta fracción de la de muestreo
+const LIMITE_NYQUIST: f64 = 0.45;
+/// Estados de filtro por debajo de esto pasan a cero (evita números subnormales en silencio)
+const UMBRAL_DESNORMAL: f64 = 1e-30;
+
+// ---------- Tipos de filtro ----------
+
+/// Tipos del modo paramétrico. Pensados para que un importador de Equalizer APO / AutoEq
+/// se mapee directo (ver `codigo_apo` y la tabla de `ECUALIZADOR.md`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TipoFiltro {
+    /// Pico (campana). APO: PK
+    Pico,
+    /// Shelf bajo con Q o pendiente. APO: LSC (RBJ con frecuencia de esquina y Q)
+    ShelfBajo,
+    /// Shelf alto con Q o pendiente. APO: HSC
+    ShelfAlto,
+    /// Paso bajo de 2.º orden. APO: LPQ (LP = LPQ con Q 0.7071)
+    PasoBajo,
+    /// Paso alto de 2.º orden. APO: HPQ (HP = HPQ con Q 0.7071)
+    PasoAlto,
+    /// Paso banda, pico de 0 dB. APO: BP
+    PasoBanda,
+    /// Notch. APO: NO
+    Notch,
+    /// Paso todo (solo fase). APO: AP
+    PasoTodo,
+}
+
+impl TipoFiltro {
+    pub const TODOS: [TipoFiltro; 8] = [
+        TipoFiltro::Pico, TipoFiltro::ShelfBajo, TipoFiltro::ShelfAlto, TipoFiltro::PasoBajo,
+        TipoFiltro::PasoAlto, TipoFiltro::PasoBanda, TipoFiltro::Notch, TipoFiltro::PasoTodo,
+    ];
+
+    /// Código del filtro en Equalizer APO (el que escribe AutoEq)
+    pub fn codigo_apo(self) -> &'static str {
+        match self {
+            TipoFiltro::Pico => "PK",
+            TipoFiltro::ShelfBajo => "LSC",
+            TipoFiltro::ShelfAlto => "HSC",
+            TipoFiltro::PasoBajo => "LPQ",
+            TipoFiltro::PasoAlto => "HPQ",
+            TipoFiltro::PasoBanda => "BP",
+            TipoFiltro::Notch => "NO",
+            TipoFiltro::PasoTodo => "AP",
+        }
+    }
+
+    /// Lo contrario de `codigo_apo` (para el futuro importador). LP y HP sin Q son LPQ/HPQ
+    /// con Q 0.7071 (los resuelve el importador).
+    pub fn desde_codigo_apo(codigo: &str) -> Option<TipoFiltro> {
+        TipoFiltro::TODOS.into_iter().find(|t| t.codigo_apo().eq_ignore_ascii_case(codigo))
+    }
+
+    /// ¿La banda tiene ganancia? (en los demás la ganancia no se usa)
+    pub fn usa_ganancia(self) -> bool {
+        matches!(self, TipoFiltro::Pico | TipoFiltro::ShelfBajo | TipoFiltro::ShelfAlto)
+    }
+
+    pub fn es_shelf(self) -> bool {
+        matches!(self, TipoFiltro::ShelfBajo | TipoFiltro::ShelfAlto)
+    }
+
+    fn q_max(self) -> f64 {
+        if self == TipoFiltro::Notch { Q_MAX_NOTCH } else { Q_MAX }
+    }
+}
+
+// ---------- Perfil ----------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, serde::Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Modo {
+    Grafico,
+    Parametrico,
+}
+
+/// Preamp: automático (headroom según el pico de la respuesta) o manual
+#[derive(Clone, Copy, Debug, PartialEq, Default, Deserialize)]
+#[serde(tag = "modo", rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Preamp {
+    #[default]
+    Automatico,
+    Manual { db: f64 },
+}
+
+/// Una banda ya validada
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Banda {
+    pub tipo: TipoFiltro,
+    pub frecuencia_hz: f64,
+    pub q: f64,
+    /// Solo shelves: pendiente S en lugar de Q (si viene, manda sobre Q)
+    pub pendiente: Option<f64>,
+    pub ganancia_db: f64,
+}
+
+impl Banda {
+    /// ¿Esta banda no cambia nada? (shelf o pico a 0 dB). Paso todo NO lo es: cambia la fase.
+    pub fn es_identidad(&self) -> bool {
+        self.tipo.usa_ganancia() && self.ganancia_db == 0.0
+    }
+}
+
+/// Perfil v1 ya validado: solo las bandas que suenan en el modo elegido
+#[derive(Clone, Debug, PartialEq)]
+pub struct Perfil {
+    pub activo: bool,
+    pub modo: Modo,
+    pub preamp: Preamp,
+    pub bandas: Vec<Banda>,
+}
+
+impl Perfil {
+    /// Apagado, o nada que cambie las muestras: el ecualizador se salta por completo
+    pub fn plano(&self) -> bool {
+        if !self.activo {
+            return true;
+        }
+        let preamp_cero = match self.preamp {
+            Preamp::Automatico => true, // con todas las bandas en identidad, el automático es 0 dB
+            Preamp::Manual { db } => db == 0.0,
+        };
+        preamp_cero && self.bandas.iter().all(Banda::es_identidad)
+    }
+
+    /// Preamp que se aplica a la frecuencia de muestreo `fs` (dB)
+    pub fn preamp_db(&self, fs: f64) -> f64 {
+        match self.preamp {
+            Preamp::Automatico => -pico_db(&self.bandas, fs).max(0.0),
+            Preamp::Manual { db } => db,
+        }
+    }
+
+    /// Resumen para la app y la foto del motor
+    pub fn resumen(&self, fs: f64) -> Value {
+        json!({
+            "version": VERSION_PERFIL,
+            "activo": self.activo,
+            "plano": self.plano(),
+            "modo": self.modo,
+            "bandas": self.bandas.len(),
+            "preamp_automatico": self.preamp == Preamp::Automatico,
+            "preamp_db": redondear(self.preamp_db(fs)),
+            "pico_db": redondear(pico_db(&self.bandas, fs)),
+            "frecuencia_referencia": fs as u32,
+        })
+    }
+}
+
+fn redondear(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+
+/// Error al leer un perfil (nada se aplica)
+#[derive(Clone, Debug, PartialEq)]
+pub struct ErrorPerfil {
+    pub codigo: &'static str,
+    pub mensaje: String,
+}
+
+impl ErrorPerfil {
+    fn nuevo(codigo: &'static str, mensaje: impl Into<String>) -> Self {
+        Self { codigo, mensaje: mensaje.into() }
+    }
+    pub fn a_json(&self) -> Value {
+        json!({"error": {"codigo": self.codigo, "mensaje": self.mensaje}})
+    }
+}
+
+#[derive(Deserialize)]
+struct PerfilCrudo {
+    #[serde(default = "verdadero")]
+    activo: bool,
+    modo: Modo,
+    #[serde(default)]
+    preamp: Preamp,
+    grafico: Option<GraficoCrudo>,
+    parametrico: Option<ParametricoCrudo>,
+}
+
+#[derive(Deserialize)]
+struct GraficoCrudo {
+    ganancias_db: Vec<f64>,
+}
+
+#[derive(Deserialize)]
+struct ParametricoCrudo {
+    bandas: Vec<BandaCruda>,
+}
+
+#[derive(Deserialize)]
+struct BandaCruda {
+    tipo: TipoFiltro,
+    frecuencia_hz: f64,
+    #[serde(default = "q_butterworth")]
+    q: f64,
+    pendiente: Option<f64>,
+    #[serde(default)]
+    ganancia_db: f64,
+    #[serde(default = "verdadero")]
+    activa: bool,
+}
+
+fn verdadero() -> bool {
+    true
+}
+
+fn q_butterworth() -> f64 {
+    std::f64::consts::FRAC_1_SQRT_2
+}
+
+/// Centros del modo gráfico según el número de bandas. El número sale de la longitud de
+/// `ganancias_db`, así que ofrecer 15 (2/3 de octava) o 31 (1/3 de octava) es agregar su
+/// tabla aquí; el resto del motor no cambia. v1: solo 10 (una octava).
+pub fn tabla_grafico(bandas: usize) -> Option<(Vec<f64>, f64)> {
+    match bandas {
+        // 31.25 Hz … 16 kHz, octavas exactas desde 1 kHz; Q de una octava = √2 / (2 − 1)
+        10 => Some(((0..10).map(|k| 1000.0 * 2f64.powi(k - 5)).collect(), std::f64::consts::SQRT_2)),
+        _ => None,
+    }
+}
+
+fn en_rango(nombre: &str, valor: f64, min: f64, max: f64) -> Result<f64, ErrorPerfil> {
+    if valor.is_finite() && valor >= min && valor <= max {
+        Ok(valor)
+    } else {
+        Err(ErrorPerfil::nuevo("FUERA_DE_RANGO", format!("{nombre} = {valor} fuera de [{min}, {max}]")))
+    }
+}
+
+/// Lee un perfil v1. Vacío = sin ecualizador. Los campos desconocidos se ignoran; una versión
+/// desconocida o un valor fuera de rango es un error (no se ajusta en silencio).
+pub fn leer_perfil(texto: &str) -> Result<Option<Perfil>, ErrorPerfil> {
+    if texto.trim().is_empty() {
+        return Ok(None);
+    }
+    let v: Value = serde_json::from_str(texto).map_err(|e| ErrorPerfil::nuevo("JSON_INVALIDO", e.to_string()))?;
+    match v.get("version").and_then(Value::as_u64) {
+        Some(n) if n == VERSION_PERFIL as u64 => {}
+        Some(n) => return Err(ErrorPerfil::nuevo("VERSION_DESCONOCIDA", format!("Perfil versión {n}; este motor entiende la {VERSION_PERFIL}"))),
+        None => return Err(ErrorPerfil::nuevo("SIN_VERSION", "El perfil no dice su versión")),
+    }
+    let c: PerfilCrudo = serde_json::from_value(v).map_err(|e| ErrorPerfil::nuevo("PERFIL_INVALIDO", e.to_string()))?;
+    if let Preamp::Manual { db } = c.preamp {
+        en_rango("preamp.db", db, PREAMP_MIN_DB, PREAMP_MAX_DB)?;
+    }
+    let bandas = match c.modo {
+        Modo::Grafico => {
+            let g = c.grafico.ok_or_else(|| ErrorPerfil::nuevo("FALTA_SECCION", "modo GRAFICO sin la sección «grafico»"))?;
+            let (centros, q) = tabla_grafico(g.ganancias_db.len()).ok_or_else(|| ErrorPerfil::nuevo("BANDAS_NO_ADMITIDAS",
+                format!("El gráfico tiene {} bandas; v1 admite 10", g.ganancias_db.len())))?;
+            centros.into_iter().zip(g.ganancias_db).map(|(f, db)| {
+                Ok(Banda { tipo: TipoFiltro::Pico, frecuencia_hz: f, q, pendiente: None,
+                    ganancia_db: en_rango("ganancias_db", db, -GANANCIA_GRAFICO_DB, GANANCIA_GRAFICO_DB)? })
+            }).collect::<Result<Vec<_>, _>>()?
+        }
+        Modo::Parametrico => {
+            let p = c.parametrico.ok_or_else(|| ErrorPerfil::nuevo("FALTA_SECCION", "modo PARAMETRICO sin la sección «parametrico»"))?;
+            if p.bandas.len() > MAX_BANDAS_PARAMETRICO {
+                return Err(ErrorPerfil::nuevo("DEMASIADAS_BANDAS", format!("{} bandas; el máximo es {MAX_BANDAS_PARAMETRICO}", p.bandas.len())));
+            }
+            let mut v = Vec::new();
+            for b in p.bandas {
+                let frecuencia_hz = en_rango("frecuencia_hz", b.frecuencia_hz, FRECUENCIA_MIN_HZ, FRECUENCIA_MAX_HZ)?;
+                let q = en_rango("q", b.q, Q_MIN, b.tipo.q_max())?;
+                let pendiente = match b.pendiente {
+                    Some(_) if !b.tipo.es_shelf() => return Err(ErrorPerfil::nuevo("FUERA_DE_RANGO", "pendiente solo existe en los shelves")),
+                    Some(s) => Some(en_rango("pendiente", s, PENDIENTE_MIN, PENDIENTE_MAX)?),
+                    None => None,
+                };
+                let ganancia_db = if b.tipo.usa_ganancia() {
+                    en_rango("ganancia_db", b.ganancia_db, -GANANCIA_PARAMETRICO_DB, GANANCIA_PARAMETRICO_DB)?
+                } else {
+                    0.0
+                };
+                // Las inactivas se validan (el perfil debe ser correcto) pero no suenan
+                if b.activa {
+                    v.push(Banda { tipo: b.tipo, frecuencia_hz, q, pendiente, ganancia_db });
+                }
+            }
+            v
+        }
+    };
+    Ok(Some(Perfil { activo: c.activo, modo: c.modo, preamp: c.preamp, bandas }))
+}
+
+// ---------- Coeficientes y respuesta ----------
+
+/// Biquad normalizado (a0 = 1)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Coef {
+    pub b0: f64,
+    pub b1: f64,
+    pub b2: f64,
+    pub a1: f64,
+    pub a2: f64,
+}
+
+impl Coef {
+    pub const IDENTIDAD: Coef = Coef { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 };
+
+    /// RBJ Audio EQ Cookbook a la frecuencia de muestreo `fs`
+    pub fn de(b: &Banda, fs: f64) -> Coef {
+        let f = b.frecuencia_hz.clamp(1.0, fs * LIMITE_NYQUIST);
+        let w0 = 2.0 * std::f64::consts::PI * f / fs;
+        let (sen, cos) = w0.sin_cos();
+        let a = 10f64.powf(b.ganancia_db / 40.0);
+        let alfa = match (b.tipo.es_shelf(), b.pendiente) {
+            (true, Some(s)) => sen / 2.0 * ((a + 1.0 / a) * (1.0 / s - 1.0) + 2.0).max(0.0).sqrt(),
+            _ => sen / (2.0 * b.q),
+        };
+        let (b0, b1, b2, a0, a1, a2) = match b.tipo {
+            TipoFiltro::Pico => (1.0 + alfa * a, -2.0 * cos, 1.0 - alfa * a, 1.0 + alfa / a, -2.0 * cos, 1.0 - alfa / a),
+            TipoFiltro::ShelfBajo => {
+                let r = 2.0 * a.sqrt() * alfa;
+                (a * ((a + 1.0) - (a - 1.0) * cos + r), 2.0 * a * ((a - 1.0) - (a + 1.0) * cos), a * ((a + 1.0) - (a - 1.0) * cos - r),
+                 (a + 1.0) + (a - 1.0) * cos + r, -2.0 * ((a - 1.0) + (a + 1.0) * cos), (a + 1.0) + (a - 1.0) * cos - r)
+            }
+            TipoFiltro::ShelfAlto => {
+                let r = 2.0 * a.sqrt() * alfa;
+                (a * ((a + 1.0) + (a - 1.0) * cos + r), -2.0 * a * ((a - 1.0) + (a + 1.0) * cos), a * ((a + 1.0) + (a - 1.0) * cos - r),
+                 (a + 1.0) - (a - 1.0) * cos + r, 2.0 * ((a - 1.0) - (a + 1.0) * cos), (a + 1.0) - (a - 1.0) * cos - r)
+            }
+            TipoFiltro::PasoBajo => ((1.0 - cos) / 2.0, 1.0 - cos, (1.0 - cos) / 2.0, 1.0 + alfa, -2.0 * cos, 1.0 - alfa),
+            TipoFiltro::PasoAlto => ((1.0 + cos) / 2.0, -(1.0 + cos), (1.0 + cos) / 2.0, 1.0 + alfa, -2.0 * cos, 1.0 - alfa),
+            TipoFiltro::PasoBanda => (alfa, 0.0, -alfa, 1.0 + alfa, -2.0 * cos, 1.0 - alfa),
+            TipoFiltro::Notch => (1.0, -2.0 * cos, 1.0, 1.0 + alfa, -2.0 * cos, 1.0 - alfa),
+            TipoFiltro::PasoTodo => (1.0 - alfa, -2.0 * cos, 1.0 + alfa, 1.0 + alfa, -2.0 * cos, 1.0 - alfa),
+        };
+        Coef { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 }
+    }
+
+    /// |H(e^jω)| a la frecuencia `f`
+    pub fn magnitud(&self, f: f64, fs: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * f / fs;
+        let (s1, c1) = w.sin_cos();
+        let (s2, c2) = (2.0 * w).sin_cos();
+        // e^{-jω} = c1 − j s1
+        let (nr, ni) = (self.b0 + self.b1 * c1 + self.b2 * c2, -(self.b1 * s1 + self.b2 * s2));
+        let (dr, di) = (1.0 + self.a1 * c1 + self.a2 * c2, -(self.a1 * s1 + self.a2 * s2));
+        ((nr * nr + ni * ni) / (dr * dr + di * di)).sqrt()
+    }
+
+    /// Polos dentro del círculo unidad (triángulo de estabilidad de un biquad)
+    pub fn estable(&self) -> bool {
+        self.a2.abs() < 1.0 && self.a1.abs() < 1.0 + self.a2
+    }
+}
+
+fn a_db(x: f64) -> f64 {
+    20.0 * x.max(1e-300).log10()
+}
+
+/// Respuesta de la cascada en dB (sin preamp)
+pub fn respuesta_db(bandas: &[Banda], fs: f64, f: f64) -> f64 {
+    bandas.iter().map(|b| a_db(Coef::de(b, fs).magnitud(f, fs))).sum()
+}
+
+/// Pico de la respuesta de la cascada (dB, sin preamp) entre 10 Hz y 0.49·fs: 512 puntos
+/// logarítmicos más los centros de las bandas (donde caen los picos de cada una)
+pub fn pico_db(bandas: &[Banda], fs: f64) -> f64 {
+    if bandas.is_empty() {
+        return 0.0;
+    }
+    let coefs: Vec<Coef> = bandas.iter().map(|b| Coef::de(b, fs)).collect();
+    let (lo, hi) = (10f64.ln(), (fs * 0.49).ln());
+    let rejilla = (0..512).map(|i| (lo + (hi - lo) * i as f64 / 511.0).exp());
+    let centros = bandas.iter().map(|b| b.frecuencia_hz.clamp(1.0, fs * LIMITE_NYQUIST));
+    rejilla.chain(centros)
+        .map(|f| coefs.iter().map(|c| a_db(c.magnitud(f, fs))).sum::<f64>())
+        .fold(f64::NEG_INFINITY, f64::max)
+}
+
+// ---------- Fuente del perfil (lo que manda la app) ----------
+
+/// De dónde lee el ecualizador de la cadena su perfil. En el motor es una sola para todo el
+/// proceso (`fuente_global`); las pruebas usan la suya para no pisarse entre hilos.
+pub struct FuentePerfil {
+    generacion: AtomicU64,
+    perfil: Mutex<Option<Arc<Perfil>>>,
+}
+
+impl FuentePerfil {
+    pub fn nueva() -> Arc<Self> {
+        Arc::new(Self { generacion: AtomicU64::new(0), perfil: Mutex::new(None) })
+    }
+
+    pub fn fijar(&self, perfil: Option<Perfil>) {
+        if let Ok(mut p) = self.perfil.lock() {
+            *p = perfil.map(Arc::new);
+            self.generacion.fetch_add(1, Relaxed);
+        }
+    }
+
+    pub fn leer(&self) -> (u64, Option<Arc<Perfil>>) {
+        match self.perfil.lock() {
+            Ok(p) => (self.generacion.load(Relaxed), p.clone()),
+            Err(_) => (self.generacion.load(Relaxed), None),
+        }
+    }
+
+    fn generacion(&self) -> u64 {
+        self.generacion.load(Relaxed)
+    }
+}
+
+pub fn fuente_global() -> Arc<FuentePerfil> {
+    static GLOBAL: OnceLock<Arc<FuentePerfil>> = OnceLock::new();
+    GLOBAL.get_or_init(FuentePerfil::nueva).clone()
+}
+
+/// Frecuencia de salida de la última cadena (para el resumen que se devuelve a la app)
+static ULTIMA_FRECUENCIA: AtomicU64 = AtomicU64::new(48_000);
+
+/// Lo que llama la app (por JNI): lee, valida y aplica el perfil. Devuelve el resumen o el error.
+pub fn fijar_global(texto: &str) -> Value {
+    match leer_perfil(texto) {
+        Ok(p) => {
+            let fs = ULTIMA_FRECUENCIA.load(Relaxed) as f64;
+            let resumen = p.as_ref().map(|p| p.resumen(fs)).unwrap_or_else(|| json!({"activo": false, "plano": true}));
+            fuente_global().fijar(p);
+            json!({"ok": true, "ecualizador": resumen})
+        }
+        Err(e) => e.a_json(),
+    }
+}
+
+/// La pantalla del ecualizador está abierta (la app lo avisa). Reservado para el búfer
+/// adaptable; por ahora solo se guarda.
+static PANTALLA_ABIERTA: AtomicBool = AtomicBool::new(false);
+
+pub fn fijar_pantalla_abierta(abierta: bool) {
+    PANTALLA_ABIERTA.store(abierta, Relaxed);
+}
+
+pub fn pantalla_abierta() -> bool {
+    PANTALLA_ABIERTA.load(Relaxed)
+}
+
+// ---------- Procesamiento ----------
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Parametros {
+    f: f64,
+    q: f64,
+    s: Option<f64>,
+    g: f64,
+}
+
+impl Parametros {
+    fn de(b: &Banda) -> Self {
+        Self { f: b.frecuencia_hz, q: b.q, s: b.pendiente, g: b.ganancia_db }
+    }
+
+    /// Frecuencia, Q y pendiente en escala logarítmica; ganancia en dB lineal
+    fn interpolar(a: &Self, b: &Self, t: f64) -> Self {
+        let log = |x: f64, y: f64| (x.ln() + (y.ln() - x.ln()) * t).exp();
+        Self {
+            f: log(a.f, b.f),
+            q: log(a.q, b.q),
+            s: match (a.s, b.s) { (Some(x), Some(y)) => Some(log(x, y)), (_, y) => y },
+            g: a.g + (b.g - a.g) * t,
+        }
+    }
+}
+
+struct Etapa {
+    tipo: TipoFiltro,
+    desde: Parametros,
+    hacia: Parametros,
+    coef: Coef,
+    /// TDF-II: (s1, s2) por canal
+    estado: Vec<[f64; 2]>,
+}
+
+impl Etapa {
+    fn coef_de(&self, p: &Parametros, fs: f64) -> Coef {
+        Coef::de(&Banda { tipo: self.tipo, frecuencia_hz: p.f, q: p.q, pendiente: p.s, ganancia_db: p.g }, fs)
+    }
+
+    /// Filtra en el lugar un trozo entrelazado de `canales` canales
+    fn procesar(&mut self, trozo: &mut [f64], canales: usize) {
+        let Coef { b0, b1, b2, a1, a2 } = self.coef;
+        for (ch, z) in self.estado.iter_mut().enumerate() {
+            let (mut s1, mut s2) = (z[0], z[1]);
+            for x in trozo.iter_mut().skip(ch).step_by(canales) {
+                let entrada = *x;
+                let y = b0 * entrada + s1;
+                s1 = b1 * entrada - a1 * y + s2;
+                s2 = b2 * entrada - a2 * y;
+                *x = y;
+            }
+            z[0] = if s1.abs() < UMBRAL_DESNORMAL { 0.0 } else { s1 };
+            z[1] = if s2.abs() < UMBRAL_DESNORMAL { 0.0 } else { s2 };
+        }
+    }
+}
+
+/// Un perfil compilado a una frecuencia de muestreo, con su estado y su rampa
+struct Cadena {
+    fs: f64,
+    canales: usize,
+    etapas: Vec<Etapa>,
+    /// Preamp lineal al empezar y al terminar la rampa, y el que suena
+    preamp_desde: f64,
+    preamp_hacia: f64,
+    preamp: f64,
+    /// Rampa en bloques de `BLOQUE_COEF` frames (0 = sin rampa)
+    paso: usize,
+    pasos: usize,
+}
+
+impl Cadena {
+    fn nueva(perfil: &Perfil, fs: f64, canales: usize) -> Self {
+        let preamp = 10f64.powf(perfil.preamp_db(fs) / 20.0);
+        let etapas = perfil.bandas.iter().map(|b| {
+            let p = Parametros::de(b);
+            Etapa { tipo: b.tipo, desde: p, hacia: p, coef: Coef::de(b, fs), estado: vec![[0.0; 2]; canales] }
+        }).collect();
+        Self { fs, canales, etapas, preamp_desde: preamp, preamp_hacia: preamp, preamp, paso: 0, pasos: 0 }
+    }
+
+    /// Mismos tipos en el mismo orden (y la misma forma de los shelves): se puede ir por rampa
+    fn misma_estructura(&self, perfil: &Perfil) -> bool {
+        self.etapas.len() == perfil.bandas.len()
+            && self.etapas.iter().zip(&perfil.bandas).all(|(e, b)| e.tipo == b.tipo && e.hacia.s.is_some() == b.pendiente.is_some())
+    }
+
+    /// Rampa desde lo que suena ahora hacia `perfil` (misma estructura)
+    fn redirigir(&mut self, perfil: &Perfil) {
+        let t = self.avance();
+        for (e, b) in self.etapas.iter_mut().zip(&perfil.bandas) {
+            e.desde = Parametros::interpolar(&e.desde, &e.hacia, t);
+            e.hacia = Parametros::de(b);
+        }
+        self.preamp_desde = self.preamp;
+        self.preamp_hacia = 10f64.powf(perfil.preamp_db(self.fs) / 20.0);
+        self.paso = 0;
+        self.pasos = ((FUNDIDO_MS / 1000.0 * self.fs) / BLOQUE_COEF as f64).ceil().max(1.0) as usize;
+    }
+
+    fn avance(&self) -> f64 {
+        if self.pasos == 0 { 1.0 } else { self.paso as f64 / self.pasos as f64 }
+    }
+
+    fn reiniciar_estado(&mut self) {
+        for e in &mut self.etapas {
+            e.estado.iter_mut().for_each(|z| *z = [0.0; 2]);
+        }
+    }
+
+    /// Filtra en el lugar
+    fn procesar(&mut self, datos: &mut [f64]) {
+        let c = self.canales;
+        for trozo in datos.chunks_mut(BLOQUE_COEF * c) {
+            let frames = trozo.len() / c;
+            let g0 = self.preamp;
+            if self.pasos > 0 {
+                self.paso += 1;
+                let t = self.avance();
+                let fs = self.fs;
+                for e in &mut self.etapas {
+                    let p = Parametros::interpolar(&e.desde, &e.hacia, t);
+                    e.coef = e.coef_de(&p, fs);
+                }
+                self.preamp = self.preamp_desde + (self.preamp_hacia - self.preamp_desde) * t;
+                if self.paso >= self.pasos {
+                    // Rampa terminada: exactamente el objetivo
+                    for e in &mut self.etapas {
+                        e.desde = e.hacia;
+                    }
+                    self.preamp = self.preamp_hacia;
+                    self.preamp_desde = self.preamp_hacia;
+                    self.paso = 0;
+                    self.pasos = 0;
+                }
+            }
+            // Preamp por muestra (sin escalones) dentro del bloque
+            let g1 = self.preamp;
+            if g0 == g1 {
+                if g0 != 1.0 {
+                    trozo.iter_mut().for_each(|x| *x *= g0);
+                }
+            } else {
+                for (k, frame) in trozo.chunks_mut(c).enumerate() {
+                    let g = g0 + (g1 - g0) * (k + 1) as f64 / frames as f64;
+                    frame.iter_mut().for_each(|x| *x *= g);
+                }
+            }
+            for e in &mut self.etapas {
+                e.procesar(trozo, c);
+            }
+        }
+    }
+}
+
+/// Lo que suena antes de un fundido cruzado: la señal seca o una cadena
+enum Origen {
+    Seco,
+    Cadena(Cadena),
+}
+
+struct Fundido {
+    desde: Origen,
+    pos: usize,
+    largo: usize,
+}
+
+/// El ecualizador de una cadena de pistas (una salida, una frecuencia)
+pub struct Ecualizador {
+    fs: f64,
+    canales: usize,
+    fuente: Arc<FuentePerfil>,
+    generacion: u64,
+    /// Lo que suena (None = seco)
+    actual: Option<Cadena>,
+    /// Perfil que corresponde a `actual` (None si es seco)
+    perfil: Option<Arc<Perfil>>,
+    /// El que mandó la app, aunque sea plano o esté apagado (para el resumen)
+    pedido: Option<Arc<Perfil>>,
+    fundido: Option<Fundido>,
+    /// Cambio de estructura que llegó a mitad de un fundido: se aplica al terminarlo
+    pendiente: Option<Option<Arc<Perfil>>>,
+    salida: Vec<f64>,
+    otra: Vec<f64>,
+    /// Se aplicó un perfil desde la última vez que se preguntó (para la foto)
+    cambio: bool,
+}
+
+impl Ecualizador {
+    /// Empieza ya con el perfil vigente de `fuente`, sin fundido (no hay audio anterior)
+    pub fn nuevo(fs: u32, canales: usize, fuente: Arc<FuentePerfil>) -> Self {
+        ULTIMA_FRECUENCIA.store(fs as u64, Relaxed);
+        let (generacion, perfil) = fuente.leer();
+        let mut e = Self { fs: fs as f64, canales, fuente, generacion, actual: None, perfil: None, pedido: perfil.clone(), fundido: None, pendiente: None, salida: Vec::new(), otra: Vec::new(), cambio: true };
+        let objetivo = perfil.filter(|p| !p.plano());
+        e.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, e.fs, canales));
+        e.perfil = objetivo;
+        e
+    }
+
+    /// ¿Cambia las muestras? (activo o en un fundido). Con false, `procesar` es la identidad.
+    pub fn altera(&self) -> bool {
+        self.actual.is_some() || self.fundido.is_some()
+    }
+
+    /// Resumen de lo que aplica ahora (para la foto del motor)
+    pub fn resumen(&self) -> Value {
+        match &self.pedido {
+            Some(p) => {
+                let mut r = p.resumen(self.fs);
+                r["en_fundido"] = json!(self.fundido.is_some());
+                r
+            }
+            None => json!({"activo": false, "plano": true, "en_fundido": self.fundido.is_some(), "frecuencia_referencia": self.fs as u32}),
+        }
+    }
+
+    /// Lee la fuente si cambió (una lectura atómica por bloque; el candado solo al cambiar).
+    /// true si se aplicó un perfil nuevo.
+    pub fn revisar(&mut self) -> bool {
+        if self.fuente.generacion() == self.generacion {
+            return false;
+        }
+        let (g, p) = self.fuente.leer();
+        self.generacion = g;
+        self.fijar(p);
+        self.cambio = true;
+        true
+    }
+
+    /// El resumen, una vez por cada perfil aplicado (None si no cambió)
+    pub fn tomar_cambio(&mut self) -> Option<Value> {
+        std::mem::replace(&mut self.cambio, false).then(|| self.resumen())
+    }
+
+    fn fijar(&mut self, perfil: Option<Arc<Perfil>>) {
+        self.pedido = perfil.clone();
+        let objetivo = perfil.filter(|p| !p.plano());
+        // Misma estructura: rampa de parámetros (también a mitad de un fundido)
+        if let (Some(c), Some(p)) = (self.actual.as_mut(), objetivo.as_ref()) {
+            if c.misma_estructura(p) {
+                c.redirigir(p);
+                self.perfil = objetivo;
+                self.pendiente = None;
+                return;
+            }
+        }
+        if self.fundido.is_some() {
+            self.pendiente = Some(objetivo);
+            return;
+        }
+        if self.actual.is_none() && objetivo.is_none() {
+            self.perfil = None;
+            return;
+        }
+        let desde = match self.actual.take() {
+            Some(c) => Origen::Cadena(c),
+            None => Origen::Seco,
+        };
+        let largo = ((FUNDIDO_MS / 1000.0) * self.fs).round().max(1.0) as usize;
+        self.fundido = Some(Fundido { desde, pos: 0, largo });
+        self.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, self.fs, self.canales));
+        self.perfil = objetivo;
+    }
+
+    /// Búsqueda: el audio de antes ya no sigue. Estado a cero y sin fundido pendiente.
+    pub fn reiniciar(&mut self) {
+        self.fundido = None;
+        if let Some(p) = self.pendiente.take() {
+            let objetivo = p.filter(|p| !p.plano());
+            self.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, self.fs, self.canales));
+            self.perfil = objetivo;
+        }
+        if let Some(c) = self.actual.as_mut() {
+            c.reiniciar_estado();
+        }
+    }
+
+    /// Procesa un trozo entrelazado. Sin ecualizador (apagado o plano) devuelve `datos` tal cual.
+    pub fn procesar<'a>(&'a mut self, datos: &'a [f64]) -> &'a [f64] {
+        self.procesar_con_marca(datos).0
+    }
+
+    /// Como `procesar`, y además si este trozo se alteró (false = salió tal cual)
+    pub fn procesar_con_marca<'a>(&'a mut self, datos: &'a [f64]) -> (&'a [f64], bool) {
+        self.revisar();
+        if !self.altera() {
+            return (datos, false);
+        }
+        self.salida.clear();
+        self.salida.extend_from_slice(datos);
+        if let Some(c) = self.actual.as_mut() {
+            c.procesar(&mut self.salida);
+        }
+        if let Some(f) = self.fundido.as_mut() {
+            self.otra.clear();
+            self.otra.extend_from_slice(datos);
+            if let Origen::Cadena(c) = &mut f.desde {
+                c.procesar(&mut self.otra);
+            }
+            // Cruce lineal (las dos ramas vienen de la misma señal: sin bache de nivel)
+            for (k, (nuevo, viejo)) in self.salida.chunks_mut(self.canales).zip(self.otra.chunks(self.canales)).enumerate() {
+                let t = ((f.pos + k + 1) as f64 / f.largo as f64).min(1.0);
+                for (n, v) in nuevo.iter_mut().zip(viejo) {
+                    *n = v + (*n - v) * t;
+                }
+            }
+            f.pos += datos.len() / self.canales;
+            if f.pos >= f.largo {
+                self.fundido = None;
+                if let Some(p) = self.pendiente.take() {
+                    self.fijar(p);
+                }
+            }
+        }
+        (&self.salida, true)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn banda(tipo: TipoFiltro, f: f64, q: f64, g: f64) -> Banda {
+        Banda { tipo, frecuencia_hz: f, q, pendiente: None, ganancia_db: g }
+    }
+
+    fn perfil(bandas: Vec<Banda>, preamp: Preamp) -> Perfil {
+        Perfil { activo: true, modo: Modo::Parametrico, preamp, bandas }
+    }
+
+    fn cerca(a: f64, b: f64, tol: f64) -> bool {
+        (a - b).abs() <= tol
+    }
+
+    /// Seno estéreo entrelazado
+    fn seno(f: f64, fs: f64, frames: usize, amp: f64) -> Vec<f64> {
+        (0..frames).flat_map(|i| {
+            let v = amp * (2.0 * std::f64::consts::PI * f * i as f64 / fs).sin();
+            [v, v]
+        }).collect()
+    }
+
+    fn con_perfil(fs: u32, p: Option<Perfil>) -> (Ecualizador, Arc<FuentePerfil>) {
+        let fuente = FuentePerfil::nueva();
+        fuente.fijar(p);
+        (Ecualizador::nuevo(fs, 2, fuente.clone()), fuente)
+    }
+
+    fn procesar_todo(eq: &mut Ecualizador, datos: &[f64], trozo: usize) -> Vec<f64> {
+        let mut out = Vec::new();
+        for t in datos.chunks(trozo * 2) {
+            out.extend_from_slice(eq.procesar(t));
+        }
+        out
+    }
+
+    fn salto_maximo(v: &[f64]) -> f64 {
+        v.chunks(2).map(|f| f[0]).collect::<Vec<_>>().windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max)
+    }
+
+    // ---- Coeficientes ----
+
+    #[test]
+    fn coeficientes_de_referencia_rbj() {
+        // Calculados aparte con las fórmulas del cookbook
+        let c = Coef::de(&banda(TipoFiltro::Pico, 1000.0, 1.0, 6.0), 48_000.0);
+        let r = [1.043953086990335, -1.8953207239365961, 0.8677222847598566, -1.8953207239365961, 0.9116753717501915];
+        for (x, y) in [c.b0, c.b1, c.b2, c.a1, c.a2].iter().zip(r) {
+            assert!(cerca(*x, y, 1e-12), "{x} vs {y}");
+        }
+        let c = Coef::de(&banda(TipoFiltro::ShelfBajo, 100.0, 0.7071, -4.0), 44_100.0);
+        let r = [0.9976778757747934, -1.9774397659591187, 0.9799213267851635, -1.9773931392678887, 0.9776458292511869];
+        for (x, y) in [c.b0, c.b1, c.b2, c.a1, c.a2].iter().zip(r) {
+            assert!(cerca(*x, y, 1e-12), "{x} vs {y}");
+        }
+    }
+
+    #[test]
+    fn el_pico_da_su_ganancia_en_el_centro() {
+        for fs in [44_100.0, 48_000.0, 96_000.0, 192_000.0] {
+            for (f, q, g) in [(31.25, 1.41, 12.0), (1000.0, 0.7, -9.0), (8000.0, 4.0, 15.0), (16000.0, 1.41, -12.0)] {
+                let c = Coef::de(&banda(TipoFiltro::Pico, f, q, g), fs);
+                assert!(cerca(a_db(c.magnitud(f, fs)), g, 0.01), "fs {fs} f {f}: {}", a_db(c.magnitud(f, fs)));
+            }
+        }
+    }
+
+    #[test]
+    fn shelves_llegan_a_su_ganancia_y_a_cero_del_otro_lado() {
+        let fs = 48_000.0;
+        let bajo = Coef::de(&banda(TipoFiltro::ShelfBajo, 200.0, 0.7071, 6.0), fs);
+        assert!(cerca(a_db(bajo.magnitud(10.0, fs)), 6.0, 0.05));
+        assert!(cerca(a_db(bajo.magnitud(15_000.0, fs)), 0.0, 0.05));
+        // RBJ: a la frecuencia del shelf, la mitad de la ganancia
+        assert!(cerca(a_db(bajo.magnitud(200.0, fs)), 3.0, 0.05));
+        let alto = Coef::de(&banda(TipoFiltro::ShelfAlto, 5000.0, 0.7071, -8.0), fs);
+        assert!(cerca(a_db(alto.magnitud(20_000.0, fs)), -8.0, 0.3));
+        assert!(cerca(a_db(alto.magnitud(20.0, fs)), 0.0, 0.05));
+        // Con pendiente S = 1 (la más empinada sin sobrepaso) también llega
+        let s = Coef::de(&Banda { tipo: TipoFiltro::ShelfBajo, frecuencia_hz: 200.0, q: 0.7071, pendiente: Some(1.0), ganancia_db: 6.0 }, fs);
+        assert!(cerca(a_db(s.magnitud(10.0, fs)), 6.0, 0.05));
+        assert!(cerca(a_db(s.magnitud(200.0, fs)), 3.0, 0.05));
+    }
+
+    #[test]
+    fn pasos_notch_y_paso_todo() {
+        let fs = 48_000.0;
+        let q = std::f64::consts::FRAC_1_SQRT_2;
+        let pb = Coef::de(&banda(TipoFiltro::PasoBajo, 1000.0, q, 0.0), fs);
+        assert!(cerca(a_db(pb.magnitud(1000.0, fs)), -3.01, 0.02));
+        assert!(cerca(a_db(pb.magnitud(20.0, fs)), 0.0, 0.01));
+        let pa = Coef::de(&banda(TipoFiltro::PasoAlto, 1000.0, q, 0.0), fs);
+        assert!(cerca(a_db(pa.magnitud(1000.0, fs)), -3.01, 0.02));
+        assert!(a_db(pa.magnitud(50.0, fs)) < -40.0);
+        let bp = Coef::de(&banda(TipoFiltro::PasoBanda, 2000.0, 2.0, 0.0), fs);
+        assert!(cerca(a_db(bp.magnitud(2000.0, fs)), 0.0, 0.01));
+        let no = Coef::de(&banda(TipoFiltro::Notch, 3000.0, 10.0, 0.0), fs);
+        assert!(a_db(no.magnitud(3000.0, fs)) < -100.0);
+        let ap = Coef::de(&banda(TipoFiltro::PasoTodo, 500.0, 1.0, 0.0), fs);
+        for f in [20.0, 500.0, 5000.0, 20_000.0] {
+            assert!(cerca(ap.magnitud(f, fs), 1.0, 1e-9));
+        }
+    }
+
+    #[test]
+    fn todos_los_filtros_son_estables_en_los_extremos() {
+        for fs in [44_100.0, 48_000.0, 96_000.0, 192_000.0, 384_000.0] {
+            for tipo in TipoFiltro::TODOS {
+                for f in [20.0, 100.0, 1000.0, 10_000.0, 20_000.0] {
+                    for q in [Q_MIN, 0.7071, 4.0, tipo.q_max()] {
+                        for g in [-GANANCIA_PARAMETRICO_DB, 0.0, GANANCIA_PARAMETRICO_DB] {
+                            let c = Coef::de(&banda(tipo, f, q, g), fs);
+                            assert!(c.estable(), "{tipo:?} fs {fs} f {f} q {q} g {g}: {c:?}");
+                            assert!([c.b0, c.b1, c.b2, c.a1, c.a2].iter().all(|x| x.is_finite()));
+                        }
+                    }
+                    for s in [PENDIENTE_MIN, PENDIENTE_MAX] {
+                        if tipo.es_shelf() {
+                            let c = Coef::de(&Banda { tipo, frecuencia_hz: f, q: 1.0, pendiente: Some(s), ganancia_db: 15.0 }, fs);
+                            assert!(c.estable(), "{tipo:?} S {s}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn la_tabla_apo_va_y_vuelve() {
+        for t in TipoFiltro::TODOS {
+            assert_eq!(TipoFiltro::desde_codigo_apo(t.codigo_apo()), Some(t));
+        }
+        assert_eq!(TipoFiltro::desde_codigo_apo("pk"), Some(TipoFiltro::Pico));
+        assert_eq!(TipoFiltro::desde_codigo_apo("LSC"), Some(TipoFiltro::ShelfBajo));
+        assert_eq!(TipoFiltro::desde_codigo_apo("XX"), None);
+    }
+
+    // ---- Perfil ----
+
+    #[test]
+    fn perfil_grafico_de_10_bandas() {
+        let p = leer_perfil(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[1,0,0,0,0,0,0,0,0,-2]},"campo_futuro":"se ignora"}"#).unwrap().unwrap();
+        assert_eq!(p.bandas.len(), 10);
+        assert_eq!(p.bandas[0].frecuencia_hz, 31.25);
+        assert_eq!(p.bandas[5].frecuencia_hz, 1000.0);
+        assert_eq!(p.bandas[9].frecuencia_hz, 16_000.0);
+        assert_eq!(p.bandas[9].ganancia_db, -2.0);
+        assert!(p.bandas.iter().all(|b| b.tipo == TipoFiltro::Pico));
+        assert_eq!(p.preamp, Preamp::Automatico);
+        assert!(p.activo);
+        assert!(!p.plano());
+    }
+
+    #[test]
+    fn perfil_parametrico_con_todos_los_tipos() {
+        let p = leer_perfil(r#"{"version":1,"modo":"PARAMETRICO","preamp":{"modo":"MANUAL","db":-6},
+            "parametrico":{"bandas":[
+              {"tipo":"PICO","frecuencia_hz":1000,"q":1,"ganancia_db":3},
+              {"tipo":"SHELF_BAJO","frecuencia_hz":105,"q":0.7,"ganancia_db":5.5},
+              {"tipo":"SHELF_ALTO","frecuencia_hz":10000,"pendiente":0.8,"ganancia_db":-2},
+              {"tipo":"PASO_ALTO","frecuencia_hz":25},
+              {"tipo":"PASO_BAJO","frecuencia_hz":18000,"q":0.5},
+              {"tipo":"PASO_BANDA","frecuencia_hz":2000,"q":2},
+              {"tipo":"NOTCH","frecuencia_hz":60,"q":30},
+              {"tipo":"PASO_TODO","frecuencia_hz":300,"q":0.7},
+              {"tipo":"PICO","frecuencia_hz":5000,"q":2,"ganancia_db":9,"activa":false}]}}"#).unwrap().unwrap();
+        assert_eq!(p.bandas.len(), 8, "la inactiva no suena");
+        assert_eq!(p.preamp, Preamp::Manual { db: -6.0 });
+        assert_eq!(p.bandas[2].pendiente, Some(0.8));
+        assert!(cerca(p.bandas[3].q, std::f64::consts::FRAC_1_SQRT_2, 1e-12), "sin Q: Butterworth");
+        assert_eq!(p.bandas[5].ganancia_db, 0.0);
+    }
+
+    #[test]
+    fn errores_de_perfil() {
+        let codigo = |t: &str| leer_perfil(t).unwrap_err().codigo;
+        assert_eq!(codigo("{no es json"), "JSON_INVALIDO");
+        assert_eq!(codigo(r#"{"modo":"GRAFICO"}"#), "SIN_VERSION");
+        assert_eq!(codigo(r#"{"version":2,"modo":"GRAFICO"}"#), "VERSION_DESCONOCIDA");
+        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO"}"#), "FALTA_SECCION");
+        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0]}}"#), "BANDAS_NO_ADMITIDAS");
+        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[13,0,0,0,0,0,0,0,0,0]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","preamp":{"modo":"MANUAL","db":20},"grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":10,"q":1}]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":100,"q":11}]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":100,"pendiente":0.5}]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"ZUMBIDO","frecuencia_hz":100}]}}"#), "PERFIL_INVALIDO");
+        let muchas = format!(r#"{{"version":1,"modo":"PARAMETRICO","parametrico":{{"bandas":[{}]}}}}"#,
+            vec![r#"{"tipo":"PICO","frecuencia_hz":100}"#; 17].join(","));
+        assert_eq!(codigo(&muchas), "DEMASIADAS_BANDAS");
+        assert_eq!(leer_perfil("  ").unwrap(), None);
+    }
+
+    #[test]
+    fn plano_y_no_plano() {
+        let cero = |t| banda(t, 1000.0, 1.0, 0.0);
+        assert!(perfil(vec![cero(TipoFiltro::Pico), cero(TipoFiltro::ShelfAlto)], Preamp::Automatico).plano());
+        assert!(perfil(vec![cero(TipoFiltro::Pico)], Preamp::Manual { db: 0.0 }).plano());
+        assert!(!perfil(vec![cero(TipoFiltro::Pico)], Preamp::Manual { db: -1.0 }).plano(), "el preamp manual cambia las muestras");
+        assert!(!perfil(vec![cero(TipoFiltro::PasoTodo)], Preamp::Automatico).plano(), "paso todo cambia la fase");
+        assert!(!perfil(vec![cero(TipoFiltro::PasoAlto)], Preamp::Automatico).plano());
+        let mut apagado = perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 9.0)], Preamp::Automatico);
+        apagado.activo = false;
+        assert!(apagado.plano());
+    }
+
+    // ---- Headroom ----
+
+    #[test]
+    fn el_preamp_automatico_deja_la_respuesta_bajo_0_db() {
+        let fs = 48_000.0;
+        // Dos bandas vecinas que se suman: el pico pasa de la ganancia de cada una
+        let p = perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 6.0), banda(TipoFiltro::Pico, 1500.0, 1.0, 6.0)], Preamp::Automatico);
+        let pico = pico_db(&p.bandas, fs);
+        assert!(pico > 6.0, "las bandas se suman: {pico}");
+        assert!(cerca(p.preamp_db(fs), -pico, 1e-12));
+        let (lo, hi) = (20f64.ln(), 20_000f64.ln());
+        for i in 0..2000 {
+            let f = (lo + (hi - lo) * i as f64 / 1999.0).exp();
+            assert!(respuesta_db(&p.bandas, fs, f) + p.preamp_db(fs) <= 0.01, "{f} Hz");
+        }
+        // Solo cortes: no hace falta bajar nada
+        let corte = perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, -6.0)], Preamp::Automatico);
+        assert_eq!(corte.preamp_db(fs), 0.0);
+        // Manual: exactamente lo pedido
+        assert_eq!(perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 6.0)], Preamp::Manual { db: 2.5 }).preamp_db(fs), 2.5);
+    }
+
+    #[test]
+    fn un_seno_a_escala_completa_en_el_pico_no_pasa_de_0_dbfs() {
+        let fs = 48_000.0;
+        let p = perfil(vec![banda(TipoFiltro::Pico, 1000.0, 2.0, 12.0)], Preamp::Automatico);
+        let (mut eq, _) = con_perfil(48_000, Some(p));
+        let out = procesar_todo(&mut eq, &seno(1000.0, fs, 48_000, 1.0), 512);
+        // Régimen estacionario (sin el transitorio del arranque)
+        let pico = out[48_000..].iter().fold(0f64, |m, x| m.max(x.abs()));
+        assert!(pico <= 1.0 + 1e-6, "{pico}");
+        assert!(pico > 0.99, "el preamp no baja de más: {pico}");
+    }
+
+    // ---- Procesamiento ----
+
+    #[test]
+    fn apagado_o_plano_deja_las_muestras_intactas() {
+        let datos = seno(440.0, 48_000.0, 4096, 0.7);
+        let mut apagado = perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 9.0)], Preamp::Automatico);
+        apagado.activo = false;
+        for p in [None, Some(apagado), Some(perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 0.0)], Preamp::Automatico))] {
+            let (mut eq, _) = con_perfil(48_000, p);
+            assert!(!eq.altera());
+            let out = eq.procesar(&datos);
+            assert!(std::ptr::eq(out, datos.as_slice()), "ni siquiera se copia");
+        }
+    }
+
+    #[test]
+    fn partir_en_trozos_da_exactamente_lo_mismo() {
+        // Como una frontera gapless: el estado sigue de un trozo al otro
+        let p = perfil(vec![banda(TipoFiltro::Pico, 200.0, 0.7, 6.0), banda(TipoFiltro::ShelfAlto, 8000.0, 0.7, -3.0), banda(TipoFiltro::PasoTodo, 1000.0, 1.0, 0.0)], Preamp::Automatico);
+        let datos: Vec<f64> = (0..20_000).map(|i| ((i * 7919) % 2001) as f64 / 1000.0 - 1.0).collect();
+        let (mut a, _) = con_perfil(44_100, Some(p.clone()));
+        let entero = a.procesar(&datos).to_vec();
+        let (mut b, _) = con_perfil(44_100, Some(p));
+        let mut partido = Vec::new();
+        let mut i = 0;
+        for n in [1usize, 31, 32, 33, 1000, 4097, 9999].iter().cycle() {
+            if i >= datos.len() { break; }
+            let fin = (i + n * 2).min(datos.len());
+            partido.extend_from_slice(b.procesar(&datos[i..fin]));
+            i = fin;
+        }
+        assert_eq!(entero, partido);
+    }
+
+    #[test]
+    fn mover_la_ganancia_va_por_rampa_sin_saltos() {
+        let fs = 48_000.0;
+        let banda_en = |g| perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, g)], Preamp::Manual { db: 0.0 });
+        let (mut eq, fuente) = con_perfil(48_000, Some(banda_en(-12.0)));
+        let datos = seno(1000.0, fs, 48_000, 0.25);
+        let mut out = procesar_todo(&mut eq, &datos[..48_000], 256);
+        fuente.fijar(Some(banda_en(12.0)));
+        out.extend(procesar_todo(&mut eq, &datos[48_000..], 256));
+        // El salto máximo entre muestras nunca pasa del de un seno de la amplitud final
+        let amp_final = 0.25 * 10f64.powf(12.0 / 20.0);
+        let limite = amp_final * 2.0 * std::f64::consts::PI * 1000.0 / fs * 1.05;
+        assert!(salto_maximo(&out) <= limite, "{} > {limite}", salto_maximo(&out));
+        // Y termina exactamente en el objetivo
+        let pico = out[out.len() - 9600..].iter().fold(0f64, |m, x| m.max(x.abs()));
+        assert!(cerca(pico, amp_final, amp_final * 0.01), "{pico} vs {amp_final}");
+    }
+
+    #[test]
+    fn encender_apagar_y_cambiar_de_estructura_van_por_fundido() {
+        let fs = 48_000.0;
+        let datos = seno(1000.0, fs, 96_000, 0.25);
+        let (mut eq, fuente) = con_perfil(48_000, None);
+        let mut out = procesar_todo(&mut eq, &datos[..24_000], 100);
+        // Encender (desde seco): +12 dB
+        fuente.fijar(Some(perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 12.0)], Preamp::Manual { db: 0.0 })));
+        out.extend(procesar_todo(&mut eq, &datos[24_000..72_000], 100));
+        assert!(eq.altera());
+        // Cambiar de estructura: otro tipo
+        fuente.fijar(Some(perfil(vec![banda(TipoFiltro::ShelfBajo, 2000.0, 0.7, 12.0)], Preamp::Manual { db: 0.0 })));
+        out.extend(procesar_todo(&mut eq, &datos[72_000..120_000], 100));
+        // Apagar: vuelve a seco y después ya no procesa
+        fuente.fijar(None);
+        out.extend(procesar_todo(&mut eq, &datos[120_000..], 100));
+        assert!(!eq.altera());
+        let amp_max = 0.25 * 10f64.powf(12.0 / 20.0);
+        let limite = amp_max * 2.0 * std::f64::consts::PI * 1000.0 / fs * 1.05;
+        assert!(salto_maximo(&out) <= limite, "{} > {limite}", salto_maximo(&out));
+        // Al final, seco: exactamente la entrada
+        assert_eq!(&out[out.len() - 1000..], &datos[datos.len() - 1000..]);
+    }
+
+    #[test]
+    fn cambios_seguidos_a_mitad_de_un_fundido_terminan_en_el_ultimo() {
+        let fs = 48_000;
+        let (mut eq, fuente) = con_perfil(fs, None);
+        let datos = seno(300.0, fs as f64, 48_000, 0.3);
+        let ultimo = perfil(vec![banda(TipoFiltro::PasoAlto, 500.0, 0.7071, 0.0)], Preamp::Automatico);
+        fuente.fijar(Some(perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, 6.0)], Preamp::Automatico)));
+        procesar_todo(&mut eq, &datos[..200], 100);
+        fuente.fijar(Some(perfil(vec![banda(TipoFiltro::Notch, 1000.0, 5.0, 0.0)], Preamp::Automatico)));
+        procesar_todo(&mut eq, &datos[200..400], 100);
+        fuente.fijar(Some(ultimo.clone()));
+        let out = procesar_todo(&mut eq, &datos[400..], 100);
+        // Ya en régimen: igual (a precisión numérica) que una cadena nueva con el último perfil
+        let (mut ref_eq, _) = con_perfil(fs, Some(ultimo));
+        let referencia = procesar_todo(&mut ref_eq, &datos[400..], 100);
+        let n = out.len();
+        for (a, b) in out[n - 4000..].iter().zip(&referencia[n - 4000..]) {
+            assert!(cerca(*a, *b, 1e-9), "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn en_silencio_el_estado_llega_a_cero() {
+        let p = perfil(vec![banda(TipoFiltro::Pico, 100.0, 10.0, 12.0)], Preamp::Automatico);
+        let (mut eq, _) = con_perfil(48_000, Some(p));
+        procesar_todo(&mut eq, &seno(100.0, 48_000.0, 4800, 1.0), 480);
+        procesar_todo(&mut eq, &vec![0.0; 2 * 480_000], 480);
+        let c = eq.actual.as_ref().unwrap();
+        assert!(c.etapas.iter().all(|e| e.estado.iter().all(|z| z[0] == 0.0 && z[1] == 0.0)), "sin subnormales");
+    }
+
+    #[test]
+    fn la_busqueda_borra_el_estado() {
+        let p = perfil(vec![banda(TipoFiltro::Pico, 100.0, 10.0, 12.0)], Preamp::Automatico);
+        let (mut eq, _) = con_perfil(48_000, Some(p.clone()));
+        procesar_todo(&mut eq, &seno(100.0, 48_000.0, 4800, 1.0), 480);
+        eq.reiniciar();
+        let datos = seno(250.0, 48_000.0, 2000, 0.5);
+        let a = eq.procesar(&datos).to_vec();
+        let (mut nuevo, _) = con_perfil(48_000, Some(p));
+        assert_eq!(a, nuevo.procesar(&datos));
+    }
+
+    #[test]
+    fn resumen_para_la_app() {
+        let fuente = FuentePerfil::nueva();
+        fuente.fijar(leer_perfil(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,6,0,0,0,0]}}"#).unwrap());
+        let eq = Ecualizador::nuevo(48_000, 2, fuente);
+        let r = eq.resumen();
+        assert_eq!(r["activo"], true);
+        assert_eq!(r["modo"], "GRAFICO");
+        assert_eq!(r["bandas"], 10);
+        assert!(r["preamp_db"].as_f64().unwrap() < -5.9);
+    }
+
+    /// Costo en la PC (no es el del teléfono): `cargo test --release -- --ignored costo --nocapture`
+    #[test]
+    #[ignore]
+    fn costo_por_frame() {
+        for (fs, n) in [(48_000u32, 10usize), (192_000, 10), (48_000, 16)] {
+            let bandas = (0..n).map(|k| banda(TipoFiltro::Pico, 30.0 * 2f64.powi(k as i32 % 10), 1.4, 3.0)).collect();
+            let (mut eq, _) = con_perfil(fs, Some(perfil(bandas, Preamp::Automatico)));
+            let datos = seno(1000.0, fs as f64, fs as usize * 10, 0.5);
+            let t = std::time::Instant::now();
+            procesar_todo(&mut eq, &datos, 1024);
+            let ns = t.elapsed().as_nanos() as f64 / (fs as f64 * 10.0);
+            println!("{n} bandas a {fs} Hz: {ns:.1} ns por frame estéreo ({:.3} % de un núcleo)", ns * fs as f64 / 1e7);
+        }
+    }
+}

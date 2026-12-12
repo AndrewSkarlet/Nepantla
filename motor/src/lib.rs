@@ -12,6 +12,7 @@
 pub mod contratos;
 pub mod decodificador;
 pub mod dsd;
+pub mod ecualizador;
 pub mod propios;
 pub mod etiquetas;
 pub mod experimento_salida;
