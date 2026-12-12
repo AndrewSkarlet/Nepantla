@@ -72,6 +72,8 @@ object MotorNepantla {
             errorCarga = "${e.javaClass.simpleName}: ${e.message}"
             false
         }
+        // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
+        if (disponible) AjustesAudio.aplicarEcualizador()
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -161,6 +163,17 @@ object MotorNepantla {
         "dff", "x-dff" -> "dff"
         else -> ""
     }
+
+    // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
+    // `perfil`: JSON v1 (motor/ECUALIZADOR.md); "" = sin ecualizador. Se aplica a lo que suena y a
+    // las sesiones que vengan. Devuelve {"ok": true, "ecualizador": {…}} o {"error": {…}} (con
+    // error no cambia nada); null sin motor. Solo Core ecualiza (con ExoPlayer no hace nada).
+    fun fijarEcualizador(perfil: String): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizador(perfil)) }.getOrNull()
+
+    // La pantalla del ecualizador se abrió (true) o se cerró (false): el motor podrá bajar el
+    // búfer mientras se ajusta (búfer adaptable, pendiente). Llamar al abrir y al cerrar.
+    fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
     fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
@@ -320,6 +333,8 @@ object MotorNepantla {
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
+    @Keep private external fun nativeFijarEcualizador(perfil: String): String
+    @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
