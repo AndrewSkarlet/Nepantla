@@ -103,6 +103,12 @@ pub struct Metricas {
     pub ns_conversion: AtomicU64,
     /// Razón salida/entrada (f64 en bits; u64::MAX = sin remuestreador)
     razon_conversion: AtomicU64,
+    /// Entrada y salida de la conversión al empezar la pista que se convierte (bloque 7:
+    /// la desviación se cuenta por pista, con la razón de esa pista)
+    base_conversion_entrada: AtomicU64,
+    base_conversion_salida: AtomicU64,
+    /// La base y la razón de antes de la última `nueva_pista_conversion`
+    base_previa: std::sync::Mutex<(u64, u64, u64)>,
     // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
     pub callbacks_en_silencio: AtomicU64,
@@ -123,6 +129,20 @@ pub struct Metricas {
     pub ms_inicializacion: AtomicU64,
     pub errores_recuperables: AtomicU64,
     pub errores_fatales: AtomicU64,
+    // Nivel antes de convertir a entero de 32 bits (toda la sesión)
+    pub muestras_saturadas: AtomicU64,
+    /// Muestras a las que el limitador suave bajó la ganancia (corrección 3)
+    pub muestras_limitadas: AtomicU64,
+    /// Pico absoluto en f64 (bits de un f64 positivo: su orden como entero es el mismo)
+    pub pico_salida_bits: AtomicU64,
+    /// Suma de cuadrados (bits de un f64) y muestras, para el nivel RMS de la sesión
+    pub suma_cuadrados_bits: AtomicU64,
+    pub muestras_nivel: AtomicU64,
+    /// Búsquedas completadas y lo que tardaron (de pedirla a volver a sonar)
+    pub busquedas: AtomicU64,
+    pub ms_busqueda_total: AtomicU64,
+    pub ms_busqueda_max: AtomicU64,
+    pub ms_busqueda_ultima: AtomicU64,
 }
 
 impl Default for Metricas {
@@ -143,12 +163,64 @@ impl Metricas {
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
             frames_descartados_busqueda: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
+            base_conversion_entrada: z(), base_conversion_salida: z(), base_previa: std::sync::Mutex::new((0, 0, u64::MAX)),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
             subdesbordamientos_motor: z(), errores_salida: z(),
             subdesbordamientos_backend: AtomicI64::new(-1),
             frames_pendientes_al_final: AtomicI64::new(-1),
             ms_inicializacion: z(), errores_recuperables: z(), errores_fatales: z(),
+            muestras_saturadas: z(), muestras_limitadas: z(), pico_salida_bits: z(),
+            suma_cuadrados_bits: z(), muestras_nivel: z(),
+            busquedas: z(), ms_busqueda_total: z(), ms_busqueda_max: z(), ms_busqueda_ultima: z(),
+        }
+    }
+
+    /// Lo medido en un bloque justo antes de convertir a 32 bits
+    pub fn registrar_nivel(&self, saturadas: u64, pico: f64) {
+        if saturadas > 0 {
+            self.muestras_saturadas.fetch_add(saturadas, Relaxed);
+        }
+        if pico.is_finite() && pico > 0.0 {
+            self.pico_salida_bits.fetch_max(pico.to_bits(), Relaxed);
+        }
+    }
+
+    /// Energía de un bloque (suma de cuadrados de `muestras` muestras) para el RMS
+    pub fn registrar_energia(&self, suma: f64, muestras: u64) {
+        if muestras == 0 || !suma.is_finite() {
+            return;
+        }
+        let _ = self.suma_cuadrados_bits.fetch_update(Relaxed, Relaxed, |b| Some((f64::from_bits(b) + suma).to_bits()));
+        self.muestras_nivel.fetch_add(muestras, Relaxed);
+    }
+
+    /// Una búsqueda completada: `ms` desde que se pidió hasta que volvió a sonar
+    pub fn registrar_busqueda(&self, ms: u64) {
+        self.busquedas.fetch_add(1, Relaxed);
+        self.ms_busqueda_total.fetch_add(ms, Relaxed);
+        self.ms_busqueda_max.fetch_max(ms, Relaxed);
+        self.ms_busqueda_ultima.store(ms, Relaxed);
+    }
+
+    /// Lo decodificado en otro hilo con sus propias métricas (el primer tramo de la pista
+    /// siguiente): se suma al usarlo, para que lo decodificado siga cuadrando
+    pub fn sumar_decodificacion(&self, otra: &Metricas) {
+        self.paquetes.fetch_add(otra.paquetes.load(Relaxed), Relaxed);
+        self.paquetes_danados.fetch_add(otra.paquetes_danados.load(Relaxed), Relaxed);
+        self.frames_decodificados.fetch_add(otra.frames_decodificados.load(Relaxed), Relaxed);
+        self.ns_decodificacion.fetch_add(otra.ns_decodificacion.load(Relaxed), Relaxed);
+        self.ns_max_paquete.fetch_max(otra.ns_max_paquete.load(Relaxed), Relaxed);
+        self.recuperaciones.fetch_add(otra.recuperaciones.load(Relaxed), Relaxed);
+    }
+
+    /// La pista nueva sigue con el remuestreador de la anterior (misma razón): la desviación
+    /// sigue contando desde la anterior (la cola del filtro de aquella sale en esta)
+    pub fn continuar_conversion_anterior(&self) {
+        if let Ok(b) = self.base_previa.lock() {
+            self.base_conversion_entrada.store(b.0, Relaxed);
+            self.base_conversion_salida.store(b.1, Relaxed);
+            self.razon_conversion.store(b.2, Relaxed);
         }
     }
 
@@ -174,6 +246,22 @@ impl Metricas {
 
     /// Marca que hay remuestreador activo con esta razón (salida/entrada)
     pub fn fijar_razon_conversion(&self, razon: f64) { guardar_f64(&self.razon_conversion, razon) }
+
+    /// Empieza la conversión de otra pista (con su razón, o sin remuestreo): la desviación
+    /// vuelve a contar desde aquí. Antes se calculaba con la entrada de toda la sesión y la
+    /// razón de la última pista: al pasar de 48 → 384 kHz (×8) a DSD 352.8 → 384 kHz daba
+    /// −491 004 622 frames.
+    pub fn nueva_pista_conversion(&self, razon: Option<f64>) {
+        if let Ok(mut b) = self.base_previa.lock() {
+            *b = (self.base_conversion_entrada.load(Relaxed), self.base_conversion_salida.load(Relaxed), self.razon_conversion.load(Relaxed));
+        }
+        self.base_conversion_entrada.store(self.conversion_entrada.load(Relaxed), Relaxed);
+        self.base_conversion_salida.store(self.conversion_salida.load(Relaxed), Relaxed);
+        match razon {
+            Some(r) => guardar_f64(&self.razon_conversion, r),
+            None => self.razon_conversion.store(u64::MAX, Relaxed),
+        }
+    }
 
     /// Ocupación actual (se actualiza en cada escritura; no entra al promedio)
     pub fn actualizar_ocupacion(&self, frames: u64) {
@@ -230,7 +318,7 @@ impl Metricas {
                 Medicion {
                     valor: leer_opcional(&self.subdesbordamientos_backend),
                     tipo: if leer_opcional(&self.subdesbordamientos_backend).is_some() { "MEDIDO" } else { "NO_DISPONIBLE" },
-                    fuente: "AAudioStream_getXRunCount (AAudio directo)",
+                    fuente: "AAudioStream_getXRunCount (AAudio nativo)",
                 },
                 Medicion { valor: None, tipo: "NO_APLICA", fuente: "Un flujo de SALIDA de AAudio solo reporta subdesbordamientos" },
             ),
@@ -297,11 +385,17 @@ impl Metricas {
                 razon,
                 frames_entrada: conv_in,
                 frames_salida: conv_out,
+                frames_entrada_pista: conv_in.saturating_sub(self.base_conversion_entrada.load(Relaxed)),
+                frames_salida_pista: conv_out.saturating_sub(self.base_conversion_salida.load(Relaxed)),
                 ms: ns_conv / 1_000_000,
                 // Cuántas veces más rápido que el tiempo real convierte (solo si está activo)
                 factor_tiempo_real: if razon.is_some() { audio_salida_ns.and_then(|a| factor_tiempo_real(a, ns_conv)) } else { None },
-                // Diferencia entre lo producido y lo ideal (entrada × razón); útil al terminar
-                desviacion_frames: razon.map(|r| conv_out as i64 - (conv_in as f64 * r).round() as i64),
+                // Diferencia entre lo producido y lo ideal (entrada × razón) en la pista que se
+                // convierte; útil al terminarla (a media pista falta el retardo del filtro)
+                desviacion_frames: razon.map(|r| {
+                    let (e, s) = (conv_in.saturating_sub(self.base_conversion_entrada.load(Relaxed)), conv_out.saturating_sub(self.base_conversion_salida.load(Relaxed)));
+                    s as i64 - (e as f64 * r).round() as i64
+                }),
             },
             backend: FotoBackend { subdesbordamientos: sub_backend, desbordamientos: desb_backend },
             cierre: FotoCierre {
@@ -322,6 +416,25 @@ impl Metricas {
                 errores_recuperables: self.errores_recuperables.load(Relaxed),
                 errores_fatales: self.errores_fatales.load(Relaxed),
             },
+            busquedas: {
+                let n = self.busquedas.load(Relaxed);
+                FotoBusquedas {
+                    cantidad: n,
+                    ms_ultima: (n > 0).then(|| self.ms_busqueda_ultima.load(Relaxed)),
+                    ms_max: (n > 0).then(|| self.ms_busqueda_max.load(Relaxed)),
+                    ms_promedio: self.ms_busqueda_total.load(Relaxed).checked_div(n),
+                }
+            },
+            nivel: {
+                let pico = f64::from_bits(self.pico_salida_bits.load(Relaxed));
+                FotoNivel {
+                    muestras_saturadas: self.muestras_saturadas.load(Relaxed),
+                    muestras_limitadas: self.muestras_limitadas.load(Relaxed),
+                    pico: if pico > 0.0 { Some(pico) } else { None },
+                    pico_dbfs: a_dbfs(pico),
+                    rms_dbfs: rms_dbfs(f64::from_bits(self.suma_cuadrados_bits.load(Relaxed)), self.muestras_nivel.load(Relaxed)),
+                }
+            },
         }
     }
 }
@@ -336,6 +449,42 @@ pub struct FotoMetricas {
     pub backend: FotoBackend,
     pub cierre: FotoCierre,
     pub general: FotoGeneral,
+    pub nivel: FotoNivel,
+    pub busquedas: FotoBusquedas,
+}
+
+/// Búsquedas de la sesión: de pedirla a volver a sonar (fundido, vaciado, decodificar
+/// desde la posición nueva, rellenar el búfer). Bloque 7, punto 1.
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoBusquedas {
+    pub cantidad: u64,
+    pub ms_ultima: Option<u64>,
+    pub ms_max: Option<u64>,
+    pub ms_promedio: Option<u64>,
+}
+
+/// Nivel justo antes de convertir a entero de 32 bits (después de SoXR y del margen si hay
+/// remuestreo). Toda la sesión; lo de la pista que suena va en `remuestreo`.
+#[derive(Clone, Debug, Serialize)]
+pub struct FotoNivel {
+    pub muestras_saturadas: u64,
+    /// Muestras que bajó el limitador suave (no se recortaron)
+    pub muestras_limitadas: u64,
+    /// Pico absoluto (1.0 = escala completa); null si aún no hay audio
+    pub pico: Option<f64>,
+    pub pico_dbfs: Option<f64>,
+    /// Nivel RMS (10·log10 de la media de los cuadrados; un seno a escala completa da −3.01)
+    pub rms_dbfs: Option<f64>,
+}
+
+/// Nivel RMS en dBFS a partir de la suma de cuadrados; None sin audio o en silencio
+pub fn rms_dbfs(suma: f64, muestras: u64) -> Option<f64> {
+    if muestras == 0 || suma.is_nan() || suma <= 0.0 { None } else { Some(10.0 * (suma / muestras as f64).log10()) }
+}
+
+/// 20·log10(pico); None si no hay pico (silencio o sin audio todavía)
+pub fn a_dbfs(pico: f64) -> Option<f64> {
+    if pico.is_finite() && pico > 0.0 { Some(20.0 * pico.log10()) } else { None }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -397,10 +546,15 @@ pub struct FotoSalida {
 pub struct FotoRemuestreo {
     pub activo: bool,
     pub razon: Option<f64>,
+    /// Toda la sesión
     pub frames_entrada: u64,
     pub frames_salida: u64,
+    /// La pista que se convierte (desde que entró al decodificador)
+    pub frames_entrada_pista: u64,
+    pub frames_salida_pista: u64,
     pub ms: u64,
     pub factor_tiempo_real: Option<f64>,
+    /// Por pista (bloque 7)
     pub desviacion_frames: Option<i64>,
 }
 
@@ -435,6 +589,21 @@ mod pruebas {
     use super::*;
 
     fn foto(m: &Metricas) -> FotoMetricas { m.foto(Some(48_000), None, CapacidadBackend::AAudio) }
+
+    #[test]
+    fn nivel_acumula_saturadas_y_guarda_el_pico_maximo() {
+        let m = Metricas::nuevas();
+        assert_eq!(foto(&m).nivel.pico, None);
+        assert_eq!(foto(&m).nivel.pico_dbfs, None);
+        m.registrar_nivel(0, 0.5);
+        m.registrar_nivel(3, 1.1);
+        m.registrar_nivel(2, 0.9);
+        let n = foto(&m).nivel;
+        assert_eq!(n.muestras_saturadas, 5);
+        assert_eq!(n.pico, Some(1.1));
+        assert!((n.pico_dbfs.unwrap() - 0.8279).abs() < 1e-3);
+        assert!((a_dbfs(0.5).unwrap() + 6.0206).abs() < 1e-3);
+    }
 
     #[test]
     fn calculos_basicos() {
@@ -578,5 +747,32 @@ mod pruebas {
         let sin = Metricas::nuevas().foto(Some(48_000), None, CapacidadBackend::AAudio);
         assert!(!sin.remuestreo.activo);
         assert!(sin.remuestreo.factor_tiempo_real.is_none());
+    }
+
+    /// Bloque 7, punto 7: la desviación se cuenta por pista. Antes, al pasar de 48 → 384 kHz
+    /// a 352.8 → 384 kHz, toda la entrada de la sesión se multiplicaba por la razón nueva.
+    #[test]
+    fn la_desviacion_se_reinicia_en_cada_pista() {
+        let m = Metricas::nuevas();
+        // Pista 1: 48 → 384 kHz, 10 s
+        m.nueva_pista_conversion(Some(8.0));
+        m.conversion_entrada.fetch_add(480_000, Relaxed);
+        m.conversion_salida.fetch_add(3_840_000, Relaxed);
+        assert_eq!(m.foto(None, None, CapacidadBackend::AAudio).remuestreo.desviacion_frames, Some(0));
+        // Pista 2: DSD → 352.8 → 384 kHz, 10 s, con 37 frames de menos (retardo)
+        m.nueva_pista_conversion(Some(384_000.0 / 352_800.0));
+        m.conversion_entrada.fetch_add(3_528_000, Relaxed);
+        m.conversion_salida.fetch_add(3_840_000 - 37, Relaxed);
+        let f = m.foto(None, None, CapacidadBackend::AAudio).remuestreo;
+        assert_eq!(f.desviacion_frames, Some(-37), "por pista, no −28 millones");
+        assert_eq!(f.frames_entrada_pista, 3_528_000);
+        assert_eq!(f.frames_entrada, 4_008_000, "el total de la sesión sigue");
+        // Pista 3 sin remuestreo: no hay desviación que medir
+        m.nueva_pista_conversion(None);
+        m.conversion_entrada.fetch_add(1000, Relaxed);
+        m.conversion_salida.fetch_add(1000, Relaxed);
+        let f = m.foto(None, None, CapacidadBackend::AAudio).remuestreo;
+        assert!(!f.activo);
+        assert_eq!(f.desviacion_frames, None);
     }
 }

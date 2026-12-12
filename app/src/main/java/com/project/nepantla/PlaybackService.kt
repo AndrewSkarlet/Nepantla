@@ -26,8 +26,15 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
+        // Bloque 7, punto 3: en depuración, el modo estricto avisa (logcat) de disco o red en
+        // el hilo principal
+        if (BuildConfig.DEBUG) {
+            android.os.StrictMode.setThreadPolicy(android.os.StrictMode.ThreadPolicy.Builder().detectAll().penaltyLog().build())
+        }
         AjustesAudio.iniciar(this)
         MotorNepantla.iniciar(this)
+        Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
+        PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         DiagnosticoReproduccion.iniciar(this)
         val player = crearReproductor()
         mediaSession = MediaSession.Builder(this, player)

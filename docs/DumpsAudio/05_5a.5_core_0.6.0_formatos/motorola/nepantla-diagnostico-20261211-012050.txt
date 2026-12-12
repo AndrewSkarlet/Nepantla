@@ -1,0 +1,95 @@
+NEPANTLA · INFORME DE DIAGNÓSTICO DE AUDIO
+Esquema 3 · 2026-12-11T01:20:50-06:00
+Marcas: [medido] lo contó el motor o la API · [estimado] calculado · desconocido/no disponible = sin dato
+
+== Aplicación ==
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0
+Compilación debug · commit 6abf16f
+
+== Dispositivo ==
+motorola motorola edge 60 fusion · Android 17 (SDK 37)
+ROM: A171VCH.41-15
+Mezclador de Android: 48000 Hz · 256 frames por búfer
+Uso según Android (AudioPlaybackConfiguration): MEDIA / UNKNOWN
+  Salida Auricular · AURICULAR_INTERNO: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+  Salida Altavoz · BOCINA_INTERNA: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+  Salida Salida de audio · TELEFONIA: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+Canción: prueba insane — Artista desconocido
+
+== Sesión 45 ==
+Backend: AAUDIO_NATIVO · modo exclusivo pedido: no
+Estado final: EN_PAUSA · motivo: desconocido
+Duración de la sesión: 81034 ms
+
+== Formato por etapa ==
+Origen:  APE · Monkey's Audio · 48000 Hz · 24 bits · 2 canales
+  Formato de muestra del archivo: ENTERO_24
+Decodificador: ape-decoder 0.3 (Rust) · Entero 24 bits → Float64 (exacto)
+PCM interno: 48000 Hz · 2 canales · precisión FLOTANTE_64
+Remuestreo del motor: NO_NECESARIO · SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  Nota: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+ReplayGain: Apagado
+  Modo APAGADO · preamp 0.0 dB · referencia -18.0 LUFS · pico desconocido
+Salida (AAudio nativo):
+  Frecuencia pedida 48000 Hz · aceptada 48000 Hz
+  Formato pedido ENTERO_32 · aceptado ENTERO_32
+  Modo COMPARTIDO · rendimiento BAJA_LATENCIA · ráfaga 256 frames
+  Mezclador (sondeo) 48000 Hz · latencia 42.67 ms [estimado]
+  Dispositivo AAudio (id) 3 · MMAP no consultable
+  Nota: El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP
+DAC físico: NO verificado · Android no da evidencia de la frecuencia y el formato físicos del DAC. Lo aceptado por AAudio es lo que entra al sistema de audio; puede convertirse después (mezclador, HAL, DSP).
+Conversiones:
+  • Entero 24 bits → Float64 (exacto)
+  • Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)
+
+== Rendimiento (común a ambos backends) ==
+Lectura: 20616663 bytes en 61 ms · errores 0 [medido]
+Decodificación: 4 paquetes · 0 dañados · 4718592 frames [medido]
+  Por paquete: prom 1173.81 ms · máx 1222.60 ms
+  Tiempo real: prom 20.67× · mín 20.10× · máx 23.70×
+Búfer: 48000 frames · ocupación prom 100 % · máx 100 % (288 muestras cada 250 ms)
+  Escritos en el búfer: 3807616 frames · esperas por búfer lleno 3723 (normal)
+Nivel antes de 32 bits [medido en f64]:
+  Pico (sin remuestreo): Pista: −0.00 dBFS · Sesión: −0.00 dBFS
+  Muestras saturadas: Pista: 0 · Sesión: 0
+  Muestras limitadas: Sin limitador (no hay remuestreo)
+  Margen: Sin remuestreo: sin margen
+Callbacks de salida: 15197 (511 en silencio) [medido por el motor]
+  Frames por callback: mín 256 · máx 256 · prom 256
+  Frames pedidos 3890432 · escritos 3890432 · audio 3759616 · silencio 130816
+Subdesbordamientos del motor: 137 [medido por el motor]
+Errores de salida: 0 · inicialización 21 ms · recuperables 0 · fatales 0
+
+== Propio del backend ==
+Subdesbordamientos del sistema: 0 [medido · AAudioStream_getXRunCount (AAudio nativo)]
+Desbordamientos del sistema: no aplica [Un flujo de SALIDA de AAudio solo reporta subdesbordamientos]
+
+== Cierre y coherencia ==
+Decodificados 4718592 → convertidos 4718592 = escritos en búfer 3807616 + no escritos 0 → sesión sin terminar
+Escritos en búfer 3807616 = sonaron 3759616 + pendientes al final desconocido → sesión sin terminar
+Descartados (no sonaron): desconocido
+
+== Limitaciones conocidas ==
+• Procesamiento de Core: solo ReplayGain, el margen antes de remuestrear, el limitador suave (con remuestreo) y el downmix multicanal (ITU-R BS.775); sin ecualizador
+• Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito
+• Opus multicanal (más de 2 canales), DSD comprimido (DST), DoP y WavPack DSD no se soportan todavía
+• Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android
+• La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento
+• No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API
+
+== Eventos (15) ==
+ 907129 ms  INFO        MOTOR         SESION_INICIADA: Sesión 45 con AAudio nativo
+ 907129 ms  INFO        LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+ 907129 ms  INFO        PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+ 907129 ms  INFO        LECTOR        FORMATO_DETECTADO: APE · Monkey's Audio
+ 907129 ms  INFO        DECODIFICADOR DECODIFICADOR_CREADO: Decodificador de Symphonia para Monkey's Audio
+ 907129 ms  INFO        PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+ 907129 ms  INFO        PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+ 907129 ms  INFO        SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+ 907150 ms  INFO        SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+ 908187 ms  INFO        DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_24
+ 908224 ms  INFO        SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+ 933049 ms  ADVERTENCIA BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (47 nuevos)
+ 957872 ms  ADVERTENCIA BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (46 nuevos)
+ 982685 ms  ADVERTENCIA BUFER         SUBDESBORDAMIENTO_BUFER: La salida pidió audio y el búfer no tenía suficiente (44 nuevos)
+ 987281 ms  INFO        MOTOR         REPRODUCCION_PAUSADA: En pausa

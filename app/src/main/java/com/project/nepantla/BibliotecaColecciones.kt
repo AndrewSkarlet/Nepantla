@@ -130,11 +130,14 @@ fun BurbujaColeccion(
             }
             Spacer(Modifier.width(10.dp))
             Column {
-                Text(titulo, fontWeight = FontWeight.SemiBold, color = colores.onSecondaryContainer)
+                // Tres burbujas en una fila: una sola línea, con puntos suspensivos si no cabe
+                Text(titulo, fontWeight = FontWeight.SemiBold, color = colores.onSecondaryContainer,
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Text(
                     detalle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colores.onSecondaryContainer.copy(alpha = 0.75f)
+                    color = colores.onSecondaryContainer.copy(alpha = 0.75f),
+                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                 )
             }
         }

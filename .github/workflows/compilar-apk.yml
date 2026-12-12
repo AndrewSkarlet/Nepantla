@@ -1,9 +1,12 @@
 # Compila la APK de Nepantla en los servidores de GitHub.
-# Se ejecuta sola en cada push a main, o a mano desde la pestaña Actions.
+# Se ejecuta sola en cada push a main y en cada pull request hacia main, o a mano desde la pestaña Actions.
 name: Compilar APK
 
 on:
   push:
+    branches: [ main ]
+  # Un pull request hacia main compila y prueba antes del merge
+  pull_request:
     branches: [ main ]
   workflow_dispatch:
 
@@ -44,6 +47,10 @@ jobs:
           cargo test --lib --release tabla_comparativa -- --nocapture 2>&1 | grep "^|" | tee -a "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           cargo test --lib --release tabla_frecuencias -- --nocapture 2>&1 | grep "^|" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          cargo test --lib --release tabla_dsd -- --nocapture 2>&1 | grep "^|" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          cargo test --lib --release tabla_soxr_384 -- --nocapture 2>&1 | grep "^|" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Compilar el motor Nepantla (Rust → libnepantla_motor.so)
         run: |

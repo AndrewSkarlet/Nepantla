@@ -222,7 +222,13 @@ class FuenteMediaStore(context: Context) : FuenteBiblioteca {
         if (ContextCompat.checkSelfPermission(app, permisoMusica()) != PackageManager.PERMISSION_GRANTED) {
             return LecturaBiblioteca.SinPermiso
         }
-        val canciones = leerMusica(app) ?: return LecturaBiblioteca.Fallida
+        val todaLaMusica = leerMusica(app) ?: return LecturaBiblioteca.Fallida
+        // «Solo estas carpetas»: lo de MediaStore también tiene que estar dentro de ellas
+        val arboles = CarpetasMusica.idsDeArboles(app)
+        val permitidos = if (CarpetasMusica.soloEstas(app) && arboles.isNotEmpty()) idsMediaStoreEnCarpetas(app, arboles) else null
+        val musica = if (permitidos == null) todaLaMusica else todaLaMusica.filter { it.id in permitidos }
+        // Más lo que MediaStore no indexa (APE, WavPack, DSD…) en las carpetas de música (bloque 5b)
+        val canciones = unirConPropias(musica, runCatching { EscaneoPropio.escanear(app, clavesMediaStore(app)) }.getOrDefault(emptyList()))
         return LecturaBiblioteca.Correcta(canciones, escanearAudiolibros(app))
     }
 }

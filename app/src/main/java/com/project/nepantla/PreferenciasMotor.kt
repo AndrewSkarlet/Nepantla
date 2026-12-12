@@ -32,3 +32,18 @@ fun leerRemuestreo(tipo: String?, calidad: String?, fase: String?, empinado: Boo
         empinado = empinado
     )
 }
+
+// Con el plan de salida (0.12.0) el motor siempre remuestrea con SoXR de calidad alta o muy
+// alta a la frecuencia de la ruta. Lo guardado de antes (Ninguno, Rubato, otra calidad) se
+// lleva a SoXR muy alta conservando fase y filtro.
+fun soxrParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemuestreo {
+    val calidades = setOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
+    return c.copy(
+        tipo = MotorNepantla.TipoRemuestreo.SOXR,
+        calidad = if (c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA
+    )
+}
+
+internal const val CLAVE_FRECUENCIA_DIRECTA = "frecuencia_salida_directa"
+internal const val CLAVE_CALIDAD_DIRECTA = "calidad_soxr_directa"
+internal const val CLAVE_PERFIL_SALIDA = "perfil_salida"

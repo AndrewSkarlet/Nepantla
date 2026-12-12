@@ -183,6 +183,15 @@ internal const val VISTA_LISTAS = "listas"
 internal const val PREFIJO_LISTA = "lista:"
 internal const val PREFIJO_ALBUM = "album:"
 internal const val VISTA_AUDIOLIBROS = "audiolibros"
+internal const val VISTA_RECIENTES = "recientes"
+
+// Cuántas se agregaron en los últimos `dias` (para la burbuja de Recientes)
+fun agregadasEnDias(canciones: List<Cancion>, dias: Int, ahoraS: Long): Int =
+    canciones.count { ahoraS - it.fechaAgregada in 0..dias * 86_400L }
+
+// «Recién agregados»: la más nueva primero (por la fecha de agregado; empate por título)
+fun recienAgregadas(canciones: List<Cancion>): List<Cancion> =
+    canciones.sortedWith(compareByDescending<Cancion> { it.fechaAgregada }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.titulo })
 internal const val PREFIJO_ARTISTA = "artista:"
 
 // Pila de sub-vistas de la Biblioteca (lógica pura, probada en NavegacionBibliotecaTest)
@@ -355,6 +364,15 @@ fun PantallaBiblioteca(
             onMantener = { abrirMenu(it, null) }
         )
 
+        vista == VISTA_RECIENTES -> VistaCanciones(
+            titulo = "Recién agregados",
+            lista = remember(canciones) { recienAgregadas(canciones) },
+            vacio = "Todavía no hay canciones",
+            acciones = acciones,
+            onAtras = { regresar() },
+            onMantener = { abrirMenu(it, null) }
+        )
+
         vista == VISTA_AUDIOLIBROS -> VistaCanciones(
             titulo = "Audiolibros",
             lista = audiolibros,
@@ -440,6 +458,7 @@ fun PantallaBiblioteca(
                 onCancelarBusqueda = cancelarBusqueda,
                 onFavoritos = { subVista = VISTA_FAVORITOS },
                 onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
+                onRecientes = { subVista = VISTA_RECIENTES },
                 numAudiolibros = audiolibros.size,
                 onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
                 onAbrirArtista = { abrirVista(PREFIJO_ARTISTA + it) },
@@ -580,6 +599,7 @@ fun VistaPrincipalBiblioteca(
     onCancelarBusqueda: () -> Unit,
     onFavoritos: () -> Unit,
     onAudiolibros: () -> Unit,
+    onRecientes: () -> Unit,
     numAudiolibros: Int,
     onAbrirAlbum: (String) -> Unit,
     onAbrirArtista: (String) -> Unit,
@@ -667,6 +687,13 @@ fun VistaPrincipalBiblioteca(
                         detalle = "${colecciones.favoritos.size}",
                         icono = R.drawable.ic_favorite,
                         onClick = onFavoritos,
+                        modifier = Modifier.weight(1f)
+                    )
+                    BurbujaColeccion(
+                        titulo = "Recientes",
+                        detalle = "${remember(canciones) { agregadasEnDias(canciones, 30, System.currentTimeMillis() / 1000) }}",
+                        icono = R.drawable.ic_timer,
+                        onClick = onRecientes,
                         modifier = Modifier.weight(1f)
                     )
                     BurbujaColeccion(

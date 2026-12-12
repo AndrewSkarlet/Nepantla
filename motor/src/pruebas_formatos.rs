@@ -1,0 +1,493 @@
+//! Pruebas de formatos (bloque 5a): cada archivo de motor/pruebas/formatos se abre y se
+//! decodifica con la misma ruta que usa la sesión. Los formatos sin pérdida deben dar
+//! exactamente las muestras de su WAV de referencia; los que tienen pérdida, la duración,
+//! la frecuencia y el nivel esperados.
+
+use std::sync::atomic::{AtomicBool, AtomicU64};
+
+use crate::decodificador::{self, Abierto, Entrega, LectorContado, SIN_BUSQUEDA};
+use crate::diagnostico::metricas::Metricas;
+
+pub(crate) fn ruta(nombre: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos").join(nombre)
+}
+
+pub(crate) fn lector(bytes: Vec<u8>) -> Box<dyn symphonia::core::io::MediaSource> {
+    let tam = bytes.len() as u64;
+    Box::new(LectorContado::nuevo(std::io::Cursor::new(bytes), Some(tam), std::sync::Arc::new(Metricas::nuevas())))
+}
+
+pub(crate) fn abrir(nombre: &str) -> Abierto {
+    let extension = nombre.rsplit('.').next().unwrap_or("").to_string();
+    let bytes = std::fs::read(ruta(nombre)).unwrap_or_else(|e| panic!("falta {nombre}: {e}"));
+    decodificador::abrir(lector(bytes), &extension)
+        .unwrap_or_else(|e| panic!("{nombre} no abrió: {} {}", e.codigo, e.mensaje))
+}
+
+/// Muestras f64 entrelazadas tal como las entrega el decodificador, y sus canales
+pub(crate) fn decodificar(a: &mut Abierto) -> (Vec<f64>, usize) {
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+    let mut salida = Vec::new();
+    let mut canales = 0;
+    let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, c) = e {
+            canales = c;
+            salida.extend_from_slice(x);
+        }
+        true
+    }, |_, _, _| {});
+    assert_eq!(fin, decodificador::FinDecodificacion::FinNormal);
+    (salida, canales)
+}
+
+pub(crate) fn todo(nombre: &str) -> (Vec<f64>, usize, Abierto) {
+    let mut a = abrir(nombre);
+    let (m, c) = decodificar(&mut a);
+    (m, c, a)
+}
+
+/// RMS del seno de las fuentes (amplitud 1/16)
+const RMS_FUENTE: f64 = 0.0625 / std::f64::consts::SQRT_2;
+
+fn igual_a_referencia(nombre: &str, referencia: &str) {
+    let (x, cx, a) = todo(nombre);
+    let (r, cr, b) = todo(referencia);
+    assert_eq!(cx, cr, "{nombre}: canales");
+    assert_eq!(a.info.frecuencia, b.info.frecuencia, "{nombre}: frecuencia");
+    assert_eq!(x.len(), r.len(), "{nombre}: largo ({} frente a {})", x.len(), r.len());
+    let distinta = x.iter().zip(&r).position(|(p, q)| p != q);
+    assert!(distinta.is_none(), "{nombre}: muestra {} distinta ({} ≠ {})", distinta.unwrap(), x[distinta.unwrap()], r[distinta.unwrap()]);
+}
+
+/// Frecuencia dominante de un canal (cruces por cero) y su RMS
+fn tono(m: &[f64], canales: usize, canal: usize, frecuencia: u32) -> (f64, f64) {
+    let v: Vec<f64> = m.chunks_exact(canales).map(|f| f[canal]).collect();
+    // Sin el primer y último 10 %: arranque del códec y relleno
+    let v = &v[v.len() / 10..v.len() * 9 / 10];
+    let cruces = v.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+    let hz = cruces as f64 / 2.0 / (v.len() as f64 / frecuencia as f64);
+    let rms = (v.iter().map(|x| x * x).sum::<f64>() / v.len() as f64).sqrt();
+    (hz, rms)
+}
+
+#[test]
+fn alac_16_y_24_bits_son_exactos() {
+    igual_a_referencia("alac16.m4a", "fuente16.wav");
+    igual_a_referencia("alac24.m4a", "fuente24.wav");
+}
+
+#[test]
+fn aiff_16_y_24_bits_son_exactos() {
+    igual_a_referencia("aiff16.aiff", "fuente16.wav");
+    igual_a_referencia("aiff24.aiff", "fuente24.wav");
+}
+
+#[test]
+fn vorbis_suena_como_la_fuente() {
+    let (m, c, a) = todo("vorbis.ogg");
+    assert_eq!(c, 2);
+    assert_eq!(a.info.frecuencia, Some(44_100));
+    let frames = m.len() / 2;
+    assert!((frames as i64 - 44_100).abs() < 1_100, "duración {frames} frames");
+    let (hz_i, rms_i) = tono(&m, 2, 0, 44_100);
+    let (hz_d, _) = tono(&m, 2, 1, 44_100);
+    assert!((hz_i - 440.0).abs() < 5.0, "izquierda {hz_i:.1} Hz");
+    assert!((hz_d - 660.0).abs() < 5.0, "derecha {hz_d:.1} Hz");
+    // El seno de ffmpeg sale a 1/8 de escala; con volume=0.5, amplitud 1/16: RMS (1/16)/√2
+    assert!((rms_i - RMS_FUENTE).abs() < 0.004, "rms {rms_i:.4}");
+}
+
+#[test]
+fn opus_se_decodifica_con_libopus() {
+    let (m, c, a) = todo("opus.opus");
+    assert_eq!(c, 2);
+    assert_eq!(a.info.frecuencia, Some(48_000));
+    assert!(a.info.decodificador.contains("libopus"), "{}", a.info.decodificador);
+    let frames = m.len() / 2;
+    // El pre-skip se recorta: 1 s a 48 kHz (con tolerancia de un paquete)
+    assert!((frames as i64 - 48_000).abs() <= 960, "duración {frames} frames");
+    let (hz_i, rms_i) = tono(&m, 2, 0, 48_000);
+    let (hz_d, _) = tono(&m, 2, 1, 48_000);
+    assert!((hz_i - 440.0).abs() < 5.0, "izquierda {hz_i:.1} Hz");
+    assert!((hz_d - 660.0).abs() < 5.0, "derecha {hz_d:.1} Hz");
+    assert!((rms_i - RMS_FUENTE).abs() < 0.004, "rms {rms_i:.4}");
+}
+
+#[test]
+fn el_opus_de_las_pruebas_anteriores_tambien_suena() {
+    let opus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono.opus");
+    let bytes = std::fs::read(opus).unwrap();
+    let mut a = decodificador::abrir(lector(bytes), "opus").unwrap();
+    let (m, _) = decodificar(&mut a);
+    assert!(m.iter().any(|x| x.abs() > 0.01), "no es silencio");
+}
+
+#[test]
+fn ape_16_y_24_bits_son_exactos() {
+    igual_a_referencia("ape16.ape", "ape16_ref.wav");
+    igual_a_referencia("ape24.ape", "ape24_ref.wav");
+    let a = abrir("ape16.ape");
+    assert!(a.info.decodificador.starts_with("ape-decoder"), "{}", a.info.decodificador);
+    assert_eq!(a.info.codec.as_deref(), Some("Monkey's Audio"));
+}
+
+#[test]
+fn wavpack_16_y_24_bits_son_exactos() {
+    igual_a_referencia("wavpack16.wv", "fuente16.wav");
+    igual_a_referencia("wavpack24.wv", "fuente24.wav");
+    let a = abrir("wavpack16.wv");
+    assert!(a.info.decodificador.starts_with("libwavpack 5."), "{}", a.info.decodificador);
+    assert_eq!(a.info.bits, Some(16));
+    assert_eq!(a.info.duracion_frames, Some(44_100));
+}
+
+/// Busca a 500 ms y compara con la referencia desde ese punto
+fn busqueda_exacta(nombre: &str, referencia: &str) {
+    let (r, c, b) = todo(referencia);
+    let frecuencia = b.info.frecuencia.unwrap() as usize;
+    let mut a = abrir(nombre);
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(500));
+    let mut salida = Vec::new();
+    let mut ms_busqueda = None;
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        match e {
+            Entrega::Audio(x, _) => salida.extend_from_slice(x),
+            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Convertido(_) => {}
+        }
+        true
+    }, |_, _, _| {});
+    assert_eq!(ms_busqueda, Some(500), "{nombre}");
+    let desde = frecuencia / 2 * c;
+    assert_eq!(salida.len(), r.len() - desde, "{nombre}: largo tras buscar");
+    assert!(salida == r[desde..], "{nombre}: muestras tras buscar");
+}
+
+#[test]
+fn ape_y_wavpack_buscan_exacto() {
+    busqueda_exacta("ape16.ape", "ape16_ref.wav");
+    busqueda_exacta("wavpack16.wv", "fuente16.wav");
+    busqueda_exacta("wavpack24.wv", "fuente24.wav");
+}
+
+// ---------- DSD (bloque 5a, paso 3) ----------
+
+fn abrir_bytes(bytes: Vec<u8>, extension: &str) -> Abierto {
+    decodificador::abrir(lector(bytes), extension).unwrap_or_else(|e| panic!("{extension}: {} {}", e.codigo, e.mensaje))
+}
+
+/// Amplitud del tono `hz` y nivel del resto (dB bajo el tono), en la mitad central
+fn analizar_tono(v: &[f64], frecuencia: u32, hz: f64) -> (f64, f64) {
+    let v = &v[v.len() / 4..v.len() * 3 / 4];
+    let w = 2.0 * std::f64::consts::PI * hz / frecuencia as f64;
+    let n = v.len() as f64;
+    let (s, c) = v.iter().enumerate().fold((0.0, 0.0), |(s, c), (i, x)| (s + x * (w * i as f64).sin(), c + x * (w * i as f64).cos()));
+    let (a, b) = (2.0 * s / n, 2.0 * c / n);
+    let amplitud = (a * a + b * b).sqrt();
+    let resto: f64 = v.iter().enumerate().map(|(i, x)| { let r = x - a * (w * i as f64).sin() - b * (w * i as f64).cos(); r * r }).sum::<f64>() / n;
+    (amplitud, 10.0 * (resto / (amplitud * amplitud / 2.0)).log10())
+}
+
+#[test]
+fn dsf_y_dff_a_pcm_352_8_khz() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.5, [1_000.0, 2_000.0], 0.5);
+    let (dsf, dff) = (crate::dsd::pruebas::dsf(f, &bits), crate::dsd::pruebas::dff(f, &bits));
+    let mut a = abrir_bytes(dsf, "dsf");
+    assert_eq!(a.info.frecuencia, Some(352_800));
+    assert_eq!(a.info.duracion_frames, Some(176_400));
+    assert_eq!(a.info.bits, Some(1));
+    assert!(a.info.formato_muestra.as_deref().unwrap().starts_with("DSD64"));
+    let (x, c) = decodificar(&mut a);
+    assert_eq!(c, 2);
+    assert_eq!(x.len(), 176_400 * 2, "un frame PCM por cada 8 bits DSD");
+    let izq: Vec<f64> = x.chunks_exact(2).map(|f| f[0]).collect();
+    let der: Vec<f64> = x.chunks_exact(2).map(|f| f[1]).collect();
+    let (amp_i, resto_i) = analizar_tono(&izq, 352_800, 1_000.0);
+    let (amp_d, _) = analizar_tono(&der, 352_800, 2_000.0);
+    // Ganancia 1: la amplitud del modulador (0.5) sale igual
+    assert!((20.0 * (amp_i / 0.5).log10()).abs() < 0.05, "izquierda {amp_i:.4}");
+    assert!((20.0 * (amp_d / 0.5).log10()).abs() < 0.05, "derecha {amp_d:.4}");
+    // Lo que queda hasta ~65 kHz (sobre todo ruido ultrasónico del modulador de prueba)
+    assert!(resto_i < -45.0, "resto {resto_i:.1} dB");
+    // En la banda de audio (SoXR a 44.1 kHz corta en 20 kHz): el conversor no agrega nada audible
+    let r = crate::remuestreo::Remuestreador::Soxr {
+        calidad: crate::remuestreo::CalidadSoxr::MuyAlta, fase: crate::remuestreo::FaseSoxr::Lineal, empinado: false };
+    let mut conv = crate::remuestreo::crear(r, 352_800, 44_100).unwrap().unwrap();
+    let estereo: Vec<f64> = izq.iter().flat_map(|v| [*v, *v]).collect();
+    let mut a44 = Vec::new();
+    conv.procesar(&estereo, &mut a44).unwrap();
+    conv.vaciar(&mut a44).unwrap();
+    let banda: Vec<f64> = a44.chunks_exact(2).map(|f| f[0]).collect();
+    let (_, resto_banda) = analizar_tono(&banda, 44_100, 1_000.0);
+    // (−70 dB aquí lo limita el modulador de prueba de 2.º orden, no el conversor)
+    assert!(resto_banda < -65.0, "ruido y distorsión en 20 kHz: {resto_banda:.1} dB");
+    // DFF con los mismos bits (MSB primero, entrelazado por byte): exactamente lo mismo
+    let mut b = abrir_bytes(dff, "dff");
+    let (y, _) = decodificar(&mut b);
+    assert_eq!(x.len(), y.len());
+    let distinta = x.iter().zip(&y).position(|(p, q)| p != q);
+    assert!(distinta.is_none(), "DSF y DFF deben dar el mismo PCM: muestra {:?} ({:?} ≠ {:?})",
+        distinta, distinta.map(|i| x[i]), distinta.map(|i| y[i]));
+}
+
+#[test]
+fn dsd_busca_exacto() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 1.0, [1_000.0, 3_000.0], 0.4);
+    for (bytes, ext) in [(crate::dsd::pruebas::dsf(f, &bits), "dsf"), (crate::dsd::pruebas::dff(f, &bits), "dff")] {
+        let (todo, _) = decodificar(&mut abrir_bytes(bytes.clone(), ext));
+        let mut a = abrir_bytes(bytes, ext);
+        let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(500));
+        let mut salida = Vec::new();
+        decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+            match e {
+                Entrega::Audio(x, _) => salida.extend_from_slice(x),
+                Entrega::Busqueda { .. } => salida.clear(),
+                Entrega::Convertido(_) => {}
+            }
+            true
+        }, |_, _, _| {});
+        let desde = 176_400 * 2;
+        assert_eq!(salida.len(), todo.len() - desde, "{ext}");
+        assert!(salida == todo[desde..], "{ext}: tras buscar, lo mismo que sin buscar");
+    }
+}
+
+#[test]
+fn dsd128_y_familia_de_48_khz() {
+    for (f, salida) in [(5_644_800u32, 352_800u32), (3_072_000, 384_000)] {
+        let bits = crate::dsd::pruebas::senal(f, 0.25, [1_000.0, 1_000.0], 0.5);
+        let mut a = abrir_bytes(crate::dsd::pruebas::dsf(f, &bits), "dsf");
+        assert_eq!(a.info.frecuencia, Some(salida));
+        let (x, _) = decodificar(&mut a);
+        assert_eq!(x.len() as u64, (f as u64 / 4) / (f / salida) as u64 * 2);
+        let izq: Vec<f64> = x.chunks_exact(2).map(|f| f[0]).collect();
+        let (amp, resto) = analizar_tono(&izq, salida, 1_000.0);
+        assert!((20.0 * (amp / 0.5).log10()).abs() < 0.05, "{f}: {amp:.4}");
+        // El modulador de prueba (2.º orden) deja más ruido ultrasónico que uno de SACD
+        assert!(resto < -45.0, "{f}: resto {resto:.1} dB");
+    }
+}
+
+// ---------- ReplayGain de los formatos nuevos (bloque 5a, paso 5) ----------
+
+fn abrir_rg(nombre: &str) -> Abierto {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/replaygain").join(nombre)).unwrap();
+    abrir_bytes(bytes, nombre.rsplit('.').next().unwrap())
+}
+
+#[test]
+fn rg_de_ape_y_wavpack_en_apev2() {
+    for n in ["rg.ape", "rg.wv"] {
+        let e = abrir_rg(n).replaygain;
+        assert_eq!(e.pista_db, Some(-6.2), "{n}");
+        assert_eq!(e.pista_pico, Some(0.501187), "{n}");
+        assert_eq!(e.album_db, Some(-7.5), "{n}");
+        assert_eq!(e.album_pico, Some(0.891251), "{n}");
+        assert_eq!(e.fuente.as_deref(), Some("APEv2 (Monkey's Audio / WavPack)"), "{n}");
+    }
+    // Sin etiquetas: nada
+    assert_eq!(abrir("wavpack16.wv").replaygain.pista_db, None);
+}
+
+/// ID3v2.4 con TXXX de ReplayGain (como lo escriben foobar2000 o mutagen)
+fn id3_replaygain() -> Vec<u8> {
+    let sincro = |n: usize| [((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8, ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8];
+    let mut marcos = Vec::new();
+    for (k, v) in [("REPLAYGAIN_TRACK_GAIN", "-4.00 dB"), ("REPLAYGAIN_TRACK_PEAK", "0.80"), ("REPLAYGAIN_ALBUM_GAIN", "-5.00 dB")] {
+        let mut cuerpo = vec![3u8];
+        cuerpo.extend_from_slice(k.as_bytes());
+        cuerpo.push(0);
+        cuerpo.extend_from_slice(v.as_bytes());
+        marcos.extend_from_slice(b"TXXX");
+        marcos.extend_from_slice(&sincro(cuerpo.len()));
+        marcos.extend_from_slice(&[0, 0]);
+        marcos.extend_from_slice(&cuerpo);
+    }
+    let mut v = b"ID3\x04\x00\x00".to_vec();
+    v.extend_from_slice(&sincro(marcos.len()));
+    v.extend_from_slice(&marcos);
+    v
+}
+
+#[test]
+fn rg_de_dsf_y_dff_en_id3() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.05, [1_000.0, 1_000.0], 0.4);
+    let id3 = id3_replaygain();
+    // DSF: el ID3v2 va al final y la cabecera apunta a él
+    let mut dsf = crate::dsd::pruebas::dsf(f, &bits);
+    let pos = dsf.len() as u64;
+    dsf[20..28].copy_from_slice(&pos.to_le_bytes());
+    dsf.extend_from_slice(&id3);
+    let total = dsf.len() as u64;
+    dsf[12..20].copy_from_slice(&total.to_le_bytes());
+    // DFF: un bloque «ID3 » al final del FRM8
+    let mut dff = crate::dsd::pruebas::dff(f, &bits);
+    dff.extend_from_slice(b"ID3 ");
+    dff.extend_from_slice(&(id3.len() as u64).to_be_bytes());
+    dff.extend_from_slice(&id3);
+    if id3.len() % 2 == 1 { dff.push(0); }
+    let frm = (dff.len() - 12) as u64;
+    dff[4..12].copy_from_slice(&frm.to_be_bytes());
+    for (bytes, ext, fuente) in [(dsf, "dsf", "DSF ID3v2 (TXXX)"), (dff, "dff", "DFF ID3 (TXXX)")] {
+        let mut a = abrir_bytes(bytes, ext);
+        let e = a.replaygain.clone();
+        assert_eq!(e.pista_db, Some(-4.0), "{ext}");
+        assert_eq!(e.pista_pico, Some(0.8), "{ext}");
+        assert_eq!(e.album_db, Some(-5.0), "{ext}");
+        assert_eq!(e.fuente.as_deref(), Some(fuente));
+        // Las etiquetas al final no estorban la decodificación
+        let (x, _) = decodificar(&mut a);
+        assert_eq!(x.len(), 17_640 * 2, "{ext}");
+    }
+}
+
+// ---------- Metadatos para la biblioteca propia (bloque 5b) ----------
+
+fn metadatos_de(nombre: &str) -> crate::metadatos::Metadatos {
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/metadatos").join(nombre)).unwrap();
+    crate::metadatos::leer(lector(bytes), nombre.rsplit('.').next().unwrap())
+}
+
+fn portada_de_prueba() -> Vec<u8> {
+    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/metadatos/portada.jpg")).unwrap()
+}
+
+fn comprobar_etiquetas(m: &crate::metadatos::Metadatos, n: &str) {
+    assert_eq!(m.titulo.as_deref(), Some("Tímida, santa y peligrosa"), "{n}");
+    assert_eq!(m.artista.as_deref(), Some("Artista Ñ"), "{n}");
+    assert_eq!(m.album.as_deref(), Some("Álbum de prueba"), "{n}");
+    assert_eq!(m.artista_album.as_deref(), Some("Varios"), "{n}");
+    assert_eq!(m.pista, Some(3), "{n}");
+    assert_eq!(m.disco, Some(2), "{n}");
+    assert_eq!(m.anio.as_deref(), Some("2024"), "{n}");
+    assert_eq!(m.genero.as_deref(), Some("Bolero"), "{n}");
+}
+
+#[test]
+fn metadatos_y_portada_de_flac_wavpack_y_ape() {
+    let jpg = portada_de_prueba();
+    for (n, fuente) in [("meta.flac", "Symphonia (FLAC)"), ("meta.wv", "APEv2"), ("meta.ape", "APEv2")] {
+        let m = metadatos_de(n);
+        comprobar_etiquetas(&m, n);
+        assert_eq!(m.fuente.as_deref(), Some(fuente), "{n}");
+        assert!(m.portada, "{n}");
+        assert_eq!(m.imagen.as_deref(), Some(&jpg[..]), "{n}: la portada sale tal cual");
+        assert_eq!(m.duracion_ms, Some(1_000), "{n}");
+        assert_eq!(m.frecuencia, Some(44_100), "{n}");
+        assert_eq!(m.canales, Some(2), "{n}");
+    }
+    // El JSON para la app no lleva los bytes de la imagen
+    let json = serde_json::to_value(metadatos_de("meta.wv")).unwrap();
+    assert_eq!(json["portada"], true);
+    assert!(json.get("imagen").is_none());
+}
+
+/// ID3v2.3 con marcos de texto (UTF-16 con BOM, como Mp3tag) y APIC de portada frontal
+fn id3_completo(jpg: &[u8]) -> Vec<u8> {
+    let mut marcos = Vec::new();
+    let mut marco = |id: &[u8; 4], cuerpo: Vec<u8>| {
+        marcos.extend_from_slice(id);
+        marcos.extend_from_slice(&(cuerpo.len() as u32).to_be_bytes());
+        marcos.extend_from_slice(&[0, 0]);
+        marcos.extend_from_slice(&cuerpo);
+    };
+    let texto = |s: &str| -> Vec<u8> { [1u8, 0xff, 0xfe].into_iter().chain(s.encode_utf16().flat_map(|u| u.to_le_bytes())).collect() };
+    marco(b"TIT2", texto("Tímida, santa y peligrosa"));
+    marco(b"TPE1", texto("Artista Ñ"));
+    marco(b"TALB", texto("Álbum de prueba"));
+    marco(b"TPE2", texto("Varios"));
+    marco(b"TRCK", texto("3/12"));
+    marco(b"TPOS", texto("2/2"));
+    marco(b"TYER", texto("2024"));
+    marco(b"TCON", texto("Bolero"));
+    let mut apic = vec![0u8];
+    apic.extend_from_slice(b"image/jpeg\0");
+    apic.push(3);
+    apic.extend_from_slice(b"Portada\0");
+    apic.extend_from_slice(jpg);
+    marco(b"APIC", apic);
+    let n = marcos.len();
+    let mut v = b"ID3\x03\x00\x00".to_vec();
+    v.extend_from_slice(&[((n >> 21) & 0x7f) as u8, ((n >> 14) & 0x7f) as u8, ((n >> 7) & 0x7f) as u8, (n & 0x7f) as u8]);
+    v.extend_from_slice(&marcos);
+    v
+}
+
+/// Bloque 7, punto 8: portada de Opus y Vorbis en METADATA_BLOCK_PICTURE (bloque FLAC en
+/// base64 dentro de los comentarios Vorbis, como la escriben Mp3tag y mutagen)
+#[test]
+fn metadatos_y_portada_de_opus_y_vorbis() {
+    let jpg = portada_de_prueba();
+    for n in ["meta.opus", "meta.ogg"] {
+        let m = metadatos_de(n);
+        comprobar_etiquetas(&m, n);
+        assert!(m.portada, "{n}");
+        assert_eq!(m.imagen.as_deref(), Some(&jpg[..]), "{n}: la portada sale tal cual");
+    }
+}
+
+#[test]
+fn metadatos_y_portada_de_dsf_y_dff() {
+    let jpg = portada_de_prueba();
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 1_000.0], 0.4);
+    let id3 = id3_completo(&jpg);
+    let mut dsf = crate::dsd::pruebas::dsf(f, &bits);
+    let pos = dsf.len() as u64;
+    dsf[20..28].copy_from_slice(&pos.to_le_bytes());
+    dsf.extend_from_slice(&id3);
+    let mut dff = crate::dsd::pruebas::dff(f, &bits);
+    dff.extend_from_slice(b"ID3 ");
+    dff.extend_from_slice(&(id3.len() as u64).to_be_bytes());
+    dff.extend_from_slice(&id3);
+    if id3.len() % 2 == 1 { dff.push(0); }
+    let frm = (dff.len() - 12) as u64;
+    dff[4..12].copy_from_slice(&frm.to_be_bytes());
+    for (bytes, ext) in [(dsf, "dsf"), (dff, "dff")] {
+        let m = crate::metadatos::leer(lector(bytes), ext);
+        comprobar_etiquetas(&m, ext);
+        assert_eq!(m.imagen.as_deref(), Some(&jpg[..]), "{ext}");
+        assert_eq!(m.duracion_ms, Some(100), "{ext}");
+        assert_eq!(m.frecuencia, Some(352_800), "{ext}: la del PCM que sale de Core");
+        assert_eq!(m.codec.as_deref(), Some("DSD"));
+    }
+}
+
+#[test]
+fn sin_etiquetas_no_falla() {
+    let m = crate::metadatos::leer(lector(std::fs::read(ruta("fuente16.wav")).unwrap()), "wav");
+    assert_eq!(m.titulo, None);
+    assert!(!m.portada);
+    assert_eq!(m.duracion_ms, Some(1_000));
+    let m = crate::metadatos::leer(lector(b"no es audio".to_vec()), "flac");
+    assert_eq!(m, crate::metadatos::Metadatos::default());
+}
+
+#[test]
+fn ape_extra_high_e_insane_son_exactos() {
+    igual_a_referencia("ape_extra.ape", "ape_extra_ref.wav");
+    igual_a_referencia("ape_insane.ape", "ape_insane_ref.wav");
+}
+
+/// Bloque 6, punto 1: un paquete de 1 200 000 frames (como APE Insane) llega en trozos
+/// de hasta 4 096 frames, y el primero llega antes de que el paquete siguiente se decodifique
+#[test]
+fn los_paquetes_enormes_llegan_en_trozos_acotados() {
+    let mut a = abrir_bytes(crate::propios::pruebas::archivo_lento(48_000, 1_200_000, 2, 100), "prueba");
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+    let (mut mayor, mut total, mut trozos) = (0usize, 0usize, 0usize);
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, c) = e {
+            mayor = mayor.max(x.len() / c);
+            total += x.len() / c;
+            trozos += 1;
+        }
+        true
+    }, |_, _, _| {});
+    assert!(mayor <= decodificador::FRAMES_POR_TROZO, "trozo de {mayor} frames");
+    assert_eq!(total, 2_400_000);
+    assert!(trozos >= 2_400_000 / decodificador::FRAMES_POR_TROZO);
+}

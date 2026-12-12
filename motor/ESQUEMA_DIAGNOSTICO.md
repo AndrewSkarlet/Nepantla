@@ -8,7 +8,7 @@ significado en la 0.3.1. Lo desconocido siempre es `null` (nunca 0).
 | Campo | Tipo | Significado |
 |---|---|---|
 | `motor.origen.formato_muestra` | texto o null | Formato de las muestras **en el archivo**: `ENTERO_16`, `ENTERO_24`, `ENTERO_32`, `FLOTANTE_32`, `FLOTANTE_64`… Se toma de los parámetros del códec, del nombre del códec PCM (`pcm_s24le`) o, si nada lo declara, del búfer que entrega el decodificador (evento `FORMATO_DECODIFICADO`). |
-| `motor.origen.conversion_pcm` | texto o null | Cómo llegan esas muestras a Float32. Entero 16/24 → Float32 es exacta (÷2¹⁵ o ÷2²³); **no aumenta la resolución** del archivo. |
+| `motor.origen.conversion_pcm` | texto o null | Cómo llegan esas muestras a Float64 (desde 0.12.0). Entero 16/24/32 y Float32 → Float64 son exactas; **no aumenta la resolución** del archivo. |
 | `motor.origen.bits` | entero o null | Bits del archivo. Si el contenedor no los declara, se toman del nombre del códec PCM (`pcm_f32le` → 32). |
 | `motor.remuestreo.vaciado` | texto o null | Vaciado final del filtro: `COMPLETO`, `NO_EJECUTADO` (sesión detenida o con error) o `ERROR`. |
 | `motor.remuestreo.frames_vaciado` | entero (frames de salida) o null | Frames que entregó ese vaciado. |
@@ -20,7 +20,7 @@ significado en la 0.3.1. Lo desconocido siempre es `null` (nunca 0).
 ## Separación de conceptos (no se mezclan)
 
 1. **Archivo**: `origen.bits`, `origen.formato_muestra`.
-2. **Representación interna**: `pcm.precision_procesamiento` (`FLOTANTE_32`).
+2. **Representación interna**: `pcm.precision_procesamiento` (`FLOTANTE_64` desde 0.12.0; la salida es `ENTERO_32`).
 3. **Pedido a la salida**: `salida.formato_solicitado`, `salida.frecuencia_solicitada`.
 4. **Aceptado por la salida**: `salida.formato_aceptado`, `salida.frecuencia_aceptada`, `salida.modo_compartido`.
 5. **DAC físico**: `dac` (no verificado).
@@ -47,3 +47,40 @@ al reanudar o al buscar). Si Android no la vuelve a arrancar: `ERROR_SALIDA` y `
 (la app abre una sesión nueva en la misma posición). El hilo de la sesión ya no sondea cada 2–3 ms: espera
 con condición (20 ms sonando con el búfer lleno, 250 ms en pausa; lo despiertan pausa, reanudar, buscar,
 detener y la pista siguiente lista).
+
+## Motor 0.5.0: plan de salida, f64 y salida en 32 bits
+
+| Campo / evento | Qué es |
+|---|---|
+| `ruta_salida` (foto) | Ruta activa: `ruta` (`DIRECTA`, `MEZCLADOR` o `SIN_PLAN`), `frecuencia` de salida, `formato` aceptado (`ENTERO_32`), `rendimiento`, `volumen` (`HARDWARE` en la directa, `SISTEMA_EN_EL_MEZCLADOR` en el mezclador), `frecuencia_directa` (`FIJA_384` / `POR_FAMILIA`), `alterna` (true si Android rechazó la directa), `dispositivo`, `dispositivo_id`. |
+| `salida.uso`, `salida.contenido` | Uso y tipo de contenido con que quedó el flujo AAudio (se pide siempre `MEDIA` / `MUSICA`). null en Android < 9 o con cpal. |
+| `pcm.precision_procesamiento` | `FLOTANTE_64`. La conversión final a `ENTERO_32` aparece en `conversiones`. |
+| `RUTA_ALTERNA` | Android rechazó la ruta directa: la pista se reconfiguró al mezclador. |
+| `SALIDA_REINTENTO` | Android rechazó baja latencia: se reintentó sin FAST. |
+| `ESPERA_LIBERACION_SALIDA` | Se esperó (ms) a que Android liberara la salida directa anterior antes de abrir otra. |
+| `MUESTRAS_SATURADAS` | Una pista traía muestras sobre escala completa: se recortaron al convertir a 32 bits. |
+| `remuestreo.margen_db` | Margen efectivo en f64 antes de remuestrear (dB). Se ajusta de 0 a −9 dB, −3 por defecto (`margen_db` de la petición de ganancia). Si ReplayGain ya baja la señal, es solo lo que falte del pedido. null si no hay remuestreo. También aparece en `conversiones`. |
+| `remuestreo.margen_pedido_db` | El margen pedido en Ajustes. |
+| `remuestreo.limitador` | Limitador suave con anticipación después del remuestreo: techo −0.3 dBFS de pico de muestra, sin rodilla, anticipación 1.5 ms (bloque 6: ya no estima picos entre muestras). null sin remuestreo. |
+| `remuestreo.muestras_limitadas`, `remuestreo.pico_previo_dbfs` | Muestras a las que el limitador bajó la ganancia más de 0.001 dB, y el pico tras el remuestreo antes del limitador. |
+| `PLAN_RECIBIDO` | La app calculó el plan en segundo plano y la sesión lo recibió (ms de espera) antes de abrir la salida. |
+| `PLAN_NO_LLEGO` | El plan no llegó en 3 s: la sesión siguió sin plan (frecuencia del archivo o del mezclador). |
+| `remuestreo.muestras_saturadas`, `remuestreo.pico`, `remuestreo.pico_dbfs` | De la pista que suena: muestras recortadas y pico, medidos en f64 justo antes de convertir a 32 bits (después de SoXR y del margen si hay remuestreo). Solo lectura. |
+| `metricas.nivel` | Lo mismo para toda la sesión: `muestras_saturadas` y `muestras_limitadas` (sumas), `pico` y `pico_dbfs` (máximo). Va en el informe exportado. |
+| `ganancia` (foto) / `remuestreo.ganancia` | ReplayGain de la pista que suena: `modo` (`ALBUM`/`PISTA`/`APAGADO`), `origen` (`ETIQUETA_ALBUM`, `ETIQUETA_PISTA`, `ANALISIS_ALBUM`, `ANALISIS_PISTA`, `NINGUNO`, `APAGADO`), `ganancia_db` aplicada, `base_db` (fuente llevada a la referencia), `preamp_db`, `referencia_lufs`, `pico` conocido, `limitada_por_pico`, `tiene_etiquetas`, `fuente`. Se aplica en f64 antes del margen y del remuestreo. |
+| `GANANCIA_APLICADA` | Al configurar cada pista: la ganancia de ReplayGain y su origen (o por qué no hay). |
+
+## Bloque 5a: formatos y canales
+
+| Campo / evento | Qué es |
+|---|---|
+| `origen.decodificador` | Quién decodifica: `Symphonia 0.6.1`, `libopus (adaptador de Symphonia)`, `ape-decoder 0.3 (Rust)`, `libwavpack 5.6.0` o `DSD → PCM de Nepantla Core (…)`. |
+| `origen.posiciones_canales` | Posiciones que declara el archivo («FL FR FC LFE BL BR»); null si solo se conoce la cantidad. |
+| `DOWNMIX_MULTICANAL` | Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (centro y envolventes −3 dB, centro trasero −6 dB, LFE descartado), normalizado para no saturar (5.1: −7.66 dB). Reemplaza a `MULTICANAL_REDUCIDO`. |
+| DSD | `origen.frecuencia` es la del PCM tras el diezmado (352.8 o 384 kHz); `origen.formato_muestra` dice el DSD y su frecuencia de 1 bit. |
+| `remuestreo.rms_dbfs`, `metricas.nivel.rms_dbfs` | Bloque 6: nivel RMS de la salida de la pista y de toda la sesión, medido en el mismo punto que el pico (justo antes de 32 bits). 10·log10 de la media de los cuadrados: un seno a escala completa da −3.01 dBFS. |
+| `SESION_ATORADA`, `HILO_NO_TERMINO` | Bloque 6: la sesión no avanzó en 8 s fuera de pausa y se canceló; el hilo de una sesión no terminó en 3 s al detenerla. |
+| `BUSQUEDA_COMPLETADA`, `metricas.busquedas` | Bloque 7: al buscar, fundido de salida de 8 ms, búfer vaciado y silencio que no cuenta como subdesbordamiento; con 0.5 s de audio de la posición nueva vuelve a sonar con fundido de entrada (solo si se buscó sonando). El evento da `ms_total` (de pedirla a volver a sonar), `ms_posicionar` (decodificar desde la posición nueva) y `ms_rellenar`; `metricas.busquedas` lleva `cantidad`, `ms_ultima`, `ms_max` y `ms_promedio`. |
+| `PREPARACION_PISTA_COMPLETADA` (`estado_decodificador`, `segundos_tramo`, `frames_tramo_salida`), `TRAMO_PREVIO_USADO`, `TRAMO_PREVIO_DESCARTADO` | Bloque 7: al preparar la pista siguiente, su hilo (prioridad baja) deja decodificado al menos 1.5 s (`PRIMER_TRAMO_DECODIFICADO`) y, si ya se sabe la ruta, también remuestreado (`PRIMER_TRAMO_REMUESTREADO`). En la transición solo falta el limitador y copiarlo al búfer mientras el decodificador sigue con lo demás. Si la ruta cambió entre tanto, el tramo se vuelve a remuestrear (`TRAMO_PREVIO_DESCARTADO`). Lo decodificado al prepararla se suma a las métricas de la sesión solo si la pista llega a usarse. |
+| `HILO_PRINCIPAL_LENTO` (app), notas de `salida` al abrir | Bloque 7: cerrar y arrancar sesiones, abrir archivos y preparar la siguiente corre en el hilo «nepantla-motor» de la app; el hilo principal solo actualiza el estado y mide cada orden (trazas `nepantla:<orden>`; evento si pasa de 32 ms; resumen «Hilo principal» en el informe). En AAudio, si un flujo directo estacionado no sirve y se cierra, se espera a que Android libere la salida; `AAUDIO_ERROR_INVALID_STATE` al abrir la directa se reintenta hasta 4 veces cada 250 ms (queda en las notas de la salida). |
+| plan `calidad_directa` (`ALTA` / `MUY_ALTA`), `remuestreo.descripcion` | Bloque 7: en la ruta directa SoXR va en «alta» (20 bits) por defecto: THD+N de un 1 kHz cerca de −130 dB y respuesta plana ±0.008 dB hasta 20 kHz, ~25 % más rápida que «muy alta». «Muy alta» queda como opción (Ajustes › Calidad de SoXr en la salida directa). En el mezclador manda el ajuste del remuestreo. |

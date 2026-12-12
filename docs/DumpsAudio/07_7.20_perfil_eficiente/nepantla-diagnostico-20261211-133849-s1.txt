@@ -1,0 +1,103 @@
+NEPANTLA · INFORME DE DIAGNÓSTICO DE AUDIO
+Esquema 3 · 2026-12-11T13:38:49-06:00
+Marcas: [medido] lo contó el motor o la API · [estimado] calculado · desconocido/no disponible = sin dato
+
+== Aplicación ==
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0
+Compilación debug · commit 4b670c3
+
+== Dispositivo ==
+motorola motorola edge 60 fusion · Android 17 (SDK 37)
+ROM: A171VCH.41-15
+Mezclador de Android: 48000 Hz · 256 frames por búfer
+Uso según Android (AudioPlaybackConfiguration): MEDIA / UNKNOWN
+  Salida Auricular · AURICULAR_INTERNO: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+  Salida Altavoz · BOCINA_INTERNA: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+  Salida Salida de audio · TELEFONIA: 48000, 44100 Hz · PCM_16, PCM_FLOTANTE, PCM_32
+Canción: Pretty Savage — BLACKPINK
+
+== Sesión 1 ==
+Backend: AAUDIO_NATIVO · modo exclusivo pedido: no
+Estado final: COMPLETADO · motivo: FIN_NORMAL
+Duración de la sesión: 201558 ms
+
+== Formato por etapa ==
+Origen:  DSF · DSD · 352800 Hz · 1 bits · 2 canales
+  Formato de muestra del archivo: DSD128 · 1 bit a 5.6448 MHz
+Decodificador: DSD → PCM de Nepantla Core (A ×8 (88 coef. por tablas de bytes) · B ×2 media banda (37) · C 30/100 kHz (41); Kaiser 110 dB; 2 hilos) · DSD 5.6448 MHz → PCM 352.8 kHz en f64 (diezmado ×16; paso hasta 30 kHz, rechazo desde 100 kHz)
+PCM interno: 352800 Hz · 2 canales · precisión FLOTANTE_64
+Remuestreo del motor: ACTIVO · SoXr · calidad alta (20 bits) · fase lineal
+  libsoxr 0.1.3 (cr32) · 352800 Hz → 48000 Hz · retardo 214.56 frames
+  Vaciado final: COMPLETO · 786 frames
+ReplayGain: Apagado
+  Modo APAGADO · preamp 0.0 dB · referencia -18.0 LUFS · pico desconocido
+  Fuente: DSF ID3v2 (TXXX)
+Salida (AAudio nativo):
+  Frecuencia pedida 48000 Hz · aceptada 48000 Hz
+  Formato pedido ENTERO_16 · aceptado ENTERO_16
+  Modo COMPARTIDO · rendimiento AHORRO_DE_ENERGIA · ráfaga 3078 frames
+  Mezclador (sondeo) 48000 Hz · latencia 128.25 ms [estimado]
+  Dispositivo AAudio (id) 3 · MMAP no consultable
+  Nota: El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP
+DAC físico: NO verificado · Android no da evidencia de la frecuencia y el formato físicos del DAC. Lo aceptado por AAudio es lo que entra al sistema de audio; puede convertirse después (mezclador, HAL, DSP).
+Conversiones:
+  • DSD 5.6448 MHz → PCM 352.8 kHz en f64 (diezmado ×16; paso hasta 30 kHz, rechazo desde 100 kHz)
+  • Margen de −3.0 dB antes de remuestrear (picos entre muestras)
+  • 352800 → 48000 Hz (libsoxr 0.1.3 (cr32))
+  • Limitador suave con anticipación (techo −0.3 dBFS de pico de muestra, sin rodilla)
+  • Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)
+
+== Rendimiento (común a ambos backends) ==
+Lectura: 284301841 bytes en 856 ms · errores 0 [medido]
+Decodificación: 2169 paquetes · 0 dañados · 71041023 frames [medido]
+  Por paquete: prom 5.20 ms · máx 24.66 ms
+  Tiempo real: prom 16.60× · mín 7.30× · máx 50.79×
+Búfer: 48000 frames · ocupación prom 75.91 % · máx 94.41 % (778 muestras cada 250 ms)
+  Escritos en el búfer: 9665445 frames · esperas por búfer lleno 787 (normal)
+Remuestreo: 71041023 → 9665445 frames en 4598 ms de CPU · 43.79× tiempo real · desviación 0 frames [medido]
+Nivel antes de 32 bits [medido en f64]:
+  Pico tras remuestreo: Pista: −11.05 dBFS · Sesión: −11.05 dBFS
+  Nivel RMS: Pista: −26.19 dBFS · Sesión: −26.19 dBFS
+  Muestras saturadas: Pista: 0 · Sesión: 0
+  Muestras limitadas: Pista: 0 · Sesión: 0 · pico antes del limitador −11.05 dBFS
+  Margen: −3.00 dB antes de SoXR
+Búsquedas: Ninguna [medido: de pedirla a volver a sonar]
+Hilo principal: sondeo_motor 1916× · máx 41.1 ms · última 0.6 ms; cambio_de_pista 11× · máx 3.2 ms · última 0.9 ms; reproducir_pausar 6× · máx 1.9 ms · última 0.0 ms; cola_nueva 3× · máx 0.5 ms · última 0.5 ms [medido en la app]
+Callbacks de salida: 5902 (4 en silencio) [medido por el motor]
+  Frames por callback: mín 2 · máx 3078 · prom 1639.58
+  Frames pedidos 9676812 · escritos 9676812 · audio 9665445 · silencio 11367
+Subdesbordamientos del motor: 0 [medido por el motor]
+Errores de salida: 0 · inicialización 70 ms · recuperables 0 · fatales 0
+
+== Propio del backend ==
+Subdesbordamientos del sistema: 0 [medido · AAudioStream_getXRunCount (AAudio nativo)]
+Desbordamientos del sistema: no aplica [Un flujo de SALIDA de AAudio solo reporta subdesbordamientos]
+
+== Cierre y coherencia ==
+Decodificados 71041023 → convertidos 9665445 = escritos en búfer 9665445 + no escritos 0 → cuadra
+Escritos en búfer 9665445 = sonaron 9665445 + pendientes al final 0 → cuadra
+Descartados (no sonaron): 0
+
+== Limitaciones conocidas ==
+• Procesamiento de Core: solo ReplayGain, el margen antes de remuestrear, el limitador suave (con remuestreo) y el downmix multicanal (ITU-R BS.775); sin ecualizador
+• Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito
+• Opus multicanal (más de 2 canales), DSD comprimido (DST), DoP y WavPack DSD no se soportan todavía
+• Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android
+• La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento
+• No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API
+
+== Eventos (14) ==
+  49164 ms  INFO        MOTOR         SESION_INICIADA: Sesión 1 con AAudio nativo
+  49164 ms  INFO        LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+  49165 ms  INFO        PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+  49165 ms  INFO        LECTOR        FORMATO_DETECTADO: DSF · DSD
+  49165 ms  INFO        DECODIFICADOR DECODIFICADOR_CREADO: Decodificador DSD → PCM de Nepantla Core (A ×8 (88 coef. por tablas de bytes) · B ×2 media banda (37) · C 30/100 kHz (41); Kaiser 110 dB; 2 hilos) para DSD
+  49165 ms  INFO        PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+  49165 ms  INFO        PCM           REMUESTREO_ACTIVO: Ruta mezclador: el motor convierte 352800 → 48000 Hz con SoXr · calidad alta (20 bits) · fase lineal
+  49165 ms  INFO        SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+  49235 ms  INFO        SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 48000 Hz, aceptado 48000 Hz
+  49240 ms  INFO        DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras DSD128 · 1 bit a 5.6448 MHz
+  49256 ms  INFO        SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+ 249694 ms  DEPURACION  PCM           REMUESTREO_VACIADO: Vaciado final del remuestreador: 786 frames
+ 250662 ms  DEPURACION  BUFER         VACIANDO_BUFER: Vaciando el búfer
+ 250723 ms  INFO        MOTOR         REPRODUCCION_COMPLETADA: Reproducción completada

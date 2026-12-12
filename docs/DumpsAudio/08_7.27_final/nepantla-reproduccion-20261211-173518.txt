@@ -1,0 +1,257 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T17:35:18.265-06:00 · fin 2026-12-11T17:35:57.923-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit 1aedf90
+LGE LM-G820 · Android 14 (SDK 34)
+Motor al empezar: NEPANTLA_CORE
+Canción al empezar: $AD BOYZ II — Junior H
+Duración 39661 ms · eventos 232 (0 errores, 0 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=208905 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=1aedf90
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=48000 · motor_interno=No disponible · nota=Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+salida: backend=AAudio nativo · dispositivo=Altavoz · BOCINA_INTERNA (id 3) · frecuencia_solicitada_hz=48000 · frecuencia_aceptada_hz=48000 · formato_solicitado=ENTERO_16 · formato_aceptado=ENTERO_16 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=1922 · capacidad_bufer_frames=3844 · latencia_estimada_ms=80.08333333333333 · modo_rendimiento=AHORRO_DE_ENERGIA
+transiciones: siguiente=LISTA · ms_preparacion=12 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=168683 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=1aedf90
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad alta (20 bits) · fase lineal · calidad=ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=48000 · motor_interno=No disponible · nota=Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+salida: backend=AAudio nativo · dispositivo=Altavoz · BOCINA_INTERNA (id 3) · frecuencia_solicitada_hz=48000 · frecuencia_aceptada_hz=48000 · formato_solicitado=ENTERO_16 · formato_aceptado=ENTERO_16 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=1922 · capacidad_bufer_frames=3844 · latencia_estimada_ms=80.08333333333333 · modo_rendimiento=AHORRO_DE_ENERGIA
+transiciones: siguiente=LISTA · ms_preparacion=3 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (232) ==
+      13 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core · «$AD BOYZ II — Junior H»
+      50 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      50 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      50 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+    2393 ms  INFO        MOTOR      Core SALIDA        SALIDA_EN_REPOSO: Pausa larga: la salida de audio se detiene hasta reanudar
+   15862 ms  INFO        USUARIO    Core REPRODUCCION  REANUDACION_USUARIO: Reproducir (USUARIO)
+   15906 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_REANUDADA: Reanudada
+   15906 ms  INFO        MOTOR      Core SALIDA        SALIDA_REANUDADA: La salida de audio vuelve a arrancar
+   16720 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   16725 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ROCKSTAR — Junior H»
+   16742 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 1 del motor terminó (CAMBIO_DE_CANCION)
+   16775 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   16775 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 2 con AAudio nativo
+   16775 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   16775 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   16775 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   16775 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   16775 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   16775 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   16775 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   16775 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   16775 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   16775 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   17045 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   17045 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)
+   17408 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   17414 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «SERPIENTE — Junior H»
+   17441 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 2 del motor terminó (CAMBIO_DE_CANCION)
+   17478 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   17478 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 3 con AAudio nativo
+   17478 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   17478 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   17478 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   17478 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   17478 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   17478 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   17479 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   17479 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   17479 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   17479 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   17627 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   17635 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «LA CHERRY — Junior H»
+   17650 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 3 del motor terminó (CAMBIO_DE_CANCION)
+   17697 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   17697 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 8 ms (flac; 1.5 s decodificados)
+   17697 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   17697 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 4 con AAudio nativo
+   17697 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   17697 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   17697 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   17697 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   17697 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   17697 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   17697 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   17697 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   17697 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   17697 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   17823 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   17826 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «MIÉNTELE — Junior H»
+   17848 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 4 del motor terminó (CAMBIO_DE_CANCION)
+   17883 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   17883 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 4 ms (flac; 1.5 s decodificados)
+   17883 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   17883 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 5 con AAudio nativo
+   17883 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   17883 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   17883 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   17883 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   17883 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   17883 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   17883 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   17883 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   17883 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   17883 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18009 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   18013 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Y LLORO — Junior H»
+   18032 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 5 del motor terminó (CAMBIO_DE_CANCION)
+   18084 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18084 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 7 ms (flac; 1.5 s decodificados)
+   18084 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18084 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 6 con AAudio nativo
+   18084 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18084 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   18084 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   18084 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   18084 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   18084 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   18084 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   18084 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   18084 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   18084 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18194 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   18198 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «LAS NOCHES — Junior H»
+   18216 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 6 del motor terminó (CAMBIO_DE_CANCION)
+   18254 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18254 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 9 ms (flac; 1.5 s decodificados)
+   18254 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18254 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 7 con AAudio nativo
+   18254 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18254 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   18254 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   18254 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   18254 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   18254 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   18254 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   18254 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   18254 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   18254 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18368 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   18373 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «TRES BOTELLAS — Junior H»
+   18405 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 7 del motor terminó (CAMBIO_DE_CANCION)
+   18442 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18442 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)
+   18442 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18442 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 8 con AAudio nativo
+   18442 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18442 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   18442 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   18442 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   18442 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   18442 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   18442 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   18442 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   18442 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   18442 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18710 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18710 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)
+   19879 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+   24587 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   24591 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «LAS NOCHES — Junior H»
+   24619 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 8 del motor terminó (CAMBIO_DE_CANCION)
+   24663 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   24664 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 9 con AAudio nativo
+   24664 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   24664 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   24664 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   24664 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   24664 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   24664 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   24664 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   24664 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   24664 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   24664 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   24834 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   24838 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Y LLORO — Junior H»
+   24864 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 9 del motor terminó (CAMBIO_DE_CANCION)
+   24909 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   24909 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 4 ms (flac; 1.5 s decodificados)
+   24909 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   24909 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 10 con AAudio nativo
+   24909 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   24909 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   24909 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   24909 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   24909 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   24909 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   24909 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   24909 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   24909 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   24909 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   25062 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   25066 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «MIÉNTELE — Junior H»
+   25089 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 10 del motor terminó (CAMBIO_DE_CANCION)
+   25151 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   25151 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 2 ms (flac; 1.5 s decodificados)
+   25151 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   25151 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 11 con AAudio nativo
+   25151 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   25151 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   25151 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   25151 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   25151 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   25151 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   25151 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   25151 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   25151 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   25151 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   25265 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   25268 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «LA CHERRY — Junior H»
+   25290 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 11 del motor terminó (CAMBIO_DE_CANCION)
+   25329 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   25329 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 2 ms (flac; 1.5 s decodificados)
+   25329 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   25329 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 12 con AAudio nativo
+   25329 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   25329 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   25329 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   25329 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   25329 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   25329 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   25329 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   25329 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   25329 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   25329 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   25449 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   25456 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «SERPIENTE — Junior H»
+   25479 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 12 del motor terminó (CAMBIO_DE_CANCION)
+   25516 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   25516 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)
+   25516 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   25516 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 13 con AAudio nativo
+   25516 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   25517 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   25517 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   25517 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   25517 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   25517 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   25517 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   25517 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   25517 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   25517 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   25628 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Perfil eficiente: el mezclador de Android en 16 bits y ahorro de energía (Hay perfil directo, pero la salida es el altavoz: solo con cable, línea o USB)
+   25632 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ROCKSTAR — Junior H»
+   25655 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 13 del motor terminó (CAMBIO_DE_CANCION)
+   25689 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   25689 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 8 ms (flac; 1.5 s decodificados)
+   25689 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   25689 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 14 con AAudio nativo
+   25689 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   25689 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain -8.41 dB (análisis de álbum)
+   25689 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   25689 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   25689 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_16
+   25689 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: Perfil eficiente: Core entrega 48000 Hz y Android convierte a su mezclador
+   25689 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   25689 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   25689 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   25689 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   25977 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   25978 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 3 ms (flac; 1.5 s decodificados)
+   27135 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+   39656 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario

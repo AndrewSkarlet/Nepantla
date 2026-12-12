@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.4.2"
+version = "0.6.0"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo o cpal/Oboe) y diagnóstico"
 
@@ -18,6 +18,13 @@ ringbuf = "0.4"
 log = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Sonoridad EBU R128 (análisis de ReplayGain para archivos sin etiquetas)
+ebur128 = "0.1"
+# Opus (bloque 5a): Symphonia 0.6 no lo decodifica; libopus (la referencia, licencia BSD)
+# se compila junto con el motor (cmake; en Android con el toolchain del NDK)
+symphonia-adapter-libopus = { version = "0.3", features = ["bundled"] }
+# Monkey's Audio (APE): decodificador en Rust puro (MIT / Apache-2.0)
+ape-decoder = "0.3"
 
 [build-dependencies]
 cc = "1"
@@ -30,6 +37,10 @@ ndk-context = "0.1"
 cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
 # AAudio directo (sin C++): expone la configuración que Android aceptó de verdad
 ndk = { version = "0.9", features = ["audio", "api-level-26"] }
+# Experimento de salida directa (0.12.0): AAudio en crudo, porque `ndk` 0.9 no
+# conoce PCM_I32; dlsym (libc) para las funciones de API 28 sin exigir Android 9
+ndk-sys = { version = "0.6", features = ["audio"] }
+libc = "0.2"
 
 [profile.release]
 opt-level = 3

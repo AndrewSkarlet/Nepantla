@@ -476,10 +476,13 @@ object InformeReproduccion {
 
     // Copia para compartir: sin títulos, artistas ni nombres de archivo salvo que se pida.
     // Todo lo identificable vive en objetos "cancion", así que basta con vaciarlos.
-    fun paraCompartir(original: JSONObject, incluirNombres: Boolean): JSONObject {
-        val copia = JSONObject(original.toString())
+    fun paraCompartir(original: JSONObject, incluirNombres: Boolean, incluirDispositivos: Boolean = false): JSONObject {
+        val base = JSONObject(original.toString())
+        // Nombres Bluetooth → «Bluetooth» salvo que se pidan (corrección 5 de 0.12.0)
+        val copia = if (incluirDispositivos) base else PrivacidadDispositivos.json(base)
         if (!incluirNombres) ocultarCanciones(copia)
         copia.optJSONObject("privacidad")?.put("nombres_incluidos", incluirNombres)
+        copia.optJSONObject("privacidad")?.put("nombres_de_dispositivos_incluidos", incluirDispositivos)
         return copia
     }
 
@@ -508,6 +511,7 @@ object InformeReproduccion {
             appendLine("${it.optString("fabricante")} ${it.optString("modelo")} · Android ${it.optString("android")} (SDK ${it.optInt("sdk")})")
         }
         appendLine("Motor al empezar: ${j.optString("motor_inicial")}")
+        appendLine("Canción al empezar: ${textoCancion(j.optJSONObject("cancion"))}")
         j.optJSONObject("estadisticas_grabacion")?.let {
             appendLine("Duración ${it.optLong("duracion_ms")} ms · eventos ${it.optInt("eventos_guardados")} (" +
                 "${it.optInt("eventos_error")} errores, ${it.optInt("eventos_advertencia")} advertencias) · " +
@@ -529,7 +533,9 @@ object InformeReproduccion {
             appendLine("== Eventos (${e.length()}) ==")
             for (x in 0 until e.length()) e.getJSONObject(x).let {
                 val motor = when (it.optString("motor")) { "NEPANTLA_CORE" -> "Core"; "EXOPLAYER" -> "Exo"; else -> "-" }
-                appendLine("${it.optLong("t_ms").toString().padStart(8)} ms  ${it.optString("nivel").padEnd(11)} ${it.optString("origen").padEnd(10)} ${motor.padEnd(4)} ${it.optString("categoria").padEnd(13)} ${it.optString("codigo")}: ${it.optString("descripcion")}")
+                // La canción del evento (cambios de pista, errores…), si la trae
+                val cancion = it.optJSONObject("datos")?.optJSONObject("cancion")?.let { c -> " · «${textoCancion(c)}»" } ?: ""
+                appendLine("${it.optLong("t_ms").toString().padStart(8)} ms  ${it.optString("nivel").padEnd(11)} ${it.optString("origen").padEnd(10)} ${motor.padEnd(4)} ${it.optString("categoria").padEnd(13)} ${it.optString("codigo")}: ${it.optString("descripcion")}$cancion")
             }
         }
     }

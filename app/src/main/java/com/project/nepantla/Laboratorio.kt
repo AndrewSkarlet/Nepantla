@@ -2,7 +2,6 @@ package com.project.nepantla
 
 import kotlinx.coroutines.CancellationException
 import android.content.ClipData
-import android.media.AudioManager
 import android.os.Build
 import androidx.compose.ui.graphics.luminance
 import android.widget.Toast
@@ -54,7 +53,7 @@ import java.util.Locale
 // modifica) y muestra en vivo qué pasa en cada etapa del pipeline.
 // Lo que el motor no sabe se muestra como "Desconocido", nunca como 0.
 
-private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Eventos", "Historial")
+private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Salida directa", "Eventos", "Historial")
 private val NIVELES = listOf("RASTREO", "DEPURACION", "INFO", "ADVERTENCIA", "ERROR")
 private val NOMBRE_NIVEL = mapOf(
     "RASTREO" to "Rastreo", "DEPURACION" to "Depuración", "INFO" to "Info",
@@ -101,7 +100,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val context = LocalContext.current
     val estadoReproductor = LocalEstadoReproductor.current
     val alcance = rememberCoroutineScope()
-    val cancion = remember(estadoReproductor?.idActual, canciones) { canciones.firstOrNull { it.id == estadoReproductor?.idActual } }
+    val cancionReproductor = remember(estadoReproductor?.idActual, canciones) { canciones.firstOrNull { it.id == estadoReproductor?.idActual } }
+    // Laboratorio › Abrir archivo: cualquier archivo, sin pasar por la biblioteca (bloque 5b)
+    var archivoAbierto by remember { mutableStateOf<Cancion?>(null) }
+    val cancion = archivoAbierto ?: cancionReproductor
 
     var backend by rememberSaveable { mutableStateOf(MotorNepantla.Backend.AAUDIO) }
     var exclusivo by rememberSaveable { mutableStateOf(false) }
@@ -121,10 +123,47 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     // Sesión que lanzó el Laboratorio (al salir solo se detiene esa, no la del reproductor)
     var sesionLab by remember { mutableLongStateOf(-1L) }
     val eventos = remember { mutableStateListOf<JSONObject>() }
+    // Frecuencia de la canción actual (la familia 44.1/48 del detector de salida)
+    val frecuenciaCancion by produceState<Int?>(null, cancion?.id) {
+        value = cancion?.let { runCatching { infoDeAudio(context, it.id)?.tasaHz }.getOrNull() }
+    }
     var ultimoEvento by remember { mutableLongStateOf(0L) }
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
     val historiaFaltantes = remember { mutableStateListOf<Float>() }
+    // Canción de la sesión que muestra la foto (bloque 7, punto 6): la del Laboratorio si la
+    // lanzó él; si no, la que suena en el reproductor (por el token que le dio a Core)
+    fun cancionDe(f: JSONObject?): Cancion? {
+        val sesion = f?.optLong("sesion", -1) ?: -1
+        if (sesion >= 0 && sesion == sesionLab) return cancionSesion
+        val token = f?.optLong("pista_actual", 0) ?: 0
+        val id = token.takeIf { it > 0 }?.let { DiagnosticoReproduccion.resolverToken?.invoke(it) }?.toLongOrNull()
+        return canciones.firstOrNull { it.id == id } ?: cancionReproductor ?: cancionSesion
+    }
+    // Lanza una prueba con la canción del reproductor o con un archivo abierto a mano
+    fun probar(c: Cancion) {
+        acciones?.pausar() // Que ExoPlayer no suene encima
+        historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
+        val anterior = cancionSesion
+        cancionSesion = c
+        alcance.launch {
+            errorInicio = withContext(Dispatchers.IO) {
+                // Si había una prueba a medias, su informe se guarda antes de reiniciar
+                ExperimentoSalida.detener()
+                MotorNepantla.detener()
+                if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
+                // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
+                val plan = if (backend == MotorNepantla.Backend.AAUDIO)
+                    runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
+                else ""
+                MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan,
+                    ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
+                    .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
+            }
+        }
+    }
+    // Experimento de salida (propuesta o manual): un solo flujo, que la barra pausa y detiene
+    var experimento by remember { mutableStateOf<JSONObject?>(null) }
 
     // Consulta al motor 4 veces por segundo (el motor responde con una foto atómica)
     LaunchedEffect(Unit) {
@@ -133,6 +172,12 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 MotorNepantla.estado() to MotorNepantla.eventos(ultimoEvento)
             }
             foto = f
+            val exp = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
+            experimento = exp
+            // Seguridad: el tono no suena para siempre si uno se olvida
+            if ((exp?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
+                withContext(Dispatchers.IO) { ExperimentoSalida.detener() }
+            }
             for (i in 0 until nuevos.length()) nuevos.optJSONObject(i)?.let { e ->
                 eventos.add(e)
                 ultimoEvento = maxOf(ultimoEvento, e.optLong("id"))
@@ -146,8 +191,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 historiaFaltantes.agregar((m.optJSONObject("salida")?.optLong("subdesbordamientos_motor") ?: 0L).toFloat())
             }
             // Al terminar una prueba, su informe va solo al historial
-            if (estado in ESTADOS_FINALES && f?.has("sesion") == true) {
-                val nuevo = withContext(Dispatchers.IO) { HistorialMotor.guardarSiFalta(context, cancionSesion) }
+            // (antes armaba el informe completo en cada vuelta solo para descubrir que ya estaba guardado)
+            if (estado in ESTADOS_FINALES && f?.has("sesion") == true && !HistorialMotor.yaGuardada(f?.optLong("sesion") ?: -1L)) {
+                val c = cancionDe(f)
+                val nuevo = withContext(Dispatchers.IO) { HistorialMotor.guardarSiFalta(context, c) }
                 if (nuevo) versionHistorial++
             }
             delay(250)
@@ -159,6 +206,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
             val c = cancionSesion
             val propia = sesionLab
             Thread {
+                ExperimentoSalida.detener()
                 MotorNepantla.detenerSi(propia)
                 if (propia >= 0) HistorialMotor.guardarSiFalta(context.applicationContext, c)
             }.start()
@@ -168,6 +216,10 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val estadoMotor = foto?.optString("estado") ?: "INACTIVO"
     val activo = estadoMotor in ESTADOS_ACTIVOS
     val pausado = estadoMotor == "EN_PAUSA"
+    // La barra controla lo que esté sonando: el experimento si lo hay, si no la prueba del motor
+    val experimentoActivo = experimento != null
+    val hayFlujo = activo || experimentoActivo
+    val enPausa = if (experimentoActivo) experimento?.optBoolean("pausado") == true else pausado
 
     // Colores fijos del sistema (Material You de Android), no los de la portada:
     // el tema de la portada usa superficies transparentes y aquí se leen datos
@@ -214,6 +266,18 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                                 activo = activo
                             )
                             Spacer(Modifier.height(14.dp))
+                            AbrirArchivo(
+                                abierto = archivoAbierto,
+                                onElegido = { uri ->
+                                    alcance.launch {
+                                        val c = withContext(Dispatchers.IO) { cancionDeUri(context, uri) }
+                                        archivoAbierto = c
+                                        probar(c)
+                                    }
+                                },
+                                onQuitar = { archivoAbierto = null }
+                            )
+                            Spacer(Modifier.height(14.dp))
                             ArchivosDePrueba()
                             Spacer(Modifier.height(14.dp))
                             ControlesRemuestreo(
@@ -225,8 +289,22 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         }
                         1 -> Desplazable { Pipeline(foto) }
                         2 -> Desplazable { Rendimiento(foto, historiaBufer, historiaRtf, historiaFaltantes) }
-                        3 -> Desplazable { Formatos(foto) }
-                        4 -> Eventos(eventos, onLimpiar = { eventos.clear() })
+                        3 -> Desplazable {
+                            Formatos(foto)
+                            Spacer(Modifier.height(14.dp))
+                            FormatosBiblioteca()
+                        }
+                        4 -> Desplazable {
+                            PestanaSalidaDirecta(
+                                frecuenciaArchivo = frecuenciaCancion,
+                                vivo = experimento,
+                                antesDeProbar = { acciones?.pausar() }, // Que el reproductor no suene encima
+                                // Fuera del hilo principal y antes de abrir: cualquier sesión de Core (también
+                                // la del reproductor en pausa, que puede tener ocupada la salida directa)
+                                detenerLoQueSuena = { MotorNepantla.detener() }
+                            )
+                        }
+                        5 -> Eventos(eventos, onLimpiar = { eventos.clear() })
                         else -> Historial(versionHistorial, onAbrir = { informeAbierto = it }, onCambio = { versionHistorial++ })
                     }
                 }
@@ -242,19 +320,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         modifier = Modifier.weight(1f).height(52.dp),
                         onClick = {
                             val c = cancion ?: return@Button
-                            acciones?.pausar() // Que ExoPlayer no suene encima
-                            historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
-                            val anterior = cancionSesion
-                            cancionSesion = c
-                            alcance.launch {
-                                errorInicio = withContext(Dispatchers.IO) {
-                                    // Si había una prueba a medias, su informe se guarda antes de reiniciar
-                                    MotorNepantla.detener()
-                                    if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
-                                    MotorNepantla.reproducir(context, c, backend, exclusivo, configRem)
-                                        .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
-                                }
-                            }
+                            probar(c)
                         }
                     ) {
                         Icon(painterResource(R.drawable.ic_play), null, Modifier.size(20.dp))
@@ -262,25 +328,38 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         Text(if (activo) "Reiniciar" else "Probar")
                     }
                     FilledTonalIconButton(
-                        enabled = activo,
-                        onClick = { MotorNepantla.pausar(!pausado) },
+                        enabled = hayFlujo,
+                        onClick = {
+                            if (experimentoActivo) alcance.launch(Dispatchers.IO) { ExperimentoSalida.pausar(!enPausa) }
+                            else MotorNepantla.pausar(!pausado)
+                        },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Icon(painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause), if (pausado) "Reanudar" else "Pausa")
+                        Icon(painterResource(if (enPausa) R.drawable.ic_play else R.drawable.ic_pause), if (enPausa) "Reanudar" else "Pausa")
                     }
-                    FilledTonalIconButton(
-                        enabled = activo,
-                        onClick = { alcance.launch(Dispatchers.IO) { MotorNepantla.detener() } },
+                    FilledTonalButton(
+                        enabled = hayFlujo,
+                        onClick = {
+                            if (experimentoActivo) ExperimentoSalida.anotar("DETENER", JSONObject().put("pedido_por", "BARRA"))
+                            val motorActivo = activo
+                            alcance.launch(Dispatchers.IO) {
+                                ExperimentoSalida.detener()
+                                if (motorActivo) MotorNepantla.detener() // como antes hacía la X
+                            }
+                        },
                         shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.size(52.dp)
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        modifier = Modifier.height(52.dp)
                     ) {
-                        Icon(painterResource(R.drawable.ic_close), "Detener")
+                        Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Detener")
                     }
                     FilledTonalIconButton(
                         enabled = foto?.has("sesion") == true,
                         // El informe (motor por JNI + JSON) se arma fuera del hilo principal
-                        onClick = { alcance.launch { informeAbierto = withContext(Dispatchers.IO) { InformeDiagnostico.crear(context, cancionSesion) } } },
+                        onClick = { alcance.launch { informeAbierto = withContext(Dispatchers.IO) { InformeDiagnostico.crear(context, cancionDe(foto)) } } },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
@@ -353,15 +432,27 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
         MotorNepantla.errorCarga?.let { add("Motivo de carga" to it) }
         add("Canción" to (cancion?.titulo ?: "Pon a sonar algo primero"))
         if (foto?.has("sesion") == true) {
-            add("Sesión" to "#${foto.optLong("sesion")} · ${if (foto.optString("backend") == "CPAL_OBOE") "cpal / Oboe" else "AAudio directo"}")
+            add("Sesión" to "#${foto.optLong("sesion")} · ${if (foto.optString("backend") == "CPAL_OBOE") "cpal / Oboe" else "AAudio nativo"}")
             add("Estado" to (NOMBRE_ESTADO[estado] ?: estado))
             foto.textoONulo("motivo")?.let { add("Motivo de cierre" to it) }
             add("Avance" to "${textoDuracion(foto.optLong("posicion_ms"))} / ${duracion?.let(::textoDuracion) ?: DESCONOCIDO}")
             add("Origen" to "${origen.t("codec")} · ${hz(origen, "frecuencia")} · ${origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO}")
             add("Salida" to "${hz(salida, "frecuencia_aceptada")} aceptados · ${salida.t("modo_compartido")}")
+            add("Dispositivo" to nombreSalida(foto))
+            add("Ruta de salida" to (textoRuta(foto.optJSONObject("ruta_salida")) ?: "Sin plan (frecuencia del archivo o del mezclador)"))
             add("Búfer" to numero(m?.optJSONObject("bufer")?.decimalONulo("ocupacion_porcentaje"), 0, " %"))
             add("Subdesb. del motor" to "${sal?.optLong("subdesbordamientos_motor") ?: 0}")
             add("Subdesb. del sistema" to (bkSub?.largoONulo("valor")?.toString() ?: "No disponible en este backend"))
+            // Nivel antes de convertir a 32 bits: pista que suena y total de la sesión
+            val remPista = foto.optJSONObject("remuestreo")
+            val nivelSesion = m?.optJSONObject("nivel")
+            add("ReplayGain" to textoGanancia(foto.optJSONObject("ganancia")))
+            add("Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion))
+            add("Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion))
+            add(etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion))
+            add("Nivel RMS" to textoRmsSalida(remPista, nivelSesion))
+            add("Búsquedas" to textoBusquedas(m?.optJSONObject("busquedas")))
+            add("Hilo principal" to MedidorHiloPrincipal.resumen())
         }
         errorInicio?.let { add("Error al iniciar" to it) }
     }
@@ -370,12 +461,14 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
 }
 
 @Composable
-private fun BotonCopiar(texto: String, contenido: String) {
+private fun BotonCopiar(texto: String, contenido: String, anonimizar: Boolean = true) {
     val context = LocalContext.current
     val portapapeles = LocalClipboard.current
     val alcance = rememberCoroutineScope()
     TextButton(onClick = {
-        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", contenido))) }
+        // Lo copiado sale de la app: sin nombres Bluetooth salvo que el informe ya lo decidió
+        val copia = if (anonimizar) PrivacidadDispositivos.texto(contenido) else contenido
+        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", copia))) }
         Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
     }) { Text(texto) }
 }
@@ -422,6 +515,29 @@ private fun Controles(
             }
             Switch(checked = exclusivo, onCheckedChange = onExclusivo)
         }
+    }
+}
+
+// Laboratorio › Abrir archivo (bloque 5b): cualquier archivo con el selector de Android,
+// sin pasar por la biblioteca. Sirve para probar formatos que la biblioteca no ve.
+@Composable
+private fun AbrirArchivo(abierto: Cancion?, onElegido: (android.net.Uri) -> Unit, onQuitar: () -> Unit) {
+    val elegir = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> if (uri != null) onElegido(uri) }
+    Text("Abrir archivo", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+    Text(
+        abierto?.let { "${it.titulo} — ${it.artista}. «Probar» vuelve a usar este archivo hasta que lo quites." }
+            ?: "Reproduce con Core cualquier archivo (APE, WavPack, DSD, Opus…), sin pasar por la biblioteca.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+    )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton(enabled = MotorNepantla.disponible, onClick = { elegir.launch(arrayOf("audio/*", "application/octet-stream", "*/*")) }) {
+            Text("Abrir archivo")
+        }
+        if (abierto != null) TextButton(onClick = onQuitar) { Text("Usar la canción del reproductor") }
     }
 }
 
@@ -482,7 +598,7 @@ private fun Pipeline(foto: JSONObject?) {
     val etapas = listOf(
         Triple("Archivo", origen.t("contenedor"), if (origen != null) "LISTO" else "—"),
         Triple("Lector", lec?.let { "${it.optLong("bytes_leidos") / 1024} KiB leídos · ${it.optLong("errores")} errores" } ?: DESCONOCIDO, if (hay && origen != null) "LISTO" else "—"),
-        Triple("Decodificador", "Symphonia · ${origen.t("codec")} · ${dec?.optLong("paquetes") ?: 0} paquetes, ${dec?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
+        Triple("Decodificador", "${origen.t("decodificador")} · ${origen.t("codec")} · ${dec?.optLong("paquetes") ?: 0} paquetes, ${dec?.optLong("paquetes_danados") ?: 0} dañados", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else if (hay) "INACTIVO" else "—"),
         Triple("PCM interno", "${pcm.t("precision_procesamiento")} · ${pcm?.optLong("canales")?.takeIf { pcm.has("canales") } ?: DESCONOCIDO} canales", if (pcm != null) "LISTO" else "—"),
         foto?.optJSONObject("remuestreo").let { r ->
             Triple(
@@ -497,12 +613,26 @@ private fun Pipeline(foto: JSONObject?) {
                 r?.optString("estado") ?: "—"
             )
         },
-        Triple("DSP", "No implementado: el audio pasa sin procesar", "SIN_DSP"),
+        foto?.optJSONObject("ganancia").let { g ->
+            // La única ganancia de Core además del margen: ReplayGain en f64
+            Triple("ReplayGain", textoGanancia(g), if (gananciaActiva(g)) "ACTIVO" else "SIN_GANANCIA")
+        },
         Triple("Búfer", "${numero(buf?.decimalONulo("ocupacion_porcentaje"), 0, " %")} · ${buf?.largoONulo("audio_ms")?.let { "$it ms de audio" } ?: DESCONOCIDO}", if (estado in ESTADOS_ACTIVOS) "ACTIVO" else "—"),
-        Triple("Salida", "${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
+        Triple("Salida", "${nombreSalida(foto)} · ${salida.t("backend")} · ${hz(salida, "frecuencia_aceptada")} · ${salida.t("formato_aceptado")}", if (estado == "REPRODUCIENDO") "SONANDO" else if (salida != null) "ABIERTA" else "—"),
         Triple("Android", "Modo ${salida.t("modo_compartido")} · mezclador ${hz(salida, "frecuencia_mezclador_sondeo")}", if (salida != null) "LISTO" else "—")
     )
     Filas("Estado: ${NOMBRE_ESTADO[estado] ?: estado}", etapas.map { (n, d, e) -> "$n  ·  ${e.lowercase().replaceFirstChar { it.uppercase() }}" to d })
+    if (hay) {
+        val remPista = foto?.optJSONObject("remuestreo")
+        val nivelSesion = metricas?.optJSONObject("nivel")
+        Filas("Nivel antes de convertir a 32 bits (medido en f64)", listOf(
+            "Muestras saturadas" to textoMuestrasSaturadas(remPista, nivelSesion),
+            etiquetaPicoSalida(remPista) to textoPicoSalida(remPista, nivelSesion),
+            "Nivel RMS" to textoRmsSalida(remPista, nivelSesion),
+            "Muestras limitadas" to textoMuestrasLimitadas(remPista, nivelSesion),
+            "Margen" to textoMargenAplicado(remPista)
+        ))
+    }
     foto?.optJSONArray("conversiones")?.takeIf { it.length() > 0 }?.let { c ->
         Filas("Conversiones aplicadas", (0 until c.length()).map { "${it + 1}" to c.getString(it) })
     }
@@ -631,20 +761,33 @@ private fun Formatos(foto: JSONObject?) {
     val origen = foto?.optJSONObject("origen")
     val pcm = foto?.optJSONObject("pcm")
     val salida = foto?.optJSONObject("salida")
-    val am = remember { context.getSystemService(AudioManager::class.java) }
+    // Del caché: se pregunta a Android al abrir la pestaña y si cambia un dispositivo,
+    // no en cada recomposición (antes eran 2 llamadas binder 4 veces por segundo)
+    LaunchedEffect(Unit) { PropiedadesAudio.refrescar() }
+    // Con qué uso quedó registrada la pista en Android (en el G8, las FAST salen GAME)
+    val usoAndroid by produceState(emptyList<JSONObject>(), foto?.optLong("sesion")) {
+        while (true) {
+            value = withContext(Dispatchers.IO) { UsoAndroid.reproducciones(context) }
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
+    val generacion by PropiedadesAudio.generacion.collectAsState()
+    val mezclador by produceState<PropiedadesAudio.Mezclador?>(null, generacion) {
+        value = withContext(Dispatchers.IO) { PropiedadesAudio.mezclador(context) }
+    }
     Filas("Archivo de origen", listOf(
         "Contenedor" to origen.t("contenedor"),
         "Códec" to origen.t("codec"),
         "Formato de muestra" to origen.t("formato_muestra"),
         "Frecuencia" to hz(origen, "frecuencia"),
         "Profundidad" to (origen?.largoONulo("bits")?.let { "$it bits" } ?: DESCONOCIDO),
-        "A Float32" to origen.t("conversion_pcm"),
+        "A Float64" to origen.t("conversion_pcm"),
         "Canales" to "${origen.t("canales")} · ${origen.t("distribucion")}",
         "Pista" to "${origen.t("pista_seleccionada")} de ${origen?.optInt("pistas_totales") ?: DESCONOCIDO}"
     ))
     Filas("Decodificador", listOf(
         "Biblioteca" to origen.t("decodificador"),
-        "Entrega" to "Muestras FLOTANTE_32 entrelazadas"
+        "Entrega" to "Muestras FLOTANTE_64 entrelazadas"
     ))
     Filas("PCM interno", listOf(
         "Frecuencia" to hz(pcm, "frecuencia"),
@@ -682,16 +825,18 @@ private fun Formatos(foto: JSONObject?) {
         "Formato" to salida.t("formato_aceptado"),
         "Modo" to salida.t("modo_compartido"),
         "Rendimiento" to salida.t("modo_rendimiento"),
+        "Uso / contenido pedidos" to "${salida.t("uso")} / ${salida.t("contenido")}",
+        "Uso según Android" to textoUsoAndroid(usoAndroid, salida?.let { if (it.isNull("dispositivo_id")) null else it.optInt("dispositivo_id") }),
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
         "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),
-        "Dispositivo (id)" to salida.t("dispositivo_id"),
+        "Dispositivo" to "${nombreSalida(foto)} (id ${salida.t("dispositivo_id")})",
         "MMAP" to (salida?.let { if (it.isNull("mmap_en_uso")) "No consultable (API pública)" else if (it.optBoolean("mmap_en_uso")) "Sí" else "No" } ?: DESCONOCIDO)
     ))
     Filas("Android", listOf(
         "Mezclador (sondeo)" to hz(salida, "frecuencia_mezclador_sondeo"),
-        "Frecuencia nativa" to (am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()?.let { textoKhz(it) } ?: DESCONOCIDO),
-        "Frames por búfer" to (am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) ?: DESCONOCIDO),
+        "Frecuencia nativa" to (mezclador?.hz?.let { textoKhz(it) } ?: DESCONOCIDO),
+        "Frames por búfer" to (mezclador?.framesPorBufer?.toString() ?: DESCONOCIDO),
         "Al DAC" to "No verificado: Android no da evidencia de lo que recibe el DAC"
     ))
     salida?.optJSONArray("notas")?.takeIf { it.length() > 0 }?.let { n ->
@@ -830,7 +975,7 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
                     Column(Modifier.weight(1f)) {
                         Text(cancion?.optString("titulo") ?: "Canción sin nombre", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                         Text(
-                            "${if (motor?.optString("backend_salida") == "CPAL_OBOE") "cpal / Oboe" else "AAudio directo"} · " +
+                            "${if (motor?.optString("backend_salida") == "CPAL_OBOE") "cpal / Oboe" else "AAudio nativo"} · " +
                                 "${hz(origen, "frecuencia")} · ${NOMBRE_ESTADO[motor?.optString("estado_final")] ?: DESCONOCIDO}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -866,9 +1011,13 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
 @Composable
 private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: () -> Unit) {
     val context = LocalContext.current
-    var incluirNombre by rememberSaveable { mutableStateOf(false) }
+    // Bloque 6: el nombre de la canción va por defecto; solo se anonimizan los Bluetooth
+    var incluirNombre by rememberSaveable { mutableStateOf(true) }
+    var incluirDispositivos by rememberSaveable { mutableStateOf(false) }
     val alcance = rememberCoroutineScope()
-    val informe = remember(original, incluirNombre) { InformeDiagnostico.paraCompartir(original, incluirNombre) }
+    val informe = remember(original, incluirNombre, incluirDispositivos) {
+        InformeDiagnostico.paraCompartir(original, incluirNombre, incluirDispositivos)
+    }
     AlertDialog(
         onDismissRequest = onCerrar,
         title = { Text("Informe de diagnóstico") },
@@ -877,6 +1026,10 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Incluir nombre de la canción", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     Switch(checked = incluirNombre, onCheckedChange = { incluirNombre = it })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Incluir nombres de dispositivos al exportar", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Switch(checked = incluirDispositivos, onCheckedChange = { incluirDispositivos = it })
                 }
                 Text(
                     "Se comparte un .nadreport (JSON) y un .txt. Nunca incluye rutas de archivos.",
@@ -904,7 +1057,7 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
                 // La preparación de las copias va fuera del hilo principal
                 alcance.launch {
                     try {
-                        InformeDiagnostico.compartir(context, original, incluirNombre)
+                        InformeDiagnostico.compartir(context, original, incluirNombre, incluirDispositivos)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -915,9 +1068,43 @@ private fun VistaPreviaInforme(original: InformeDiagnostico.Informe, onCerrar: (
         },
         dismissButton = {
             Row {
-                BotonCopiar("Copiar JSON", informe.json.toString(2))
+                BotonCopiar("Copiar JSON", informe.json.toString(2), anonimizar = false)
                 TextButton(onClick = onCerrar) { Text("Cerrar") }
             }
         }
     )
+}
+
+// Nombre del dispositivo que suena: el del detector (se actualiza al cambiar de salida)
+// o el que Core recibió en el plan al abrir
+private fun nombreSalida(foto: JSONObject?): String =
+    DetectorSalida.nombreEnCache() ?: foto?.optJSONObject("ruta_salida")?.textoONulo("dispositivo") ?: DESCONOCIDO
+
+// ---------- Formatos de la biblioteca (bloque 5a) ----------
+//
+// Cuenta los archivos de la biblioteca por extensión y marca los que Core todavía no lee.
+@Composable
+private fun FormatosBiblioteca() {
+    val context = LocalContext.current
+    val filas by produceState<List<FilaFormato>?>(null) {
+        value = withContext(Dispatchers.IO) {
+            val nombres = mutableListOf<String>()
+            runCatching {
+                context.contentResolver.query(
+                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(android.provider.MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
+                )?.use { c -> while (c.moveToNext()) c.getString(0)?.let { nombres += it } }
+            }
+            resumenFormatos(nombres, MotorNepantla.formatosSoportados.keys)
+        }
+    }
+    val lista = filas
+    Filas("Formatos de la biblioteca", when {
+        lista == null -> listOf("" to "Contando…")
+        lista.isEmpty() -> listOf("" to "Sin archivos de audio en la biblioteca")
+        else -> lista.map { f ->
+            f.extension.uppercase() to "${f.cantidad} ${if (f.cantidad == 1) "archivo" else "archivos"} · " +
+                if (f.soportado) (MotorNepantla.formatosSoportados[f.extension] ?: "Core lo lee") else "Core todavía no lo lee"
+        }
+    })
 }

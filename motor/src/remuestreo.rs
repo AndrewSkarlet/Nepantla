@@ -1,4 +1,4 @@
-//! Remuestreo propio del motor (estéreo entrelazado, Float32).
+//! Remuestreo propio del motor (estéreo entrelazado, f64 desde 0.12.0).
 //!
 //! Para que la conversión de frecuencia la haga el motor con un algoritmo
 //! conocido y medible, en lugar de dejarla al mezclador de Android:
@@ -13,6 +13,29 @@
 use serde::{Deserialize, Serialize};
 
 pub const CANALES: usize = 2;
+
+/// Margen antes de remuestrear (dB, en f64). SoXR reconstruye la señal entre muestras y
+/// puede dar picos sobre 0 dBFS (también en FLAC de masters muy comprimidos); en entero de
+/// 32 bits eso se recortaría. Ajustable cuando se mida cuánto hace falta.
+pub const MARGEN_PREDETERMINADO_DB: f64 = -3.0;
+/// El ajuste va de 0 a −9 dB en pasos de 0.5 dB
+pub const MARGEN_MINIMO_DB: f64 = -9.0;
+
+/// Margen que de verdad se aplica: si ReplayGain ya baja la señal, solo lo que falte
+/// (no se suman). ReplayGain positivo no cuenta.
+pub fn margen_efectivo(pedido_db: f64, replaygain_db: f64) -> f64 {
+    let pedido = if pedido_db.is_finite() { pedido_db.clamp(MARGEN_MINIMO_DB, 0.0) } else { MARGEN_PREDETERMINADO_DB };
+    (pedido - replaygain_db.min(0.0)).min(0.0)
+}
+
+/// Factor lineal de una ganancia en dB
+pub fn factor_db(db: f64) -> f64 {
+    10f64.powf(db / 20.0)
+}
+
+pub fn texto_margen(db: f64) -> String {
+    format!("Margen de {:.1} dB antes de remuestrear (picos entre muestras)", db).replace('-', "−")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CalidadSoxr {
@@ -74,9 +97,9 @@ impl Remuestreador {
 /// Un convertidor de frecuencia en marcha
 pub trait Convertidor: Send {
     /// Convierte `entrada` (estéreo entrelazado) y AGREGA el resultado a `salida`
-    fn procesar(&mut self, entrada: &[f32], salida: &mut Vec<f32>) -> Result<(), String>;
+    fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String>;
     /// Fin del audio: entrega lo que quede dentro del filtro
-    fn vaciar(&mut self, salida: &mut Vec<f32>) -> Result<(), String>;
+    fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String>;
     /// Retardo del filtro, en frames de salida (si se conoce)
     fn retardo_frames(&self) -> Option<f64>;
     fn motor(&self) -> String;
@@ -137,7 +160,8 @@ mod soxr {
         fn soxr_runtime_spec(hilos: c_uint) -> RuntimeSpec;
     }
 
-    const FLOAT32_I: c_uint = 0;
+    /// soxr_datatype_t: SOXR_FLOAT64_I (entrelazado, doble precisión)
+    const FLOAT64_I: c_uint = 1;
     const SOXR_LINEAR_PHASE: c_ulong = 0x00;
     const SOXR_INTERMEDIATE_PHASE: c_ulong = 0x10;
     const SOXR_MINIMUM_PHASE: c_ulong = 0x30;
@@ -151,7 +175,7 @@ mod soxr {
         s: SoxrT,
         razon: f64,
         motor: String,
-        temporal: Vec<f32>,
+        temporal: Vec<f64>,
     }
 
     // El puntero solo lo usa el hilo de la sesión
@@ -175,7 +199,7 @@ mod soxr {
             let mut error: ErrorT = null();
             let s = unsafe {
                 let q = soxr_quality_spec(receta, banderas);
-                let io = soxr_io_spec(FLOAT32_I, FLOAT32_I);
+                let io = soxr_io_spec(FLOAT64_I, FLOAT64_I);
                 let rt = soxr_runtime_spec(1);
                 soxr_create(entrada as f64, salida as f64, CANALES as c_uint, &mut error, &io, &q, &rt)
             };
@@ -185,7 +209,7 @@ mod soxr {
             Ok(Self { s, razon: salida as f64 / entrada as f64, motor, temporal: Vec::new() })
         }
 
-        fn correr(&mut self, entrada: Option<&[f32]>, salida: &mut Vec<f32>) -> Result<(), String> {
+        fn correr(&mut self, entrada: Option<&[f64]>, salida: &mut Vec<f64>) -> Result<(), String> {
             let mut pos = 0usize;
             let frames_in = entrada.map_or(0, |e| e.len() / CANALES);
             loop {
@@ -210,10 +234,10 @@ mod soxr {
     }
 
     impl Convertidor for Soxr {
-        fn procesar(&mut self, entrada: &[f32], salida: &mut Vec<f32>) -> Result<(), String> {
+        fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String> {
             self.correr(Some(entrada), salida)
         }
-        fn vaciar(&mut self, salida: &mut Vec<f32>) -> Result<(), String> {
+        fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String> {
             self.correr(None, salida)
         }
         fn retardo_frames(&self) -> Option<f64> { Some(unsafe { soxr_delay(self.s) }) }
@@ -235,11 +259,11 @@ mod rubato_conv {
     const BLOQUE: usize = 1024;
 
     pub struct Rubato {
-        r: Box<dyn Resampler<f32> + Send>,
+        r: Box<dyn Resampler<f64> + Send>,
         nombre: &'static str,
         /// Entrada pendiente (aún no completa un bloque)
-        pendiente: Vec<f32>,
-        temporal: Vec<f32>,
+        pendiente: Vec<f64>,
+        temporal: Vec<f64>,
         /// Frames de salida que hay que descartar al inicio (retardo del filtro)
         por_descartar: usize,
         entrada_total: u64,
@@ -249,7 +273,7 @@ mod rubato_conv {
 
     impl Rubato {
         pub fn fft(entrada: u32, salida: u32) -> Result<Self, String> {
-            let r = Fft::<f32>::new(entrada as usize, salida as usize, BLOQUE, CANALES, FixedSync::Input)
+            let r = Fft::<f64>::new(entrada as usize, salida as usize, BLOQUE, CANALES, FixedSync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
             Ok(Self::armar(Box::new(r), "rubato 5.1 · FFT", entrada, salida))
         }
@@ -262,12 +286,12 @@ mod rubato_conv {
                 interpolation: SincInterpolationType::Cubic,
                 window: WindowFunction::BlackmanHarris2,
             };
-            let r = Async::<f32>::new_sinc(salida as f64 / entrada as f64, 1.1, &p, BLOQUE, CANALES, FixedAsync::Input)
+            let r = Async::<f64>::new_sinc(salida as f64 / entrada as f64, 1.1, &p, BLOQUE, CANALES, FixedAsync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
             Ok(Self::armar(Box::new(r), "rubato 5.1 · Sinc", entrada, salida))
         }
 
-        fn armar(r: Box<dyn Resampler<f32> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
+        fn armar(r: Box<dyn Resampler<f64> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
             let por_descartar = r.output_delay();
             Self {
                 r, nombre, pendiente: Vec::with_capacity(BLOQUE * CANALES * 2), temporal: Vec::new(),
@@ -276,7 +300,7 @@ mod rubato_conv {
         }
 
         /// Procesa un bloque; `parcial` = frames reales si es el último (resto con silencio)
-        fn bloque(&mut self, datos: &[f32], parcial: Option<usize>, salida: &mut Vec<f32>) -> Result<usize, String> {
+        fn bloque(&mut self, datos: &[f64], parcial: Option<usize>, salida: &mut Vec<f64>) -> Result<usize, String> {
             let n_in = self.r.input_frames_next();
             let n_out = self.r.output_frames_next();
             self.temporal.resize(n_out * CANALES, 0.0);
@@ -293,18 +317,18 @@ mod rubato_conv {
     }
 
     impl Convertidor for Rubato {
-        fn procesar(&mut self, entrada: &[f32], salida: &mut Vec<f32>) -> Result<(), String> {
+        fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String> {
             self.entrada_total += (entrada.len() / CANALES) as u64;
             self.pendiente.extend_from_slice(entrada);
             loop {
                 let n_in = self.r.input_frames_next();
                 if self.pendiente.len() < n_in * CANALES { return Ok(()); }
-                let bloque: Vec<f32> = self.pendiente.drain(..n_in * CANALES).collect();
+                let bloque: Vec<f64> = self.pendiente.drain(..n_in * CANALES).collect();
                 self.bloque(&bloque, None, salida)?;
             }
         }
 
-        fn vaciar(&mut self, salida: &mut Vec<f32>) -> Result<(), String> {
+        fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String> {
             // Lo esperado exacto: entrada × razón. Se alimenta silencio hasta alcanzarlo y se recorta.
             let esperado = (self.entrada_total as f64 * self.razon).round() as u64;
             let mut resto = std::mem::take(&mut self.pendiente);
@@ -337,11 +361,11 @@ mod rubato_conv {
 mod pruebas {
     use super::*;
 
-    fn seno(hz: f64, frecuencia: u32, segundos: f64) -> Vec<f32> {
+    fn seno(hz: f64, frecuencia: u32, segundos: f64) -> Vec<f64> {
         let n = (frecuencia as f64 * segundos) as usize;
         let mut v = Vec::with_capacity(n * 2);
         for i in 0..n {
-            let x = (2.0 * std::f64::consts::PI * hz * i as f64 / frecuencia as f64).sin() as f32 * 0.5;
+            let x = (2.0 * std::f64::consts::PI * hz * i as f64 / frecuencia as f64).sin() * 0.5;
             v.push(x);
             v.push(x);
         }
@@ -349,7 +373,7 @@ mod pruebas {
     }
 
     /// Convierte en bloques irregulares (como llegan los paquetes) y devuelve la salida
-    fn convertir(r: Remuestreador, de: u32, a: u32, entrada: &[f32]) -> (Vec<f32>, String) {
+    fn convertir(r: Remuestreador, de: u32, a: u32, entrada: &[f64]) -> (Vec<f64>, String) {
         let mut c = crear(r, de, a).unwrap().expect("debe crear convertidor");
         let mut salida = Vec::new();
         for trozo in entrada.chunks(4096 * 2 + 6) {
@@ -359,8 +383,8 @@ mod pruebas {
         (salida, c.motor())
     }
 
-    fn rms(v: &[f32]) -> f64 {
-        (v.iter().map(|x| (*x as f64).powi(2)).sum::<f64>() / v.len().max(1) as f64).sqrt()
+    fn rms(v: &[f64]) -> f64 {
+        (v.iter().map(|x| x.powi(2)).sum::<f64>() / v.len().max(1) as f64).sqrt()
     }
 
     fn todos() -> Vec<Remuestreador> {
@@ -430,5 +454,137 @@ mod pruebas {
         assert_eq!(r, Remuestreador::RubatoSinc { longitud: 128 });
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"NINGUNO"}"#).unwrap();
         assert_eq!(r, Remuestreador::Ninguno);
+    }
+
+    #[test]
+    fn margen_ajustable_y_replaygain() {
+        assert!((factor_db(-1.0) - 0.891_250_938).abs() < 1e-9);
+        assert_eq!(texto_margen(-3.0), "Margen de −3.0 dB antes de remuestrear (picos entre muestras)");
+        // Sin ReplayGain: el pedido, acotado a 0..−9 dB
+        assert_eq!(margen_efectivo(-3.0, 0.0), -3.0);
+        assert_eq!(margen_efectivo(-12.0, 0.0), -9.0);
+        assert_eq!(margen_efectivo(2.0, 0.0), 0.0);
+        // ReplayGain ya baja: solo lo que falta
+        assert_eq!(margen_efectivo(-3.0, -1.0), -2.0);
+        assert_eq!(margen_efectivo(-3.0, -6.0), 0.0);
+        // ReplayGain positivo no cuenta
+        assert_eq!(margen_efectivo(-3.0, 2.5), -3.0);
+        assert_eq!(margen_efectivo(f64::NAN, 0.0), MARGEN_PREDETERMINADO_DB);
+    }
+}
+
+/// Bloque 7, punto 5: SoXR «alta» contra «muy alta» en la ruta directa (→ 384 kHz)
+#[cfg(test)]
+mod calidad_384 {
+    use super::*;
+
+    const ALTA: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false };
+    const MUY_ALTA: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false };
+
+    fn tono(hz: f64, fs: u32, segundos: f64, amplitud: f64) -> Vec<f64> {
+        let n = (fs as f64 * segundos) as usize;
+        (0..n).flat_map(|i| { let v = amplitud * (2.0 * std::f64::consts::PI * hz * i as f64 / fs as f64).sin(); [v, v] }).collect()
+    }
+
+    fn convertir(r: Remuestreador, de: u32, a: u32, x: &[f64]) -> (Vec<f64>, f64) {
+        let mut c = crear(r, de, a).unwrap().unwrap();
+        let mut y = Vec::new();
+        let t = std::time::Instant::now();
+        for b in x.chunks(8192) {
+            c.procesar(b, &mut y).unwrap();
+        }
+        c.vaciar(&mut y).unwrap();
+        (y, t.elapsed().as_secs_f64())
+    }
+
+    /// Amplitud del tono (ajuste por mínimos cuadrados a seno + coseno) y, en dB respecto
+    /// del tono, todo lo demás (ruido, distorsión, imágenes): THD+N. Canal izquierdo, la
+    /// parte estable (sin los bordes del filtro).
+    fn analizar(y: &[f64], fs: u32, hz: f64) -> (f64, f64) {
+        let v: Vec<f64> = y.chunks_exact(2).map(|f| f[0]).collect();
+        let v = &v[v.len() / 8..v.len() * 7 / 8];
+        let w = 2.0 * std::f64::consts::PI * hz / fs as f64;
+        let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (i, &x) in v.iter().enumerate() {
+            let (s, c) = (w * i as f64).sin_cos();
+            ss += s * s; cc += c * c; sc += s * c; ys += x * s; yc += x * c;
+        }
+        let det = ss * cc - sc * sc;
+        let a = (ys * cc - yc * sc) / det;
+        let b = (yc * ss - ys * sc) / det;
+        let resto: f64 = v.iter().enumerate().map(|(i, &x)| { let (s, c) = (w * i as f64).sin_cos(); (x - a * s - b * c).powi(2) }).sum::<f64>() / v.len() as f64;
+        let amp = (a * a + b * b).sqrt();
+        (amp, 10.0 * (resto / (amp * amp / 2.0)).log10())
+    }
+
+    /// (calidad, entrada → THD+N de 1 kHz, desviación máxima 20 Hz–20 kHz, veces tiempo real)
+    fn medir(r: Remuestreador, de: u32) -> (f64, f64, f64) {
+        let (y, t) = convertir(r, de, 384_000, &tono(1_000.0, de, 2.0, 0.5));
+        let (amp, thdn) = analizar(&y, 384_000, 1_000.0);
+        let mut desviacion = (20.0 * (amp / 0.5).log10()).abs();
+        for hz in [20.0, 100.0, 5_000.0, 10_000.0, 15_000.0, 19_000.0, 20_000.0] {
+            let (y, _) = convertir(r, de, 384_000, &tono(hz, de, 0.5, 0.5));
+            let (a, _) = analizar(&y, 384_000, hz);
+            desviacion = desviacion.max((20.0 * (a / 0.5).log10()).abs());
+        }
+        (thdn, desviacion, 2.0 / t)
+    }
+
+    /// cargo test --release tabla_soxr_384 -- --nocapture
+    #[test]
+    fn tabla_soxr_384() {
+        println!("| SoXR → 384 kHz | Entrada | THD+N (1 kHz, −6 dBFS) | Respuesta 20 Hz–20 kHz | Veces tiempo real (PC) |");
+        println!("|---|---|---|---|---|");
+        for de in [44_100u32, 48_000, 96_000, 352_800] {
+            for (nombre, r) in [("alta", ALTA), ("muy alta", MUY_ALTA)] {
+                let (thdn, desv, x) = medir(r, de);
+                println!("| {nombre} | {:.1} kHz | {thdn:.1} dB | ±{desv:.5} dB | {x:.1}× |", de as f64 / 1000.0);
+            }
+        }
+    }
+
+    /// «Alta» basta en la ruta directa: ruido + distorsión muy por debajo de lo audible (y
+    /// del ruido de un DAC de 24 bits) y respuesta plana en la banda de audio
+    #[test]
+    fn alta_a_384_khz_basta() {
+        for de in [44_100u32, 48_000, 96_000] {
+            let (thdn, desv, _) = medir(ALTA, de);
+            assert!(thdn < -110.0, "{de} Hz: THD+N {thdn:.1} dB");
+            assert!(desv < 0.01, "{de} Hz: respuesta ±{desv} dB");
+        }
+    }
+}
+
+/// Bloque 7: SoXR en varios hilos a la vez (la sesión y la preparación de la siguiente). La
+/// caché de tablas FFT de libsoxr es global: sin candados de verdad salía basura de vez en cuando.
+#[cfg(test)]
+mod hilos_soxr {
+    use super::*;
+
+    fn convertir(r: Remuestreador, de: u32, a: u32) -> Vec<f64> {
+        let x: Vec<f64> = (0..de as usize / 2).flat_map(|i| { let v = 0.4 * (i as f64 * 0.031).sin(); [v, -v] }).collect();
+        let mut c = crear(r, de, a).unwrap().unwrap();
+        let mut y = Vec::new();
+        for b in x.chunks(3000) {
+            c.procesar(b, &mut y).unwrap();
+        }
+        c.vaciar(&mut y).unwrap();
+        y
+    }
+
+    #[test]
+    fn varios_hilos_dan_lo_mismo_que_uno() {
+        let casos: Vec<(Remuestreador, u32, u32)> = [
+            (CalidadSoxr::MuyAlta, 44_100, 384_000), (CalidadSoxr::Alta, 48_000, 384_000),
+            (CalidadSoxr::MuyAlta, 352_800, 384_000), (CalidadSoxr::MuyAlta, 96_000, 44_100),
+            (CalidadSoxr::Alta, 22_050, 352_800), (CalidadSoxr::MuyAlta, 192_000, 48_000),
+        ].into_iter().map(|(q, de, a)| (Remuestreador::Soxr { calidad: q, fase: FaseSoxr::Lineal, empinado: true }, de, a)).collect();
+        let referencia: Vec<Vec<f64>> = casos.iter().map(|&(r, de, a)| convertir(r, de, a)).collect();
+        for _ in 0..3 {
+            let hilos: Vec<_> = casos.iter().cloned().map(|(r, de, a)| std::thread::spawn(move || convertir(r, de, a))).collect();
+            for (h, esperado) in hilos.into_iter().zip(&referencia) {
+                assert!(h.join().unwrap() == *esperado, "un hilo dio otro resultado");
+            }
+        }
     }
 }

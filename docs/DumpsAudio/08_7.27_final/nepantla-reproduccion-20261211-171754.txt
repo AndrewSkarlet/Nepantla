@@ -1,0 +1,133 @@
+NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN
+Esquema 5 · inicio 2026-12-11T17:17:54.299-06:00 · fin 2026-12-11T17:18:30.070-06:00
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0 · commit 1aedf90
+motorola motorola edge 60 fusion · Android 17 (SDK 37)
+Motor al empezar: NEPANTLA_CORE
+Canción al empezar: Alguien Como Tú — Luis Miguel
+Duración 35772 ms · eventos 108 (0 errores, 0 advertencias) · descartados 0
+
+== Al empezar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=44100 · bits=16 · canales=2 · duracion_ms=259073 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=1aedf90
+remuestreador: solicitado=SOXR · activo=true · estado=ACTIVO · algoritmo=SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal · calidad=MUY_ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=44100 · salida_hz=48000 · motor_interno=libsoxr 0.1.3 (cr64) · nota=No disponible
+salida: backend=AAudio nativo · dispositivo=Altavoz · BOCINA_INTERNA (id 3) · frecuencia_solicitada_hz=48000 · frecuencia_aceptada_hz=48000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=256 · capacidad_bufer_frames=2048 · latencia_estimada_ms=42.666666666666664 · modo_rendimiento=BAJA_LATENCIA
+transiciones: siguiente=LISTA · ms_preparacion=6 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Al terminar (NEPANTLA_CORE) ==
+archivo: contenedor=FLAC · codec=flac · frecuencia_hz=48000 · bits=24 · canales=2 · duracion_ms=172431 · formato_muestra=ENTERO_32
+decodificador: nombre=Symphonia · version=0.6.1 · codec=flac · formato_pcm=Decodificado como ENTERO_32 → Float64 · precision_interna=FLOTANTE_64
+motor: nombre=Nepantla Core · version=0.6.0 · version_interfaz=0.10.0 · commit=1aedf90
+remuestreador: solicitado=SOXR · activo=false · estado=NO_NECESARIO · algoritmo=SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal · calidad=MUY_ALTA · fase=LINEAL · filtro_empinado=false · entrada_hz=48000 · salida_hz=48000 · motor_interno=No disponible · nota=El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+salida: backend=AAudio nativo · dispositivo=Altavoz · BOCINA_INTERNA (id 3) · frecuencia_solicitada_hz=48000 · frecuencia_aceptada_hz=48000 · formato_solicitado=ENTERO_32 · formato_aceptado=ENTERO_32 · canales=2 · modo=COMPARTIDO · exclusivo_pedido=false · exclusivo_real=false · rafaga_frames=256 · capacidad_bufer_frames=2048 · latencia_estimada_ms=42.666666666666664 · modo_rendimiento=BAJA_LATENCIA
+transiciones: siguiente=LISTA · ms_preparacion=26 · ultima_tipo=No disponible · ultima_continuidad=No disponible · ultima_bit_perfecta=No disponible · ultima_corte_ms=No disponible · ultima_subdesbordamientos=No disponible · metadatos_gapless=NO_DISPONIBLES · retardo_codificador_frames=No disponible · relleno_codificador_frames=No disponible
+
+== Eventos (108) ==
+      43 ms  INFO        APLICACION Core GRABACION     GRABACION_INICIADA: Empieza la grabación con Nepantla Core · «Alguien Como Tú — Luis Miguel»
+      64 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Auricular · AURICULAR_INTERNO conectado
+      64 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Altavoz · BOCINA_INTERNA conectado
+      64 ms  INFO        SISTEMA    Core DISPOSITIVO   DISPOSITIVO_CONECTADO: Salida de audio · TELEFONIA conectado
+   17468 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Sin perfil directo PCM 32 bits a más de 192 kHz
+   17474 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «ALERTARAP HOSTED BY JOSUESY — La Obsesion, Josuesy & Onemillionkisses»
+   17546 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 26 del motor terminó (CAMBIO_DE_CANCION)
+   17678 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   17678 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 27 con AAudio nativo
+   17678 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   17678 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+   17678 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   17678 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   17678 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   17678 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta mezclador: el motor convierte 44100 → 48000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+   17678 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   17678 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   17678 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   17678 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   17874 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Sin perfil directo PCM 32 bits a más de 192 kHz
+   17879 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Aftermath — Alex Seaver»
+   17951 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 27 del motor terminó (CAMBIO_DE_CANCION)
+   18042 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18042 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 2 ms (flac; 1.5 s decodificados)
+   18042 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18042 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 28 con AAudio nativo
+   18042 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18042 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+   18042 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   18042 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   18042 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   18042 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+   18042 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   18042 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   18042 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   18042 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18217 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Sin perfil directo PCM 32 bits a más de 192 kHz
+   18222 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Afterlife (from the Netflix Series "Devil May Cry") — Evanescence»
+   18375 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 28 del motor terminó (CAMBIO_DE_CANCION)
+   18398 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18398 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 24 ms (flac; 1.5 s decodificados y remuestreados)
+   18398 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18398 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 29 con AAudio nativo
+   18398 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18398 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+   18398 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   18398 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   18398 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   18398 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+   18398 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   18398 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   18398 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   18398 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18500 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Sin perfil directo PCM 32 bits a más de 192 kHz
+   18507 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «After Hours — The Weeknd»
+   18558 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 29 del motor terminó (CAMBIO_DE_CANCION)
+   18679 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   18679 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 4 ms (flac; 1.5 s decodificados)
+   18679 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   18679 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 30 con AAudio nativo
+   18679 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   18679 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+   18679 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   18679 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   18679 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   18679 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta mezclador: el motor convierte 44100 → 48000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+   18679 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   18679 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   18679 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   18679 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   18834 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Sin perfil directo PCM 32 bits a más de 192 kHz
+   18839 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «Abrázame Muy Fuerte — Juan Gabriel»
+   18975 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 30 del motor terminó (CAMBIO_DE_CANCION)
+   19031 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   19031 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 5 ms (flac; 1.5 s decodificados)
+   19031 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   19031 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 31 con AAudio nativo
+   19031 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   19031 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+   19031 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   19031 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   19031 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   19031 ms  INFO        MOTOR      Core PCM           REMUESTREO_ACTIVO: Ruta mezclador: el motor convierte 44100 → 48000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+   19031 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   19031 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   19031 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   19031 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   19098 ms  INFO        AUTOMATICO Core SALIDA        PLAN_SALIDA: Ruta mezclador: Sin perfil directo PCM 32 bits a más de 192 kHz
+   19105 ms  INFO        USUARIO    Core REPRODUCCION  CAMBIO_PISTA_USUARIO: Cambio de pista (SALTO_PEDIDO) · «A River of Blood & Fire — Power Glove»
+   19154 ms  INFO        MOTOR      Core MOTOR         RESUMEN_SESION_MOTOR: Sesión 31 del motor terminó (CAMBIO_DE_CANCION)
+   19204 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   19204 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 11 ms (flac; 1.5 s decodificados)
+   19204 ms  INFO        MOTOR      Core MOTOR         REPRODUCCION_DETENIDA: Reproducción detenida
+   19204 ms  INFO        MOTOR      Core MOTOR         SESION_INICIADA: Sesión 32 con AAudio nativo
+   19204 ms  INFO        MOTOR      Core LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+   19204 ms  INFO        MOTOR      Core PCM           GANANCIA_APLICADA: ReplayGain: ninguna (apagado)
+   19204 ms  INFO        MOTOR      Core LECTOR        FORMATO_DETECTADO: FLAC · flac
+   19204 ms  INFO        MOTOR      Core DECODIFICADOR DECODIFICADOR_CREADO: Decodificador Symphonia 0.6.1 para flac
+   19204 ms  INFO        MOTOR      Core PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+   19204 ms  INFO        MOTOR      Core PCM           REMUESTREO_NO_NECESARIO: El archivo ya está a 48000 Hz, la frecuencia de la ruta mezclador
+   19204 ms  INFO        MOTOR      Core SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta mezclador a 48000 Hz con AAudio nativo
+   19204 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_ABIERTO: Flujo reutilizado de la sesión anterior: 48000 Hz (sin cerrar ni esperar a Android)
+   19204 ms  INFO        MOTOR      Core DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+   19204 ms  INFO        MOTOR      Core SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
+   19590 ms  INFO        AUTOMATICO Core MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+   19590 ms  INFO        AUTOMATICO Core DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 26 ms (flac; 1.5 s decodificados y remuestreados)
+   20608 ms  INFO        APLICACION Core INSTANTANEA   INSTANTANEA_CANCION: Datos técnicos de la canción actual
+   35770 ms  INFO        APLICACION Core GRABACION     GRABACION_DETENIDA: Grabación detenida por el usuario

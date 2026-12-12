@@ -1,0 +1,103 @@
+NEPANTLA · INFORME DE DIAGNÓSTICO DE AUDIO
+Esquema 3 · 2026-12-11T00:59:20-06:00
+Marcas: [medido] lo contó el motor o la API · [estimado] calculado · desconocido/no disponible = sin dato
+
+== Aplicación ==
+App 0.0.1 Alpha · Interfaz 0.10.0 · Motor 0.6.0
+Compilación debug · commit 6abf16f
+
+== Dispositivo ==
+LGE LM-G820 · Android 14 (SDK 34)
+ROM: lineage_alphaplus-userdebug 14 AP2A.240905.003 e06c967f7b
+Mezclador de Android: 48000 Hz · 480 frames por búfer
+Uso según Android (AudioPlaybackConfiguration): MEDIA / UNKNOWN · MEDIA / UNKNOWN · MEDIA / UNKNOWN · MEDIA / UNKNOWN
+  Salida Auricular · AURICULAR_INTERNO: 48000 Hz · PCM_16
+  Salida Altavoz · BOCINA_INTERNA: 48000 Hz · PCM_16
+  Salida Audífonos con cable · AUDIFONOS_CABLE: 48000 Hz · PCM_16
+  Salida Salida de audio · TELEFONIA: 8000, 16000 Hz · PCM_16
+Canción: (nombre oculto por privacidad)
+
+== Sesión 7 ==
+Backend: AAUDIO_NATIVO · modo exclusivo pedido: no
+Estado final: REPRODUCIENDO · motivo: desconocido
+Duración de la sesión: 10914 ms
+
+== Formato por etapa ==
+Origen:  FLAC · flac · 48000 Hz · 24 bits · 6 canales
+  Formato de muestra del archivo: ENTERO_32
+Decodificador: Symphonia 0.6.1 · Decodificado como ENTERO_32 → Float64
+PCM interno: 48000 Hz · 2 canales · precisión FLOTANTE_64
+Remuestreo del motor: ACTIVO · SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+  libsoxr 0.1.3 (cr64) · 48000 Hz → 384000 Hz · retardo 2112 frames
+  Vaciado final: desconocido · desconocido
+ReplayGain: −13.48 dB · análisis de pista
+  Modo ALBUM · preamp 0.0 dB · referencia -18.0 LUFS · pico 1.1075711250305176
+  Fuente: Análisis EBU R128 de la app
+Salida (AAudio nativo):
+  Frecuencia pedida 384000 Hz · aceptada 384000 Hz
+  Formato pedido ENTERO_32 · aceptado ENTERO_32
+  Modo COMPARTIDO · rendimiento NINGUNO · ráfaga 15364 frames
+  Mezclador (sondeo) 48000 Hz · latencia 80.02 ms [estimado]
+  Dispositivo AAudio (id) 29 · MMAP no consultable
+  Nota: El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP
+DAC físico: NO verificado · Android no da evidencia de la frecuencia y el formato físicos del DAC. Lo aceptado por AAudio es lo que entra al sistema de audio; puede convertirse después (mezclador, HAL, DSP).
+Conversiones:
+  • Decodificado a Float64 (el archivo declara 24 bits)
+  • 5.1 (FL FR FC LFE BL BR) → estéreo: downmix ITU-R BS.775 en f64 (centro y envolventes −3 dB, LFE descartado), normalizado −7.66 dB
+  • ReplayGain −13.48 dB en f64 (análisis de pista)
+  • Margen de 0.0 dB antes de remuestrear (picos entre muestras) (pedido −3.0 dB; ReplayGain ya baja el resto)
+  • 48000 → 384000 Hz (libsoxr 0.1.3 (cr64))
+  • Limitador suave de pico real (techo −0.3 dBFS)
+  • Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)
+
+== Rendimiento (común a ambos backends) ==
+Lectura: 1508772 bytes en 2 ms · errores 0 [medido]
+Decodificación: 163 paquetes · 0 dañados · 156480 frames [medido]
+  Por paquete: prom 0.21 ms · máx 1.38 ms
+  Tiempo real: prom 89.30× · mín 53.41× · máx 191.20×
+Búfer: 384000 frames · ocupación prom 99.41 % · máx 100 % (42 muestras cada 250 ms)
+  Escritos en el búfer: 1244160 frames · esperas por búfer lleno 516 (normal)
+Remuestreo: 156480 → 1249441 frames en 152 ms de CPU · 21.35× tiempo real · desviación -2399 frames [medido]
+Nivel antes de 32 bits [medido en f64]:
+  Pico tras remuestreo: Pista: −15.57 dBFS · Sesión: −15.57 dBFS
+  Muestras saturadas: Pista: 0 · Sesión: 0
+  Muestras limitadas: Pista: 0 · Sesión: 0 · pico antes del limitador −15.57 dBFS
+  Margen: +0.00 dB antes de SoXR (pedido −3.00 dB; ReplayGain ya baja el resto)
+Callbacks de salida: 112 (2 en silencio) [medido por el motor]
+  Frames por callback: mín 8 · máx 15364 · prom 7954.36
+  Frames pedidos 890888 · escritos 890888 · audio 860160 · silencio 30728
+Subdesbordamientos del motor: 0 [medido por el motor]
+Errores de salida: 0 · inicialización 46 ms · recuperables 0 · fatales 0
+
+== Propio del backend ==
+Subdesbordamientos del sistema: 0 [medido · AAudioStream_getXRunCount (AAudio nativo)]
+Desbordamientos del sistema: no aplica [Un flujo de SALIDA de AAudio solo reporta subdesbordamientos]
+
+== Cierre y coherencia ==
+Decodificados 156480 → convertidos 1249441 = escritos en búfer 1244160 + no escritos 0 → sesión sin terminar
+Escritos en búfer 1244160 = sonaron 860160 + pendientes al final desconocido → sesión sin terminar
+Descartados (no sonaron): desconocido
+
+== Limitaciones conocidas ==
+• Procesamiento de Core: solo ReplayGain, el margen antes de remuestrear, el limitador suave (con remuestreo) y el downmix multicanal (ITU-R BS.775); sin ecualizador
+• Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito
+• Opus multicanal (más de 2 canales), DSD comprimido (DST), DoP y WavPack DSD no se soportan todavía
+• Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android
+• La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento
+• No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API
+
+== Eventos (14) ==
+ 294329 ms  INFO        MOTOR         SESION_INICIADA: Sesión 7 con AAudio nativo
+ 294329 ms  INFO        LECTOR        ARCHIVO_ABIERTO: Archivo abierto
+ 294330 ms  INFO        PCM           GANANCIA_APLICADA: ReplayGain -13.48 dB (análisis de pista)
+ 294330 ms  INFO        LECTOR        FORMATO_DETECTADO: FLAC · flac
+ 294330 ms  INFO        DECODIFICADOR DECODIFICADOR_CREADO: Decodificador de Symphonia para flac
+ 294330 ms  INFO        PCM           DOWNMIX_MULTICANAL: 5.1 (FL FR FC LFE BL BR) → estéreo: downmix ITU-R BS.775 en f64 (centro y envolventes −3 dB, LFE descartado), normalizado −7.66 dB
+ 294330 ms  INFO        PCM           FORMATO_PCM_ELEGIDO: PCM interno: FLOTANTE_64 estéreo entrelazado; salida ENTERO_32
+ 294330 ms  INFO        PCM           REMUESTREO_ACTIVO: Ruta directa: el motor convierte 48000 → 384000 Hz con SoXr · calidad muy alta (28 bits, doble precisión) · fase lineal
+ 294330 ms  INFO        SALIDA        DISPOSITIVO_SALIDA_ELEGIDO: Ruta directa a 384000 Hz con AAudio nativo
+ 294360 ms  INFO        MOTOR         PREPARACION_PISTA_SIGUIENTE: Preparando la pista siguiente en segundo plano
+ 294370 ms  INFO        DECODIFICADOR PREPARACION_PISTA_COMPLETADA: Pista siguiente lista en 0 ms (pcm_s24le)
+ 294375 ms  INFO        SALIDA        FLUJO_SALIDA_ABIERTO: Flujo abierto: pedido 384000 Hz, aceptado 384000 Hz
+ 294376 ms  INFO        DECODIFICADOR FORMATO_DECODIFICADO: El decodificador entrega muestras ENTERO_32
+ 294402 ms  INFO        SALIDA        FLUJO_SALIDA_INICIADO: Búfer listo: empieza a sonar
