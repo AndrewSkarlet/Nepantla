@@ -1798,3 +1798,76 @@ fn perfil_eficiente_a_16_bits_con_dither_tpdf() {
     comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&b, "wav"), "16 bits exacto");
     assert!(s.foto()["conversiones"].to_string().contains("Entero 16 exacto"));
 }
+
+// ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
+
+fn con_ecualizador(perfil: &str) -> (Arc<Sesion>, Arc<crate::ecualizador::FuentePerfil>) {
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(perfil).unwrap());
+    (Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone()), fuente_eq)
+}
+
+const EQ_PLANO: &str = r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#;
+const EQ_CORTE: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":1,"ganancia_db":-6}]}}"#;
+
+#[test]
+fn ecualizador_plano_deja_la_cadena_bit_perfecta() {
+    let (a, b) = (wav(44_100, 30_000, 1, None), wav(44_100, 25_000, 777, None));
+    let esperado = [decodificado(&a, "wav"), decodificado(&b, "wav")].concat();
+    let (s, _) = con_ecualizador(EQ_PLANO);
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    comparar(&r[0].consumido, &esperado, "A+B con el ecualizador plano");
+    assert_eq!(s.transiciones.lock().unwrap()[0]["bit_perfecta"], true);
+    assert_eq!(s.foto()["ecualizador"]["activo"], true);
+    assert_eq!(s.foto()["ecualizador"]["plano"], true);
+}
+
+#[test]
+fn ecualizador_activo_sigue_sin_cortes_entre_pistas_y_no_es_bit_perfecto() {
+    let (a, b) = (wav(44_100, 30_000, 1, None), wav(44_100, 25_000, 777, None));
+    // Referencia: el ecualizador sobre A+B como UNA señal (su estado cruza la frontera)
+    let continuo = [decodificado_f64(&a, "wav"), decodificado_f64(&b, "wav")].concat();
+    let fuente_ref = crate::ecualizador::FuentePerfil::nueva();
+    fuente_ref.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    let mut eq = crate::ecualizador::Ecualizador::nuevo(44_100, 2, fuente_ref);
+    let mut ecualizado = Vec::new();
+    for t in continuo.chunks(4096) {
+        ecualizado.extend_from_slice(eq.procesar(t));
+    }
+    let mut esperado = Vec::new();
+    crate::contratos::cuantizar_i32(&ecualizado, &mut esperado);
+
+    let (s, _) = con_ecualizador(EQ_CORTE);
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "el ecualizador no reabre la salida");
+    // Igual muestra por muestra: ni clic ni hueco en la frontera, y la anticipación del
+    // limitador (que va con el ecualizador) se entrega completa al final de cada pista
+    comparar(&r[0].consumido, &esperado, "A+B ecualizadas");
+    assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0, "un corte de −6 dB no llega al techo");
+    {
+        let t = s.transiciones.lock().unwrap();
+        assert_eq!(t[0]["tipo"], "GAPLESS");
+        assert_eq!(t[0]["continuidad"], "CONTINUA");
+        assert_eq!(t[0]["bit_perfecta"], false, "con el ecualizador activo no hay bit-perfect");
+    }
+    let f = s.foto();
+    assert_eq!(f["ecualizador"]["activo"], true);
+    assert_eq!(f["ecualizador"]["plano"], false);
+    assert_eq!(f["ecualizador"]["modo"], "PARAMETRICO");
+}
+
+#[test]
+fn sin_perfil_la_foto_dice_que_no_hay_ecualizador() {
+    let a = wav(48_000, 9_000, 3, None);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "sin ecualizador");
+    assert_eq!(s.foto()["ecualizador"]["activo"], false);
+}
