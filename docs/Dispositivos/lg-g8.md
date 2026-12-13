@@ -71,7 +71,10 @@ Detalles:
 - **I16 nunca va directo**: `direct_pcm` declara 16 bits solo hasta 192 kHz, y por debajo de
   192 kHz Android no busca salida directa sin pedirla.
 - **EXCLUSIVE nunca se concede**: en todas las aperturas AAudio `obtenido.sharing` es `SHARED`
-  (164146, los 5 escenarios). No hay hilos MMAP.
+  (164146, los 5 escenarios). No hay hilos MMAP. **En duda:** hasta #38 la Sonda pedía siempre una sesión de
+  audio en AAudio, y AAudio no intenta MMAP si se pide una sesión (lo mostró el Motorola:
+  `MMAP not used because sessionId specified`). Este resultado y el de LOW_LATENCY a más de 192 kHz
+  ([§ 2](#2-low_latency)) hay que repetirlos con #39, que ya no pide sesión con LOW_LATENCY.
 - **Al mezclador**: LOW_LATENCY → `primary output` (`PRIMARY|FAST`, `AudioOut_D`), NONE y AudioTrack →
   `deep_buffer` (`AudioOut_15`) (164146 esc. 5, `hilo.mixPort`).
 
@@ -232,7 +235,8 @@ A más de 192 kHz, AAudio FLOAT, I24_PACKED o I32 con LOW_LATENCY (EXCLUSIVE o S
 `AAUDIO_ERROR_INVALID_STATE` incluso tras 4 reintentos de 250 ms (164146 esc. 5: 12 errores
 `AAUDIO_ERROR_INVALID_STATE`, todos con `reintentos: 4`). Por debajo de 192 kHz, LOW_LATENCY abre
 siempre en el mezclador `primary output` (FAST) a 48 kHz. **LOW_LATENCY no tiene ruta directa en el
-G8**: para salida directa hay que pedir NONE.
+G8**: para salida directa hay que pedir NONE. (Medido con la Sonda pidiendo sesión, sin MMAP posible:
+pendiente de repetir con #39, ver § 1.)
 
 ## 3. Liberación de la salida directa (~614 ms)
 
@@ -358,7 +362,7 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
   ([§ 1e](#1e-lo-que-recibe-el-dac-16-bits--48-khz)): `direct_pcm` no es bit-perfect hasta el DAC. La
   ruta directa evita el mezclador de Android y su remuestreo, pero no el del DSP, y no hay propiedad que
   lo cambie (`hifi_audio` configura `SLIM_0_RX`, no la interfaz del ES9218).
-- No usar LOW_LATENCY para la salida directa; no esperar EXCLUSIVE/MMAP.
+- No usar LOW_LATENCY para la salida directa; no esperar EXCLUSIVE/MMAP (pendiente de confirmar con #39).
 - Esperar ~1 s antes de reabrir una salida de más de 192 kHz, y reintentar ante `INVALID_STATE`.
 - AudioTrack no sirve para más de 192 kHz en Android 14.
 - El Quad DAC y su modo se aplican igual al mezclador y a la ruta directa. `hifi_playback` y `dop` no
@@ -368,6 +372,7 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 ## Pendiente
 
 - Al oído, solo ceros: si se oye clic al abrir y unos 2 s después de cerrar (§ 1d, § 6).
+- Repetir AAudio EXCLUSIVE y LOW_LATENCY con #39 (sin sesión, para que MMAP sea posible).
 - El experimento directo en el Motorola (Android 17 ya no tiene la versión antigua de `set()`).
 - Bluetooth y USB DAC.
 - Repetir con la ROM de fábrica de LG (la flag `DOP` y `hifi_playback` podrían comportarse distinto).
