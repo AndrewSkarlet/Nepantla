@@ -112,6 +112,7 @@ private fun Inicio(alNuevoEscenario: () -> Unit, alObservar: () -> Unit) {
     if (!puedeObservar) {
         Text("«Observar otra app» necesita nivel 2 (Shizuku) o 3 (root).", style = MaterialTheme.typography.bodySmall)
     }
+    TarjetaDirecto()
 
     if (Sesion.escenarios.isNotEmpty()) {
         val politica = Sesion.politica

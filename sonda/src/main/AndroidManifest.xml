@@ -38,6 +38,13 @@
             android:multiprocess="false"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
+        <!-- Experimento con android::AudioTrack nativo (vía privada): en un proceso aparte, para que
+             un fallo de la librería del sistema no tumbe la Sonda -->
+        <service
+            android:name=".directo.ServicioDirecto"
+            android:exported="false"
+            android:process=":directo" />
+
         <!-- Compartir el informe (JSON y ZIP) desde la caché -->
         <provider
             android:name="androidx.core.content.FileProvider"
