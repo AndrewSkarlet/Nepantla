@@ -106,7 +106,10 @@ fun TarjetaDirecto() {
                             Text(
                                 "${ped.optInt("tasa")} Hz ${ped.optString("formato")}${if (ped.optBoolean("atributos")) " +atrib." else ""}: " +
                                     "${p.optString("resultado")} · " +
-                                    (h?.let { "${it.optString("tipo")} ${it.optString("mixPort")} @${it.opt("tasaHal")} ${it.optString("formatoHal").removePrefix("AUDIO_FORMAT_")}" } ?: "sin hilo") +
+                                    (h?.let {
+                                        "${it.optString("tipo")} ${it.optString("mixPort")} @${it.opt("tasaHal")} ${it.optString("formatoHal").removePrefix("AUDIO_FORMAT_")}" +
+                                            " · standby ${it.opt("standby")} · frames ${it.opt("framesEscritos")}"
+                                    } ?: "sin hilo") +
                                     " · flags pedidas ${cl?.optJSONArray("flagsPedidasCrudas") ?: cl?.optString("flagsPedidasCrudas") ?: "?"}" +
                                     " · strong ${ab?.opt("strongCountTrasInc") ?: "?"}→${ci?.opt("strongCountAntesDecStrong") ?: "?"} · cierre ${ci?.optString("cierre") ?: ab?.optString("error") ?: "?"}" +
                                     " · audioserver ${as_?.opt("pidAntes")}→${as_?.opt("pidDespues")}",

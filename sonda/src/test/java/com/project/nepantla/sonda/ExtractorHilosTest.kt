@@ -38,6 +38,8 @@ class ExtractorHilosTest {
         assertEquals(listOf("AUDIO_OUTPUT_FLAG_DIRECT", "AUDIO_OUTPUT_FLAG_DEEP_BUFFER"), h.flagsHal)
         assertEquals("0x8 (AUDIO_DEVICE_OUT_WIRED_HEADPHONE)", h.dispositivos)
         assertEquals(Veredicto.DIRECTO, Veredicto.de(true, h, null))
+        // "Frames written" del hilo (el del «Hal stream dump», más indentado, no cuenta)
+        assertEquals(16957440L, h.framesEscritos)
     }
 
     @Test

@@ -36,6 +36,8 @@ data class HiloAudio(
     val coincidencia: String? = null,
     /** mixPort de la política que abrió este hilo (por su I/O handle en audio_policy), o null. */
     val mixPort: String? = null,
+    /** "Frames written" del hilo: cuántos frames le entregó al HAL desde que se abrió. */
+    val framesEscritos: Long? = null,
     /** Líneas del dump que corresponden a este hilo (van al ZIP). */
     val texto: String = "",
 ) {
@@ -52,6 +54,7 @@ data class HiloAudio(
         put("flagsHal", JSONArray(flagsHal))
         put("coincidencia", coincidencia ?: JSONObject.NULL)
         put("mixPort", mixPort ?: JSONObject.NULL)
+        put("framesEscritos", framesEscritos ?: JSONObject.NULL)
     }
 }
 
@@ -240,6 +243,8 @@ object ExtractorHilos {
     private val FLAGS = Regex("""^\s+AudioStreamOut: \S+ flags (0x[0-9a-fA-F]+|0) \(([^)]*)\)""")
     private val IO = Regex("""^\s+I/O handle: (\d+)""")
     private val STANDBY = Regex("""^\s+Standby: (yes|no)""")
+    // Solo a nivel del hilo (2 espacios); el del «Hal stream dump» va más indentado
+    private val FRAMES_ESCRITOS = Regex("""^ {2}Frames written: (\d+)""")
 
     /** Todos los hilos de salida del dump. */
     fun hilos(dump: String): List<HiloAudio> {
@@ -286,6 +291,7 @@ object ExtractorHilos {
             flagsHal = flags,
             tracks = tracks(lineas),
             texto = lineas.joinToString("\n"),
+            framesEscritos = primero(FRAMES_ESCRITOS) { it.groupValues[1].toLong() },
         )
     }
 

@@ -48,6 +48,10 @@ object ExperimentoDirecto {
 
     /** Pausa entre pruebas: Android tarda en soltar la salida directa (G8: ~614 ms). */
     private const val PAUSA_MS = 1_000L
+    /** Espera antes de cada captura para que el hilo salga de standby. */
+    private const val ESPERA_STANDBY_MS = 300L
+    /** Las capturas terminan antes de esto (el proceso :directo cierra solo a los 3 s). */
+    private const val TOPE_CAPTURAS_MS = 2_400L
 
     fun correr(
         contexto: Context,
@@ -89,6 +93,7 @@ object ExperimentoDirecto {
             ?: return r.put("resultado", "error").put("error", "No se pudo iniciar el proceso :directo")
                 .put("audioserver", audioserver(pidAntes, pidAudioserver(ejecutor)))
         var captura: com.project.nepantla.sonda.acceso.ResultadoComando? = null
+        var capturasHechas = 0
         val apertura: JSONObject
         val cierre: JSONObject?
         try {
@@ -99,8 +104,21 @@ object ExperimentoDirecto {
             }
             apertura = s.pedir(ServicioDirecto.MSG_ABRIR, datos, 10_000)
             cierre = if (apertura.optString("resultado") == "abierto") {
-                // Con el stream abierto: hilo de audio_flinger y cliente de audio_policy
-                captura = ejecutor?.ejecutar(PruebasApertura.COMANDO_HILOS, 2_000)
+                // Con el stream abierto: se espera a que el hilo salga de standby (y le haya dado datos al
+                // HAL) antes de capturar el hilo de audio_flinger y el cliente de audio_policy. Todo dentro
+                // del tope de 3 s del proceso :directo.
+                val abierto = System.nanoTime()
+                fun ms() = (System.nanoTime() - abierto) / 1_000_000
+                var intento = 0
+                while (ejecutor != null) {
+                    Thread.sleep(ESPERA_STANDBY_MS)
+                    intento++
+                    val c = ejecutor.ejecutar(PruebasApertura.COMANDO_HILOS, minOf(1_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
+                    captura = c
+                    val h = ExtractorHilos.buscarConMixPort(c.salida, sesion, apertura.optInt("pid").takeIf { it > 0 })
+                    if (h == null || h.standby == false || ms() + ESPERA_STANDBY_MS + 400 > TOPE_CAPTURAS_MS) break
+                }
+                capturasHechas = intento
                 s.pedir(ServicioDirecto.MSG_CERRAR, topeMs = 4_000)
             } else null
         } finally {
@@ -115,7 +133,9 @@ object ExperimentoDirecto {
         val hilo = if (texto.isNotEmpty()) ExtractorHilos.buscarConMixPort(texto, sesion, pidDirecto) else null
         val cliente = ExtractorHilos.clientesPolitica(texto.substringAfter(ExtractorHilos.MARCA_POLITICA, ""))
             .firstOrNull { it.sesion == sesion }
-        r.put("captura", captura?.let { JSONObject().put("ms", it.ms).put("completo", it.completo) } ?: JSONObject.NULL)
+        r.put("captura", captura?.let {
+            JSONObject().put("ms", it.ms).put("completo", it.completo).put("intentos", capturasHechas)
+        } ?: JSONObject.NULL)
         r.put("hilo", hilo?.copy(texto = "")?.toJson() ?: JSONObject.NULL)
         r.put("clientePolitica", cliente?.toJson() ?: JSONObject.NULL)
         val abrio = apertura.optString("resultado") == "abierto"
