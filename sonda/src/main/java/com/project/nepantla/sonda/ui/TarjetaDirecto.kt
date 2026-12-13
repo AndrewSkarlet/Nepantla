@@ -195,7 +195,7 @@ fun TarjetaDirecto() {
                                             (hal.optJSONObject("tiemposMs")?.let { t -> " · ESS en Hifi +${t.opt("essHifi")} ms, sin mute +${t.opt("essSinMute")} ms" } ?: "")
                                     } ?: "") +
                                     (p.optJSONObject("es9218")?.takeIf { it.optBoolean("valida") }?.let { e ->
-                                        "\nES9218: tasa según #06 ${e.opt("tasaSegunDriver")} · ${e.opt("formatoSerie")} · DoP ${e.opt("dop")} · mute ${e.opt("mute")} · DPLL ${e.opt("dpll")}"
+                                        "\nES9218: ${e.opt("tasaMedidaHz")} Hz (÷${e.opt("divisorReloj")}) · ${e.opt("palabraSerie")} · DoP ${e.opt("dop")} · mute ${e.opt("mute")} · DoP válido ${e.opt("dopValido")}"
                                     } ?: "") +
                                     (p.optJSONObject("tono")?.let { "\nTono: ${it.opt("framesEscritos")}/${it.opt("framesEsperados")} frames, pico ${it.opt("picoEscrito")} (esperado ${it.opt("picoEsperado")}), HAL: ${it.opt("comparacionHal")}" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,

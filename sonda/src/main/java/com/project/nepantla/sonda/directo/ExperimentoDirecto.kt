@@ -273,8 +273,9 @@ object ExperimentoDirecto {
                 .put("framesEsperados", GeneradorDop.TASA_DOP64.toLong() * GeneradorDop.DURACION_MS / 1000)
                 .put("controles", dopAbierto?.let { lineasControl(it) } ?: JSONObject.NULL)
                 .put("modoDriver", r.optJSONObject("hal")?.opt("modoDriver") ?: JSONObject.NULL)
-                // Lo que no se puede saber sin escuchar: si el chip decodificó DSD
-                .put("decodificadoPorElChip", "sin_dato: solo se confirma al oído (etapa 2)"))
+                // #72 [3] DOP_VALID: el decodificador DoP del chip detectó una señal DoP válida (hoja de datos)
+                .put("dopValidoChip", r.optJSONObject("es9218")?.opt("dopValido") ?: JSONObject.NULL)
+                .put("dopHabilitado", r.optJSONObject("es9218")?.opt("dop") ?: JSONObject.NULL))
         }
         if (p.tono) {
             val total = TONO_MS.toLong() * p.tasa / 1000

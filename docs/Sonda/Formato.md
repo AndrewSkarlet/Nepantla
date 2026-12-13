@@ -395,21 +395,30 @@ Muestran lo que el cliente **pidió**, a diferencia del hilo de audio_flinger, q
 `pruebas[].es9218` y, en el experimento directo, `experimentoDirecto[].pruebas[].es9218`: los registros
 del ES9218P leídos de `/sys/kernel/es9218_dac/registers` con el stream abierto (nivel 3; solo con
 `cat`, la Sonda nunca escribe en `/sys/kernel/es9218_dac`). `null` sin nivel 3, si el nodo no existe o si
-la captura no alcanzó a leerlos. Los significados vienen del driver de LineageOS
-(`techpack/audio/asoc/codecs/es9218p.c`, rama lineage-21).
+la captura no alcanzó a leerlos. Los significados vienen de la hoja de datos del ES9218P (v2.0, ESS).
 
 | Campo | Qué es |
 |---|---|
 | `valida` | El chip respondió. En reposo (bypass) no responde por I2C y todos los registros se leen `0x95`. |
-| `dpll` | Número del DPLL, registros #69…#66 (#69 es el byte alto). **No da la tasa**: en el G8 vale `0x0116A4EC` con el bus a 48 kHz y a 192 kHz (probablemente por el clock gearing automático, #29 = `0x06`; inferencia). |
-| `dpllActivo` | `dpll` > 0: hay señal en el bus. |
-| `tasaSegunDriver` | Según #06 en PCM: `48 kHz` (`0x44`), `otra` (`0x43`, cualquier tasa distinta de 48 kHz), `DoP` (`0x4a`) o el valor crudo. La tasa exacta está en `hal.dac.tasa` (kernel). |
-| `mute` | #07 bit 0 (el driver hace `reg \| 0x01` para mutear). |
-| `dop` | #06 bit 3 (`DOP_EN_MASK`). En PCM el driver escribe `0x44` a 48 kHz y `0x43` a otras tasas; en DoP, `0x4a`. |
-| `formatoSerie` | #01 bits 7:6: `0x00` = 16 bits, `0x80` = 24/32 bits (`es9218p_set_bit_width`). |
-| `chip` | #64 bits 7:4: `0xD0` = ES9218P. |
-| `chipStatusBit0` | #64 bit 0, crudo: el driver no lo define. |
-| `registros` | Todos los leídos, crudos (`"07": "0x40"`). #27 y #72 no tienen bits definidos en el driver. |
+| `dpll` | DPLL_NUM, registros #69…#66 (#66 es el byte bajo): razón entre la tasa de audio y CLK, por 2³². |
+| `divisorReloj` | #65 [3:2] `CLK_GEAR_R`: CLK = XI ÷ 1, 2, 4 u 8 (el clock gearing automático lo cambia con la tasa). |
+| `tasaMedidaHz` | `dpll × (mclkHz ÷ divisorReloj) / 2³²`, solo con el DPLL enganchado. `null` sin #65 o sin enganche. |
+| `mclkHz` | 45 158 400: reloj XI del ES9218P en el G8, deducido de DPLL, #65 y la tasa del kernel (cuadra a 44,1, 48, 96 y 192 kHz). El driver declara 49 152 000, pero no lo usa. |
+| `enganchado` | #64 [0] `LOCK_STATUS`: DPLL enganchado a la tasa de entrada (o 1 si el chip es maestro). |
+| `automute` | #64 [1] `AUTOMUTE_STATUS`. |
+| `mute` | #07 [0] `MUTE`. |
+| `dop` | #06 [3] `DOP_ENABLE`: la lógica DoP está habilitada. |
+| `dopValido` | #72 [3] `DOP_VALID`: el decodificador DoP detectó una señal DoP válida. |
+| `i2sValido` | #72 [1] `I2S_SELECT`: marco y reloj de bits I2S válidos. |
+| `dsdRespaldo` | #72 [0] `DSD_SELECT`: el decodificador DSD se usa como respaldo. |
+| `maestro` | #10 [7] `MASTER_MODE`: el chip saca DATA_CLK y DATA1 (relojes de bit y de trama). |
+| `palabraSerie` | #01 [7:6] `SERIAL_LENGTH`: pulsos de DATA_CLK por palabra (16, 24 o 32 bits). |
+| `filtro` | #07 [7:5] `FILTER_SHAPE` (p. ej. `0x40` = fase mínima, caída rápida). |
+| `bypassOsf` | #07 [3] `BYPASS_OSF`: salta el filtro de sobremuestreo interno (el driver lo enciende a 384 kHz). |
+| `autoClockGear` | #29 [2] `AUTO_CLK_GEAR` (el driver pone #29 = `0x06`: automático, divisor máximo 4). |
+| `chip` | #64 [7:2] `CHIP_ID` = `0b11010x`: ES9218P. |
+| `tasaSegunDriver` | Según #06 en PCM: `48 kHz` (`0x44`), `otra` (`0x43`), `DoP` (`0x4a`) o el valor crudo; es lo que escribe el driver de LineageOS. |
+| `registros` | Todos los leídos, crudos (`"07": "0x40"`). |
 
 ## ESS (tinymix)
 
