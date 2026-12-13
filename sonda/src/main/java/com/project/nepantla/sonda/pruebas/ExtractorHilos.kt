@@ -62,6 +62,51 @@ data class HiloAudio(
 /** Un output abierto según audio_policy: su I/O handle, el mixPort (IOProfile) y sus flags. */
 data class OutputPolitica(val ioHandle: Int, val mixPort: String, val flags: List<String>)
 
+/**
+ * Un cliente (track) de un output en "dumpsys media.audio_policy": lo que PIDIÓ (flags de salida y
+ * atributos), no lo que le dieron. [ioHandle]/[mixPort]: el output bajo el que aparece.
+ */
+data class ClientePolitica(
+    val portId: Int,
+    val sesion: Int,
+    val uid: Int,
+    val estado: String,
+    val formato: String?,
+    val tasa: Int?,
+    val mascaraCanal: String?,
+    val contenido: String?,
+    val uso: String?,
+    val fuente: String?,
+    val flagsAtributos: String?,
+    val stream: Int?,
+    /** Flags de salida pedidas, en hexadecimal tal cual ("00000001"). */
+    val flagsCrudas: String?,
+    val ioHandle: Int?,
+    val mixPort: String?,
+) {
+    /** Nombres de las flags pedidas ("00000001" → [AUDIO_OUTPUT_FLAG_DIRECT]); vacío = NONE. */
+    val flagsPedidas: List<String> get() = ExtractorHilos.nombresFlagsSalida(flagsCrudas)
+
+    fun toJson() = org.json.JSONObject().apply {
+        put("portId", portId)
+        put("sesion", sesion)
+        put("uid", uid)
+        put("estado", estado)
+        put("formato", formato ?: org.json.JSONObject.NULL)
+        put("tasa", tasa ?: org.json.JSONObject.NULL)
+        put("mascaraCanal", mascaraCanal ?: org.json.JSONObject.NULL)
+        put("contenido", contenido ?: org.json.JSONObject.NULL)
+        put("uso", uso ?: org.json.JSONObject.NULL)
+        put("fuente", fuente ?: org.json.JSONObject.NULL)
+        put("flagsAtributos", flagsAtributos ?: org.json.JSONObject.NULL)
+        put("stream", stream ?: org.json.JSONObject.NULL)
+        put("flagsPedidas", org.json.JSONArray(flagsPedidas))
+        put("flagsPedidasCrudas", flagsCrudas ?: org.json.JSONObject.NULL)
+        put("ioHandle", ioHandle ?: org.json.JSONObject.NULL)
+        put("mixPort", mixPort ?: org.json.JSONObject.NULL)
+    }
+}
+
 /** Un perfil de salida tal como lo cargó audio_policy (flags que Android reconoció). */
 data class PerfilPoliticaDump(val nombre: String, val flags: List<String>)
 
@@ -85,6 +130,68 @@ object ExtractorHilos {
     /** Perfiles de salida cargados ('7. "dop"; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)'): flags que Android reconoció. */
     fun perfilesPolitica(texto: String): List<PerfilPoliticaDump> = texto.lines().mapNotNull { l ->
         PERFIL.find(l)?.let { m -> PerfilPoliticaDump(m.groupValues[1], flags(m.groupValues[3])) }
+    }
+
+    private val CLIENTE = Regex("""Port ID: (\d+); Session ID: (\d+); uid (\d+); State: (\w+)""")
+    private val CLIENTE_FORMATO = Regex("""^\s*AUDIO_FORMAT_(\w+); (\d+); Channel mask: (0x[0-9a-fA-F]+)""")
+    private val CLIENTE_ATRIBUTOS = Regex("""Attributes: \{ Content type: (\S+) Usage: (\S+) Source: (\S+) Flags: (0x[0-9a-fA-F]+)""")
+    private val CLIENTE_STREAM = Regex("""^\s*Stream: (\d+); Flags: ([0-9a-fA-F]+)""")
+
+    /** audio_output_flags_t → nombres (los bits que se conocen; el resto en hexadecimal). */
+    private val FLAGS_SALIDA = listOf(
+        0x1 to "DIRECT", 0x2 to "PRIMARY", 0x4 to "FAST", 0x8 to "DEEP_BUFFER", 0x10 to "COMPRESS_OFFLOAD",
+        0x20 to "NON_BLOCKING", 0x40 to "HW_AV_SYNC", 0x80 to "TTS", 0x100 to "RAW", 0x200 to "SYNC",
+        0x400 to "IEC958_NONAUDIO", 0x2000 to "DIRECT_PCM", 0x4000 to "MMAP_NOIRQ", 0x8000 to "VOIP_RX",
+        0x10000 to "INCALL_MUSIC", 0x20000 to "GAPLESS_OFFLOAD", 0x40000 to "SPATIALIZER",
+        0x80000 to "ULTRASOUND", 0x100000 to "BIT_PERFECT",
+    )
+
+    fun nombresFlagsSalida(hex: String?): List<String> {
+        val v = hex?.toLongOrNull(16) ?: return emptyList()
+        val conocidas = FLAGS_SALIDA.fold(0L) { a, (b, _) -> a or b.toLong() }
+        return FLAGS_SALIDA.filter { (b, _) -> v and b.toLong() != 0L }.map { "AUDIO_OUTPUT_FLAG_${it.second}" } +
+            listOfNotNull((v and conocidas.inv()).takeIf { it != 0L }?.let { "0x" + java.lang.Long.toHexString(it) })
+    }
+
+    /**
+     * Clientes de los outputs en "dumpsys media.audio_policy" (o en las líneas que la Sonda filtra con
+     * grep -A5: cabecera del output e "Port ID: …; Session ID: …; uid …"). Un cliente que aparece dos veces
+     * (lista de clientes y de clientes activos) se cuenta una vez.
+     */
+    fun clientesPolitica(texto: String): List<ClientePolitica> {
+        val lineas = texto.lines()
+        val lista = linkedMapOf<Int, ClientePolitica>()
+        var io: Int? = null
+        var mix: String? = null
+        lineas.forEachIndexed { i, l ->
+            OUTPUT.find(l)?.let { m -> io = m.groupValues[1].toInt(); mix = m.groupValues[2].trim(); return@forEachIndexed }
+            val m = CLIENTE.find(l) ?: return@forEachIndexed
+            // Formato, atributos, a veces "Preferred Device Port ID: …" y "Stream: …; Flags: …", hasta el siguiente cliente
+            val siguientes = lineas.drop(i + 1).take(5).takeWhile { !CLIENTE.containsMatchIn(it) && !OUTPUT.containsMatchIn(it) }
+            val f = siguientes.firstNotNullOfOrNull { CLIENTE_FORMATO.find(it) }
+            val a = siguientes.firstNotNullOfOrNull { CLIENTE_ATRIBUTOS.find(it) }
+            val s = siguientes.firstNotNullOfOrNull { CLIENTE_STREAM.find(it) }
+            val portId = m.groupValues[1].toInt()
+            if (portId in lista) return@forEachIndexed
+            lista[portId] = ClientePolitica(
+                portId = portId,
+                sesion = m.groupValues[2].toInt(),
+                uid = m.groupValues[3].toInt(),
+                estado = m.groupValues[4],
+                formato = f?.groupValues?.get(1),
+                tasa = f?.groupValues?.get(2)?.toIntOrNull(),
+                mascaraCanal = f?.groupValues?.get(3),
+                contenido = a?.groupValues?.get(1)?.removePrefix("AUDIO_CONTENT_TYPE_"),
+                uso = a?.groupValues?.get(2)?.removePrefix("AUDIO_USAGE_"),
+                fuente = a?.groupValues?.get(3)?.removePrefix("AUDIO_SOURCE_"),
+                flagsAtributos = a?.groupValues?.get(4),
+                stream = s?.groupValues?.get(1)?.toIntOrNull(),
+                flagsCrudas = s?.groupValues?.get(2),
+                ioHandle = io,
+                mixPort = mix,
+            )
+        }
+        return lista.values.toList()
     }
 
     private fun flags(texto: String) =

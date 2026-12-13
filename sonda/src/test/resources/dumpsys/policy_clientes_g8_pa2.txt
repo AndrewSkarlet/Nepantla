@@ -1,0 +1,55 @@
+  1. Port ID: 1; I/O handle: 13; IOProfile name:primary output; Latency: 60; 0x0006 (AUDIO_OUTPUT_FLAG_PRIMARY|AUDIO_OUTPUT_FLAG_FAST)
+     AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3
+     Devices: {AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:}
+     Global active count: 0
+   - Product Strategies (2):
+      id 18: - ActivityCount: 0, StopTime: 5311221068701, 
+--
+      1. Port ID: 25; Session ID: 65; uid 1000; State: Inactive
+         AUDIO_FORMAT_PCM_16_BIT; 44100; Channel mask: 0x3
+         Attributes: { Content type: AUDIO_CONTENT_TYPE_SONIFICATION Usage: AUDIO_USAGE_ASSISTANCE_SONIFICATION Source: AUDIO_SOURCE_DEFAULT Flags: 0x900 Tags:  }
+         Stream: 1; Flags: 00000004; Refcount: 0
+         DAP Primary Mix: 0x0
+      2. Port ID: 28; Session ID: 89; uid 1001; State: Inactive
+         AUDIO_FORMAT_PCM_16_BIT; 0; Channel mask: 0x1
+         Attributes: { Content type: AUDIO_CONTENT_TYPE_UNKNOWN Usage: AUDIO_USAGE_VOICE_COMMUNICATION_SIGNALLING Source: AUDIO_SOURCE_INVALID Flags: 0x100 Tags:  }
+         Stream: 8; Flags: 00000004; Refcount: 0
+         DAP Primary Mix: 0x0
+      3. Port ID: 75; Session ID: 457; uid 10155; State: Inactive
+         AUDIO_FORMAT_PCM_16_BIT; 44100; Channel mask: 0x3
+         Attributes: { Content type: AUDIO_CONTENT_TYPE_SONIFICATION Usage: AUDIO_USAGE_ASSISTANCE_SONIFICATION Source: AUDIO_SOURCE_DEFAULT Flags: 0x900 Tags:  }
+         Stream: 1; Flags: 00000004; Refcount: 0
+         DAP Primary Mix: 0x0
+  2. Port ID: 5; I/O handle: 21; IOProfile name:deep_buffer; Latency: 80; 0x0008 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+     AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3
+     Devices: {AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:}
+     Global active count: 0
+   - Product Strategies (1):
+      id 19: - ActivityCount: 0, StopTime: 9187413382014, 
+--
+  3. Port ID: 10; I/O handle: 61; IOProfile name:voice_tx; Latency: 112; 0x0000 (AUDIO_OUTPUT_FLAG_NONE)
+     AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3
+     Devices: {AUDIO_DEVICE_OUT_TELEPHONY_TX, @:}
+     Global active count: 0
+   - Volume Activities (4):
+      id 8: - ActivityCount: 0, StopTime: 0, , Volume: 0.000, MuteCount: 00
+--
+  4. Port ID: 77; I/O handle: 133; IOProfile name:direct_pcm; Latency: 62; 0x0001 (AUDIO_OUTPUT_FLAG_DIRECT)
+     AUDIO_FORMAT_PCM_32_BIT; 96000; Channel mask: 0x3
+     Devices: {AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:}
+     Global active count: 1
+   - Product Strategies (1):
+      id 19: - ActivityCount: 1, StopTime: 0, 
+--
+      1. Port ID: 78; Session ID: 473; uid 10185; State: Active
+         AUDIO_FORMAT_PCM_32_BIT; 96000; Channel mask: 0x3
+         Attributes: { Content type: AUDIO_CONTENT_TYPE_UNKNOWN Usage: AUDIO_USAGE_MEDIA Source: AUDIO_SOURCE_INVALID Flags: 0x0 Tags:  }
+         Stream: 3; Flags: 00000001; Refcount: 1
+         DAP Primary Mix: 0x0
+   - AudioTrack active (stream) clients (1):
+      id 1: Port ID: 78; Session ID: 473; uid 10185; State: Active
+            AUDIO_FORMAT_PCM_32_BIT; 96000; Channel mask: 0x3
+            Attributes: { Content type: AUDIO_CONTENT_TYPE_UNKNOWN Usage: AUDIO_USAGE_MEDIA Source: AUDIO_SOURCE_INVALID Flags: 0x0 Tags:  }
+            Stream: 3; Flags: 00000001; Refcount: 1
+            DAP Primary Mix: 0x0
+

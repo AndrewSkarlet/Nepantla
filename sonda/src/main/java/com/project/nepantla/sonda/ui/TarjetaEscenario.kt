@@ -176,6 +176,12 @@ private fun TarjetaObservacionCuerpo(o: Observacion) {
         o.pedidos.entries.sortedByDescending { it.value }.forEach { (pedido, n) ->
             Text("$pedido · $n", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
         }
+        if (o.pedidosPolitica.isNotEmpty()) {
+            Text("Flags y atributos pedidos a audio_policy (muestras)", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+            o.pedidosPolitica.entries.sortedByDescending { it.value }.forEach { (pedido, n) ->
+                Text("$pedido · $n", style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+            }
+        }
     }
     if (o.estadosEss.isNotEmpty()) {
         Text(

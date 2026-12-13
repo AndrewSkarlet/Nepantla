@@ -62,6 +62,8 @@ class MuestraObservacion(
     val sesionesApp: List<Int>,
     val tracks: List<TrackObservado>,
     val ess: EstadoEss?,
+    /** Clientes de la app en audio_policy: flags de salida pedidas y atributos. */
+    val clientes: List<ClientePolitica>,
     /** Captura cruda (MAC enmascaradas) para el ZIP. */
     val textoZip: String,
 ) {
@@ -73,6 +75,7 @@ class MuestraObservacion(
         put("sesionesApp", JSONArray(sesionesApp))
         put("tracks", JSONArray(tracks.map { it.toJson() }))
         put("ess", ess?.toJson() ?: JSONObject.NULL)
+        put("clientesPolitica", JSONArray(clientes.map { it.toJson() }))
         put("zip", rutaZip)
     }
 }
@@ -100,6 +103,16 @@ class Observacion(
             }.distinct()
         }.groupingBy { it }.eachCount()
 
+    /** Lo que pidió la app a audio_policy (flags y atributos de sus clientes activos) → muestras. */
+    val pedidosPolitica: Map<String, Int>
+        get() = muestras.flatMap { m ->
+            m.clientes.filter { it.estado == "Active" }.map { c ->
+                "flags " + (c.flagsPedidas.joinToString("|") { it.removePrefix("AUDIO_OUTPUT_FLAG_") }.ifEmpty { "NONE" }) +
+                    " · ${c.uso ?: "?"} / ${c.contenido ?: "?"} · stream ${c.stream ?: "?"} · ${c.tasa ?: "?"} Hz ${c.formato ?: "?"}" +
+                    " · ${c.mixPort ?: "?"}"
+            }.distinct()
+        }.groupingBy { it }.eachCount()
+
     /** Es9018 State → muestras (solo nivel 3). */
     val estadosEss: Map<String, Int>
         get() = muestras.mapNotNull { it.ess?.estadoChip }.groupingBy { it }.eachCount()
@@ -115,6 +128,7 @@ class Observacion(
             put("conTrackActivo", conTrackActivo)
             put("rutas", JSONObject(rutas as Map<*, *>))
             put("pedidos", JSONObject(pedidos as Map<*, *>))
+            put("pedidosPolitica", JSONObject(pedidosPolitica as Map<*, *>))
             put("estadosEss", JSONObject(estadosEss as Map<*, *>))
         })
     }
@@ -164,7 +178,8 @@ object Observador {
     ): MuestraObservacion {
         val conPolitica = captura.substringBefore(MezcladorEss.MARCA)
         val flinger = conPolitica.substringBefore(ExtractorHilos.MARCA_POLITICA)
-        val outputs = ExtractorHilos.outputsPolitica(conPolitica.substringAfter(ExtractorHilos.MARCA_POLITICA, ""))
+        val textoPolitica = conPolitica.substringAfter(ExtractorHilos.MARCA_POLITICA, "")
+        val outputs = ExtractorHilos.outputsPolitica(textoPolitica)
         val refs = ExtractorHilos.sesionesGlobales(flinger).filter { it.uid == app.uid || it.nombre == app.paquete }
         val sesiones = refs.map { it.sesion }.distinct()
         val pids = refs.map { it.pid }.toSet()
@@ -182,6 +197,8 @@ object Observador {
         }
         val ess = if (leerEss) captura.substringAfter(MezcladorEss.MARCA, "").takeIf { it.isNotBlank() }
             ?.let { MezcladorEss.parsear(it) }?.takeIf { it.controles.isNotEmpty() } else null
-        return MuestraObservacion(indice, tMs, ms, completo, sesiones, tracks, ess, Privacidad.enmascararMac(captura))
+        // Clientes de la app: por uid (audio_policy lo da siempre) o por sus sesiones
+        val clientes = ExtractorHilos.clientesPolitica(textoPolitica).filter { it.uid == app.uid || it.sesion in sesiones }
+        return MuestraObservacion(indice, tMs, ms, completo, sesiones, tracks, ess, clientes, Privacidad.enmascararMac(captura))
     }
 }

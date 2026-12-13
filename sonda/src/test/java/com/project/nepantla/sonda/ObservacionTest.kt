@@ -99,6 +99,82 @@ class ObservacionTest {
         assertEquals(3, json.getJSONObject("resumen").getInt("conTrackActivo"))
     }
 
+    /** Líneas reales de audio_policy con Poweramp sonando (policy_g8_pa2.txt, filtradas con el mismo grep -A3). */
+    private val clientesPa2 = javaClass.getResource("/dumpsys/policy_clientes_g8_pa2.txt")!!.readText()
+
+    @Test
+    fun clientesDeAudioPolicy() {
+        val clientes = ExtractorHilos.clientesPolitica(clientesPa2)
+        // 3 del sistema bajo «primary output» y Poweramp bajo direct_pcm (su repetición en «activos» no cuenta)
+        assertEquals(listOf(25, 28, 75, 78), clientes.map { it.portId })
+        val pa = clientes.last()
+        assertEquals(473, pa.sesion)
+        assertEquals(10185, pa.uid)
+        assertEquals("Active", pa.estado)
+        assertEquals("PCM_32_BIT", pa.formato)
+        assertEquals(96000, pa.tasa)
+        assertEquals("UNKNOWN", pa.contenido)
+        assertEquals("MEDIA", pa.uso)
+        assertEquals("INVALID", pa.fuente)
+        assertEquals("0x0", pa.flagsAtributos)
+        assertEquals(3, pa.stream)
+        assertEquals(listOf("AUDIO_OUTPUT_FLAG_DIRECT"), pa.flagsPedidas)
+        assertEquals(133, pa.ioHandle)
+        assertEquals("direct_pcm", pa.mixPort)
+        // Un sonido del sistema pide FAST y va al primary output
+        assertEquals(listOf("AUDIO_OUTPUT_FLAG_FAST"), clientes.first().flagsPedidas)
+        assertEquals("primary output", clientes.first().mixPort)
+    }
+
+    @Test
+    fun clienteConDispositivoPreferido() {
+        // Con setPreferredDevice/setDeviceId, audio_policy agrega una línea antes de "Stream:" (G8, Android 14)
+        val texto = """
+              4. Port ID: 77; I/O handle: 133; IOProfile name:deep_buffer; Latency: 62; 0x0008 (AUDIO_OUTPUT_FLAG_DEEP_BUFFER)
+                  1. Port ID: 1700; Session ID: 14513; uid 10195; State: Active
+                     AUDIO_FORMAT_PCM_32_BIT; 96000; Channel mask: 0x3
+                     Attributes: { Content type: AUDIO_CONTENT_TYPE_UNKNOWN Usage: AUDIO_USAGE_MEDIA Source: AUDIO_SOURCE_DEFAULT Flags: 0x800 Tags:  }
+                     Preferred Device Port ID: 247;
+                     Stream: 3; Flags: 00000000; Refcount: 1
+                  2. Port ID: 1701; Session ID: 14521; uid 10195; State: Active
+                     AUDIO_FORMAT_PCM_16_BIT; 48000; Channel mask: 0x3
+        """.trimIndent()
+        val (a, b) = ExtractorHilos.clientesPolitica(texto)
+        assertEquals(3, a.stream)
+        assertEquals("00000000", a.flagsPedidasCrudas())
+        assertTrue(a.flagsPedidas.isEmpty())
+        assertEquals("deep_buffer", a.mixPort)
+        // El siguiente cliente no le presta su línea "Stream:" al anterior ni al revés
+        assertNull(b.stream)
+        assertEquals(48000, b.tasa)
+    }
+
+    private fun com.project.nepantla.sonda.pruebas.ClientePolitica.flagsPedidasCrudas() = flagsCrudas
+
+    @Test
+    fun flagsDeSalida() {
+        assertEquals(emptyList<String>(), ExtractorHilos.nombresFlagsSalida("00000000"))
+        assertEquals(listOf("AUDIO_OUTPUT_FLAG_DIRECT", "AUDIO_OUTPUT_FLAG_DEEP_BUFFER"), ExtractorHilos.nombresFlagsSalida("00000009"))
+        assertEquals(listOf("AUDIO_OUTPUT_FLAG_FAST", "AUDIO_OUTPUT_FLAG_RAW"), ExtractorHilos.nombresFlagsSalida("104"))
+        assertEquals(listOf("0x800"), ExtractorHilos.nombresFlagsSalida("800"))
+    }
+
+    @Test
+    fun observacionConClientesDeLaApp() {
+        // Captura de una muestra: flinger + marca + líneas de audio_policy con los clientes
+        val captura = g8.substringBefore(ExtractorHilos.MARCA_POLITICA) + ExtractorHilos.MARCA_POLITICA + "\n" + clientesPa2
+        val m = Observador.analizar(0, 0, 100, true, captura, poweramp, leerEss = false)
+        val c = m.clientes.single()
+        assertEquals(listOf("AUDIO_OUTPUT_FLAG_DIRECT"), c.flagsPedidas)
+        val o = Observacion(poweramp, 1000, listOf(m))
+        assertEquals(
+            mapOf("flags DIRECT · MEDIA / UNKNOWN · stream 3 · 96000 Hz PCM_32_BIT · direct_pcm" to 1),
+            o.pedidosPolitica,
+        )
+        val json = o.toJson(1).getJSONArray("muestras").getJSONObject(0).getJSONArray("clientesPolitica").getJSONObject(0)
+        assertEquals("00000001", json.getString("flagsPedidasCrudas"))
+    }
+
     @Test
     fun nombresDeLosCodigos() {
         assertEquals("PCM_FLOAT", Nombres.formatoAudio("00000005"))

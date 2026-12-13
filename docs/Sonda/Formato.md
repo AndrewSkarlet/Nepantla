@@ -245,6 +245,7 @@ Dispositivo:
 | `reintentos` | Veces que AAudio devolvió `AAUDIO_ERROR_INVALID_STATE` a más de 192 kHz y se volvió a intentar (hasta 4, cada 250 ms; igual que el motor). Si sigue fallando, `resultado` es `error`. |
 | `dump` | Solo con nivel 2/3: `dumpsys media.audio_flinger` y las líneas `IOProfile name:` de `dumpsys media.audio_policy`, capturados juntos mientras el stream estaba abierto. `ms` = cuánto tardó dumpsys; `conStreamAbierto` = si terminó antes de cerrar el stream (si es `false`, el stream se cerró por el tope de 3 s antes de que dumpsys acabara). |
 | `hilo` | El hilo de audio_flinger que atendió el stream, o `null`. `tipo` ∈ `MIXER`, `DIRECT`, `OFFLOAD`, `MMAP_PLAYBACK`, `DUPLICATING`, `SPATIALIZER`, `BIT_PERFECT`. `tasaHal`, `formatoHal`, `canales`, `framesHal` y `flagsHal` son los del stream del HAL (no los del cliente). `coincidencia`: `sesion` (se encontró la sesión del stream), `pid` (un track de la Sonda en ese hilo) o `mmap_activo` (no se vio la sesión pero había un hilo MMAP activo: en MMAP compartido el cliente es el servicio de AAudio). `mixPort`: el mixPort de la política que abrió ese hilo (se une por el I/O handle con los outputs abiertos de audio_policy), o `null` si no apareció. |
+| `clientePolitica` | Solo nivel 2/3: el cliente de este stream en `dumpsys media.audio_policy` (por su sesión): lo que **pidió**. Ver [Clientes de audio_policy](#clientes-de-audio_policy). `null` si no apareció. |
 | `ess` | Solo nivel 3: los mismos controles del ESS leídos mientras el stream estaba abierto (en la misma llamada que dumpsys). Ver [ESS](#ess-tinymix). |
 | `veredicto` | Ver la tabla de abajo. |
 | `zip` | Texto del hilo en el ZIP (`hilos/e<escenario>/p<indice>.txt`): el bloque de ese hilo en el dump o, si no se encontró, el dump entero (máximo 5 por escenario). `null` si no hay. |
@@ -339,8 +340,10 @@ Mientras la app suena se toman 20 capturas, una por segundo: `dumpsys media.audi
 | `tracks[].coincidencia` | Cómo se supo que el track es de la app: `uid` (columna `Client(pid/uid)` del formato nuevo), `sesion` (una de `sesionesApp`) o `pid` (el pid de esas filas). |
 | `tracks[].hilo` | El hilo que lo atiende, como en `pruebas[].hilo` (tipo, output, tasa y formato del HAL, flags del output, `mixPort`). |
 | `tracks[].track` | Columnas de la fila del track: `id`, `tipo` (`F1` = fast…), `activo`, `estado`, `flags` (del track, en hexadecimal, tal cual), `formato` (`audio_format_t` con nombre; `formatoCrudo` sin traducir), `mascaraCanal`, `tasa`, `streamType`, `usage` y `contenido` (con nombre). Lo que no exista en esa versión de Android es `null`. |
+| `muestras[].clientesPolitica` | Los clientes de la app en audio_policy (por su uid o sus sesiones): flags de salida pedidas y atributos. Ver [Clientes de audio_policy](#clientes-de-audio_policy). |
 | `muestras[].ess` | Igual que `pruebas[].ess` (nivel 3). |
 | `muestras[].zip` | La captura cruda de esa muestra en el ZIP (MAC enmascaradas). |
+| `resumen.pedidosPolitica` | Cuántas muestras tuvieron un cliente activo de la app con cada combinación de flags pedidas, usage/contenido, stream, tasa, formato y mixPort. |
 | `resumen.rutas`, `resumen.pedidos`, `resumen.estadosEss` | Cuántas muestras tuvieron un track activo de la app por cada ruta, por cada petición (tasa, formato, usage/contenido, flags) y por cada `Es9018 State`. |
 
 ### `resumen`
@@ -361,6 +364,27 @@ veredicto), `{ "pruebas", "activo", "bypass", "estadoHifi" }`: en cuántas prueb
 
 `sinMezclador` y `mezclador` son `indice` de `pruebas`. `sinMezclador` junta `directo`,
 `bit_perfect`, `mmap` y `offload`. `tasasHal`: tasa del HAL → número de pruebas (solo con nivel 2/3).
+
+## Clientes de audio_policy
+
+Con cada captura (pruebas D y «Observar otra app») se guardan, de `dumpsys media.audio_policy`, las
+cabeceras de los outputs y los bloques de sus clientes (`grep -E -A5 'IOProfile name:|Session ID: [0-9]+; uid'`).
+Muestran lo que el cliente **pidió**, a diferencia del hilo de audio_flinger, que muestra lo que le dieron:
+
+```json
+{ "portId": 78, "sesion": 473, "uid": 10185, "estado": "Active",
+  "formato": "PCM_32_BIT", "tasa": 96000, "mascaraCanal": "0x3",
+  "contenido": "UNKNOWN", "uso": "MEDIA", "fuente": "INVALID", "flagsAtributos": "0x0",
+  "stream": 3, "flagsPedidas": ["AUDIO_OUTPUT_FLAG_DIRECT"], "flagsPedidasCrudas": "00000001",
+  "ioHandle": 133, "mixPort": "direct_pcm" }
+```
+
+- `flagsPedidas`: `audio_output_flags_t` del cliente (`Stream: 3; Flags: 00000001`), con nombre; vacío = ninguna.
+  Son las flags **como las registró audio_policy**: las que pidió el cliente más las que agrega la política
+  (en el G8, `DEEP_BUFFER` a todo lo de media que no pidió nada, por `audio.deep_buffer.media`). Un cliente
+  que pidió `DIRECT` (Poweramp, Resonāda) aparece con `DIRECT`.
+- `contenido`, `uso`, `fuente`, `flagsAtributos`: los `AudioAttributes` del cliente, sin el prefijo `AUDIO_…_`.
+- `ioHandle` y `mixPort`: el output bajo el que aparece el cliente.
 
 ## ESS (tinymix)
 

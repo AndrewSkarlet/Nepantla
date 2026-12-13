@@ -51,6 +51,8 @@ class ResultadoPrueba(
     val reintentos: Int = 0,
     /** Controles del ESS leídos con tinymix mientras el stream estaba abierto (nivel 3). */
     val ess: EstadoEss? = null,
+    /** El cliente de este stream en audio_policy: flags de salida pedidas y atributos (nivel 2/3). */
+    val cliente: ClientePolitica? = null,
     /** Hilo de audio_flinger que atendió el stream (nivel 2/3). */
     val hilo: HiloAudio? = null,
     val veredicto: String = Veredicto.SIN_DATOS,
@@ -127,6 +129,9 @@ class PruebasApertura(
         val ess = if (leerEss && r.abrio) captura.substringAfter(MezcladorEss.MARCA, "")
             .takeIf { it.isNotBlank() }?.let { MezcladorEss.parsear(it) }?.takeIf { it.controles.isNotEmpty() } else null
         val hilo = if (dump.isNotEmpty() && r.abrio) ExtractorHilos.buscarConMixPort(dump, r.sesion, miPid) else null
+        val cliente = r.sesion?.let { s ->
+            ExtractorHilos.clientesPolitica(dump.substringAfter(ExtractorHilos.MARCA_POLITICA, "")).firstOrNull { it.sesion == s }
+        }
         val textoZip = when {
             hilo != null -> hilo.texto
             dump.isNotEmpty() && r.abrio && dumpsSinHilo < MAX_DUMPS_SIN_HILO -> { dumpsSinHilo++; dump }
@@ -136,7 +141,7 @@ class PruebasApertura(
         return ResultadoPrueba(
             r.indice, r.combinacion, r.deviceIdPedido, r.resultado, r.error, r.codigo, r.obtenido, r.sesion,
             r.abiertoMs, r.captura?.let { CapturaDump("", it.ms, it.completo, it.conStreamAbierto, it.error) },
-            r.esperaPreviaMs, r.reintentos, ess, hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
+            r.esperaPreviaMs, r.reintentos, ess, cliente, hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
         )
     }
 
@@ -370,7 +375,7 @@ class PruebasApertura(
     companion object {
         /** audio_flinger completo y, de audio_policy, solo los outputs abiertos (para saber el mixPort de cada hilo). */
         const val COMANDO_HILOS = "dumpsys media.audio_flinger; echo '${ExtractorHilos.MARCA_POLITICA}'; " +
-            "dumpsys media.audio_policy | grep -F 'IOProfile name:'"
+            "dumpsys media.audio_policy | grep -E -A5 'IOProfile name:|Session ID: [0-9]+; uid'"
         const val TOPE_SIN_SHELL_MS = 300L
         const val TOPE_CON_SHELL_MS = 3_000L
         const val TOPE_DUMP_MS = 8_000L
