@@ -37,8 +37,12 @@ asigna etiqueta e interfaz por dispositivo, así que no se puede arreglar solo c
   audio hasta quitarlo (módulo de Magisk con modo seguro, o reflashear).
 - **`TERT_MI2S_RX SampleRate` no tiene `KHZ_352P8`** (sí `KHZ_44P1`, `KHZ_88P2`, `KHZ_176P4`, `KHZ_192` y
   `KHZ_384`). Si el HAL pidiera 352,8 kHz, la escritura del control fallaría.
-- **El driver del ES9218P no declara 44,1 ni 88,2 kHz** en `ES9218_RATES` (`es9218p.c`). No se sabe si el
-  kernel acepta el bus a 44,1 kHz; se prueba con un bind de `mixer_paths` antes de compilar nada.
+- **El driver del ES9218P no declara 44,1 ni 88,2 kHz** en `ES9218_RATES` (`es9218p.c`), **pero el kernel
+  acepta el bus a 44,1 kHz**: prueba del 13-12-2026 con un bind de `mixer_paths` (`TERT_MI2S_RX` en
+  `S24_LE` + `KHZ_44P1`), ceros por la vía privada a 44,1/96/192/384 kHz: `es9218_pcm_hw_params(): bps : 24 ,
+  rate : 44100`, el driver ajusta tasa y rampa de volumen a 44100 sin error, #06 = `0x43`, el hilo entrega
+  datos y no hay errores de la interfaz (solo el `ADSP_ENOTREADY` al cerrar, que también sale sin bind).
+  Con `KHZ_96`, igual a 24 bits / 96 kHz. 88,2 kHz no se probó.
 - **`TERT_MI2S_RX Format` queda pegado**: el control del kernel conserva su último valor hasta reiniciar el
   teléfono, también al reiniciar el HAL.
 - **No es bit-perfect**: la ruta directa sigue pasando por el DSP (`compress-offload-playback2`). Evita la
