@@ -58,6 +58,8 @@ class ResultadoPrueba(
     val veredicto: String = Veredicto.SIN_DATOS,
     /** Texto que va al ZIP: el bloque del hilo, o el dump entero si no se encontró. */
     val textoZip: String? = null,
+    /** Registros del ES9218P leídos con el stream abierto (nivel 3, solo lectura). */
+    val registrosEss: RegistrosEss.Lectura? = null,
 ) {
     val abrio: Boolean get() = resultado == "ok"
 }
@@ -77,7 +79,9 @@ class PruebasApertura(
 ) {
     /** dumpsys de cada prueba y, con [leerEss], las lecturas de tinymix. */
     private val comandoCaptura: String =
-        if (leerEss) "$COMANDO_HILOS; echo '${MezcladorEss.MARCA}'; ${MezcladorEss.comando()}" else COMANDO_HILOS
+        if (leerEss) {
+            "$COMANDO_HILOS; echo '${MezcladorEss.MARCA}'; ${MezcladorEss.comando()}; echo '${RegistrosEss.MARCA}'; ${RegistrosEss.COMANDO}"
+        } else COMANDO_HILOS
 
     private val miPid = android.os.Process.myPid()
     /** Dumps enteros guardados cuando no se encontró el hilo (se limitan para no llenar el ZIP). */
@@ -126,8 +130,9 @@ class PruebasApertura(
     private fun conHilo(r: ResultadoPrueba): ResultadoPrueba {
         val captura = r.captura?.texto.orEmpty()
         val dump = captura.substringBefore(MezcladorEss.MARCA)
-        val ess = if (leerEss && r.abrio) captura.substringAfter(MezcladorEss.MARCA, "")
+        val ess = if (leerEss && r.abrio) captura.substringAfter(MezcladorEss.MARCA, "").substringBefore(RegistrosEss.MARCA)
             .takeIf { it.isNotBlank() }?.let { MezcladorEss.parsear(it) }?.takeIf { it.controles.isNotEmpty() } else null
+        val registrosEss = if (leerEss && r.abrio) RegistrosEss.parsear(captura.substringAfter(RegistrosEss.MARCA, "")) else null
         val hilo = if (dump.isNotEmpty() && r.abrio) ExtractorHilos.buscarConMixPort(dump, r.sesion, miPid) else null
         val cliente = r.sesion?.let { s ->
             ExtractorHilos.clientesPolitica(dump.substringAfter(ExtractorHilos.MARCA_POLITICA, "")).firstOrNull { it.sesion == s }
@@ -142,6 +147,7 @@ class PruebasApertura(
             r.indice, r.combinacion, r.deviceIdPedido, r.resultado, r.error, r.codigo, r.obtenido, r.sesion,
             r.abiertoMs, r.captura?.let { CapturaDump("", it.ms, it.completo, it.conStreamAbierto, it.error) },
             r.esperaPreviaMs, r.reintentos, ess, cliente, hilo?.copy(texto = ""), Veredicto.de(r.abrio, hilo, sharing), textoZip,
+            registrosEss,
         )
     }
 

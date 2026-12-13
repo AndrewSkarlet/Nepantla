@@ -390,6 +390,28 @@ Muestran lo que el cliente **pidió**, a diferencia del hilo de audio_flinger, q
 - `contenido`, `uso`, `fuente`, `flagsAtributos`: los `AudioAttributes` del cliente, sin el prefijo `AUDIO_…_`.
 - `ioHandle` y `mixPort`: el output bajo el que aparece el cliente.
 
+## ES9218P (registros)
+
+`pruebas[].es9218` y, en el experimento directo, `experimentoDirecto[].pruebas[].es9218`: los registros
+del ES9218P leídos de `/sys/kernel/es9218_dac/registers` con el stream abierto (nivel 3; solo con
+`cat`, la Sonda nunca escribe en `/sys/kernel/es9218_dac`). `null` sin nivel 3, si el nodo no existe o si
+la captura no alcanzó a leerlos. Los significados vienen del driver de LineageOS
+(`techpack/audio/asoc/codecs/es9218p.c`, rama lineage-21).
+
+| Campo | Qué es |
+|---|---|
+| `valida` | El chip respondió. En reposo (bypass) no responde por I2C y todos los registros se leen `0x95`. |
+| `dpll` | Número del DPLL, registros #69…#66 (#69 es el byte alto). |
+| `tasaEstimadaHz` | `dpll × mclkSupuestoHz / 2³²`. `null` si el DPLL es 0 (sin señal en el bus). |
+| `mclkSupuestoHz` | 45 158 400: calibrado en el G8 contra la tasa que el kernel le dio al chip (192 kHz ↔ `0x0116A3EC`). El driver declara 49 152 000, pero no lo usa para el DPLL. |
+| `dpllActivo` | `dpll` > 0. |
+| `mute` | #07 bit 0 (el driver hace `reg \| 0x01` para mutear). |
+| `dop` | #06 bit 3 (`DOP_EN_MASK`). En PCM el driver escribe `0x44` a 48 kHz y `0x43` a otras tasas; en DoP, `0x4a`. |
+| `formatoSerie` | #01 bits 7:6: `0x00` = 16 bits, `0x80` = 24/32 bits (`es9218p_set_bit_width`). |
+| `chip` | #64 bits 7:4: `0xD0` = ES9218P. |
+| `chipStatusBit0` | #64 bit 0, crudo: el driver no lo define. |
+| `registros` | Todos los leídos, crudos (`"07": "0x40"`). #27 y #72 no tienen bits definidos en el driver. |
+
 ## ESS (tinymix)
 
 Solo con nivel 3 (root). Controles del Quad DAC (ESS Sabre) del LG leídos con `tinymix '<nombre>'`,

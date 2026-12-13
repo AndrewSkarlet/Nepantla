@@ -5,7 +5,10 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Bundle
 import android.util.Log
+import com.project.nepantla.sonda.acceso.Acceso
 import com.project.nepantla.sonda.acceso.EjecutorShell
+import com.project.nepantla.sonda.acceso.NivelAcceso
+import com.project.nepantla.sonda.pruebas.RegistrosEss
 import com.project.nepantla.sonda.informe.Nombres
 import com.project.nepantla.sonda.pruebas.AAudioNativo
 import com.project.nepantla.sonda.pruebas.Combinacion
@@ -219,7 +222,9 @@ object ExperimentoDirecto {
         captura?.salida?.takeIf { it.isNotEmpty() }?.let { crudos["dumpsys"] = it }
         r.put("audioserver", audioserver(pidAntes, pidDespues))
 
-        val texto = captura?.salida.orEmpty()
+        val crudo = captura?.salida.orEmpty()
+        val texto = crudo.substringBefore(RegistrosEss.MARCA)
+        r.put("es9218", RegistrosEss.parsear(crudo.substringAfter(RegistrosEss.MARCA, ""))?.toJson() ?: JSONObject.NULL)
         val pidDirecto = apertura.optInt("pid").takeIf { it > 0 }
         val hilo = if (texto.isNotEmpty()) ExtractorHilos.buscarConMixPort(texto, sesion, pidDirecto) else null
         val cliente = ExtractorHilos.clientesPolitica(texto.substringAfter(ExtractorHilos.MARCA_POLITICA, ""))
@@ -264,10 +269,14 @@ object ExperimentoDirecto {
         fun ms() = (System.nanoTime() - abiertoNs) / 1_000_000
         var captura: com.project.nepantla.sonda.acceso.ResultadoComando? = null
         var intento = 0
+        // Nivel 3: también los registros del ES9218P (solo lectura), con el stream abierto
+        val comando = if (Acceso.nivel == NivelAcceso.ROOT) {
+            "${PruebasApertura.COMANDO_HILOS}; echo '${RegistrosEss.MARCA}'; ${RegistrosEss.COMANDO}"
+        } else PruebasApertura.COMANDO_HILOS
         while (ejecutor != null) {
             Thread.sleep(ESPERA_STANDBY_MS)
             intento++
-            val c = ejecutor.ejecutar(PruebasApertura.COMANDO_HILOS, minOf(2_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
+            val c = ejecutor.ejecutar(comando, minOf(2_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
             captura = c
             val h = ExtractorHilos.buscarConMixPort(c.salida, sesion, pid)
             if (h == null || h.standby == false || ms() + ESPERA_STANDBY_MS + 400 > TOPE_CAPTURAS_MS) break
@@ -327,8 +336,10 @@ object ExperimentoDirecto {
         r.put("audioserver", audioserver(pidAntes, pidDespues))
         r.put("hal", registro?.let { RegistroHal.analizar(it) } ?: JSONObject.NULL)
         registro?.let { crudos["registro"] = it }
-        val texto = captura?.salida.orEmpty()
-        texto.takeIf { it.isNotEmpty() }?.let { crudos["dumpsys"] = it }
+        val crudo = captura?.salida.orEmpty()
+        val texto = crudo.substringBefore(RegistrosEss.MARCA)
+        r.put("es9218", RegistrosEss.parsear(crudo.substringAfter(RegistrosEss.MARCA, ""))?.toJson() ?: JSONObject.NULL)
+        crudo.takeIf { it.isNotEmpty() }?.let { crudos["dumpsys"] = it }
         val hilo = if (texto.isNotEmpty() && sesion > 0) ExtractorHilos.buscarConMixPort(texto, sesion, android.os.Process.myPid()) else null
         val cliente = ExtractorHilos.clientesPolitica(texto.substringAfter(ExtractorHilos.MARCA_POLITICA, ""))
             .firstOrNull { it.sesion == sesion }

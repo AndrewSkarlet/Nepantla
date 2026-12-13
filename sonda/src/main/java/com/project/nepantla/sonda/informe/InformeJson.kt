@@ -116,6 +116,7 @@ object InformeJson {
         } ?: JSONObject.NULL)
         put("hilo", r.hilo?.toJson() ?: JSONObject.NULL)
         put("ess", r.ess?.toJson() ?: JSONObject.NULL)
+        put("es9218", r.registrosEss?.toJson() ?: JSONObject.NULL)
         put("clientePolitica", r.cliente?.toJson() ?: JSONObject.NULL)
         put("veredicto", r.veredicto)
         put("zip", if (r.textoZip != null) rutaHilo(idEscenario, r.indice) else JSONObject.NULL)

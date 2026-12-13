@@ -1,0 +1,17 @@
+00_SYSTEM_REGISTERS                      <#00>= 0x00
+01_INPUT_SELECTION                       <#01>= 0x80
+02_MIXING_&_AUTOMUTE_CONFIGURATION       <#02>= 0x34
+06_DoP_&_VOLUME_RAMP_RATE                <#06>= 0x43
+07_FIILTER_BANDWIDTH_&_SYSTEM_MUTE       <#07>= 0x40
+10_MASTER_MODE_&_SYNC_CONFIGURATION      <#10>= 0x02
+13_THD_COMPENSATION_BYPASS               <#13>= 0x00
+15_VOLUME_CONTROL_1                      <#15>= 0x00
+16_VOLUME_CONTROL_2                      <#16>= 0x00
+27_GENERAL_CONFIGURATION                 <#27>= 0xC4
+32_AMPLIFIER_CONFIGURATION               <#32>= 0x02
+64_CHIP_STATUS                           <#64>= 0xD1
+66_DPLL_NUMBER_4                         <#66>= 0xEC
+67_DPLL_NUMBER_3                         <#67>= 0xA4
+68_DPLL_NUMBER_2                         <#68>= 0x16
+69_DPLL_NUMBER_1                         <#69>= 0x01
+72_INPUT_SELECTION_AND_AUTOMUTE_STATUS   <#72>= 0x02
