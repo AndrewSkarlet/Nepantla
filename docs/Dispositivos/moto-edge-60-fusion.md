@@ -1,0 +1,108 @@
+# Motorola edge 60 fusion: rutas de audio según Nepantla Sonda
+
+Conclusiones de las corridas de Nepantla Sonda 0.1.0 del 13-12-2026 en el Motorola edge 60 fusion
+(`scout`, `scout_g_sysn`, Android 17 `A171SVCH.41-15-2`, API 37, build `user`, parche de seguridad
+2026-11-01, MediaTek MT6878).
+
+Todas las pruebas escriben silencio y son con **nivel 2 (Shizuku, uid 2000), solo lectura**: sin root, sin
+binds, sin `setprop`, sin tinymix y **sin la vía privada** (el experimento con `android::AudioTrack` nativo
+no se usa en este teléfono). La ruta real sale del hilo de `dumpsys media.audio_flinger` capturado con el
+stream abierto (`pruebas[].hilo`) y el mixPort, de los outputs de `dumpsys media.audio_policy`. El pid de
+audioserver se vigila antes y después de cada escenario (por adb) y no cambió en ninguna corrida. El
+formato de los informes está en [docs/Sonda/Formato.md](../Sonda/Formato.md).
+
+## Informes citados
+
+Están en el teléfono, en `Descargas/Nepantla Sonda/`. Los cito por la hora del nombre:
+**153924** = `sonda-motorola_edge_60_fusion-20261213-153924.json`.
+
+| Informe | Escenarios | Nivel | Código |
+|---|---|---|---|
+| 153642 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 (AAudio pedía sesión: sin MMAP, ver § 3) |
+| 153924 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 + #39 (AAudio LOW_LATENCY sin sesión) |
+
+`sonda.commit` en los dos dice `3b8bfb9` (#38): el APK de 153924 se compiló con el cambio de #39 antes del
+commit.
+
+## 1. Altavoz: todo al mezclador de 48 kHz
+
+153924: de 41 pruebas, 36 abren y **las 36 terminan en un mezclador a 48 kHz, PCM_32**; las 5 que fallan
+son AudioTrack a más de 192 kHz.
+
+| Petición | Hilo | Pruebas |
+|---|---|---|
+| AAudio LOW_LATENCY (EXCLUSIVE pedido) | MIXER `fast` (`AudioOut_1D`) | 13 |
+| AAudio NONE (SHARED), 44,1–192 kHz; AudioTrack | MIXER `deep_buffer` (`AudioOut_15`) | 18 |
+| AAudio NONE (SHARED), 352,8 y 384 kHz | MIXER `primary output` (`AudioOut_D`) | 5 |
+| AudioTrack a 352,8 o 384 kHz | no abre: `Invalid sample rate` | 5 |
+
+- **Ninguna salida directa, a ninguna tasa ni formato.** AAudio acepta pedir hasta 384 kHz y hace la
+  conversión al mezclador.
+- **LOW_LATENCY solo se concede a 48 kHz** (`obtenido.performance`); a 44,1 kHz y a otras tasas AAudio
+  devuelve NONE, aunque el hilo sea `fast`.
+- **AudioTrack no pasa de 192 kHz** en Android 17, igual que en el G8 con Android 14.
+
+## 2. La política del fabricante
+
+Android cargó **`/vendor/etc/audio_policy_configuration_a2dp_offload_enable_cg_enable.xml`** (`Config source`
+en `dumpsys media.audio_policy`). Hay 16 archivos de política en `/vendor/etc` (variantes de A2DP offload,
+Bluetooth, USB y r_submix), copiados en el ZIP.
+
+Salidas del módulo `primary` en el archivo cargado:
+
+| mixPort | Flags | Perfiles |
+|---|---|---|
+| `primary output` | PRIMARY | PCM_32 y PCM_16 a 44,1/48 kHz |
+| `deep_buffer` | DEEP_BUFFER | PCM_32 y PCM_16 a 44,1/48 kHz |
+| `fast` | FAST | PCM_32 y PCM_16 a 44,1/48 kHz |
+| `compress_offload` | COMPRESS_OFFLOAD, NON_BLOCKING, DIRECT, GAPLESS_OFFLOAD | MP3 hasta 48 kHz, AAC-LC hasta 96 kHz (no PCM) |
+| `mmap_no_irq_out` | DIRECT, MMAP_NOIRQ | PCM_16 a 48 kHz |
+| `voip_rx` | VOIP_RX | PCM_32/16 a 16/48 kHz |
+| `incall_music_uplink` | INCALL_MUSIC | PCM_32/16 a 44,1/48 kHz |
+| `hifi_playback` | ninguna | sin perfiles (dinámico) |
+
+- **No hay ningún mixPort PCM directo** (ni `direct_pcm` ni nada a más de 48 kHz). El único DIRECT para PCM
+  es `mmap_no_irq_out`, a 48 kHz y 16 bits, y no se pudo abrir (§ 3). `dop` no existe.
+- En reposo hay cinco salidas abiertas: `primary output`, `deep_buffer`, `fast`, `voip_rx` e
+  `incall_music_uplink`.
+
+## 3. AAudio EXCLUSIVE / MMAP: no abre
+
+- **153642 no sirve para esto**: la Sonda pedía siempre una sesión de audio en AAudio, y AAudio no usa MMAP
+  si se pide una sesión (`build() MMAP not used because sessionId specified`). Corregido en #39: las
+  pruebas LOW_LATENCY ya no piden sesión.
+- **153924, con la corrección:** AAudio intenta MMAP (`AAudioServiceEndpointMMAP: openWithConfig()`), pero
+  el HAL lo rechaza: `MmapStreamInterface: openMmapStream failed with status: -38` (`INVALID_OPERATION`) en
+  todas las pruebas, también a 48 kHz I16. AAudio vuelve a la ruta normal (`got Legacy`) y el stream va al
+  mezclador `fast`. **EXCLUSIVE no se concede nunca** (`obtenido.sharing` = SHARED).
+- Propiedades: `aaudio.mmap_policy = 2` y `aaudio.mmap_exclusive_policy = 2` (automático).
+
+## 4. Formato del mezclador
+
+Los hilos de mezcla trabajan a **48 kHz y le entregan al HAL PCM de 32 bits entero** (`HAL format: 0x3
+(AUDIO_FORMAT_PCM_32_BIT)` en los cinco hilos):
+
+| Hilo | HAL format | Processing format | Frames del HAL |
+|---|---|---|---|
+| `primary output` (`AudioOut_D`) | PCM_32 | PCM_32 | 1024 |
+| `deep_buffer` (`AudioOut_15`) | PCM_32 | PCM_32 | 2048 |
+| `fast` (`AudioOut_1D`) | PCM_32 | FLOAT | 256 (768 normal) |
+
+Lo que el HAL le entrega al códec (bits reales en la interfaz) no se ve con nivel 2:
+`/proc/asound` da «Permission denied» como shell.
+
+## 5. Lo que dice Android
+
+- `AudioManager`: `PROPERTY_OUTPUT_SAMPLE_RATE` = 48000, `PROPERTY_OUTPUT_FRAMES_PER_BUFFER` = 256; sin
+  `FEATURE_AUDIO_LOW_LATENCY` ni `FEATURE_AUDIO_PRO`.
+- Altavoz (id 3): PCM_16, PCM_32 y FLOAT a 44,1/48 kHz, estéreo. **`getDirectProfilesForAttributes` vacío**,
+  **`getDirectPlaybackSupport` = 0** (no soportado) en todas las combinaciones, y **sin
+  `getSupportedMixerAttributes`** (sin bit-perfect).
+- Propiedades de audio visibles como shell: `vendor.audio.usb.super_hifi = true`,
+  `ro.audio.usb.period_us = 16000`, `vendor.audio.deep_buffer.ringtone = true`.
+
+## Pendiente
+
+- Bluetooth (códec activo, tasa y bits).
+- Audífonos por adaptador USB-C: capacidades, `getSupportedMixerAttributes` / `setPreferredMixerAttributes`.
+- Poweramp con su salida Hi-Res a 44,1 y 96 kHz: si su cliente pide DIRECT y a qué hilo llega.
