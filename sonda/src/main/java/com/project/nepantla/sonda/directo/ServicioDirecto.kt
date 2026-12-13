@@ -105,17 +105,10 @@ class ServicioDirecto : Service() {
         val tono = datos.getBoolean("tono")
         // Experimento DoP: 1 = etapa 1 (solo silencio DSD), 2 = etapa 2 (tono DSD). Solo 176,4 kHz PCM_32.
         val dop = datos.getInt("dop")
+        // Segunda barrera: DoP por TERT_MI2S_RX está descartado (contienda de reloj; ExperimentoDirecto.DOP_RECHAZO)
         if (dop > 0) {
-            if (datos.getInt("tasa") != GeneradorDop.TASA_DOP64 || datos.getInt("formato") != 0x3) {
-                return r.put("resultado", "error").put("error", "DoP solo a 176,4 kHz PCM_32")
-                    .put("cierreDetalle", cerrarPista("fallo_dop"))
-            }
-            val etapa = if (dop == 2) GeneradorDop.Etapa.TONO else GeneradorDop.Etapa.SILENCIO
-            val c = NativoDirecto.cargarSenal(handle, GeneradorDop.senal(etapa), GeneradorDop.relleno(), datos.getInt("bytesFrame"))
-            if (c != 0) {
-                return r.put("resultado", "error").put("error", "No se pudo cargar la señal DoP ($c)")
-                    .put("cierreDetalle", cerrarPista("fallo_dop"))
-            }
+            return r.put("resultado", "rechazado").put("error", ExperimentoDirecto.DOP_RECHAZO)
+                .put("cierreDetalle", cerrarPista("dop_rechazado"))
         }
         val estadoStart = NativoDirecto.iniciar(
             handle, tono, datos.getInt("tasa"), datos.getInt("bytesFrame"),

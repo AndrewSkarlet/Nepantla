@@ -89,7 +89,17 @@ object ExperimentoDirecto {
             Prueba(48000, Formato.PCM_16, publica = true, altavoz = true),
         )
 
-    /** Experimento DoP64 (requiere el bind de mixer_paths de experimento-dop-g8.md y el DAC en modo Aux). */
+    /**
+     * DoP por TERT_MI2S_RX está descartado: en DoP el driver pone #10 [7] MASTER_MODE (el ES9218P saca DATA_CLK y
+     * DATA1) y el SoC ya es maestro de TERT_MI2S (qcom,msm-mi2s-master = 1): contienda de reloj. La Sonda rechaza
+     * cualquier prueba DoP por esta ruta antes de abrir nada, aunque el bind esté puesto. GeneradorDop y la lectura de
+     * DOP_VALID se conservan para la ruta TERT_TDM_RX_0 (pendiente de DAP OS).
+     */
+    const val DOP_RECHAZO =
+        "DoP por TERT_MI2S_RX descartado: con DoP el ES9218P pasa a MASTER_MODE (#10 [7]) y el SoC ya es maestro de " +
+            "TERT_MI2S; habría contienda de reloj. Pendiente para DAP OS por TERT_TDM_RX_0 (experimento-dop-g8.md)."
+
+    /** Experimento DoP64 (bloqueado por TERT_MI2S_RX: ver [DOP_RECHAZO]). */
     val DOP_ETAPA_1 = Prueba(GeneradorDop.TASA_DOP64, Formato.PCM_32, dop = 1)
     val DOP_ETAPA_2 = Prueba(GeneradorDop.TASA_DOP64, Formato.PCM_32, dop = 2)
 
@@ -192,10 +202,10 @@ object ExperimentoDirecto {
                 .put("tonoHz", if (p.dop == 2) GeneradorDop.TONO_HZ else JSONObject.NULL)
                 .put("nivelDbDsd", if (p.dop == 2) GeneradorDop.NIVEL_DB else JSONObject.NULL)
                 .put("ms", GeneradorDop.DURACION_MS))
-            // No se abre nada si el teléfono no está preparado (solo lectura)
-            val prep = preparadoDop(ejecutor)
-            r.put("dopPreparacion", prep)
-            if (!prep.optBoolean("listo")) return r.put("resultado", "no_preparado")
+            // Bloqueado: la vía directa sale por TERT_MI2S_RX, donde DoP causaría contienda de reloj. Se rechaza
+            // siempre, aunque el bind de DoP esté puesto, y sin abrir nada.
+            r.put("dopPreparacion", preparadoDop(ejecutor))
+            return r.put("resultado", "rechazado").put("motivo", DOP_RECHAZO)
         }
         val pidAntes = pidAudioserver(ejecutor)
         val sesion = am.generateAudioSessionId()

@@ -107,17 +107,10 @@ fun TarjetaDirecto() {
                     OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.ESCUCHAR_CEROS }) {
                         Text("Escuchar solo ceros (44,1 kHz PCM_32)")
                     }
-                    Text(
-                        "Experimento DoP64 (176,4 kHz): necesita el bind de mixer_paths de experimento-dop-g8.md, el Quad DAC " +
-                            "en modo Aux con cable a un equipo de línea y el volumen de medios al máximo. Nunca con audífonos.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.DOP_ETAPA_1 }) {
-                        Text("DoP etapa 1: solo silencio DSD")
-                    }
-                    OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.DOP_ETAPA_2 }) {
-                        Text("DoP etapa 2: tono DSD 1 kHz −40 dB")
-                    }
+                    // DoP por TERT_MI2S_RX queda bloqueado (contienda de reloj); los botones no se pueden usar
+                    Text("Experimento DoP64 (bloqueado): ${ExperimentoDirecto.DOP_RECHAZO}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(enabled = false, onClick = {}) { Text("DoP etapa 1: solo silencio DSD") }
+                    OutlinedButton(enabled = false, onClick = {}) { Text("DoP etapa 2: tono DSD 1 kHz −40 dB") }
                     confirmar?.let { p ->
                         AlertDialog(
                             onDismissRequest = { confirmar = null },

@@ -489,7 +489,7 @@ Cada prueba:
 | `hal` | objeto o null | Del registro de logcat (nivel 2/3). Ver abajo. |
 | `tono` | objeto | Solo en la prueba con señal: `framesEsperados`, `framesEscritos`, `completo`, `picoEscrito`, `picoEsperado` (21474836 = −40 dBFS en PCM_32), `fundidoMs`, `framesFundido`, `envolventeInicioDbfs`/`envolventeFinalDbfs`, tiempos de cada tramo y `comparacionHal` (`sin_datos`: la ROM no tiene tee sink de AudioFlinger). |
 | `veredicto` | texto | Como en las pruebas D. |
-| `resultado` | texto | `ok`, `audioserver_reiniciado`, o el `resultado` de la apertura si no abrió. |
+| `resultado` | texto | `ok`, `audioserver_reiniciado`, `rechazado` (pruebas DoP: bloqueadas por `TERT_MI2S_RX`, con `motivo` y sin abrir nada), o el `resultado` de la apertura si no abrió. |
 | `zip` | objeto | `dumpsys` y `registro`: rutas de los textos crudos en el ZIP. |
 
 `hal` (patrón de logcat en `RegistroHal`; los nombres `es9218_*` son del kernel del G8):
