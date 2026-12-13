@@ -47,16 +47,27 @@ object ExperimentoDirecto {
         val publica: Boolean = false,
         /** Solo en las públicas: al altavoz integrado en lugar del dispositivo de medios. */
         val altavoz: Boolean = false,
+        /** Experimento DoP64: 0 = no, 1 = etapa 1 (solo silencio DSD), 2 = etapa 2 (tono DSD de 1 kHz a −40 dB). */
+        val dop: Int = 0,
     ) {
         init {
             require(!tono || formato == Formato.PCM_32) { "El tono solo existe en PCM_32" }
+            require(dop == 0 || (tasa == GeneradorDop.TASA_DOP64 && formato == Formato.PCM_32 && !tono)) { "DoP64: 176,4 kHz PCM_32" }
         }
+        /** Prueba con algo distinto de ceros PCM (tono o DoP): se cierra cuando terminó de sonar. */
+        val conSenal: Boolean get() = tono || dop > 0
         val etiqueta: String get() = (if (publica) "AAudio NONE " else "") + "$tasa Hz ${formato.nombre}" +
             (if (altavoz) " · altavoz" else "") + (if (conAtributos) " · atributos MEDIA/MUSIC" else "") +
             (if (tono) " · tono 1 kHz −40 dBFS, fundido $fundidoMs ms, ceros $cerosAntesMs/$cerosDespuesMs ms" else "") +
-            if (escuchar) " · para escuchar" else ""
-        /** Lo que dura lo escrito con intención (ceros + tono + ceros). */
-        val duracionSenalMs: Int get() = if (tono) cerosAntesMs + TONO_MS + cerosDespuesMs else 0
+            (if (escuchar) " · para escuchar" else "") +
+            (if (dop == 1) " · DoP64 etapa 1 (silencio DSD)" else if (dop == 2) " · DoP64 etapa 2 (tono DSD 1 kHz −40 dB)" else "")
+        /** Lo que dura lo escrito con intención (ceros + tono + ceros, o la señal DoP). */
+        val duracionSenalMs: Int
+            get() = when {
+                tono -> cerosAntesMs + TONO_MS + cerosDespuesMs
+                dop > 0 -> GeneradorDop.DURACION_MS
+                else -> 0
+            }
     }
 
     const val FLAG_DIRECT = 0x1
@@ -77,6 +88,10 @@ object ExperimentoDirecto {
             Prueba(48000, Formato.PCM_16, publica = true),
             Prueba(48000, Formato.PCM_16, publica = true, altavoz = true),
         )
+
+    /** Experimento DoP64 (requiere el bind de mixer_paths de experimento-dop-g8.md y el DAC en modo Aux). */
+    val DOP_ETAPA_1 = Prueba(GeneradorDop.TASA_DOP64, Formato.PCM_32, dop = 1)
+    val DOP_ETAPA_2 = Prueba(GeneradorDop.TASA_DOP64, Formato.PCM_32, dop = 2)
 
     /** Solo ceros a 44,1 kHz PCM_32, para escuchar si hay clic sin señal. */
     val ESCUCHAR_CEROS = Prueba(44100, Formato.PCM_32, escuchar = true)
@@ -172,6 +187,16 @@ object ExperimentoDirecto {
                 .put("ms", TONO_MS).put("fundidoMs", p.fundidoMs).put("cerosAntesMs", p.cerosAntesMs)
                 .put("cerosDespuesMs", p.cerosDespuesMs).put("picoEsperado", PICO_TONO_ESPERADO) else "ceros")
             .put("escuchar", p.escuchar))
+        if (p.dop > 0) {
+            r.getJSONObject("pedido").put("senal", JSONObject().put("tipo", "dop64").put("etapa", p.dop)
+                .put("tonoHz", if (p.dop == 2) GeneradorDop.TONO_HZ else JSONObject.NULL)
+                .put("nivelDbDsd", if (p.dop == 2) GeneradorDop.NIVEL_DB else JSONObject.NULL)
+                .put("ms", GeneradorDop.DURACION_MS))
+            // No se abre nada si el teléfono no está preparado (solo lectura)
+            val prep = preparadoDop(ejecutor)
+            r.put("dopPreparacion", prep)
+            if (!prep.optBoolean("listo")) return r.put("resultado", "no_preparado")
+        }
         val pidAntes = pidAudioserver(ejecutor)
         val sesion = am.generateAudioSessionId()
         r.put("sesion", sesion)
@@ -181,6 +206,7 @@ object ExperimentoDirecto {
                 .put("audioserver", audioserver(pidAntes, pidAudioserver(ejecutor)))
         var captura: com.project.nepantla.sonda.acceso.ResultadoComando? = null
         var capturasHechas = 0
+        var dopAbierto: String? = null
         val apertura: JSONObject
         val cierre: JSONObject?
         try {
@@ -189,6 +215,7 @@ object ExperimentoDirecto {
                 putInt("mascara", MASCARA_ESTEREO); putInt("flags", FLAG_DIRECT); putInt("sesion", sesion)
                 putInt("dispositivo", dispositivo?.id ?: 0); putBoolean("conAtributos", p.conAtributos)
                 putBoolean("tono", p.tono)
+                putInt("dop", p.dop)
                 putInt("fundidoMs", p.fundidoMs); putInt("cerosAntesMs", p.cerosAntesMs); putInt("cerosDespuesMs", p.cerosDespuesMs)
                 putLong("topeMs", p.duracionSenalMs + MARGEN_CIERRE_TONO_MS + 400)
             }
@@ -203,8 +230,12 @@ object ExperimentoDirecto {
                     captura = it.first
                     capturasHechas = it.second
                 }
-                // Con tono: se espera a que termine de sonar antes de cerrar
-                if (p.tono) Thread.sleep((p.duracionSenalMs + MARGEN_CIERRE_TONO_MS - ms()).coerceAtLeast(0))
+                // DoP: controles y volumen del DSP con el stream abierto (solo lectura)
+                if (p.dop > 0 && ejecutor != null) {
+                    dopAbierto = ejecutor.ejecutar(COMANDO_DOP_ABIERTO, 1_500).salida
+                }
+                // Con tono o DoP: se espera a que termine de sonar antes de cerrar
+                if (p.conSenal) Thread.sleep((p.duracionSenalMs + MARGEN_CIERRE_TONO_MS - ms()).coerceAtLeast(0))
                 s.pedir(ServicioDirecto.MSG_CERRAR, topeMs = 4_000)
             } else null
         } finally {
@@ -235,6 +266,16 @@ object ExperimentoDirecto {
         r.put("hilo", hilo?.copy(texto = "")?.toJson() ?: JSONObject.NULL)
         r.put("clientePolitica", cliente?.toJson() ?: JSONObject.NULL)
         val abrio = apertura.optString("resultado") == "abierto"
+        if (p.dop > 0) {
+            dopAbierto?.let { crudos["dop"] = it }
+            r.put("dop", JSONObject()
+                .put("framesSenal", cierre?.optLong("framesTono") ?: 0)
+                .put("framesEsperados", GeneradorDop.TASA_DOP64.toLong() * GeneradorDop.DURACION_MS / 1000)
+                .put("controles", dopAbierto?.let { lineasControl(it) } ?: JSONObject.NULL)
+                .put("modoDriver", r.optJSONObject("hal")?.opt("modoDriver") ?: JSONObject.NULL)
+                // Lo que no se puede saber sin escuchar: si el chip decodificó DSD
+                .put("decodificadoPorElChip", "sin_dato: solo se confirma al oído (etapa 2)"))
+        }
         if (p.tono) {
             val total = TONO_MS.toLong() * p.tasa / 1000
             r.put("tono", JSONObject()
@@ -353,6 +394,41 @@ object ExperimentoDirecto {
             abrio -> "ok"
             else -> "error"
         })
+    }
+
+    /** Controles que importan con el stream DoP abierto: Es9018 Dop, la interfaz y el volumen del DSP. */
+    private const val COMANDO_DOP_ABIERTO =
+        "tinymix -D 0 'Es9018 Dop'; tinymix -D 0 'TERT_MI2S_RX SampleRate'; tinymix -D 0 'TERT_MI2S_RX Format'; " +
+            "tinymix -D 0 2>/dev/null | grep -E 'Compress Playback [0-9]+ Volume'"
+
+    private fun lineasControl(texto: String): JSONArray =
+        JSONArray(texto.lineSequence().map { it.trim().replace(Regex("\\s+"), " ") }.filter { it.isNotEmpty() }.toList())
+
+    /**
+     * Solo lectura, antes de abrir: el DAC en modo Aux (persist.vendor.audio.ess.mode = 2, salida de línea), el
+     * bind de DoP visto por el HAL (Es9018 Dop y KHZ_176P4 en su mixer_paths) y el volumen de medios al máximo.
+     */
+    private fun preparadoDop(ejecutor: EjecutorShell?): JSONObject {
+        val r = JSONObject()
+        if (ejecutor == null || Acceso.nivel != NivelAcceso.ROOT) return r.put("listo", false).put("motivo", "Necesita nivel 3 (root)")
+        val salida = ejecutor.ejecutar(
+            "getprop persist.vendor.audio.ess.mode; H=\$(pidof android.hardware.audio.service); " +
+                "grep -c 'Es9018 Dop' /proc/\$H/root/vendor/etc/mixer_paths_tavil.xml; " +
+                "grep -c 'KHZ_176P4' /proc/\$H/root/vendor/etc/mixer_paths_tavil.xml; " +
+                "cmd media_session volume --stream 3 --get 2>/dev/null | tail -1",
+            3_000,
+        ).salida.lines().map { it.trim() }
+        val modo = salida.getOrNull(0)
+        val conDop = salida.getOrNull(1)?.toIntOrNull() ?: 0
+        val con1764 = salida.getOrNull(2)?.toIntOrNull() ?: 0
+        val volumen = salida.getOrNull(3).orEmpty()
+        r.put("essMode", modo ?: JSONObject.NULL).put("bindDop", conDop > 0 && con1764 > 0).put("volumenMedios", volumen)
+        val motivos = mutableListOf<String>()
+        if (modo != "2") motivos += "El Quad DAC no está en modo Aux (ess.mode = $modo)"
+        if (conDop == 0 || con1764 == 0) motivos += "El HAL no tiene el bind de DoP (Es9018 Dop y KHZ_176P4)"
+        val m = Regex("volume is (\\d+) in range \\[(\\d+)\\.\\.(\\d+)]").find(volumen)
+        if (m == null || m.groupValues[1] != m.groupValues[3]) motivos += "El volumen de medios no está al máximo ($volumen)"
+        return r.put("listo", motivos.isEmpty()).put("motivos", JSONArray(motivos))
     }
 
     private fun dbfs(a: JSONArray?): JSONArray = JSONArray().also { r ->

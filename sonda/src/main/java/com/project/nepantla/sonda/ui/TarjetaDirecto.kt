@@ -107,13 +107,44 @@ fun TarjetaDirecto() {
                     OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.ESCUCHAR_CEROS }) {
                         Text("Escuchar solo ceros (44,1 kHz PCM_32)")
                     }
+                    Text(
+                        "Experimento DoP64 (176,4 kHz): necesita el bind de mixer_paths de experimento-dop-g8.md, el Quad DAC " +
+                            "en modo Aux con cable a un equipo de línea y el volumen de medios al máximo. Nunca con audífonos.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.DOP_ETAPA_1 }) {
+                        Text("DoP etapa 1: solo silencio DSD")
+                    }
+                    OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.DOP_ETAPA_2 }) {
+                        Text("DoP etapa 2: tono DSD 1 kHz −40 dB")
+                    }
                     confirmar?.let { p ->
                         AlertDialog(
                             onDismissRequest = { confirmar = null },
-                            title = { Text(if (p.tono) "Prueba con señal" else "Escuchar solo ceros") },
+                            title = {
+                                Text(
+                                    when {
+                                        p.dop == 1 -> "DoP etapa 1"
+                                        p.dop == 2 -> "DoP etapa 2"
+                                        p.tono -> "Prueba con señal"
+                                        else -> "Escuchar solo ceros"
+                                    }
+                                )
+                            },
                             text = {
                                 Text(
-                                    "Baja el volumen y quítate los audífonos de los oídos.\n\n" +
+                                    if (p.dop == 1) {
+                                        "Nunca con audífonos. El Quad DAC en modo Aux, con cable a un equipo de línea con su volumen en CERO, " +
+                                            "y el volumen de medios del teléfono al máximo.\n\n" +
+                                            "Se escriben 3 s de silencio DSD en DoP64 a 176,4 kHz. Si el chip no reconoce DoP, sale como " +
+                                            "una onda de 88,2 kHz a unos −27 dBFS. En esta etapa solo se leen el kernel, los registros y los errores."
+                                    } else if (p.dop == 2) {
+                                        "Nunca con audífonos. Solo por el equipo de línea, con su volumen BAJO; el volumen de medios del " +
+                                            "teléfono al máximo.\n\n" +
+                                            "500 ms de silencio DSD, un tono DSD de 1 kHz a −40 dB (respecto al 0 dB DSD) durante 2 s con " +
+                                            "fundidos de 500 ms, y 500 ms de silencio, en DoP64 a 176,4 kHz. Si el chip decodifica DoP, se oye " +
+                                            "un tono limpio; si no, silencio o siseo y una onda de 88,2 kHz a unos −27 dBFS."
+                                    } else "Baja el volumen y quítate los audífonos de los oídos.\n\n" +
                                         (if (p.tono) {
                                             "Van a sonar ${p.cerosAntesMs} ms de silencio, un tono de 1 kHz a −40 dBFS durante 2 s " +
                                                 "con fundido de ${p.fundidoMs} ms a la entrada y a la salida, y ${p.cerosDespuesMs} ms de silencio, " +

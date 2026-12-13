@@ -103,6 +103,20 @@ class ServicioDirecto : Service() {
             return r.put("resultado", "error").put("error", "AudioTrack::set() = $estadoSet").put("cierreDetalle", cerrarPista("fallo_set"))
         }
         val tono = datos.getBoolean("tono")
+        // Experimento DoP: 1 = etapa 1 (solo silencio DSD), 2 = etapa 2 (tono DSD). Solo 176,4 kHz PCM_32.
+        val dop = datos.getInt("dop")
+        if (dop > 0) {
+            if (datos.getInt("tasa") != GeneradorDop.TASA_DOP64 || datos.getInt("formato") != 0x3) {
+                return r.put("resultado", "error").put("error", "DoP solo a 176,4 kHz PCM_32")
+                    .put("cierreDetalle", cerrarPista("fallo_dop"))
+            }
+            val etapa = if (dop == 2) GeneradorDop.Etapa.TONO else GeneradorDop.Etapa.SILENCIO
+            val c = NativoDirecto.cargarSenal(handle, GeneradorDop.senal(etapa), GeneradorDop.relleno(), datos.getInt("bytesFrame"))
+            if (c != 0) {
+                return r.put("resultado", "error").put("error", "No se pudo cargar la señal DoP ($c)")
+                    .put("cierreDetalle", cerrarPista("fallo_dop"))
+            }
+        }
         val estadoStart = NativoDirecto.iniciar(
             handle, tono, datos.getInt("tasa"), datos.getInt("bytesFrame"),
             datos.getInt("fundidoMs"), datos.getInt("cerosAntesMs"), datos.getInt("cerosDespuesMs"),
@@ -112,7 +126,8 @@ class ServicioDirecto : Service() {
         }
         iniciado = true
         // Con tono, el tope sube a lo que dura la señal más margen (nunca más de TOPE_ABIERTO_TONO_MS)
-        val tope = if (tono) datos.getLong("topeMs", TOPE_ABIERTO_MS).coerceIn(TOPE_ABIERTO_MS, TOPE_ABIERTO_TONO_MS) else TOPE_ABIERTO_MS
+        val conSenal = tono || dop > 0
+        val tope = if (conSenal) datos.getLong("topeMs", TOPE_ABIERTO_MS).coerceIn(TOPE_ABIERTO_MS, TOPE_ABIERTO_TONO_MS) else TOPE_ABIERTO_MS
         manejador.postDelayed(cierreAutomatico, tope)
         val i = NativoDirecto.info(handle)
         return r.put("resultado", "abierto").put("tasa", i[0]).put("output", i[1]).put("strongCount", i[2])

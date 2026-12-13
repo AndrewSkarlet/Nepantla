@@ -11,7 +11,7 @@ object RegistroHal {
     private const val PATRON =
         "SondaDirecto: (set|Cerrado)|AudioFlinger: openOutput\\(\\) this|adev_open_output_stream: Unsupported|" +
             "createTrack_l\\(\\): mismatch|start_output_stream: (enter|exit)|es9218_startup\\(\\): entry|" +
-            "bypass2hifi\\(\\): exit|es9218_pcm_hw_params\\(\\): entry|es9218_mute\\(\\): entry|" +
+            "bypass2hifi\\(\\): exit|es9218_pcm_hw_params\\(\\): entry|es9218_mute\\(\\): entry|(DOP|PCM) Format Running|" +
             "out_standby: enter: .*compress-offload|es9218_shutdown\\(\\): entry"
 
     /** Registro desde [desdeEpochMs] (hora de pared), solo las líneas que interesan. */
@@ -59,7 +59,13 @@ object RegistroHal {
         } ?: JSONObject.NULL)
         val inicio = primera(abierta) { "start_output_stream: enter" in it }
         r.put("usecase", inicio?.let { USECASE.find(it.texto)?.groupValues?.get(1) } ?: JSONObject.NULL)
-        val hw = primera(abierta) { "es9218_pcm_hw_params" in it }
+        val hw = primera(abierta) { "es9218_pcm_hw_params(): entry" in it }
+        // Modo en que el driver del ES9218P configuró el chip al recibir el formato del bus
+        r.put("modoDriver", when {
+            primera(abierta) { "DOP Format Running" in it } != null -> "DoP"
+            primera(abierta) { "PCM Format Running" in it } != null -> "PCM"
+            else -> JSONObject.NULL
+        })
         r.put("dac", hw?.let { l ->
             HW_PARAMS.find(l.texto)?.let { JSONObject().put("bits", it.groupValues[1].toInt()).put("tasa", it.groupValues[2].toInt()) }
         } ?: JSONObject.NULL)

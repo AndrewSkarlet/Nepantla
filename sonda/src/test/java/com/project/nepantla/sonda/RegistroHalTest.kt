@@ -46,6 +46,19 @@ class RegistroHalTest {
     }
 
     @Test
+    fun modoDelDriver() {
+        fun registro(modo: String) = """
+            1797125138.225 14357 14375 I SondaDirecto: set() = 0, strongCount = 1
+            1797125138.429     0     0 I es9218_pcm_hw_params(): entry , bps : 24 , rate : 176400
+            1797125138.430     0     0 I es9218_pcm_hw_params(): $modo Format Running
+        """.trimIndent()
+        val dop = RegistroHal.analizar(registro("DOP"))
+        assertEquals("DoP", dop.getString("modoDriver"))
+        assertEquals(176400, dop.getJSONObject("dac").getInt("tasa"))
+        assertEquals("PCM", RegistroHal.analizar(registro("PCM")).getString("modoDriver"))
+    }
+
+    @Test
     fun sinSetNoHayDatos() {
         assertEquals("sin_datos", RegistroHal.analizar("nada").getString("resultado"))
     }

@@ -21,6 +21,12 @@ object NativoDirecto {
      */
     external fun iniciar(handle: Long, tono: Boolean, tasa: Int, bytesFrame: Int, fundidoMs: Int, cerosAntesMs: Int, cerosDespuesMs: Int): Int
 
+    /**
+     * Precarga una señal PCM_32 estéreo intercalada (experimento DoP) y el relleno que se repite después, hasta
+     * cerrar. Antes de [iniciar]. 0 o −22 (EINVAL).
+     */
+    external fun cargarSenal(handle: Long, senal: IntArray, relleno: IntArray, bytesFrame: Int): Int
+
     /** [inicioEpochMs, msFinAntes, msFinTono, msFinDespues, framesFundido, envolvente×20 (10 al inicio, 10 al final)] */
     external fun detalleTono(handle: Long): LongArray
 

@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <vector>
 #include <time.h>
 #include <thread>
 #include <sys/types.h>
@@ -102,6 +103,9 @@ struct Pista {
     // Envolvente medida sobre lo que se entrega a write(): pico por décimo del fundido, al inicio y al final
     std::atomic<int32_t> envolvente[20];
     // Tiempos (ms desde start()) en que write() aceptó el final de cada tramo
+    // Señal precargada (experimento DoP): se escribe una vez y después se repite el relleno hasta parar
+    std::vector<int32_t> senal;
+    std::vector<int32_t> relleno;
     int64_t inicioEpochMs = 0;
     std::atomic<int64_t> msFinAntes{-1}, msFinTono{-1}, msFinDespues{-1};
 };
@@ -280,7 +284,25 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_iniciar(JNIEnv*, jobject, 
             if (sigue) sigue = ceros(t->framesDespues);
             if (sigue) t->msFinDespues = ms();
         }
-        // Después del tono (o siempre, sin tono): silencio hasta que se pida parar
+        if (!t->senal.empty()) {
+            // Señal precargada (PCM_32 estéreo): en bloques, anotando los frames aceptados
+            const size_t frames = t->senal.size() / 2;
+            const size_t bloque = 4096;
+            for (size_t n = 0; n < frames && sigue;) {
+                const size_t k = std::min(bloque, frames - n);
+                sigue = escribirTodo(t, reinterpret_cast<const char*>(t->senal.data() + 2 * n), k * 8);
+                if (sigue) {
+                    n += k;
+                    t->framesTono = static_cast<int64_t>(n);
+                }
+            }
+            if (sigue) t->msFinTono = ms();
+            // Después, el relleno (silencio DSD en DoP), nunca ceros PCM
+            while (sigue && !t->parar.load()) {
+                sigue = escribirTodo(t, reinterpret_cast<const char*>(t->relleno.data()), t->relleno.size() * 4);
+            }
+        }
+        // Después del tono (o siempre, sin tono ni señal): silencio hasta que se pida parar
         while (sigue && !t->parar.load()) {
             sigue = escribirTodo(t, static_cast<const char*>(t->ceros), t->bytesCeros);
         }
@@ -299,6 +321,22 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_info(JNIEnv* env, jobject,
     auto* t = reinterpret_cast<Pista*>(handle);
     return arreglo(env, {g.rate(t->obj), g.output(t->obj), g.count(t->rb), t->escritos.load(), t->ultimo.load(),
                          t->framesTono.load(), t->pico.load()});
+}
+
+// Precarga una señal PCM_32 estéreo (y su relleno) antes de iniciar. Solo si el track es PCM_32 estéreo.
+JNIEXPORT jint JNICALL
+Java_com_project_nepantla_sonda_directo_NativoDirecto_cargarSenal(JNIEnv* env, jobject, jlong handle, jintArray senal,
+                                                                  jintArray relleno, jint bytesFrame) {
+    auto* t = reinterpret_cast<Pista*>(handle);
+    if (bytesFrame != 8 || t->iniciado) return -22;
+    const jsize ns = env->GetArrayLength(senal);
+    const jsize nr = env->GetArrayLength(relleno);
+    if (ns <= 0 || nr <= 0 || ns % 2 != 0 || nr % 2 != 0) return -22;
+    t->senal.resize(static_cast<size_t>(ns));
+    t->relleno.resize(static_cast<size_t>(nr));
+    env->GetIntArrayRegion(senal, 0, ns, reinterpret_cast<jint*>(t->senal.data()));
+    env->GetIntArrayRegion(relleno, 0, nr, reinterpret_cast<jint*>(t->relleno.data()));
+    return 0;
 }
 
 // [inicioEpochMs, msFinAntes, msFinTono, msFinDespues, framesFundido, envolvente×20]
