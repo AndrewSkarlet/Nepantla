@@ -20,6 +20,7 @@ Están en el teléfono, en `Descargas/Nepantla Sonda/`. Los cito por la hora del
 |---|---|---|---|
 | 153642 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 (AAudio pedía sesión: sin MMAP, ver § 3) |
 | 153924 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 + #39 (AAudio LOW_LATENCY sin sesión) |
+| 154819 | 2: Observar otra app: Poweramp, canción de 44,1 kHz por el altavoz (salida normal) | Shizuku | #38 + #39 |
 
 `sonda.commit` en los dos dice `3b8bfb9` (#38): el APK de 153924 se compiló con el cambio de #39 antes del
 commit.
@@ -101,8 +102,25 @@ Lo que el HAL le entrega al códec (bits reales en la interfaz) no se ve con niv
 - Propiedades de audio visibles como shell: `vendor.audio.usb.super_hifi = true`,
   `ro.audio.usb.period_us = 16000`, `vendor.audio.deep_buffer.ringtone = true`.
 
+## 6. Poweramp por el altavoz
+
+Poweramp no ofrece su salida Hi-Res para el altavoz en este teléfono (coincide con que no hay ruta directa).
+Con su salida normal y una canción de 44,1 kHz (154819, 20 de 20 muestras con el track activo):
+
+| Qué | Valor |
+|---|---|
+| API | AAudio (`dumpsys audio`: `type:AAudio`, `deviceIds:[3]`) |
+| Track en audio_flinger | sesión 8033, **48000 Hz, PCM_16_BIT**, estéreo, flags `0x000`, MEDIA / MUSIC |
+| Cliente en audio_policy | flags pedidas `00000008` (**`DEEP_BUFFER`**, no `DIRECT`), stream 3, atributos `0x8200` |
+| Hilo | MIXER `AudioOut_15` (`deep_buffer`), HAL 48 kHz PCM_32, altavoz |
+
+- **Poweramp ya entrega 48 kHz**: el track tiene la misma tasa que el hilo, así que Android no remuestrea;
+  la conversión de 44,1 a 48 kHz la hace Poweramp. Android solo pasa de 16 a 32 bits y mezcla.
+- **Poweramp entrega 16 bits** en esta salida (`PCM_16_BIT`).
+
 ## Pendiente
 
 - Bluetooth (códec activo, tasa y bits).
 - Audífonos por adaptador USB-C: capacidades, `getSupportedMixerAttributes` / `setPreferredMixerAttributes`.
-- Poweramp con su salida Hi-Res a 44,1 y 96 kHz: si su cliente pide DIRECT y a qué hilo llega.
+- Poweramp con su salida Hi-Res por el adaptador USB-C, si la ofrece: si su cliente pide DIRECT y a qué hilo
+  llega.
