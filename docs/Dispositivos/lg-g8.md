@@ -23,13 +23,20 @@ el último commit cuando se compiló; la columna «Código» dice qué commit co
 | 155341 | 1: Audífonos, completo, DAC apagado | root | #14 |
 | 160508 | 1: el de 155341 · 2: «Audífonos + Quad DAC», completo, DAC encendido (modo Normal) | root | #14 |
 | 164146 | 1: «Audífonos + Quad DAC Normal», rápido · 2: «… Alta impedancia», rápido · 3: «… Alta impedancia», completo · 4: «… Aux con alta impedancia», rápido · 5: «… Aux con alta impedancia», completo | root | #15 (salvo el nombre de `Es9218 AUX_HARMONIC RIGHT`, corregido en #16) |
+| 175711 | Observar otra app, DAC en Aux: 1: Poweramp 44,1 kHz · 2: Poweramp 96 kHz · 3: Resonāda 44,1 kHz · 4: Resonāda 96 kHz | root | #19 |
+| 182120 | Observar otra app tras un reinicio: 1 y 2: Resonāda (48 kHz) | root | #19 |
 
 Los informes intermedios (161517, 162612, 163033, 163724) son el mismo informe 164146 guardado
 después de cada escenario.
 
 ## 1. Rutas por tasa y formato (audífonos)
 
-Modo completo: 192 combinaciones. AAudio pide tasa × formato × sharing × performance;
+**Resumen:** `direct_pcm` acepta PCM a la tasa del archivo (44,1, 48, 96 kHz…) si el cliente pide
+`AUDIO_OUTPUT_FLAG_DIRECT`, como hacen Poweramp y Resonāda (ver [§ 1b](#1b-apps-que-piden-audio_output_flag_direct)).
+Esa flag solo se puede pedir por una vía privada (`android::AudioTrack` nativo). **Con API pública
+(AAudio y AudioTrack) solo se llega a `direct_pcm` por encima de 192 kHz**; lo demás va al mezclador.
+
+Lo que sigue son las pruebas de la Sonda, todas con API pública. Modo completo: 192 combinaciones. AAudio pide tasa × formato × sharing × performance;
 AudioTrack, tasa × encoding, con y sin `setPreferredDevice`. Las dos pruebas completas con el DAC
 encendido (164146, escenarios 3 y 5) y la de DAC apagado (155341) dan **exactamente las mismas rutas**:
 
@@ -50,14 +57,45 @@ Detalles:
   I24_PACKED → `PCM_24_BIT_PACKED`, I32 → `PCM_32_BIT` (`hilo.formatoHal`). Flags del hilo
   `DIRECT|DEEP_BUFFER`; `framesPerBurst` 14114 a 352,8 kHz y 15362 a 384 kHz, unos 40 ms
   (`obtenido.framesPerBurst`, `hilo.framesHal`).
-- **Hasta 192 kHz nada va directo**, en ningún formato, API ni modo del DAC: todo pasa por el
-  mezclador a 48 kHz en 16 bits (`resumen.tasasHal`: `48000: 152`).
+- **Con API pública, hasta 192 kHz nada va directo**, en ningún formato, API ni modo del DAC: todo
+  pasa por el mezclador a 48 kHz en 16 bits (`resumen.tasasHal`: `48000: 152`). La política de AOSP
+  manda al mezclador todo PCM estéreo de 192 kHz o menos que no pida `AUDIO_OUTPUT_FLAG_DIRECT`
+  (`AudioPolicyManager::openDirectOutput`), y ninguna API pública pide esa flag para PCM.
 - **I16 nunca va directo**: `direct_pcm` declara 16 bits solo hasta 192 kHz, y por debajo de
   192 kHz Android no busca salida directa sin pedirla.
 - **EXCLUSIVE nunca se concede**: en todas las aperturas AAudio `obtenido.sharing` es `SHARED`
   (164146, los 5 escenarios). No hay hilos MMAP.
 - **Al mezclador**: LOW_LATENCY → `primary output` (`PRIMARY|FAST`, `AudioOut_D`), NONE y AudioTrack →
   `deep_buffer` (`AudioOut_15`) (164146 esc. 5, `hilo.mixPort`).
+
+## 1b. Apps que piden AUDIO_OUTPUT_FLAG_DIRECT
+
+«Observar otra app» (175711, 182120), con audífonos y el DAC en Aux:
+
+| App y archivo | Hilo | Track | HAL | Informe |
+|---|---|---|---|---|
+| Poweramp, 44,1 kHz | DIRECT `direct_pcm`, flags `DIRECT` | 44100 PCM_32 | 44100 PCM_32, 3552 frames | 175711 esc. 1 |
+| Poweramp, 96 kHz | DIRECT `direct_pcm`, flags `DIRECT` | 96000 PCM_32 | 96000 PCM_32, 7680 frames | 175711 esc. 2 |
+| Resonāda, 44,1 kHz | DIRECT `direct_pcm`, flags `DIRECT` | 44100 PCM_24_PACKED | 44100 PCM_24_PACKED | 175711 esc. 3 |
+| Resonāda, 96 kHz | DIRECT `direct_pcm`, flags `DIRECT` | 96000 PCM_24_PACKED | 96000 PCM_24_PACKED | 175711 esc. 4 |
+| Resonāda | DIRECT `direct_pcm`, flags `DIRECT` | 48000 PCM_24_PACKED | 48000 PCM_24_PACKED, 3840 frames | 182120 esc. 1 y 2 |
+
+En todas, el track tiene stream type 3, usage MEDIA y **content type UNKNOWN**, y el ESS está en
+`Hifi` (`observacion.muestras[].tracks[]`, `.ess`). La tasa y el formato del archivo llegan al HAL sin
+remuestrear.
+
+**Qué piden:** el cliente de Poweramp en `dumpsys media.audio_policy` lleva
+`Stream: 3; Flags: 00000001` (= `AUDIO_OUTPUT_FLAG_DIRECT`) con atributos `UNKNOWN / MEDIA /
+Source INVALID / Flags 0x0` (`docs/DumpsAudio/02_bloque1_salida_directa/policy_g8_pa2.txt`, mismo G8
+y misma ROM, 10-12-2026). Es el patrón de un `android::AudioTrack` nativo (libaudioclient) creado con
+stream type MUSIC: el content type UNKNOWN es un efecto secundario, no la causa. Resonāda muestra el
+mismo patrón en audio_flinger. Esa vía es privada: `libaudioclient` no es una librería pública del NDK
+(análisis en [docs/SalidaDirecta-0.12.0.md](../SalidaDirecta-0.12.0.md)).
+
+Comparación a 96 kHz con la Sonda (164146 esc. 5): mismo formato, máscara, tasa, stream type, usage
+y sesión normal; cambia la flag pedida (Poweramp `DIRECT`; AAudio NONE ninguna; AudioTrack
+`DEEP_BUFFER` por el ahorro de energía automático con búfer ≥ 100 ms) y el content type (UNKNOWN
+contra MUSIC). Poweramp va a `direct_pcm` a 96 kHz; la Sonda, a `deep_buffer` a 48 kHz.
 
 ## 2. LOW_LATENCY
 
@@ -151,6 +189,12 @@ y esc. 1, 2 y 4 entre sí: 0 diferencias).
 Otros controles del ESS, iguales en los tres modos: filtro digital 9 (`LGE ESS DIGITAL FILTER SETTING`,
 `HIFI Custom Filter`), `Es9018 AVC Volume` 10, `Es9018 Dop` 0, impedancia medida `HPHL Impedance` 854.
 
+**Después de reiniciar, la ROM no vuelve a aplicar `ess.mode` al chip.** En 182120 (tras un reinicio:
+las sesiones de audio volvieron a números bajos, 137 y 729, y Shizuku ya no corría) las propiedades
+siguen en `ess.mode = 2` y `digitalFilter = 0`, pero el ESS está en `Es9018 HEADSET TYPE = 1` (Normal)
+y `LGE ESS DIGITAL FILTER SETTING = 8` (`escenarios[].propiedades` contra `muestras[].ess`). Para que
+el modo elegido valga hay que volver a elegirlo en los ajustes después de cada reinicio.
+
 ## 7. Altavoz
 
 Todo va al mezclador a 48 kHz en 16 bits: LOW_LATENCY → `primary output`, NONE y AudioTrack →
@@ -167,13 +211,16 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 
 ## 9. Para Nepantla
 
-- Salida directa en el G8 = **AAudio, performance NONE, 352,8 o 384 kHz, FLOAT / I24_PACKED / I32**.
-  Todo lo demás pasa por el mezclador a 48 kHz.
+- Salida directa en el G8 **con API pública** = **AAudio, performance NONE, 352,8 o 384 kHz,
+  FLOAT / I24_PACKED / I32**. Todo lo demás pasa por el mezclador a 48 kHz.
+- A la tasa del archivo (44,1, 48, 96 kHz…) solo se llega pidiendo `AUDIO_OUTPUT_FLAG_DIRECT` por la
+  vía privada (`android::AudioTrack` nativo), como Poweramp y Resonāda.
 - No usar LOW_LATENCY para la salida directa; no esperar EXCLUSIVE/MMAP.
 - Esperar ~1 s antes de reabrir una salida de más de 192 kHz, y reintentar ante `INVALID_STATE`.
 - AudioTrack no sirve para más de 192 kHz en Android 14.
-- El Quad DAC y su modo se aplican igual al mezclador y a la ruta directa; no hay ruta «hifi» propia
-  (`hifi_playback`, `dop`) alcanzable desde una app.
+- El Quad DAC y su modo se aplican igual al mezclador y a la ruta directa. `hifi_playback` y `dop` no
+  se alcanzan ni con API pública ni en lo observado de Poweramp y Resonāda (las dos van a `direct_pcm`).
+- Tras un reinicio, el modo del DAC puede no estar aplicado aunque la propiedad lo diga.
 
 ## Pendiente
 
