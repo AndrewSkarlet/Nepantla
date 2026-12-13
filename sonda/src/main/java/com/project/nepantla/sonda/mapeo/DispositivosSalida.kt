@@ -57,6 +57,8 @@ object DispositivosSalida {
             put("bajaLatencia", pm.hasSystemFeature(PackageManager.FEATURE_AUDIO_LOW_LATENCY))
             put("proAudio", pm.hasSystemFeature(PackageManager.FEATURE_AUDIO_PRO))
             put("dispositivos", JSONArray(salidas(contexto).map { dispositivo(am, it) }))
+            // Descriptores USB (solo lectura, sin abrir el dispositivo)
+            put("usb", runCatching { DescriptoresUsb.leer(contexto) }.getOrElse { JSONObject().put("error", it.toString()) })
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 put("perfilesDirectos", perfilesDirectos(am))
                 put("soporteDirecto", soporteDirecto())
