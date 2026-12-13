@@ -24,8 +24,12 @@ Están en el teléfono, en `Descargas/Nepantla Sonda/`. Los cito por la hora del
 | 155716 | 3: USB DAC, rápido (41 pruebas): adaptador Ugreen USB-C a 3,5 mm con carga (KT USB Audio) | Shizuku | #38 + #39 |
 | 160153 | 4: Observar otra app: Poweramp (salida Hi-Res), canción de 44,1 kHz por el adaptador USB-C | Shizuku | #38 + #39 |
 | 160555 | 5: Observar otra app: Poweramp (salida Hi-Res), canción de 96 kHz por el adaptador USB-C | Shizuku | #38 + #39 |
+| 160922 | 6: Observar otra app: Poweramp con USB Exclusive, canción de 44,1 kHz | Shizuku | #38 + #39 |
+| 161219 | 7: Observar otra app: Poweramp con USB Exclusive, canción de 96 kHz | Shizuku | #38 + #39 |
+| 161435 | 1: Observar otra app: Poweramp con USB Exclusive (96 kHz), con los descriptores USB | Shizuku | #46 |
 
-155716, 160153 y 160555 son el mismo informe de la sesión, guardado después de cada escenario. Con el adaptador conectado, adb por USB
+155716 a 161219 son el mismo informe de la sesión, guardado después de cada escenario; 161435 es una
+sesión nueva (se reinstaló la Sonda con #46). Con el adaptador conectado, adb por USB
 deja de ver el teléfono; esa corrida se hizo con adb por Wi-Fi.
 
 `sonda.commit` en los dos dice `3b8bfb9` (#38): el APK de 153924 se compiló con el cambio de #39 antes del
@@ -179,6 +183,60 @@ Con la **salida Hi-Res de Poweramp activada** (Poweramp la ofrece con el adaptad
 - El mezclador no subió a 44,1 kHz aunque el adaptador acepte 44,1 (igual que en las pruebas de § 7); a
   96 kHz sí sube, así que **a 96 kHz Android no remuestrea**, pero el audio sigue pasando por el mezclador
   (volumen y conversión de FLOAT a PCM_32).
+
+## 9. Poweramp con USB Exclusive
+
+Con «USB Exclusive» activado en Poweramp (160922 a 44,1 kHz y 161219 a 96 kHz; 20 muestras cada una):
+
+| Qué | Hi-Res normal (160153 / 160555) | USB Exclusive (160922 / 161219) |
+|---|---|---|
+| Track de Poweramp en audio_flinger | sí (44,1 o 96 kHz, FLOAT) | **no** (0 de 20 muestras) |
+| Cliente en audio_policy | `DEEP_BUFFER` | **ninguno** |
+| Reproducción en `dumpsys audio` | `type:AAudio`, con sesión | **`type:external proxy`**, `sessionId:0` |
+| Hilos de Android por USB (`primary`, `deep_buffer`, `fast`) | `deep_buffer` activo | **los tres en standby** |
+| Permiso USB del adaptador (`dumpsys usb`) | — | **concedido al uid 10447 (Poweramp)** |
+
+- **Poweramp manda el audio por su propio controlador USB**: no pasa por audio_flinger ni por el mezclador.
+  Android solo lo registra como reproductor externo, sin hilo, tasa ni formato visibles; la tasa y los bits
+  que le manda al adaptador no se pueden leer con nivel 2.
+- Android sigue listando el adaptador como `usb_headset` y conserva sus hilos (en standby). No se probó qué
+  pasa si otra app suena a la vez (cambiaría el estado).
+- Pendiente: la tasa y los bits que muestra Poweramp como salida en cada canción (no llegaron en el mensaje).
+
+## 10. Descriptores USB del adaptador (lo que necesitaría un controlador propio)
+
+Leídos con la API pública `UsbManager.getDeviceList()` (#46, 161435), **sin abrir el dispositivo ni reclamar
+interfaces**, con Poweramp sonando en exclusivo:
+
+- **Dispositivo:** vendor `0x12D1`, product `0x0010`, «KTMicro» / «KT USB Audio», versión `1.00`, clase en las
+  interfaces; una configuración, 100 mA.
+- **USB Audio Class 1 (UAC1)** en todas las interfaces de audio (protocolo `0x00`).
+
+| Interfaz | Alterna | Clase | Endpoint | Tipo | Paquete máx. | Intervalo |
+|---|---|---|---|---|---|---|
+| 0 | 0 | AudioControl | — | — | — | — |
+| 1 | 0 | AudioStreaming (entrada) | — (apagada) | — | — | — |
+| 1 | 1 | AudioStreaming (entrada) | `0x81` IN | isócrono, asíncrono, datos | 96 B | 1 |
+| 2 | 0 | AudioStreaming (salida) | — (apagada) | — | — | — |
+| 2 | 1 | AudioStreaming (salida) | `0x01` OUT | isócrono, **adaptativo**, datos | **384 B** | 1 |
+| 2 | 2 | AudioStreaming (salida) | `0x01` OUT | isócrono, **adaptativo**, datos | **576 B** | 1 |
+| 3 | 0 | HID | `0x82` IN / `0x02` OUT | interrupción | 16 B | 1 |
+
+- **Lectura de los tamaños** (inferencia; los formatos exactos están en los descriptores de clase, que no se
+  pueden leer sin abrir el dispositivo): con UAC1 a velocidad completa hay un paquete por milisegundo, así que
+  384 B = 96 kHz × 2 canales × 2 bytes (**alterna 1: 16 bits**) y 576 B = 96 kHz × 2 × 3 bytes (**alterna 2:
+  24 bits**). Cuadra con lo que dice Android (PCM_16 y PCM_24 a 44,1/48/96 kHz, § 7). La entrada (96 B) cuadra
+  con un micrófono de 48 kHz, 1 canal, 16 bits.
+- **Lo que necesitaría un controlador USB propio en Nepantla** (como el de Poweramp): permiso USB del usuario
+  para abrir el dispositivo; leer los descriptores de clase (`getRawDescriptors`) para las tasas exactas;
+  reclamar la interfaz 2 y elegir la alterna 1 (16 bits) o 2 (24 bits); fijar la tasa con la petición de
+  clase UAC1 `SET_CUR` / `SAMPLING_FREQ_CONTROL` al endpoint `0x01`; y mandar un paquete isócrono por
+  milisegundo. Como el endpoint es **adaptativo y no tiene endpoint de realimentación**, el adaptador se
+  ajusta al reloj del teléfono y el controlador debe repartir las muestras exactas por paquete (a 44,1 kHz,
+  44 o 45 frames por milisegundo). La interfaz HID (botones) es aparte. Android no expone transferencias
+  isócronas en la API pública de Java (`UsbDeviceConnection` solo hace control, bulk e interrupción): haría
+  falta usbfs desde código nativo con el descriptor de archivo de `UsbDeviceConnection`, como hacen las apps
+  con controlador USB propio (inferencia).
 
 ## Pendiente
 
