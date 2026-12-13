@@ -61,8 +61,12 @@ Java_com_project_nepantla_sonda_pruebas_AAudioNativo_abrir(JNIEnv* env, jobject,
         AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_MEDIA);
         // Prueba de control: sin fijar el tipo de contenido (AAudio usa su valor por defecto)
         if (fijarContenido) AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
-        // Sesión propia: así se encuentra el stream en dumpsys
-        AAudioStreamBuilder_setSessionId(builder, AAUDIO_SESSION_ID_ALLOCATE);
+        // Sesión propia: así se encuentra el stream en dumpsys. Pero AAudio no usa MMAP si se pide una sesión
+        // («MMAP not used because sessionId specified»), así que con LOW_LATENCY (la única petición que puede ir
+        // por MMAP) no se pide: el hilo se encuentra por el pid o por el hilo MMAP activo.
+        if (performance != AAUDIO_PERFORMANCE_MODE_LOW_LATENCY) {
+            AAudioStreamBuilder_setSessionId(builder, AAUDIO_SESSION_ID_ALLOCATE);
+        }
         AAudioStreamBuilder_setDataCallback(builder, alPedirDatos, s);
         AAudioStreamBuilder_setErrorCallback(builder, alError, s);
         r = AAudioStreamBuilder_openStream(builder, &s->stream);
