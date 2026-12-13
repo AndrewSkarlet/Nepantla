@@ -17,7 +17,8 @@ class RegistrosEssTest {
         val l = RegistrosEss.parsear(recurso("es9218_registros_g8.txt"))!!
         assertTrue(l.valida)
         assertEquals(0x0116A4ECL, l.dpll)
-        assertEquals(192_003L, l.tasaEstimadaHz)
+        // A 192 kHz el driver escribe 0x43 en #06 ("otra tasa"); el DPLL no da la tasa
+        assertEquals("otra", l.tasaSegunDriver)
         assertEquals(false, l.mute)
         assertEquals(false, l.dop)
         assertEquals("24/32 bits", l.formatoSerie)
@@ -29,7 +30,7 @@ class RegistrosEssTest {
     fun enReposoNoResponde() {
         val l = RegistrosEss.parsear(recurso("es9218_registros_g8_reposo.txt"))!!
         assertFalse(l.valida)
-        assertNull(l.tasaEstimadaHz)
+        assertNull(l.tasaSegunDriver)
         assertNull(l.mute)
         assertEquals(73, l.registros.size)
     }

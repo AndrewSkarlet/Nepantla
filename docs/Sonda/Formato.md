@@ -401,10 +401,9 @@ la captura no alcanzó a leerlos. Los significados vienen del driver de LineageO
 | Campo | Qué es |
 |---|---|
 | `valida` | El chip respondió. En reposo (bypass) no responde por I2C y todos los registros se leen `0x95`. |
-| `dpll` | Número del DPLL, registros #69…#66 (#69 es el byte alto). |
-| `tasaEstimadaHz` | `dpll × mclkSupuestoHz / 2³²`. `null` si el DPLL es 0 (sin señal en el bus). |
-| `mclkSupuestoHz` | 45 158 400: calibrado en el G8 contra la tasa que el kernel le dio al chip (192 kHz ↔ `0x0116A3EC`). El driver declara 49 152 000, pero no lo usa para el DPLL. |
-| `dpllActivo` | `dpll` > 0. |
+| `dpll` | Número del DPLL, registros #69…#66 (#69 es el byte alto). **No da la tasa**: en el G8 vale `0x0116A4EC` con el bus a 48 kHz y a 192 kHz (probablemente por el clock gearing automático, #29 = `0x06`; inferencia). |
+| `dpllActivo` | `dpll` > 0: hay señal en el bus. |
+| `tasaSegunDriver` | Según #06 en PCM: `48 kHz` (`0x44`), `otra` (`0x43`, cualquier tasa distinta de 48 kHz), `DoP` (`0x4a`) o el valor crudo. La tasa exacta está en `hal.dac.tasa` (kernel). |
 | `mute` | #07 bit 0 (el driver hace `reg \| 0x01` para mutear). |
 | `dop` | #06 bit 3 (`DOP_EN_MASK`). En PCM el driver escribe `0x44` a 48 kHz y `0x43` a otras tasas; en DoP, `0x4a`. |
 | `formatoSerie` | #01 bits 7:6: `0x00` = 16 bits, `0x80` = 24/32 bits (`es9218p_set_bit_width`). |
