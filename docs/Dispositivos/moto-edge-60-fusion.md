@@ -21,6 +21,10 @@ Están en el teléfono, en `Descargas/Nepantla Sonda/`. Los cito por la hora del
 | 153642 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 (AAudio pedía sesión: sin MMAP, ver § 3) |
 | 153924 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 + #39 (AAudio LOW_LATENCY sin sesión) |
 | 154819 | 2: Observar otra app: Poweramp, canción de 44,1 kHz por el altavoz (salida normal) | Shizuku | #38 + #39 |
+| 155716 | 3: USB DAC, rápido (41 pruebas): adaptador Ugreen USB-C a 3,5 mm con carga (KT USB Audio) | Shizuku | #38 + #39 |
+
+155716 es el mismo informe de la sesión con los escenarios 1 a 3. Con el adaptador conectado, adb por USB
+deja de ver el teléfono; esa corrida se hizo con adb por Wi-Fi.
 
 `sonda.commit` en los dos dice `3b8bfb9` (#38): el APK de 153924 se compiló con el cambio de #39 antes del
 commit.
@@ -118,9 +122,46 @@ Con su salida normal y una canción de 44,1 kHz (154819, 20 de 20 muestras con e
   la conversión de 44,1 a 48 kHz la hace Poweramp. Android solo pasa de 16 a 32 bits y mezcla.
 - **Poweramp entrega 16 bits** en esta salida (`PCM_16_BIT`).
 
+## 7. Adaptador USB-C (Ugreen, KT USB Audio)
+
+**Cómo lo ve Android** (155716): `USB_HEADSET`, id 407, «USB-Audio - KT USB Audio», dirección
+`card=1;device=0`; en `dumpsys usb`, fabricante KTMicro (vendor 4817, product 16).
+
+| Formato | Tasas | Canales |
+|---|---|---|
+| PCM_16 | 44,1, 48 y 96 kHz | estéreo |
+| PCM_24_PACKED | 44,1, 48 y 96 kHz | estéreo |
+| PCM_FLOAT | 44,1, 48 y 96 kHz | estéreo |
+
+- **`getSupportedMixerAttributes` sí responde: 12 combinaciones** (PCM_16 y PCM_24_PACKED a 44,1/48/96 kHz,
+  con máscara estéreo o sin máscara), **todas con comportamiento `DEFAULT`; ninguna `BIT_PERFECT`.** La API
+  `setPreferredMixerAttributes` existe (Android 14+), pero este teléfono no ofrece modo bit-perfect para el
+  adaptador. Con `DEFAULT` serviría para pedir el formato y la tasa del mezclador (por ejemplo 44,1 kHz o 24
+  bits); no se probó porque cambia el estado del audio.
+- `getDirectProfilesForAttributes` solo da MP3 y AAC-LC (offload), y `getDirectPlaybackSupport` solo dice que
+  sí a MP3 y AAC-LC a 48 kHz (`OFFLOAD`, `OFFLOAD_GAPLESS`): **ninguna salida PCM directa**.
+
+**Rutas** (41 pruebas, ceros): las 36 que abren van a un mezclador; ninguna directa. Lo nuevo es que
+**`deep_buffer` cambia su tasa según el stream, hasta el máximo del adaptador**:
+
+| Petición | Hilo | HAL |
+|---|---|---|
+| AAudio NONE y AudioTrack a 44,1 o 48 kHz | `deep_buffer` | **48 kHz** PCM_32 (también con 44,1) |
+| AAudio NONE y AudioTrack a 96 kHz | `deep_buffer` | **96 kHz** PCM_32 (4096 frames) |
+| AAudio NONE y AudioTrack a 192 kHz | `deep_buffer` | **96 kHz** PCM_32 (el máximo del adaptador) |
+| AAudio NONE a 352,8 y 384 kHz | `primary output` | 48 kHz PCM_32 |
+| AAudio LOW_LATENCY (EXCLUSIVE pedido), todas las tasas | `fast` | 48 kHz PCM_32 |
+| AudioTrack a 352,8 y 384 kHz | no abre (`Invalid sample rate`) | — |
+
+- La familia de 44,1 kHz no llega nativa: 44,1 kHz sale a 48 kHz aunque el adaptador acepte 44,1.
+- El HAL recibe PCM_32 aunque el adaptador declare 16 y 24 bits; la conversión a 24 bits la hace la ruta USB
+  (no se ve con nivel 2).
+- AAudio EXCLUSIVE tampoco se concede por USB (SHARED, mezclador `fast`).
+
 ## Pendiente
 
 - Bluetooth (códec activo, tasa y bits).
-- Audífonos por adaptador USB-C: capacidades, `getSupportedMixerAttributes` / `setPreferredMixerAttributes`.
+- Probar `setPreferredMixerAttributes` (comportamiento `DEFAULT`) para fijar el mezclador del adaptador a
+  44,1 kHz o 24 bits: cambia el estado del audio, así que va con tu OK.
 - Poweramp con su salida Hi-Res por el adaptador USB-C, si la ofrece: si su cliente pide DIRECT y a qué hilo
   llega.
