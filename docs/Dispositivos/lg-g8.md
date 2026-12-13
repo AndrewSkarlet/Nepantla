@@ -191,6 +191,37 @@ Del registro de logcat de cada prueba (`pruebas[].hal`, 194210):
   (mezclador, `direct_pcm` por la vía privada o por la pública, cualquier tasa y formato). La ruta
   directa evita el mezclador de Android, pero el DSP convierte a 16 bits / 48 kHz antes del DAC.
 
+## 1f. La interfaz del ES9218 (TERT_MI2S_RX)
+
+- **Cómo se llega al ES9218:** con el Quad DAC encendido, el amplificador de LineageOS
+  (`audio_amplifier.lge.so`) cambia la etiqueta de backend de `SND_DEVICE_OUT_HEADPHONES` a
+  `TERT_MI2S_RX` y aplica la ruta `headphones-hifi-dac` de `mixer_paths_tavil.xml`. El HAL de CAF no
+  reconoce esa etiqueta (cae al backend 0, `SLIM_0_RX`) y no tiene controles de formato para
+  `TERT_MI2S_RX`. Nadie escribe `TERT_MI2S_RX Format` ni `TERT_MI2S_RX SampleRate`: quedan en
+  `S16_LE` / `KHZ_48`.
+- **Prueba A del 13-12-2026** (`vendor.audio.feature.hifi_audio.enable = true` y
+  `persist.vendor.audio.hifi.int_codec = true`, HAL reiniciado): el HAL registra «hifi audio supported on
+  internal codec» y calcula 24 bits a 48/96/192 kHz (44,1 → 48 por `napb not active`; 384 → 192), pero
+  lo aplica a `SLIM_0_RX`. El ES9218 sigue en **16 bits / 48 kHz** (kernel y registros #01 = `0x00`,
+  #06 = `0x44`) en la vía privada a 44,1/96/192/384 kHz y en AAudio a 96 kHz; `TERT_MI2S_RX` sigue en
+  `S16_LE` / `KHZ_48`. Después se regresó `hifi_audio` a `false` y se borró `int_codec` (estaba vacía).
+- **Fijar el formato en `mixer_paths` sí funciona** (prueba temporal del 12/13-12-2026 con un bind de
+  `mixer_paths_tavil.xml`): agregar `TERT_MI2S_RX Format = S24_LE` y `TERT_MI2S_RX SampleRate` a la ruta
+  `headphones-hifi-dac` deja al ES9218 en **24 bits / 48 kHz** (con `KHZ_48`) o **24 bits / 192 kHz**
+  (con `KHZ_192`) en todas las pruebas por audífonos. La tasa queda fija: el DSP convierte todo a esa
+  tasa (también 44,1 y 384 kHz). El altavoz siguió funcionando y los tonos a −40 dBFS sonaron bien.
+- **`TERT_MI2S_RX Format` no se reinicia al quitar el bind ni al reiniciar el HAL**: el control del
+  kernel conserva el último valor (`S24_LE`) y el HAL nuevo lo toma como valor inicial, así que el ES9218
+  siguió en 24 bits / 48 kHz con el `mixer_paths` original. **Solo vuelve a `S16_LE` al reiniciar el
+  teléfono** (comprobado el 13-12-2026).
+- **Registros del chip** (`/sys/kernel/es9218_dac/registers`, solo lectura; significados del driver
+  `techpack/audio/asoc/codecs/es9218p.c` de LineageOS): #01 dice el formato serie (`0x00` = 16 bits,
+  `0x80` = 24/32), #06 la tasa que el kernel le dio (`0x44` = 48 kHz, `0x43` = otra) y si DoP está
+  activo (bit `0x08`), #07 bit 0 el mute, #64 bits 7:4 el chip (`0xD0` = ES9218P). **El DPLL (#66–69)
+  no da la tasa**: vale `0x0116A4EC` con el bus a 48 kHz y a 192 kHz (probablemente por el clock gearing
+  automático, #29 = `0x06`; inferencia). En reposo el chip no responde (todo `0x95`). DoP estuvo apagado
+  en todas las lecturas (#06 = `0x43`/`0x44`).
+
 ## 2. LOW_LATENCY
 
 A más de 192 kHz, AAudio FLOAT, I24_PACKED o I32 con LOW_LATENCY (EXCLUSIVE o SHARED) **no abre**:
@@ -334,8 +365,11 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 
 - Al oído: tono con fundido de 500 ms y solo ceros, para separar el clic del DAC o del amplificador
   de la señal (§ 1d).
-- Que el HAL configure `TERT_MI2S_RX` (la interfaz del ES9218) en lugar de `SLIM_0_RX`: exigiría cambiar
-  la configuración del HAL (`audio_platform_info*.xml`), no una propiedad.
+- Prueba B (`native_audio_mode`), con la lectura del ES9218.
+- Que el formato de `TERT_MI2S_RX` siga al stream: el HAL de CAF no puede (no conoce esa interfaz); fijarlo
+  en `mixer_paths` funciona pero a una tasa fija ([§ 1f](#1f-la-interfaz-del-es9218-tert_mi2s_rx)).
+- DoP al ES9218: el driver lo soporta (`Es9018 Dop` = 64/128), pero en esta ROM nadie lo activa y la ruta
+  de LG (`dop-playback TERT_TDM_RX_0`, «Gen Compr») no la conoce el HAL.
 - El experimento directo en el Motorola (Android 17 ya no tiene la versión antigua de `set()`).
 
 - Bluetooth y USB DAC.
