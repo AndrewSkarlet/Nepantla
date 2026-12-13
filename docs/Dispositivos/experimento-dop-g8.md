@@ -20,6 +20,32 @@ intacta al ES9218P por la ruta directa de la Sonda (`android::AudioTrack` nativo
   confirmación final tiene que ser auditiva, con una señal DSD de bajo nivel**. #72 se anota crudo en
   cada prueba como pista, no como prueba.
 
+## Quién da el reloj en TERT_MI2S (solo leído)
+
+- **El SoC es el maestro de `TERT_MI2S`.** Device tree vivo del G8:
+  `/sys/firmware/devicetree/base/soc/qcom,msm-audio-apr/sound-tavil/qcom,msm-mi2s-master = <1 1 1 1 1>`
+  (PRIM, SEC, TERT, QUAT y QUIN; igual en `sm8150-alpha_common-sound.dtsi` de LineageOS). El driver de la
+  máquina (`techpack/audio/asoc/sm8150.c`, `msm_mi2s_snd_startup`) lo lee al arrancar: con 1 enciende el
+  reloj de bits del SoC y usa `SND_SOC_DAIFMT_CBS_CFS` (códec esclavo); solo con 0 usaría
+  `SND_SOC_DAIFMT_CBM_CFM` y el reloj externo.
+- **El ES9218P en PCM es esclavo**: el driver escribe #10 = `0x02` («Slave mode») y su `set_dai_fmt` está
+  vacío (no mira el formato que le pide la máquina).
+- **En DoP el driver escribe #10 = `0x82`** («DoP64/128 Master mode enable»). Si ese bit hace que el chip
+  saque los relojes por sus pines, habría **dos maestros en la misma línea** (SoC y ES9218P): no solo un
+  conflicto de reloj (ruido, silencio, errores de la interfaz), sino contienda eléctrica entre dos salidas.
+  El driver no dice qué hace exactamente ese bit y no tengo la hoja de datos del ES9218P.
+- **La ruta DoP de LG usaba reloj externo**: en el mismo device tree, `qcom,msm-dai-tdm-tert-rx` tiene
+  `qcom,msm-cpudai-tdm-clk-rate = 0 /* external clk */`, `qcom,msm-cpudai-tdm-clk-internal = 0` y el puerto
+  `qcom,msm-dai-q6-tdm-tert-rx-0` tiene `qcom,msm-cpudai-tdm-sync-src = 0 /* external source */` (leído también
+  en el teléfono). Es decir, para DoP LG ponía al ES9218P como maestro y a `TERT_TDM_RX_0` del SoC como esclavo.
+- **No se puede poner `TERT_MI2S` como esclavo sin tocar el device tree**: el maestro/esclavo se lee del DT al
+  arrancar (`qcom,msm-mi2s-master`) y no hay control del mezclador para cambiarlo. Haría falta un dtbo
+  modificado y reiniciar. La otra vía, sin DT, sería enrutar por `TERT_TDM_RX_0` (que ya espera reloj
+  externo) cambiando las rutas en el bind; no está verificado qué controles de TDM existen ni si `TERT_MI2S` y
+  `TERT_TDM` comparten pines (probable, por ser la misma interfaz terciaria; inferencia).
+- **Consecuencia:** antes de la etapa 1 hay que saber qué hace el bit 7 de #10 (hoja de datos del ES9218P). Si
+  saca los relojes por los pines, **no se debe correr DoP por `TERT_MI2S_RX`** con el SoC como maestro.
+
 ## Seguridad
 
 - **Salida:** modo Aux del Quad DAC, con cable a un equipo de línea con su volumen en cero. Desconectar
@@ -59,12 +85,26 @@ Bajar el volumen en cualquier punto antes del chip rompe los marcadores DoP.
    ```
    La ruta se aplica antes de que el kernel arranque el ES9218P (lo muestra el registro de ayer), así que
    el driver encuentra `g_dop_flag = 64` al abrir el stream. Hay que mostrar el diff antes de aplicarlo.
-2. **La Sonda** (commit aparte, después de aprobar este diseño): una prueba «DoP» en el experimento
-   directo, a 176,4 kHz PCM_32 por la vía privada, con aviso antes de sonar. Escribe palabras DoP64:
-   marcador `0x05`/`0xFA` en los bits 31:24, alternando en cada muestra, y 16 bits DSD por canal en los
-   bits 23:8. Tres tramos: 500 ms de silencio DSD (`0x69`), 2 s de un tono DSD de 1 kHz a bajo nivel
-   (modulador sigma-delta de 2.º orden a 2,8224 MHz, −40 dB respecto al 0 dB DSD, con fundidos) y 500 ms
-   de silencio DSD.
+2. **La Sonda** (escrita en el commit #33, **sin ejecutar**): en la tarjeta del experimento, «DoP etapa 1» y
+   «DoP etapa 2», cada una con su aviso, a 176,4 kHz PCM_32 por la vía privada. `GeneradorDop` escribe
+   palabras DoP64: marcador `0x05`/`0xFA` en los bits 31:24, alternando en cada muestra, y 16 bits DSD por
+   canal en los bits 23:8. Tres tramos de 3 s en total: 500 ms de silencio DSD (`0x69`), 2 s de silencio
+   (etapa 1) o de un tono DSD de 1 kHz a −40 dB respecto al 0 dB DSD (etapa 2; modulador sigma-delta de
+   2.º orden a 2,8224 MHz, fundidos de 500 ms) y 500 ms de silencio. Después repite silencio DSD hasta
+   cerrar, nunca ceros PCM. La prueba unitaria convierte el DSD de vuelta a PCM (CIC de orden 5, diezmado
+   ×64): −40 dB a 1 kHz con 41 dB de SNR en banda, y el silencio DSD da cero exacto.
+   **Antes de abrir nada**, la Sonda comprueba solo leyendo que el DAC esté en modo Aux
+   (`persist.vendor.audio.ess.mode = 2`), que el HAL vea el bind (`Es9018 Dop` y `KHZ_176P4` en su
+   `mixer_paths`) y que el volumen de medios esté al máximo; si falta algo, responde «no_preparado» sin abrir
+   el stream. Con el stream abierto lee `Es9018 Dop`, `TERT_MI2S_RX` y el volumen del DSP, y del kernel anota
+   si el driver entró en modo DoP o PCM.
+
+## Ejecución en dos etapas
+
+1. **Etapa 1, solo silencio DSD, con el equipo de línea en volumen cero.** Solo se miran el kernel, los
+   registros, los controles y los errores. No hay nada que escuchar.
+2. **Etapa 2, el tono DSD, solo con tu OK** después de revisar la etapa 1, por el equipo de línea a volumen
+   bajo. **Nunca por audífonos.**
 
 ## Qué se mide
 
