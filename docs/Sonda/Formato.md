@@ -235,10 +235,10 @@ Dispositivo:
 |---|---|
 | `indice` | Orden de la prueba dentro del escenario (desde 0). |
 | `api` | `aaudio` o `audiotrack`. |
-| `pedido` | Lo que se pidió. AAudio: `formato` ∈ `I16`, `I24_PACKED`, `I32`, `FLOAT`; `sharing` ∈ `EXCLUSIVE`, `SHARED`; `performance` ∈ `NONE`, `LOW_LATENCY`. AudioTrack: `formato` ∈ `PCM_16BIT`, `PCM_24BIT_PACKED`, `PCM_32BIT`, `PCM_FLOAT`; `preferido` = si se llamó `setPreferredDevice`. Siempre estéreo. |
+| `pedido` | Lo que se pidió. `contenido`: `MUSIC`, `UNKNOWN` o `sin fijar`; `control`: la clave de la prueba de control, si es una. AAudio: `formato` ∈ `I16`, `I24_PACKED`, `I32`, `FLOAT`; `sharing` ∈ `EXCLUSIVE`, `SHARED`; `performance` ∈ `NONE`, `LOW_LATENCY`. AudioTrack: `formato` ∈ `PCM_16BIT`, `PCM_24BIT_PACKED`, `PCM_32BIT`, `PCM_FLOAT`; `preferido` = si se llamó `setPreferredDevice`. Siempre estéreo. |
 | `resultado` | `ok` (abrió), `error` (no abrió) o `no_disponible` (el formato no existe en este Android: I24/I32 necesitan API 31). |
 | `error`, `codigo` | Texto del error (`AAUDIO_ERROR_INVALID_FORMAT`, excepción de Java…) y código numérico si lo hay. |
-| `obtenido` | Lo que concedió el sistema. AAudio: `tasa`, `formato`, `canales`, `sharing`, `performance`, `deviceId`, `framesPerBurst`, `bufferCapacity`, `bufferSize`, `sessionId`, `callbacks` (veces que el callback escribió silencio), y `errorInicio`/`errorStream` si hubo. AudioTrack: `minBufferSize` (de `getMinBufferSize`; negativo = la rechazó), `tasa`, `tasaReproduccion`, `formato`, `canales`, `routedDevice` (`{ id, tipoNombre, nombre }` o null), `sessionId`, `bufferSize`, `bufferCapacity`, `underruns`, `performance`. `null` si no abrió (AudioTrack puede traer solo `minBufferSize`). |
+| `obtenido` | Lo que concedió el sistema. AAudio: `tasa`, `formato`, `canales`, `sharing`, `performance`, `deviceId`, `framesPerBurst`, `bufferCapacity`, `bufferSize`, `sessionId`, `callbacks` (veces que el callback escribió silencio), y `errorInicio`/`errorStream` si hubo. AudioTrack: `minBufferSize` (de `getMinBufferSize`; negativo = la rechazó), `buferPedidoMs`, `tasa`, `tasaReproduccion`, `formato`, `canales`, `routedDevice` (`{ id, tipoNombre, nombre }` o null), `sessionId`, `bufferSize`, `bufferCapacity`, `underruns`, `performance`. `null` si no abrió (AudioTrack puede traer solo `minBufferSize`). |
 | `sesion` | Id de sesión de audio del stream (para buscarlo en dumpsys). |
 | `abiertoMs` | Cuánto vivió el stream: desde que se pidió hasta que se cerró y liberó. Sin nivel 2/3, menos de 300 ms. Con nivel 2/3 sigue abierto (escribiendo ceros) hasta que dumpsys termina, con tope de 3 s. |
 | `esperaPreviaMs` | Cuánto se esperó antes de abrir para que Android soltara la salida directa de la prueba anterior: si la anterior y esta pasan de 192 kHz, hasta 1 s desde el cierre anterior (en el G8 Android tarda ~614 ms y `direct_pcm` admite una sola salida abierta). |
@@ -264,8 +264,13 @@ Veredictos:
 
 Combinaciones de cada modo:
 
-- **rapido** (39 pruebas). AAudio: tasas {44100, 48000, 96000, 192000, 352800, 384000} × {I16, FLOAT}, más I32 a 384000, cada una en (EXCLUSIVE + LOW_LATENCY) y (SHARED + NONE). AudioTrack: las mismas 13 tasa/formato, con `setPreferredDevice`.
-- **completo** (192 pruebas). AAudio: {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000} × {I16, I24_PACKED, I32, FLOAT} × {EXCLUSIVE, SHARED} × {NONE, LOW_LATENCY}. AudioTrack: las 8 tasas × {PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT, PCM_FLOAT} × con y sin `setPreferredDevice`.
+- **rapido** (41 pruebas: 39 más las 2 de control). AAudio: tasas {44100, 48000, 96000, 192000, 352800, 384000} × {I16, FLOAT}, más I32 a 384000, cada una en (EXCLUSIVE + LOW_LATENCY) y (SHARED + NONE). AudioTrack: las mismas 13 tasa/formato, con `setPreferredDevice`.
+- **completo** (194 pruebas: 192 más las 2 de control). AAudio: {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000} × {I16, I24_PACKED, I32, FLOAT} × {EXCLUSIVE, SHARED} × {NONE, LOW_LATENCY}. AudioTrack: las 8 tasas × {PCM_16BIT, PCM_24BIT_PACKED, PCM_32BIT, PCM_FLOAT} × con y sin `setPreferredDevice`.
+- **Pruebas de control** (en los dos modos; `pedido.control`): lo mismo que pide Poweramp a 96 kHz, menos la flag
+  `AUDIO_OUTPUT_FLAG_DIRECT`, que no se puede pedir con API pública.
+  - `at_ct_unknown_bufer_corto`: AudioTrack 96 kHz PCM_32BIT con preferido, content type UNKNOWN y búfer igual al
+    mínimo (menos de 100 ms, `obtenido.buferPedidoMs`), para que Android no active el ahorro de energía (DEEP_BUFFER).
+  - `aaudio_sin_contenido`: AAudio I32 96 kHz SHARED + NONE sin `setContentType` (usage MEDIA sí).
 
 ### `mixPortsClave`
 

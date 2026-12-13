@@ -160,14 +160,15 @@ class PruebasApertura(
         }
         val espera = esperarLiberacion(c.tasa)
         var inicio = System.nanoTime()
-        var r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing!!, c.performance!!, dispositivo.id, 2)
+        val fijarContenido = c.control != Control.AAUDIO_SIN_CONTENIDO
+        var r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing!!, c.performance!!, dispositivo.id, 2, fijarContenido)
         // La salida directa sigue ocupada por un stream que se acaba de cerrar: se reintenta como el motor
         var reintentos = 0
         while (r[0].toInt() == AAUDIO_ERROR_INVALID_STATE && c.tasa > MAX_SIN_DIRECTA && reintentos < REINTENTOS_DIRECTA) {
             Thread.sleep(ESPERA_REINTENTO_MS)
             reintentos++
             inicio = System.nanoTime()
-            r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing, c.performance, dispositivo.id, 2)
+            r = AAudioNativo.abrir(c.tasa, c.formato.aaudio, c.sharing, c.performance, dispositivo.id, 2, fijarContenido)
         }
         if (r[0] < 0) {
             return ResultadoPrueba(
@@ -227,17 +228,22 @@ class PruebasApertura(
         // se anota y se intenta con un búfer explícito de ~100 ms
         val minBuffer = AudioTrack.getMinBufferSize(c.tasa, canales, c.formato.encoding)
         val minimo = if (minBuffer > 0) minBuffer else c.tasa / 10 * bytesFrame
+        // Control: búfer igual al mínimo (< 100 ms) para que Android no active el ahorro de energía
+        // (shouldEnablePowerSaving → DEEP_BUFFER); el normal usa el doble del mínimo
+        val controlCorto = c.control == Control.AT_CT_UNKNOWN_BUFER_CORTO
+        val bytesBufer = if (controlCorto) minimo else minimo * 2
+        val contenido = if (controlCorto) AudioAttributes.CONTENT_TYPE_UNKNOWN else AudioAttributes.CONTENT_TYPE_MUSIC
         val track = try {
             AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
+                        .setContentType(contenido).build(),
                 )
                 .setAudioFormat(
                     AudioFormat.Builder().setEncoding(c.formato.encoding).setSampleRate(c.tasa)
                         .setChannelMask(canales).build(),
                 )
-                .setBufferSizeInBytes(minimo * 2)
+                .setBufferSizeInBytes(bytesBufer)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
         } catch (e: Exception) {
@@ -277,6 +283,7 @@ class PruebasApertura(
                 val ruta = track.routedDevice
                 obtenido = JSONObject().apply {
                     put("minBufferSize", minBuffer)
+                    put("buferPedidoMs", bytesBufer / bytesFrame * 1000L / c.tasa)
                     put("tasa", track.sampleRate)
                     put("tasaReproduccion", track.playbackRate)
                     put("formato", Nombres.codificacion(track.audioFormat))

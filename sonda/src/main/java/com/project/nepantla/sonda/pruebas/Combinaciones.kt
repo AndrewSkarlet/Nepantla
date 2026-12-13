@@ -26,6 +26,17 @@ enum class FormatoPrueba(val nombre: String, val aaudio: Int, val encoding: Int,
         }
 }
 
+/**
+ * Pruebas de control con API pública: cambian solo lo que distingue a Poweramp de la Sonda, salvo
+ * la flag DIRECT (que no se puede pedir con API pública), para comprobar que la flag es la única causa.
+ */
+enum class Control(val clave: String, val texto: String) {
+    /** AudioTrack con CONTENT_TYPE_UNKNOWN y búfer < 100 ms (sin el ahorro de energía → sin DEEP_BUFFER). */
+    AT_CT_UNKNOWN_BUFER_CORTO("at_ct_unknown_bufer_corto", "control: CT UNKNOWN, búfer < 100 ms"),
+    /** AAudio sin setContentType (usage MEDIA sí). */
+    AAUDIO_SIN_CONTENIDO("aaudio_sin_contenido", "control: sin content type"),
+}
+
 /** Una combinación pedida. sharing/performance solo en AAudio; preferido solo en AudioTrack. */
 data class Combinacion(
     val api: ApiPrueba,
@@ -34,6 +45,7 @@ data class Combinacion(
     val sharing: Int? = null,
     val performance: Int? = null,
     val preferido: Boolean? = null,
+    val control: Control? = null,
 ) {
     fun toJson(deviceId: Int) = JSONObject().apply {
         put("tasa", tasa)
@@ -43,6 +55,12 @@ data class Combinacion(
         performance?.let { put("performance", if (it == PERF_LOW_LATENCY) "LOW_LATENCY" else "NONE") }
         preferido?.let { put("preferido", it) }
         if (api == ApiPrueba.AAUDIO || preferido == true) put("deviceId", deviceId)
+        put("contenido", when {
+            control == Control.AT_CT_UNKNOWN_BUFER_CORTO -> "UNKNOWN"
+            control == Control.AAUDIO_SIN_CONTENIDO -> "sin fijar"
+            else -> "MUSIC"
+        })
+        control?.let { put("control", it.clave) }
     }
 
     /** Texto corto para la pantalla: "AAudio 96000 Hz FLOAT EXCLUSIVE LOW_LATENCY". */
@@ -53,6 +71,7 @@ data class Combinacion(
             sharing?.let { append(if (it == SHARING_EXCLUSIVE) " EXCLUSIVE" else " SHARED") }
             performance?.let { append(if (it == PERF_LOW_LATENCY) " LOW_LATENCY" else " NONE") }
             preferido?.let { append(if (it) " con preferido" else " sin preferido") }
+            control?.let { append(" · ").append(it.texto) }
         }
 
     companion object {
@@ -68,7 +87,14 @@ object Combinaciones {
     /** En el G8 solo lo que supera 192 kHz llega a direct_pcm: el modo rápido incluye 352,8 y 384 kHz. */
     val TASAS_RAPIDO = listOf(44100, 48000, 96000, 192000, 352800, 384000)
 
-    fun de(modo: Modo): List<Combinacion> = aaudio(modo) + audioTrack(modo)
+    fun de(modo: Modo): List<Combinacion> = aaudio(modo) + audioTrack(modo) + controles()
+
+    /** Las dos pruebas de control, a 96 kHz (como Poweramp), en los dos modos. */
+    fun controles(): List<Combinacion> = listOf(
+        Combinacion(ApiPrueba.AUDIOTRACK, 96000, FormatoPrueba.I32, preferido = true, control = Control.AT_CT_UNKNOWN_BUFER_CORTO),
+        Combinacion(ApiPrueba.AAUDIO, 96000, FormatoPrueba.I32, Combinacion.SHARING_SHARED, Combinacion.PERF_NONE,
+            control = Control.AAUDIO_SIN_CONTENIDO),
+    )
 
     fun aaudio(modo: Modo): List<Combinacion> = when (modo) {
         Modo.RAPIDO -> {

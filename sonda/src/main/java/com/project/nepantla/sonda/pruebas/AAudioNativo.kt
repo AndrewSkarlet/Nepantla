@@ -7,7 +7,9 @@ object AAudioNativo {
     }
 
     /** [resultado, handle]; resultado < 0 es un código de error de AAudio. */
-    external fun abrir(tasa: Int, formato: Int, sharing: Int, performance: Int, deviceId: Int, canales: Int): LongArray
+    external fun abrir(
+        tasa: Int, formato: Int, sharing: Int, performance: Int, deviceId: Int, canales: Int, fijarContenido: Boolean,
+    ): LongArray
 
     /** Ver el orden en [Info.desde]. */
     external fun info(handle: Long): IntArray

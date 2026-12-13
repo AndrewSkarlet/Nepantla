@@ -45,7 +45,7 @@ extern "C" {
 JNIEXPORT jlongArray JNICALL
 Java_com_project_nepantla_sonda_pruebas_AAudioNativo_abrir(JNIEnv* env, jobject, jint tasa, jint formato,
                                                            jint sharing, jint performance, jint deviceId,
-                                                           jint canales) {
+                                                           jint canales, jboolean fijarContenido) {
     jlong salida[2] = {0, 0};
     AAudioStreamBuilder* builder = nullptr;
     aaudio_result_t r = AAudio_createStreamBuilder(&builder);
@@ -59,7 +59,8 @@ Java_com_project_nepantla_sonda_pruebas_AAudioNativo_abrir(JNIEnv* env, jobject,
         AAudioStreamBuilder_setPerformanceMode(builder, performance);
         if (deviceId > 0) AAudioStreamBuilder_setDeviceId(builder, deviceId);
         AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_MEDIA);
-        AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
+        // Prueba de control: sin fijar el tipo de contenido (AAudio usa su valor por defecto)
+        if (fijarContenido) AAudioStreamBuilder_setContentType(builder, AAUDIO_CONTENT_TYPE_MUSIC);
         // Sesión propia: así se encuentra el stream en dumpsys
         AAudioStreamBuilder_setSessionId(builder, AAUDIO_SESSION_ID_ALLOCATE);
         AAudioStreamBuilder_setDataCallback(builder, alPedirDatos, s);
