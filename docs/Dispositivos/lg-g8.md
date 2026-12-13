@@ -214,13 +214,16 @@ Del registro de logcat de cada prueba (`pruebas[].hal`, 194210):
   kernel conserva el último valor (`S24_LE`) y el HAL nuevo lo toma como valor inicial, así que el ES9218
   siguió en 24 bits / 48 kHz con el `mixer_paths` original. **Solo vuelve a `S16_LE` al reiniciar el
   teléfono** (comprobado el 13-12-2026).
-- **Registros del chip** (`/sys/kernel/es9218_dac/registers`, solo lectura; significados del driver
-  `techpack/audio/asoc/codecs/es9218p.c` de LineageOS): #01 dice el formato serie (`0x00` = 16 bits,
-  `0x80` = 24/32), #06 la tasa que el kernel le dio (`0x44` = 48 kHz, `0x43` = otra) y si DoP está
-  activo (bit `0x08`), #07 bit 0 el mute, #64 bits 7:4 el chip (`0xD0` = ES9218P). **El DPLL (#66–69)
-  no da la tasa**: vale `0x0116A4EC` con el bus a 48 kHz y a 192 kHz (probablemente por el clock gearing
-  automático, #29 = `0x06`; inferencia). En reposo el chip no responde (todo `0x95`). DoP estuvo apagado
-  en todas las lecturas (#06 = `0x43`/`0x44`).
+- **Registros del chip** (`/sys/kernel/es9218_dac/registers`, solo lectura; significados de la hoja de datos
+  del ES9218P v2.0): #01 [7:6] `SERIAL_LENGTH` (pulsos por palabra: `0x00` = 16, `0x80` = 32), #06 [3]
+  `DOP_ENABLE` (el driver escribe `0x44` a 48 kHz y `0x43` a otras tasas), #07 [0] `MUTE`, #64 [0]
+  `LOCK_STATUS` (DPLL enganchado; `0xD1` con señal, `0xD0` sin ella) y [7:2] `CHIP_ID` (ES9218P), #72 [3]
+  `DOP_VALID` y [1] `I2S_SELECT` (`0x02` en PCM: I2S válido), #29 = `0x06` (clock gearing automático,
+  divisor máximo 4). **El DPLL sí da la tasa si se combina con el divisor de reloj** (#65 [3:2]):
+  tasa = DPLL × (XI ÷ divisor) / 2³², con XI = 45,1584 MHz en el G8 (no los 49,152 MHz que declara el
+  driver). Cuadra exactamente con la tasa del kernel a 44,1, 48, 96 y 192 kHz; por eso el DPLL valía lo
+  mismo a 48 y a 192 kHz: el divisor pasó de 4 a 1. En reposo el chip no responde (todo `0x95`). DoP
+  estuvo apagado en todas las lecturas.
 
 ## 2. LOW_LATENCY
 
