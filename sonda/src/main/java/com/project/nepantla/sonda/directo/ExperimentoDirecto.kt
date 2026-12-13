@@ -6,6 +6,9 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.util.Log
 import com.project.nepantla.sonda.acceso.EjecutorShell
+import com.project.nepantla.sonda.informe.Nombres
+import com.project.nepantla.sonda.pruebas.AAudioNativo
+import com.project.nepantla.sonda.pruebas.Combinacion
 import com.project.nepantla.sonda.pruebas.ExtractorHilos
 import com.project.nepantla.sonda.pruebas.PruebasApertura
 import com.project.nepantla.sonda.pruebas.Veredicto
@@ -37,11 +40,16 @@ object ExperimentoDirecto {
         val cerosDespuesMs: Int = 0,
         /** Solo ceros, pero para escuchar (el usuario confirma antes, igual que con el tono). */
         val escuchar: Boolean = false,
+        /** Control por API pública: AAudio SHARED / performance NONE en este proceso (sin flag DIRECT). */
+        val publica: Boolean = false,
+        /** Solo en las públicas: al altavoz integrado en lugar del dispositivo de medios. */
+        val altavoz: Boolean = false,
     ) {
         init {
             require(!tono || formato == Formato.PCM_32) { "El tono solo existe en PCM_32" }
         }
-        val etiqueta: String get() = "$tasa Hz ${formato.nombre}" + (if (conAtributos) " · atributos MEDIA/MUSIC" else "") +
+        val etiqueta: String get() = (if (publica) "AAudio NONE " else "") + "$tasa Hz ${formato.nombre}" +
+            (if (altavoz) " · altavoz" else "") + (if (conAtributos) " · atributos MEDIA/MUSIC" else "") +
             (if (tono) " · tono 1 kHz −40 dBFS, fundido $fundidoMs ms, ceros $cerosAntesMs/$cerosDespuesMs ms" else "") +
             if (escuchar) " · para escuchar" else ""
         /** Lo que dura lo escrito con intención (ceros + tono + ceros). */
@@ -55,6 +63,17 @@ object ExperimentoDirecto {
 
     /** La única prueba con señal: 500 ms de ceros, tono con fundidos de 500 ms, 500 ms de ceros. */
     val TONO = Prueba(44100, Formato.PCM_32, tono = true, fundidoMs = 500, cerosAntesMs = 500, cerosDespuesMs = 500)
+
+    /**
+     * Lista corta para comparar el formato del DAC: vía privada a 44,1/96/192/384 kHz PCM_32, AAudio I32 a
+     * 96 kHz, y el mezclador (AAudio PCM_16 a 48 kHz) en los audífonos y en el altavoz.
+     */
+    val CORTA: List<Prueba> = listOf(44100, 96000, 192000, 384000).map { Prueba(it, Formato.PCM_32) } +
+        listOf(
+            Prueba(96000, Formato.PCM_32, publica = true),
+            Prueba(48000, Formato.PCM_16, publica = true),
+            Prueba(48000, Formato.PCM_16, publica = true, altavoz = true),
+        )
 
     /** Solo ceros a 44,1 kHz PCM_32, para escuchar si hay clic sin señal. */
     val ESCUCHAR_CEROS = Prueba(44100, Formato.PCM_32, escuchar = true)
@@ -142,6 +161,7 @@ object ExperimentoDirecto {
         app: Context, am: AudioManager, p: Prueba, ejecutor: EjecutorShell?, dispositivo: AudioDeviceInfo?,
         crudos: MutableMap<String, String>,
     ): JSONObject {
+        if (p.publica) return probarPublica(am, p, ejecutor, dispositivo, crudos)
         val r = JSONObject().put("pedido", JSONObject().put("tasa", p.tasa).put("formato", p.formato.nombre)
             .put("flags", "AUDIO_OUTPUT_FLAG_DIRECT").put("stream", "MUSIC").put("atributos", p.conAtributos)
             .put("dispositivo", dispositivo?.id ?: 0).put("extra", p.extra)
@@ -176,16 +196,10 @@ object ExperimentoDirecto {
                 // del tope de 3 s del proceso :directo.
                 val abierto = System.nanoTime()
                 fun ms() = (System.nanoTime() - abierto) / 1_000_000
-                var intento = 0
-                while (ejecutor != null) {
-                    Thread.sleep(ESPERA_STANDBY_MS)
-                    intento++
-                    val c = ejecutor.ejecutar(PruebasApertura.COMANDO_HILOS, minOf(2_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
-                    captura = c
-                    val h = ExtractorHilos.buscarConMixPort(c.salida, sesion, apertura.optInt("pid").takeIf { it > 0 })
-                    if (h == null || h.standby == false || ms() + ESPERA_STANDBY_MS + 400 > TOPE_CAPTURAS_MS) break
+                capturarAbierto(ejecutor, sesion, apertura.optInt("pid").takeIf { it > 0 }, abierto).let {
+                    captura = it.first
+                    capturasHechas = it.second
                 }
-                capturasHechas = intento
                 // Con tono: se espera a que termine de sonar antes de cerrar
                 if (p.tono) Thread.sleep((p.duracionSenalMs + MARGEN_CIERRE_TONO_MS - ms()).coerceAtLeast(0))
                 s.pedir(ServicioDirecto.MSG_CERRAR, topeMs = 4_000)
@@ -238,6 +252,96 @@ object ExperimentoDirecto {
             else -> apertura.optString("resultado")
         }
         return r.put("resultado", resultado)
+    }
+
+    /**
+     * Captura dumpsys con el stream abierto: espera a que el hilo salga de standby (300 ms, y otra vez si sigue en
+     * standby), todo antes de [TOPE_CAPTURAS_MS] desde [abiertoNs]. Devuelve la última captura y cuántas se hicieron.
+     */
+    private fun capturarAbierto(
+        ejecutor: EjecutorShell?, sesion: Int, pid: Int?, abiertoNs: Long,
+    ): Pair<com.project.nepantla.sonda.acceso.ResultadoComando?, Int> {
+        fun ms() = (System.nanoTime() - abiertoNs) / 1_000_000
+        var captura: com.project.nepantla.sonda.acceso.ResultadoComando? = null
+        var intento = 0
+        while (ejecutor != null) {
+            Thread.sleep(ESPERA_STANDBY_MS)
+            intento++
+            val c = ejecutor.ejecutar(PruebasApertura.COMANDO_HILOS, minOf(2_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
+            captura = c
+            val h = ExtractorHilos.buscarConMixPort(c.salida, sesion, pid)
+            if (h == null || h.standby == false || ms() + ESPERA_STANDBY_MS + 400 > TOPE_CAPTURAS_MS) break
+        }
+        return captura to intento
+    }
+
+    /**
+     * Control por API pública en este proceso: AAudio SHARED, performance NONE, uso MEDIA y contenido MUSIC, sin
+     * flag DIRECT. El callback nativo solo escribe ceros. Se cierra antes de 3 s, aunque falle.
+     */
+    private fun probarPublica(
+        am: AudioManager, p: Prueba, ejecutor: EjecutorShell?, medios: AudioDeviceInfo?, crudos: MutableMap<String, String>,
+    ): JSONObject {
+        val destino = if (p.altavoz) am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER } else medios
+        val formatoAAudio = when (p.formato) {
+            Formato.PCM_16 -> 1; Formato.FLOAT -> 2; Formato.PCM_24_PACKED -> 3; Formato.PCM_32 -> 4
+        }
+        val r = JSONObject().put("pedido", JSONObject().put("api", "AAudio").put("tasa", p.tasa).put("formato", p.formato.nombre)
+            .put("sharing", "SHARED").put("performance", "NONE").put("flags", "ninguna (API pública)")
+            .put("dispositivo", destino?.id ?: 0).put("altavoz", p.altavoz).put("senal", "ceros"))
+        val pidAntes = pidAudioserver(ejecutor)
+        val antesDeAbrir = System.currentTimeMillis()
+        // Marca para RegistroHal (los tiempos se cuentan desde aquí)
+        Log.i("SondaDirecto", "set() AAudio ${p.tasa} ${p.formato.nombre}")
+        val inicio = System.nanoTime()
+        val a = AAudioNativo.abrir(p.tasa, formatoAAudio, Combinacion.SHARING_SHARED, Combinacion.PERF_NONE, destino?.id ?: 0, 2, true)
+        var captura: com.project.nepantla.sonda.acceso.ResultadoComando? = null
+        var intentos = 0
+        var sesion = 0
+        if (a[0] < 0) {
+            r.put("apertura", JSONObject().put("resultado", "error").put("error", AAudioNativo.textoResultado(a[0].toInt())))
+        } else {
+            val handle = a[1]
+            try {
+                val errorInicio = AAudioNativo.iniciar(handle)
+                val inf = AAudioNativo.Info.desde(AAudioNativo.info(handle))
+                sesion = inf.sessionId
+                r.put("sesion", sesion)
+                capturarAbierto(ejecutor, sesion, android.os.Process.myPid(), inicio).let { captura = it.first; intentos = it.second }
+                r.put("apertura", JSONObject().put("resultado", if (errorInicio < 0) "error" else "abierto")
+                    .put("tasa", inf.tasa).put("formato", Nombres.formatoAAudio(inf.formato))
+                    .put("sharing", Nombres.sharingAAudio(inf.sharing)).put("performance", Nombres.performanceAAudio(inf.performance))
+                    .put("errorInicio", if (errorInicio < 0) AAudioNativo.textoResultado(errorInicio) else JSONObject.NULL))
+            } finally {
+                AAudioNativo.cerrar(handle)
+                Log.i("SondaDirecto", "Cerrado: AAudio")
+            }
+            r.put("cierre", JSONObject().put("cierre", "liberado").put("abiertoMs", (System.nanoTime() - inicio) / 1_000_000))
+        }
+        val registro = ejecutor?.let {
+            Thread.sleep(ESPERA_REGISTRO_MS)
+            it.ejecutar(RegistroHal.comando(antesDeAbrir - 1_000), 3_000).salida
+        }
+        val pidDespues = pidAudioserver(ejecutor)
+        r.put("audioserver", audioserver(pidAntes, pidDespues))
+        r.put("hal", registro?.let { RegistroHal.analizar(it) } ?: JSONObject.NULL)
+        registro?.let { crudos["registro"] = it }
+        val texto = captura?.salida.orEmpty()
+        texto.takeIf { it.isNotEmpty() }?.let { crudos["dumpsys"] = it }
+        val hilo = if (texto.isNotEmpty() && sesion > 0) ExtractorHilos.buscarConMixPort(texto, sesion, android.os.Process.myPid()) else null
+        val cliente = ExtractorHilos.clientesPolitica(texto.substringAfter(ExtractorHilos.MARCA_POLITICA, ""))
+            .firstOrNull { it.sesion == sesion }
+        r.put("captura", captura?.let { JSONObject().put("ms", it.ms).put("completo", it.completo).put("intentos", intentos) } ?: JSONObject.NULL)
+        r.put("hilo", hilo?.copy(texto = "")?.toJson() ?: JSONObject.NULL)
+        r.put("clientePolitica", cliente?.toJson() ?: JSONObject.NULL)
+        val abrio = r.optJSONObject("apertura")?.optString("resultado") == "abierto"
+        r.put("veredicto", Veredicto.de(abrio, hilo, "SHARED"))
+        return r.put("resultado", when {
+            pidAntes != null && pidDespues != null && pidAntes != pidDespues -> "audioserver_reiniciado"
+            abrio -> "ok"
+            else -> "error"
+        })
     }
 
     private fun dbfs(a: JSONArray?): JSONArray = JSONArray().also { r ->

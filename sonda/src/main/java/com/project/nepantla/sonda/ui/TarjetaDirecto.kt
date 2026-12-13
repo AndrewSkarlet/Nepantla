@@ -97,6 +97,9 @@ fun TarjetaDirecto() {
                             "(4 s la prueba con señal), en un proceso aparte. Las corridas entran en el informe al guardar.",
                         style = MaterialTheme.typography.bodySmall,
                     )
+                    OutlinedButton(enabled = !trabajando, onClick = { correr(ExperimentoDirecto.CORTA) }) {
+                        Text("Lista corta (${ExperimentoDirecto.CORTA.size}): 44,1/96/192/384 kHz PCM_32 + AAudio 96 kHz I32 + mezclador")
+                    }
                     val tono = ExperimentoDirecto.TONO
                     OutlinedButton(enabled = !trabajando, onClick = { confirmar = tono }) {
                         Text("Prueba con señal: tono 1 kHz −40 dBFS, fundido ${tono.fundidoMs} ms (44,1 kHz PCM_32)")
@@ -144,6 +147,7 @@ fun TarjetaDirecto() {
                             val ci = p.optJSONObject("cierre")
                             val as_ = p.optJSONObject("audioserver")
                             Text(
+                                (if (ped.optString("api") == "AAudio") "AAudio " else "") + (if (ped.optBoolean("altavoz")) "altavoz " else "") +
                                 "${ped.optInt("tasa")} Hz ${ped.optString("formato")}${if (ped.optBoolean("atributos")) " +atrib." else ""}: " +
                                     "${p.optString("resultado")} · " +
                                     (h?.let {
