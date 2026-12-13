@@ -306,13 +306,15 @@ lectura: la Sonda no abre streams, no toca el volumen y de la app solo usa lo qu
 dumpsys (más su paquete, nombre y uid, que da el sistema al elegirla). `essReposo` es `null` (la app
 está sonando) y la captura E no se toma en este escenario.
 
-Mientras la app suena se toman 20 capturas, una por segundo: `dumpsys media.audio_flinger`, las líneas
+Mientras la app suena se toma una captura por segundo de reloj durante 20 s (el `indice` de cada muestra es
+su segundo). Cada captura tiene un tope de 2 s: si dumpsys tarda más, la muestra queda `completo: false` y
+los segundos que se pasaron quedan sin muestra. A los 20 s se corta aunque falten. Cada captura es: `dumpsys media.audio_flinger`, las líneas
 `IOProfile name:` de `dumpsys media.audio_policy` y, con nivel 3, el ESS con tinymix.
 
 ```json
 "observacion": {
   "app": { "paquete": "com.maxmpz.audioplayer", "nombre": "Poweramp", "uid": 10185 },
-  "intervaloMs": 1000,
+  "intervaloMs": 1000, "duracionMs": 20012,
   "muestras": [
     { "indice": 3, "tMs": 3001, "ms": 120, "completo": true, "sesionesApp": [241],
       "tracks": [
@@ -326,7 +328,7 @@ Mientras la app suena se toman 20 capturas, una por segundo: `dumpsys media.audi
       "ess": { … }, "zip": "observacion/e2/m03.txt" }
   ],
   "resumen": {
-    "muestras": 20, "conTrackActivo": 18,
+    "muestras": 18, "muestrasEsperadas": 20, "incompletas": [13], "conTrackActivo": 18,
     "rutas": { "DIRECT AudioOut_7D (direct_pcm) · HAL 96000 Hz PCM_32_BIT": 18 },
     "pedidos": { "96000 Hz PCM_32_BIT · MEDIA / UNKNOWN · flags 0x000": 18 },
     "estadosEss": { "Hifi": 18 }
@@ -336,6 +338,7 @@ Mientras la app suena se toman 20 capturas, una por segundo: `dumpsys media.audi
 
 | Campo | Qué es |
 |---|---|
+| `duracionMs`, `resumen.muestrasEsperadas`, `resumen.incompletas` | Duración real (reloj), muestras esperadas (20) y segundos cuya captura pasó del tope de 2 s. |
 | `muestras[].sesionesApp` | Sesiones de audio de la app según la tabla `Global session refs` (filas con su uid o su paquete). |
 | `tracks[].coincidencia` | Cómo se supo que el track es de la app: `uid` (columna `Client(pid/uid)` del formato nuevo), `sesion` (una de `sesionesApp`) o `pid` (el pid de esas filas). |
 | `tracks[].hilo` | El hilo que lo atiende, como en `pruebas[].hilo` (tipo, output, tasa y formato del HAL, flags del output, `mixPort`). |

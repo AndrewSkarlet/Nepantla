@@ -175,6 +175,40 @@ class ObservacionTest {
         assertEquals("00000001", json.getString("flagsPedidasCrudas"))
     }
 
+    /** Ejecutor falso: la captura número [lenta] se alarga hasta el tope y queda incompleta. */
+    private class EjecutorFalso(val texto: String, val lenta: Int) : com.project.nepantla.sonda.acceso.EjecutorShell {
+        override val nivel = com.project.nepantla.sonda.acceso.NivelAcceso.ROOT
+        var llamadas = 0
+        override fun ejecutar(comando: String, topeMs: Long): com.project.nepantla.sonda.acceso.ResultadoComando {
+            val n = llamadas++
+            return if (n == lenta) {
+                Thread.sleep(topeMs)
+                com.project.nepantla.sonda.acceso.ResultadoComando(texto.take(200), topeMs, false)
+            } else com.project.nepantla.sonda.acceso.ResultadoComando(texto, 1, true)
+        }
+    }
+
+    @Test
+    fun relojTopeYCorte() {
+        // A escala: intervalo 100 ms, 2 s en total (20 intervalos), tope 250 ms por captura
+        val ej = EjecutorFalso(g8, lenta = 3)
+        val inicio = System.nanoTime()
+        val o = Observador.observar(ej, poweramp, false, { _, _, _ -> }, { false },
+            intervaloMs = 100, duracionMs = 2_000, topeMs = 250)
+        val ms = (System.nanoTime() - inicio) / 1_000_000
+        assertTrue("duró $ms ms", ms in 1_900..2_400)
+        assertEquals(20, o.muestrasEsperadas)
+        // La captura del intervalo 3 se alargó: queda incompleta y los intervalos 4 y 5 no tienen muestra
+        assertEquals(listOf(3), o.incompletas)
+        val indices = o.muestras.map { it.indice }
+        assertTrue(3 in indices && 4 !in indices && 5 !in indices && 6 in indices)
+        assertEquals(18, o.muestras.size)
+        assertTrue(o.muestras.all { it.tMs < 2_000 })
+        val json = o.toJson(1).getJSONObject("resumen")
+        assertEquals(20, json.getInt("muestrasEsperadas"))
+        assertEquals(3, json.getJSONArray("incompletas").getInt(0))
+    }
+
     @Test
     fun nombresDeLosCodigos() {
         assertEquals("PCM_FLOAT", Nombres.formatoAudio("00000005"))

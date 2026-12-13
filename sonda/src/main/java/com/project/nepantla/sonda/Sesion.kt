@@ -198,7 +198,7 @@ object Sesion {
             fuentePropiedades = propiedades.fuentePropiedades,
             essReposo = null,
             pruebas = emptyList(),
-            completo = observacion.muestras.size == Observador.MUESTRAS,
+            completo = !cancelado.get(),
             observacion = observacion,
         )
     }

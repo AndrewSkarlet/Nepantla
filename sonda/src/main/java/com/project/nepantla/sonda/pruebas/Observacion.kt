@@ -85,7 +85,14 @@ class Observacion(
     val app: AppObservada,
     val intervaloMs: Long,
     val muestras: List<MuestraObservacion>,
+    /** Cuánto duró la observación (reloj). */
+    val duracionMs: Long = muestras.lastOrNull()?.let { it.tMs + it.ms } ?: 0,
+    /** Muestras que se esperaban (una por segundo durante [Observador.DURACION_MS]). */
+    val muestrasEsperadas: Int = Observador.MUESTRAS,
 ) {
+    /** Índices (segundo) de las capturas que no terminaron antes del tope. */
+    val incompletas: List<Int> get() = muestras.filter { !it.completo }.map { it.indice }
+
     /** Muestras en las que la app tenía al menos un track activo. */
     val conTrackActivo: Int get() = muestras.count { m -> m.tracks.any { it.activo == true } }
 
@@ -122,9 +129,12 @@ class Observacion(
     fun toJson(idEscenario: Int) = JSONObject().apply {
         put("app", app.toJson())
         put("intervaloMs", intervaloMs)
+        put("duracionMs", duracionMs)
         put("muestras", JSONArray(muestras.map { it.toJson(rutaZip(idEscenario, it.indice)) }))
         put("resumen", JSONObject().apply {
             put("muestras", muestras.size)
+            put("muestrasEsperadas", muestrasEsperadas)
+            put("incompletas", JSONArray(incompletas))
             put("conTrackActivo", conTrackActivo)
             put("rutas", JSONObject(rutas as Map<*, *>))
             put("pedidos", JSONObject(pedidos as Map<*, *>))
@@ -143,6 +153,10 @@ class Observacion(
 object Observador {
     const val MUESTRAS = 20
     const val INTERVALO_MS = 1_000L
+    /** La observación termina a los 20 s de reloj aunque falten muestras. */
+    const val DURACION_MS = MUESTRAS * INTERVALO_MS
+    /** Tope de cada captura: si dumpsys tarda más, la muestra queda incompleta. */
+    const val TOPE_CAPTURA_MS = 2_000L
 
     fun comando(leerEss: Boolean): String =
         if (leerEss) "${PruebasApertura.COMANDO_HILOS}; echo '${MezcladorEss.MARCA}'; ${MezcladorEss.comando()}"
@@ -154,22 +168,32 @@ object Observador {
         leerEss: Boolean,
         alAvanzar: (indice: Int, total: Int, tracks: Int) -> Unit,
         cancelado: () -> Boolean,
+        intervaloMs: Long = INTERVALO_MS,
+        duracionMs: Long = DURACION_MS,
+        topeMs: Long = TOPE_CAPTURA_MS,
     ): Observacion {
+        val esperadas = (duracionMs / intervaloMs).toInt()
         val comando = comando(leerEss)
         val inicio = System.nanoTime()
+        fun ahora() = (System.nanoTime() - inicio) / 1_000_000
         val muestras = mutableListOf<MuestraObservacion>()
-        for (i in 0 until MUESTRAS) {
-            if (cancelado()) break
-            val programado = i * INTERVALO_MS
-            val espera = programado - (System.nanoTime() - inicio) / 1_000_000
+        // Una muestra por segundo de reloj (índice = segundo). Si una captura se alarga, los segundos
+        // que se pasaron quedan sin muestra; a los 20 s se corta aunque falten.
+        var segundo = 0L
+        while (segundo < esperadas && !cancelado()) {
+            val espera = segundo * intervaloMs - ahora()
             if (espera > 0) Thread.sleep(espera)
-            val t = (System.nanoTime() - inicio) / 1_000_000
-            val r = ejecutor.ejecutar(comando, 5_000)
-            val m = analizar(i, t, r.ms, r.completo, r.salida, app, leerEss)
+            val t = ahora()
+            val queda = duracionMs - t
+            if (queda <= 0) break
+            val r = ejecutor.ejecutar(comando, minOf(topeMs, queda))
+            val m = analizar(segundo.toInt(), t, r.ms, r.completo, r.salida, app, leerEss)
             muestras += m
-            alAvanzar(i + 1, MUESTRAS, m.tracks.size)
+            alAvanzar(segundo.toInt() + 1, esperadas, m.tracks.size)
+            // Siguiente intervalo que todavía no empezó
+            segundo = maxOf(segundo + 1, (ahora() + intervaloMs - 1) / intervaloMs)
         }
-        return Observacion(app, INTERVALO_MS, muestras)
+        return Observacion(app, intervaloMs, muestras, duracionMs = ahora(), muestrasEsperadas = esperadas)
     }
 
     /** Interpreta una captura (audio_flinger + outputs de audio_policy + tinymix). No depende de Android. */

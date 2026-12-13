@@ -25,6 +25,7 @@ import com.project.nepantla.sonda.informe.Resumen
 import com.project.nepantla.sonda.pruebas.ApiPrueba
 import com.project.nepantla.sonda.pruebas.EstadoEss
 import com.project.nepantla.sonda.pruebas.Observacion
+import com.project.nepantla.sonda.pruebas.Observador
 
 /** Resumen legible de un escenario. */
 @Composable
@@ -157,8 +158,9 @@ private fun SeccionMixPorts(lista: List<MixPortClave>) {
 @Composable
 private fun TarjetaObservacionCuerpo(o: Observacion) {
     Text(
-        "${o.app.nombre} (${o.app.paquete}, uid ${o.app.uid}) · ${o.muestras.size} capturas, " +
-            "${o.conTrackActivo} con un track activo de la app",
+        "${o.app.nombre} (${o.app.paquete}, uid ${o.app.uid}) · ${o.muestras.size} de ${o.muestrasEsperadas} capturas " +
+            "en ${o.duracionMs / 1000} s, ${o.conTrackActivo} con un track activo de la app" +
+            if (o.incompletas.isNotEmpty()) " · incompletas (pasaron de ${Observador.TOPE_CAPTURA_MS / 1000} s): segundos ${o.incompletas.joinToString()}" else "",
         style = MaterialTheme.typography.bodyMedium,
     )
     if (o.conTrackActivo == 0) {
