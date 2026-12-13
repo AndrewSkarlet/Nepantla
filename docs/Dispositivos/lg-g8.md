@@ -170,12 +170,26 @@ Del registro de logcat de cada prueba (`pruebas[].hal`, 194210):
 - **El DAC se configura a 16 bits / 48 kHz en las 14 combinaciones** (`es9218_pcm_hw_params(): bps : 16
   , rate : 48000`, interfaz `TERT_MI2S_RX`), también a 96, 176,4, 352,8 y 384 kHz en 32 bits. El DSP
   convierte la tasa y recorta a 16 bits antes del DAC.
-- Causa probable: `vendor.audio.feature.hifi_audio.enable = false`. Es la función HIFI_AUDIO del HAL
-  de Qualcomm, que deja que la interfaz del DAC siga la tasa y los bits del stream; sin ella el HAL
-  usa 16 bits / 48 kHz. Tampoco está `persist.vendor.audio_hal.dsp_bit_width_enforce_mode`
-  (el HAL registra «DSP bitwidth feature is disabled»). Con el Quad DAC encendido
-  (`persist.vendor.audio.hifi.enabled = true`, `ess.mode = 2`) sigue igual. No cambié ninguna
-  propiedad; comprobarlo exige cambiarla y reiniciar el HAL.
+- **`vendor.audio.feature.hifi_audio.enable` no es la causa.** Prueba temporal del 12-12-2026 (19:51–19:55),
+  con la propiedad en `true` y solo el HAL de audio reiniciado (`setprop ctl.restart vendor.audio-hal`;
+  el HAL registró `Feature HIFI_AUDIO is ENABLED`). Se corrió la «Lista corta» con ceros: vía privada a
+  44,1/96/192/384 kHz PCM_32 y AAudio I32 NONE a 96 kHz. **El ES9218 siguió en 16 bits / 48 kHz en
+  todas**; las rutas y los usecases no cambiaron (`compress-offload-playback2` en la vía privada,
+  `deep-buffer-playback` en AAudio), y el mezclador siguió sonando en los audífonos y en el altavoz.
+  Después la propiedad volvió a `false` (su valor de `/odm/etc/build.prop`) y se reinició el HAL.
+- **Por qué:** con HIFI_AUDIO activo, el HAL sí calcula un formato HiFi para la interfaz
+  (`platform_check_codec_backend_cfg`: 24 bits a 96 kHz; 24 bits a 192 kHz para 384 kHz; 48 kHz para
+  44,1 kHz por `napb not active - set non fractional rate`). Pero lo aplica al backend 0, **`SLIM_0_RX`**
+  (`SLIM_0_RX Format` y `SLIM_0_RX SampleRate`), mientras que los audífonos salen por **`TERT_MI2S_RX`**
+  (`hw_interface_table[9] = TERT_MI2S_RX`, ruta `headphones-hifi-dac`), que es la interfaz del ES9218.
+  Leído con tinymix (solo lectura) durante la corrida: `SLIM_0_RX` pasó a `S24_LE` a 48, 96 y 192 kHz;
+  **`TERT_MI2S_RX` se quedó todo el tiempo en `S16_LE` / `KHZ_48`**. Sin HIFI_AUDIO, las dos interfaces
+  quedan en `S16_LE` / `KHZ_48`. Tampoco está `persist.vendor.audio_hal.dsp_bit_width_enforce_mode`
+  (el HAL registra «DSP bitwidth feature is disabled»). El Quad DAC encendido
+  (`persist.vendor.audio.hifi.enabled = true`, `ess.mode = 2`) no cambia nada de esto.
+- **Conclusión para Core: en esta ROM, el G8 es un dispositivo de 16 bits / 48 kHz en cualquier ruta**
+  (mezclador, `direct_pcm` por la vía privada o por la pública, cualquier tasa y formato). La ruta
+  directa evita el mezclador de Android, pero el DSP convierte a 16 bits / 48 kHz antes del DAC.
 
 ## 2. LOW_LATENCY
 
@@ -305,9 +319,10 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
   vía privada (`android::AudioTrack` nativo), como Poweramp y Resonāda. Funciona en este Android 14
   con el esquema de memoria del experimento ([§ 1c](#1c-la-vía-privada-desde-la-sonda)); en PCM_16 a
   44,1 kHz no, por el HAL (usar 24 o 32 bits).
-- **`direct_pcm` no es bit-perfect hasta el DAC en esta ROM**: el DSP lo lleva a 16 bits / 48 kHz
-  ([§ 1e](#1e-lo-que-recibe-el-dac-16-bits--48-khz)). La ruta directa evita el mezclador de Android y
-  su remuestreo, pero no el del DSP.
+- **En esta ROM el G8 es un dispositivo de 16 bits / 48 kHz en cualquier ruta**
+  ([§ 1e](#1e-lo-que-recibe-el-dac-16-bits--48-khz)): `direct_pcm` no es bit-perfect hasta el DAC. La
+  ruta directa evita el mezclador de Android y su remuestreo, pero no el del DSP, y no hay propiedad que
+  lo cambie (`hifi_audio` configura `SLIM_0_RX`, no la interfaz del ES9218).
 - No usar LOW_LATENCY para la salida directa; no esperar EXCLUSIVE/MMAP.
 - Esperar ~1 s antes de reabrir una salida de más de 192 kHz, y reintentar ante `INVALID_STATE`.
 - AudioTrack no sirve para más de 192 kHz en Android 14.
@@ -319,8 +334,8 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 
 - Al oído: tono con fundido de 500 ms y solo ceros, para separar el clic del DAC o del amplificador
   de la señal (§ 1d).
-- Probar si `vendor.audio.feature.hifi_audio.enable = true` hace que el DAC siga la tasa y los bits del
-  stream (exige cambiar una propiedad y reiniciar el HAL; no hecho).
+- Que el HAL configure `TERT_MI2S_RX` (la interfaz del ES9218) en lugar de `SLIM_0_RX`: exigiría cambiar
+  la configuración del HAL (`audio_platform_info*.xml`), no una propiedad.
 - El experimento directo en el Motorola (Android 17 ya no tiene la versión antigua de `set()`).
 
 - Bluetooth y USB DAC.
