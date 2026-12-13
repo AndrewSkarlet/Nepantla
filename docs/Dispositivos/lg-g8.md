@@ -4,7 +4,8 @@ Conclusiones de las corridas de Nepantla Sonda 0.1.0 del 12-12-2026 en el LG G8 
 LineageOS 14 `lineage_alphaplus-userdebug 14 AP2A.240905.003`, API 34, plataforma `msmnile` / SM8150),
 con audífonos de cable (`WIRED_HEADPHONES`, «h2w», id 247) y con el altavoz.
 
-Todas las pruebas escriben silencio. Salvo que se diga otra cosa, son con nivel 3 (root):
+Todas las pruebas escriben silencio, salvo la prueba con señal de [§ 1d](#1d-prueba-con-señal), que se
+confirma en pantalla antes de sonar. Salvo que se diga otra cosa, son con nivel 3 (root):
 la ruta real sale del hilo de `dumpsys media.audio_flinger` capturado con el stream abierto
 (`pruebas[].hilo`), y el mixPort, de los outputs abiertos de `dumpsys media.audio_policy`
 (`hilo.mixPort`). El formato de los informes está en [docs/Sonda/Formato.md](../Sonda/Formato.md).
@@ -25,6 +26,7 @@ el último commit cuando se compiló; la columna «Código» dice qué commit co
 | 164146 | 1: «Audífonos + Quad DAC Normal», rápido · 2: «… Alta impedancia», rápido · 3: «… Alta impedancia», completo · 4: «… Aux con alta impedancia», rápido · 5: «… Aux con alta impedancia», completo | root | #15 (salvo el nombre de `Es9218 AUX_HARMONIC RIGHT`, corregido en #16) |
 | 175711 | Observar otra app, DAC en Aux: 1: Poweramp 44,1 kHz · 2: Poweramp 96 kHz · 3: Resonāda 44,1 kHz · 4: Resonāda 96 kHz | root | #19 |
 | 182120 | Observar otra app tras un reinicio: 1 y 2: Resonāda (48 kHz) | root | #19 |
+| 194210 | Experimento directo (`experimentoDirecto`, corrida 1): `android::AudioTrack` nativo con `DIRECT`, 14 combinaciones, solo ceros, audífonos, DAC en Aux | root | #25 |
 
 Los informes intermedios (161517, 162612, 163033, 163724) son el mismo informe 164146 guardado
 después de cada escenario.
@@ -33,8 +35,13 @@ después de cada escenario.
 
 **Resumen:** `direct_pcm` acepta PCM a la tasa del archivo (44,1, 48, 96 kHz…) si el cliente pide
 `AUDIO_OUTPUT_FLAG_DIRECT`, como hacen Poweramp y Resonāda (ver [§ 1b](#1b-apps-que-piden-audio_output_flag_direct)).
-Esa flag solo se puede pedir por una vía privada (`android::AudioTrack` nativo). **Con API pública
-(AAudio y AudioTrack) solo se llega a `direct_pcm` por encima de 192 kHz**; lo demás va al mezclador.
+Esa flag solo se puede pedir por una vía privada (`android::AudioTrack` nativo); la Sonda lo comprobó
+por esa misma vía ([§ 1c](#1c-la-vía-privada-desde-la-sonda)). **Con API pública (AAudio y AudioTrack)
+solo se llega a `direct_pcm` por encima de 192 kHz**; lo demás va al mezclador.
+
+**Pero el DAC recibe siempre 16 bits / 48 kHz** ([§ 1e](#1e-lo-que-recibe-el-dac-16-bits--48-khz)): la salida
+directa llega al HAL a la tasa del archivo, pero pasa por el DSP (`compress-offload-playback2`) y el
+DAC se configura a 16 bits / 48 kHz en todas las combinaciones probadas.
 
 Lo que sigue son las pruebas de la Sonda, todas con API pública. Modo completo: 192 combinaciones. AAudio pide tasa × formato × sharing × performance;
 AudioTrack, tasa × encoding, con y sin `setPreferredDevice`. Las dos pruebas completas con el DAC
@@ -96,6 +103,79 @@ Comparación a 96 kHz con la Sonda (164146 esc. 5): mismo formato, máscara, tas
 y sesión normal; cambia la flag pedida (Poweramp `DIRECT`; AAudio NONE ninguna; AudioTrack
 `DEEP_BUFFER` por el ahorro de energía automático con búfer ≥ 100 ms) y el content type (UNKNOWN
 contra MUSIC). Poweramp va a `direct_pcm` a 96 kHz; la Sonda, a `deep_buffer` a 48 kHz.
+
+## 1c. La vía privada desde la Sonda
+
+El experimento directo de la Sonda (#24–#25) abre un `android::AudioTrack` nativo con
+`AUDIO_OUTPUT_FLAG_DIRECT`, stream MUSIC y estéreo, en un proceso aislado, escribiendo ceros. Solo
+funciona en Android 14 (la versión antigua de `AudioTrack::set()` sigue en `libaudioclient`). Cómo
+crea y libera el objeto sin mezclar allocators: [Formato.md, Experimento directo](../Sonda/Formato.md#experimento-directo).
+
+194210, corrida 1 (audífonos, DAC en Aux). En todas: `set()` y `start()` = 0, strongCount 1 → 1,
+cierre `liberado`, audioserver 1166 → 1166, hilo fuera de standby al capturar.
+
+| Pedido | Hilo | mixPort | HAL (hilo) | Flags del cliente | Frames escritos del hilo | DAC |
+|---|---|---|---|---|---|---|
+| 44,1 kHz PCM_32 | DIRECT | `direct_pcm` | 44100 PCM_32 | `00000001` | 14 208 | 16 bits / 48 kHz |
+| 44,1 kHz PCM_24_PACKED | DIRECT | `direct_pcm` | 44100 PCM_24_PACKED | `00000001` | 14 208 | 16 / 48 |
+| 48 kHz PCM_32 | DIRECT | `direct_pcm` | 48000 PCM_32 | `00000001` | 15 360 | 16 / 48 |
+| 48 kHz PCM_24_PACKED | DIRECT | `direct_pcm` | 48000 PCM_24_PACKED | `00000001` | 19 200 | 16 / 48 |
+| 96 kHz PCM_32 | DIRECT | `direct_pcm` | 96000 PCM_32 | `00000001` | 38 400 | 16 / 48 |
+| 96 kHz PCM_24_PACKED | DIRECT | `direct_pcm`¹ | 96000 PCM_24_PACKED | `00000001`¹ | 30 720 | 16 / 48 |
+| **44,1 kHz PCM_16** | **MIXER** | **`primary output`** | **48000 PCM_16** | **`00000000`** | (mezclador) | 16 / 48 |
+| 48 kHz PCM_16 | DIRECT | `direct_pcm` | 48000 PCM_16 | `00000001` | 19 200 | 16 / 48 |
+| 96 kHz FLOAT | DIRECT | `direct_pcm` | 96000 PCM_FLOAT | `00000001` | 30 720 | 16 / 48 |
+| 176,4 kHz PCM_32 | DIRECT | `direct_pcm` (no `dop`) | 176400 PCM_32 | `00000001` | 70 560 | 16 / 48 |
+| 352,8 kHz PCM_32 | DIRECT | `direct_pcm` | 352800 PCM_32 | `00000001` | 112 896 | 16 / 48 |
+| 384 kHz PCM_32 | DIRECT | `direct_pcm` | 384000 PCM_32 | `00000001` | 122 880 | 16 / 48 |
+| 44,1 kHz PCM_32, atributos MEDIA/MUSIC | DIRECT | `direct_pcm` | 44100 PCM_32 | `00000001` | 14 208 | 16 / 48 |
+| 96 kHz PCM_32, atributos MEDIA/MUSIC | DIRECT | `direct_pcm` | 96000 PCM_32 | `00000001` | 30 720 | 16 / 48 |
+
+¹ En 194210 el dumpsys de esa prueba tardó más de 2 s (`captura.completo: false`) y no trae la parte
+de audio_policy; la misma combinación dio `direct_pcm` y `00000001` en la corrida de las 19:20 (no
+guardada en Descargas). Las demás filas coinciden en las dos corridas.
+
+- **La flag `DIRECT` basta**: con ella, `direct_pcm` abre a la tasa y el formato pedidos de 44,1 a
+  384 kHz, igual que Poweramp. Los atributos MEDIA/MUSIC no cambian nada.
+- **`dop` no gana a 176,4 kHz**: también va a `direct_pcm`.
+- **44,1 kHz PCM_16 no va directo**: AudioFlinger abre la salida con flags `0x10001` (no `0x1`), el HAL
+  responde `Unsupported sampling rate 44100 for Incall Music` (−22) y Android quita `DIRECT` y la manda
+  al mezclador de 48 kHz (`createTrack_l(): mismatch between requested flags (00000001) and output flags
+  (00000006)`). El HAL de Qualcomm tiene `vendor.audio.feature.incall_music.enable = true` y lee el bit
+  `0x10000` como Incall Music; no sé qué agrega ese bit solo en este caso (a 48 kHz PCM_16 pide `0x1`).
+  Para la salida directa a 44,1 kHz hay que usar PCM_24_PACKED, PCM_32 o FLOAT.
+
+## 1d. Prueba con señal
+
+Tono de 1 kHz a −40 dBFS durante 2 s, solo a 44,1 kHz PCM_32 por la vía directa, con aviso antes de
+sonar. Primera versión (#24d, fundido de 50 ms): la Sonda entregó los 88 200 frames con pico
+21 474 700 (esperado 21 474 836, −40,0 dBFS), y la envolvente calculada con la misma fórmula sube de
+−73 dBFS en los primeros 5 ms a −40 dBFS a los 50 ms. Al oído **no se notó el fundido y hubo un clic
+al inicio y al final**. Pendiente: la versión con fundido de 500 ms entre 500 ms de ceros (#24e), con
+la envolvente medida sobre lo que se entrega a `write()`, y la prueba de solo ceros para saber si el
+clic es del DAC o del amplificador ([§ 6](#6-quad-dac-ess)).
+
+**Comparar con lo que recibió el HAL no es posible en esta ROM: no tiene el tee sink de AudioFlinger**
+(`audioserver` se compiló sin `NBAIO_Tee`; BufLog no tiene escrituras compiladas; no existe una
+propiedad que lo encienda; `/data/misc/audioserver` está vacío). Activarlo exigiría recompilar
+audioserver. En el informe: `tono.comparacionHal: "sin_datos"`.
+
+## 1e. Lo que recibe el DAC: 16 bits / 48 kHz
+
+Del registro de logcat de cada prueba (`pruebas[].hal`, 194210):
+
+- **Toda salida directa usa el usecase `compress-offload-playback2`** del HAL de Qualcomm: el PCM
+  pasa por el DSP (ADSP), con 62 ms de retardo fijo (`audio_extn_utils_compress_get_dsp_latency`).
+  El mezclador (44,1 kHz PCM_16) usa `low-latency-playback`.
+- **El DAC se configura a 16 bits / 48 kHz en las 14 combinaciones** (`es9218_pcm_hw_params(): bps : 16
+  , rate : 48000`, interfaz `TERT_MI2S_RX`), también a 96, 176,4, 352,8 y 384 kHz en 32 bits. El DSP
+  convierte la tasa y recorta a 16 bits antes del DAC.
+- Causa probable: `vendor.audio.feature.hifi_audio.enable = false`. Es la función HIFI_AUDIO del HAL
+  de Qualcomm, que deja que la interfaz del DAC siga la tasa y los bits del stream; sin ella el HAL
+  usa 16 bits / 48 kHz. Tampoco está `persist.vendor.audio_hal.dsp_bit_width_enforce_mode`
+  (el HAL registra «DSP bitwidth feature is disabled»). Con el Quad DAC encendido
+  (`persist.vendor.audio.hifi.enabled = true`, `ess.mode = 2`) sigue igual. No cambié ninguna
+  propiedad; comprobarlo exige cambiarla y reiniciar el HAL.
 
 ## 2. LOW_LATENCY
 
@@ -172,6 +252,14 @@ política; `dop` queda como un segundo DIRECT a 176,4/352,8 kHz en 32 bits que `
   `Es9218 Bypass` **se queda en On** siempre: no indica si el ESS está en uso. `HiFi Function`
   sigue en Off y `RX HPH Mode` en `CLS_H_HIFI`.
 
+- **Tiempos del ESS** (194210, `pruebas[].hal.tiemposMs`, desde el `set()` de la Sonda): el HAL
+  arranca el stream a los 140–155 ms; el ESS pasa de `BYPASS` a `HIFI` entre 20 y 45 ms después
+  (con un reset por GPIO, `es9218_reset_gpio_H/L`), recibe el formato y se quita el mute unos 40 ms
+  después (unos 70–85 ms tras el arranque del HAL). Al cerrar, el HAL hace standby, el ESS se mutea y se
+  apaga entre 280 y 400 ms después de que la Sonda cierra, y unos 2 s más tarde pasa de `HIFI` a
+  `LPB` (`es9218p_sabre_hifi2lpb`). Si se oye un clic al abrir o cerrar sin señal, viene de estas
+  transiciones, no de lo que escribe la app (pendiente de confirmar al oído, § 1d).
+
 ### Modos del DAC
 
 | Modo (ajustes de la ROM) | `persist.vendor.audio.ess.mode` | `Es9018 HEADSET TYPE` (tinymix) | Informe |
@@ -214,7 +302,12 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 - Salida directa en el G8 **con API pública** = **AAudio, performance NONE, 352,8 o 384 kHz,
   FLOAT / I24_PACKED / I32**. Todo lo demás pasa por el mezclador a 48 kHz.
 - A la tasa del archivo (44,1, 48, 96 kHz…) solo se llega pidiendo `AUDIO_OUTPUT_FLAG_DIRECT` por la
-  vía privada (`android::AudioTrack` nativo), como Poweramp y Resonāda.
+  vía privada (`android::AudioTrack` nativo), como Poweramp y Resonāda. Funciona en este Android 14
+  con el esquema de memoria del experimento ([§ 1c](#1c-la-vía-privada-desde-la-sonda)); en PCM_16 a
+  44,1 kHz no, por el HAL (usar 24 o 32 bits).
+- **`direct_pcm` no es bit-perfect hasta el DAC en esta ROM**: el DSP lo lleva a 16 bits / 48 kHz
+  ([§ 1e](#1e-lo-que-recibe-el-dac-16-bits--48-khz)). La ruta directa evita el mezclador de Android y
+  su remuestreo, pero no el del DSP.
 - No usar LOW_LATENCY para la salida directa; no esperar EXCLUSIVE/MMAP.
 - Esperar ~1 s antes de reabrir una salida de más de 192 kHz, y reintentar ante `INVALID_STATE`.
 - AudioTrack no sirve para más de 192 kHz en Android 14.
@@ -223,6 +316,12 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 - Tras un reinicio, el modo del DAC puede no estar aplicado aunque la propiedad lo diga.
 
 ## Pendiente
+
+- Al oído: tono con fundido de 500 ms y solo ceros, para separar el clic del DAC o del amplificador
+  de la señal (§ 1d).
+- Probar si `vendor.audio.feature.hifi_audio.enable = true` hace que el DAC siga la tasa y los bits del
+  stream (exige cambiar una propiedad y reiniciar el HAL; no hecho).
+- El experimento directo en el Motorola (Android 17 ya no tiene la versión antigua de `set()`).
 
 - Bluetooth y USB DAC.
 - Repetir con la ROM de fábrica de LG (la flag `DOP` y `hifi_playback` podrían comportarse distinto).
