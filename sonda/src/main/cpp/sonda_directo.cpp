@@ -2,8 +2,8 @@
 // Solo se carga en el proceso aislado ":directo". Solo Android 14 (API 34).
 //
 // SEGURIDAD: se escriben ceros (silencio). La única excepción es la prueba de señal, que el usuario
-// confirma en pantalla antes de sonar: un tono de 1 kHz a −40 dBFS durante 2 s, con fundido de entrada y
-// salida, solo en PCM_32 estéreo; después, ceros otra vez. No se toca el volumen.
+// confirma en pantalla antes de sonar: ceros, un tono de 1 kHz a −40 dBFS durante 2 s con fundido coseno de
+// entrada y salida, y ceros otra vez; solo en PCM_32 estéreo. No se toca el volumen.
 //
 // MEMORIA (sin mezclar allocators):
 //  - La memoria del AudioTrack la reserva el operator new DEL SISTEMA (_Znwm de /system/lib64/libc++.so),
@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <time.h>
 #include <thread>
 #include <sys/types.h>
 
@@ -93,14 +94,27 @@ struct Pista {
     bool tono = false;
     uint32_t tasa = 0;
     int bytesFrame = 0;
+    int64_t framesFundido = 0;
+    int64_t framesAntes = 0;    // ceros antes del tono
+    int64_t framesDespues = 0;  // ceros después del tono
     std::atomic<int64_t> framesTono{0};  // frames del tono ya aceptados por write()
     std::atomic<int32_t> pico{0};        // |muestra| máxima escrita
+    // Envolvente medida sobre lo que se entrega a write(): pico por décimo del fundido, al inicio y al final
+    std::atomic<int32_t> envolvente[20];
+    // Tiempos (ms desde start()) en que write() aceptó el final de cada tramo
+    int64_t inicioEpochMs = 0;
+    std::atomic<int64_t> msFinAntes{-1}, msFinTono{-1}, msFinDespues{-1};
 };
 
 constexpr double TONO_HZ = 1000.0;
 constexpr double TONO_DBFS = -40.0;
 constexpr double TONO_S = 2.0;
-constexpr double FUNDIDO_S = 0.05;
+
+int64_t ahoraMs(clockid_t reloj) {
+    timespec ts{};
+    clock_gettime(reloj, &ts);
+    return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+}
 
 // Escribe todo [bytes] (write bloqueante puede aceptar menos si se detiene). false si se detuvo o falló.
 bool escribirTodo(Pista* t, const char* datos, size_t bytes) {
@@ -116,12 +130,12 @@ bool escribirTodo(Pista* t, const char* datos, size_t bytes) {
     return true;
 }
 
-// Frame [n] del tono como PCM_32, con fundido coseno de entrada y salida.
-int32_t muestraTono(int64_t n, int64_t total, uint32_t tasa) {
+// Frame [n] del tono como PCM_32, con fundido coseno de entrada y salida de [fundido] frames.
+int32_t muestraTono(int64_t n, int64_t total, uint32_t tasa, int64_t fundido) {
     const double amplitud = std::pow(10.0, TONO_DBFS / 20.0);  // 0,01 de escala completa
-    const int64_t fundido = static_cast<int64_t>(FUNDIDO_S * tasa);
     double env = 1.0;
-    if (n < fundido) env = 0.5 * (1.0 - std::cos(M_PI * static_cast<double>(n) / fundido));
+    if (fundido <= 0) env = 1.0;
+    else if (n < fundido) env = 0.5 * (1.0 - std::cos(M_PI * static_cast<double>(n) / fundido));
     else if (n >= total - fundido) env = 0.5 * (1.0 - std::cos(M_PI * static_cast<double>(total - 1 - n) / fundido));
     const double v = amplitud * env * std::sin(2.0 * M_PI * TONO_HZ * static_cast<double>(n) / tasa);
     return static_cast<int32_t>(std::lround(v * 2147483647.0));
@@ -199,30 +213,61 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_abrir(JNIEnv* env, jobject
 
 JNIEXPORT jint JNICALL
 Java_com_project_nepantla_sonda_directo_NativoDirecto_iniciar(JNIEnv*, jobject, jlong handle, jboolean tono, jint tasa,
-                                                              jint bytesFrame) {
+                                                              jint bytesFrame, jint fundidoMs, jint cerosAntesMs,
+                                                              jint cerosDespuesMs) {
     auto* t = reinterpret_cast<Pista*>(handle);
     // El tono solo existe para PCM_32 estéreo (8 bytes por frame)
     if (tono && bytesFrame != 8) return -22;
+    if (fundidoMs < 0 || fundidoMs > 1000 || cerosAntesMs < 0 || cerosAntesMs > 1000 || cerosDespuesMs < 0 ||
+        cerosDespuesMs > 1000) return -22;
     t->tono = tono;
     t->tasa = static_cast<uint32_t>(tasa);
     t->bytesFrame = bytesFrame;
+    t->framesFundido = static_cast<int64_t>(fundidoMs) * tasa / 1000;
+    t->framesAntes = static_cast<int64_t>(cerosAntesMs) * tasa / 1000;
+    t->framesDespues = static_cast<int64_t>(cerosDespuesMs) * tasa / 1000;
+    for (auto& e : t->envolvente) e = 0;
+    t->inicioEpochMs = ahoraMs(CLOCK_REALTIME);
+    const int64_t inicio = ahoraMs(CLOCK_MONOTONIC);
     int32_t estado = g.start(t->obj);
     if (estado != 0) return estado;
     t->iniciado = true;
-    t->escritor = std::thread([t] {
+    t->escritor = std::thread([t, inicio] {
         bool sigue = true;
+        auto ms = [inicio] { return ahoraMs(CLOCK_MONOTONIC) - inicio; };
+        // Escribe [frames] frames de ceros exactos
+        auto ceros = [t](int64_t frames) {
+            const int64_t porBloque = static_cast<int64_t>(t->bytesCeros) / t->bytesFrame;
+            for (int64_t n = 0; n < frames;) {
+                const int64_t k = std::min<int64_t>(porBloque, frames - n);
+                if (!escribirTodo(t, static_cast<const char*>(t->ceros), static_cast<size_t>(k * t->bytesFrame))) return false;
+                n += k;
+            }
+            return true;
+        };
         if (t->tono) {
+            sigue = ceros(t->framesAntes);
+            if (sigue) t->msFinAntes = ms();
             const int64_t total = static_cast<int64_t>(TONO_S * t->tasa);
+            const int64_t f = t->framesFundido;
+            const int64_t decimo = std::max<int64_t>(1, f / 10);
             const size_t bloque = 4096;
             int32_t buf[bloque * 2];
             for (int64_t n = 0; n < total && sigue;) {
                 const size_t k = static_cast<size_t>(std::min<int64_t>(bloque, total - n));
                 int32_t pico = t->pico.load();
                 for (size_t i = 0; i < k; i++) {
-                    int32_t v = muestraTono(n + static_cast<int64_t>(i), total, t->tasa);
+                    const int64_t m = n + static_cast<int64_t>(i);
+                    int32_t v = muestraTono(m, total, t->tasa, f);
                     buf[2 * i] = v;
                     buf[2 * i + 1] = v;
-                    pico = std::max(pico, v < 0 ? -v : v);
+                    const int32_t a = v < 0 ? -v : v;
+                    pico = std::max(pico, a);
+                    // Envolvente medida sobre el búfer que va a write()
+                    int idx = -1;
+                    if (f > 0 && m < 10 * decimo) idx = static_cast<int>(m / decimo);
+                    else if (f > 0 && m >= total - 10 * decimo) idx = 10 + static_cast<int>((m - (total - 10 * decimo)) / decimo);
+                    if (idx >= 0 && idx < 20 && a > t->envolvente[idx].load()) t->envolvente[idx] = a;
                 }
                 t->pico = pico;
                 sigue = escribirTodo(t, reinterpret_cast<const char*>(buf), k * 8);
@@ -231,6 +276,9 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_iniciar(JNIEnv*, jobject, 
                     t->framesTono = n;
                 }
             }
+            if (sigue) t->msFinTono = ms();
+            if (sigue) sigue = ceros(t->framesDespues);
+            if (sigue) t->msFinDespues = ms();
         }
         // Después del tono (o siempre, sin tono): silencio hasta que se pida parar
         while (sigue && !t->parar.load()) {
@@ -251,6 +299,19 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_info(JNIEnv* env, jobject,
     auto* t = reinterpret_cast<Pista*>(handle);
     return arreglo(env, {g.rate(t->obj), g.output(t->obj), g.count(t->rb), t->escritos.load(), t->ultimo.load(),
                          t->framesTono.load(), t->pico.load()});
+}
+
+// [inicioEpochMs, msFinAntes, msFinTono, msFinDespues, framesFundido, envolvente×20]
+JNIEXPORT jlongArray JNICALL
+Java_com_project_nepantla_sonda_directo_NativoDirecto_detalleTono(JNIEnv* env, jobject, jlong handle) {
+    auto* t = reinterpret_cast<Pista*>(handle);
+    jlong v[25];
+    v[0] = t->inicioEpochMs; v[1] = t->msFinAntes.load(); v[2] = t->msFinTono.load(); v[3] = t->msFinDespues.load();
+    v[4] = t->framesFundido;
+    for (int i = 0; i < 20; i++) v[5 + i] = t->envolvente[i].load();
+    jlongArray a = env->NewLongArray(25);
+    env->SetLongArrayRegion(a, 0, 25, v);
+    return a;
 }
 
 // [cierre (0 = liberado, 1 = fuga: el hilo no terminó y no se hizo decStrong), strongCount antes de decStrong, bytes escritos]

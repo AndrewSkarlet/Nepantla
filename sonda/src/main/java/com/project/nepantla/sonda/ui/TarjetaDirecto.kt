@@ -44,7 +44,7 @@ fun TarjetaDirecto() {
     var resultado by remember { mutableStateOf<JSONObject?>(null) }
     var corrida by remember { mutableStateOf<JSONObject?>(null) }
     var progreso by remember { mutableStateOf("") }
-    var confirmarTono by remember { mutableStateOf(false) }
+    var confirmar by remember { mutableStateOf<ExperimentoDirecto.Prueba?>(null) }
 
     fun correr(pruebas: List<ExperimentoDirecto.Prueba>) {
         trabajando = true
@@ -90,26 +90,34 @@ fun TarjetaDirecto() {
                         }
                     }
                     Text("Solo ceros; cada stream vive 3 s como máximo, en un proceso aparte.", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(enabled = !trabajando, onClick = { confirmarTono = true }) {
-                        Text("Prueba con señal: tono 1 kHz −40 dBFS (44,1 kHz PCM_32)")
+                    val tono = ExperimentoDirecto.TONO
+                    OutlinedButton(enabled = !trabajando, onClick = { confirmar = tono }) {
+                        Text("Prueba con señal: tono 1 kHz −40 dBFS, fundido ${tono.fundidoMs} ms (44,1 kHz PCM_32)")
                     }
-                    if (confirmarTono) {
+                    OutlinedButton(enabled = !trabajando, onClick = { confirmar = ExperimentoDirecto.ESCUCHAR_CEROS }) {
+                        Text("Escuchar solo ceros (44,1 kHz PCM_32)")
+                    }
+                    confirmar?.let { p ->
                         AlertDialog(
-                            onDismissRequest = { confirmarTono = false },
-                            title = { Text("Prueba con señal") },
+                            onDismissRequest = { confirmar = null },
+                            title = { Text(if (p.tono) "Prueba con señal" else "Escuchar solo ceros") },
                             text = {
                                 Text(
                                     "Baja el volumen y quítate los audífonos de los oídos.\n\n" +
-                                        "Va a sonar un tono de 1 kHz a −40 dBFS durante 2 s, con fundido de entrada y salida, " +
-                                        "por la vía directa a 44,1 kHz PCM_32. La Sonda no cambia el volumen."
+                                        (if (p.tono) {
+                                            "Van a sonar ${p.cerosAntesMs} ms de silencio, un tono de 1 kHz a −40 dBFS durante 2 s " +
+                                                "con fundido de ${p.fundidoMs} ms a la entrada y a la salida, y ${p.cerosDespuesMs} ms de silencio, " +
+                                                "por la vía directa a 44,1 kHz PCM_32."
+                                        } else {
+                                            "Se abre la vía directa a 44,1 kHz PCM_32 escribiendo solo ceros (sin señal). " +
+                                                "Si se oye un clic, viene del DAC o del amplificador al abrir o cerrar la salida."
+                                        }) + " La Sonda no cambia el volumen."
                                 )
                             },
                             confirmButton = {
-                                TextButton(onClick = { confirmarTono = false; correr(listOf(ExperimentoDirecto.TONO)) }) {
-                                    Text("Listo, reproducir")
-                                }
+                                TextButton(onClick = { confirmar = null; correr(listOf(p)) }) { Text("Listo, reproducir") }
                             },
-                            dismissButton = { TextButton(onClick = { confirmarTono = false }) { Text("Cancelar") } },
+                            dismissButton = { TextButton(onClick = { confirmar = null }) { Text("Cancelar") } },
                         )
                     }
                 }

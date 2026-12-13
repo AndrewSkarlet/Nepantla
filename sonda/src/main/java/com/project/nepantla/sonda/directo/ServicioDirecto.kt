@@ -103,12 +103,17 @@ class ServicioDirecto : Service() {
             return r.put("resultado", "error").put("error", "AudioTrack::set() = $estadoSet").put("cierreDetalle", cerrarPista("fallo_set"))
         }
         val tono = datos.getBoolean("tono")
-        val estadoStart = NativoDirecto.iniciar(handle, tono, datos.getInt("tasa"), datos.getInt("bytesFrame"))
+        val estadoStart = NativoDirecto.iniciar(
+            handle, tono, datos.getInt("tasa"), datos.getInt("bytesFrame"),
+            datos.getInt("fundidoMs"), datos.getInt("cerosAntesMs"), datos.getInt("cerosDespuesMs"),
+        )
         if (estadoStart != 0) {
             return r.put("resultado", "error").put("error", "AudioTrack::start() = $estadoStart").put("cierreDetalle", cerrarPista("fallo_start"))
         }
         iniciado = true
-        manejador.postDelayed(cierreAutomatico, TOPE_ABIERTO_MS)
+        // Con tono, el tope sube a lo que dura la señal más margen (nunca más de TOPE_ABIERTO_TONO_MS)
+        val tope = if (tono) datos.getLong("topeMs", TOPE_ABIERTO_MS).coerceIn(TOPE_ABIERTO_MS, TOPE_ABIERTO_TONO_MS) else TOPE_ABIERTO_MS
+        manejador.postDelayed(cierreAutomatico, tope)
         val i = NativoDirecto.info(handle)
         return r.put("resultado", "abierto").put("tasa", i[0]).put("output", i[1]).put("strongCount", i[2])
     }
@@ -120,6 +125,7 @@ class ServicioDirecto : Service() {
         manejador.removeCallbacks(cierreAutomatico)
         // getSampleRate/getOutput solo si el track arrancó
         val info = if (iniciado) NativoDirecto.info(handle) else LongArray(7)
+        val detalle = if (iniciado) NativoDirecto.detalleTono(handle) else LongArray(25)
         val c = NativoDirecto.cerrar(handle, TOPE_JOIN_MS)
         val abiertoMs = (System.nanoTime() - abiertoEn) / 1_000_000
         handle = 0L
@@ -128,6 +134,10 @@ class ServicioDirecto : Service() {
             .put("strongCountAntesDecStrong", c[1]).put("bytesEscritos", c[2])
             .put("tasaAlCerrar", info[0]).put("outputAlCerrar", info[1]).put("abiertoMs", abiertoMs)
             .put("framesTono", info[5]).put("picoTono", info[6])
+            .put("inicioEpochMs", detalle[0]).put("msFinCerosAntes", detalle[1]).put("msFinTono", detalle[2])
+            .put("msFinCerosDespues", detalle[3]).put("framesFundido", detalle[4])
+            .put("envolventeInicio", org.json.JSONArray((5 until 15).map { detalle[it] }))
+            .put("envolventeFinal", org.json.JSONArray((15 until 25).map { detalle[it] }))
             .also { cierre = it }
     }
 
@@ -146,6 +156,8 @@ class ServicioDirecto : Service() {
         /** Ningún stream de la vía privada vive más de esto. */
         const val TOPE_ABIERTO_MS = 3_000L
         const val TOPE_JOIN_MS = 1_000
+        /** Solo la prueba con señal: ceros + tono + ceros (3 s) más margen. */
+        const val TOPE_ABIERTO_TONO_MS = 4_000L
         private const val LIBMEDIA_JNI = "/system/lib64/libmedia_jni.so"
         const val CLAVE_JSON = "json"
         const val SUFIJO_PROCESO = ":directo"

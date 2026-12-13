@@ -15,8 +15,14 @@ object NativoDirecto {
         dispositivo: Int, conAtributos: Boolean, tamanoObjeto: Int, desplazamientoVtable: Int,
     ): LongArray
 
-    /** Con [tono] (solo PCM_32 estéreo): 1 kHz a −40 dBFS, 2 s con fundidos, luego ceros. Sin tono: ceros. */
-    external fun iniciar(handle: Long, tono: Boolean, tasa: Int, bytesFrame: Int): Int
+    /**
+     * Con [tono] (solo PCM_32 estéreo): [cerosAntesMs] de ceros, 1 kHz a −40 dBFS durante 2 s con fundido coseno de
+     * [fundidoMs] a la entrada y a la salida, [cerosDespuesMs] de ceros y luego ceros hasta cerrar. Sin tono: ceros.
+     */
+    external fun iniciar(handle: Long, tono: Boolean, tasa: Int, bytesFrame: Int, fundidoMs: Int, cerosAntesMs: Int, cerosDespuesMs: Int): Int
+
+    /** [inicioEpochMs, msFinAntes, msFinTono, msFinDespues, framesFundido, envolvente×20 (10 al inicio, 10 al final)] */
+    external fun detalleTono(handle: Long): LongArray
 
     /** [tasa, output, strongCount, bytesEscritos, últimoWrite, framesTono, pico] */
     external fun info(handle: Long): LongArray
