@@ -1,0 +1,44 @@
+--- a/hal/msm8974/platform.h
++++ b/hal/msm8974/platform.h
+@@ -361,6 +361,8 @@
+     HDMI_RX_BACKEND,
+     DISP_PORT_RX_BACKEND,
+     DISP_PORT1_RX_BACKEND,
++    /* LGE Quad DAC: ES9218P on TERT_MI2S_RX (backend tag set by the LGE amplifier plugin) */
++    TERT_MI2S_RX_BACKEND,
+     USB_AUDIO_RX_BACKEND,
+     CALL_PROXY_RX_BACKEND,
+     MAX_RX_CODEC_BACKENDS = USB_AUDIO_RX_BACKEND,
+--- a/hal/msm8974/platform.c
++++ b/hal/msm8974/platform.c
+@@ -3947,6 +3947,13 @@
+     my_data->current_backend_cfg[DISP_PORT1_RX_BACKEND].channels_mixer_ctl =
+         strdup("Display Port1 RX Channels");
+ 
++    my_data->current_backend_cfg[TERT_MI2S_RX_BACKEND].bitwidth_mixer_ctl =
++        strdup("TERT_MI2S_RX Format");
++    my_data->current_backend_cfg[TERT_MI2S_RX_BACKEND].samplerate_mixer_ctl =
++        strdup("TERT_MI2S_RX SampleRate");
++    my_data->current_backend_cfg[TERT_MI2S_RX_BACKEND].channels_mixer_ctl =
++        strdup("TERT_MI2S_RX Channels");
++
+     my_data->current_backend_cfg[USB_AUDIO_RX_BACKEND].bitwidth_mixer_ctl =
+         strdup("USB_AUDIO_RX Format");
+     my_data->current_backend_cfg[USB_AUDIO_RX_BACKEND].samplerate_mixer_ctl =
+@@ -5307,6 +5314,8 @@
+                         port = USB_AUDIO_RX_BACKEND;
+                 else if (strcmp(backend_tag_table[snd_device], "call-proxy") == 0)
+                         port = CALL_PROXY_RX_BACKEND;
++                else if (strcmp(backend_tag_table[snd_device], "TERT_MI2S_RX") == 0)
++                        port = TERT_MI2S_RX_BACKEND;
+                 else if (strncmp(backend_tag_table[snd_device], "headphones-and-haptics",
+                             sizeof("headphones-and-haptics")) == 0)
+                         port = HEADPHONE_BACKEND;
+@@ -10025,6 +10034,7 @@
+         if ((sample_rate % OUTPUT_SAMPLING_RATE_44100 == 0 &&
+              backend_idx != HEADPHONE_44_1_BACKEND &&
+              backend_idx != HEADPHONE_BACKEND &&
++             backend_idx != TERT_MI2S_RX_BACKEND &&
+              backend_idx != USB_AUDIO_RX_BACKEND) ||
+             sample_rate < OUTPUT_SAMPLING_RATE_44100) {
+             sample_rate = CODEC_BACKEND_DEFAULT_SAMPLE_RATE;
