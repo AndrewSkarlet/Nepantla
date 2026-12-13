@@ -151,9 +151,10 @@ Tono de 1 kHz a −40 dBFS durante 2 s, solo a 44,1 kHz PCM_32 por la vía direc
 sonar. Primera versión (#24d, fundido de 50 ms): la Sonda entregó los 88 200 frames con pico
 21 474 700 (esperado 21 474 836, −40,0 dBFS), y la envolvente calculada con la misma fórmula sube de
 −73 dBFS en los primeros 5 ms a −40 dBFS a los 50 ms. Al oído **no se notó el fundido y hubo un clic
-al inicio y al final**. Pendiente: la versión con fundido de 500 ms entre 500 ms de ceros (#24e), con
-la envolvente medida sobre lo que se entrega a `write()`, y la prueba de solo ceros para saber si el
-clic es del DAC o del amplificador ([§ 6](#6-quad-dac-ess)).
+al inicio y al final**. Con la versión de #24e (fundido de 500 ms entre 500 ms de ceros) **el fundido se
+nota al inicio y al final y suena bien**; la envolvente medida sobre lo que se entrega a `write()` sube de
+−72 a −40 dBFS en pasos de 50 ms. Falta la prueba de solo ceros al oído, para saber si el clic es del DAC o
+del amplificador ([§ 6](#6-quad-dac-ess)).
 
 **Comparar con lo que recibió el HAL no es posible en esta ROM: no tiene el tee sink de AudioFlinger**
 (`audioserver` se compiló sin `NBAIO_Tee`; BufLog no tiene escrituras compiladas; no existe una
@@ -366,14 +367,31 @@ abren (`INVALID_STATE`) y AudioTrack no pasa de 192 kHz.
 
 ## Pendiente
 
-- Al oído: tono con fundido de 500 ms y solo ceros, para separar el clic del DAC o del amplificador
-  de la señal (§ 1d).
-- Prueba B (`native_audio_mode`), con la lectura del ES9218.
-- Que el formato de `TERT_MI2S_RX` siga al stream: el HAL de CAF no puede (no conoce esa interfaz); fijarlo
-  en `mixer_paths` funciona pero a una tasa fija ([§ 1f](#1f-la-interfaz-del-es9218-tert_mi2s_rx)).
-- DoP al ES9218: el driver lo soporta (`Es9018 Dop` = 64/128), pero en esta ROM nadie lo activa y la ruta
-  de LG (`dop-playback TERT_TDM_RX_0`, «Gen Compr») no la conoce el HAL.
+- Al oído, solo ceros: si se oye clic al abrir y unos 2 s después de cerrar (§ 1d, § 6).
 - El experimento directo en el Motorola (Android 17 ya no tiene la versión antigua de `set()`).
-
 - Bluetooth y USB DAC.
 - Repetir con la ROM de fábrica de LG (la flag `DOP` y `hifi_playback` podrían comportarse distinto).
+
+## Pendiente para DAP OS
+
+- **Dos parches al HAL de audio del G8** (`/vendor/lib/hw/audio.primary.msmnile.so`, código de
+  `LineageOS/android_hardware_qcom_audio`, rama `lineage-21.0-caf-sm8150`), que van juntos porque los dos
+  enseñan al HAL de CAF las interfaces del ES9218P que hoy solo conocía el HAL de LG:
+  1. **Backend `TERT_MI2S_RX` (tasa por canción):** [parches/hal-tert-mi2s-backend.patch](parches/hal-tert-mi2s-backend.md)
+     (escrito, sin compilar). Con él, el HAL escribiría bits y tasa del stream en `TERT_MI2S_RX` en vez de en
+     `SLIM_0_RX`, y `native_audio_mode` tendría efecto para la familia de 44,1 kHz. Probado con binds de
+     `mixer_paths`: el kernel acepta el bus a 24 bits y 44,1/48/96/192 kHz ([§ 1f](#1f-la-interfaz-del-es9218-tert_mi2s_rx));
+     `TERT_MI2S_RX` no tiene 352,8 kHz. La prueba B (`native_audio_mode` solo) quedó descartada: sin este
+     parche no llega al ES9218P.
+  2. **Usecase `dop-playback` por `TERT_TDM_RX_0` (DoP):** ver [experimento-dop-g8.md](experimento-dop-g8.md#pendiente-de-dap-os-dop-por-tert_tdm_rx_0).
+     Por `TERT_MI2S_RX` está descartado (en DoP el ES9218P pasa a `MASTER_MODE` y el SoC ya es maestro:
+     contienda de reloj), y la Sonda lo rechaza (#37). Por `TERT_TDM_RX_0` el device tree ya declara reloj
+     externo (sin dtbo); faltan en el HAL el usecase, los dispositivos `…_HIFI_DACDOP`, `Es9018 Dop` y la
+     tasa del TDM. La Sonda conserva el generador DoP64 y la lectura de `DOP_VALID` (#72 [3]) para probarlo.
+
+  Los dos exigen compilar e instalar un binario del sistema (por ejemplo con un módulo de Magisk) y
+  reiniciar el teléfono después de cada prueba, porque `TERT_MI2S_RX Format` queda pegado hasta reiniciar.
+  **El reloj XI del ES9218P en el G8 es de 45,1584 MHz, no los 49,152 MHz que declara el driver**
+  (`es9218_mclk`, que no usa para nada): con 45,1584 MHz, DPLL × (XI ÷ divisor de #65) / 2³² da la tasa del
+  kernel a 44,1, 48, 96 y 192 kHz, y con 49,152 MHz no cuadra ninguna. Importa para leer la tasa del chip y
+  para DoP: en DoP64 el driver pone CLK = XI ÷ 2 = 22,5792 MHz, justo 128 × 176,4 kHz.

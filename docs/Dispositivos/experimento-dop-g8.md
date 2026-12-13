@@ -1,7 +1,8 @@
 # Experimento DoP al ES9218P (LG G8, LineageOS 21) · diseño para revisar
 
 Estado: **DoP por `TERT_MI2S_RX` descartado** (contienda de reloj, ver abajo). La prueba de la Sonda está
-escrita pero no se ejecutó; nada de esto se aplicó en el teléfono. DoP por `TERT_TDM_RX_0` queda como
+escrita pero nunca se ejecutó, y desde #37 la Sonda **rechaza cualquier DoP por `TERT_MI2S_RX`** (aunque el
+bind esté puesto) y deja los botones deshabilitados; nada de esto se aplicó en el teléfono. DoP por `TERT_TDM_RX_0` queda como
 pendiente de DAP OS ([al final](#pendiente-de-dap-os-dop-por-tert_tdm_rx_0)).
 
 Fuentes: el driver de LineageOS (`techpack/audio/asoc/codecs/es9218p.c`, lineage-21), el device tree del G8 y
