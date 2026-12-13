@@ -18,6 +18,9 @@ import java.io.File
  * proceso «:directo». Solo ceros; cada stream vive 3 s como máximo. Antes y después de cada prueba se
  * anota el pid de audioserver: si cambia, la corrida se detiene («audioserver_reiniciado»).
  */
+/** Una corrida del experimento: su JSON y los textos crudos que van al ZIP (ruta relativa → texto). */
+class CorridaDirecta(val json: JSONObject, val archivos: Map<String, String>)
+
 object ExperimentoDirecto {
     /** audio_format_t y bytes por muestra. */
     enum class Formato(val valor: Int, val bytes: Int, val nombre: String) {
@@ -79,6 +82,8 @@ object ExperimentoDirecto {
 
     /** Pausa entre pruebas: Android tarda en soltar la salida directa (G8: ~614 ms). */
     private const val PAUSA_MS = 1_000L
+    /** Espera tras cerrar antes de leer el registro del HAL (standby y apagado del ESS). */
+    private const val ESPERA_REGISTRO_MS = 800L
     /** Espera antes de cada captura para que el hilo salga de standby. */
     private const val ESPERA_STANDBY_MS = 300L
     /** Las capturas terminan antes de esto (el proceso :directo cierra solo a los 3 s). */
@@ -89,16 +94,26 @@ object ExperimentoDirecto {
         pruebas: List<Prueba>,
         ejecutor: EjecutorShell?,
         dispositivo: AudioDeviceInfo?,
+        numeroCorrida: Int,
         alAvanzar: (Int, Int, Prueba) -> Unit,
-    ): JSONObject {
+    ): CorridaDirecta {
         val app = contexto.applicationContext
         val am = app.getSystemService(AudioManager::class.java)
         val resultados = JSONArray()
+        val archivos = linkedMapOf<String, String>()
         var detenido: String? = null
+        val fecha = java.time.OffsetDateTime.now()
         for ((i, p) in pruebas.withIndex()) {
             alAvanzar(i + 1, pruebas.size, p)
             if (i > 0) Thread.sleep(PAUSA_MS)
-            val r = probar(app, am, p, ejecutor, dispositivo)
+            val crudos = linkedMapOf<String, String>()
+            val r = probar(app, am, p, ejecutor, dispositivo, crudos)
+            r.put("indice", i + 1)
+            crudos.forEach { (nombre, texto) ->
+                val ruta = rutaZip(numeroCorrida, i + 1, nombre)
+                archivos[ruta] = texto
+                r.optJSONObject("zip")?.put(nombre, ruta) ?: r.put("zip", JSONObject().put(nombre, ruta))
+            }
             resultados.put(r)
             Log.i("SondaDirecto", r.toString())
             if (r.optString("resultado") == "audioserver_reiniciado") {
@@ -106,7 +121,10 @@ object ExperimentoDirecto {
                 break
             }
         }
-        val total = JSONObject().put("pruebas", resultados).put("detenido", detenido ?: JSONObject.NULL)
+        val total = JSONObject().put("corrida", numeroCorrida)
+            .put("fecha", fecha.format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME))
+            .put("nivel", if (ejecutor != null) "con dumpsys y logcat" else "sin dumpsys (nivel 1)")
+            .put("pruebas", resultados).put("detenido", detenido ?: JSONObject.NULL)
             .put("dispositivo", dispositivo?.let { JSONObject().put("id", it.id).put("tipo", it.type) } ?: JSONObject.NULL)
         // Copia para revisar con «run-as … cat cache/directo.json» en la compilación de depuración
         runCatching {
@@ -115,10 +133,15 @@ object ExperimentoDirecto {
             val hora = java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(java.util.Date())
             File(app.cacheDir, "directo-$hora.json").writeText(texto)
         }
-        return total
+        return CorridaDirecta(total, archivos)
     }
 
-    private fun probar(app: Context, am: AudioManager, p: Prueba, ejecutor: EjecutorShell?, dispositivo: AudioDeviceInfo?): JSONObject {
+    fun rutaZip(corrida: Int, prueba: Int, nombre: String) = "directo/c$corrida/p%02d-$nombre.txt".format(prueba)
+
+    private fun probar(
+        app: Context, am: AudioManager, p: Prueba, ejecutor: EjecutorShell?, dispositivo: AudioDeviceInfo?,
+        crudos: MutableMap<String, String>,
+    ): JSONObject {
         val r = JSONObject().put("pedido", JSONObject().put("tasa", p.tasa).put("formato", p.formato.nombre)
             .put("flags", "AUDIO_OUTPUT_FLAG_DIRECT").put("stream", "MUSIC").put("atributos", p.conAtributos)
             .put("dispositivo", dispositivo?.id ?: 0).put("extra", p.extra)
@@ -129,6 +152,7 @@ object ExperimentoDirecto {
         val pidAntes = pidAudioserver(ejecutor)
         val sesion = am.generateAudioSessionId()
         r.put("sesion", sesion)
+        val antesDeAbrir = System.currentTimeMillis()
         val s = SesionDirecta.abrir(app)
             ?: return r.put("resultado", "error").put("error", "No se pudo iniciar el proceso :directo")
                 .put("audioserver", audioserver(pidAntes, pidAudioserver(ejecutor)))
@@ -169,8 +193,16 @@ object ExperimentoDirecto {
         } finally {
             s.close() // el proceso :directo se termina
         }
+        // Registro del HAL y del DAC: el standby y el apagado del ESS llegan unos 300–400 ms después de cerrar
+        val registro = ejecutor?.let {
+            Thread.sleep(ESPERA_REGISTRO_MS)
+            it.ejecutar(RegistroHal.comando(antesDeAbrir - 1_000), 3_000).salida
+        }
         val pidDespues = pidAudioserver(ejecutor)
         r.put("apertura", apertura).put("cierre", cierre ?: JSONObject.NULL)
+        r.put("hal", registro?.let { RegistroHal.analizar(it) } ?: JSONObject.NULL)
+        registro?.let { crudos["registro"] = it }
+        captura?.salida?.takeIf { it.isNotEmpty() }?.let { crudos["dumpsys"] = it }
         r.put("audioserver", audioserver(pidAntes, pidDespues))
 
         val texto = captura?.salida.orEmpty()

@@ -1,0 +1,10 @@
+         1797124852.007  1166  5613 I AudioFlinger: openOutput() this 0xb400007ca84af1f0, module 10 Device AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:, SamplingRate 44100, Format 0x000001, Channels 0x3, flags 0x10001
+         1797124852.008   998  7817 E audio_hw_primary: adev_open_output_stream: Unsupported sampling rate 44100 for Incall Music
+         1797124852.009  1166  5613 W AudioFlinger: createTrack_l(): mismatch between requested flags (00000001) and output flags (00000006)
+         1797124852.019 13645 13662 I SondaDirecto: set() = 0, strongCount = 1
+         1797124852.032   998  5552 D audio_hw_primary: start_output_stream: enter: stream(0xe8244330)usecase(1: low-latency-playback) devices(0x8) is_haptic_usecase(0)
+         1797124852.048     0     0 I es9218_startup(): entry
+         1797124852.050     0     0 I es9218_pcm_hw_params(): entry , bps : 16 , rate : 48000
+         1797124852.058     0     0 I es9218_mute(): entry, mute_state = 0 , power_state = HIFI
+         1797124852.082   998  5552 D audio_hw_primary: start_output_stream: exit
+         1797124852.600 13645 13662 I SondaDirecto: Cerrado: strongCount antes de decStrong = 1

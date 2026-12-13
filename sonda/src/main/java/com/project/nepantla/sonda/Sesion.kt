@@ -104,6 +104,9 @@ object Sesion {
     var nivelCapturas: NivelAcceso? = null
         private set
 
+    /** Corridas del experimento con android::AudioTrack nativo (vía directa), en orden. */
+    val directo = mutableStateListOf<com.project.nepantla.sonda.directo.CorridaDirecta>()
+
     /** Último informe guardado (JSON y ZIP), o null si todavía no se guarda. */
     var guardado by mutableStateOf<InformeGuardado?>(null)
 

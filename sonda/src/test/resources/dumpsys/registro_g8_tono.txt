@@ -1,0 +1,30 @@
+         1797125138.188  1166  2673 I AudioFlinger: openOutput() this 0xb400007ca84af1f0, module 10 Device AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:, SamplingRate 44100, Format 0x000003, Channels 0x3, flags 0x1
+         1797125138.199   998  7816 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)
+         1797125138.225 14357 14375 I SondaDirecto: set() = 0, strongCount = 1
+         1797125138.378   998 14379 D audio_hw_primary: start_output_stream: enter: stream(0xe8254fb0)usecase(4: compress-offload-playback2) devices(0x8) is_haptic_usecase(0)
+         1797125138.390     0     0 I es9218_startup(): entry
+         1797125138.409     0     0 I es9218p_sabre_bypass2hifi(): exit. state = HIFI
+         1797125138.429     0     0 I es9218_pcm_hw_params(): entry , bps : 16 , rate : 48000
+         1797125138.448     0     0 I es9218_mute(): entry, mute_state = 0 , power_state = HIFI
+         1797125138.462   998 14379 D audio_hw_primary: start_output_stream: exit
+         1797125140.991 14357 14375 I SondaDirecto: Cerrado: strongCount antes de decStrong = 1
+         1797125141.373   998   998 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)
+         1797125141.373     0     0 I es9218_mute(): entry, mute_state = 1 , power_state = HIFI
+         1797125141.406     0     0 I es9218-codec 0-0048: es9218_shutdown(): entry
+         1797125141.442   998  7816 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)
+         1797125275.376  1166  4562 I AudioFlinger: openOutput() this 0xb400007ca84af1f0, module 10 Device AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:, SamplingRate 44100, Format 0x000003, Channels 0x3, flags 0x1
+         1797125275.383   998  7816 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)
+         1797125275.403 14400 14418 I SondaDirecto: set() = 0, strongCount = 1
+         1797125275.538   998 14422 D audio_hw_primary: start_output_stream: enter: stream(0xe8254fb0)usecase(4: compress-offload-playback2) devices(0x8) is_haptic_usecase(0)
+         1797125275.554     0     0 I es9218_startup(): entry
+         1797125275.575     0     0 I es9218p_sabre_bypass2hifi(): exit. state = HIFI
+         1797125275.594     0     0 I es9218_pcm_hw_params(): entry , bps : 16 , rate : 48000
+         1797125275.611     0     0 I es9218_mute(): entry, mute_state = 0 , power_state = HIFI
+         1797125275.622   998 14422 D audio_hw_primary: start_output_stream: exit
+         1797125275.964 14400 14418 I SondaDirecto: Cerrado: strongCount antes de decStrong = 1
+         1797125276.274   998  7816 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)
+         1797125276.275     0     0 I es9218_mute(): entry, mute_state = 1 , power_state = HIFI
+         1797125276.307     0     0 I es9218-codec 0-0048: es9218_shutdown(): entry
+         1797125276.339   998  1784 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)
+         1797125278.906  1166  2667 I AudioFlinger: openOutput() this 0xb400007ca84af1f0, module 10 Device AUDIO_DEVICE_OUT_WIRED_HEADPHONE, @:, SamplingRate 44100, Format 0x000003, Channels 0x3, flags 0x1
+         1797125278.920   998  1784 D audio_hw_primary: out_standby: enter: stream (0xe8254fb0) usecase(4: compress-offload-playback2)

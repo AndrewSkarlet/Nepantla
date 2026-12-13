@@ -114,7 +114,7 @@ private fun Inicio(alNuevoEscenario: () -> Unit, alObservar: () -> Unit) {
     }
     TarjetaDirecto()
 
-    if (Sesion.escenarios.isNotEmpty()) {
+    if (Sesion.escenarios.isNotEmpty() || Sesion.directo.isNotEmpty()) {
         val politica = Sesion.politica
         Text("Informe", style = MaterialTheme.typography.titleLarge)
         BarraGuardar()
@@ -141,7 +141,7 @@ private fun BarraGuardar() {
     val contexto = LocalContext.current
     var trabajando by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val guardado = Sesion.guardado?.takeIf { it.escenarios == Sesion.escenarios.size }
+    val guardado = Sesion.guardado?.takeIf { it.escenarios == Sesion.escenarios.size + Sesion.directo.size }
 
     fun guardar(despues: (InformeGuardado) -> Unit = {}) {
         trabajando = true

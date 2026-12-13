@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import android.os.Handler
 import android.os.Looper
+import com.project.nepantla.sonda.Sesion
 import com.project.nepantla.sonda.acceso.Acceso
 import com.project.nepantla.sonda.directo.ClienteDirecto
 import com.project.nepantla.sonda.directo.ExperimentoDirecto
@@ -52,9 +53,11 @@ fun TarjetaDirecto() {
         val principal = Handler(Looper.getMainLooper())
         thread(name = "sonda-directo-corrida") {
             val r = runCatching {
-                ExperimentoDirecto.correr(contexto, pruebas, Acceso.ejecutor, DispositivosSalida.salidaMedia(contexto)) { i, n, p ->
-                    principal.post { progreso = "Prueba $i de $n: ${p.etiqueta}" }
-                }
+                val c = ExperimentoDirecto.correr(
+                    contexto, pruebas, Acceso.ejecutor, DispositivosSalida.salidaMedia(contexto), Sesion.directo.size + 1,
+                ) { i, n, p -> principal.post { progreso = "Prueba $i de $n: ${p.etiqueta}" } }
+                principal.post { Sesion.directo.add(c) }
+                c.json
             }.getOrElse { JSONObject().put("error", it.toString()) }
             principal.post { corrida = r; trabajando = false; progreso = "" }
         }
@@ -89,7 +92,11 @@ fun TarjetaDirecto() {
                             Text("Probar todas (${ExperimentoDirecto.TODAS.size})")
                         }
                     }
-                    Text("Solo ceros; cada stream vive 3 s como máximo, en un proceso aparte.", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Solo ceros, salvo la prueba con señal (con aviso antes de sonar). Cada stream vive 3 s como máximo " +
+                            "(4 s la prueba con señal), en un proceso aparte. Las corridas entran en el informe al guardar.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     val tono = ExperimentoDirecto.TONO
                     OutlinedButton(enabled = !trabajando, onClick = { confirmar = tono }) {
                         Text("Prueba con señal: tono 1 kHz −40 dBFS, fundido ${tono.fundidoMs} ms (44,1 kHz PCM_32)")
@@ -146,6 +153,12 @@ fun TarjetaDirecto() {
                                     " · flags pedidas ${cl?.optJSONArray("flagsPedidasCrudas") ?: cl?.optString("flagsPedidasCrudas") ?: "?"}" +
                                     " · strong ${ab?.opt("strongCountTrasInc") ?: "?"}→${ci?.opt("strongCountAntesDecStrong") ?: "?"} · cierre ${ci?.optString("cierre") ?: ab?.optString("error") ?: "?"}" +
                                     " · audioserver ${as_?.opt("pidAntes")}→${as_?.opt("pidDespues")}" +
+                                    (p.optJSONObject("hal")?.let { hal ->
+                                        "\nHAL: ${hal.optString("usecase", "?")}" +
+                                            (hal.optJSONObject("dac")?.let { d -> " · DAC ${d.opt("bits")} bits ${d.opt("tasa")} Hz" } ?: "") +
+                                            (hal.optString("errorHal").takeIf { it.isNotEmpty() && it != "null" }?.let { " · error: $it" } ?: "") +
+                                            (hal.optJSONObject("tiemposMs")?.let { t -> " · ESS en Hifi +${t.opt("essHifi")} ms, sin mute +${t.opt("essSinMute")} ms" } ?: "")
+                                    } ?: "") +
                                     (p.optJSONObject("tono")?.let { "\nTono: ${it.opt("framesEscritos")}/${it.opt("framesEsperados")} frames, pico ${it.opt("picoEscrito")} (esperado ${it.opt("picoEsperado")}), HAL: ${it.opt("comparacionHal")}" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                             )

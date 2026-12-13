@@ -33,6 +33,7 @@ object InformeJson {
         val capturas: List<CapturaCompleta>?,
         val escenarios: List<Escenario>,
         val nombreZip: String,
+        val directo: List<com.project.nepantla.sonda.directo.CorridaDirecta> = emptyList(),
     )
 
     fun armar(d: Datos): JSONObject = JSONObject().apply {
@@ -59,6 +60,7 @@ object InformeJson {
             JSONObject().apply { lista.forEach { put(it.clave, it.toJson()) } }
         } ?: JSONObject.NULL)
         put("escenarios", JSONArray(d.escenarios.map { escenario(it, d.politica, d.capturas) }))
+        put("experimentoDirecto", if (d.directo.isEmpty()) JSONObject.NULL else JSONArray(d.directo.map { it.json }))
         put("zip", d.nombreZip)
     }
 

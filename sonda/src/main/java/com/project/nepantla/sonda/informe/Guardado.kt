@@ -23,7 +23,7 @@ class InformeGuardado(
     val json: File,
     val zip: File,
     val carpetaDescargas: String,
-    /** Número de escenarios cuando se guardó (si cambia, hay que volver a guardar). */
+    /** Escenarios + corridas del experimento directo cuando se guardó (si cambia, hay que volver a guardar). */
     val escenarios: Int,
 )
 
@@ -51,6 +51,7 @@ object Guardado {
             capturas = Sesion.capturas,
             escenarios = Sesion.escenarios.toList(),
             nombreZip = "$base.zip",
+            directo = Sesion.directo.toList(),
         )
         val textoJson = InformeJson.armar(datos).toString(2)
 
@@ -61,7 +62,7 @@ object Guardado {
 
         copiarADescargas(contexto, json, "application/json")
         copiarADescargas(contexto, zip, "application/zip")
-        return InformeGuardado(json, zip, "${Environment.DIRECTORY_DOWNLOADS}/$CARPETA", datos.escenarios.size)
+        return InformeGuardado(json, zip, "${Environment.DIRECTORY_DOWNLOADS}/$CARPETA", datos.escenarios.size + datos.directo.size)
     }
 
     /** ZIP: el mismo JSON, los XML copiados tal cual, las capturas E y el texto del hilo de cada prueba. */
@@ -80,6 +81,8 @@ object Guardado {
                     p.textoZip?.let { entrada(InformeJson.rutaHilo(e.id, p.indice), it.toByteArray()) }
                 }
             }
+            // Experimento directo: dumpsys con el stream abierto y registro del HAL de cada prueba
+            d.directo.forEach { c -> c.archivos.forEach { (ruta, texto) -> entrada(ruta, texto.toByteArray()) } }
             // «Observar otra app»: la captura cruda de cada muestra
             d.escenarios.forEach { e ->
                 e.observacion?.let { o -> o.muestras.forEach { m -> entrada(o.rutaZip(e.id, m.indice), m.textoZip.toByteArray()) } }

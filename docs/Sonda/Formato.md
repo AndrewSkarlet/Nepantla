@@ -34,6 +34,7 @@ lector debe ignorar lo que no conoce.
 | `politica` | objeto o null | B. Ver [Política](#política-del-fabricante-b). Se guarda una vez. |
 | `capturas` | objeto o null | E. Ver [Capturas](#capturas-e). `null` sin nivel 2/3. Se guarda una vez. |
 | `escenarios` | arreglo | Uno por escenario corrido, con C y D. Ver [Escenario](#escenario). |
+| `experimentoDirecto` | arreglo o null | Corridas del experimento con `android::AudioTrack` nativo. Ver [Experimento directo](#experimento-directo). `null` si no se corrió. |
 | `zip` | texto | Nombre del ZIP que acompaña al JSON. |
 
 ## Nivel
@@ -414,6 +415,64 @@ valor. Se leen en reposo al empezar cada escenario (`essReposo`) y con cada stre
   `*_HARMONIC` (NORMAL, ADVANCE y AUX, izquierdo y derecho), `HPH Type`, `HPHL Impedance`,
   `HPHR Impedance`, `DAC Down Conversion(…)` y `SDO data selection(…)`. Los que no existen en el teléfono no aparecen.
 
+## Experimento directo
+
+Abre un `android::AudioTrack` nativo (la clase de C++ que usan Poweramp y Resonāda, no la de Java) con
+`AUDIO_OUTPUT_FLAG_DIRECT`, stream MUSIC y canales estéreo. Solo existe en Android 14 (API 34), donde la
+versión antigua de `AudioTrack::set()` todavía está en `libaudioclient`. Corre en el proceso aislado
+`:directo`: si algo falla dentro del framework, muere ese proceso y la Sonda lo anota.
+
+Antes de crear nada, la Sonda resuelve los símbolos leyendo el ELF de cada biblioteca ya cargada en el
+proceso y compara sus primeros bytes con la memoria. Además, en `libmedia_jni` del teléfono, verifica
+que el framework haga `new` de 1312 bytes antes de `AudioTrack()` y que RefBase esté en el desplazamiento
+`−0x18` de la vtable. Si algo no coincide: `no_disponible`.
+
+Memoria: la reserva el `operator new` del sistema. La Sonda toma una sola referencia fuerte (`incStrong`)
+y la suelta una sola vez (`decStrong`); el destructor y el `delete` los hace el sistema. Cierre:
+`stop()`, luego el join del hilo de escritura con tope de 1 s, y solo entonces `decStrong`. Si el join no
+termina a tiempo, no hay `decStrong`: se anota `fuga` y el proceso `:directo` se cierra.
+
+Cada corrida:
+
+| Campo | Tipo | Qué es |
+|---|---|---|
+| `corrida` | int | Número de corrida en la sesión. |
+| `fecha` | texto | Cuándo empezó. |
+| `nivel` | texto | `con dumpsys y logcat` (nivel 2/3) o `sin dumpsys (nivel 1)`. |
+| `detenido` | texto o null | `audioserver_reiniciado` si cambió el pid de audioserver; la corrida se detiene ahí. |
+| `dispositivo` | objeto o null | `id` y `tipo` (`AudioDeviceInfo`) del dispositivo de medios elegido. |
+| `pruebas` | arreglo | Una por combinación, en orden. |
+
+Cada prueba:
+
+| Campo | Tipo | Qué es |
+|---|---|---|
+| `indice` | int | 1, 2, 3… |
+| `pedido` | objeto | `tasa`, `formato` (`PCM_16_BIT`, `PCM_24_BIT_PACKED`, `PCM_32_BIT`, `PCM_FLOAT`), `flags` (siempre `AUDIO_OUTPUT_FLAG_DIRECT`), `stream` (`MUSIC`), `atributos` (true: `audio_attributes_t` con uso MEDIA y contenido MUSIC; false: sin atributos), `dispositivo`, `extra` (true si no es de las seis pedidas al principio), `senal` (`"ceros"` u objeto del tono) y `escuchar`. |
+| `sesion` | int | Sesión de audio (`AudioManager.generateAudioSessionId()`). |
+| `apertura` | objeto | Lo que respondió `:directo`: `resultado` (`abierto`, `no_disponible`, `error`, `proceso_terminado`), `pid`, `verificacion` (`tamanoObjeto`, `desplazamientoVtable`, `coincidencias`), `estadoSet`, `strongCountTrasInc`, `desplazamientoRefBase`, `tasa`, `output`. |
+| `cierre` | objeto o null | `cierre` (`liberado` o `fuga`), `motivo` (`pedido`, `automatico`, `fallo_set`, `fallo_start`), `strongCountAntesDecStrong`, `bytesEscritos`, `abiertoMs`, `inicioEpochMs` (hora de `start()`), y del tono: `framesTono`, `picoTono`, `framesFundido`, `envolventeInicio`/`envolventeFinal` (pico por décimo del fundido), `msFinCerosAntes`, `msFinTono`, `msFinCerosDespues`. |
+| `audioserver` | objeto | `pidAntes`, `pidDespues` (`pidof audioserver`), `reiniciado`. |
+| `captura` | objeto o null | `ms`, `completo`, `intentos` de dumpsys con el stream abierto. Se captura a partir de 300 ms después de abrir y se repite si el hilo sigue en standby, todo antes de 2,5 s. |
+| `hilo` | objeto o null | El hilo de AudioFlinger, como en [`pruebas[].hilo`](#pruebas-d-pruebas-de-apertura-en-el-dispositivo-elegido), más `framesEscritos` («Frames written» del hilo: lo que le entregó al HAL). |
+| `clientePolitica` | objeto o null | El cliente de audio_policy de esta sesión. Ver [Clientes de audio_policy](#clientes-de-audio_policy). |
+| `hal` | objeto o null | Del registro de logcat (nivel 2/3). Ver abajo. |
+| `tono` | objeto | Solo en la prueba con señal: `framesEsperados`, `framesEscritos`, `completo`, `picoEscrito`, `picoEsperado` (21474836 = −40 dBFS en PCM_32), `fundidoMs`, `framesFundido`, `envolventeInicioDbfs`/`envolventeFinalDbfs`, tiempos de cada tramo y `comparacionHal` (`sin_datos`: la ROM no tiene tee sink de AudioFlinger). |
+| `veredicto` | texto | Como en las pruebas D. |
+| `resultado` | texto | `ok`, `audioserver_reiniciado`, o el `resultado` de la apertura si no abrió. |
+| `zip` | objeto | `dumpsys` y `registro`: rutas de los textos crudos en el ZIP. |
+
+`hal` (patrón de logcat en `RegistroHal`; los nombres `es9218_*` son del kernel del G8):
+
+| Campo | Qué es |
+|---|---|
+| `pedidoAlHal` | `tasa`, `formato`, `canales` y `flags` con que AudioFlinger abrió la salida (`openOutput()`). |
+| `errorHal` | Si el HAL rechazó esa apertura (ej. `Unsupported sampling rate 44100 for Incall Music`). |
+| `flagsDistintas` | Si AudioFlinger avisó que las flags de la salida no son las pedidas: `pedidas` y `salida`. |
+| `usecase` | Usecase del HAL de Qualcomm (ej. `compress-offload-playback2`, `low-latency-playback`). |
+| `dac` | `bits` y `tasa` con que se configuró el DAC (`es9218_pcm_hw_params`). `null` si no se reconfiguró. |
+| `tiemposMs` | Desde el `set()` de la Sonda: `halInicio`, `essEncendido`, `essHifi`, `essFormato`, `essSinMute`, `halListo`, `sondaCierra`, `halStandby`, `essMute`, `essApagado`. |
+
 ## ZIP
 
 ```
@@ -424,11 +483,18 @@ capturas/audio_policy.txt
 capturas/audio.txt
 hilos/e1/p024.txt                        bloque del hilo de cada prueba (pruebas[].zip)
 observacion/e2/m03.txt                   captura cruda de cada muestra de «Observar otra app»
+directo/c1/p01-dumpsys.txt               experimento directo: dumpsys con el stream abierto
+directo/c1/p01-registro.txt              experimento directo: registro de logcat del HAL y del DAC
 ```
 
 ## Seguridad de las pruebas
 
 - Todo lo que se escribe en un stream son ceros (silencio). No se cambia el volumen.
+- Única excepción: la prueba con señal del experimento directo, que pide confirmación en pantalla («Baja el
+  volumen y quítate los audífonos de los oídos») antes de sonar. 500 ms de ceros, tono de 1 kHz a −40 dBFS
+  durante 2 s con fundido de 500 ms, 500 ms de ceros; solo 44,1 kHz PCM_32. Ese stream vive 4 s como máximo.
+- Experimento directo: cada stream vive 3 s como máximo; antes y después de cada prueba se anota el pid de
+  audioserver y, si cambia, la corrida se detiene.
 - Cada stream se cierra y se libera siempre, aunque la prueba falle.
 - La espera previa y los reintentos ocurren sin ningún stream abierto: no cuentan en `abiertoMs`.
 - Sin nivel 2/3, cada prueba dura 300 ms como máximo. Con nivel 2/3, hasta que dumpsys termina, con tope de 3 s.
