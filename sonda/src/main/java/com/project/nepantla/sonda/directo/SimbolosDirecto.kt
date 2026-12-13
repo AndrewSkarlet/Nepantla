@@ -49,6 +49,20 @@ object SimbolosDirecto {
         Requerido(AUDIOCLIENT, "_ZN7android10AudioTrackD0Ev", "destructor que libera (lo llama RefBase)"),
     )
 
+    /**
+     * Direcciones en el orden de NativoDirecto.configurar, o null si falta alguna o no se verificó.
+     * [r] es el JSON de [resolver].
+     */
+    fun direcciones(r: JSONObject): LongArray? {
+        if (r.optString("resultado") != "ok") return null
+        val arr = r.optJSONArray("simbolos") ?: return null
+        val porNombre = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .filter { it.optBoolean("encontrado") && it.optBoolean("bytesCoinciden") }
+            .associate { it.getString("simbolo") to java.lang.Long.parseUnsignedLong(it.getString("direccion").removePrefix("0x"), 16) }
+        val orden = REQUERIDOS.map { it.simbolo }
+        return orden.map { porNombre[it] ?: return null }.toLongArray()
+    }
+
     /** Resultado: por símbolo, la dirección y si los primeros bytes en memoria coinciden con el archivo. */
     fun resolver(): JSONObject {
         val r = JSONObject().put("api", Build.VERSION.SDK_INT).put("abi", Build.SUPPORTED_ABIS.firstOrNull())

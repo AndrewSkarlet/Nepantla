@@ -27,23 +27,106 @@ import kotlin.concurrent.thread
  */
 class ServicioDirecto : Service() {
     private lateinit var hilo: HandlerThread
+    private lateinit var manejador: Handler
     private lateinit var mensajero: Messenger
+
+    // Una pista abierta a la vez (una prueba por proceso)
+    private var handle = 0L
+    private var iniciado = false
+    private var abiertoEn = 0L
+    private var cierre: JSONObject? = null
+    private val cierreAutomatico = Runnable { cerrarPista("automatico") }
 
     override fun onCreate() {
         super.onCreate()
         hilo = HandlerThread("sonda-directo").apply { start() }
-        mensajero = Messenger(object : Handler(hilo.looper) {
+        manejador = object : Handler(hilo.looper) {
             override fun handleMessage(msg: Message) {
                 val responder = msg.replyTo ?: return
-                val respuesta = when (msg.what) {
-                    MSG_SIMBOLOS -> runCatching { SimbolosDirecto.resolver() }
-                        .getOrElse { JSONObject().put("resultado", "error").put("error", it.toString()) }
-                    else -> JSONObject().put("resultado", "error").put("error", "Mensaje desconocido ${msg.what}")
-                }
+                val respuesta = runCatching {
+                    when (msg.what) {
+                        MSG_SIMBOLOS -> SimbolosDirecto.resolver()
+                        MSG_ABRIR -> abrir(msg.data)
+                        MSG_CERRAR -> cerrarPista("pedido")
+                        else -> JSONObject().put("resultado", "error").put("error", "Mensaje desconocido ${msg.what}")
+                    }
+                }.getOrElse { JSONObject().put("resultado", "error").put("error", it.toString()) }
                 val m = Message.obtain(null, msg.what).apply { data = Bundle().apply { putString(CLAVE_JSON, respuesta.toString()) } }
                 runCatching { responder.send(m) }
             }
-        })
+        }
+        mensajero = Messenger(manejador)
+    }
+
+    /**
+     * Abre el android::AudioTrack nativo con los parámetros de [datos] y lo deja escribiendo ceros.
+     * Se cierra solo a los [TOPE_ABIERTO_MS] aunque nadie lo pida.
+     */
+    private fun abrir(datos: Bundle): JSONObject {
+        val r = JSONObject().put("pid", Process.myPid())
+        val simbolos = SimbolosDirecto.resolver()
+        val direcciones = SimbolosDirecto.direcciones(simbolos)
+            ?: return r.put("resultado", "no_disponible").put("error", "Faltan símbolos o no se verificaron")
+                .put("simbolos", simbolos)
+        // Tamaño del objeto y desplazamiento de RefBase: los del propio framework en este teléfono
+        val patron = runCatching {
+            PatronAudioTrack.analizar(ElfSimbolos.leer(java.io.File(LIBMEDIA_JNI).readBytes()))
+        }.getOrElse { return r.put("resultado", "no_disponible").put("error", "No se pudo leer $LIBMEDIA_JNI: $it") }
+        r.put("verificacion", JSONObject().put("tamanoObjeto", patron.tamano ?: JSONObject.NULL)
+            .put("desplazamientoVtable", patron.desplazamientoVbase ?: JSONObject.NULL)
+            .put("coincidencias", patron.coincidencias).put("detalle", patron.detalle))
+        if (!patron.valido) {
+            return r.put("resultado", "no_disponible").put("error", "No se encontró el patrón new AudioTrack() en $LIBMEDIA_JNI")
+        }
+        if (!NativoDirecto.configurar(direcciones)) {
+            return r.put("resultado", "error").put("error", "No se pudieron configurar las funciones")
+        }
+        val a = NativoDirecto.abrir(
+            tasa = datos.getInt("tasa"), formato = datos.getInt("formato"), bytesFrame = datos.getInt("bytesFrame"),
+            mascara = datos.getInt("mascara"), flags = datos.getInt("flags"), sesion = datos.getInt("sesion"),
+            uid = Process.myUid(), pid = Process.myPid(), dispositivo = datos.getInt("dispositivo"),
+            conAtributos = datos.getBoolean("conAtributos"), tamanoObjeto = patron.tamano!!,
+            desplazamientoVtable = patron.desplazamientoVbase!!,
+        )
+        val estadoSet = a[0].toInt()
+        r.put("estadoSet", estadoSet).put("strongCountTrasInc", a[2]).put("desplazamientoRefBase", a[3])
+        if (a[4] == 1L) {
+            return r.put("resultado", "error").put("error", "La vtable no dio un desplazamiento de RefBase válido")
+                .put("cierre", "fuga")
+        }
+        handle = a[1]
+        iniciado = false
+        abiertoEn = System.nanoTime()
+        cierre = null
+        if (estadoSet != 0) {
+            // set() falló: se libera la única referencia sin haber iniciado nada
+            return r.put("resultado", "error").put("error", "AudioTrack::set() = $estadoSet").put("cierreDetalle", cerrarPista("fallo_set"))
+        }
+        val estadoStart = NativoDirecto.iniciar(handle)
+        if (estadoStart != 0) {
+            return r.put("resultado", "error").put("error", "AudioTrack::start() = $estadoStart").put("cierreDetalle", cerrarPista("fallo_start"))
+        }
+        iniciado = true
+        manejador.postDelayed(cierreAutomatico, TOPE_ABIERTO_MS)
+        val i = NativoDirecto.info(handle)
+        return r.put("resultado", "abierto").put("tasa", i[0]).put("output", i[1]).put("strongCount", i[2])
+    }
+
+    /** stop() → join del hilo de escritura (tope 1 s) → decStrong solo si terminó. Idempotente. */
+    private fun cerrarPista(motivo: String): JSONObject {
+        cierre?.let { return it }
+        if (handle == 0L) return JSONObject().put("resultado", "error").put("error", "No hay pista abierta")
+        manejador.removeCallbacks(cierreAutomatico)
+        // getSampleRate/getOutput solo si el track arrancó
+        val info = if (iniciado) NativoDirecto.info(handle) else longArrayOf(0, 0, 0, 0, 0)
+        val c = NativoDirecto.cerrar(handle, TOPE_JOIN_MS)
+        val abiertoMs = (System.nanoTime() - abiertoEn) / 1_000_000
+        handle = 0L
+        return JSONObject().put("resultado", "cerrado").put("motivo", motivo)
+            .put("cierre", if (c[0] == 0L) "liberado" else "fuga")
+            .put("strongCountAntesDecStrong", c[1]).put("bytesEscritos", c[2])
+            .put("tasaAlCerrar", info[0]).put("outputAlCerrar", info[1]).put("abiertoMs", abiertoMs)
+            .also { cierre = it }
     }
 
     override fun onBind(intent: Intent?): IBinder = mensajero.binder
@@ -56,8 +139,93 @@ class ServicioDirecto : Service() {
 
     companion object {
         const val MSG_SIMBOLOS = 1
+        const val MSG_ABRIR = 2
+        const val MSG_CERRAR = 3
+        /** Ningún stream de la vía privada vive más de esto. */
+        const val TOPE_ABIERTO_MS = 3_000L
+        const val TOPE_JOIN_MS = 1_000
+        private const val LIBMEDIA_JNI = "/system/lib64/libmedia_jni.so"
         const val CLAVE_JSON = "json"
         const val SUFIJO_PROCESO = ":directo"
+    }
+}
+
+/**
+ * Una conexión con el proceso «:directo» para una prueba (abrir → capturar → cerrar). Al cerrarla el
+ * proceso se termina. Bloquea: usar fuera del hilo principal.
+ */
+class SesionDirecta private constructor(
+    private val app: Context,
+    private val conexion: ServiceConnection,
+    private val servicio: Messenger,
+    private val hiloRespuestas: HandlerThread,
+    private val receptor: Messenger,
+    private val estado: Estado,
+    private val inicio: Long,
+) : AutoCloseable {
+    class Estado {
+        @Volatile var murio = false
+        var latch = CountDownLatch(1)
+        @Volatile var respuesta: JSONObject? = null
+    }
+
+    /** Manda [que] con [datos] y espera la respuesta hasta [topeMs]. */
+    fun pedir(que: Int, datos: Bundle = Bundle(), topeMs: Long): JSONObject {
+        if (estado.murio) return terminado()
+        estado.latch = CountDownLatch(1)
+        estado.respuesta = null
+        runCatching { servicio.send(Message.obtain(null, que).apply { data = datos; replyTo = receptor }) }
+            .onFailure { return terminado() }
+        val aTiempo = estado.latch.await(topeMs, TimeUnit.MILLISECONDS)
+        return when {
+            estado.murio -> terminado()
+            !aTiempo -> JSONObject().put("resultado", "error").put("error", "Sin respuesta en $topeMs ms")
+            else -> estado.respuesta ?: JSONObject().put("resultado", "error").put("error", "Respuesta ilegible")
+        }
+    }
+
+    private fun terminado() = JSONObject().put("resultado", "proceso_terminado")
+        .put("salida", ClienteDirecto.motivoSalida(app, inicio) ?: JSONObject.NULL)
+
+    override fun close() {
+        runCatching { app.unbindService(conexion) }
+        hiloRespuestas.quitSafely()
+    }
+
+    companion object {
+        /** Arranca el proceso :directo y se conecta; null si no se pudo en 5 s. */
+        fun abrir(contexto: Context): SesionDirecta? {
+            val app = contexto.applicationContext
+            val estado = Estado()
+            val conectado = CountDownLatch(1)
+            var servicio: Messenger? = null
+            val hilo = HandlerThread("sonda-directo-sesion").apply { start() }
+            val receptor = Messenger(object : Handler(hilo.looper) {
+                override fun handleMessage(msg: Message) {
+                    estado.respuesta = msg.data.getString(ServicioDirecto.CLAVE_JSON)?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    estado.latch.countDown()
+                }
+            })
+            val conexion = object : ServiceConnection {
+                override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                    servicio = Messenger(binder)
+                    conectado.countDown()
+                }
+                override fun onServiceDisconnected(name: ComponentName?) {
+                    estado.murio = true
+                    estado.latch.countDown()
+                }
+            }
+            val inicio = System.currentTimeMillis()
+            if (!app.bindService(Intent(app, ServicioDirecto::class.java), conexion, Context.BIND_AUTO_CREATE) ||
+                !conectado.await(5, TimeUnit.SECONDS)
+            ) {
+                runCatching { app.unbindService(conexion) }
+                hilo.quitSafely()
+                return null
+            }
+            return SesionDirecta(app, conexion, servicio!!, hilo, receptor, estado, inicio)
+        }
     }
 }
 
@@ -114,7 +282,7 @@ object ClienteDirecto {
     }
 
     /** Por qué terminó el proceso :directo (API 30+): motivo, señal o código y descripción. */
-    private fun motivoSalida(contexto: Context, desde: Long): JSONObject? {
+    fun motivoSalida(contexto: Context, desde: Long): JSONObject? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         // El sistema tarda un momento en registrar la salida
         Thread.sleep(500)

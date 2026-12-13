@@ -22,7 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import android.os.Handler
+import android.os.Looper
+import com.project.nepantla.sonda.acceso.Acceso
 import com.project.nepantla.sonda.directo.ClienteDirecto
+import com.project.nepantla.sonda.directo.ExperimentoDirecto
+import com.project.nepantla.sonda.mapeo.DispositivosSalida
+import kotlin.concurrent.thread
 import com.project.nepantla.sonda.directo.ServicioDirecto
 import com.project.nepantla.sonda.directo.SimbolosDirecto
 import org.json.JSONObject
@@ -34,6 +40,22 @@ fun TarjetaDirecto() {
     var activo by rememberSaveable { mutableStateOf(false) }
     var trabajando by remember { mutableStateOf(false) }
     var resultado by remember { mutableStateOf<JSONObject?>(null) }
+    var corrida by remember { mutableStateOf<JSONObject?>(null) }
+    var progreso by remember { mutableStateOf("") }
+
+    fun correr(pruebas: List<ExperimentoDirecto.Prueba>) {
+        trabajando = true
+        corrida = null
+        val principal = Handler(Looper.getMainLooper())
+        thread(name = "sonda-directo-corrida") {
+            val r = runCatching {
+                ExperimentoDirecto.correr(contexto, pruebas, Acceso.ejecutor, DispositivosSalida.salidaMedia(contexto)) { i, n, p ->
+                    principal.post { progreso = "Prueba $i de $n: ${p.etiqueta}" }
+                }
+            }.getOrElse { JSONObject().put("error", it.toString()) }
+            principal.post { corrida = r; trabajando = false; progreso = "" }
+        }
+    }
     val soportado = Build.VERSION.SDK_INT == SimbolosDirecto.API_SOPORTADA
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -54,7 +76,45 @@ fun TarjetaDirecto() {
                         resultado = it
                         trabajando = false
                     }
-                }) { Text(if (trabajando) "Revisando…" else "Revisar símbolos") }
+                }) { Text(if (trabajando) "Trabajando…" else "Revisar símbolos") }
+                if (soportado) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = !trabajando, onClick = { correr(listOf(ExperimentoDirecto.PRIMERA)) }) {
+                            Text("Probar 44,1 kHz PCM_32")
+                        }
+                        OutlinedButton(enabled = !trabajando, onClick = { correr(ExperimentoDirecto.TODAS) }) {
+                            Text("Probar todas (${ExperimentoDirecto.TODAS.size})")
+                        }
+                    }
+                    Text("Solo ceros; cada stream vive 3 s como máximo, en un proceso aparte.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (progreso.isNotEmpty()) Text(progreso, style = MaterialTheme.typography.bodySmall)
+                corrida?.let { c ->
+                    c.optString("error").takeIf { it.isNotEmpty() }?.let { Text("Error: $it", style = MaterialTheme.typography.bodySmall) }
+                    c.optString("detenido").takeIf { it.isNotEmpty() && it != "null" }?.let {
+                        Text("Corrida detenida: $it", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+                    }
+                    c.optJSONArray("pruebas")?.let { arr ->
+                        for (i in 0 until arr.length()) {
+                            val p = arr.getJSONObject(i)
+                            val ped = p.getJSONObject("pedido")
+                            val h = p.optJSONObject("hilo")
+                            val cl = p.optJSONObject("clientePolitica")
+                            val ab = p.optJSONObject("apertura")
+                            val ci = p.optJSONObject("cierre")
+                            val as_ = p.optJSONObject("audioserver")
+                            Text(
+                                "${ped.optInt("tasa")} Hz ${ped.optString("formato")}${if (ped.optBoolean("atributos")) " +atrib." else ""}: " +
+                                    "${p.optString("resultado")} · " +
+                                    (h?.let { "${it.optString("tipo")} ${it.optString("mixPort")} @${it.opt("tasaHal")} ${it.optString("formatoHal").removePrefix("AUDIO_FORMAT_")}" } ?: "sin hilo") +
+                                    " · flags pedidas ${cl?.optJSONArray("flagsPedidasCrudas") ?: cl?.optString("flagsPedidasCrudas") ?: "?"}" +
+                                    " · strong ${ab?.opt("strongCountTrasInc") ?: "?"}→${ci?.opt("strongCountAntesDecStrong") ?: "?"} · cierre ${ci?.optString("cierre") ?: ab?.optString("error") ?: "?"}" +
+                                    " · audioserver ${as_?.opt("pidAntes")}→${as_?.opt("pidDespues")}",
+                                style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                            )
+                        }
+                    }
+                }
                 resultado?.let { r ->
                     Text(
                         "Resultado: ${r.optString("resultado")}" + (r.optString("error").takeIf { it.isNotEmpty() }?.let { " · $it" } ?: "") +

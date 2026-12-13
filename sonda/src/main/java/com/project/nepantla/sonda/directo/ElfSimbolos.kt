@@ -13,8 +13,37 @@ class ElfSimbolos private constructor(
     /** Segmentos PT_LOAD: (vaddr, offset en el archivo, tamaño en el archivo). */
     val cargas: List<Carga>,
     private val simbolos: Map<String, Long>,
+    /** Nombres de .dynsym por índice (también los importados, sin definir). */
+    val nombresPorIndice: List<String>,
+    val secciones: List<Seccion>,
 ) {
     data class Carga(val vaddr: Long, val offset: Long, val tamano: Long)
+    data class Seccion(val nombre: String, val tipo: Int, val vaddr: Long, val offset: Long, val tamano: Long)
+
+    fun seccion(nombre: String): Seccion? = secciones.firstOrNull { it.nombre == nombre }
+
+    /** Palabra de 32 bits (little-endian) en una dirección virtual, sin signo; null si está fuera del archivo. */
+    fun u32(vaddr: Long): Long? {
+        val off = offsetDe(vaddr) ?: return null
+        if (off < 0 || off + 4 > buf.capacity()) return null
+        return buf.getInt(off.toInt()).toLong() and 0xFFFFFFFFL
+    }
+
+    /** Ranura de la GOT → símbolo importado (relocaciones de .rela.plt, R_AARCH64_JUMP_SLOT / R_X86_64_JUMP_SLOT). */
+    fun ranurasPlt(): Map<Long, String> {
+        val rela = seccion(".rela.plt") ?: return emptyMap()
+        val mapa = HashMap<Long, String>()
+        var e = rela.offset
+        while (e + 24 <= rela.offset + rela.tamano && e + 24 <= buf.capacity()) {
+            val ranura = buf.getLong(e.toInt())
+            val info = buf.getLong((e + 8).toInt())
+            val tipo = (info and 0xFFFFFFFFL).toInt()
+            val indice = (info ushr 32).toInt()
+            if ((tipo == 1026 || tipo == 7) && indice in nombresPorIndice.indices) mapa[ranura] = nombresPorIndice[indice]
+            e += 24
+        }
+        return mapa
+    }
 
     /** Dirección virtual (st_value) de un símbolo definido, o null si no existe. */
     fun valor(nombre: String): Long? = simbolos[nombre]
@@ -61,7 +90,22 @@ class ElfSimbolos private constructor(
             }
 
             fun seccion(i: Int) = (shoff + i.toLong() * shentsize).toInt()
+            fun cadena(off: Long): String {
+                var fin = off.toInt()
+                while (fin < bytes.size && bytes[fin] != 0.toByte()) fin++
+                return String(bytes, off.toInt(), fin - off.toInt(), Charsets.US_ASCII)
+            }
+            val shstrndx = b.getShort(62).toInt() and 0xFFFF
+            val shstrOff = if (shstrndx < shnum && seccion(shstrndx) + 64 <= bytes.size) b.getLong(seccion(shstrndx) + 24) else -1L
+            val secciones = (0 until shnum).mapNotNull { i ->
+                val s = seccion(i)
+                if (s + 64 > bytes.size) null else ElfSimbolos.Seccion(
+                    nombre = if (shstrOff >= 0) cadena(shstrOff + (b.getInt(s).toLong() and 0xFFFFFFFFL)) else "",
+                    tipo = b.getInt(s + 4), vaddr = b.getLong(s + 16), offset = b.getLong(s + 24), tamano = b.getLong(s + 32),
+                )
+            }
             val simbolos = HashMap<String, Long>()
+            val nombresPorIndice = ArrayList<String>()
             for (i in 0 until shnum) {
                 val s = seccion(i)
                 if (s + 64 > bytes.size || b.getInt(s + 4) != SHT_DYNSYM) continue
@@ -76,16 +120,13 @@ class ElfSimbolos private constructor(
                     val nombreOff = b.getInt(e.toInt()).toLong() and 0xFFFFFFFFL
                     val shndx = b.getShort((e + 6).toInt()).toInt() and 0xFFFF
                     val valor = b.getLong((e + 8).toInt())
-                    if (shndx != 0 && nombreOff in 1 until strSize) {
-                        val inicio = (strOff + nombreOff).toInt()
-                        var fin = inicio
-                        while (fin < bytes.size && bytes[fin] != 0.toByte()) fin++
-                        simbolos[String(bytes, inicio, fin - inicio, Charsets.US_ASCII)] = valor
-                    }
+                    val nombre = if (nombreOff in 1 until strSize) cadena(strOff + nombreOff) else ""
+                    nombresPorIndice += nombre
+                    if (shndx != 0 && nombre.isNotEmpty()) simbolos[nombre] = valor
                     e += entsize
                 }
             }
-            return ElfSimbolos(b, maquina, cargas, simbolos)
+            return ElfSimbolos(b, maquina, cargas, simbolos, nombresPorIndice, secciones)
         }
     }
 }
