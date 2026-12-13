@@ -102,7 +102,8 @@ class ServicioDirecto : Service() {
             // set() falló: se libera la única referencia sin haber iniciado nada
             return r.put("resultado", "error").put("error", "AudioTrack::set() = $estadoSet").put("cierreDetalle", cerrarPista("fallo_set"))
         }
-        val estadoStart = NativoDirecto.iniciar(handle)
+        val tono = datos.getBoolean("tono")
+        val estadoStart = NativoDirecto.iniciar(handle, tono, datos.getInt("tasa"), datos.getInt("bytesFrame"))
         if (estadoStart != 0) {
             return r.put("resultado", "error").put("error", "AudioTrack::start() = $estadoStart").put("cierreDetalle", cerrarPista("fallo_start"))
         }
@@ -118,7 +119,7 @@ class ServicioDirecto : Service() {
         if (handle == 0L) return JSONObject().put("resultado", "error").put("error", "No hay pista abierta")
         manejador.removeCallbacks(cierreAutomatico)
         // getSampleRate/getOutput solo si el track arrancó
-        val info = if (iniciado) NativoDirecto.info(handle) else longArrayOf(0, 0, 0, 0, 0)
+        val info = if (iniciado) NativoDirecto.info(handle) else LongArray(7)
         val c = NativoDirecto.cerrar(handle, TOPE_JOIN_MS)
         val abiertoMs = (System.nanoTime() - abiertoEn) / 1_000_000
         handle = 0L
@@ -126,6 +127,7 @@ class ServicioDirecto : Service() {
             .put("cierre", if (c[0] == 0L) "liberado" else "fuga")
             .put("strongCountAntesDecStrong", c[1]).put("bytesEscritos", c[2])
             .put("tasaAlCerrar", info[0]).put("outputAlCerrar", info[1]).put("abiertoMs", abiertoMs)
+            .put("framesTono", info[5]).put("picoTono", info[6])
             .also { cierre = it }
     }
 

@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -42,6 +44,7 @@ fun TarjetaDirecto() {
     var resultado by remember { mutableStateOf<JSONObject?>(null) }
     var corrida by remember { mutableStateOf<JSONObject?>(null) }
     var progreso by remember { mutableStateOf("") }
+    var confirmarTono by remember { mutableStateOf(false) }
 
     fun correr(pruebas: List<ExperimentoDirecto.Prueba>) {
         trabajando = true
@@ -87,6 +90,28 @@ fun TarjetaDirecto() {
                         }
                     }
                     Text("Solo ceros; cada stream vive 3 s como máximo, en un proceso aparte.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(enabled = !trabajando, onClick = { confirmarTono = true }) {
+                        Text("Prueba con señal: tono 1 kHz −40 dBFS (44,1 kHz PCM_32)")
+                    }
+                    if (confirmarTono) {
+                        AlertDialog(
+                            onDismissRequest = { confirmarTono = false },
+                            title = { Text("Prueba con señal") },
+                            text = {
+                                Text(
+                                    "Baja el volumen y quítate los audífonos de los oídos.\n\n" +
+                                        "Va a sonar un tono de 1 kHz a −40 dBFS durante 2 s, con fundido de entrada y salida, " +
+                                        "por la vía directa a 44,1 kHz PCM_32. La Sonda no cambia el volumen."
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = { confirmarTono = false; correr(listOf(ExperimentoDirecto.TONO)) }) {
+                                    Text("Listo, reproducir")
+                                }
+                            },
+                            dismissButton = { TextButton(onClick = { confirmarTono = false }) { Text("Cancelar") } },
+                        )
+                    }
                 }
                 if (progreso.isNotEmpty()) Text(progreso, style = MaterialTheme.typography.bodySmall)
                 corrida?.let { c ->
@@ -112,7 +137,8 @@ fun TarjetaDirecto() {
                                     } ?: "sin hilo") +
                                     " · flags pedidas ${cl?.optJSONArray("flagsPedidasCrudas") ?: cl?.optString("flagsPedidasCrudas") ?: "?"}" +
                                     " · strong ${ab?.opt("strongCountTrasInc") ?: "?"}→${ci?.opt("strongCountAntesDecStrong") ?: "?"} · cierre ${ci?.optString("cierre") ?: ab?.optString("error") ?: "?"}" +
-                                    " · audioserver ${as_?.opt("pidAntes")}→${as_?.opt("pidDespues")}",
+                                    " · audioserver ${as_?.opt("pidAntes")}→${as_?.opt("pidDespues")}" +
+                                    (p.optJSONObject("tono")?.let { "\nTono: ${it.opt("framesEscritos")}/${it.opt("framesEsperados")} frames, pico ${it.opt("picoEscrito")} (esperado ${it.opt("picoEsperado")}), HAL: ${it.opt("comparacionHal")}" } ?: ""),
                                 style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
                             )
                         }

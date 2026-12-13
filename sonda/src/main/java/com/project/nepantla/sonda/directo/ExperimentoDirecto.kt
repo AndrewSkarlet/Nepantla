@@ -25,14 +25,35 @@ object ExperimentoDirecto {
         PCM_24_PACKED(0x6, 3, "PCM_24_BIT_PACKED"),
     }
 
-    data class Prueba(val tasa: Int, val formato: Formato, val conAtributos: Boolean = false, val extra: Boolean = false) {
-        val etiqueta: String get() = "$tasa Hz ${formato.nombre}" + if (conAtributos) " · atributos MEDIA/MUSIC" else ""
+    data class Prueba(
+        val tasa: Int, val formato: Formato, val conAtributos: Boolean = false, val extra: Boolean = false,
+        /** Prueba de señal: tono de 1 kHz a −40 dBFS, 2 s, con fundidos. Solo PCM_32 y con confirmación previa. */
+        val tono: Boolean = false,
+    ) {
+        init {
+            require(!tono || formato == Formato.PCM_32) { "El tono solo existe en PCM_32" }
+        }
+        val etiqueta: String get() = "$tasa Hz ${formato.nombre}" + (if (conAtributos) " · atributos MEDIA/MUSIC" else "") +
+            if (tono) " · tono 1 kHz −40 dBFS" else ""
     }
 
     const val FLAG_DIRECT = 0x1
     const val MASCARA_ESTEREO = 0x3
 
     val PRIMERA = Prueba(44100, Formato.PCM_32)
+
+    /** La única prueba con señal. */
+    val TONO = Prueba(44100, Formato.PCM_32, tono = true)
+    const val TONO_HZ = 1000
+    const val TONO_DBFS = -40.0
+    const val TONO_MS = 2000
+    const val FUNDIDO_MS = 50
+
+    /** Pico esperado del tono en PCM_32: 10^(−40/20) × (2³¹ − 1). */
+    val PICO_TONO_ESPERADO: Long = Math.round(Math.pow(10.0, TONO_DBFS / 20) * Int.MAX_VALUE)
+
+    /** Con tono, se cierra cuando ya se escribió y sonó todo (el proceso :directo cierra solo a los 3 s). */
+    private const val CIERRE_TONO_MS = 2_700L
 
     /** Las pedidas (44,1/48/96 kHz × PCM_32/PCM_24_PACKED) y las extra. */
     val TODAS: List<Prueba> =
@@ -85,7 +106,9 @@ object ExperimentoDirecto {
     private fun probar(app: Context, am: AudioManager, p: Prueba, ejecutor: EjecutorShell?, dispositivo: AudioDeviceInfo?): JSONObject {
         val r = JSONObject().put("pedido", JSONObject().put("tasa", p.tasa).put("formato", p.formato.nombre)
             .put("flags", "AUDIO_OUTPUT_FLAG_DIRECT").put("stream", "MUSIC").put("atributos", p.conAtributos)
-            .put("dispositivo", dispositivo?.id ?: 0).put("extra", p.extra))
+            .put("dispositivo", dispositivo?.id ?: 0).put("extra", p.extra)
+            .put("senal", if (p.tono) JSONObject().put("tipo", "tono").put("hz", TONO_HZ).put("dbfs", TONO_DBFS)
+                .put("ms", TONO_MS).put("fundidoMs", FUNDIDO_MS).put("picoEsperado", PICO_TONO_ESPERADO) else "ceros"))
         val pidAntes = pidAudioserver(ejecutor)
         val sesion = am.generateAudioSessionId()
         r.put("sesion", sesion)
@@ -101,6 +124,7 @@ object ExperimentoDirecto {
                 putInt("tasa", p.tasa); putInt("formato", p.formato.valor); putInt("bytesFrame", p.formato.bytes * 2)
                 putInt("mascara", MASCARA_ESTEREO); putInt("flags", FLAG_DIRECT); putInt("sesion", sesion)
                 putInt("dispositivo", dispositivo?.id ?: 0); putBoolean("conAtributos", p.conAtributos)
+                putBoolean("tono", p.tono)
             }
             apertura = s.pedir(ServicioDirecto.MSG_ABRIR, datos, 10_000)
             cierre = if (apertura.optString("resultado") == "abierto") {
@@ -119,6 +143,8 @@ object ExperimentoDirecto {
                     if (h == null || h.standby == false || ms() + ESPERA_STANDBY_MS + 400 > TOPE_CAPTURAS_MS) break
                 }
                 capturasHechas = intento
+                // Con tono: se espera a que termine de sonar antes de cerrar
+                if (p.tono) Thread.sleep((CIERRE_TONO_MS - ms()).coerceAtLeast(0))
                 s.pedir(ServicioDirecto.MSG_CERRAR, topeMs = 4_000)
             } else null
         } finally {
@@ -139,6 +165,15 @@ object ExperimentoDirecto {
         r.put("hilo", hilo?.copy(texto = "")?.toJson() ?: JSONObject.NULL)
         r.put("clientePolitica", cliente?.toJson() ?: JSONObject.NULL)
         val abrio = apertura.optString("resultado") == "abierto"
+        if (p.tono) {
+            val total = TONO_MS.toLong() * p.tasa / 1000
+            r.put("tono", JSONObject()
+                .put("framesEsperados", total).put("framesEscritos", cierre?.optLong("framesTono") ?: 0)
+                .put("completo", (cierre?.optLong("framesTono") ?: 0) == total)
+                .put("picoEscrito", cierre?.optLong("picoTono") ?: 0).put("picoEsperado", PICO_TONO_ESPERADO)
+                // Sin tee sink en esta ROM no hay con qué comparar lo que recibió el HAL
+                .put("comparacionHal", "sin_datos"))
+        }
         r.put("veredicto", Veredicto.de(abrio, hilo, null))
         val resultado = when {
             pidAntes != null && pidDespues != null && pidAntes != pidDespues -> "audioserver_reiniciado"

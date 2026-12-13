@@ -1,7 +1,9 @@
 // Nepantla Sonda: experimento con android::AudioTrack nativo y AUDIO_OUTPUT_FLAG_DIRECT (vía privada).
 // Solo se carga en el proceso aislado ":directo". Solo Android 14 (API 34).
 //
-// SEGURIDAD: solo se escriben ceros (silencio). No se toca el volumen.
+// SEGURIDAD: se escriben ceros (silencio). La única excepción es la prueba de señal, que el usuario
+// confirma en pantalla antes de sonar: un tono de 1 kHz a −40 dBFS durante 2 s, con fundido de entrada y
+// salida, solo en PCM_32 estéreo; después, ceros otra vez. No se toca el volumen.
 //
 // MEMORIA (sin mezclar allocators):
 //  - La memoria del AudioTrack la reserva el operator new DEL SISTEMA (_Znwm de /system/lib64/libc++.so),
@@ -14,6 +16,7 @@
 #include <jni.h>
 #include <android/log.h>
 #include <atomic>
+#include <cmath>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -86,7 +89,43 @@ struct Pista {
     std::mutex m;
     std::condition_variable cv;
     bool termino = false;
+    // Prueba de señal (solo PCM_32 estéreo)
+    bool tono = false;
+    uint32_t tasa = 0;
+    int bytesFrame = 0;
+    std::atomic<int64_t> framesTono{0};  // frames del tono ya aceptados por write()
+    std::atomic<int32_t> pico{0};        // |muestra| máxima escrita
 };
+
+constexpr double TONO_HZ = 1000.0;
+constexpr double TONO_DBFS = -40.0;
+constexpr double TONO_S = 2.0;
+constexpr double FUNDIDO_S = 0.05;
+
+// Escribe todo [bytes] (write bloqueante puede aceptar menos si se detiene). false si se detuvo o falló.
+bool escribirTodo(Pista* t, const char* datos, size_t bytes) {
+    size_t hecho = 0;
+    while (hecho < bytes) {
+        if (t->parar.load()) return false;
+        ssize_t n = g.write(t->obj, datos + hecho, bytes - hecho, true);
+        t->ultimo = n;
+        if (n <= 0) return false;
+        hecho += static_cast<size_t>(n);
+        t->escritos += n;
+    }
+    return true;
+}
+
+// Frame [n] del tono como PCM_32, con fundido coseno de entrada y salida.
+int32_t muestraTono(int64_t n, int64_t total, uint32_t tasa) {
+    const double amplitud = std::pow(10.0, TONO_DBFS / 20.0);  // 0,01 de escala completa
+    const int64_t fundido = static_cast<int64_t>(FUNDIDO_S * tasa);
+    double env = 1.0;
+    if (n < fundido) env = 0.5 * (1.0 - std::cos(M_PI * static_cast<double>(n) / fundido));
+    else if (n >= total - fundido) env = 0.5 * (1.0 - std::cos(M_PI * static_cast<double>(total - 1 - n) / fundido));
+    const double v = amplitud * env * std::sin(2.0 * M_PI * TONO_HZ * static_cast<double>(n) / tasa);
+    return static_cast<int32_t>(std::lround(v * 2147483647.0));
+}
 
 jlongArray arreglo(JNIEnv* env, std::initializer_list<jlong> v) {
     jlongArray a = env->NewLongArray(static_cast<jsize>(v.size()));
@@ -159,17 +198,43 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_abrir(JNIEnv* env, jobject
 }
 
 JNIEXPORT jint JNICALL
-Java_com_project_nepantla_sonda_directo_NativoDirecto_iniciar(JNIEnv*, jobject, jlong handle) {
+Java_com_project_nepantla_sonda_directo_NativoDirecto_iniciar(JNIEnv*, jobject, jlong handle, jboolean tono, jint tasa,
+                                                              jint bytesFrame) {
     auto* t = reinterpret_cast<Pista*>(handle);
+    // El tono solo existe para PCM_32 estéreo (8 bytes por frame)
+    if (tono && bytesFrame != 8) return -22;
+    t->tono = tono;
+    t->tasa = static_cast<uint32_t>(tasa);
+    t->bytesFrame = bytesFrame;
     int32_t estado = g.start(t->obj);
     if (estado != 0) return estado;
     t->iniciado = true;
     t->escritor = std::thread([t] {
-        while (!t->parar.load()) {
-            ssize_t n = g.write(t->obj, t->ceros, t->bytesCeros, true);
-            t->ultimo = n;
-            if (n <= 0) break;
-            t->escritos += n;
+        bool sigue = true;
+        if (t->tono) {
+            const int64_t total = static_cast<int64_t>(TONO_S * t->tasa);
+            const size_t bloque = 4096;
+            int32_t buf[bloque * 2];
+            for (int64_t n = 0; n < total && sigue;) {
+                const size_t k = static_cast<size_t>(std::min<int64_t>(bloque, total - n));
+                int32_t pico = t->pico.load();
+                for (size_t i = 0; i < k; i++) {
+                    int32_t v = muestraTono(n + static_cast<int64_t>(i), total, t->tasa);
+                    buf[2 * i] = v;
+                    buf[2 * i + 1] = v;
+                    pico = std::max(pico, v < 0 ? -v : v);
+                }
+                t->pico = pico;
+                sigue = escribirTodo(t, reinterpret_cast<const char*>(buf), k * 8);
+                if (sigue) {
+                    n += static_cast<int64_t>(k);
+                    t->framesTono = n;
+                }
+            }
+        }
+        // Después del tono (o siempre, sin tono): silencio hasta que se pida parar
+        while (sigue && !t->parar.load()) {
+            sigue = escribirTodo(t, static_cast<const char*>(t->ceros), t->bytesCeros);
         }
         {
             std::lock_guard<std::mutex> l(t->m);
@@ -180,11 +245,12 @@ Java_com_project_nepantla_sonda_directo_NativoDirecto_iniciar(JNIEnv*, jobject, 
     return 0;
 }
 
-// [tasa, output (I/O handle), strongCount, bytes escritos, último resultado de write]
+// [tasa, output (I/O handle), strongCount, bytes escritos, último resultado de write, frames del tono, pico]
 JNIEXPORT jlongArray JNICALL
 Java_com_project_nepantla_sonda_directo_NativoDirecto_info(JNIEnv* env, jobject, jlong handle) {
     auto* t = reinterpret_cast<Pista*>(handle);
-    return arreglo(env, {g.rate(t->obj), g.output(t->obj), g.count(t->rb), t->escritos.load(), t->ultimo.load()});
+    return arreglo(env, {g.rate(t->obj), g.output(t->obj), g.count(t->rb), t->escritos.load(), t->ultimo.load(),
+                         t->framesTono.load(), t->pico.load()});
 }
 
 // [cierre (0 = liberado, 1 = fuga: el hilo no terminó y no se hizo decStrong), strongCount antes de decStrong, bytes escritos]
