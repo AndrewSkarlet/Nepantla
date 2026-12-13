@@ -51,7 +51,7 @@ object ExperimentoDirecto {
     /** Espera antes de cada captura para que el hilo salga de standby. */
     private const val ESPERA_STANDBY_MS = 300L
     /** Las capturas terminan antes de esto (el proceso :directo cierra solo a los 3 s). */
-    private const val TOPE_CAPTURAS_MS = 2_400L
+    private const val TOPE_CAPTURAS_MS = 2_500L
 
     fun correr(
         contexto: Context,
@@ -113,7 +113,7 @@ object ExperimentoDirecto {
                 while (ejecutor != null) {
                     Thread.sleep(ESPERA_STANDBY_MS)
                     intento++
-                    val c = ejecutor.ejecutar(PruebasApertura.COMANDO_HILOS, minOf(1_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
+                    val c = ejecutor.ejecutar(PruebasApertura.COMANDO_HILOS, minOf(2_000L, TOPE_CAPTURAS_MS - ms()).coerceAtLeast(100))
                     captura = c
                     val h = ExtractorHilos.buscarConMixPort(c.salida, sesion, apertura.optInt("pid").takeIf { it > 0 })
                     if (h == null || h.standby == false || ms() + ESPERA_STANDBY_MS + 400 > TOPE_CAPTURAS_MS) break
