@@ -22,8 +22,9 @@ Están en el teléfono, en `Descargas/Nepantla Sonda/`. Los cito por la hora del
 | 153924 | 1: Altavoz, rápido (41 pruebas) | Shizuku | #38 + #39 (AAudio LOW_LATENCY sin sesión) |
 | 154819 | 2: Observar otra app: Poweramp, canción de 44,1 kHz por el altavoz (salida normal) | Shizuku | #38 + #39 |
 | 155716 | 3: USB DAC, rápido (41 pruebas): adaptador Ugreen USB-C a 3,5 mm con carga (KT USB Audio) | Shizuku | #38 + #39 |
+| 160153 | 4: Observar otra app: Poweramp, canción de 44,1 kHz por el adaptador USB-C | Shizuku | #38 + #39 |
 
-155716 es el mismo informe de la sesión con los escenarios 1 a 3. Con el adaptador conectado, adb por USB
+155716 y 160153 son el mismo informe de la sesión, guardado después de cada escenario. Con el adaptador conectado, adb por USB
 deja de ver el teléfono; esa corrida se hizo con adb por Wi-Fi.
 
 `sonda.commit` en los dos dice `3b8bfb9` (#38): el APK de 153924 se compiló con el cambio de #39 antes del
@@ -157,6 +158,22 @@ Con su salida normal y una canción de 44,1 kHz (154819, 20 de 20 muestras con e
 - El HAL recibe PCM_32 aunque el adaptador declare 16 y 24 bits; la conversión a 24 bits la hace la ruta USB
   (no se ve con nivel 2).
 - AAudio EXCLUSIVE tampoco se concede por USB (SHARED, mezclador `fast`).
+
+## 8. Poweramp por el adaptador USB-C
+
+Canción de 44,1 kHz (160153, 20 de 20 muestras con el track activo):
+
+| Qué | Altavoz (154819) | Adaptador USB (160153) |
+|---|---|---|
+| API | AAudio | AAudio |
+| Track en audio_flinger | 48000 Hz, PCM_16 | **44100 Hz, PCM_FLOAT** |
+| Cliente en audio_policy | `DEEP_BUFFER`, atributos `0x8200` | `DEEP_BUFFER` (no `DIRECT`), atributos `0x0` |
+| Hilo | `deep_buffer`, 48 kHz PCM_32 | `deep_buffer`, **48 kHz** PCM_32, USB_HEADSET |
+
+- Por el adaptador, **Poweramp entrega la tasa del archivo (44,1 kHz) en FLOAT y Android remuestrea a 48 kHz**
+  en el mezclador; por el altavoz, Poweramp remuestrea él y entrega 48 kHz en 16 bits.
+- **Su cliente no pide `DIRECT` en ningún caso** en Android 17: siempre `DEEP_BUFFER`.
+- El mezclador no subió a 44,1 kHz aunque el adaptador acepte 44,1 (igual que en las pruebas de § 7).
 
 ## Pendiente
 
