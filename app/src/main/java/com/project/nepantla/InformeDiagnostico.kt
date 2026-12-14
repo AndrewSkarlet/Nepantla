@@ -150,7 +150,7 @@ object InformeDiagnostico {
         appendLine()
         if (motor == null) { appendLine("Sin datos del motor"); return@buildString }
         appendLine("== Sesión ${motor.optLong("id_sesion")} ==")
-        appendLine("Backend: ${v(motor, "backend_salida")} · modo exclusivo pedido: ${if (motor.optBoolean("exclusivo_pedido")) "sí" else "no"}")
+        appendLine("Backend: ${v(motor, "backend_salida")}")
         appendLine("Estado final: ${v(motor, "estado_final")} · motivo: ${v(motor, "motivo_terminacion")}")
         appendLine("Duración de la sesión: ${v(motor, "duracion_sesion_ms", " ms")}")
         appendLine()
@@ -177,9 +177,8 @@ object InformeDiagnostico {
         appendLine("  Formato pedido ${v(salida, "formato_solicitado")} · aceptado ${v(salida, "formato_aceptado")}")
         appendLine("  Modo ${v(salida, "modo_compartido")} · rendimiento ${v(salida, "modo_rendimiento")} · ráfaga ${v(salida, "frames_por_rafaga")} frames")
         appendLine("  Mezclador (sondeo) ${v(salida, "frecuencia_mezclador_sondeo", " Hz")} · latencia ${v(salida, "latencia_estimada_ms", " ms")} [estimado]")
-        appendLine("  Dispositivo AAudio (id) ${v(salida, "dispositivo_id")} · MMAP ${if (salida == null || salida.isNull("mmap_en_uso")) "no consultable" else salida.optBoolean("mmap_en_uso").toString()}")
+        appendLine("  Dispositivo AAudio (id) ${v(salida, "dispositivo_id")}")
         salida?.optJSONArray("notas")?.let { n -> for (i in 0 until n.length()) appendLine("  Nota: ${n.getString(i)}") }
-        motor.optJSONObject("dac")?.let { appendLine("DAC físico: ${if (it.optBoolean("verificado")) "verificado" else "NO verificado"} · ${it.optString("nota")}") }
         motor.optJSONArray("conversiones_aplicadas")?.let { c ->
             appendLine("Conversiones:")
             for (i in 0 until c.length()) appendLine("  • ${c.getString(i)}")

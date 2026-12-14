@@ -99,8 +99,7 @@ object MotorNepantla {
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            // El modo exclusivo ya no se pide (0.13.0: Android nunca lo concedió en las pruebas)
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, false, remuestreo.aJson(), plan, ganancia, token))
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, remuestreo.aJson(), plan, ganancia, token))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -301,7 +300,7 @@ object MotorNepantla {
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, ganancia: String, token: Long): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, remuestreo: String, salida: String, ganancia: String, token: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
     @Keep private external fun nativeFormatosSoportados(): String
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean

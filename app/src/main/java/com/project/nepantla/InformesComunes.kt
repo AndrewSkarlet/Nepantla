@@ -31,24 +31,14 @@ object ContextoInforme {
     }
 
     fun datosAudio(context: Context) = JSONObject().apply {
-        val am = context.getSystemService(AudioManager::class.java)
         // Del caché: no se pregunta a Android en cada informe
         val mezclador = PropiedadesAudio.mezclador(context)
         put("frecuencia_salida_nativa", mezclador.hz ?: JSONObject.NULL)
         put("frames_por_bufer_nativo", mezclador.framesPorBufer ?: JSONObject.NULL)
         // Uso y contenido con que Android registró las reproducciones activas
         put("reproducciones_activas", JSONArray(UsoAndroid.reproducciones(context)))
-        put("dispositivos_salida", JSONArray().apply {
-            am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
-                put(JSONObject().apply {
-                    put("tipo", tipoDispositivo(d.type))
-                    put("nombre", nombreMostrado(d))
-                    put("frecuencias", JSONArray(d.sampleRates.toList()))
-                    put("canales", JSONArray(d.channelCounts.toList()))
-                    put("codificaciones", JSONArray(d.encodings.map(::nombreCodificacion)))
-                })
-            }
-        })
+        // La lista de salidas según AudioDeviceInfo ya no va (0.13.0): no sirve para decidir y la
+        // mide mejor la Sonda. Los informes viejos la traen y se siguen leyendo.
     }
 
     // Códigos AudioFormat.ENCODING_* → nombre
