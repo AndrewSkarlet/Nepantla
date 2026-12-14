@@ -666,8 +666,9 @@ private fun PruebasEcualizador(foto: JSONObject?) {
 // Pantalla temporal del ecualizador (solo pruebas, no es el diseño final): 10 deslizadores de
 // ±12 dB, preamp manual, headroom automático, encendido, y en vivo el preamp efectivo y el pico
 // que calcula Core. Mientras está abierta avisa «pantalla del EQ abierta» (búfer bajo).
+// También la abre la opción «Ecualizador» del reproductor hasta que exista la pantalla final.
 @Composable
-private fun PantallaEqPrueba(onCerrar: () -> Unit) {
+internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
     var estado by remember { mutableStateOf(EstadoEqPrueba.desdePerfil(AjustesAudio.perfilEcualizador)) }
     var respuesta by remember { mutableStateOf<JSONObject?>(null) }
     // Al abrir: aviso renovado cada 10 s (en el motor vale 30 s); al cerrar se retira
