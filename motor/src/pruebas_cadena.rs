@@ -247,7 +247,7 @@ fn codigos(s: &Sesion) -> Vec<&'static str> {
 }
 
 fn sin_remuestreo() -> Arc<Sesion> {
-    Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno)
+    Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno)
 }
 
 const SOXR: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false };
@@ -339,7 +339,7 @@ fn con_remuestreo_las_frecuencias_distintas_siguen_siendo_gapless() {
     let (a, b) = (wav(48_000, 30_000, 3, None), wav(44_100, 30_000, 4, None));
     let ea = decodificado(&a, "wav");
     let eb = remuestreado(&decodificado_f64(&b, "wav"), SOXR, 44_100, 48_000);
-    let s = Sesion::nueva(Backend::AAudio, false, SOXR);
+    let s = Sesion::nueva(Backend::AAudio, SOXR);
     s.preparar_siguiente(fuente(2, b, "wav"));
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
     esperar_fin(&s, h);
@@ -789,7 +789,7 @@ fn plan_mezclador() -> PlanSalida {
 
 fn con_plan(plan: PlanSalida) -> Arc<Sesion> {
     // La app manda «Ninguno»: con plan el motor usa SoXR muy alta de todos modos
-    let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+    let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
     s.fijar_plan(Some(plan));
     s
 }
@@ -1037,7 +1037,7 @@ fn sin_limitador_ni_margen_el_recorte_queda_registrado() {
 #[test]
 fn plan_pendiente_se_espera_antes_de_abrir_la_salida() {
     let a = wav(44_100, 10_000, 31, None);
-    let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+    let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
     s.marcar_plan_pendiente();
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(44_100));
     std::thread::sleep(Duration::from_millis(150));
@@ -1054,7 +1054,7 @@ fn plan_pendiente_se_espera_antes_de_abrir_la_salida() {
 #[test]
 fn si_el_plan_no_llega_sigue_sin_plan() {
     let a = wav(44_100, 10_000, 32, None);
-    let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+    let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
     s.espera_plan_ms.store(100, Relaxed);
     s.marcar_plan_pendiente();
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
@@ -1177,7 +1177,7 @@ fn rg_va_antes_del_margen_y_del_remuestreo() {
 #[test]
 fn con_plan_no_se_sondea_el_mezclador() {
     use std::sync::atomic::AtomicUsize;
-    for (s, esperados) in [(con_plan(plan_mezclador()), 0), (Sesion::nueva(Backend::AAudio, false, SOXR), 1)] {
+    for (s, esperados) in [(con_plan(plan_mezclador()), 0), (Sesion::nueva(Backend::AAudio, SOXR), 1)] {
         let sondeos = Arc::new(AtomicUsize::new(0));
         let (s2, n) = (s.clone(), sondeos.clone());
         let reg: Registro = Arc::new(Mutex::new(Vec::new()));
@@ -1806,7 +1806,7 @@ fn perfil_eficiente_a_16_bits_con_dither_tpdf() {
 fn con_ecualizador(perfil: &str) -> (Arc<Sesion>, Arc<crate::ecualizador::FuentePerfil>) {
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
     fuente_eq.fijar(crate::ecualizador::leer_perfil(perfil).unwrap());
-    (Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone()), fuente_eq)
+    (Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone()), fuente_eq)
 }
 
 const EQ_PLANO: &str = r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#;
@@ -1867,7 +1867,7 @@ fn ecualizador_activo_sigue_sin_cortes_entre_pistas_y_no_es_bit_perfecto() {
 #[test]
 fn sin_perfil_la_foto_dice_que_no_hay_ecualizador() {
     let a = wav(48_000, 9_000, 3, None);
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "sin ecualizador");
@@ -1887,7 +1887,7 @@ fn bufer_bajo_conserva_el_gapless_con_remuestreo() {
     let b = wav(44_100, 25_000, 9, None);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
     fuente_eq.pantalla(true);
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq);
     s.fijar_plan(Some(plan_directa(FrecuenciaDirecta::Fija384)));
     s.compartido.pausa.store(true, Relaxed);
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
@@ -1922,7 +1922,7 @@ fn bufer_bajo_conserva_el_gapless_con_remuestreo() {
 fn sin_aviso_de_pantalla_el_bufer_es_de_un_segundo() {
     let a = wav(48_000, 96_000, 2, None);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq);
     s.compartido.pausa.store(true, Relaxed);
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     // 1 s a 48 kHz: 48 000 frames (más que los 9 600 del búfer bajo)
@@ -1956,7 +1956,7 @@ fn encender_el_eq_a_mitad_de_pista_trae_el_limitador_ya() {
     let a = wav_fuerte(48_000, 480_000);
     let esperado = decodificado(&a, "wav");
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
     // A media decodificación: +6 dB sin preamp (pasa de escala completa)
     esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 60_000, "decodificación a medias");
@@ -2031,7 +2031,7 @@ fn buscar_a_media_pista_cuadra_con_el_adelanto_descartado() {
 fn cambios_de_perfil_seguidos_con_senal_fuerte_no_saturan() {
     let a = wav_fuerte(44_100, 441_000);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
     s.fijar_plan(Some(plan_mezclador()));
     let perfiles = [
         r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}"#,
@@ -2061,7 +2061,7 @@ fn el_informe_dice_el_ecualizador_dsp_y_bit_perfecta() {
     let (_reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     esperar_fin(&s, h);
     let i = serde_json::to_value(s.informe()).unwrap();
-    assert_eq!(i["version_esquema"], 4);
+    assert_eq!(i["version_esquema"], crate::diagnostico::informe::VERSION_ESQUEMA);
     assert_eq!(i["ecualizador"]["activo"], true);
     assert_eq!(i["ecualizador"]["plano"], false);
     assert_eq!(i["ecualizador"]["detalle"][0]["tipo"], "PICO");
@@ -2139,7 +2139,7 @@ fn con_el_eq_activo_un_archivo_de_16_bits_lleva_dither() {
     let b = wav(44_100, 40_000, 7, None);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
     fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq);
     s.fijar_plan(Some(plan_eficiente(Ruta::Mezclador)));
     let (reg, h) = arrancar(&s, fuente(1, b.clone(), "wav"), Some(48_000));
     esperar_fin(&s, h);
@@ -2165,7 +2165,7 @@ fn con_el_eq_activo_un_archivo_de_16_bits_lleva_dither() {
 fn encender_el_eq_a_mitad_corrige_la_lista_de_conversiones() {
     let b = wav(44_100, 441_000, 9, None);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq.clone());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
     s.fijar_plan(Some(plan_eficiente(Ruta::Mezclador)));
     let (_reg, h) = arrancar(&s, fuente(1, b, "wav"), Some(48_000));
     esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 50_000, "decodificación a medias");
@@ -2187,7 +2187,7 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     let a = wav_ladrillo(48_000, 240_000);
     let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
     fuente_eq.fijar_con_texto(crate::ecualizador::leer_perfil(EQ_CORTE_MEDIOS).unwrap(), EQ_CORTE_MEDIOS);
-    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq);
     let hash = crate::ecualizador::texto_hash(crate::ecualizador::hash_perfil(EQ_CORTE_MEDIOS));
     let mut f = fuente(1, a, "wav");
     f.ganancia = Some(crate::replaygain::PeticionGanancia {

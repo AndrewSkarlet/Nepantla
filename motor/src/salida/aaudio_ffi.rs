@@ -1,4 +1,4 @@
-//! Base común de AAudio en crudo (ndk-sys) para el motor y el experimento del Laboratorio.
+//! Base de AAudio en crudo (ndk-sys) para el motor.
 //!
 //! El crate `ndk` 0.9 no conoce AAUDIO_FORMAT_PCM_I32 ni deja fijar el uso con
 //! `api-level-26`, y sin uso explícito el G8 dejaba las pistas de baja latencia como
