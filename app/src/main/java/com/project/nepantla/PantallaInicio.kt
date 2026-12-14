@@ -136,6 +136,9 @@ private fun ContenidoInicio(
         return
     }
     val context = LocalContext.current
+    // Por ahora el acceso directo «Ecualizador» abre la pantalla temporal del ecualizador de Core
+    var ecualizadorAbierto by remember { mutableStateOf(false) }
+    if (ecualizadorAbierto) PantallaEqPrueba(onCerrar = { ecualizadorAbierto = false })
 
     val saludo = remember(PerfilUsuario.nombre) {
         val nombre = PerfilUsuario.nombre
@@ -215,7 +218,7 @@ private fun ContenidoInicio(
                             titulo = "Ecualizador",
                             icono = R.drawable.ic_equalizer,
                             destacado = false,
-                            onClick = { abrirEcualizador(context) },
+                            onClick = { ecualizadorAbierto = true },
                             modifier = Modifier.weight(1f)
                         )
                         TarjetaAccesoDirecto(
