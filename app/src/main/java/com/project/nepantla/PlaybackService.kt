@@ -3,7 +3,6 @@ package com.project.nepantla
 import androidx.annotation.OptIn
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -36,9 +35,9 @@ class PlaybackService : MediaSessionService() {
         val player = crearReproductor()
         mediaSession = MediaSession.Builder(this, player)
             // Portadas de la notificación: nepantla://portada/<id> se lee de la caché
-            // de portadas de la app (sin decodificar dos veces); lo demás, como siempre.
+            // de portadas de la app (sin decodificar dos veces); lo demás, con BitmapFactory.
             // CacheBitmapLoader evita repetir la carga de la misma portada.
-            .setBitmapLoader(CacheBitmapLoader(CargadorPortadas(this, DataSourceBitmapLoader.Builder(this).setMaximumOutputDimension(CargadorPortadas.TAMANO).build()).also { cargadorPortadas = it }))
+            .setBitmapLoader(CacheBitmapLoader(CargadorPortadas(this).also { cargadorPortadas = it }))
             // Tocar la notificación (o el acceso desde la pantalla de bloqueo) abre la app
             // con el reproductor principal. Los botones de la notificación NO usan esto:
             // Media3 los manda directo al servicio, sin abrir la app.
