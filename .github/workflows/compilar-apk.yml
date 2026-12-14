@@ -87,6 +87,18 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
+      # La «rapida» es la optimizada con R8: se compila para comprobar que R8 no quita clases de
+      # Media3 que la app usa (0.13.0, retiro de ExoPlayer). Se sube también.
+      - name: Compilar APK rapida (R8)
+        env:
+          FIRMA_CLAVE: ${{ secrets.FIRMA_CLAVE }}
+          FIRMA_ALIAS: ${{ secrets.FIRMA_ALIAS }}
+          FIRMA_CLAVE_ALIAS: ${{ secrets.FIRMA_CLAVE_ALIAS }}
+        run: ./gradlew assembleRapida --stacktrace
+
+      - name: Revisar que R8 conserva las clases de Media3 que se usan
+        run: bash .github/scripts/revisar-r8-media3.sh
+
       - name: Revisar firma y librerías nativas
         run: |
           APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
@@ -113,6 +125,13 @@ jobs:
         with:
           name: ${{ env.NOMBRE_APK }}
           path: app/build/outputs/apk/debug/*.apk
+          retention-days: 30
+
+      - name: Subir APK rapida
+        uses: actions/upload-artifact@v5
+        with:
+          name: ${{ env.NOMBRE_APK }} (rapida)
+          path: app/build/outputs/apk/rapida/*.apk
           retention-days: 30
 
       - name: Pruebas de la app (después de subir el APK, para que esté aunque una prueba falle)
