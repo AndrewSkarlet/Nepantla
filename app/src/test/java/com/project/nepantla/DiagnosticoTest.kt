@@ -143,35 +143,7 @@ class InstantaneaAudioTest {
         assertTrue(i.getJSONObject("motor").isNull("commit"))
     }
 
-    @Test
-    fun exoplayer_sin_informacion_no_inventa_ni_toma_datos_del_otro_motor() {
-        val i = InstantaneaAudio.desdeExo(DatosExo(), "1.11.1", "0.9.0", "abc", null)
-        assertEquals(InstantaneaAudio.MOTOR_EXOPLAYER, i.getString("motor_activo"))
-        assertEquals("ExoPlayer (Media3)", i.getJSONObject("motor").getString("nombre"))
-        assertFalse(i.has("sesion_motor")) // dato exclusivo de Nepantla Core
-        val rem = i.getJSONObject("remuestreador")
-        listOf("solicitado", "activo", "algoritmo", "calidad", "fase", "entrada_hz", "salida_hz", "motor_interno")
-            .forEach { assertTrue("$it debe ser null", rem.isNull(it)) }
-        val sal = i.getJSONObject("salida")
-        listOf("backend", "dispositivo", "frecuencia_aceptada_hz", "modo", "exclusivo_real", "rafaga_frames", "capacidad_bufer_frames", "latencia_estimada_ms")
-            .forEach { assertTrue("$it debe ser null", sal.isNull(it)) }
-    }
 
-    @Test
-    fun exoplayer_con_audiotrack_calcula_bufer_y_latencia() {
-        val d = DatosExo(
-            codecMime = "audio/flac", frecuenciaHz = 96000, canales = 2, decodificador = "c2.android.flac.decoder",
-            pistaCodificacion = 2, pistaFrecuenciaHz = 48000, pistaMascaraCanales = 0b1100, pistaBuferBytes = 19200
-        )
-        val i = InstantaneaAudio.desdeExo(d, "1.11.1", "0.9.0", null, 1000L)
-        val sal = i.getJSONObject("salida")
-        assertEquals("AudioTrack (ExoPlayer)", sal.getString("backend"))
-        assertEquals(2, sal.getInt("canales"))
-        assertEquals(4800, sal.getInt("capacidad_bufer_frames")) // 19200 / (2 bytes × 2 canales)
-        assertEquals(100.0, sal.getDouble("latencia_estimada_ms"), 0.001)
-        assertEquals("PCM 16 bits", sal.getString("formato_solicitado"))
-        assertTrue(i.getJSONObject("archivo").isNull("bits")) // FLAC comprimido: ExoPlayer no lo informa
-    }
 }
 
 class InformeReproduccionTest {
@@ -236,10 +208,10 @@ class InformeReproduccionTest {
 
     @Test
     fun el_texto_legible_marca_lo_no_disponible() {
-        val inicial = InstantaneaAudio.desdeExo(DatosExo(), "1.11.1", "0.9.0", null, null)
+        val inicial = InstantaneaAudio.desdeNepantla(null, "0.9.0", null)
         val informe = InformeReproduccion.ensamblar(encabezado, inicial, emptySequence(), null, JSONObject())
         val texto = InformeReproduccion.aTexto(informe)
-        assertTrue(texto.contains("EXOPLAYER"))
+        assertTrue(texto.contains("NEPANTLA_CORE"))
         assertTrue(texto.contains("No disponible"))
     }
 }
@@ -290,7 +262,7 @@ class EsquemaEventosTest {
             })
         }
         val v5 = InformeReproduccion.migrar(v4)
-        assertEquals(5, v5.getInt("schema_version"))
+        assertEquals(InformeReproduccion.VERSION_ESQUEMA, v5.getInt("schema_version"))
         assertEquals(4, v5.getInt("migrado_desde"))
         val e = v5.getJSONArray("eventos")
         // "APP" no decía si fue el usuario: queda APLICACION, no USUARIO
@@ -303,9 +275,25 @@ class EsquemaEventosTest {
         assertEquals("SISTEMA", e.getJSONObject(3).getString("origen"))
         assertTrue(e.getJSONObject(3).isNull("motor"))
         assertEquals("APP", e.getJSONObject(0).getString("origen_v4"))
-        // El original no se toca y migrar un v5 no hace nada
+        // El original no se toca y migrar uno al día no hace nada
         assertEquals("APP", v4.getJSONArray("eventos").getJSONObject(0).getString("origen"))
         assertTrue(InformeReproduccion.migrar(v5) === v5)
+    }
+
+    // 0.13.0: un informe del esquema 5 pasa al 6 sin cambiar sus eventos (ni los de ExoPlayer)
+    @Test
+    fun informes_del_esquema_5_pasan_al_6_sin_tocar_los_eventos() {
+        val v5 = JSONObject().apply {
+            put("schema_version", 5)
+            put("eventos", org.json.JSONArray().put(JSONObject().put("t_ms", 1).put("origen", "MOTOR").put("motor", "EXOPLAYER").put("codigo", "X")))
+        }
+        val v6 = InformeReproduccion.migrar(v5)
+        assertEquals(6, v6.getInt("schema_version"))
+        assertEquals(5, v6.getInt("migrado_desde"))
+        val e = v6.getJSONArray("eventos").getJSONObject(0)
+        assertEquals("MOTOR", e.getString("origen"))
+        assertEquals("EXOPLAYER", e.getString("motor"))
+        assertFalse(e.has("origen_v4"))
     }
 }
 
@@ -378,17 +366,6 @@ class PoliticaErroresTest {
         assertEquals(0, PoliticaErrores.siguienteSinFallar(3, 5, setOf(1, 2, 4), circular(5)))
     }
 
-    @Test
-    fun errores_de_exoplayer_se_clasifican_igual() {
-        assertEquals(CausasError.CODEC_NO_SOPORTADO, CausasError.deExoPlayer(4005))
-        assertEquals(CausasError.CODEC_NO_SOPORTADO, CausasError.deExoPlayer(3003))
-        assertEquals(CausasError.ARCHIVO_CORRUPTO, CausasError.deExoPlayer(3001))
-        assertEquals(CausasError.ERROR_LECTURA, CausasError.deExoPlayer(2005))
-        assertEquals(CausasError.ERROR_INICIALIZACION_DECODIFICADOR, CausasError.deExoPlayer(4001))
-        assertEquals(CausasError.ERROR_DECODIFICACION, CausasError.deExoPlayer(4003))
-        assertEquals(CausasError.ERROR_SALIDA_AUDIO, CausasError.deExoPlayer(5001))
-        assertEquals(CausasError.DESCONOCIDO, CausasError.deExoPlayer(1000))
-    }
 }
 
 class InstantaneaTransicionesTest {
@@ -409,10 +386,4 @@ class InstantaneaTransicionesTest {
         assertEquals(576, t.getInt("retardo_codificador_frames"))
     }
 
-    @Test
-    fun exoplayer_no_inventa_datos_de_transicion() {
-        val t = InstantaneaAudio.desdeExo(DatosExo(), "1.11.1", "0.9.1", null, null).getJSONObject("transiciones")
-        listOf("siguiente", "ultima_tipo", "ultima_continuidad", "ultima_bit_perfecta", "metadatos_gapless")
-            .forEach { assertTrue("$it debe ser null", t.isNull(it)) }
-    }
 }
