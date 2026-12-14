@@ -107,3 +107,6 @@ al motor junto con el plan de salida. Formato propuesto:
    de la Sonda.**
 3. Dónde vive el perfil: un JSON por dispositivo en la app (importado desde Descargas) o incluido en el
    APK para los dispositivos medidos (G8, Moto).
+4. **`bits_16` desde la app**: Core ya lo acepta (se queda en Core). La app lo pedirá cuando lea el perfil
+   de dispositivo exportado por la Sonda: hilo de 16 bits → salida de 16 con dither TPDF. Depende del
+   punto 2 (pendiente de la Sonda).
