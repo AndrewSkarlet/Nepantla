@@ -153,9 +153,25 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun calcularPlan(): ReglaSalida.Plan? =
         runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta) }.getOrNull()
 
-    // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal)
-    private fun ganancia(el: Elemento): String =
-        Sonoridad.peticion(el.item.mediaId.toLongOrNull(), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+    // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
+    // Con ecualizador, también el preamp adaptativo recordado para esta canción y este perfil.
+    private fun ganancia(el: Elemento): String {
+        val id = el.item.mediaId.toLongOrNull()
+        val peticion = Sonoridad.peticion(id, el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+        val perfil = AjustesAudio.perfilEcualizador
+        if (id == null || perfil.isEmpty()) return peticion
+        val hash = MemoriaAdaptativo.hashPerfil(perfil)
+        val db = MemoriaAdaptativo.recordado(id, hash) ?: return peticion
+        MemoriaAdaptativo.usado(id, hash)
+        return MemoriaAdaptativo.conMemoria(peticion, db, hash)
+    }
+
+    // Core bajó el preamp de una pista porque pasaba del techo: se recuerda para la próxima vez
+    private fun revisarAdaptativo(e: org.json.JSONObject) {
+        val (token, db, hash) = MemoriaAdaptativo.medicionDe(e) ?: return
+        val id = tokens[token]?.item?.mediaId?.toLongOrNull() ?: return
+        MemoriaAdaptativo.recordar(id, hash, db)
+    }
 
     // Core dijo que la pista que suena no trae etiquetas: se analiza (y su álbum) en segundo plano
     private fun revisarGanancia(g: org.json.JSONObject?) {
@@ -337,6 +353,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida)
         registrarDispositivo(nombreSalida)
         revisarGanancia(e.optJSONObject("ganancia"))
+        revisarAdaptativo(e)
         // ¿Cambió un dispositivo de salida (o el ajuste de frecuencia directa)? Si la salida que
         // toca es otra, se reabre en la misma posición (respetando la pausa)
         val generacion = PropiedadesAudio.generacion.value

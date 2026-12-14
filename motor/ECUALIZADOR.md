@@ -144,6 +144,9 @@ esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo
   la frontera, como ReplayGain por pista): ni el primer exceso ni la bajada audible. Si mide algo más bajo,
   baja como siempre. La foto ligera trae `eq_adaptativo` (`pista_token`, `db`, `origen`, `perfil_hash`)
   para que la app guarde lo medido.
+  En la app (`MemoriaAdaptativo.kt`, #3.8): base `nepantla_eq_adaptativo.db`, una fila por canción
+  (id de MediaStore) y perfil; solo guarda una medición (`origen` `MEDICION`) más baja que lo recordado;
+  hasta 10 000 filas, y al pasarse borra las de uso más antiguo.
 
 ### Para después (sin cambiar este formato)
 
