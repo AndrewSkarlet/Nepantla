@@ -97,3 +97,13 @@ detener y la pista siguiente lista).
 
 Se quita también el experimento de salida directa (funciones JNI `nativeExperimento*`). La limitación «No se puede
 verificar qué frecuencia y profundidad llegan físicamente al DAC» sigue en `limitaciones`.
+
+### Plan de salida: solo el mezclador (0.13.0, punto D)
+
+El plan ya no tiene `ruta`, `perfil`, `frecuencia_directa`, `calidad_directa`, `directas` ni `alterna` (si
+llegan, se ignoran). Lleva `mezclador_hz`, `dispositivo`, `dispositivo_id` y `bits_16` (salida en entero de
+16 con dither TPDF; hoy la app no lo pide). En la foto, `ruta_salida.ruta` siempre es `MEZCLADOR` (o
+`SIN_PLAN`), `volumen` siempre `SISTEMA_EN_EL_MEZCLADOR`, y ya no están `frecuencia_directa` ni `alterna`.
+Dejan de aparecer los eventos `RUTA_ALTERNA` y `ESPERA_LIBERACION_SALIDA`, y las notas de la salida sobre la
+espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de arriba sobre la ruta directa y
+`calidad_directa` queda como historia.

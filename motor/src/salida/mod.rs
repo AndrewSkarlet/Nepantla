@@ -16,7 +16,6 @@ use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
 
 pub mod codigos;
-pub mod liberacion;
 pub mod plan;
 #[cfg(target_os = "android")]
 pub mod aaudio_ffi;
