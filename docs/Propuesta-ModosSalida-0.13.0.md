@@ -87,10 +87,23 @@ al motor junto con el plan de salida. Formato propuesto:
   mezclador y float.
 - El diagnóstico dice de dónde salió cada decisión: «perfil del dispositivo (Sonda, fecha)» o «sin perfil».
 
-## Pendiente de decidir
+## Estado
 
-1. «Ligero»: SoXR media o Rubato FFT (medir CPU).
-2. Si la app genera el perfil desde el informe de la Sonda (lector en Kotlin) o si la Sonda exporta ya el
-   perfil resumido (recomendado: la Sonda, que es quien entiende su informe).
+- **Diseño aprobado** por el dueño (14-12-2026).
+- **Punto D hecho** (#4.1–#4.5): fuera la ruta directa (352,8/384 kHz, Fija 384 y Por familia), la calidad de
+  SoXR en la directa, el perfil Calidad/Eficiente, la espera de liberación, el modo exclusivo, la pestaña
+  «Salida directa» del Laboratorio y la heurística de DoP. Core sale siempre por el mezclador a su
+  frecuencia, en entero de 32 bits, con el SoXR de Ajustes (alta o muy alta). Se conservan cpal y el
+  sondeo del mezclador.
+- **Ya preparado en Core**: el plan acepta `bits_16` (entero de 16 con dither TPDF, probado), para cuando
+  el perfil diga que el hilo es de 16 bits. La app todavía no lo pide.
+- **Falta**: la regla de salida completa (float sin perfil, 16 + dither con perfil de 16 bits, seguir la tasa
+  de un DAC USB) y los modos Automático / Manual / Avanzado.
+
+## Pendiente
+
+1. **«Ligero»**: SoXR calidad media (propuesta), pendiente de las **pruebas de batería** en los dos teléfonos.
+2. **Resumen del perfil del dispositivo**: lo exportará la Sonda (es quien entiende su informe). **Pendiente
+   de la Sonda.**
 3. Dónde vive el perfil: un JSON por dispositivo en la app (importado desde Descargas) o incluido en el
    APK para los dispositivos medidos (G8, Moto).
