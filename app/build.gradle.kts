@@ -36,8 +36,8 @@ android {
         applicationId = "com.project.nepantla"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.0.1 Alpha"
+        versionCode = 2
+        versionName = "0.0.2 Alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
