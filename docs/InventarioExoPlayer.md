@@ -282,3 +282,7 @@ Commits de app salvo que se diga otra cosa; cada uno compila solo.
 | R5 | #3.5 | Portadas sin `media3-datasource` |
 | R8 | #3.6a | El CI compila la APK `rapida` y revisa que R8 no quite clases de Media3 que se usan |
 | R6 | #3.6 | Fuera `media3-exoplayer` (quedan `media3-session` y `media3-common`) |
+
+Después del retiro (punto C): la opción «Ecualizador» del reproductor (#3.9) y el acceso directo de
+inicio (#3.10) abren la pantalla temporal del ecualizador de Core (la del Laboratorio), ya no el panel de
+efectos del sistema. La memoria del preamp adaptativo quedó en #3.7 (Core) y #3.8 (app).
