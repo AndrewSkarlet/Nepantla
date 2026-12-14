@@ -148,7 +148,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
                 // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
                 val plan = if (backend == MotorNepantla.Backend.AAUDIO)
-                    runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
+                    runCatching { DetectorSalida.plan(context).aJson() }.getOrDefault("")
                 else ""
                 MotorNepantla.reproducir(context, c, backend, configRem, plan,
                     ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
