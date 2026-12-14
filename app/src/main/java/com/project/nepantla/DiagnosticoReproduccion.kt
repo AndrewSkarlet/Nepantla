@@ -312,7 +312,7 @@ object DiagnosticoReproduccion {
             activa = g
             inicioGrabacion = t0
             grabando = true
-            registrar("GRABACION", NivelDiag.INFO, "GRABACION_INICIADA", "Empieza la grabación con ${motor.nombre}",
+            registrar("GRABACION", NivelDiag.INFO, "GRABACION_INICIADA", "Empieza la grabación con Nepantla Core",
                 datos = JSONObject().put("cancion", cancionDe(reproductor?.currentMediaItem) ?: JSONObject.NULL))
             context.getSystemService(AudioManager::class.java)?.registerAudioDeviceCallback(dispositivos, principal)
             tarea = hilo.scheduleWithFixedDelay({ escribirPendientes(g) }, INTERVALO_ESCRITURA_MS, INTERVALO_ESCRITURA_MS, TimeUnit.MILLISECONDS)
