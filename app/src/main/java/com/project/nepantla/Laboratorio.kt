@@ -49,7 +49,7 @@ import java.util.Locale
 
 // ---------- Laboratorio del motor: consola de diagnóstico ----------
 //
-// Prueba el motor Nepantla con la canción actual (ExoPlayer se pausa, no se
+// Prueba el motor Nepantla con la canción actual (el reproductor se pausa, no se
 // modifica) y muestra en vivo qué pasa en cada etapa del pipeline.
 // Lo que el motor no sabe se muestra como "Desconocido", nunca como 0.
 
@@ -142,7 +142,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     }
     // Lanza una prueba con la canción del reproductor o con un archivo abierto a mano
     fun probar(c: Cancion) {
-        acciones?.pausar() // Que ExoPlayer no suene encima
+        acciones?.pausar() // Que el reproductor no suene encima
         historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
         val anterior = cancionSesion
         cancionSesion = c

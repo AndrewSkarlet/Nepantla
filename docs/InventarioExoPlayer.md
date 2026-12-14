@@ -270,3 +270,15 @@ Commits de app salvo que se diga otra cosa; cada uno compila solo.
 4. **R8**: con `optimization` sobre `androidx.**`, quitar ExoPlayer cambia qué clases de Media3 quedan;
    hay que probar la APK `rapida`.
 5. **Controles externos**: el `getState()` de Core sigue sin volumen ni velocidad; no cambia con R1–R6.
+
+## 9. Retiro hecho (0.13.0, #3.1–#3.6)
+
+| Paso | Commit | Qué |
+|---|---|---|
+| Formatos | #3.1 | HE-AAC/v2 (también el implícito: copia parchada de symphonia-codec-aac), AC-3/E-AC-3, AMR y 3GP: «Formato aún no compatible», nunca a medias |
+| R1 | #3.2 | «Velocidad y tono» visible, deshabilitada, «Próximamente» |
+| R2 + R3 | #3.3, #3.3b | Sin respaldo ni selector; el servicio crea siempre `ReproductorNepantla` |
+| R4 | #3.4 | Diagnóstico sin ExoPlayer (esquema 6; los informes viejos se leen igual) |
+| R5 | #3.5 | Portadas sin `media3-datasource` |
+| R8 | #3.6a | El CI compila la APK `rapida` y revisa que R8 no quite clases de Media3 que se usan |
+| R6 | #3.6 | Fuera `media3-exoplayer` (quedan `media3-session` y `media3-common`) |

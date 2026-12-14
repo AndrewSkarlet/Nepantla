@@ -10,7 +10,7 @@ import org.json.JSONObject
 //
 // La librería libnepantla_motor.so la compila GitHub Actions desde la carpeta
 // motor/. Si la app se compiló sin ella (p. ej. en una PC sin Rust), el motor
-// simplemente no está disponible y todo sigue funcionando con ExoPlayer.
+// no está disponible y la app no puede reproducir (avisa «motor no disponible»).
 // @Keep: el optimizador (R8) no debe renombrar esta clase ni sus funciones
 // "external", porque el motor las busca por su nombre exacto.
 //
@@ -167,7 +167,7 @@ object MotorNepantla {
     // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
     // `perfil`: JSON v1 (motor/ECUALIZADOR.md); "" = sin ecualizador. Se aplica a lo que suena y a
     // las sesiones que vengan. Devuelve {"ok": true, "ecualizador": {…}} o {"error": {…}} (con
-    // error no cambia nada); null sin motor. Solo Core ecualiza (con ExoPlayer no hace nada).
+    // error no cambia nada); null sin motor.
     fun fijarEcualizador(perfil: String): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizador(perfil)) }.getOrNull()
 

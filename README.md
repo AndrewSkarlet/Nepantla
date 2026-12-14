@@ -6,8 +6,8 @@ motor de audio Nepantla Core (Rust) en `motor/`.
 ## Compilar en la PC
 
 Android Studio compila el motor antes de cada compilación de la app **si encuentra
-`cargo-ndk`** en `~/.cargo/bin`. Sin Rust, la tarea se omite y la app funciona con
-ExoPlayer.
+`cargo-ndk`** en `~/.cargo/bin`. Sin Rust, la tarea se omite y la app no puede reproducir:
+Nepantla Core es el único motor desde 0.13.0 (al tocar reproducir avisa «motor no disponible»).
 
 ### Requisitos
 
