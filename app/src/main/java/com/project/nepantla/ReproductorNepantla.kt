@@ -151,7 +151,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Llamar solo desde hiloPlan
     private fun calcularPlan(): ReglaSalida.Plan? =
-        runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta) }.getOrNull()
+        runCatching { DetectorSalida.plan(context) }.getOrNull()
 
     // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
     // Con ecualizador, también el preamp adaptativo recordado para esta canción y este perfil.
@@ -187,7 +187,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // Nombre crudo de Android y tipo, además del nombre que se muestra
         PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.dispositivo?.let { datos.put("dispositivo_android", it) }
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PLAN_SALIDA",
-            "Ruta ${plan.ruta.name.lowercase()}: ${plan.motivo}", OrigenDiag.AUTOMATICO, datos)
+            "Ruta mezclador: ${plan.motivo}", OrigenDiag.AUTOMATICO, datos)
     }
 
     // Cada vez que cambia el dispositivo de salida: nombre crudo, tipo y nombre mostrado
@@ -385,7 +385,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                                 if (!pedirFoco()) negarPorFoco()
                             }
                         }
-                        reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.ruta ?: "?"} → ${nuevo.ruta}")
+                        reiniciarActual("CAMBIO_DE_SALIDA: ${planSesion?.dispositivo ?: "?"} → ${nuevo.dispositivo ?: "?"}")
                         invalidateState()
                     }
                 }
@@ -734,11 +734,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         siguientePedido = null
         tokenSiguienteVigente = 0
         val token = nuevoToken(el)
-        // Plan de salida del detector: directa (cable, línea, USB con perfil > 192 kHz) o mezclador.
+        // Plan de salida del detector: el mezclador a su frecuencia, en el dispositivo actual.
         // Si la detección está en caché va ya; si no, la sesión arranca (abre el archivo) y lo
         // espera mientras un hilo aparte detecta: la interfaz nunca se bloquea.
         val generacion = PropiedadesAudio.generacion.value
-        val enCache = DetectorSalida.planEnCache(AjustesAudio.frecuenciaDirecta)
+        val enCache = DetectorSalida.planEnCache()
         planSesion = enCache
         generacionPlan = generacion
         enCache?.let { registrarPlan(it) }

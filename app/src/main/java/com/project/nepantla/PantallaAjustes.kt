@@ -149,65 +149,11 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     tipos = listOf(MotorNepantla.TipoRemuestreo.SOXR),
                     calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA),
                     titulo = "Remuestreo (SoXR)",
-                    destino = "Convierte a la frecuencia exacta de la salida: la directa (352.8 o 384 kHz) o la del mezclador"
+                    destino = "Convierte a la frecuencia exacta del mezclador de Android (nunca sube por encima de ella)"
                 )
                 if (r != REMUESTREO_PREDETERMINADO) {
                     TextButton(onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }) { Text("Volver a SoXr Muy alta, fase lineal") }
                 }
-                // ----- Perfil de salida: calidad o eficiente -----
-                Text("Perfil de salida", style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
-                val opcionesPerfil = ReglaSalida.PerfilSalida.entries
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    opcionesPerfil.forEachIndexed { i, p ->
-                        SegmentedButton(
-                            selected = AjustesAudio.perfilSalida == p,
-                            onClick = { AjustesAudio.cambiarPerfilSalida(p) },
-                            shape = SegmentedButtonDefaults.itemShape(i, opcionesPerfil.size)
-                        ) { Text(p.nombre) }
-                    }
-                }
-                Text(AjustesAudio.perfilSalida.descripcion + ".", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
-                // ----- Frecuencia en salida directa -----
-                Text("Frecuencia en salida directa", style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
-                val opcionesDirecta = ReglaSalida.FrecuenciaDirecta.entries
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    opcionesDirecta.forEachIndexed { i, f ->
-                        SegmentedButton(
-                            selected = AjustesAudio.frecuenciaDirecta == f,
-                            onClick = { AjustesAudio.cambiarFrecuenciaDirecta(f) },
-                            shape = SegmentedButtonDefaults.itemShape(i, opcionesDirecta.size)
-                        ) { Text(f.nombre) }
-                    }
-                }
-                Text(
-                    AjustesAudio.frecuenciaDirecta.descripcion +
-                        ". Solo con audífonos con cable, línea o USB con salida directa; en el resto, el mezclador.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
-                )
-                // ----- Calidad de SoXR en la ruta directa (bloque 7) -----
-                Text("Calidad de SoXr en la salida directa", style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
-                val opcionesCalidad = ReglaSalida.CalidadDirecta.entries
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    opcionesCalidad.forEachIndexed { i, c ->
-                        SegmentedButton(
-                            selected = AjustesAudio.calidadDirecta == c,
-                            onClick = { AjustesAudio.cambiarCalidadDirecta(c) },
-                            shape = SegmentedButtonDefaults.itemShape(i, opcionesCalidad.size)
-                        ) { Text(c.nombre) }
-                    }
-                }
-                Text(
-                    AjustesAudio.calidadDirecta.descripcion + ". En el mezclador se usa la calidad de arriba.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
-                )
                 RutaSalidaActual.texto?.let {
                     Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))

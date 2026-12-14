@@ -150,7 +150,8 @@ object RutaSalidaActual {
     fun limpiar() { texto = null; replayGain = false; dispositivo = null }
 }
 
-// «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
+// «Mezclador 48 kHz · Audífonos con cable». Desde 0.13.0 Core siempre sale por el mezclador;
+// «Directa» solo aparece en informes viejos.
 fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONulo("dispositivo")): String? {
     if (ruta == null) return null
     val nombre = when (ruta.optString("ruta")) {
@@ -162,7 +163,6 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
     return buildString {
         append(nombre)
         if (hz > 0) append(" ").append(textoKhz(hz))
-        if (ruta.optBoolean("alterna")) append(" · alterna")
         if (!dispositivo.isNullOrBlank()) append(" · ").append(dispositivo)
     }
 }
@@ -194,18 +194,8 @@ object AjustesAudio {
 
     // Remuestreo del motor Nepantla cuando reproduce para toda la app.
     // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR
-    // de calidad alta o muy alta (se elige en Ajustes).
+    // de calidad alta o muy alta (se elige en Ajustes) a la frecuencia del mezclador.
     var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
-        private set
-
-    // «Frecuencia en salida directa»: 384 kHz fijos (predeterminado) o por familia
-    var frecuenciaDirecta by mutableStateOf(ReglaSalida.FrecuenciaDirecta.FIJA_384)
-        private set
-    // Perfil de salida: calidad (predeterminado) o eficiente
-    var perfilSalida by mutableStateOf(ReglaSalida.PerfilSalida.CALIDAD)
-        private set
-    // Calidad de SoXR en la ruta directa (bloque 7): «alta» por defecto
-    var calidadDirecta by mutableStateOf(ReglaSalida.CalidadDirecta.ALTA)
         private set
 
     // ----- ReplayGain (bloque 4) -----
@@ -260,30 +250,6 @@ object AjustesAudio {
         referenciaRg = valor
         prefs?.edit()?.putFloat("rg_referencia", valor.toFloat())?.apply()
         alCambiarGanancia?.invoke()
-    }
-
-    fun cambiarPerfilSalida(valor: ReglaSalida.PerfilSalida) {
-        if (valor == perfilSalida) return
-        perfilSalida = valor
-        prefs?.edit()?.putString(CLAVE_PERFIL_SALIDA, valor.clave)?.apply()
-        // Se vuelve a calcular el plan y se reabre en la misma posición
-        PropiedadesAudio.refrescar()
-    }
-
-    fun cambiarCalidadDirecta(valor: ReglaSalida.CalidadDirecta) {
-        if (valor == calidadDirecta) return
-        calidadDirecta = valor
-        prefs?.edit()?.putString(CLAVE_CALIDAD_DIRECTA, valor.clave)?.apply()
-        // Como la frecuencia: se vuelve a calcular el plan y, si cambió, se reabre donde va
-        PropiedadesAudio.refrescar()
-    }
-
-    fun cambiarFrecuenciaDirecta(valor: ReglaSalida.FrecuenciaDirecta) {
-        if (valor == frecuenciaDirecta) return
-        frecuenciaDirecta = valor
-        prefs?.edit()?.putString(CLAVE_FRECUENCIA_DIRECTA, valor.clave)?.apply()
-        // El reproductor vuelve a calcular el plan y, si cambió, reabre en la misma posición
-        PropiedadesAudio.refrescar()
     }
 
     // Opciones de desarrollador (dan acceso al Laboratorio)
@@ -341,9 +307,6 @@ object AjustesAudio {
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
         ))
-        frecuenciaDirecta = ReglaSalida.FrecuenciaDirecta.desdeClave(p.getString(CLAVE_FRECUENCIA_DIRECTA, null))
-        calidadDirecta = ReglaSalida.CalidadDirecta.desdeClave(p.getString(CLAVE_CALIDAD_DIRECTA, null))
-        perfilSalida = ReglaSalida.PerfilSalida.desdeClave(p.getString(CLAVE_PERFIL_SALIDA, null))
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
