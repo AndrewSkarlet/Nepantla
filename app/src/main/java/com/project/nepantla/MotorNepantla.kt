@@ -83,14 +83,14 @@ object MotorNepantla {
     @Volatile var ultimaSesion: Long = -1
         private set
 
-    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
-        reproducirUri(context, cancion.uri, backend, exclusivo, remuestreo, plan = plan, ganancia = ganancia)
+    fun reproducir(context: Context, cancion: Cancion, backend: Backend, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
+        reproducirUri(context, cancion.uri, backend, remuestreo, plan = plan, ganancia = ganancia)
 
     // `token`: número con el que la app reconoce esta pista en la foto del motor (0 = sin token).
     // `plan`: JSON del plan de salida del detector (ReglaSalida.Plan.aJson); vacío = sin plan.
     // `ganancia`: petición de ReplayGain de la pista (Sonoridad.peticion); vacío = sin ReplayGain.
     fun reproducirUri(
-        context: Context, uri: android.net.Uri, backend: Backend, exclusivo: Boolean,
+        context: Context, uri: android.net.Uri, backend: Backend,
         remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = "", ganancia: String = ""
     ): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
@@ -99,8 +99,8 @@ object MotorNepantla {
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            // El modo exclusivo solo existe en AAudio nativo
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson(), plan, ganancia, token))
+            // El modo exclusivo ya no se pide (0.13.0: Android nunca lo concedió en las pruebas)
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, false, remuestreo.aJson(), plan, ganancia, token))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -248,19 +248,6 @@ object MotorNepantla {
 
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
-    // ---------- Experimento de salida directa (0.12.0, bloque 1) ----------
-    // Flujo AAudio aparte del motor de reproducción. formato: AAUDIO_FORMAT_*
-    // (4 entero 32, 2 flotante); rendimiento: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 12 baja latencia);
-    // contenido: AAUDIO_CONTENT_TYPE_* (2 música, 0 sin fijar); compartido: 1 compartido, 0 exclusivo.
-    fun experimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): JSONObject {
-        if (!disponible) return JSONObject().put("error", JSONObject().put("codigo", "SIN_MOTOR").put("mensaje", "El motor no está incluido en esta compilación"))
-        return try {
-            JSONObject(nativeExperimentoSalida(frecuencia, formato, rendimiento, contenido, compartido))
-        } catch (e: Throwable) {
-            JSONObject().put("error", JSONObject().put("codigo", "JNI").put("mensaje", e.message ?: "Error desconocido"))
-        }
-    }
-
     // Detector de salida (bloque 2): frecuencia del mezclador de la ruta actual (sondeo AAudio). null = desconocida
     fun sondearMezclador(): Int? =
         if (!disponible) null else runCatching { nativeSondearMezclador() }.getOrNull()?.takeIf { it > 0 }
@@ -272,19 +259,6 @@ object MotorNepantla {
             (0 until a.length()).associate { i -> a.getJSONObject(i).let { it.getString("extension") to it.getString("descripcion") } }
         }.getOrDefault(emptyMap())
     }
-
-    // Bitácora de aperturas del experimento (Core): eventos con "ms" (epoch) y "evento"
-    fun experimentoBitacora(): org.json.JSONArray =
-        if (!disponible) org.json.JSONArray() else runCatching { org.json.JSONArray(nativeExperimentoBitacora()) }.getOrDefault(org.json.JSONArray())
-
-    // Pausa (true) o reanuda (false) el flujo del experimento. false = no hay flujo o se rechazó
-    fun experimentoPausar(pausa: Boolean): Boolean =
-        disponible && runCatching { nativeExperimentoPausar(pausa) }.getOrDefault(false)
-
-    fun experimentoDetener() { if (disponible) runCatching { nativeExperimentoDetener() } }
-
-    fun experimentoEstado(): JSONObject? =
-        if (!disponible) null else runCatching { JSONObject(nativeExperimentoEstado()) }.getOrNull()
 
     // Advertencia de contenido (explícito) leída por Symphonia, sin decodificar audio.
     // null = el motor no está disponible o Android no abrió el archivo (no se sabe).
@@ -347,12 +321,7 @@ object MotorNepantla {
     @Keep private external fun nativeVersion(): String
     @Keep private external fun nativeGenerarPrueba(fd: Int, formato: Int): String
     @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
-    @Keep private external fun nativeExperimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): String
-    @Keep private external fun nativeExperimentoDetener()
     @Keep private external fun nativeSondearMezclador(): Int
-    @Keep private external fun nativeExperimentoBitacora(): String
-    @Keep private external fun nativeExperimentoPausar(pausa: Boolean): Boolean
-    @Keep private external fun nativeExperimentoEstado(): String
 }
 
 // Lectura cómoda de JSON: null si falta o es null (nunca inventa 0)

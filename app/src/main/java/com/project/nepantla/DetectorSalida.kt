@@ -5,7 +5,6 @@ import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
-import org.json.JSONArray
 import org.json.JSONObject
 
 // ---------- Nepantla 0.12.0 · bloque 2: detector de salida ----------
@@ -16,9 +15,8 @@ import org.json.JSONObject
 //  - la frecuencia del mezclador (propiedad del primario y sondeo AAudio de la ruta actual)
 //  - el dispositivo de salida
 // Todo va por PropiedadesAudio: se consulta una vez y otra si cambia un dispositivo.
-// Todavía no toca el motor de reproducción: la propuesta se prueba en el Laboratorio.
 
-// Regla pura (sin Android): la usan el Laboratorio y las pruebas unitarias
+// Regla pura (sin Android): la usan el reproductor y las pruebas unitarias
 object ReglaSalida {
     // Códigos de AudioFormat.ENCODING_* (constantes públicas de Android)
     const val PCM_16 = 2
@@ -98,93 +96,14 @@ object ReglaSalida {
 
     enum class Ruta { DIRECTA, MEZCLADOR }
 
-    data class Propuesta(
-        val ruta: Ruta,
-        val frecuencia: Int,
-        val formato: ExperimentoSalida.Formato,
-        val rendimiento: ExperimentoSalida.Rendimiento,
-        val volumenEnCore: Boolean,
-        val motivos: List<String>,
-        val advertencias: List<String>
-    )
-
     fun esPcm(c: Int) = c == PCM_16 || c == PCM_8 || c == PCM_FLOTANTE || c == PCM_24_EMPACADO || c == PCM_32
 
     // Familia por la frecuencia del archivo: 44.1 kHz y sus múltiplos (11025 Hz) frente a la de 48
     fun esFamilia44(frecuenciaArchivo: Int) = frecuenciaArchivo > 0 && frecuenciaArchivo % 11_025 == 0
 
-    /**
-     * @param perfiles lo que devolvió getDirectProfilesForAttributes; null si no se pudo consultar (Android < 13)
-     * @param mezcladorHz frecuencia del mezclador de la ruta actual (null = desconocida)
-     * @param familia44 true si el archivo es de la familia de 44.1 kHz
-     * @param tipoDispositivo AudioDeviceInfo.TYPE_* del dispositivo actual (null = no se sabe)
-     */
-    fun proponer(perfiles: List<Perfil>?, mezcladorHz: Int?, familia44: Boolean, tipoDispositivo: Int?): Propuesta {
-        val motivos = mutableListOf<String>()
-        val advertencias = mutableListOf<String>()
-        val objetivo = if (familia44) ALTA_44 else ALTA_48
-
-        // Solo cuenta PCM de 32 bits: es lo que se comprobó en el dump (AAudio I32)
-        val altas = perfiles.orEmpty()
-            .filter { it.codificacion == PCM_32 }
-            .flatMap { it.frecuencias }
-            .filter { it > MAX_SIN_FLAG_DIRECT }
-            .toSortedSet()
-
-        when {
-            perfiles == null -> motivos += "Android anterior a 13: no se pueden consultar los perfiles directos"
-            perfiles.isEmpty() -> {
-                motivos += "Android no anuncia perfiles directos para MEDIA/MÚSICA en este dispositivo"
-                advertencias += "La lista también sale vacía si hay un efecto activo que no se puede descargar al hardware (p. ej. un ecualizador)"
-            }
-            altas.isEmpty() -> motivos += "Hay perfiles directos, pero ninguno PCM de 32 bits a más de 192 kHz"
-        }
-
-        val dispositivoAdmite = tipoDispositivo != null && tipoDispositivo in DISPOSITIVOS_DIRECTA
-        if (altas.isNotEmpty() && !dispositivoAdmite) {
-            motivos += "Hay perfil directo PCM 32 bits a ${altas.joinToString { textoKhz(it) }}, pero la salida es " +
-                "${nombreDispositivo(tipoDispositivo)}: la ruta directa solo se usa con audífonos con cable, línea y USB"
-            if (tipoDispositivo == ALTAVOZ) {
-                motivos += "En el altavoz del G8 el hilo DIRECT se abre pero no suena hasta que se apaga la pantalla (fallo del HAL)"
-            }
-            if (tipoDispositivo == null) motivos += "No se pudo saber el dispositivo (requiere Android 13): por seguridad, el mezclador"
-        }
-        if (altas.isNotEmpty() && dispositivoAdmite) {
-            val frecuencia = when {
-                objetivo in altas -> objetivo
-                // Si la de la familia no está, la más alta disponible hasta 384 kHz
-                else -> altas.filter { it <= ALTA_48 }.maxOrNull() ?: altas.first()
-            }
-            motivos += "Perfil directo PCM 32 bits a ${altas.joinToString { textoKhz(it) }}: por encima de 192 kHz Android busca salida directa sin pedir el flag DIRECT"
-            motivos += "Core sobremuestrea con SoXR a ${textoKhz(frecuencia)}" +
-                if (frecuencia == objetivo) " (familia de ${if (familia44) "44.1" else "48"} kHz)" else " (no hay ${textoKhz(objetivo)} en el perfil)"
-            motivos += "Sin volumen digital en Core: el volumen lo aplica el hardware"
-            // La lista mezcla los perfiles de todas las salidas directas. Un perfil PCM 32 que solo
-            // tiene 176.4/352.8 kHz es la firma de una salida DoP (en el G8, «dop»)
-            val pareceDop = perfiles.orEmpty().any { p ->
-                p.codificacion == PCM_32 && p.frecuencias.isNotEmpty() && p.frecuencias.all { it == 176_400 || it == ALTA_44 }
-            }
-            if (frecuencia == ALTA_44 && pareceDop) {
-                advertencias += "352.8 kHz también lo anuncia un perfil tipo DoP; en el G8 gana direct_pcm (verificado con dumpsys)"
-            }
-            return Propuesta(Ruta.DIRECTA, frecuencia, ExperimentoSalida.Formato.ENTERO_32,
-                ExperimentoSalida.Rendimiento.NINGUNO, volumenEnCore = false, motivos, advertencias)
-        }
-
-        val frecuencia = mezcladorHz ?: 48_000
-        if (mezcladorHz == null) advertencias += "No se pudo leer la frecuencia del mezclador: se supone 48 kHz"
-        motivos += "Mezclador a ${textoKhz(frecuencia)}: Core remuestrea con SoXR a esa frecuencia exacta"
-        motivos += "Entero de 32 bits: es el formato del mezclador del Motorola (HAL y procesamiento PCM_32); " +
-            "si el mezclador procesa en float, la conversión desde 32 bits no pierde nada audible"
-        motivos += "Baja latencia (FAST): nunca deep_buffer"
-        motivos += "Volumen en Core (f64); Android aplica además el volumen del sistema en el mezclador"
-        return Propuesta(Ruta.MEZCLADOR, frecuencia, ExperimentoSalida.Formato.ENTERO_32,
-            ExperimentoSalida.Rendimiento.BAJA_LATENCIA, volumenEnCore = true, motivos, advertencias)
-    }
-
     // ---------- Plan para el motor (bloque 3) ----------
-    // La misma regla que la propuesta del Laboratorio, pero la frecuencia de cada pista la
-    // decide Core (384 fijos o por familia): aquí solo van la ruta y lo que anuncia el perfil.
+    // La frecuencia de cada pista la decide Core (384 fijos o por familia): aquí solo van la ruta
+    // y lo que anuncia el perfil.
 
     enum class FrecuenciaDirecta(val clave: String, val nombre: String, val descripcion: String) {
         FIJA_384("FIJA_384", "Fija 384 kHz", "Nunca reabre la salida: gapless entre todas las pistas"),
@@ -377,26 +296,5 @@ object DetectorSalida {
         val d = detectar(context)
         return ReglaSalida.plan(d.perfiles, d.mezcladorHz, d.tipoDispositivo, frecuenciaDirecta, nombreMostrado(d))
             .copy(calidadDirecta = AjustesAudio.calidadDirecta, dispositivoId = idDispositivo(d)).conPerfil(AjustesAudio.perfilSalida)
-    }
-
-    fun aJson(d: Deteccion, p: ReglaSalida.Propuesta) = JSONObject().apply {
-        put("sdk", d.sdk)
-        put("dispositivo", d.dispositivo ?: JSONObject.NULL)
-        put("perfiles_directos", d.perfiles?.let { lista ->
-            JSONArray(lista.map { JSONObject().put("formato", ContextoInforme.nombreCodificacion(it.codificacion))
-                .put("frecuencias", JSONArray(it.frecuencias)).put("mascaras_canales", JSONArray(it.mascarasCanales)) })
-        } ?: JSONObject.NULL)
-        put("mezclador_propiedad_hz", d.mezcladorPropiedadHz ?: JSONObject.NULL)
-        put("mezclador_sondeo_hz", d.mezcladorSondeoHz ?: JSONObject.NULL)
-        put("mezcla_usb", d.mezclaUsb?.let { JSONArray(it) } ?: JSONObject.NULL)
-        put("propuesta", JSONObject().apply {
-            put("ruta", p.ruta.name)
-            put("frecuencia", p.frecuencia)
-            put("formato", p.formato.name)
-            put("rendimiento", p.rendimiento.name)
-            put("volumen_en_core", p.volumenEnCore)
-            put("motivos", JSONArray(p.motivos))
-            put("advertencias", JSONArray(p.advertencias))
-        })
     }
 }
