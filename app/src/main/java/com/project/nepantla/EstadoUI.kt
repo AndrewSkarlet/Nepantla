@@ -54,8 +54,7 @@ object EstadoUI {
     // La notificación pidió abrir el reproductor principal (NepantlaApp lo abre y lo baja)
     var abrirReproductorPedido by mutableStateOf(false)
 
-    // Se tocó reproducir sin motor (sin la librería nativa y sin respaldo con ExoPlayer):
-    // NepantlaApp muestra el diálogo. Mientras RESPALDO_EXOPLAYER sea true nunca se activa.
+    // Se tocó reproducir sin motor (sin la librería nativa): NepantlaApp muestra el diálogo
     var avisoMotorNoDisponible by mutableStateOf(false)
 
     // Identidad del álbum que Biblioteca debe abrir (lo pide "Ir al álbum" del reproductor)

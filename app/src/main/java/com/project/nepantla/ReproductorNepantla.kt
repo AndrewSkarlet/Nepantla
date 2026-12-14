@@ -709,7 +709,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- Motor -----
     // Pide la sesión de Core en hiloMotor; el hilo principal solo deja el estado listo
     private fun arrancar(desdeMs: Long) {
-        // Sin la librería nativa (solo pasa sin respaldo con ExoPlayer): ni un intento, ni reintentos
+        // Sin la librería nativa: ni un intento, ni reintentos
         // en cadena por toda la cola; el reproductor sigue siendo un Player válido, en pausa
         if (!MotorNepantla.disponible) { sinMotor(); return }
         val el = lista.getOrNull(indice) ?: return

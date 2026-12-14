@@ -147,7 +147,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         }
     }
 
-    // Sin motor de audio (solo sin respaldo con ExoPlayer): diálogo corto al tocar reproducir
+    // Sin motor de audio (sin la librería nativa): diálogo corto al tocar reproducir
     if (EstadoUI.avisoMotorNoDisponible) {
         AlertDialog(
             onDismissRequest = { EstadoUI.avisoMotorNoDisponible = false },
