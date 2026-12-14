@@ -14,14 +14,8 @@ use ringbuf::HeapCons;
 
 use super::aaudio_ffi::{self as af, ffi};
 use super::codigos::*;
-use super::{liberacion, llenar, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
+use super::{llenar, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
-
-/// AAUDIO_ERROR_INVALID_STATE: en el G8, abrir la salida directa justo después de cerrar otra
-const ERROR_ESTADO_INVALIDO: i32 = -895;
-/// Reintentos (cada ESPERA_REINTENTO_MS) antes de bajar al mezclador: hasta ~1 s más
-const REINTENTOS_DIRECTA: u32 = 4;
-const ESPERA_REINTENTO_MS: u64 = 250;
 
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
 struct Fuente {
@@ -44,7 +38,6 @@ struct DatosFlujo {
 struct Crudo {
     flujo: *mut ffi::AAudioStream,
     datos: *mut DatosFlujo,
-    frecuencia: u32,
     clave: ClaveFlujo,
     /// Lo que aceptó Android al abrirlo (se repite al reutilizarlo)
     info: InfoSalida,
@@ -83,8 +76,6 @@ impl Drop for Crudo {
             ffi::AAudioStream_close(self.flujo);
             drop(Box::from_raw(self.datos));
         }
-        // Android libera la salida (DIRECT) un poco después: la próxima apertura lo respeta
-        liberacion::registrar_cierre(self.frecuencia);
     }
 }
 
@@ -261,13 +252,6 @@ pub fn abrir(
         Ok((crudo, info)) => return Ok((Box::new(FlujoAAudio { crudo: Some(crudo) }), info)),
         Err(devueltos) => devueltos,
     };
-    // Si `adoptar` cerró un flujo directo que no servía, Android tarda en liberar la salida
-    // (bloque 7: en saltos rápidos, abrir enseguida daba AAUDIO_ERROR_INVALID_STATE)
-    let mut notas_apertura = Vec::new();
-    let esperado = liberacion::esperar_antes_de_abrir(peticion.frecuencia);
-    if esperado > 0 {
-        notas_apertura.push(format!("Se esperaron {esperado} ms a que Android liberara la salida directa del flujo anterior"));
-    }
     let datos = Box::into_raw(Box::new(DatosFlujo {
         fuente: Mutex::new(Some(Fuente { consumidor, compartido })),
         canales,
@@ -275,9 +259,9 @@ pub fn abrir(
         fallo: AtomicBool::new(false),
     }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
-    // Entero de 32 bits; entero de 16 en el perfil eficiente (el formato del mezclador)
+    // Entero de 32 bits; entero de 16 si el plan pide 16 bits (el formato del mezclador)
     let formato_pedido = if peticion.formato == FORMATO_I16 { FORMATO_I16 } else { FORMATO_I32 };
-    // Directa: Ninguno (sin FAST). Mezclador: baja latencia (FAST, nunca deep_buffer)
+    // Baja latencia (FAST, nunca deep_buffer); Ninguno si Android la rechazó
     let rendimiento_pedido = peticion.rendimiento;
 
     unsafe {
@@ -298,19 +282,7 @@ pub fn abrir(
         ffi::AAudioStreamBuilder_setErrorCallback(constructor, Some(al_fallar), datos as *mut c_void);
 
         let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();
-        let mut r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
-        // La salida directa sigue ocupada por un flujo que se acaba de cerrar: se reintenta
-        // unas veces antes de bajar al mezclador
-        let mut reintentos = 0;
-        while r == ERROR_ESTADO_INVALIDO && peticion.frecuencia > liberacion::MAX_SIN_DIRECTA && reintentos < REINTENTOS_DIRECTA {
-            std::thread::sleep(Duration::from_millis(ESPERA_REINTENTO_MS));
-            reintentos += 1;
-            flujo = std::ptr::null_mut();
-            r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
-        }
-        if reintentos > 0 && r == 0 {
-            notas_apertura.push(format!("La salida directa estaba ocupada (AAUDIO_ERROR_INVALID_STATE): se abrió al reintento {reintentos}"));
-        }
+        let r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);
         ffi::AAudioStreamBuilder_delete(constructor);
         if r != 0 || flujo.is_null() {
             soltar();
@@ -319,7 +291,7 @@ pub fn abrir(
         }
         // A partir de aquí, cerrar = soltar el FlujoAAudio (cierra y libera los datos)
         let aceptada = ffi::AAudioStream_getSampleRate(flujo).max(0) as u32;
-        let mut salida = Crudo { flujo, datos, frecuencia: aceptada, clave, info: InfoSalida::default(), xrun_base: 0 };
+        let mut salida = Crudo { flujo, datos, clave, info: InfoSalida::default(), xrun_base: 0 };
         let canales_aceptados = ffi::AAudioStream_getChannelCount(flujo).max(0) as u16;
         let formato = ffi::AAudioStream_getFormat(flujo);
 
@@ -336,7 +308,7 @@ pub fn abrir(
                 format!("Se pidió {} y AAudio aceptó {}", texto_formato(formato_pedido), texto_formato(formato))));
         }
 
-        let mut notas = notas_apertura;
+        let mut notas: Vec<String> = Vec::new();
         let modo = ffi::AAudioStream_getSharingMode(flujo);
         if !uso_fijado || !contenido_fijado {
             notas.push("Android anterior a 9: no se pudo fijar el uso MEDIA ni el contenido MÚSICA".into());
