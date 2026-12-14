@@ -23,17 +23,23 @@ import kotlinx.coroutines.launch
 // la decodificó, no se vuelve a leer del archivo.
 // Sin portada → el futuro falla y Media3 muestra la notificación sin imagen
 // (nunca queda la portada de la canción anterior: Media3 la pide por cada URI).
+// 0.13.0: sin el respaldo de Media3 (DataSourceBitmapLoader, de media3-datasource, que llegaba con
+// ExoPlayer). Los bytes incrustados y las URI content:// o file:// se decodifican aquí con
+// BitmapFactory, reducidas a TAMANO.
 @OptIn(UnstableApi::class)
-class CargadorPortadas(context: Context, private val respaldo: BitmapLoader) : BitmapLoader {
+class CargadorPortadas(context: Context) : BitmapLoader {
     private val app = context.applicationContext
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override fun supportsMimeType(mimeType: String): Boolean = respaldo.supportsMimeType(mimeType)
+    override fun supportsMimeType(mimeType: String): Boolean = mimeType.startsWith("image/")
 
-    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = respaldo.decodeBitmap(data)
+    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
+        enFondo { decodificarReducida(data) }
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
-        val id = idDe(uri) ?: return respaldo.loadBitmap(uri)
+        val id = idDe(uri) ?: return enFondo {
+            app.contentResolver.openInputStream(uri)?.use { decodificarReducida(it.readBytes()) }
+        }
         val futuro = SettableFuture.create<Bitmap>()
         alcance.launch {
             runCatching { Caratulas.cargar(app, id, TAMANO)?.asAndroidBitmap() }
@@ -43,6 +49,17 @@ class CargadorPortadas(context: Context, private val respaldo: BitmapLoader) : B
             // Cancelado antes de empezar (servicio liberado): el futuro no queda colgado
             if (causa != null) futuro.setException(causa)
         }
+        return futuro
+    }
+
+    // Corre `trabajo` fuera del hilo principal; null o error = el futuro falla (sin portada)
+    private fun enFondo(trabajo: () -> Bitmap?): ListenableFuture<Bitmap> {
+        val futuro = SettableFuture.create<Bitmap>()
+        alcance.launch {
+            runCatching(trabajo)
+                .onSuccess { b -> if (b != null) futuro.set(b) else futuro.setException(IllegalStateException("Sin portada")) }
+                .onFailure { futuro.setException(it) }
+        }.invokeOnCompletion { causa -> if (causa != null) futuro.setException(causa) }
         return futuro
     }
 
@@ -60,5 +77,22 @@ class CargadorPortadas(context: Context, private val respaldo: BitmapLoader) : B
 
         fun idDe(uri: Uri): Long? =
             if (uri.scheme == ESQUEMA && uri.authority == ANFITRION) uri.lastPathSegment?.toLongOrNull() else null
+
+        // Decodifica reduciendo por potencias de 2 hasta que el lado mayor quede cerca de TAMANO
+        fun decodificarReducida(bytes: ByteArray): Bitmap? {
+            val limites = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, limites)
+            val opciones = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = escalaReduccion(maxOf(limites.outWidth, limites.outHeight), TAMANO)
+            }
+            return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opciones)
+        }
+
+        // Mayor potencia de 2 que deja el lado mayor en TAMANO o más (BitmapFactory.inSampleSize)
+        fun escalaReduccion(ladoMayor: Int, objetivo: Int): Int {
+            var escala = 1
+            while (ladoMayor / (escala * 2) >= objetivo) escala *= 2
+            return escala
+        }
     }
 }
