@@ -133,8 +133,7 @@ object DiagnosticoReproduccion {
     // El reproductor Nepantla traduce sus tokens de pista a media_id (lo fija él mismo)
     @Volatile var resolverToken: ((Long) -> String?)? = null
 
-    fun motorActivo(): String =
-        if (AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA) MotoresDiag.NEPANTLA else MotoresDiag.EXOPLAYER
+    fun motorActivo(): String = MotoresDiag.NEPANTLA
 
     fun registrar(
         categoria: String,
@@ -256,7 +255,7 @@ object DiagnosticoReproduccion {
     // ---------- Instantánea del motor que suena ----------
 
     fun instantanea(context: Context): JSONObject = runCatching {
-        if (AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA) {
+        if (true) {
             val am = context.getSystemService(AudioManager::class.java)
             InstantaneaAudio.desdeNepantla(MotorNepantla.estado(), BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT) { id ->
                 // Nombre mostrado y tipo («FiiO KA3 · USB_DIADEMA»)
@@ -289,7 +288,6 @@ object DiagnosticoReproduccion {
             val nombreBase = "nepantla-reproduccion-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(ahora)
             val dir = File(context.filesDir, CARPETA_PARCIALES).apply { mkdirs() }
             val parcial = File(dir, "$nombreBase.jsonl")
-            val motor = AjustesAudio.motorEfectivo
             val encabezado = JSONObject().apply {
                 put("inicio", iso(ahora))
                 put("zona_horaria", TimeZone.getDefault().id)
@@ -310,7 +308,7 @@ object DiagnosticoReproduccion {
                     put("rutas_incluidas", false)
                     put("audio_incluido", false)
                 })
-                put("motor_inicial", if (motor == MotorReproduccion.NEPANTLA) InstantaneaAudio.MOTOR_NEPANTLA else InstantaneaAudio.MOTOR_EXOPLAYER)
+                put("motor_inicial", InstantaneaAudio.MOTOR_NEPANTLA)
                 // Canción al empezar (todo lo identificable va en objetos "cancion": se ocultan al exportar)
                 put("cancion", cancionDe(reproductor?.currentMediaItem) ?: JSONObject.NULL)
                 put("posicion_inicial_ms", reproductor?.currentPosition ?: JSONObject.NULL)

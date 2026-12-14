@@ -169,14 +169,10 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
 
 // ---------- Ajustes del motor de audio ----------
 //
-// «Salida directa (prueba)» solo cambia el texto de la píldora cuando suena ExoPlayer:
-// con Nepantla Core la píldora muestra la ruta real (RutaSalidaActual).
+// La píldora del reproductor muestra la ruta real de Nepantla Core (RutaSalidaActual).
 object AjustesAudio {
     // Muestra la ruta de salida (BitPerfect…) en vez del formato del archivo
     var modoAvanzado by mutableStateOf(false)
-        private set
-    // true = sale directo al DAC sin remuestreo; false = pasa por el mezclador de Android
-    var salidaDirecta by mutableStateOf(false)
         private set
 
     // Portada del reproductor: false = normal (con fondo desenfocado), true = ligera
@@ -192,18 +188,9 @@ object AjustesAudio {
     var volumenVisible by mutableStateOf(true)
         private set
 
-    // Motor de reproducción de toda la app. Nepantla Core es el predeterminado;
-    // ExoPlayer (Media3) queda como alternativa. Si el motor no se pudo cargar,
-    // el servicio usa ExoPlayer aunque esto diga Nepantla.
-    var motor by mutableStateOf(MotorReproduccion.NEPANTLA)
-        private set
-    val motorNepantla: Boolean get() = motor == MotorReproduccion.NEPANTLA
-    // Motor que de verdad suena (el elegido, salvo que el nativo no esté)
-    val motorEfectivo: MotorReproduccion
-        get() = motorEfectivoDe(motor, MotorNepantla.disponible, RESPALDO_EXOPLAYER)
-    // Sin librería nativa y sin respaldo con ExoPlayer: no se puede reproducir (hoy siempre false)
+    // Sin la librería nativa no se puede reproducir (Nepantla Core es el único motor)
     val motorNoDisponible: Boolean
-        get() = faltaMotorSinRespaldo(RESPALDO_EXOPLAYER, MotorNepantla.disponible)
+        get() = faltaMotor(MotorNepantla.disponible)
 
     // Remuestreo del motor Nepantla cuando reproduce para toda la app.
     // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR
@@ -303,15 +290,6 @@ object AjustesAudio {
     var opcionesDesarrollador by mutableStateOf(false)
         private set
 
-    // El servicio de reproducción se registra aquí para cambiar de motor en vivo
-    var alCambiarMotor: (() -> Unit)? = null
-
-    fun cambiarMotor(valor: MotorReproduccion) {
-        if (valor == motor) return
-        motor = valor
-        prefs?.edit()?.putString(CLAVE_MOTOR, valor.clave)?.apply()
-        alCambiarMotor?.invoke()
-    }
 
 
     fun cambiarRemuestreo(config: MotorNepantla.ConfigRemuestreo) {
@@ -357,12 +335,8 @@ object AjustesAudio {
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
         modoAvanzado = p.getBoolean("audioAvanzado", false)
-        salidaDirecta = p.getBoolean("salidaDirecta", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
-        // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
-        // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
-        motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))
         remuestreo = soxrParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
@@ -394,16 +368,11 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("audioAvanzado", valor)?.apply()
     }
 
-    fun cambiarSalidaDirecta(valor: Boolean) {
-        salidaDirecta = valor
-        prefs?.edit()?.putBoolean("salidaDirecta", valor)?.apply()
-    }
-
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
         val inicio = if (modoAvanzado) {
-            // Con Nepantla Core, la ruta real; si no, el texto de prueba del interruptor
-            RutaSalidaActual.texto ?: if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
+            // La ruta real de Nepantla Core (antes de la primera foto del motor, el formato)
+            RutaSalidaActual.texto ?: info.formato.orEmpty()
         } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")
         return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
     }

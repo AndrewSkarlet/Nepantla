@@ -250,7 +250,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // Sin la librería nativa y sin respaldo con ExoPlayer no hay con qué reproducir: se muestra el
-    // diálogo en vez de mandar la orden (hoy siempre hay motor: RESPALDO_EXOPLAYER es true)
+    // diálogo en vez de mandar la orden
     private fun motorListo(): Boolean {
         if (!AjustesAudio.motorNoDisponible) return true
         EstadoUI.avisoMotorNoDisponible = true

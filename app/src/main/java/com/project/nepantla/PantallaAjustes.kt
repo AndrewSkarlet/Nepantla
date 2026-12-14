@@ -122,53 +122,19 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             },
             colors = sinFondo
         )
-        ListItem(
-            headlineContent = { Text("Salida directa (prueba)") },
-            supportingContent = {
-                Text(
-                    when {
-                        AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA -> "Con Nepantla Core el reproductor muestra la ruta real (Directa o Mezclador)"
-                        AjustesAudio.salidaDirecta -> "BitPerfect: directo al DAC, sin remuestreo"
-                        else -> "BitPerfect × Mixed: pasa por el mezclador de Android"
-                    }
-                )
-            },
-            trailingContent = {
-                Switch(
-                    checked = AjustesAudio.salidaDirecta,
-                    enabled = AjustesAudio.modoAvanzado && AjustesAudio.motorEfectivo != MotorReproduccion.NEPANTLA,
-                    onCheckedChange = { AjustesAudio.cambiarSalidaDirecta(it) }
-                )
-            },
-            colors = sinFondo
-        )
-        // ----- Motor de reproducción -----
+        // ----- Motor de reproducción (Nepantla Core, el único) -----
         ListItem(
             headlineContent = { Text("Motor de reproducción") },
             supportingContent = {
                 Text(
-                    when {
-                        AjustesAudio.motorNoDisponible -> "Nepantla Core no se pudo cargar: no se puede reproducir música en este dispositivo (el motor solo existe para arm64)" +
-                            (MotorNepantla.errorCarga?.let { ". $it" } ?: "")
-                        !MotorNepantla.disponible -> "Nepantla Core no está incluido en esta compilación; suena ExoPlayer"
-                        AjustesAudio.motorNepantla -> "Nepantla Core: Symphonia + AAudio. Sin velocidad ni tono por ahora"
-                        else -> "ExoPlayer (Media3): con velocidad y tono"
-                    }
+                    if (AjustesAudio.motorNoDisponible) "Nepantla Core no se pudo cargar: no se puede reproducir música en este dispositivo (el motor solo existe para arm64)" +
+                        (MotorNepantla.errorCarga?.let { ". $it" } ?: "")
+                    else "Nepantla Core: Symphonia + AAudio"
                 )
             },
             colors = sinFondo
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-            MotorReproduccion.entries.forEachIndexed { i, m ->
-                SegmentedButton(
-                    selected = AjustesAudio.motor == m,
-                    onClick = { AjustesAudio.cambiarMotor(m) },
-                    enabled = m != MotorReproduccion.NEPANTLA || MotorNepantla.disponible,
-                    shape = SegmentedButtonDefaults.itemShape(i, MotorReproduccion.entries.size)
-                ) { Text(m.nombre) }
-            }
-        }
-        if (AjustesAudio.motorNepantla && MotorNepantla.disponible) {
+        if (MotorNepantla.disponible) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
                 val r = AjustesAudio.remuestreo
                 ControlesRemuestreo(

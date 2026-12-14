@@ -12,18 +12,6 @@ import java.util.concurrent.atomic.AtomicLong
 // instantáneas por motor e informe de grabación. Corren en la PC (sin teléfono).
 class PreferenciasMotorTest {
     @Test
-    fun nepantla_core_es_el_motor_predeterminado() {
-        assertEquals(MotorReproduccion.NEPANTLA, MotorReproduccion.desdeClave(null))
-        assertEquals(MotorReproduccion.NEPANTLA, MotorReproduccion.desdeClave("valor_raro"))
-    }
-
-    @Test
-    fun exoplayer_sigue_disponible_y_se_conserva() {
-        assertEquals(MotorReproduccion.EXOPLAYER, MotorReproduccion.desdeClave(MotorReproduccion.EXOPLAYER.clave))
-        assertEquals(MotorReproduccion.NEPANTLA, MotorReproduccion.desdeClave(MotorReproduccion.NEPANTLA.clave))
-    }
-
-    @Test
     fun remuestreo_predeterminado_es_soxr_muy_alta_fase_lineal() {
         val r = leerRemuestreo(null, null, null, false)
         assertEquals(MotorNepantla.TipoRemuestreo.SOXR, r.tipo)
