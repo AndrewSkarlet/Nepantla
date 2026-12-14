@@ -435,6 +435,9 @@ pub fn pico_db(bandas: &[Banda], fs: f64) -> f64 {
 pub struct FuentePerfil {
     generacion: AtomicU64,
     perfil: Mutex<Option<Arc<Perfil>>>,
+    /// Hash del texto del perfil vigente (`hash_perfil`; 0 = ninguno): la memoria del preamp
+    /// adaptativo de la app solo vale para ese perfil
+    hash: AtomicU64,
     /// Hasta cuándo vale el último aviso de «pantalla del EQ abierta» (ms de `reloj_ms`; 0 = cerrada)
     pantalla_hasta_ms: AtomicU64,
 }
@@ -451,7 +454,18 @@ fn reloj_ms() -> u64 {
 
 impl FuentePerfil {
     pub fn nueva() -> Arc<Self> {
-        Arc::new(Self { generacion: AtomicU64::new(0), perfil: Mutex::new(None), pantalla_hasta_ms: AtomicU64::new(0) })
+        Arc::new(Self { generacion: AtomicU64::new(0), perfil: Mutex::new(None), hash: AtomicU64::new(0), pantalla_hasta_ms: AtomicU64::new(0) })
+    }
+
+    /// Hash del perfil vigente (0 = ninguno)
+    pub fn hash(&self) -> u64 {
+        self.hash.load(Relaxed)
+    }
+
+    /// Fija el perfil y el hash de su texto
+    pub fn fijar_con_texto(&self, perfil: Option<Perfil>, texto: &str) {
+        self.hash.store(if perfil.is_some() { hash_perfil(texto) } else { 0 }, Relaxed);
+        self.fijar(perfil);
     }
 
     /// La pantalla del EQ se abrió (o sigue abierta: renovar antes de `VIGENCIA_PANTALLA`) o se cerró
@@ -493,6 +507,17 @@ pub fn fuente_global() -> Arc<FuentePerfil> {
     GLOBAL.get_or_init(FuentePerfil::nueva).clone()
 }
 
+/// Hash del texto de un perfil: FNV-1a de 64 bits sobre sus bytes UTF-8. La app calcula el mismo
+/// (`MemoriaAdaptativo.hashPerfil`) para guardar la memoria del preamp adaptativo por perfil
+pub fn hash_perfil(texto: &str) -> u64 {
+    texto.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// El hash como lo escribe la app: 16 cifras hexadecimales en minúscula
+pub fn texto_hash(h: u64) -> String {
+    format!("{h:016x}")
+}
+
 /// Frecuencia de salida de la última cadena (para el resumen que se devuelve a la app)
 static ULTIMA_FRECUENCIA: AtomicU64 = AtomicU64::new(48_000);
 
@@ -501,8 +526,11 @@ pub fn fijar_global(texto: &str) -> Value {
     match leer_perfil(texto) {
         Ok(p) => {
             let fs = ULTIMA_FRECUENCIA.load(Relaxed) as f64;
-            let resumen = p.as_ref().map(|p| p.resumen(fs)).unwrap_or_else(|| json!({"activo": false, "plano": true}));
-            fuente_global().fijar(p);
+            let mut resumen = p.as_ref().map(|p| p.resumen(fs)).unwrap_or_else(|| json!({"activo": false, "plano": true}));
+            if p.is_some() {
+                resumen["perfil_hash"] = json!(texto_hash(hash_perfil(texto)));
+            }
+            fuente_global().fijar_con_texto(p, texto);
             json!({"ok": true, "ecualizador": resumen})
         }
         Err(e) => e.a_json(),
@@ -792,9 +820,24 @@ impl Ecualizador {
         self.adaptativo_origen = "NINGUNO";
     }
 
-    /// Empieza otra pista (no una búsqueda en la misma): el preamp adaptativo vuelve a 0 dB
-    pub fn nueva_pista(&mut self) {
-        self.reiniciar_adaptativo();
+    /// Empieza otra pista (no una búsqueda en la misma): el preamp adaptativo vuelve a 0 dB, o
+    /// arranca ya en lo que la app recuerda para esta canción con este perfil (`memoria`: dB y
+    /// hash del perfil con que se midió). La memoria solo vale con headroom automático y si el
+    /// hash es el del perfil vigente; si luego se mide algo más bajo, baja como siempre.
+    pub fn nueva_pista(&mut self, memoria: Option<(f64, &str)>) {
+        let automatico = self.perfil.as_ref().is_some_and(|p| p.preamp == Preamp::Automatico);
+        let vigente = texto_hash(self.fuente.hash());
+        match memoria {
+            Some((db, hash)) if automatico && db < 0.0 && db.is_finite() && hash == vigente => {
+                // De golpe en la frontera (como ReplayGain por pista): sin rampa, para que ni los
+                // primeros milisegundos pasen del techo
+                let objetivo = 10f64.powf(db.max(ADAPTATIVO_TOPE_DB) / 20.0);
+                self.adaptativo.hacia(objetivo, 0);
+                self.adaptativo_origen = "MEMORIA";
+                self.cambio = true;
+            }
+            _ => self.reiniciar_adaptativo(),
+        }
     }
 
     /// Resumen de lo que aplica ahora (para la foto del motor)
@@ -806,6 +849,7 @@ impl Ecualizador {
                 let adaptativo = redondear(self.preamp_adaptativo_db());
                 r["preamp_adaptativo_db"] = json!(adaptativo);
                 r["preamp_adaptativo_origen"] = json!(self.adaptativo_origen);
+                r["perfil_hash"] = json!(texto_hash(self.fuente.hash()));
                 r["preamp_total_db"] = json!(redondear(r["preamp_db"].as_f64().unwrap_or(0.0) + adaptativo));
                 r
             }
@@ -1456,7 +1500,7 @@ mod pruebas {
         let (mut eq, fuente) = con_perfil(48_000, leer_perfil(CORTE_EN_MEDIOS).unwrap());
         procesar_todo(&mut eq, &datos, 1024);
         assert!(eq.preamp_adaptativo_db() < -0.5);
-        eq.nueva_pista();
+        eq.nueva_pista(None);
         assert_eq!(eq.preamp_adaptativo_db(), 0.0);
         assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "NINGUNO");
         // La subida va por rampa de 50 ms: el primer frame casi no cambia
@@ -1480,5 +1524,51 @@ mod pruebas {
         let out = procesar_todo(&mut eq, &datos, 1024);
         assert!(!eq.altera(), "volvió a 0 dB y se salta");
         assert_eq!(&out[out.len() - 4096..], &datos[datos.len() - 4096..]);
+    }
+
+    // ---- Memoria del preamp adaptativo (#3.7) ----
+
+    #[test]
+    fn hash_del_perfil_fnv1a_64_igual_que_en_la_app() {
+        // Vectores de FNV-1a de 64 bits (la app usa los mismos en MemoriaAdaptativoTest)
+        assert_eq!(texto_hash(hash_perfil("")), "cbf29ce484222325");
+        assert_eq!(texto_hash(hash_perfil("a")), "af63dc4c8601ec8c");
+        assert_eq!(texto_hash(hash_perfil("ñ")), texto_hash(hash_perfil("ñ")));
+        assert_ne!(hash_perfil(CORTE_EN_MEDIOS), hash_perfil(""));
+    }
+
+    fn con_texto(texto: &str) -> (Ecualizador, Arc<FuentePerfil>) {
+        let fuente = FuentePerfil::nueva();
+        fuente.fijar_con_texto(leer_perfil(texto).unwrap(), texto);
+        (Ecualizador::nuevo(48_000, 2, fuente.clone()), fuente)
+    }
+
+    #[test]
+    fn la_memoria_arranca_la_pista_en_el_valor_recordado() {
+        let (mut eq, _) = con_texto(CORTE_EN_MEDIOS);
+        let hash = texto_hash(hash_perfil(CORTE_EN_MEDIOS));
+        eq.nueva_pista(Some((-3.0, &hash)));
+        assert!(cerca(eq.preamp_adaptativo_db(), -3.0, 1e-9));
+        assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "MEMORIA");
+        assert_eq!(eq.resumen()["perfil_hash"], hash.as_str());
+        // Con lo recordado ya no hace falta bajar más: nada pasa del techo y sigue diciendo MEMORIA
+        let out = procesar_todo(&mut eq, &master_recortado(96_000)[4_800..], 1024);
+        assert!(out.iter().all(|x| x.abs() <= techo() + 1e-9));
+        assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "MEMORIA");
+        // Una memoria fuera del tope se lleva a −12 dB
+        eq.nueva_pista(Some((-30.0, &hash)));
+        assert!(cerca(eq.preamp_adaptativo_db(), ADAPTATIVO_TOPE_DB, 1e-9));
+    }
+
+    #[test]
+    fn la_memoria_de_otro_perfil_o_con_preamp_manual_no_se_usa() {
+        let (mut eq, _) = con_texto(CORTE_EN_MEDIOS);
+        eq.nueva_pista(Some((-3.0, "0000000000000000")));
+        assert_eq!(eq.preamp_adaptativo_db(), 0.0);
+        assert_eq!(eq.resumen()["preamp_adaptativo_origen"], "NINGUNO");
+        let manual = r#"{"version":1,"modo":"PARAMETRICO","preamp":{"modo":"MANUAL","db":0},"parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#;
+        let (mut eq, _) = con_texto(manual);
+        eq.nueva_pista(Some((-3.0, &texto_hash(hash_perfil(manual)))));
+        assert_eq!(eq.preamp_adaptativo_db(), 0.0);
     }
 }

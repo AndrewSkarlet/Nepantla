@@ -135,7 +135,15 @@ esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo
   entero está a la vista: el limitador casi no trabaja. Nunca baja de −12 dB y **nunca sube a mitad de
   pista**: vuelve a 0 dB (con rampa) al empezar otra pista o al cambiar de perfil, y se mide de nuevo.
   La foto y el informe dicen `preamp_adaptativo_db`, `preamp_adaptativo_origen` (`NINGUNO` o
-  `MEDICION`; `MEMORIA` cuando exista la memoria por canción y perfil) y `preamp_total_db`.
+  `MEDICION` o `MEMORIA`) y `preamp_total_db`.
+- **Memoria por canción y perfil** (0.13.0, #3.7): la app recuerda el preamp adaptativo de cada canción
+  con cada perfil y lo manda en la petición por pista (`eq_adaptativo_db` y `eq_perfil` en el JSON de
+  `ganancia`). `eq_perfil` es el hash del texto del perfil: FNV-1a de 64 bits sobre sus bytes UTF-8, en 16
+  cifras hexadecimales (`ecualizador::hash_perfil`; la app calcula el mismo). Core lo usa solo con headroom
+  automático y si el hash es el del perfil vigente; entonces la pista arranca **de golpe** en ese valor (en
+  la frontera, como ReplayGain por pista): ni el primer exceso ni la bajada audible. Si mide algo más bajo,
+  baja como siempre. La foto ligera trae `eq_adaptativo` (`pista_token`, `db`, `origen`, `perfil_hash`)
+  para que la app guarde lo medido.
 
 ### Para después (sin cambiar este formato)
 
