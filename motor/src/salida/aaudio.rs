@@ -292,7 +292,7 @@ pub fn abrir(
         ffi::AAudioStreamBuilder_setChannelCount(constructor, peticion.canales as i32);
         ffi::AAudioStreamBuilder_setSampleRate(constructor, peticion.frecuencia as i32);
         ffi::AAudioStreamBuilder_setPerformanceMode(constructor, rendimiento_pedido);
-        ffi::AAudioStreamBuilder_setSharingMode(constructor, if peticion.exclusivo { COMPARTIDO_EXCLUSIVO } else { COMPARTIDO_COMPARTIDO });
+        ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
         let (uso_fijado, contenido_fijado) = af::fijar_media_musica(constructor);
         ffi::AAudioStreamBuilder_setDataCallback(constructor, Some(al_pedir_datos), datos as *mut c_void);
         ffi::AAudioStreamBuilder_setErrorCallback(constructor, Some(al_fallar), datos as *mut c_void);
@@ -336,12 +336,8 @@ pub fn abrir(
                 format!("Se pidió {} y AAudio aceptó {}", texto_formato(formato_pedido), texto_formato(formato))));
         }
 
-        let mut notas = vec!["El uso de MMAP no se puede consultar con la API pública; el modo EXCLUSIVO concedido implica MMAP".to_string()];
-        notas.extend(notas_apertura);
+        let mut notas = notas_apertura;
         let modo = ffi::AAudioStream_getSharingMode(flujo);
-        if peticion.exclusivo && modo != COMPARTIDO_EXCLUSIVO {
-            notas.push("Se pidió modo exclusivo y Android lo negó: el audio pasa por el mezclador".into());
-        }
         if !uso_fijado || !contenido_fijado {
             notas.push("Android anterior a 9: no se pudo fijar el uso MEDIA ni el contenido MÚSICA".into());
         }
@@ -353,8 +349,6 @@ pub fn abrir(
         let info = InfoSalida {
             backend: "AAudio nativo".into(),
             dispositivo_id: Some(ffi::AAudioStream_getDeviceId(flujo)),
-            // AAudioStream_isMMapUsed no es API pública del NDK
-            mmap_en_uso: None,
             frecuencia_solicitada: Some(peticion.frecuencia),
             frecuencia_aceptada: Some(aceptada),
             canales_solicitados: Some(peticion.canales),

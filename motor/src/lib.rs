@@ -15,7 +15,6 @@ pub mod dsd;
 pub mod ecualizador;
 pub mod propios;
 pub mod etiquetas;
-pub mod experimento_salida;
 pub mod generador;
 pub mod diagnostico;
 pub mod remuestreo;
@@ -190,7 +189,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 /// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, exclusivo: jboolean, remuestreo: JString, salida: JString,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, remuestreo: JString, salida: JString,
     ganancia: JString, token: jlong,
 ) -> jstring {
     let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
@@ -227,7 +226,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
             }
         };
         arrancar_vigilante();
-        let sesion = Sesion::nueva(Backend::desde_entero(backend), exclusivo == JNI_TRUE, remuestreador);
+        let sesion = Sesion::nueva(Backend::desde_entero(backend), remuestreador);
         sesion.fijar_plan(plan);
         if pendiente {
             sesion.marcar_plan_pendiente();
@@ -516,37 +515,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePortada(env
     }
 }
 
-// ---------- Experimento de salida directa (0.12.0, bloque 1) ----------
-// Flujo AAudio aparte del motor de reproducción, con un tono de prueba.
-
-/// `formato`: código AAUDIO_FORMAT_* (4 = entero 32, 2 = flotante).
-/// `rendimiento`: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 11 ahorro, 12 baja latencia).
-/// `contenido`: AAUDIO_CONTENT_TYPE_* (2 música; 0 = no fijarlo). `compartido`: 1 compartido, 0 exclusivo.
-/// Devuelve lo que Android aceptó o {"error": …}.
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoSalida(
-    mut env: JNIEnv, _yo: JObject, frecuencia: jint, formato: jint, rendimiento: jint, contenido: jint, compartido: jint,
-) -> jstring {
-    let texto = protegido("nativeExperimentoSalida", error_json("PANICO", "Error interno del motor"), || {
-        match experimento_salida::PeticionExperimento::desde(frecuencia, formato, rendimiento, contenido, compartido) {
-            Ok(p) => experimento_salida::iniciar(p).to_string(),
-            Err(e) => error_json("PETICION_INVALIDA", &e),
-        }
-    });
-    a_java(&mut env, texto)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoDetener(_env: JNIEnv, _yo: JObject) {
-    protegido("nativeExperimentoDetener", (), experimento_salida::detener)
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoEstado(mut env: JNIEnv, _yo: JObject) -> jstring {
-    let texto = protegido("nativeExperimentoEstado", "{\"activo\":false}".to_string(), || experimento_salida::estado().to_string());
-    a_java(&mut env, texto)
-}
-
 /// Análisis EBU R128 de un archivo sin etiquetas ReplayGain (bloque 4). Lo llama la app en
 /// un hilo de fondo; decodifica el archivo completo sin tocar la sesión ni la salida, y nunca
 /// escribe en él. Devuelve el ResultadoAnalisis en JSON o {"error": …}.
@@ -586,23 +554,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarAna
     ANALISIS_PARAR.store(true, Relaxed);
 }
 
-/// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
-/// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
-/// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
-/// Pausa (true) o reanuda (false) el flujo del experimento. false = no hay flujo o AAudio lo rechazó.
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoPausar(_env: JNIEnv, _yo: JObject, pausa: jboolean) -> jboolean {
-    let hecho = protegido("nativeExperimentoPausar", false, || experimento_salida::pausar(pausa != JNI_FALSE));
-    if hecho { JNI_TRUE } else { JNI_FALSE }
-}
-
-/// Bitácora de aperturas del experimento (JSON, lista de eventos con hora en ms epoch)
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeExperimentoBitacora(mut env: JNIEnv, _yo: JObject) -> jstring {
-    let texto = protegido("nativeExperimentoBitacora", "[]".to_string(), || experimento_salida::bitacora().to_string());
-    a_java(&mut env, texto)
-}
-
 /// Extensiones que Core sabe leer (bloque 5a): JSON [{"extension", "descripcion"}]
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFormatosSoportados(mut env: JNIEnv, _yo: JObject) -> jstring {
@@ -610,6 +561,9 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFormatosSop
     a_java(&mut env, texto)
 }
 
+/// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
+/// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
+/// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearMezclador(_env: JNIEnv, _yo: JObject) -> jint {
     protegido("nativeSondearMezclador", 0, || {

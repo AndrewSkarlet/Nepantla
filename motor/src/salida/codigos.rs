@@ -1,5 +1,5 @@
-//! Constantes de AAudio (aaudio/AAudio.h) que usan el motor y el experimento del
-//! Laboratorio. Puras: también se usan en las pruebas de la PC.
+//! Constantes de AAudio (aaudio/AAudio.h) que usa el motor.
+//! Puras: también se usan en las pruebas de la PC.
 
 pub const FORMATO_I16: i32 = 1;
 pub const FORMATO_FLOTANTE: i32 = 2;

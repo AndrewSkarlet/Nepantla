@@ -149,8 +149,6 @@ pub struct InfoSalida {
     pub backend: String,
     /// Id del dispositivo de salida según AAudio (0 = sin especificar). null si no se puede consultar.
     pub dispositivo_id: Option<i32>,
-    /// Si AAudio usa MMAP. La API pública no lo expone: null (ver nota).
-    pub mmap_en_uso: Option<bool>,
     pub frecuencia_solicitada: Option<u32>,
     pub frecuencia_aceptada: Option<u32>,
     pub canales_solicitados: Option<u16>,

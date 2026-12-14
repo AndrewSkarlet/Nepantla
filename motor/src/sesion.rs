@@ -221,7 +221,6 @@ pub struct Sesion {
     /// Token de la pista a la que se refiere `eq_altero_pista`
     eq_pista: AtomicU64,
     pub backend: Backend,
-    pub exclusivo: bool,
     pub remuestreador: Remuestreador,
     pub inicio: Instant,
     pub fin_ms: AtomicU64,
@@ -295,12 +294,12 @@ const FUNDIDO_BUSQUEDA_MS: u32 = 8;
 pub const ESPERA_PLAN_MS: u64 = 3_000;
 
 impl Sesion {
-    pub fn nueva(backend: Backend, exclusivo: bool, remuestreador: Remuestreador) -> Arc<Self> {
-        Self::nueva_con_ecualizador(backend, exclusivo, remuestreador, crate::ecualizador::fuente_global())
+    pub fn nueva(backend: Backend, remuestreador: Remuestreador) -> Arc<Self> {
+        Self::nueva_con_ecualizador(backend, remuestreador, crate::ecualizador::fuente_global())
     }
 
     /// Con su propia fuente de perfil (las pruebas, para no pisarse con otras sesiones)
-    pub fn nueva_con_ecualizador(backend: Backend, exclusivo: bool, remuestreador: Remuestreador, ecualizador: Arc<crate::ecualizador::FuentePerfil>) -> Arc<Self> {
+    pub fn nueva_con_ecualizador(backend: Backend, remuestreador: Remuestreador, ecualizador: Arc<crate::ecualizador::FuentePerfil>) -> Arc<Self> {
         let metricas = Arc::new(Metricas::nuevas());
         Arc::new(Self {
             id: SIGUIENTE_SESION.fetch_add(1, Relaxed),
@@ -309,8 +308,6 @@ impl Sesion {
             eq_altero_pista: AtomicBool::new(false),
             eq_pista: AtomicU64::new(0),
             backend,
-            // El modo exclusivo solo existe en AAudio nativo
-            exclusivo: exclusivo && backend == Backend::AAudio,
             remuestreador,
             inicio: Instant::now(),
             fin_ms: AtomicU64::new(0),
@@ -811,7 +808,6 @@ impl Sesion {
         json!({
             "sesion": self.id,
             "backend": self.backend,
-            "exclusivo_pedido": self.exclusivo,
             "estado": self.estado(),
             "motivo": motivo,
             "posicion_ms": self.posicion_ms(),
@@ -861,7 +857,6 @@ impl Sesion {
             version_motor: env!("CARGO_PKG_VERSION"),
             id_sesion: self.id,
             backend_salida: serde_json::to_value(self.backend).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
-            exclusivo_pedido: self.exclusivo,
             duracion_sesion_ms: if fin > 0 { fin } else { self.inicio.elapsed().as_millis() as u64 },
             estado_final: serde_json::to_value(self.estado()).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
             motivo_terminacion: motivo,
@@ -874,7 +869,6 @@ impl Sesion {
             ecualizador,
             bit_perfecta,
             salida,
-            dac: informe::SeccionDac::no_verificado(),
             metricas: self.metricas.foto(f, fs, self.capacidad()),
             eventos: registro().de_sesion(self.id),
             errores,
@@ -1330,7 +1324,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     let formato = plan.as_ref().map(|p| p.formato()).unwrap_or(crate::salida::codigos::FORMATO_I32);
     let dispositivo = plan.as_ref().and_then(|p| p.dispositivo_id);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
-        frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento, formato, dispositivo,
+        frecuencia: destino, canales: 2, rendimiento, formato, dispositivo,
     }), s.backend);
     // Android libera una salida directa después de cerrarla: abrir antes la mandaría al mezclador
     let espera = crate::salida::liberacion::esperar_antes_de_abrir(destino);
@@ -1347,7 +1341,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     let mut ultimo_error = None;
     for (n, &rend) in intentos.iter().enumerate() {
         let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
-        let peticion = Peticion { frecuencia: destino, canales: 2, exclusivo: s.exclusivo, rendimiento: rend, formato, dispositivo };
+        let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato, dispositivo };
         match abrir(peticion, consumidor, s.compartido.clone()) {
             Ok((flujo, info_salida)) => {
                 s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
@@ -2094,7 +2088,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     let t0 = Instant::now();
     s.evento(Modulo::Motor, Nivel::Info, codigo::SESION_INICIADA,
         format!("Sesión {} con {}", s.id, s.backend.nombre()),
-        Some(json!({"backend": s.backend, "exclusivo_pedido": s.exclusivo})));
+        Some(json!({"backend": s.backend})));
 
     // ---- Primera pista ----
     s.pasar_a(EstadoPipeline::Leyendo);
@@ -2584,7 +2578,7 @@ mod pruebas {
 
     #[test]
     fn sesion_respeta_transiciones() {
-        let s = Sesion::nueva(Backend::AAudio, false, Remuestreador::Ninguno);
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
         assert!(!s.pasar_a(EstadoPipeline::Reproduciendo)); // Inactivo → Reproduciendo no
         assert!(s.pasar_a(EstadoPipeline::Inicializando));
         assert!(s.pasar_a(EstadoPipeline::Reproduciendo));
@@ -2603,7 +2597,7 @@ mod pruebas {
         assert_eq!(umbral_vaciado_frames(48_000, 48_000), 12_000);
         // Búfer bajo (200 ms): la mitad, alcanzable mientras se espera la siguiente
         assert_eq!(umbral_vaciado_frames(48_000, 9_600), 4_800);
-        let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
+        let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
         assert_eq!(s.objetivo_bufer_frames(48_000), 48_000);
         s.ecualizador.pantalla(true);
         assert_eq!(s.objetivo_bufer_frames(48_000), 9_600);
@@ -2615,8 +2609,7 @@ mod pruebas {
 
     #[test]
     fn foto_e_informe_son_json() {
-        let s = Sesion::nueva(Backend::Cpal, true, Remuestreador::RubatoFft);
-        assert!(!s.exclusivo); // el exclusivo no aplica a cpal
+        let s = Sesion::nueva(Backend::Cpal, Remuestreador::RubatoFft);
         let f = s.foto();
         assert_eq!(f["backend"], "CPAL_OBOE");
         assert_eq!(f["estado"], "INACTIVO");
