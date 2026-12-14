@@ -221,10 +221,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 pausarInterno(Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS)
             }
             AudioManager.AUDIOFOCUS_GAIN -> principal.post { if (!liberado) reanudarPorFoco() }
-            // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: no se toca. Core no aplica volumen digital
-            // (en la salida directa sería tocar las muestras); con la solicitud de foco actual
-            // (sin setWillPauseWhenDucked) Android baja el volumen por su cuenta. Pendiente de
-            // decidir con el dueño (ver el informe del bloque 1 de 0.13.0).
+            // AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK: no se toca (opción A, decidida en el bloque 1
+            // de 0.13.0). Core no aplica volumen digital; con la solicitud de foco actual (sin
+            // setWillPauseWhenDucked) Android baja el volumen por su cuenta.
         }
     }
     private val solicitudFoco = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
