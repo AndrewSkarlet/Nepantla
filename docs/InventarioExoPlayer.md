@@ -207,3 +207,66 @@ Cada paso compila y se puede probar solo; los pasos 3-5 se pueden fusionar si qu
 5. **Media3:** `media3-common` y `media3-session` se quedan; solo se retira `media3-exoplayer`.
 
 Pendiente de definir: dónde se muestra el mensaje de "motor no disponible" (inicio, Ajustes o al tocar play).
+
+---
+
+## 7. Estado al 14-12-2026 (después de los bloques 1 y 2)
+
+Responsabilidad por responsabilidad: quién la cumple hoy con Core como motor, y qué depende todavía de
+`media3-exoplayer`. **Media3 fuera de ExoPlayer se queda** (`media3-session` y `media3-common`:
+`ReproductorNepantla` es un `SimpleBasePlayer` y `PlaybackService` usa `MediaSession`).
+
+| Responsabilidad | Con Core | ¿Depende de ExoPlayer? |
+|---|---|---|
+| Decodificación | Symphonia 0.6 + propios: FLAC, MP3/MP2/MP1, AAC-LC y ALAC en MP4, WAV, AIFF/AIFF-C, CAF, Ogg Vorbis/Opus/FLAC, Opus (libopus), Matroska/WebM, APE, WavPack, DSF/DFF → PCM | **Sí, en parte**: lo que solo lee MediaCodec vía ExoPlayer: **HE-AAC / HE-AACv2** (Symphonia solo trae AAC-LC: sin SBR/PS), **AC-3 / E-AC-3**, AMR-NB/WB, 3GP. Con Core dan `CODEC_NO_SOPORTADO` con aviso. |
+| Gapless y precarga | Core (cadena de pistas, frontera continua, mismo remuestreador) | No |
+| Búsqueda (seek) | Core (búsqueda precisa, fundido, `SincronizadorPosicion`) | No |
+| Cola: siguiente, anterior, repetir, aleatorio | `SimpleBasePlayer` (Media3 common) + `ReproductorNepantla` | No |
+| MediaSession, notificación, pantalla de bloqueo, Bluetooth | `media3-session` + `CargadorPortadas` | No (se queda) |
+| Foco de audio (pausa, reanudar tras pérdida transitoria, resultado de la petición, abandonar) | Core (#1.1, #1.4); ducking: el sistema (opción A) | No |
+| Pausa al desconectar audífonos (ruido) y reconexión | Core (`receptorRuido`, `ReconexionSalida`) | No |
+| Wake lock | Core (#1.2) | No |
+| Errores y recuperación (archivo dañado, códec, salida perdida) | Core (`PoliticaErrores`, `recuperarSalida`) | No |
+| ReplayGain, limitador, ecualizador | Core | No |
+| Metadatos de la biblioteca | MediaStore + `MotorNepantla.metadatos` (Core); los del `MediaItem` los arma la app | No |
+| **Velocidad y tono** | **No existe en Core** | **Sí: es lo único funcional que sigue siendo solo de ExoPlayer** (`MainActivity.fijarVelocidadTono` → `setPlaybackParameters`) |
+| Respaldo sin la librería nativa | `RESPALDO_EXOPLAYER = true` y caída automática en `PlaybackService` | **Sí** (decidido: se quita y se avisa, #1.3a/b ya preparado) |
+| Opción «Ecualizador» del reproductor | Abre el panel de efectos del sistema (`AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL`) | No usa ExoPlayer, pero **con Core no hace nada**: el panel del sistema actúa por sesión de audio y AAudio de Core no la anuncia. Lo reemplaza el ecualizador de Core (bloque C). |
+| Diagnóstico de ExoPlayer | `OyenteExo`, `DatosExo`, `InstantaneaAudio.desdeExo`, `CausasError.deExoPlayer`, `RecuperacionExo` | Sí (se borra; se conserva la lectura de informes viejos con `EXOPLAYER`) |
+| Guardar cola y posición al morir el proceso | Nadie (ni Core ni ExoPlayer) | No (pendiente, aparte) |
+| Volumen del `Player` (`setVolume`) | No se usa en la app | No |
+
+Archivos de la app que hoy nombran ExoPlayer o su selección: `PlaybackService`, `ReproductorNepantla`,
+`MotorNepantla`, `MainActivity`, `CalidadAudio`, `PreferenciasMotor`, `PantallaAjustes`,
+`HojasReproductor`, `DiagnosticoNucleo`, `DiagnosticoReproduccion`, `PanelDiagnostico`, `Laboratorio`,
+`EstadoUI`, `NepantlaApp`; pruebas: `DiagnosticoTest`, `MotorNoDisponibleTest`.
+
+**Falta en Core antes de retirar ExoPlayer:** solo velocidad y tono. Lo demás que faltaba (foco
+completo, wake lock, mensaje sin librería) se cerró en el bloque 1. Los formatos de MediaCodec se
+pierden: hay que decidir si se aceptan (ver § 8, riesgos).
+
+## 8. Plan para retirar ExoPlayer (Core único motor) — pendiente de OK
+
+Commits de app salvo que se diga otra cosa; cada uno compila solo.
+
+| # | Qué | Archivos |
+|---|---|---|
+| R1 | **Velocidad y tono fuera de la interfaz** mientras Core no los tenga: se oculta la opción «Velocidad y tono» de la hoja del reproductor y se quita `setPlaybackParameters`; `AjusteVelocidad` y `HojaVelocidadTono` se borran (se rehacen con Core). | `HojasReproductor`, `PantallaReproductor`, `MainActivity`, `Musica` (`fijarVelocidadTono`, `estado.velocidad/tono`) |
+| R2 | **Sin respaldo**: `RESPALDO_EXOPLAYER = false` activa el diálogo y la línea de Ajustes ya preparados; se quitan `MotorReproduccion`, la preferencia `motor_reproduccion` (se ignora la guardada), `motorEfectivo`, `cambiarMotor`, el selector de motor de Ajustes y los textos «con ExoPlayer». | `PreferenciasMotor`, `CalidadAudio`, `PantallaAjustes`, `PlaybackService`, `EstadoUI`, `NepantlaApp`, `MotorNoDisponibleTest` |
+| R3 | **Servicio**: se borran `crearExo`, `RecuperacionExo`, `cambiarMotor` y la caída automática; `crearReproductor` devuelve siempre `ReproductorNepantla` (sin librería: el Player válido en pausa de #1.3a). | `PlaybackService` |
+| R4 | **Diagnóstico**: se borran `OyenteExo`, `DatosExo`, `desdeExo`, `deExoPlayer`, la rama Exo de `instantanea()`, `onPlayerError` y los textos de ExoPlayer del panel. Se conserva `MotoresDiag.EXOPLAYER` y la etiqueta «Exo» **solo para leer informes viejos**. Esquema del diagnóstico de reproducción 5 → 6 (sin migración de datos: lo viejo se lee igual). | `DiagnosticoReproduccion`, `DiagnosticoNucleo`, `PanelDiagnostico`, `DiagnosticoTest`, `app/ESQUEMA_DIAGNOSTICO_REPRODUCCION.md` |
+| R5 | **Portadas sin `media3-datasource`**: `CargadorPortadas` usa hoy `DataSourceBitmapLoader` como respaldo (viene de forma transitiva por `media3-exoplayer`). Toda portada de Nepantla es `nepantla://portada/<id>`; el respaldo pasa a `BitmapFactory` para `decodeBitmap(bytes)` y un error para otras URI. Así no hace falta declarar `media3-datasource`. | `CargadorPortadas`, `PlaybackService` |
+| R6 | **Gradle**: se quita `media3-exoplayer`; quedan `media3-session` (que trae `media3-common`). Comentarios de `build.gradle.kts`, `README.md` y `motor/GAPLESS.md` al día. CI compila `debug` y `rapida` (R8). | `app/build.gradle.kts`, `README.md`, `motor/GAPLESS.md`, `MotorNepantla` (comentarios) |
+
+**Riesgos y decisiones:**
+
+1. **Formatos solo de MediaCodec** (HE-AAC/v2, AC-3/E-AC-3, AMR, 3GP): se dejarían de reproducir. Con
+   HE-AAC el riesgo es mayor que un error: Symphonia puede decodificar solo el núcleo LC (sonaría a la
+   mitad de ancho de banda) en lugar de rechazarlo. Propongo verificarlo con un archivo HE-AAC antes de R6
+   y, si pasa, que Core lo rechace con el aviso de formato no compatible. Decodificar con MediaCodec desde
+   Core (NDK `AMediaCodec`) es posible pero es otro bloque.
+2. **Velocidad y tono** desaparecen hasta que Core los tenga (R1).
+3. **Sin librería** (x86, 32 bits, compilación sin Rust): la app no suena y lo dice (aceptado).
+4. **R8**: con `optimization` sobre `androidx.**`, quitar ExoPlayer cambia qué clases de Media3 quedan;
+   hay que probar la APK `rapida`.
+5. **Controles externos**: el `getState()` de Core sigue sin volumen ni velocidad; no cambia con R1–R6.
