@@ -44,7 +44,7 @@ import java.util.Locale
 // ---------- Panel «Diagnóstico de reproducción» ----------
 //
 // Se abre al tocar la etiqueta de formato. Muestra lo que informa el motor activo
-// (Nepantla Core o ExoPlayer, nunca mezclados) y permite grabar una sesión.
+// (Nepantla Core) y permite grabar una sesión.
 // Mientras está abierto se actualiza una vez por segundo; cerrado, no consulta nada.
 
 private val RojoGrabar = Color(0xFFD32F2F)
@@ -147,9 +147,7 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                     "Ráfaga" to texto(sal, "rafaga_frames", " frames"),
                     "Capacidad del búfer" to texto(sal, "capacidad_bufer_frames", " frames"),
                     "Latencia (estimación)" to latencia(sal)
-                ), nota = if (motor == InstantaneaAudio.MOTOR_EXOPLAYER)
-                    "Datos de AudioTrack tal como los informa ExoPlayer. Lo que su API no expone aparece como «No disponible»."
-                else null)
+                ))
                 val tr = i.optJSONObject("transiciones")
                 BloqueDiagnostico("Transición entre pistas", listOf(
                     "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
