@@ -406,7 +406,7 @@ fn codec_no_soportado_falla_claro_y_la_cadena_sigue() {
     let f = s.foto();
     assert_eq!(f["siguiente"]["error"]["categoria"], "CODEC_NO_SOPORTADO");
     assert_eq!(f["siguiente"]["error"]["fase"], "PREPARACION");
-    assert_eq!(f["siguiente"]["error"]["mensaje"], "Formato no compatible: AC-3 (Dolby Digital)", "lo que la app muestra");
+    assert_eq!(f["siguiente"]["error"]["mensaje"], "Formato aún no compatible: AC-3 (Dolby Digital)", "lo que la app muestra");
     // 2) Los recursos se liberaron (el archivo ya está cerrado)
     assert!(descriptores_abiertos() <= fds_antes + 1, "quedó un descriptor abierto");
     // 3) La "app" salta la pista y prepara la que sigue
@@ -431,6 +431,8 @@ fn codec_no_soportado_como_primera_pista_falla_sin_abrir_la_salida() {
     let e = s.errores_pistas.lock().unwrap();
     assert_eq!(e[0].categoria, "CODEC_NO_SOPORTADO");
     assert_eq!(e[0].fase, "APERTURA");
+    // Mensaje que muestra la app (0.13.0: los formatos que solo leía ExoPlayer los cubrirá FFmpeg)
+    assert!(e[0].mensaje.starts_with("Formato aún no compatible: AC-3"), "{}", e[0].mensaje);
 }
 
 #[test]
