@@ -167,7 +167,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
             // Datos mal formados o cortados: el archivo está dañado
             ErrorSym::IoError(_) | ErrorSym::DecodeError(_) | ErrorSym::LimitError(_) =>
                 ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El contenedor está dañado o incompleto: {e}")),
-            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Formato no compatible: contenedor no reconocido ({e})")),
+            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("{AUN_NO_COMPATIBLE}: contenedor no reconocido ({e})")),
         })?;
     let pistas_totales = formato.tracks().len();
     let elegida = formato
@@ -182,19 +182,28 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         .clone();
     let registro_codecs = codecs();
     let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
-    let decodificador = match registro_codecs.get_audio_decoder(p.codec) {
+    let mut decodificador = match registro_codecs.get_audio_decoder(p.codec) {
         // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
         None => {
             let nombre = nombre_codec_sin_decodificador(p.codec);
-            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Formato no compatible: {nombre}")));
+            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: {nombre}")));
         }
         Some(_) => registro_codecs.make_audio_decoder(&p, &AudioDecoderOptions::default()).map_err(|e| match e {
+            // HE-AAC con señalización explícita (la configuración declara SBR o PS)
+            ErrorSym::Unsupported(_) if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC =>
+                ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{}: {} ({e})", AUN_NO_COMPATIBLE, nombre_aac(p.extra_data.as_deref()))),
             ErrorSym::Unsupported(_) => ErrorMotor::fatal("CODEC_NO_SOPORTADO",
-                format!("Formato no compatible: variante de {} ({e})", codec.clone().unwrap_or_default())),
+                format!("{AUN_NO_COMPATIBLE}: variante de {} ({e})", codec.clone().unwrap_or_default())),
             _ => ErrorMotor::fatal("ERROR_INICIALIZACION_DECODIFICADOR",
                 format!("No se pudo crear el decodificador de «{}»: {e}", codec.clone().unwrap_or_default())),
         })?,
     };
+    // HE-AAC con señalización implícita (se declara AAC-LC y el SBR viaja en los datos): se mira
+    // en los primeros paquetes, antes de que suene nada, y se rechaza en lugar de reproducir solo
+    // el núcleo AAC-LC (la mitad del ancho de banda)
+    if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC {
+        revisar_he_aac(&mut formato, &mut decodificador, elegida.id)?;
+    }
     let bits = p.bits_per_sample.or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm));
     let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
     let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
@@ -317,6 +326,50 @@ fn etiquetas_replaygain(formato: &mut Box<dyn FormatReader + 'static>) -> crate:
         }
     }
     crate::replaygain::de_etiquetas(tags.iter())
+}
+
+/// Comienzo de los mensajes de formatos que Core aún no lee (los cubrirá FFmpeg). La app muestra
+/// la línea que empieza así
+pub const AUN_NO_COMPATIBLE: &str = "Formato aún no compatible";
+
+/// Paquetes de una pista AAC que se miran al abrir buscando SBR (cada trama de HE-AAC lo trae)
+const PAQUETES_REVISION_AAC: usize = 8;
+
+/// Decodifica los primeros paquetes de la pista AAC: si traen SBR (HE-AAC o HE-AACv2, cuyo PS va
+/// dentro del SBR) el decodificador parchado lo rechaza y la pista no se abre. Si no, vuelve al
+/// inicio y deja el decodificador como nuevo.
+fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32) -> Result<(), ErrorMotor> {
+    let mut revisados = 0;
+    while revisados < PAQUETES_REVISION_AAC {
+        let paquete = match formato.next_packet() {
+            Ok(Some(x)) => x,
+            _ => break, // fin o error: lo atiende la decodificación normal
+        };
+        if paquete.track_id != pista {
+            continue;
+        }
+        revisados += 1;
+        if let Err(ErrorSym::Unsupported(m)) = decodificador.decode(&paquete) {
+            if m.contains("SBR") {
+                return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO",
+                    format!("{AUN_NO_COMPATIBLE}: HE-AAC (SBR/PS); Core solo lee AAC-LC")));
+            }
+        }
+    }
+    decodificador.reset();
+    formato.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from_millis_u64(0), track_id: Some(pista) })
+        .map_err(|e| ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("No se pudo volver al inicio tras revisar el AAC: {e}")))?;
+    Ok(())
+}
+
+/// Qué AAC declara la configuración (AudioSpecificConfig): tipo de objeto 5 = HE-AAC (SBR),
+/// 29 = HE-AACv2 (PS)
+pub(crate) fn nombre_aac(asc: Option<&[u8]>) -> &'static str {
+    match asc.and_then(|a| a.first()).map(|b| b >> 3) {
+        Some(5) => "HE-AAC (SBR)",
+        Some(29) => "HE-AACv2 (PS)",
+        _ => "variante de AAC que Core no lee (HE-AAC u otra)",
+    }
 }
 
 /// Nombre legible de un códec conocido que Symphonia no puede decodificar
