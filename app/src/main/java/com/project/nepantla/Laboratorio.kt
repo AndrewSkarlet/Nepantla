@@ -53,7 +53,7 @@ import java.util.Locale
 // modifica) y muestra en vivo qué pasa en cada etapa del pipeline.
 // Lo que el motor no sabe se muestra como "Desconocido", nunca como 0.
 
-private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Salida directa", "Eventos", "Historial")
+private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Eventos", "Historial")
 private val NIVELES = listOf("RASTREO", "DEPURACION", "INFO", "ADVERTENCIA", "ERROR")
 private val NOMBRE_NIVEL = mapOf(
     "RASTREO" to "Rastreo", "DEPURACION" to "Depuración", "INFO" to "Info",
@@ -106,7 +106,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val cancion = archivoAbierto ?: cancionReproductor
 
     var backend by rememberSaveable { mutableStateOf(MotorNepantla.Backend.AAUDIO) }
-    var exclusivo by rememberSaveable { mutableStateOf(false) }
     var tipoRem by rememberSaveable { mutableStateOf(MotorNepantla.TipoRemuestreo.NINGUNO) }
     var calidadRem by rememberSaveable { mutableStateOf(MotorNepantla.CalidadSoxr.MUY_ALTA) }
     var faseRem by rememberSaveable { mutableStateOf(MotorNepantla.FaseSoxr.LINEAL) }
@@ -123,10 +122,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     // Sesión que lanzó el Laboratorio (al salir solo se detiene esa, no la del reproductor)
     var sesionLab by remember { mutableLongStateOf(-1L) }
     val eventos = remember { mutableStateListOf<JSONObject>() }
-    // Frecuencia de la canción actual (la familia 44.1/48 del detector de salida)
-    val frecuenciaCancion by produceState<Int?>(null, cancion?.id) {
-        value = cancion?.let { runCatching { infoDeAudio(context, it.id)?.tasaHz }.getOrNull() }
-    }
     var ultimoEvento by remember { mutableLongStateOf(0L) }
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
@@ -149,22 +144,18 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
         alcance.launch {
             errorInicio = withContext(Dispatchers.IO) {
                 // Si había una prueba a medias, su informe se guarda antes de reiniciar
-                ExperimentoSalida.detener()
                 MotorNepantla.detener()
                 if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
                 // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
                 val plan = if (backend == MotorNepantla.Backend.AAUDIO)
                     runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
                 else ""
-                MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan,
+                MotorNepantla.reproducir(context, c, backend, configRem, plan,
                     ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
                     .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
             }
         }
     }
-    // Experimento de salida (propuesta o manual): un solo flujo, que la barra pausa y detiene
-    var experimento by remember { mutableStateOf<JSONObject?>(null) }
-
     // Consulta al motor 4 veces por segundo (el motor responde con una foto atómica)
     LaunchedEffect(Unit) {
         while (true) {
@@ -172,12 +163,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 MotorNepantla.estado() to MotorNepantla.eventos(ultimoEvento)
             }
             foto = f
-            val exp = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
-            experimento = exp
-            // Seguridad: el tono no suena para siempre si uno se olvida
-            if ((exp?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
-                withContext(Dispatchers.IO) { ExperimentoSalida.detener() }
-            }
             for (i in 0 until nuevos.length()) nuevos.optJSONObject(i)?.let { e ->
                 eventos.add(e)
                 ultimoEvento = maxOf(ultimoEvento, e.optLong("id"))
@@ -206,7 +191,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
             val c = cancionSesion
             val propia = sesionLab
             Thread {
-                ExperimentoSalida.detener()
                 MotorNepantla.detenerSi(propia)
                 if (propia >= 0) HistorialMotor.guardarSiFalta(context.applicationContext, c)
             }.start()
@@ -216,10 +200,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val estadoMotor = foto?.optString("estado") ?: "INACTIVO"
     val activo = estadoMotor in ESTADOS_ACTIVOS
     val pausado = estadoMotor == "EN_PAUSA"
-    // La barra controla lo que esté sonando: el experimento si lo hay, si no la prueba del motor
-    val experimentoActivo = experimento != null
-    val hayFlujo = activo || experimentoActivo
-    val enPausa = if (experimentoActivo) experimento?.optBoolean("pausado") == true else pausado
 
     // Colores fijos del sistema (Material You de Android), no los de la portada:
     // el tema de la portada usa superficies transparentes y aquí se leen datos
@@ -262,7 +242,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             Spacer(Modifier.height(14.dp))
                             Controles(
                                 backend = backend, onBackend = { backend = it },
-                                exclusivo = exclusivo, onExclusivo = { exclusivo = it },
                                 activo = activo
                             )
                             Spacer(Modifier.height(14.dp))
@@ -296,17 +275,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             Spacer(Modifier.height(14.dp))
                             FormatosBiblioteca()
                         }
-                        4 -> Desplazable {
-                            PestanaSalidaDirecta(
-                                frecuenciaArchivo = frecuenciaCancion,
-                                vivo = experimento,
-                                antesDeProbar = { acciones?.pausar() }, // Que el reproductor no suene encima
-                                // Fuera del hilo principal y antes de abrir: cualquier sesión de Core (también
-                                // la del reproductor en pausa, que puede tener ocupada la salida directa)
-                                detenerLoQueSuena = { MotorNepantla.detener() }
-                            )
-                        }
-                        5 -> Eventos(eventos, onLimpiar = { eventos.clear() })
+                        4 -> Eventos(eventos, onLimpiar = { eventos.clear() })
                         else -> Historial(versionHistorial, onAbrir = { informeAbierto = it }, onCambio = { versionHistorial++ })
                     }
                 }
@@ -330,26 +299,16 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         Text(if (activo) "Reiniciar" else "Probar")
                     }
                     FilledTonalIconButton(
-                        enabled = hayFlujo,
-                        onClick = {
-                            if (experimentoActivo) alcance.launch(Dispatchers.IO) { ExperimentoSalida.pausar(!enPausa) }
-                            else MotorNepantla.pausar(!pausado)
-                        },
+                        enabled = activo,
+                        onClick = { MotorNepantla.pausar(!pausado) },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Icon(painterResource(if (enPausa) R.drawable.ic_play else R.drawable.ic_pause), if (enPausa) "Reanudar" else "Pausa")
+                        Icon(painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause), if (pausado) "Reanudar" else "Pausa")
                     }
                     FilledTonalButton(
-                        enabled = hayFlujo,
-                        onClick = {
-                            if (experimentoActivo) ExperimentoSalida.anotar("DETENER", JSONObject().put("pedido_por", "BARRA"))
-                            val motorActivo = activo
-                            alcance.launch(Dispatchers.IO) {
-                                ExperimentoSalida.detener()
-                                if (motorActivo) MotorNepantla.detener() // como antes hacía la X
-                            }
-                        },
+                        enabled = activo,
+                        onClick = { alcance.launch(Dispatchers.IO) { MotorNepantla.detener() } },
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         modifier = Modifier.height(52.dp)
@@ -480,8 +439,6 @@ private fun BotonCopiar(texto: String, contenido: String, anonimizar: Boolean = 
 private fun Controles(
     backend: MotorNepantla.Backend,
     onBackend: (MotorNepantla.Backend) -> Unit,
-    exclusivo: Boolean,
-    onExclusivo: (Boolean) -> Unit,
     activo: Boolean
 ) {
     Text("Salida de audio", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
@@ -501,23 +458,6 @@ private fun Controles(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, top = 6.dp)
     )
-    if (backend == MotorNepantla.Backend.AAUDIO) {
-        Row(
-            Modifier
-                .padding(top = 10.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colorTarjeta())
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Pedir modo exclusivo", style = MaterialTheme.typography.bodyLarge)
-                Text("Android puede negarlo; el informe dirá qué concedió", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = exclusivo, onCheckedChange = onExclusivo)
-        }
-    }
 }
 
 // Laboratorio › Abrir archivo (bloque 5b): cualquier archivo con el selector de Android,
