@@ -129,7 +129,7 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
 // ---------- Ruta de salida activa (0.12.0, bloque 3) ----------
 //
 // La escribe el reproductor con lo que informa Nepantla Core (foto «ruta_salida»).
-// null = no se sabe (ExoPlayer, o sin sesión de Core).
+// null = no se sabe (sin sesión de Core).
 object RutaSalidaActual {
     var texto by mutableStateOf<String?>(null)
         private set

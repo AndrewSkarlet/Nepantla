@@ -104,7 +104,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    // Media3 solo para la sesión, la notificación y la interfaz Player (trae media3-common).
+    // ExoPlayer se retiró en 0.13.0: Nepantla Core es el único motor.
     implementation("androidx.media3:media3-session:1.11.1")
     // Formas Material Expressive (galleta, trébol, flor...) y sus transformaciones
     implementation("androidx.graphics:graphics-shapes:1.0.1")
@@ -131,7 +132,7 @@ dependencies {
 // ---------- Motor Nepantla en la PC ----------
 // Si la PC tiene Rust y cargo-ndk instalados, Android Studio compila el motor
 // (carpeta motor/) antes de cada compilación de la app y lo mete al APK.
-// Sin Rust, se omite y la app funciona igual con ExoPlayer.
+// Sin Rust, se omite y la app no puede reproducir (avisa «motor no disponible»).
 val cargoNdk = File(System.getProperty("user.home"), ".cargo/bin")
     .let { File(it, "cargo-ndk.exe").exists() || File(it, "cargo-ndk").exists() }
 val enGitHub = System.getenv("CI") != null

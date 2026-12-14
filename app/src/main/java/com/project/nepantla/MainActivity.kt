@@ -249,7 +249,7 @@ class MainActivity : ComponentActivity() {
         c.play()
     }
 
-    // Sin la librería nativa y sin respaldo con ExoPlayer no hay con qué reproducir: se muestra el
+    // Sin la librería nativa no hay con qué reproducir: se muestra el
     // diálogo en vez de mandar la orden
     private fun motorListo(): Boolean {
         if (!AjustesAudio.motorNoDisponible) return true

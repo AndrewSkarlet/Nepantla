@@ -85,9 +85,8 @@ Una prueba de mutación (meter 100 frames de silencio en la transición) hace fa
 
 ## ExoPlayer
 
-No se modificó su reproducción. Media3 ya hace gapless entre elementos de la lista: sus extractores leen
-los metadatos (Xing/LAME en MP3, `udta`/listas de edición en MP4) y el renderizador recorta el retardo.
-Las implementaciones siguen separadas. Solo se agregó la recuperación de errores con las mismas reglas.
+Se retiró en 0.13.0: Nepantla Core es el único motor (Media3 se queda solo para la sesión, la
+notificación y la interfaz `Player`).
 
 ## Opus
 

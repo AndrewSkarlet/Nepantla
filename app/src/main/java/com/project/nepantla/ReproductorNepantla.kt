@@ -18,12 +18,11 @@ import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
-// ---------- Reproductor de Media3 con el motor Nepantla (experimental) ----------
+// ---------- Reproductor de Media3 con el motor Nepantla (el único desde 0.13.0) ----------
 //
 // Implementa la interfaz Player de Media3 sobre el motor en Rust, para que la
-// sesión, la notificación, la pantalla de bloqueo y la app funcionen igual que
-// con ExoPlayer. Velocidad y tono no están disponibles (la hoja de Velocidad y
-// tono lo avisa: «Disponible con ExoPlayer»).
+// sesión, la notificación, la pantalla de bloqueo y la app funcionen con él.
+// Velocidad y tono todavía no existen en Core (la opción dice «Próximamente»).
 //
 // Gapless: mientras suena una canción, el motor prepara la siguiente en segundo
 // plano y la encadena en la MISMA salida, sin cerrarla. Cada pista lleva un token;
