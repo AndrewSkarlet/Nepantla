@@ -1076,7 +1076,7 @@ fn archivo_rg(nombre: &str) -> Vec<u8> {
 }
 
 fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
-    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true })
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None })
 }
 
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
@@ -2176,4 +2176,32 @@ fn encender_el_eq_a_mitad_corrige_la_lista_de_conversiones() {
     assert!(conv.contains("Entero 16 con dither TPDF"), "{conv}");
     assert!(!conv.contains("Entero 16 exacto"), "{conv}");
     assert!(conv.contains("Ecualizador v1"), "{conv}");
+}
+
+// ---------- Memoria del preamp adaptativo (0.13.0, #3.7) ----------
+
+/// La app manda lo que recuerda para la canción con el perfil vigente: la pista arranca ya con
+/// ese preamp, sin el primer exceso ni la bajada audible
+#[test]
+fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
+    let a = wav_ladrillo(48_000, 240_000);
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar_con_texto(crate::ecualizador::leer_perfil(EQ_CORTE_MEDIOS).unwrap(), EQ_CORTE_MEDIOS);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, false, Remuestreador::Ninguno, fuente_eq);
+    let hash = crate::ecualizador::texto_hash(crate::ecualizador::hash_perfil(EQ_CORTE_MEDIOS));
+    let mut f = fuente(1, a, "wav");
+    f.ganancia = Some(crate::replaygain::PeticionGanancia {
+        modo: crate::replaygain::ModoRg::Apagado, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None,
+        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()),
+    });
+    let (_reg, h) = arrancar(&s, f, Some(48_000));
+    esperar_fin(&s, h);
+    let ligera = s.foto_ligera();
+    assert_eq!(ligera["eq_adaptativo"]["origen"], "MEMORIA", "{}", ligera["eq_adaptativo"]);
+    assert_eq!(ligera["eq_adaptativo"]["pista_token"], 1);
+    assert_eq!(ligera["eq_adaptativo"]["perfil_hash"], hash.as_str());
+    // Sin el primer exceso: nada llegó al limitador sobre el techo
+    let previo = s.foto()["remuestreo"]["pico_previo_dbfs"].as_f64().unwrap();
+    assert!(previo <= crate::limitador::TECHO_DBFS + 1e-6, "{previo}");
+    assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
 }

@@ -761,8 +761,12 @@ impl Sesion {
     /// conversiones ni datos de cada etapa. Mientras se graba una sesión la app sigue
     /// pidiendo la foto completa.
     pub fn foto_ligera(&self) -> serde_json::Value {
-        let (duracion, ganancia, motivo) = self
-            .con_datos(|d| (d.origen.as_ref().and_then(|o| o.duracion_ms), d.remuestreo.as_ref().and_then(|r| r.ganancia.clone()), d.motivo.clone()))
+        let (duracion, ganancia, motivo, eq_adaptativo) = self
+            .con_datos(|d| (d.origen.as_ref().and_then(|o| o.duracion_ms), d.remuestreo.as_ref().and_then(|r| r.ganancia.clone()), d.motivo.clone(),
+                d.ecualizador.as_ref().map(|e| json!({
+                    "pista_token": e["pista_token"], "db": e["preamp_adaptativo_db"],
+                    "origen": e["preamp_adaptativo_origen"], "perfil_hash": e["perfil_hash"],
+                }))))
             .unwrap_or_default();
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         json!({
@@ -776,6 +780,8 @@ impl Sesion {
             "duracion_ms": duracion,
             "ganancia": ganancia,
             "ruta_salida": self.ruta_salida(),
+            // Preamp adaptativo del EQ por pista (la app lo recuerda por canción y perfil)
+            "eq_adaptativo": eq_adaptativo,
             "ligera": true,
         })
     }
@@ -1704,7 +1710,9 @@ fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
 fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos: &'a [f64]) -> (&'a [f64], bool) {
     // Un perfil nuevo o un cambio del preamp adaptativo (el del trozo anterior) va a la foto
     eq.revisar();
-    if let Some(r) = eq.tomar_cambio() {
+    if let Some(mut r) = eq.tomar_cambio() {
+        // De qué pista es el preamp adaptativo (la app lo recuerda por canción)
+        r["pista_token"] = json!(s.eq_pista.load(Relaxed));
         s.con_datos(|d| d.ecualizador = Some(r));
     }
     let (datos, ecualizado) = eq.procesar_con_marca(datos);
@@ -1719,9 +1727,17 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     s.bufer_bajo_ms.store(bufer_bajo_ms_de(p.info.codec.as_deref()), Relaxed);
     // Otra pista (no una búsqueda, que vuelve a decodificar la misma): lo que la alteró vuelve a
     // contar desde cero y el preamp adaptativo del ecualizador vuelve a 0 dB para medirla
-    if s.eq_pista.swap(p.token, Relaxed) != p.token {
+    if s.eq_pista.load(Relaxed) != p.token {
+        // Lo último que midió el EQ en la pista anterior va a la foto con su token antes de empezar
+        if let Some(mut r) = salida.eq.tomar_cambio() {
+            r["pista_token"] = json!(s.eq_pista.load(Relaxed));
+            s.con_datos(|d| d.ecualizador = Some(r));
+        }
+        s.eq_pista.store(p.token, Relaxed);
         s.eq_altero_pista.store(false, Relaxed);
-        salida.eq.nueva_pista();
+        let memoria = p.abierto.peticion_ganancia.as_ref()
+            .and_then(|g| Some((g.eq_adaptativo_db?, g.eq_perfil.as_deref()?)));
+        salida.eq.nueva_pista(memoria);
     }
     let mut estereo: Vec<f64> = Vec::with_capacity(8192);
     let mut convertido: Vec<f64> = Vec::with_capacity(16384);
