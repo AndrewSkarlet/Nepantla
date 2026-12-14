@@ -115,6 +115,8 @@ fun PantallaReproductor(
     var menuAbierto by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
+    // Por ahora el ecualizador del reproductor es la pantalla temporal del Laboratorio
+    var ecualizadorAbierto by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var creandoLista by remember { mutableStateOf<List<Cancion>?>(null) }
@@ -523,6 +525,7 @@ fun PantallaReproductor(
             onCerrar = { diagnosticoAbierto = false }
         )
     }
+    if (ecualizadorAbierto) PantallaEqPrueba(onCerrar = { ecualizadorAbierto = false })
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
@@ -537,7 +540,7 @@ fun PantallaReproductor(
                     OpcionPista.COMPARTIR_LETRA ->
                         Toast.makeText(context, "Compartir letra llegará con LrcToolkit", Toast.LENGTH_SHORT).show()
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
-                    OpcionPista.ECUALIZADOR -> abrirEcualizador(context)
+                    OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
                 }
