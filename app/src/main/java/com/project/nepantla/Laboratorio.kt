@@ -942,8 +942,7 @@ private fun Formatos(foto: JSONObject?) {
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
         "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),
-        "Dispositivo" to "${nombreSalida(foto)} (id ${salida.t("dispositivo_id")})",
-        "MMAP" to (salida?.let { if (it.isNull("mmap_en_uso")) "No consultable (API pública)" else if (it.optBoolean("mmap_en_uso")) "Sí" else "No" } ?: DESCONOCIDO)
+        "Dispositivo" to "${nombreSalida(foto)} (id ${salida.t("dispositivo_id")})"
     ))
     Filas("Android", listOf(
         "Mezclador (sondeo)" to hz(salida, "frecuencia_mezclador_sondeo"),

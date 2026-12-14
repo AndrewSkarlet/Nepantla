@@ -117,3 +117,9 @@ Nepantla Core es el único motor: ExoPlayer se retiró. Ya no hay instantáneas 
 `AnalyticsListener` ni `onPlayerError` de ExoPlayer, y `motor_inicial` siempre es `NEPANTLA_CORE`. Los
 campos no cambian: un informe del esquema 5 se lee igual (`migrar()` solo sube el número y anota
 `migrado_desde`) y `EXOPLAYER` se sigue reconociendo en informes viejos.
+
+Desde 0.13.0 (punto D), sin cambiar el número de esquema: `salida.exclusivo_pedido` es `null` (Core ya
+no pide modo exclusivo ni lo informa; `salida.modo` y `exclusivo_real` siguen diciendo lo que aceptó
+AAudio). El informe de diagnóstico ya no agrega `audio_android.dispositivos_salida` (la lista de
+AudioDeviceInfo; la mide la Sonda) y el texto ya no dice «MMAP no consultable» ni «DAC físico NO
+verificado»; los informes viejos que los traen se siguen leyendo.

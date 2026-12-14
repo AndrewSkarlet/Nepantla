@@ -143,7 +143,6 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                     "Formato aceptado" to texto(sal, "formato_aceptado"),
                     "Canales" to texto(sal, "canales"),
                     "Compartido o exclusivo" to texto(sal, "modo"),
-                    "Exclusivo concedido" to siNo(sal, "exclusivo_real"),
                     "Ráfaga" to texto(sal, "rafaga_frames", " frames"),
                     "Capacidad del búfer" to texto(sal, "capacidad_bufer_frames", " frames"),
                     "Latencia (estimación)" to latencia(sal)
