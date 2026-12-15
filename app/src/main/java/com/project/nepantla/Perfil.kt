@@ -155,8 +155,12 @@ fun PantallaPerfil(
         }
     }
     // Artistas con la misma agrupación que la biblioteca (una variante de mayúsculas no cuenta doble)
-    val artistasDeLaBiblioteca = remember(canciones) {
-        com.project.nepantla.artistas.agruparArtistas(canciones, agruparAlbumes(canciones)).artistas.size
+    val contextoPerfil = LocalContext.current
+    val almacenMbPerfil = remember { EnriquecimientoArtistas.almacen(contextoPerfil) }
+    val versionMbPerfil by almacenMbPerfil.version.collectAsState()
+    val firmaMbPerfil = remember(versionMbPerfil) { EnriquecimientoArtistas.firma(contextoPerfil) }
+    val artistasDeLaBiblioteca = remember(canciones, firmaMbPerfil) {
+        EnriquecimientoArtistas.agrupar(contextoPerfil, canciones, agruparAlbumes(canciones)).artistas.size
     }
     val estadisticas = remember(canciones, artistasDeLaBiblioteca, colecciones.listas.size) {
         listOf(

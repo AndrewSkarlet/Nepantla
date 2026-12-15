@@ -730,7 +730,11 @@ private fun TituloGrupo(texto: String) {
 private fun AjustesDeArtistas(canciones: List<Cancion>) {
     val context = LocalContext.current
     val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
-    val artistas = remember(canciones) { com.project.nepantla.artistas.agruparArtistas(canciones, agruparAlbumes(canciones)).artistas }
+    val almacenMb = remember { EnriquecimientoArtistas.almacen(context) }
+    val versionMb by almacenMb.version.collectAsState()
+    val firmaMb = remember(versionMb) { EnriquecimientoArtistas.firma(context) }
+    // Con lo que MusicBrainz ya confirmó (si algo), como en Biblioteca
+    val artistas = remember(canciones, firmaMb) { EnriquecimientoArtistas.agrupar(context, canciones, agruparAlbumes(canciones)) }
     var avisando by remember { mutableStateOf(false) }
     val mb = AjustesArtistas.enriquecerMusicBrainz
     val tarjetas = if (mb) 3 else 2
@@ -782,7 +786,8 @@ private fun AjustesDeArtistas(canciones: List<Cancion>) {
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Qué se envía", style = MaterialTheme.typography.titleSmall)
-                    Text("A musicbrainz.org se envía el nombre de cada artista de tu biblioteca, en minúsculas y sin acentos. " +
+                    Text("A musicbrainz.org se envía el nombre de cada artista de tu biblioteca, en minúsculas y sin acentos; " +
+                        "también el de los colaboradores que aparecen en los créditos y aún no se han podido identificar. " +
                         "Solo si varios artistas de MusicBrainz tienen ese mismo nombre, se envían además hasta 3 títulos de álbumes de ese artista para distinguirlos.")
                     Text("Qué no se envía", style = MaterialTheme.typography.titleSmall)
                     Text("Ni canciones, ni rutas o nombres de archivo, ni tus listas, historial o datos personales. " +
@@ -801,14 +806,15 @@ private fun AjustesDeArtistas(canciones: List<Cancion>) {
 }
 
 @Composable
-private fun PanelMusicBrainz(artistas: List<com.project.nepantla.artistas.Artista>) {
+private fun PanelMusicBrainz(artistas: com.project.nepantla.artistas.BibliotecaArtistas) {
     val context = LocalContext.current
     val almacen = remember { EnriquecimientoArtistas.almacen(context) }
     val cola = remember { EnriquecimientoArtistas.cola(context) }
     val version by almacen.version.collectAsState()
     val estado by cola.estado.collectAsState()
-    val claves = remember(artistas) { artistas.map { it.clave } }
-    val nombres = remember(artistas) { artistas.associate { it.clave to it.nombre } }
+    // Lo que se consulta: nombres sin resolver (candidatos) e identidades verificadas
+    val claves = remember(artistas) { EnriquecimientoArtistas.trabajos(artistas).map { it.clave } }
+    val nombres = remember(artistas) { artistas.artistas.associate { it.clave to it.nombre } + artistas.candidatos.associate { it.clave to it.nombre } }
     val resumen = remember(version, claves, estado.hechosEstaVez, estado.fase) { almacen.resumen(claves, System.currentTimeMillis()) }
     val duplicados = remember(version, claves) { almacen.posiblesDuplicados(claves) }
     var borrando by remember { mutableStateOf(false) }
