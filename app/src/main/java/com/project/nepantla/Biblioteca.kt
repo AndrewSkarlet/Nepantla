@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import com.project.nepantla.artistas.BibliotecaArtistas
 import com.project.nepantla.busqueda.local.ListaBuscable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.slideOutVertically
@@ -285,6 +286,7 @@ fun PantallaBiblioteca(
     // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
     val albumes = datos.albumes
     val artistas = datos.artistas
+    val artistasBusqueda = datos.artistasParaBusqueda
 
     AlReseleccionar {
         when {
@@ -299,7 +301,7 @@ fun PantallaBiblioteca(
                     when (seccion) {
                         SeccionBiblioteca.ALBUMES -> albumes.take(24).mapNotNull { it.pistas.firstOrNull()?.id }
                         SeccionBiblioteca.CANCIONES -> canciones.take(30).map { it.id }
-                        SeccionBiblioteca.ARTISTAS -> artistas.take(24).mapNotNull { it.second.firstOrNull()?.id }
+                        SeccionBiblioteca.ARTISTAS -> artistas.artistas.take(24).mapNotNull { it.canciones.firstOrNull()?.id }
                     }
                 )
                 // Desde muy abajo se salta directo (animar cientos de filas sale caro)
@@ -315,8 +317,8 @@ fun PantallaBiblioteca(
     }
 
     // El índice de búsqueda se prepara en segundo plano en cuanto hay biblioteca, no al teclear
-    LaunchedEffect(canciones, albumes, artistas) {
-        BusquedaLocal.preparar(canciones, albumes, artistas, context)
+    LaunchedEffect(canciones, albumes, artistasBusqueda) {
+        BusquedaLocal.preparar(canciones, albumes, artistasBusqueda, context)
     }
 
     val cancelarBusqueda = {
@@ -436,14 +438,10 @@ fun PantallaBiblioteca(
         }
 
         vista != null && vista.startsWith(PREFIJO_ARTISTA) -> {
-            val nombre = vista.removePrefix(PREFIJO_ARTISTA)
-            val pistas = remember(artistas, nombre) { artistas.firstOrNull { it.first == nombre }?.second ?: emptyList() }
-            // Sus álbumes: los que tienen al menos una pista suya
-            val susAlbumes = remember(albumes, nombre) { albumes.filter { g -> g.pistas.any { it.artista == nombre } } }
+            // Se abre por identidad (no por nombre): dos grafías del mismo artista son uno solo
+            val artista = artistas.porId[vista.removePrefix(PREFIJO_ARTISTA)]
             PantallaArtista(
-                nombre = nombre,
-                pistas = pistas,
-                albumes = susAlbumes,
+                artista = artista,
                 acciones = acciones,
                 colecciones = colecciones,
                 onAtras = { regresar() },
@@ -481,6 +479,7 @@ fun PantallaBiblioteca(
                 canciones = canciones,
                 albumes = albumes,
                 artistas = artistas,
+                artistasBusqueda = artistasBusqueda,
                 colecciones = colecciones,
                 acciones = acciones,
                 seccion = seccion,
@@ -630,7 +629,8 @@ fun PantallaBiblioteca(
 fun VistaPrincipalBiblioteca(
     canciones: List<Cancion>,
     albumes: List<GrupoAlbum>,
-    artistas: List<Pair<String, List<Cancion>>>,
+    artistas: BibliotecaArtistas,
+    artistasBusqueda: List<Pair<String, List<Cancion>>>,
     colecciones: Colecciones,
     acciones: AccionesReproductor,
     seccion: SeccionBiblioteca,
@@ -647,7 +647,7 @@ fun VistaPrincipalBiblioteca(
     onRecientes: () -> Unit,
     numAudiolibros: Int,
     onAbrirAlbum: (String) -> Unit,
-    onAbrirArtista: (String) -> Unit,
+    onAbrirArtista: (String) -> Unit, // identidad del artista
     listasBuscables: List<ListaBuscable>,
     onAbrirLista: (String) -> Unit,
     onMantener: (Cancion) -> Unit,
@@ -756,7 +756,8 @@ fun VistaPrincipalBiblioteca(
 
         when {
             buscando -> ResultadosBusqueda(
-                canciones, albumes, artistas, consulta, acciones, onMantener = onMantener,
+                canciones, albumes, artistasBusqueda, consulta, acciones, onMantener = onMantener,
+                bibliotecaArtistas = artistas,
                 onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones,
                 listas = listasBuscables, onAbrirLista = onAbrirLista
             )
@@ -798,8 +799,8 @@ fun VistaPrincipalBiblioteca(
                                 else ListaCanciones(canciones, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
 
                             SeccionBiblioteca.ARTISTAS ->
-                                if (cuadricula) CuadriculaArtistas(artistas, acciones, estadosListas.gridArtistas, onAbrirArtista)
-                                else ListaArtistas(artistas, acciones, estadosListas.listaArtistas, onAbrirArtista)
+                                if (cuadricula) CuadriculaArtistas(artistas.artistas, estadosListas.gridArtistas, onAbrirArtista)
+                                else ListaArtistas(artistas.artistas, estadosListas.listaArtistas, onAbrirArtista)
                         }
                     }
                 }
@@ -810,7 +811,7 @@ fun VistaPrincipalBiblioteca(
                         when (seccion) {
                             SeccionBiblioteca.ALBUMES -> albumes.map { it.nombre }
                             SeccionBiblioteca.CANCIONES -> canciones.map { it.titulo }
-                            SeccionBiblioteca.ARTISTAS -> artistas.map { it.first }
+                            SeccionBiblioteca.ARTISTAS -> artistas.artistas.map { it.nombre }
                         }
                     )
                 }

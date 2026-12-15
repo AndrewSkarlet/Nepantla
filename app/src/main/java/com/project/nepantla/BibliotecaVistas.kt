@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import com.project.nepantla.artistas.Artista
+import com.project.nepantla.artistas.BibliotecaArtistas
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -235,34 +237,35 @@ fun ListaAlbumes(
 
 @Composable
 fun ListaArtistas(
-    artistas: List<Pair<String, List<Cancion>>>,
-    acciones: AccionesReproductor,
+    artistas: List<Artista>,
     estadoLista: LazyListState = rememberLazyListState(),
-    onAbrir: (String) -> Unit = { nombre -> artistas.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
+    onAbrir: (String) -> Unit // identidad del artista
 ) {
     // Agrupados por letra: el encabezado va dentro del primer elemento de cada grupo,
     // así la posición de cada artista en la lista coincide con el índice A–Z
-    val letras = remember(artistas) { artistas.map { letraIndice(it.first) } }
+    val letras = remember(artistas) { artistas.map { letraIndice(it.nombre) } }
     LazyColumn(
         state = estadoLista,
         contentPadding = rellenoDeLista(fin = 28.dp, abajo = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        itemsIndexed(artistas, key = { _, a -> "artist_${a.first}" }, contentType = { _, _ -> "artista" }) { i, (nombre, pistas) ->
+        itemsIndexed(artistas, key = { _, a -> "artist_${a.id}" }, contentType = { _, _ -> "artista" }) { i, artista ->
             val letra = letras[i]
+            val imagen = rememberImagenArtista(artista)
             val primero = i == 0 || letras[i - 1] != letra
             val ultimo = i == artistas.lastIndex || letras[i + 1] != letra
             Column {
                 if (primero) LetraGrupo(letra)
                 FilaTarjeta(
-                    titulo = nombre,
-                    detalle = textoPistas(pistas.size),
-                    id = pistas.first().id,
+                    titulo = artista.nombre,
+                    detalle = detalleArtista(artista),
+                    id = imagen.idCancion,
                     forma = FormaArtista,
                     primera = primero,
                     ultima = ultimo,
-                    onClick = { onAbrir(nombre) }
+                    imagen = imagen.bitmap,
+                    onClick = { onAbrir(artista.id) }
                 )
             }
         }
@@ -633,10 +636,9 @@ fun CuadriculaCanciones(
 // Artistas en 3 columnas, cada uno con su forma Expressive
 @Composable
 fun CuadriculaArtistas(
-    artistas: List<Pair<String, List<Cancion>>>,
-    acciones: AccionesReproductor,
+    artistas: List<Artista>,
     estadoGrid: LazyGridState = rememberLazyGridState(),
-    onAbrir: (String) -> Unit = { nombre -> artistas.firstOrNull { it.first == nombre }?.let { acciones.reproducir(it.second, 0) } }
+    onAbrir: (String) -> Unit // identidad del artista
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
@@ -646,7 +648,7 @@ fun CuadriculaArtistas(
         verticalArrangement = Arrangement.spacedBy(18.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(artistas, key = { "artist_${it.first}" }, contentType = { "artista" }) { (nombre, pistas) ->
+        items(artistas, key = { "artist_${it.id}" }, contentType = { "artista" }) { artista ->
             // Todas con la misma forma (galleta de 9 lados), como en la búsqueda y la ficha
             val forma = FormaArtista
             val interaccion = remember { MutableInteractionSource() }
@@ -654,7 +656,7 @@ fun CuadriculaArtistas(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier.tocable(
                     interaccion,
-                    onClick = { onAbrir(nombre) },
+                    onClick = { onAbrir(artista.id) },
                     escalaPresion = 0.9f
                 )
             ) {
@@ -663,19 +665,11 @@ fun CuadriculaArtistas(
                         .aspectRatio(1f)
                         .ondaEn(interaccion, forma)
                 ) {
-                    Caratula(
-                        nombre,
-                        tamano = 120.dp,
-                        esquinas = 0.dp,
-                        rellenar = true,
-                        forma = forma,
-                        id = pistas.first().id,
-                        resolucionMax = 256
-                    )
+                    ImagenDeArtista(artista, tamano = 120.dp, forma = forma, rellenar = true, resolucionMax = 256)
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    nombre,
+                    artista.nombre,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.bodyMedium,

@@ -88,8 +88,8 @@ class RepositorioBibliotecaTest {
         assertEquals(listOf("Homónimo", "Homónimo", "Primero", "Segundo"), e.datos.albumes.map { it.nombre })
         assertEquals(listOf(a1, a2), e.datos.albumes.first { it.nombre == "Primero" }.pistas)
         // Artistas ordenados sin distinguir mayúsculas
-        assertEquals(listOf("Ana", "Beto", "carla", "Dani"), e.datos.artistas.map { it.first })
-        assertEquals(listOf(a1, a2), e.datos.artistas.first { it.first == "Ana" }.second)
+        assertEquals(listOf("Ana", "Beto", "carla", "Dani"), e.datos.artistas.artistas.map { it.nombre })
+        assertEquals(listOf(a1, a2), e.datos.artistas.artistas.first { it.nombre == "Ana" }.canciones)
         assertEquals(setOf(1L, 2L, 3L, 4L, 5L), e.datos.porId.keys)
         assertSame(b1, e.datos.porId[3L])
     }

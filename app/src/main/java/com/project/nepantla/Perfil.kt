@@ -154,11 +154,15 @@ fun PantallaPerfil(
             guardandoFoto = null
         }
     }
-    val estadisticas = remember(canciones, colecciones.listas.size) {
+    // Artistas con la misma agrupación que la biblioteca (una variante de mayúsculas no cuenta doble)
+    val artistasDeLaBiblioteca = remember(canciones) {
+        com.project.nepantla.artistas.agruparArtistas(canciones, agruparAlbumes(canciones)).artistas.size
+    }
+    val estadisticas = remember(canciones, artistasDeLaBiblioteca, colecciones.listas.size) {
         listOf(
             "Canciones" to canciones.size,
             "Álbumes" to canciones.map { it.identidadAlbum }.distinct().size,
-            "Artistas" to canciones.map { it.artista }.distinct().size,
+            "Artistas" to artistasDeLaBiblioteca,
             "Favoritas" to canciones.count { colecciones.esFavorito(it.id) },
             "Listas" to colecciones.listas.size
         )
