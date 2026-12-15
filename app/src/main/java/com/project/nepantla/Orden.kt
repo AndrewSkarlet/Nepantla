@@ -66,6 +66,10 @@ data class ExtrasCancion(
 
 private val cacheExtras = ConcurrentHashMap<Long, ExtrasCancion>()
 
+// Lo que ya se leyó (sin consultar MediaStore): para decisiones rápidas fuera de una corrutina
+internal fun extrasEnCache(ids: List<Long>): Map<Long, ExtrasCancion> =
+    ids.mapNotNull { id -> cacheExtras[id]?.let { id to it } }.toMap()
+
 suspend fun leerExtras(context: Context, ids: List<Long>): Map<Long, ExtrasCancion> = withContext(Dispatchers.IO) {
     val pendientes = ids.filter { !cacheExtras.containsKey(it) && !UrisCanciones.esPropia(it) }.distinct()
     pendientes.chunked(400).forEach { grupo ->

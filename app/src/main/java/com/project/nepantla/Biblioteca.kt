@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import com.project.nepantla.busqueda.local.ListaBuscable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
@@ -277,6 +278,10 @@ fun PantallaBiblioteca(
 
     val porId = datos.porId
     val audiolibros = datos.audiolibros
+    // Lo que además se puede encontrar al buscar: tus listas y las automáticas
+    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, porId) {
+        listasBuscables(colecciones, porId, Historial.veces(context), Historial.recientes(context))
+    }
     // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
     val albumes = datos.albumes
     val artistas = datos.artistas
@@ -307,6 +312,11 @@ fun PantallaBiblioteca(
                 }
             }
         }
+    }
+
+    // El índice de búsqueda se prepara en segundo plano en cuanto hay biblioteca, no al teclear
+    LaunchedEffect(canciones, albumes, artistas) {
+        BusquedaLocal.preparar(canciones, albumes, artistas, context)
     }
 
     val cancelarBusqueda = {
@@ -340,7 +350,8 @@ fun PantallaBiblioteca(
     // Con una sub-vista abierta, "atrás" la cierra primero (aunque se haya abierto desde
     // la búsqueda: al volver, la búsqueda sigue con sus resultados)
     AtrasEnPestana(enabled = subVista != null) {
-        if (subVista?.startsWith(PREFIJO_LISTA) == true) subVista = VISTA_LISTAS else regresar()
+        // Una lista abierta desde «Listas» regresa a «Listas»; desde la búsqueda, a los resultados
+        if (subVista?.startsWith(PREFIJO_LISTA) == true && !buscando) subVista = VISTA_LISTAS else regresar()
     }
 
     val abrirMenu: (Cancion, String?) -> Unit = { cancion, lista ->
@@ -457,7 +468,7 @@ fun PantallaBiblioteca(
                 porId = porId,
                 colecciones = colecciones,
                 acciones = acciones,
-                onAtras = { subVista = VISTA_LISTAS },
+                onAtras = { if (buscando) regresar() else subVista = VISTA_LISTAS },
                 onAnadirALista = { anadiendoALista = it },
                 onMantener = { abrirMenu(it, nombre.takeUnless { n -> n.startsWith(PREFIJO_AUTO) }) },
                 onRenombrada = { subVista = PREFIJO_LISTA + it }
@@ -493,6 +504,9 @@ fun PantallaBiblioteca(
                 numAudiolibros = audiolibros.size,
                 onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
                 onAbrirArtista = { abrirVista(PREFIJO_ARTISTA + it) },
+                // Como álbumes y artistas: desde la búsqueda, «atrás» vuelve a los resultados
+                listasBuscables = listasBuscables,
+                onAbrirLista = { abrirVista(PREFIJO_LISTA + it) },
                 onMantener = { abrirMenu(it, null) },
                 estadosListas = estadosListas,
                 estadoPlegado = plegadoEncabezado,
@@ -634,6 +648,8 @@ fun VistaPrincipalBiblioteca(
     numAudiolibros: Int,
     onAbrirAlbum: (String) -> Unit,
     onAbrirArtista: (String) -> Unit,
+    listasBuscables: List<ListaBuscable>,
+    onAbrirLista: (String) -> Unit,
     onMantener: (Cancion) -> Unit,
     estadosListas: EstadosListasBiblioteca,
     estadoPlegado: MutableFloatState,
@@ -741,7 +757,8 @@ fun VistaPrincipalBiblioteca(
         when {
             buscando -> ResultadosBusqueda(
                 canciones, albumes, artistas, consulta, acciones, onMantener = onMantener,
-                onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones
+                onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones,
+                listas = listasBuscables, onAbrirLista = onAbrirLista
             )
 
             canciones.isEmpty() -> MensajeVacio()

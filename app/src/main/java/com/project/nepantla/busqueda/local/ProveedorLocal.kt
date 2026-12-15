@@ -26,7 +26,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 // Una lista de reproducción que se puede encontrar (tuya o automática)
-data class ListaBuscable(val clave: String, val titulo: String, val automatica: Boolean = false, val cantidad: Int = 0)
+data class ListaBuscable(
+    val clave: String,
+    val titulo: String,
+    val automatica: Boolean = false,
+    val cantidad: Int = 0,
+    val idPortada: Long? = null   // para pintar su portada en los resultados
+)
 
 // ---------- Proveedor de la biblioteca local ----------
 //
