@@ -14,6 +14,9 @@ object EstadoUI {
     // (true = claros, false = oscuros, null = los del tema)
     var iconosClarosPedidos by mutableStateOf<Boolean?>(null)
 
+    // El reproductor muestra letras sobre fondo claro (íconos del sistema oscuros)
+    var reproductorIconosOscuros by mutableStateOf(false)
+
     // Íconos que tiene en este momento la ventana principal (las hojas los copian)
     var iconosClarosActuales by mutableStateOf(true)
 

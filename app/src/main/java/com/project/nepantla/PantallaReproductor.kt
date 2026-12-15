@@ -1,5 +1,14 @@
 package com.project.nepantla
 
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -82,7 +91,7 @@ import androidx.graphics.shapes.RoundedPolygon
 import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 
-// ---------- Reproductor principal ("Ahora en pantalla") ----------
+// ---------- Reproductor principal ("Reproduciendo ahora") ----------
 //
 // Portada de borde a borde arriba (se difumina hacia abajo), fondo con la misma
 // portada muy borrosa, título + insignia de calidad, barra ondulada compartida,
@@ -120,6 +129,8 @@ fun PantallaReproductor(
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
     var creandoLista by remember { mutableStateOf<List<Cancion>?>(null) }
+    var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var altoControles by remember { mutableIntStateOf(0) }
 
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
@@ -136,6 +147,11 @@ fun PantallaReproductor(
     // Superficie clara teñida ~13 % con el color de la portada (solo modo claro)
     val superficieClara = remember(semilla, primarioTema) {
         lerp(Color.White, semilla ?: primarioTema, 0.13f)
+    }
+    // Con las letras en modo claro el encabezado es oscuro: también los íconos del sistema
+    DisposableEffect(verLetras, temaOscuro) {
+        EstadoUI.reproductorIconosOscuros = verLetras && !temaOscuro
+        onDispose { EstadoUI.reproductorIconosOscuros = false }
     }
     MaterialTheme(colorScheme = esquema) {
 
@@ -201,6 +217,11 @@ fun PantallaReproductor(
             // Dos estilos de portada (Ajustes > Portada del reproductor):
             //  · Normal: fondo con la portada desenfocada + portada que se desvanece.
             //  · Ligera: una sola imagen + degradados (para teléfonos con GPU modesta).
+            // Mostrar u ocultar la letra: la portada y la letra se cruzan con suavidad
+            val entraLetra = fadeIn(tween(420, delayMillis = 90)) + slideInVertically(tween(480, delayMillis = 90)) { it / 12 }
+            val saleLetra = fadeOut(tween(220)) + slideOutVertically(tween(260)) { it / 14 }
+            val entraPortada = fadeIn(tween(420, delayMillis = 90)) + scaleIn(tween(480, delayMillis = 90), initialScale = 0.96f)
+            val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
             if (AjustesAudio.portadaLigera) {
                 // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
                 // El color de abajo sale del borde inferior de la portada, oscurecido; así la
@@ -215,15 +236,19 @@ fun PantallaReproductor(
                 val colorSuperior = lerp(tonos?.superior ?: (semilla ?: primarioTema), Color.Black, 0.45f)
                 Box(Modifier.fillMaxSize().background(fondoReproductor))
 
-                PortadaReproductor(
-                    id = idPortada,
-                    colorSuperior = colorSuperior,
-                    colorFondo = fondoReproductor,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.84f)
-                        .align(Alignment.TopCenter)
-                )
+                AnimatedVisibility(
+                    visible = !verLetras, enter = entraPortada, exit = salePortada,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    PortadaReproductor(
+                        id = idPortada,
+                        colorSuperior = colorSuperior,
+                        colorFondo = fondoReproductor,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.80f)
+                    )
+                }
             } else {
                 // ----- Base opaca: si la canción no tiene portada, el desenfoque no dibuja
                 // nada y sin esta capa se vería la biblioteca a través del reproductor -----
@@ -245,27 +270,40 @@ fun PantallaReproductor(
                                     1f to Color.Black.copy(alpha = 0.65f)
                                 )
                             } else {
-                                // De casi transparente arriba (sobre la carátula) a blanco teñido abajo
+                                // Igual que en oscuro, la portada borrosa se sigue viendo detrás de los controles
                                 Brush.verticalGradient(
                                     0f to superficieClara.copy(alpha = 0.10f),
-                                    0.45f to superficieClara.copy(alpha = 0.70f),
-                                    0.62f to superficieClara.copy(alpha = 0.90f),
-                                    1f to superficieClara.copy(alpha = 0.96f)
+                                    0.45f to superficieClara.copy(alpha = 0.45f),
+                                    0.62f to superficieClara.copy(alpha = 0.50f),
+                                    1f to superficieClara.copy(alpha = 0.65f)
                                 )
                             }
                         )
                 )
 
                 // ----- Portada de borde a borde que se desvanece hacia abajo -----
-                PortadaBordeABorde(
-                    idPortada,
-                    Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(0.84f)
-                        .align(Alignment.TopCenter)
-                )
+                // Sin la portada nítida: un velo parejo para que la letra se lea
+                AnimatedVisibility(visible = verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(if (temaOscuro) Color.Black.copy(alpha = 0.20f) else superficieClara.copy(alpha = 0.55f))
+                    )
+                }
+                AnimatedVisibility(
+                    visible = !verLetras, enter = entraPortada, exit = salePortada,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                ) {
+                    PortadaBordeABorde(
+                        idPortada,
+                        Modifier
+                            .fillMaxWidth()
+                            .aspectRatio(0.80f)
+                    )
+                }
 
-                // ----- Velo superior: hora, batería y "Ahora en pantalla" siempre legibles -----
+                // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
+                AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -277,23 +315,53 @@ fun PantallaReproductor(
                             )
                         )
                 )
+                }
             }
 
             // ----- Doble toque en la portada: favorita / quitar de favoritas -----
             // Va encima de la portada y debajo de la barra superior y los controles, así
             // que no les quita sus toques. Solo reconoce el doble toque (un toque simple
             // no hace nada) y no consume el arrastre de "bajar para cerrar".
-            ZonaFavoritoPortada(
+            if (!verLetras) ZonaFavoritoPortada(
                 id = id,
                 colecciones = colecciones,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(0.84f)
+                    .aspectRatio(0.80f)
                     .align(Alignment.TopCenter)
             )
 
+            // ----- Letra: entre la barra superior y el título -----
+            AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra) {
+                // Otra canción: la letra anterior se va hacia arriba y la nueva llega desde abajo
+                AnimatedContent(
+                    targetState = cancionActual,
+                    transitionSpec = {
+                        (fadeIn(tween(450, delayMillis = 160)) + slideInVertically(tween(550, delayMillis = 160)) { it / 8 }) togetherWith
+                            (fadeOut(tween(240)) + slideOutVertically(tween(320)) { -it / 10 })
+                    },
+                    contentKey = { it?.id },
+                    label = "letraDeCancion",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(top = 60.dp, bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
+                ) { cancion ->
+                    VistaLetras(
+                        cancion = cancion,
+                        activa = cancion?.id == cancionActual?.id,
+                        estado = estado,
+                        acciones = acciones,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
             // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
-            // (siempre blanca: va sobre el velo oscuro de arriba en ambos modos)
+            // (blanca sobre la portada; con las letras toma el color de texto del tema)
+            val colorBarra by androidx.compose.animation.animateColorAsState(
+                if (verLetras) MaterialTheme.colorScheme.onSurface else Color.White, tween(420), label = "colorBarra"
+            )
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -302,26 +370,35 @@ fun PantallaReproductor(
                     .height(48.dp)
             ) {
                 IconButton(onClick = onCerrar, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = Color.White, modifier = Modifier.size(30.dp))
+                    Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = colorBarra, modifier = Modifier.size(30.dp))
                 }
-                Text(
-                    "Ahora en pantalla",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(horizontal = 88.dp) // 96 dp desde el borde contando el padding de 8 dp
-                )
+                ) {
+                    Text(
+                        "Reproduciendo",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colorBarra,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        "ahora",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorBarra.copy(alpha = 0.70f),
+                        maxLines = 1
+                    )
+                }
                 Row(Modifier.align(Alignment.CenterEnd)) {
                     IconButton(onClick = { dialogo = DialogoReproductor.FILA }) {
-                        Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = Color.White)
+                        Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = colorBarra)
                     }
                     IconButton(onClick = { menuAbierto = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = Color.White)
+                        Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = colorBarra)
                     }
                 }
             }
@@ -331,6 +408,7 @@ fun PantallaReproductor(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .onSizeChanged { altoControles = it.height }
                     .navigationBarsPadding()
                     .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
             ) {
@@ -351,9 +429,14 @@ fun PantallaReproductor(
                 }
                 // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
-                    Crossfade(
+                    // Al cambiar de canción el texto nuevo sube mientras el anterior se va
+                    AnimatedContent(
                         targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
-                        animationSpec = tween(220),
+                        transitionSpec = {
+                            (fadeIn(tween(450, delayMillis = 140)) + slideInVertically(tween(520, delayMillis = 140)) { it / 2 }) togetherWith
+                                (fadeOut(tween(220)) + slideOutVertically(tween(300)) { -it / 2 })
+                        },
+                        contentKey = { it.second to it.third },
                         label = "tituloCancion",
                         modifier = Modifier.weight(1f)
                     ) { (cancion, titulo, artista) ->
@@ -379,7 +462,14 @@ fun PantallaReproductor(
                         if (categoria != null) {
                             Row {
                                 Spacer(Modifier.width(12.dp))
-                                InsigniaCalidad(categoria)
+                                InsigniaCalidad(
+                                    categoria,
+                                    Modifier
+                                        .clip(androidx.compose.foundation.shape.CircleShape)
+                                        .clickable(onClickLabel = "Ver información de audio") {
+                                            dialogo = DialogoReproductor.INFO_AUDIO
+                                        }
+                                )
                             }
                         }
                     }
@@ -488,8 +578,8 @@ fun PantallaReproductor(
 
                 // Fila inferior: letras · [mezclar | repetir] · salida de audio
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    BotonCuadro(R.drawable.ic_lyrics, "Letras", activo = false) {
-                        Toast.makeText(context, "Las letras llegarán con LrcToolkit", Toast.LENGTH_SHORT).show()
+                    BotonCuadro(R.drawable.ic_lyrics, "Letras", activo = verLetras) {
+                        verLetras = !verLetras
                     }
                     Spacer(Modifier.weight(1f))
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -548,6 +638,7 @@ fun PantallaReproductor(
         )
     }
     when (dialogo) {
+        DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(acciones, estado) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono(acciones) { dialogo = null }

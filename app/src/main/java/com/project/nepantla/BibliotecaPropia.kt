@@ -124,6 +124,13 @@ object CarpetasMusica {
     fun fijarSoloEstas(context: Context, valor: Boolean) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("solo_estas", valor).apply()
 
+    // No mostrar lo que hay en las carpetas donde el teléfono guarda sus grabaciones
+    fun omitirGrabaciones(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("omitir_grabaciones", true)
+
+    fun fijarOmitirGrabaciones(context: Context, valor: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("omitir_grabaciones", valor).apply()
+
     fun idsDeArboles(context: Context): List<String> =
         lista(context).mapNotNull { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
 

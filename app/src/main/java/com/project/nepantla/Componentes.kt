@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -302,7 +303,9 @@ fun GrupoConectado(
     onSeleccion: (Int) -> Unit,
     modifier: Modifier = Modifier,
     // Flotante: cada píldora lleva sombra para despegarse del contenido que pasa detrás
-    flotante: Boolean = false
+    flotante: Boolean = false,
+    // Opciones visibles que todavía no se pueden elegir
+    deshabilitadas: Set<Int> = emptySet()
 ) {
     val colores = MaterialTheme.colorScheme
     Row(
@@ -348,7 +351,10 @@ fun GrupoConectado(
                 modifier = Modifier
                     .weight(ancho)
                     .fillMaxHeight()
-                    .presionable(onClick = { onSeleccion(i) }, escalaPresion = 0.92f, forma = forma)
+                    .then(
+                        if (i in deshabilitadas) Modifier.alpha(0.45f)
+                        else Modifier.presionable(onClick = { onSeleccion(i) }, escalaPresion = 0.92f, forma = forma)
+                    )
                     .then(if (flotante) Modifier.shadow(6.dp, forma) else Modifier)
                     .background(fondo, forma)
             ) {
