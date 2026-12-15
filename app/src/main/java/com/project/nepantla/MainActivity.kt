@@ -117,6 +117,7 @@ class MainActivity : ComponentActivity() {
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
         AjustesArtistas.iniciar(this)
+        PreferenciasBiblioteca.iniciar(this)
         ImagenesArtistaPropias.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)

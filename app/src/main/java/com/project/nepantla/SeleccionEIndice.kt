@@ -9,6 +9,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -323,6 +324,9 @@ fun IndiceAlfabetico(
     }
 
     val fondoAlfa by animateFloatAsState(if (letra != null) 0.85f else 0f, label = "fondoIndice")
+    // Al manipularlo la barra se ensancha y las letras cercanas al dedo crecen y se acercan (efecto «lupa»)
+    val ancho by animateDpAsState(if (letra != null) 36.dp else 24.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "anchoIndice")
+    val posicionDedo = (dedoY / alto) * LETRAS.length - 0.5f
 
     Box(modifier) {
         Column(
@@ -330,7 +334,7 @@ fun IndiceAlfabetico(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxHeight()
-                .width(24.dp)
+                .width(ancho)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = fondoAlfa), CircleShape)
                 .onSizeChanged { alto = it.height.coerceAtLeast(1) }
                 .pointerInput(Unit) {
@@ -349,11 +353,19 @@ fun IndiceAlfabetico(
                     }
                 }
         ) {
-            LETRAS.forEach { l ->
+            LETRAS.forEachIndexed { indice, l ->
+                // 0 lejos del dedo … 1 justo debajo
+                val cercania = if (letra == null) 0f else (1f - kotlin.math.abs(indice - posicionDedo) / 3.5f).coerceIn(0f, 1f)
+                val crecimiento by animateFloatAsState(cercania, spring(stiffness = Spring.StiffnessMedium), label = "lupaLetra")
                 Text(
                     l.toString(),
                     fontSize = 10.sp,
                     lineHeight = 10.sp,
+                    modifier = Modifier.graphicsLayer {
+                        val e = 1f + 0.9f * crecimiento
+                        scaleX = e; scaleY = e
+                        translationX = -9.dp.toPx() * crecimiento
+                    },
                     fontWeight = if (l == letra) FontWeight.Black else FontWeight.SemiBold,
                     color = if (l == letra) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (primeras.containsKey(l)) 0.9f else 0.35f)
@@ -372,7 +384,7 @@ fun IndiceAlfabetico(
                 .offset {
                     val b = with(densidad) { tamanoBurbuja.toPx() }
                     IntOffset(
-                        x = -with(densidad) { (24.dp + 18.dp).roundToPx() },
+                        x = -with(densidad) { (ancho + 18.dp).roundToPx() },
                         y = (dedoY - b / 2f).roundToInt()
                     )
                 }

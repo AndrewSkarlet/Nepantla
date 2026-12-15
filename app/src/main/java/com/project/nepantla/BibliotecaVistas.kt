@@ -179,7 +179,7 @@ fun ListaCanciones(
 ) {
     LazyColumn(
         state = estadoLista,
-        contentPadding = rellenoDeLista(fin = if (conIndice) 28.dp else 0.dp, abajo = EspacioFinal),
+        contentPadding = rellenoDeLista(fin = 0.dp, abajo = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -217,7 +217,7 @@ fun ListaAlbumes(
 ) {
     LazyColumn(
         state = estadoLista,
-        contentPadding = rellenoDeLista(fin = 28.dp, abajo = EspacioFinal),
+        contentPadding = rellenoDeLista(fin = 0.dp, abajo = EspacioFinal),
         modifier = Modifier.fillMaxSize()
     ) {
         items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
@@ -246,7 +246,7 @@ fun ListaArtistas(
     val letras = remember(artistas) { artistas.map { letraIndice(it.nombre) } }
     LazyColumn(
         state = estadoLista,
-        contentPadding = rellenoDeLista(fin = 28.dp, abajo = EspacioFinal),
+        contentPadding = rellenoDeLista(fin = 0.dp, abajo = EspacioFinal),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
@@ -498,14 +498,15 @@ fun CuadriculaAlbumes(
     onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoGrid: LazyGridState = rememberLazyGridState(),
     seleccion: SeleccionBiblioteca? = null,
-    conIndice: Boolean = true // false: sin hueco a la derecha para el índice A–Z
+    conIndice: Boolean = true, // (el índice A–Z flota encima; el contenido siempre queda centrado)
+    columnas: Int = 2
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
-        columns = GridCells.Fixed(2),
-        contentPadding = rellenoDeLista(inicio = 16.dp, fin = if (conIndice) 28.dp else 16.dp, abajo = EspacioFinal),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        columns = GridCells.Fixed(columnas),
+        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 16.dp, abajo = EspacioFinal),
+        horizontalArrangement = Arrangement.spacedBy(espacioEntre(columnas)),
+        verticalArrangement = Arrangement.spacedBy(espacioEntre(columnas) + 4.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
@@ -561,12 +562,12 @@ fun CuadriculaAlbumes(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(album, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(album, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = estiloTitulo(columnas))
                 Text(
                     pistas.first().artista,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = estiloDetalle(columnas),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -581,14 +582,15 @@ fun CuadriculaCanciones(
     acciones: AccionesReproductor,
     onMantener: (Cancion) -> Unit,
     estadoGrid: LazyGridState = rememberLazyGridState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    columnas: Int = 3
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
-        columns = GridCells.Fixed(3),
-        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 28.dp, abajo = EspacioFinal),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        columns = GridCells.Fixed(columnas),
+        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 16.dp, abajo = EspacioFinal),
+        horizontalArrangement = Arrangement.spacedBy(espacioEntre(columnas)),
+        verticalArrangement = Arrangement.spacedBy(espacioEntre(columnas) + 2.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         itemsIndexed(canciones, key = { _, c -> "song_${c.id}" }, contentType = { _, _ -> "cancion" }) { i, c ->
@@ -625,7 +627,7 @@ fun CuadriculaCanciones(
                     c.titulo,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = estiloDetalle(columnas),
                     fontWeight = FontWeight.SemiBold
                 )
             }
@@ -638,14 +640,15 @@ fun CuadriculaCanciones(
 fun CuadriculaArtistas(
     artistas: List<Artista>,
     estadoGrid: LazyGridState = rememberLazyGridState(),
+    columnas: Int = 3,
     onAbrir: (String) -> Unit // identidad del artista
 ) {
     LazyVerticalGrid(
         state = estadoGrid,
-        columns = GridCells.Fixed(3),
-        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 28.dp, abajo = EspacioFinal),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        columns = GridCells.Fixed(columnas),
+        contentPadding = rellenoDeLista(inicio = 16.dp, fin = 16.dp, abajo = EspacioFinal),
+        horizontalArrangement = Arrangement.spacedBy(espacioEntre(columnas)),
+        verticalArrangement = Arrangement.spacedBy(espacioEntre(columnas) + 4.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         items(artistas, key = { "artist_${it.id}" }, contentType = { "artista" }) { artista ->
@@ -672,11 +675,35 @@ fun CuadriculaArtistas(
                     artista.nombre,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = estiloTitulo(columnas),
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
                 )
             }
         }
     }
+}
+
+// ---------- Tamaños según las columnas de la cuadrícula (2 a 5, con zoom de dos dedos) ----------
+
+internal const val COLUMNAS_MIN = 2
+internal const val COLUMNAS_MAX = 5
+
+internal fun espacioEntre(columnas: Int) = when {
+    columnas <= 2 -> 14.dp
+    columnas == 3 -> 12.dp
+    else -> 8.dp
+}
+
+@Composable
+internal fun estiloTitulo(columnas: Int) = when {
+    columnas <= 3 -> MaterialTheme.typography.bodyLarge
+    columnas == 4 -> MaterialTheme.typography.bodyMedium
+    else -> MaterialTheme.typography.bodySmall
+}
+
+@Composable
+internal fun estiloDetalle(columnas: Int) = when {
+    columnas <= 3 -> MaterialTheme.typography.bodySmall
+    else -> MaterialTheme.typography.labelSmall
 }
