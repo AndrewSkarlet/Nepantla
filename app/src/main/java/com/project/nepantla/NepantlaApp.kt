@@ -168,7 +168,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val vista = LocalView.current
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     val iconosClaros = when {
-        reproductorAbierto && estado.titulo != null -> true
+        reproductorAbierto && estado.titulo != null -> !EstadoUI.reproductorIconosOscuros
         else -> EstadoUI.iconosClarosPedidos ?: temaOscuro // La pantalla actual puede pedir otros
     }
     if (!vista.isInEditMode) {

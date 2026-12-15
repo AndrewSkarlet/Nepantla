@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener(
             {
+                // Si la app pasó a segundo plano antes de conectar, onStop ya la canceló
+                if (future.isCancelled) return@addListener
                 val c = future.get()
                 controller = c
                 c.addListener(escucha)

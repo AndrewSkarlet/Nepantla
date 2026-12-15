@@ -293,7 +293,15 @@ private fun limpiar(texto: String?, porDefecto: String): String =
 // fuera del hilo principal (lo hace RepositorioBiblioteca).
 // null = la consulta falló (así un error no se confunde con "no hay música")
 fun leerMusica(context: Context): List<Cancion>? =
-    escanear(context, "${MediaStore.Audio.Media.IS_MUSIC} != 0") // Solo música, no tonos ni notas de voz
+    escanear(context, filtroMusica(CarpetasMusica.omitirGrabaciones(context))) // Solo música, no tonos ni notas de voz
+
+// LIKE de SQLite no distingue mayúsculas; solo cuenta el nombre completo de la carpeta
+internal fun filtroMusica(omitirGrabaciones: Boolean): String {
+    val base = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+    if (!omitirGrabaciones) return base
+    return base + listOf("Records", "Recordings", "Call recordings")
+        .joinToString("") { " AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%/$it/%'" }
+}
 
 // Audiolibros marcados como tales por Android (solo existe desde Android 10)
 fun escanearAudiolibros(context: Context): List<Cancion> =

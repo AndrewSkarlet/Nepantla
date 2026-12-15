@@ -1,5 +1,12 @@
 package com.project.nepantla
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -93,35 +100,152 @@ import kotlin.math.sin
 
 
 // ---------- Ajustes ----------
+//
+// Pantalla principal con categorías (modo «Simple»; «Avanzado» aún no existe). Cada
+// categoría abre su propia página; «atrás» regresa a la lista.
+
+private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @DrawableRes val icono: Int) {
+    SONIDO("Sonido", "Motor, remuestreo, ReplayGain", R.drawable.ic_volume_up),
+    ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
+    SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
+    APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
+    BIBLIOTECA("Biblioteca", "Carpetas, letras y grabaciones", R.drawable.ic_album),
+    EXTENSIONES("Extensiones y temas", "Temas y complementos", R.drawable.ic_add),
+    ACERCA("Acerca de", "Versiones y diagnóstico", R.drawable.ic_info)
+}
 
 @Composable
 fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Cancion> = emptyList()) {
-    // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
+    var abierta by rememberSaveable { mutableStateOf<SeccionAjustes?>(null) }
+    var ecualizador by remember { mutableStateOf(false) }
+    val scrollLista = rememberScrollState()
+    BackHandler(enabled = abierta != null) { abierta = null }
+    // Como pasar de pantalla: la nueva entra desde la derecha; al volver, al revés
+    AnimatedContent(
+        targetState = abierta,
+        transitionSpec = {
+            val avanza = targetState != null
+            val muelle = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))
+            (slideInHorizontally(muelle) { if (avanza) it else -it / 3 } + fadeIn(tween(220))) togetherWith
+                (slideOutHorizontally(muelle) { if (avanza) -it / 3 else it } + fadeOut(tween(160)))
+        },
+        label = "paginaAjustes"
+    ) { seccion ->
+        // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(if (seccion == null) scrollLista else rememberScrollState())
+                .statusBarsPadding()
+                .padding(top = 24.dp, bottom = EspacioFinal)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = if (seccion == null) 20.dp else 16.dp, vertical = 8.dp)) {
+                if (seccion != null) {
+                    BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver a Ajustes") { abierta = null }
+                    Spacer(Modifier.width(14.dp))
+                }
+                Text(
+                    seccion?.titulo ?: "Ajustes",
+                    style = if (seccion == null) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            // Las opciones de cada página son tarjetas agrupadas, como las listas
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                when (seccion) {
+                    null -> ListaDeSecciones { if (it == SeccionAjustes.ECUALIZADOR) ecualizador = true else abierta = it }
+                    SeccionAjustes.SONIDO -> AjustesSonido()
+                    SeccionAjustes.SALIDAS -> AjustesSalidas()
+                    SeccionAjustes.APARIENCIA -> AjustesApariencia()
+                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca()
+                    SeccionAjustes.ACERCA -> AjustesAcercaDe(acciones, canciones)
+                    SeccionAjustes.EXTENSIONES -> Tarjeta(0, 1) {
+                        Text(
+                            "Próximamente: temas y complementos.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(20.dp)
+                        )
+                    }
+                    SeccionAjustes.ECUALIZADOR -> {}
+                }
+            }
+        }
+    }
+    if (ecualizador) PantallaEqPrueba(onCerrar = { ecualizador = false })
+}
+
+// Una tarjeta dentro del grupo de opciones (posición `i` de `total`)
+@Composable
+private fun Tarjeta(i: Int, total: Int, contenido: @Composable ColumnScope.() -> Unit) {
     Column(
         Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .statusBarsPadding()
-            .padding(top = 24.dp, bottom = EspacioFinal)
-    ) {
-        Text(
-            "Ajustes",
-            style = MaterialTheme.typography.displaySmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            .padding(horizontal = 16.dp)
+            .fillMaxWidth()
+            .clip(formaEnGrupo(i, total))
+            .background(colorTarjeta()),
+        content = contenido
+    )
+}
+
+@Composable
+private fun ListaDeSecciones(onAbrir: (SeccionAjustes) -> Unit) {
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        // Simple · Avanzado (deshabilitado por ahora)
+        GrupoConectado(
+            opciones = listOf("Simple", "Avanzado"),
+            seleccion = 0,
+            onSeleccion = {},
+            deshabilitadas = setOf(1),
+            modifier = Modifier.padding(top = 16.dp, bottom = 18.dp)
         )
-        val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
-        ListItem(
-            headlineContent = { Text("Modo de audio avanzado") },
-            supportingContent = { Text("El reproductor muestra la ruta de salida (BitPerfect) en vez del formato") },
-            trailingContent = {
-                Switch(
-                    checked = AjustesAudio.modoAvanzado,
-                    onCheckedChange = { AjustesAudio.cambiarModoAvanzado(it) }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            SeccionAjustes.entries.forEachIndexed { i, s -> TarjetaSeccion(s, i, SeccionAjustes.entries.size) { onAbrir(s) } }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaSeccion(s: SeccionAjustes, i: Int, total: Int, onClick: () -> Unit) {
+    // Expressive: al presionar, la tarjeta se vuelve píldora con rebote
+    val toque = remember { MutableInteractionSource() }
+    val presionada by toque.collectIsPressedAsState()
+    val arriba by animateDpAsState(if (presionada) 36.dp else if (i == 0) 24.dp else 4.dp, spring(dampingRatio = 0.6f), label = "arriba")
+    val abajo by animateDpAsState(if (presionada) 36.dp else if (i == total - 1) 24.dp else 4.dp, spring(dampingRatio = 0.6f), label = "abajo")
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(
+                RoundedCornerShape(
+                    topStart = arriba.coerceAtLeast(0.dp), topEnd = arriba.coerceAtLeast(0.dp),
+                    bottomStart = abajo.coerceAtLeast(0.dp), bottomEnd = abajo.coerceAtLeast(0.dp)
                 )
-            },
-            colors = sinFondo
-        )
+            )
+            .background(colorTarjeta())
+            .clickable(interactionSource = toque, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 16.dp)
+    ) {
+        Box(
+            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(painterResource(s.icono), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(s.titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(s.subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AjustesSonido() {
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+    Tarjeta(0, if (MotorNepantla.disponible) 4 else 1) {
         // ----- Motor de reproducción (Nepantla Core, el único) -----
         ListItem(
             headlineContent = { Text("Motor de reproducción") },
@@ -134,8 +258,10 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             },
             colors = sinFondo
         )
-        if (MotorNepantla.disponible) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+    }
+    if (MotorNepantla.disponible) {
+        Tarjeta(1, 4) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
                 val r = AjustesAudio.remuestreo
                 ControlesRemuestreo(
                     config = r,
@@ -158,6 +284,10 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))
                 }
+            }
+        }
+        Tarjeta(2, 4) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
                 // ----- Margen antes de remuestrear y limitador (corrección 3) -----
                 Text("Margen antes de remuestrear", style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 4.dp))
@@ -190,6 +320,10 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                         AjustesAudio.cambiarLimitadorSuave(true)
                     }) { Text("Volver a −3 dB con limitador") }
                 }
+            }
+        }
+        Tarjeta(3, 4) {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
                 // ----- ReplayGain (bloque 4) -----
                 Text("ReplayGain", style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
@@ -244,15 +378,40 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 }
             }
         }
-        CarpetasDeMusica(sinFondo)
-        var historialDiagnostico by remember { mutableStateOf(false) }
+    }
+}
+
+@Composable
+private fun AjustesSalidas() {
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+    Tarjeta(0, 2) {
         ListItem(
-            headlineContent = { Text("Diagnóstico de reproducción") },
-            supportingContent = { Text("Informes grabados. Para grabar uno, toca la etiqueta de formato en el reproductor") },
-            colors = sinFondo,
-            modifier = Modifier.clickable { historialDiagnostico = true }
+            headlineContent = { Text("Modo de audio avanzado") },
+            supportingContent = { Text("El reproductor muestra la ruta de salida (BitPerfect) en vez del formato") },
+            trailingContent = {
+                Switch(
+                    checked = AjustesAudio.modoAvanzado,
+                    onCheckedChange = { AjustesAudio.cambiarModoAvanzado(it) }
+                )
+            },
+            colors = sinFondo
         )
-        if (historialDiagnostico) HistorialDiagnostico(onCerrar = { historialDiagnostico = false })
+    }
+    Tarjeta(1, 2) {
+        val context = LocalContext.current
+        ListItem(
+            headlineContent = { Text("Cambiar salida de audio") },
+            supportingContent = { Text(RutaSalidaActual.texto ?: "Abre el selector de salida del sistema") },
+            colors = sinFondo,
+            modifier = Modifier.clickable { abrirSalidaDeAudio(context) }
+        )
+    }
+}
+
+@Composable
+private fun AjustesApariencia() {
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+    Tarjeta(0, 3) {
         // Motor y estilo de color (para comparar Clásico contra los estilos HCT)
         var eligiendoEstilo by remember { mutableStateOf(false) }
         ListItem(
@@ -289,6 +448,8 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 confirmButton = { TextButton(onClick = { eligiendoEstilo = false }) { Text("Listo") } }
             )
         }
+    }
+    Tarjeta(1, 3) {
         ListItem(
             headlineContent = { Text("Portada ligera en el reproductor") },
             supportingContent = { Text("Una sola imagen con degradados, sin fondo desenfocado. Para teléfonos con GPU modesta") },
@@ -297,14 +458,63 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             },
             colors = sinFondo
         )
+    }
+    Tarjeta(2, 3) {
         ListItem(
             headlineContent = { Text("Tema") },
             supportingContent = { Text("Material You Expressive") },
             colors = sinFondo
         )
+    }
+}
+
+@Composable
+private fun AjustesBiblioteca() {
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+        val context = LocalContext.current
+    Tarjeta(0, 2) {
+        CarpetasDeMusica(sinFondo)
+    }
+    Tarjeta(1, 2) {
+        var omitir by remember { mutableStateOf(CarpetasMusica.omitirGrabaciones(context)) }
+        ListItem(
+            headlineContent = { Text("Omitir grabaciones") },
+            supportingContent = { Text("No muestra lo que está en las carpetas «Records», «Recordings» o «Call recordings»") },
+            trailingContent = {
+                Switch(checked = omitir, onCheckedChange = {
+                    omitir = it
+                    CarpetasMusica.fijarOmitirGrabaciones(context, it)
+                    BibliotecaCompartida.de(context).actualizar()
+                })
+            },
+            colors = sinFondo
+        )
+    }
+        Text(
+            "Para ver letras en archivos .lrc o .ttml, agrega en «Carpetas de música» la carpeta donde están tus canciones.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+        )
+}
+
+@Composable
+private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Cancion>) {
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+        var historialDiagnostico by remember { mutableStateOf(false) }
+        Tarjeta(0, 2) {
+        ListItem(
+            headlineContent = { Text("Diagnóstico de reproducción") },
+            supportingContent = { Text("Informes grabados. Para grabar uno, toca la etiqueta de formato en el reproductor") },
+            colors = sinFondo,
+            modifier = Modifier.clickable { historialDiagnostico = true }
+        )
+        }
+        if (historialDiagnostico) HistorialDiagnostico(onCerrar = { historialDiagnostico = false })
         val context = LocalContext.current
         var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
         var viendoError by remember { mutableStateOf(false) }
+        Tarjeta(1, 2) {
         ListItem(
             headlineContent = { Text("Último error") },
             supportingContent = {
@@ -317,6 +527,7 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             colors = sinFondo,
             modifier = Modifier.clickable(enabled = error != null) { viendoError = true }
         )
+        }
         if (viendoError && error != null) {
             val portapapeles = LocalClipboard.current
             val alcance = rememberCoroutineScope()
@@ -347,31 +558,10 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 }
             )
         }
-        // Laboratorio: herramienta interna, oculta tras «Opciones de desarrollador»
-        // (como en Android: tocar 7 veces la versión de la app)
-        if (AjustesAudio.opcionesDesarrollador) {
-            var enLaboratorio by remember { mutableStateOf(false) }
-            Text(
-                "Opciones de desarrollador",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp)
-            )
-            ListItem(
-                headlineContent = { Text("Laboratorio del motor") },
-                supportingContent = { Text("Consola de diagnóstico del motor Nepantla, informes e historial de pruebas") },
-                colors = sinFondo,
-                modifier = Modifier.clickable { enLaboratorio = true }
-            )
-            ListItem(
-                headlineContent = { Text("Ocultar opciones de desarrollador") },
-                colors = sinFondo,
-                modifier = Modifier.clickable { AjustesAudio.cambiarOpcionesDesarrollador(false) }
-            )
-            if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
-        }
+        TituloGrupo("Versiones")
         var toquesVersion by remember { mutableIntStateOf(0) }
         var avisoToques by remember { mutableStateOf<Toast?>(null) }
+        Tarjeta(0, 3) {
         ListItem(
             headlineContent = { Text("Versión de la app") },
             supportingContent = { Text(BuildConfig.VERSION_NAME) },
@@ -395,18 +585,45 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                 avisoToques?.show()
             }
         )
+        }
+        Tarjeta(1, 3) {
         ListItem(
             headlineContent = { Text("Versión del motor") },
             // Llamada al motor (JNI): una sola vez, no en cada recomposición
             supportingContent = { Text(remember { MotorNepantla.version() } ?: "No incluido en esta compilación") },
             colors = sinFondo
         )
+        }
+        Tarjeta(2, 3) {
         ListItem(
             headlineContent = { Text("Versión de la interfaz") },
             supportingContent = { Text(BuildConfig.VERSION_INTERFAZ) },
             colors = sinFondo
         )
-    }
+        }
+        CreadorYCreditos()
+        // Laboratorio: herramienta interna, oculta tras «Opciones de desarrollador»
+        // (como en Android: tocar 7 veces la versión de la app)
+        if (AjustesAudio.opcionesDesarrollador) {
+            var enLaboratorio by remember { mutableStateOf(false) }
+            TituloGrupo("Opciones de desarrollador")
+            Tarjeta(0, 2) {
+            ListItem(
+                headlineContent = { Text("Laboratorio del motor") },
+                supportingContent = { Text("Consola de diagnóstico del motor Nepantla, informes e historial de pruebas") },
+                colors = sinFondo,
+                modifier = Modifier.clickable { enLaboratorio = true }
+            )
+            }
+            Tarjeta(1, 2) {
+            ListItem(
+                headlineContent = { Text("Ocultar opciones de desarrollador") },
+                colors = sinFondo,
+                modifier = Modifier.clickable { AjustesAudio.cambiarOpcionesDesarrollador(false) }
+            )
+            }
+            if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
+        }
 }
 
 
@@ -416,7 +633,6 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
 private fun CarpetasDeMusica(colores: ListItemColors) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
-    var abierto by remember { mutableStateOf(false) }
     val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
         if (arbol != null) {
             CarpetasMusica.agregar(context, arbol)
@@ -431,10 +647,8 @@ private fun CarpetasDeMusica(colores: ListItemColors) {
             Text(if (carpetas.isEmpty()) "Para ver APE, WavPack y DSD, que Android no indexa"
                  else "${carpetas.size} ${if (carpetas.size == 1) "carpeta" else "carpetas"} · ${EscaneoPropio.ultimoResumen}")
         },
-        colors = colores,
-        modifier = Modifier.clickable { abierto = !abierto }
+        colors = colores
     )
-    AnimatedVisibility(abierto) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
             carpetas.forEach { c ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
@@ -477,6 +691,61 @@ private fun CarpetasDeMusica(colores: ListItemColors) {
                 }) { Text("Agregar carpeta") }
                 TextButton(onClick = { BibliotecaCompartida.de(context).actualizar() }) { Text("Volver a buscar") }
             }
+        }
+}
+
+
+@Composable
+private fun TituloGrupo(texto: String) {
+    Text(
+        texto,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp)
+    )
+}
+
+// ---------- Creador y créditos ----------
+
+private const val GITHUB_CREADOR = "https://github.com/AndrewSkarlet"
+
+// Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí.
+private val CREDITOS = listOf(
+    "Kotlin y Jetpack Compose (Material 3)" to "Interfaz · Apache 2.0",
+    "AndroidX (Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer)" to "Apache 2.0",
+    "Media3 Session" to "Sesión multimedia y notificación · Apache 2.0",
+    "Material Components for Android" to "Esquemas de color HCT · Apache 2.0",
+    "Haze, de Chris Banes" to "Efecto de vidrio · Apache 2.0",
+    "Rust" to "Lenguaje de Nepantla Core · MIT / Apache 2.0",
+    "Symphonia" to "Decodificación de audio · MPL 2.0",
+    "libopus" to "Decodificación de Opus · BSD",
+    "WavPack" to "Decodificación de WavPack · BSD",
+    "ape-decoder" to "Monkey's Audio · MIT / Apache 2.0",
+    "libsoxr" to "Remuestreo · LGPL 2.1",
+    "Rubato y audioadapter" to "Remuestreo · MIT / Apache 2.0",
+    "ebur128" to "Sonoridad para ReplayGain · MIT",
+    "AAudio, cpal y Oboe" to "Salida de audio · Apache 2.0",
+    "jni, ndk, serde, ringbuf, log, android_logger, libc, cc" to "Piezas del motor · MIT / Apache 2.0"
+)
+
+@Composable
+private fun CreadorYCreditos() {
+    val enlaces = androidx.compose.ui.platform.LocalUriHandler.current
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+    TituloGrupo("Creador")
+    Tarjeta(0, 1) {
+        ListItem(
+            headlineContent = { Text("AndrewSkarlet") },
+            supportingContent = { Text("github.com/AndrewSkarlet") },
+            trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+            colors = sinFondo,
+            modifier = Modifier.clickable { runCatching { enlaces.openUri(GITHUB_CREADOR) } }
+        )
+    }
+    TituloGrupo("Créditos")
+    CREDITOS.forEachIndexed { i, (nombre, detalle) ->
+        Tarjeta(i, CREDITOS.size) {
+            ListItem(headlineContent = { Text(nombre) }, supportingContent = { Text(detalle) }, colors = sinFondo)
         }
     }
 }

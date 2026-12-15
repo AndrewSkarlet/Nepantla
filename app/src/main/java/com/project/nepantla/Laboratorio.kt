@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import kotlinx.coroutines.CancellationException
 import android.content.ClipData
 import android.os.Build
@@ -625,10 +628,28 @@ internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
         estado = nuevo
         respuesta = AjustesAudio.cambiarEcualizador(nuevo.aPerfil())
     }
-    Dialog(onDismissRequest = onCerrar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f), shape = RoundedCornerShape(28.dp)) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
-                Text("Ecualizador (prueba)", style = MaterialTheme.typography.titleLarge)
+    // Pantalla completa propia: entra deslizándose y, al salir, se desliza antes de cerrarse
+    val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
+    val cerrar = { visible.targetState = false }
+    LaunchedEffect(visible.currentState, visible.isIdle) {
+        if (visible.isIdle && !visible.currentState && !visible.targetState) onCerrar()
+    }
+    Dialog(onDismissRequest = cerrar, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        BarrasDeHoja(ajustarBordes = false)
+        // Sin oscurecer lo de atrás: la pantalla lo cubre todo
+        (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
+        androidx.compose.animation.AnimatedVisibility(
+            visibleState = visible,
+            enter = androidx.compose.animation.slideInHorizontally { it },
+            exit = androidx.compose.animation.slideOutHorizontally { it }
+        ) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+                    BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver", onClick = cerrar)
+                    Spacer(Modifier.width(14.dp))
+                    Text("Ecualizador", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
                 Text(
                     "Pantalla temporal para probar Core, no el diseño final. Mientras está abierta el búfer del motor baja a 200 ms.",
                     style = MaterialTheme.typography.bodySmall,
@@ -686,10 +707,9 @@ internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(onClick = { aplicar(estado.copy(ganancias = List(BANDAS_EQ_PRUEBA) { 0f })) }) { Text("Todo a 0") }
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = onCerrar) { Text("Cerrar") }
                 }
             }
+        }
         }
     }
 }
