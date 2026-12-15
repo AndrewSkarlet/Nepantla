@@ -295,6 +295,8 @@ fun FilaTarjeta(
     forma: androidx.compose.ui.graphics.Shape?,
     primera: Boolean,
     ultima: Boolean,
+    // Imagen propia (p. ej. la que el usuario puso a una lista): va en lugar de la portada de `id`
+    imagen: androidx.compose.ui.graphics.ImageBitmap? = null,
     onClick: () -> Unit
 ) {
     val grande = 28.dp
@@ -313,7 +315,14 @@ fun FilaTarjeta(
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Caratula(titulo, tamano = 60.dp, esquinas = 14.dp, forma = forma, id = id, resolucionMax = 192)
+        if (imagen != null) {
+            androidx.compose.foundation.Image(
+                imagen, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(60.dp).clip(forma ?: RoundedCornerShape(14.dp))
+            )
+        } else {
+            Caratula(titulo, tamano = 60.dp, esquinas = 14.dp, forma = forma, id = id, resolucionMax = 192)
+        }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(

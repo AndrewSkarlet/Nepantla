@@ -279,7 +279,7 @@ fun PantallaBiblioteca(
     val porId = datos.porId
     val audiolibros = datos.audiolibros
     // Lo que además se puede encontrar al buscar: tus listas y las automáticas
-    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, porId) {
+    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, colecciones.ordenes, porId) {
         listasBuscables(colecciones, porId, Historial.veces(context), Historial.recientes(context))
     }
     // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
