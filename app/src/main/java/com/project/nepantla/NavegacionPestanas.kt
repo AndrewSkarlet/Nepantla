@@ -1,5 +1,11 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterExitState
@@ -83,6 +89,22 @@ fun ContenedorPestanas(
         // Visible = es la pestaña de destino; PostExit = es la que se va
         PestanaConEstado(guardados, p, activa = transition.targetState == EnterExitState.Visible) {
             contenido(p)
+        }
+    }
+}
+
+// Tocar en la barra la pestaña actual: primero regresa a su pantalla principal y,
+// si ya está en ella, sube hasta arriba
+@Composable
+fun AlReseleccionar(accion: suspend () -> Unit) {
+    val activa = LocalPestanaActiva.current
+    val alEntrar = remember { EstadoUI.reseleccion }
+    var atendida by remember { mutableIntStateOf(alEntrar) }
+    val actual by rememberUpdatedState(accion)
+    LaunchedEffect(EstadoUI.reseleccion) {
+        if (activa && EstadoUI.reseleccion != atendida) {
+            atendida = EstadoUI.reseleccion
+            actual()
         }
     }
 }

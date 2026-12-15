@@ -129,29 +129,35 @@ fun Caratula(
     val medido = pxMedido > 0
     val px = if (medido) pxMedido else pxEstimado
     val cubeta = if (px > 0) minOf(Caratulas.cubeta(px), Caratulas.cubeta(resolucionMax)) else 0
+    // La inicial solo aparece cuando ya se buscó la portada y no hay: mientras carga se
+    // ve el color liso, sin letras que parpadeen
+    var intentada by remember(id, cubeta) {
+        mutableStateOf(id == null || cubeta <= 0 || Caratulas.enMemoria(id, cubeta) != null)
+    }
     val portada by produceState(
         initialValue = if (id != null && cubeta > 0) Caratulas.enMemoria(id, cubeta) else null,
         id, cubeta, medido
     ) {
-        if (id == null || cubeta <= 0) return@produceState
+        if (id == null || cubeta <= 0) { value = null; return@produceState }
         // Ya en RAM (esta cubeta o una mayor): se usa sin pasar por el hilo de lectura
         val enRam = Caratulas.enMemoria(id, cubeta)
         if (enRam != null) {
             value = enRam
+            intentada = true
             // P0: un acierto por petición real (la estimada sin medir no cuenta)
             if (BuildConfig.DEBUG && medido) DiagnosticoPortadas.acierto(DiagnosticoPortadas.VIA_CARGAR, cubeta)
             return@produceState
         }
+        // Otra canción: nunca se queda la imagen de la anterior
+        value = null
         // No está: con `rellenar` se lee solo con el tamaño real (la cubeta estimada
         // puede no ser la buena y sería una lectura de más)
-        if (medido) Caratulas.cargar(context, id, cubeta)?.let { value = it }
+        if (medido) {
+            value = Caratulas.cargar(context, id, cubeta)
+            intentada = true
+        }
     }
-    val colores = MaterialTheme.colorScheme
-    val (fondo, frente) = when (abs(texto.hashCode()) % 3) {
-        0 -> colores.primaryContainer to colores.onPrimaryContainer
-        1 -> colores.secondaryContainer to colores.onSecondaryContainer
-        else -> colores.tertiaryContainer to colores.onTertiaryContainer
-    }
+    val fondo = colorSinPortada(texto)
     Box(
         modifier = (if (rellenar) Modifier.fillMaxSize() else Modifier.size(tamano))
             .onSizeChanged { pxMedido = maxOf(it.width, it.height) }
@@ -161,17 +167,19 @@ fun Caratula(
     ) {
         val imagen = portada
         if (imagen != null) {
+            // Si ya estaba en memoria aparece de golpe; si hay que leerla, con un fundido
+            val opacidad by animateFloatAsState(1f, tween(220), label = "opacidadPortada")
             Image(
                 bitmap = imagen,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = opacidad }
             )
-        } else {
-            // Sin portada: la inicial sobre un color del tema
+        } else if (intentada) {
+            // Sin portada: la inicial sobre su color
             Text(
-                texto.firstOrNull()?.uppercase() ?: "♪",
-                color = frente,
+                inicialSinPortada(texto),
+                color = Color.White,
                 style = if (tamano > 80.dp) MaterialTheme.typography.displayMedium
                 else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold

@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.AnimatedVisibility
@@ -83,7 +84,12 @@ fun PantallaAlbum(
     acciones: AccionesReproductor,
     onAtras: () -> Unit,
     onAnadirALista: (List<Cancion>) -> Unit,
-    colecciones: Colecciones
+    colecciones: Colecciones,
+    // Si no es null, se muestra una lista: conserva su orden y la pulsación larga abre el menú
+    subtituloLista: String? = null,
+    onMantenerPista: ((Cancion) -> Unit)? = null,
+    portadaPropia: androidx.compose.ui.graphics.ImageBitmap? = null,
+    onEditar: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -102,7 +108,7 @@ fun PantallaAlbum(
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
     val ordenadas = remember(pistas, orden) {
         when (orden) {
-            OrdenPistas.PISTA -> pistas.sortedWith(
+            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else pistas.sortedWith(
                 compareBy<Cancion> { if (it.pista > 0) it.pista else Int.MAX_VALUE }.thenBy { it.titulo.lowercase() }
             )
             OrdenPistas.TITULO -> pistas.sortedBy { it.titulo.lowercase() }
@@ -111,7 +117,7 @@ fun PantallaAlbum(
     }
     val primera = pistas.firstOrNull()
     // firstOrNull: el álbum puede quedar vacío (p. ej. al borrar todas sus canciones)
-    val artista = remember(pistas) { pistas.firstOrNull()?.artista ?: "" }
+    val artista = subtituloLista ?: remember(pistas) { pistas.firstOrNull()?.artista ?: "" }
     // Si el álbum se quedó sin canciones, no hay nada que mostrar: volver
     LaunchedEffect(pistas.isEmpty()) { if (pistas.isEmpty()) onAtras() }
 
@@ -152,7 +158,7 @@ fun PantallaAlbum(
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
         Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-            FondoAlbumDesenfocado(idPortada = primera?.id, superficie = fondo)
+            FondoAlbumDesenfocado(idPortada = if (portadaPropia != null) null else primera?.id, superficie = fondo, respaldo = portadaPropia)
 
             // El panel de pistas se pinta de forma continua hasta abajo (aunque el
             // álbum tenga una sola pista no queda hueco antes de la barra inferior)
@@ -193,7 +199,14 @@ fun PantallaAlbum(
                                 .aspectRatio(1f)
                                 .shadow(18.dp, RoundedCornerShape(36.dp))
                         ) {
-                            Caratula(album, tamano = 280.dp, esquinas = 36.dp, rellenar = true, id = primera?.id)
+                            if (portadaPropia != null) {
+                                androidx.compose.foundation.Image(
+                                    portadaPropia, null, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(36.dp))
+                                )
+                            } else {
+                                Caratula(album, tamano = 280.dp, esquinas = 36.dp, rellenar = true, id = primera?.id)
+                            }
                         }
                         Spacer(Modifier.height(22.dp))
                         Text(
@@ -280,7 +293,7 @@ fun PantallaAlbum(
                             .padding(horizontal = 14.dp, vertical = 1.5.dp)
                     ) {
                         FilaPistaAlbum(
-                            numero = if (orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
+                            numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
                             colorFila = colorFila,
                             cancion = c,
                             posicion = i,
@@ -290,7 +303,11 @@ fun PantallaAlbum(
                                 if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i)
                             },
                             onMantener = {
-                                if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c))
+                                when {
+                                    seleccion.activa -> seleccion.alternar(claveCancion(c))
+                                    onMantenerPista != null -> onMantenerPista(c)
+                                    else -> seleccion.empezar(claveCancion(c))
+                                }
                             },
                             onAlternar = acciones.alternar
                         )
@@ -349,7 +366,10 @@ fun PantallaAlbum(
                             acciones.agregarAFila(ordenadas)
                             Toast.makeText(context, "Agregado a la fila", Toast.LENGTH_SHORT).show()
                         },
-                        onAnadirALista = { onAnadirALista(ordenadas) }
+                        // En una lista: «Editar lista» (nombre, imagen y canciones); las
+                        // automáticas no tienen ninguna de las dos
+                        onAnadirALista = if (subtituloLista == null) ({ onAnadirALista(ordenadas) }) else null,
+                        onEditar = onEditar
                     )
                 }
             }
@@ -426,7 +446,8 @@ private fun MenuAlbum(
     onOrden: (OrdenPistas) -> Unit,
     onReproducirSiguiente: () -> Unit,
     onAgregarAFila: () -> Unit,
-    onAnadirALista: () -> Unit
+    onAnadirALista: (() -> Unit)?,
+    onEditar: (() -> Unit)? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
     LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
@@ -463,9 +484,17 @@ private fun MenuAlbum(
                     ItemMenuAlbum("Agregar a la fila", R.drawable.ic_queue_add) {
                         onAgregarAFila(); onCerrar()
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                    ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
-                        onAnadirALista(); onCerrar()
+                    if (onAnadirALista != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
+                            onAnadirALista(); onCerrar()
+                        }
+                    }
+                    if (onEditar != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        ItemMenuAlbum("Editar lista", R.drawable.ic_edit) {
+                            onEditar(); onCerrar()
+                        }
                     }
                 }
             }
@@ -635,7 +664,7 @@ private fun FilaPistaAlbum(
 // oscuros en las esquinas) y muy desenfocada, con un degradado encima que pasa de
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
-private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
+private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
     Box(
         Modifier
             .fillMaxSize()
@@ -647,7 +676,8 @@ private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
             idPortada,
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.75f)
+                .fillMaxHeight(0.75f),
+            respaldo = respaldo
         )
         Box(
             Modifier

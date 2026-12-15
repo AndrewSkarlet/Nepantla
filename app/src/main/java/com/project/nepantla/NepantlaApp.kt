@@ -266,7 +266,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()
                         Pestana.PLAYLIST -> PantallaPlaylist(datosBiblioteca.porId, acciones, colecciones)
-                        Pestana.AJUSTES -> PantallaAjustes(acciones, canciones)
+                        Pestana.AJUSTES -> PantallaAjustes(acciones, canciones, colecciones)
                     }
                 }
             }
@@ -346,7 +346,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
                     NavigationBarItem(
                         selected = seleccionado,
-                        onClick = { pestana = p },
+                        onClick = { if (pestana == p) EstadoUI.reseleccion++ else pestana = p },
                         colors = NavigationBarItemDefaults.colors(
                             // Tono neutro translúcido: no choca con el color de ningún álbum
                             indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)

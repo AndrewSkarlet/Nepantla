@@ -57,6 +57,22 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         guardarListas()
     }
 
+    // Cambia el nombre conservando su sitio entre las listas
+    fun renombrarLista(viejo: String, nuevo: String): Boolean {
+        val limpio = nuevo.trim()
+        if (limpio.isEmpty() || (limpio != viejo && limpio in listas) || viejo !in listas) return false
+        listas = listas.entries.associate { (if (it.key == viejo) limpio else it.key) to it.value }
+        guardarListas()
+        return true
+    }
+
+    // Deja la lista exactamente con estas canciones y en este orden
+    fun fijarLista(nombre: String, ids: List<Long>) {
+        if (nombre !in listas) return
+        listas = listas + (nombre to ids.distinct())
+        guardarListas()
+    }
+
     fun agregarALista(nombre: String, id: Long) {
         val actual = listas[nombre] ?: return
         if (id in actual) return
