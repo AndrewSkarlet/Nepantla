@@ -123,11 +123,15 @@ fun ImagenDeArtista(
     }
 }
 
+const val TEXTO_SIN_VERIFICAR = "Sin verificar"
+
 fun detalleArtista(a: Artista): String {
     val albumes = a.albumes.size
     val canciones = a.canciones.size
     val partes = ArrayList<String>(2)
     if (albumes > 0) partes += "$albumes ${if (albumes == 1) "álbum" else "álbumes"}"
     if (canciones > 0) partes += "$canciones ${if (canciones == 1) "canción" else "canciones"}"
+    // Informativo, no una advertencia: es un crédito completo y no se sabe si es un grupo o varios artistas
+    if (!a.verificado) partes += TEXTO_SIN_VERIFICAR
     return partes.joinToString(" · ")
 }

@@ -679,6 +679,15 @@ fun CuadriculaArtistas(
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
                 )
+                // Marca discreta (informativa): identidad que no está verificada
+                if (!artista.verificado) {
+                    Text(
+                        TEXTO_SIN_VERIFICAR,
+                        style = estiloDetalle(columnas),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
