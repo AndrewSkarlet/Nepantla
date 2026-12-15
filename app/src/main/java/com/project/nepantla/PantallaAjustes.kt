@@ -105,6 +105,7 @@ import kotlin.math.sin
 // categoría abre su propia página; «atrás» regresa a la lista.
 
 private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @DrawableRes val icono: Int) {
+    PERFIL("Perfil", "Tu nombre, foto y biblioteca", R.drawable.ic_artist),
     SONIDO("Sonido", "Motor, remuestreo, ReplayGain", R.drawable.ic_volume_up),
     ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
     SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
@@ -115,11 +116,16 @@ private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @Dr
 }
 
 @Composable
-fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Cancion> = emptyList()) {
+fun PantallaAjustes(
+    acciones: AccionesReproductor? = null,
+    canciones: List<Cancion> = emptyList(),
+    colecciones: Colecciones
+) {
     var abierta by rememberSaveable { mutableStateOf<SeccionAjustes?>(null) }
     var ecualizador by remember { mutableStateOf(false) }
     val scrollLista = rememberScrollState()
     BackHandler(enabled = abierta != null) { abierta = null }
+    AlReseleccionar { if (abierta != null) abierta = null else scrollLista.animateScrollTo(0) }
     // Como pasar de pantalla: la nueva entra desde la derecha; al volver, al revés
     AnimatedContent(
         targetState = abierta,
@@ -131,6 +137,11 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
         },
         label = "paginaAjustes"
     ) { seccion ->
+        // Perfil es la misma pantalla que se abre desde el saludo de Inicio
+        if (seccion == SeccionAjustes.PERFIL) {
+            Box(Modifier.fillMaxSize()) { PantallaPerfil(canciones, colecciones, onAtras = { abierta = null }) }
+            return@AnimatedContent
+        }
         // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
         Column(
             Modifier
@@ -168,7 +179,7 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                             modifier = Modifier.padding(20.dp)
                         )
                     }
-                    SeccionAjustes.ECUALIZADOR -> {}
+                    SeccionAjustes.ECUALIZADOR, SeccionAjustes.PERFIL -> {}
                 }
             }
         }
@@ -227,16 +238,20 @@ private fun TarjetaSeccion(s: SeccionAjustes, i: Int, total: Int, onClick: () ->
             .clickable(interactionSource = toque, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp)
     ) {
-        Box(
-            Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(painterResource(s.icono), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        if (s == SeccionAjustes.PERFIL) {
+            AvatarPerfil(48.dp) // La foto, como en el saludo
+        } else {
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(painterResource(s.icono), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
             Text(s.titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(s.subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (s == SeccionAjustes.PERFIL) PerfilUsuario.nombre else s.subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }

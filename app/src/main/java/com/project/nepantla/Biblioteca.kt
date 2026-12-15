@@ -281,6 +281,34 @@ fun PantallaBiblioteca(
     val albumes = datos.albumes
     val artistas = datos.artistas
 
+    AlReseleccionar {
+        when {
+            seleccion.activa -> seleccion.salir()
+            subVista != null -> { subVista = null; pilaVistas = emptyList() }
+            buscando -> { buscando = false; consulta = "" }
+            else -> {
+                plegadoEncabezado.floatValue = 0f
+                // Primero se leen las portadas de arriba: así al llegar ya están
+                Caratulas.precargar(
+                    context,
+                    when (seccion) {
+                        SeccionBiblioteca.ALBUMES -> albumes.take(24).mapNotNull { it.pistas.firstOrNull()?.id }
+                        SeccionBiblioteca.CANCIONES -> canciones.take(30).map { it.id }
+                        SeccionBiblioteca.ARTISTAS -> artistas.take(24).mapNotNull { it.second.firstOrNull()?.id }
+                    }
+                )
+                // Desde muy abajo se salta directo (animar cientos de filas sale caro)
+                suspend fun subir(l: LazyListState) = if (l.firstVisibleItemIndex > 12) l.scrollToItem(0) else l.animateScrollToItem(0)
+                suspend fun subir(g: LazyGridState) = if (g.firstVisibleItemIndex > 12) g.scrollToItem(0) else g.animateScrollToItem(0)
+                when (seccion) {
+                    SeccionBiblioteca.ALBUMES -> if (cuadriculaAlbumes) subir(gridAlbumes) else subir(listaAlbumes)
+                    SeccionBiblioteca.CANCIONES -> if (cuadriculaCanciones) subir(gridCanciones) else subir(listaCanciones)
+                    SeccionBiblioteca.ARTISTAS -> if (cuadriculaArtistas) subir(gridArtistas) else subir(listaArtistas)
+                }
+            }
+        }
+    }
+
     val cancelarBusqueda = {
         buscando = false
         consulta = ""
@@ -416,6 +444,7 @@ fun PantallaBiblioteca(
         vista == VISTA_LISTAS -> VistaListas(
             colecciones = colecciones,
             porId = porId,
+            acciones = acciones,
             onAbrir = { subVista = PREFIJO_LISTA + it },
             onNueva = { creandoListaVacia = true },
             onAtras = { regresar() }
@@ -423,13 +452,15 @@ fun PantallaBiblioteca(
 
         vista != null && vista.startsWith(PREFIJO_LISTA) -> {
             val nombre = vista.removePrefix(PREFIJO_LISTA)
-            VistaCanciones(
-                titulo = nombre,
-                lista = remember(colecciones.listas, nombre, porId) { (colecciones.listas[nombre] ?: emptyList()).mapNotNull { porId[it] } },
-                vacio = "Mantén presionada cualquier canción para agregarla a esta lista",
+            VistaDeLista(
+                clave = nombre,
+                porId = porId,
+                colecciones = colecciones,
                 acciones = acciones,
                 onAtras = { subVista = VISTA_LISTAS },
-                onMantener = { abrirMenu(it, nombre) }
+                onAnadirALista = { anadiendoALista = it },
+                onMantener = { abrirMenu(it, nombre.takeUnless { n -> n.startsWith(PREFIJO_AUTO) }) },
+                onRenombrada = { subVista = PREFIJO_LISTA + it }
             )
         }
 

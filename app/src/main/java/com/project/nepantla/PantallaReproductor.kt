@@ -135,7 +135,15 @@ fun PantallaReproductor(
     // Esquema del reproductor: el color de la portada en la versión del tema actual.
     // Oscuro: igual que siempre. Claro: superficies blancas teñidas, textos oscuros.
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
-    val semilla = rememberSemillaPortada(idPortada)
+    // Sin portada, su cuadro de color hace de portada: imagen, fondo y colores
+    val tituloMarcador = estado.titulo ?: ""
+    val marcador by produceState<ImageBitmap?>(initialValue = null, idPortada, tituloMarcador) {
+        value = if (idPortada != null && Caratulas.cargarMiniatura(context, idPortada) == null) {
+            withContext(Dispatchers.Default) { imagenSinPortada(tituloMarcador) }
+        } else null
+    }
+    val semillaPortada = rememberSemillaPortada(idPortada)
+    val semilla = if (marcador != null) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro) {
         esquemaDesdeSemilla(
@@ -244,6 +252,7 @@ fun PantallaReproductor(
                         id = idPortada,
                         colorSuperior = colorSuperior,
                         colorFondo = fondoReproductor,
+                        respaldo = marcador,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.80f)
@@ -258,7 +267,7 @@ fun PantallaReproductor(
                         .background(if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp)
+                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -298,7 +307,8 @@ fun PantallaReproductor(
                         idPortada,
                         Modifier
                             .fillMaxWidth()
-                            .aspectRatio(0.80f)
+                            .aspectRatio(0.80f),
+                        respaldo = marcador
                     )
                 }
 
@@ -988,7 +998,7 @@ private fun ControlVolumen() {
 //    centrada debajo del encabezado, sobre el tono superior de la propia portada.
 //  · Degradado de arriba (encabezado legible) y de abajo (se funde con el fondo).
 @Composable
-private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier) {
+private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         value = id?.let { Caratulas.cargarGrande(context, it) } // Alta resolución, caché propia
@@ -1002,7 +1012,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
             else Brush.verticalGradient(0f to colorSuperior, 1f to colorSuperior)
         )
     ) {
-        Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande") { img ->
+        Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(350), label = "portadaGrande") { img ->
             if (img != null) {
                 if (img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
                     TarjetaPanoramica(img)
@@ -1097,7 +1107,7 @@ private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
 
 // Portada grande arriba, con fundido hacia abajo (máscara DstIn)
 @Composable
-private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
+private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         if (id == null) { value = null; return@produceState }
@@ -1106,7 +1116,7 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
         if (value == null) value = Caratulas.cargarMiniatura(context, id)
         value = Caratulas.cargarGrande(context, id) ?: Caratulas.cargarMiniatura(context, id)
     }
-    Crossfade(targetState = imagen, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
+    Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(350), label = "portadaGrande", modifier = modifier) { img ->
         if (img != null && img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
             // Panorámica (16:9…): completa, como tarjeta redondeada con margen y sombra,
             // flotando sobre el fondo desenfocado (sin recortar los lados)
@@ -1139,7 +1149,7 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier) {
 // 1.25× para que el blur no deje bordes oscuros en las esquinas. En Android 11
 // o menos (sin blur por GPU) se reduce aún más y se estira: se ve borrosa igual.
 @Composable
-fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp) {
+fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp, respaldo: ImageBitmap? = null) {
     val context = LocalContext.current
     val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
     val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
@@ -1157,7 +1167,7 @@ fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.
         }
     }
     Box(modifier.clipToBounds()) {
-        Crossfade(targetState = imagen, animationSpec = tween(400), label = "portadaDesenfocada") { img ->
+        Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(400), label = "portadaDesenfocada") { img ->
             if (img != null) {
                 Image(
                     bitmap = img,

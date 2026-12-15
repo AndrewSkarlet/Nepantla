@@ -17,6 +17,9 @@ object EstadoUI {
     // El reproductor muestra letras sobre fondo claro (íconos del sistema oscuros)
     var reproductorIconosOscuros by mutableStateOf(false)
 
+    // Se tocó en la barra la pestaña en la que ya se está (volver a su inicio o subir)
+    var reseleccion by mutableStateOf(0)
+
     // Íconos que tiene en este momento la ventana principal (las hojas los copian)
     var iconosClarosActuales by mutableStateOf(true)
 

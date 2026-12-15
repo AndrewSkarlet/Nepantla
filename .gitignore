@@ -22,3 +22,6 @@ keystore.properties
 # Motor nativo: lo compila GitHub Actions (o cargo-ndk en la PC)
 /app/src/main/jniLibs/
 /motor/target/
+
+# Carpetas de compilación de cualquier módulo (la Sonda, la app…)
+build/

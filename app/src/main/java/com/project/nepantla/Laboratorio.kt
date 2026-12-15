@@ -643,7 +643,7 @@ internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
             enter = androidx.compose.animation.slideInHorizontally { it },
             exit = androidx.compose.animation.slideOutHorizontally { it }
         ) {
-        Surface(Modifier.fillMaxSize()) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background.copy(alpha = 1f)) {
             Column(Modifier.verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                     BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver", onClick = cerrar)

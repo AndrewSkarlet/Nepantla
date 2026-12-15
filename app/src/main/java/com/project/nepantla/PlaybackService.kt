@@ -45,6 +45,7 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(intentAbrirReproductor())
             .build()
         conectarDiagnostico(player)
+        player.addListener(Historial.oyente(this, player))
     }
 
     private fun intentAbrirReproductor(): android.app.PendingIntent {

@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.async
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -87,6 +88,16 @@ object Caratulas {
             (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
     }
     private val sinCaratula = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    // Lee de antemano las portadas que se verán primero (p. ej. al volver arriba de una
+    // lista larga). Con tope de tiempo: nunca retrasa mucho lo que el usuario pidió.
+    suspend fun precargar(context: Context, ids: List<Long>, tamano: Int = 256) {
+        kotlinx.coroutines.withTimeoutOrNull(900) {
+            kotlinx.coroutines.coroutineScope {
+                ids.map { id -> async { cargar(context, id, tamano) } }.forEach { it.await() }
+            }
+        }
+    }
 
     // La mejor versión ya en memoria que alcance para ese tamaño (o null)
     fun enMemoria(id: Long, tamano: Int): ImageBitmap? {

@@ -228,9 +228,10 @@ fun PanelSeleccion(
 }
 
 @Composable
-private fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -> Unit, modifier: Modifier) {
+internal fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -> Unit, modifier: Modifier, habilitada: Boolean = true) {
     FilledTonalButton(
         onClick = onClick,
+        enabled = habilitada,
         shape = CircleShape,
         contentPadding = PaddingValues(horizontal = 12.dp),
         modifier = modifier.height(52.dp)
