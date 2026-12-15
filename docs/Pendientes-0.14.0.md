@@ -15,3 +15,11 @@ Lo que quedó fuera de la 0.13.0 (decidido el 14-12-2026), en orden de prioridad
    playlists avanzadas.
 6. **Proponer a Symphonia** el cambio del lector AAC (`motor/terceros/symphonia-codec-aac/PROPUESTA-SYMPHONIA.md`,
    borrador sin enviar).
+
+7. **Latencia de la salida.** Hoy la salida pide baja latencia. Según la Sonda, en el Motorola solo
+   `deep_buffer` sigue la tasa del DAC USB (hasta 96 kHz); `fast` se queda en 48 kHz. Además, baja latencia
+   gasta más batería. Para la 0.14.0: reproducción normal con `PERFORMANCE_MODE_NONE` o `POWER_SAVING`
+   (`deep_buffer`), y baja latencia solo con la pantalla del EQ abierta. Verificar con la Sonda que el hilo
+   sea `deep_buffer`.
+8. **Rubato en AAudio.** El modo Manual necesita Rubato FFT y Sinc en la ruta de AAudio; hoy solo funcionan
+   con cpal en el Laboratorio.
