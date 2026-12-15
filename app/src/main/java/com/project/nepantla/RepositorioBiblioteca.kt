@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import com.project.nepantla.artistas.BibliotecaArtistas
+import com.project.nepantla.artistas.agruparArtistas
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -40,22 +42,27 @@ class DatosBiblioteca private constructor(
     val canciones: List<Cancion>,                     // Tal como las entrega MediaStore (por título)
     val unicas: List<Cancion>,                        // Sin ids repetidos (es la misma lista si no hay repetidos)
     val albumes: List<GrupoAlbum>,                    // Por identidad (ALBUM_ID), ordenados por nombre y artista
-    val artistas: List<Pair<String, List<Cancion>>>, // Por artista de la pista, ordenados por nombre
+    val artistas: BibliotecaArtistas,                 // Una entrada por artista (identidad normalizada), A–Z
+    // Lo mismo como (nombre, canciones) para el motor de búsqueda, que no conoce el modelo de artistas
+    val artistasParaBusqueda: List<Pair<String, List<Cancion>>>,
     val porId: Map<Long, Cancion>,
     val audiolibros: List<Cancion>
 ) {
     companion object {
-        val VACIOS = DatosBiblioteca(emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(), emptyList())
+        val VACIOS = DatosBiblioteca(emptyList(), emptyList(), emptyList(), BibliotecaArtistas.VACIA, emptyList(), emptyMap(), emptyList())
 
         // Mismos cálculos que hacía PantallaBiblioteca en cada composición
         fun desde(canciones: List<Cancion>, audiolibros: List<Cancion>): DatosBiblioteca {
             val distintas = canciones.distinctBy { it.id }
             val unicas = if (distintas.size == canciones.size) canciones else distintas
+            val albumes = agruparAlbumes(unicas)
+            val artistas = agruparArtistas(unicas, albumes)
             return DatosBiblioteca(
                 canciones = canciones,
                 unicas = unicas,
-                albumes = agruparAlbumes(unicas),
-                artistas = unicas.groupBy { it.artista }.toList().sortedBy { it.first.lowercase() },
+                albumes = albumes,
+                artistas = artistas,
+                artistasParaBusqueda = artistas.artistas.filter { it.canciones.isNotEmpty() }.map { it.nombre to it.canciones },
                 porId = unicas.associateBy { it.id },
                 audiolibros = audiolibros
             )
@@ -179,7 +186,7 @@ class RepositorioBiblioteca(
                 val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(lectura.canciones, lectura.audiolibros) }
                 _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = false, problema = null, version = it.version + 1) }
                 registrar("Lectura #$numero: ${datos.canciones.size} canciones, ${datos.albumes.size} álbumes, " +
-                    "${datos.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
+                    "${datos.artistas.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
                     "MediaStore ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
             }
             LecturaBiblioteca.SinPermiso -> {

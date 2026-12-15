@@ -116,6 +116,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
+        AjustesArtistas.iniciar(this)
+        ImagenesArtistaPropias.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain

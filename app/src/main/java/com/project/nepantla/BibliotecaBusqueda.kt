@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import com.project.nepantla.artistas.Artista
+import com.project.nepantla.artistas.BibliotecaArtistas
 import com.project.nepantla.busqueda.Acceso
 import com.project.nepantla.busqueda.EstadoConsulta
 import com.project.nepantla.busqueda.CoordinadorBusqueda
@@ -275,7 +277,8 @@ fun ResultadosBusqueda(
     acciones: AccionesReproductor,
     onMantener: (Cancion) -> Unit,
     onAbrirAlbum: (String) -> Unit,   // identidad del álbum
-    onAbrirArtista: (String) -> Unit, // nombre del artista
+    onAbrirArtista: (String) -> Unit, // identidad del artista
+    bibliotecaArtistas: BibliotecaArtistas,
     colecciones: Colecciones,
     listas: List<ListaBuscable>,
     onAbrirLista: (String) -> Unit    // clave de la lista
@@ -311,8 +314,13 @@ fun ResultadosBusqueda(
             // Tocar abre la ficha del artista (no reproduce).
             val mostrados = rArtistas.take(5)
             itemsIndexed(mostrados, key = { _, a -> "ar:" + a.first }) { i, (nombre, pistas) ->
-                FilaTarjeta(nombre, textoPistas(pistas.size), pistas.first().id, FormaArtista,
-                    primera = i == 0, ultima = i == mostrados.lastIndex) { onAbrirArtista(nombre) }
+                // El mismo artista y la misma imagen que en la lista de Artistas
+                val artista = bibliotecaArtistas.porNombre[nombre]
+                val imagen = artista?.let { rememberImagenArtista(it) }
+                FilaTarjeta(nombre, artista?.let { detalleArtista(it) } ?: textoPistas(pistas.size),
+                    imagen?.idCancion ?: pistas.first().id, FormaArtista,
+                    primera = i == 0, ultima = i == mostrados.lastIndex, imagen = imagen?.bitmap
+                ) { artista?.let { onAbrirArtista(it.id) } }
                 if (i < mostrados.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }

@@ -425,7 +425,7 @@ fun PantallaAlbum(
 }
 
 @Composable
-private fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
+internal fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
     FilledTonalIconButton(
         onClick = onClick,
         shape = CircleShape,
@@ -670,7 +670,7 @@ private fun FilaPistaAlbum(
 // oscuros en las esquinas) y muy desenfocada, con un degradado encima que pasa de
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
-private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
+internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
     Box(
         Modifier
             .fillMaxSize()
