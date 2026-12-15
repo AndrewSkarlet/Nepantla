@@ -1,7 +1,10 @@
 package com.project.nepantla
 
 import androidx.compose.runtime.collectAsState
+import com.project.nepantla.artistas.Artista
 import com.project.nepantla.artistas.BibliotecaArtistas
+import androidx.compose.foundation.background
+import kotlinx.coroutines.launch
 import com.project.nepantla.busqueda.local.ListaBuscable
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.animation.slideOutVertically
@@ -289,13 +292,58 @@ fun PantallaBiblioteca(
     val artistas = datos.artistas
     val artistasBusqueda = datos.artistasParaBusqueda
 
+    // ----- Orden y filtros de Biblioteca -----
+    var filtros by remember { mutableStateOf(FiltrosAvanzados()) }
+    var hojaFiltros by remember { mutableStateOf(false) }
+    val veces = remember(canciones) { Historial.veces(context) }
+    val recientes = remember(canciones) { Historial.recientes(context) }
+    var extras by remember { mutableStateOf<Map<Long, ExtrasCancion>>(emptyMap()) }
+    LaunchedEffect(canciones) { extras = leerExtras(context, canciones.map { it.id }) }
+    // Formato, frecuencia y portada se leen de los archivos solo si hay un filtro que los pide
+    val versionAnalisis = AnalisisArchivos.version
+    LaunchedEffect(filtros.necesitaAnalisis, canciones) {
+        if (filtros.necesitaAnalisis) AnalisisArchivos.analizar(context, canciones.map { it.id })
+    }
+    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumes, artistas, filtros.artistaId) {
+        ContextoFiltro(
+            extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumes),
+            filtros.artistaId?.let { id -> artistas.porId[id]?.canciones?.map { it.id }?.toSet() }
+        )
+    }
+    val cancionesFiltradas = remember(canciones, filtros, contextoFiltro) { filtrarCanciones(canciones, filtros, contextoFiltro) }
+    val albumesFiltrados = remember(albumes, filtros, contextoFiltro) { filtrarAlbumes(albumes, filtros, contextoFiltro) }
+    val artistasFiltrados = remember(artistas, filtros, cancionesFiltradas, albumesFiltrados) {
+        if (!filtros.activo) artistas.artistas else com.project.nepantla.artistas.agruparArtistas(cancionesFiltradas, albumesFiltrados).artistas
+    }
+    val ordenAlbumes = PreferenciasBiblioteca.orden(SeccionBiblioteca.ALBUMES)
+    val ordenCanciones = PreferenciasBiblioteca.orden(SeccionBiblioteca.CANCIONES)
+    val ordenArtistas = PreferenciasBiblioteca.orden(SeccionBiblioteca.ARTISTAS)
+    val albumesVisibles = remember(albumesFiltrados, ordenAlbumes, extras, veces, recientes) {
+        ordenarBiblioteca(albumesFiltrados, ordenAlbumes) { metricasAlbum(it, extras, veces, recientes) }
+    }
+    val cancionesVisibles = remember(cancionesFiltradas, ordenCanciones, extras, veces, recientes) {
+        ordenarBiblioteca(cancionesFiltradas, ordenCanciones) { metricasCancion(it, extras, veces, recientes) }
+    }
+    val artistasVisibles = remember(artistasFiltrados, ordenArtistas, extras, veces, recientes) {
+        ordenarBiblioteca(artistasFiltrados, ordenArtistas) { metricasArtista(it, extras, veces, recientes) }
+    }
+    // Géneros que hay en la biblioteca, con cuántas canciones tiene cada uno
+    val generosDisponibles = remember(extras) { contarGeneros(extras.values) }
+    // Al pulsar «Biblioteca» estando en ella el contenido se desvanece, sube y reaparece
+    val alfaContenido = remember { androidx.compose.animation.core.Animatable(1f) }
+
     AlReseleccionar {
         when {
             seleccion.activa -> seleccion.salir()
             subVista != null -> { subVista = null; pilaVistas = emptyList() }
             buscando -> { buscando = false; consulta = "" }
-            else -> {
-                plegadoEncabezado.floatValue = 0f
+            else -> kotlinx.coroutines.coroutineScope {
+                // El encabezado vuelve a desplegarse con suavidad, no de golpe
+                this.launch {
+                    androidx.compose.animation.core.animate(
+                        plegadoEncabezado.floatValue, 0f, animationSpec = androidx.compose.animation.core.tween(280)
+                    ) { v, _ -> plegadoEncabezado.floatValue = v }
+                }
                 // Primero se leen las portadas de arriba: así al llegar ya están
                 Caratulas.precargar(
                     context,
@@ -306,8 +354,14 @@ fun PantallaBiblioteca(
                     }
                 )
                 // Desde muy abajo se salta directo (animar cientos de filas sale caro)
-                suspend fun subir(l: LazyListState) = if (l.firstVisibleItemIndex > 12) l.scrollToItem(0) else l.animateScrollToItem(0)
-                suspend fun subir(g: LazyGridState) = if (g.firstVisibleItemIndex > 12) g.scrollToItem(0) else g.animateScrollToItem(0)
+                // (el salto se tapa con un desvanecido: nada aparece de golpe)
+                suspend fun desvanecer(salto: suspend () -> Unit) {
+                    alfaContenido.animateTo(0f, androidx.compose.animation.core.tween(150))
+                    salto()
+                    alfaContenido.animateTo(1f, androidx.compose.animation.core.tween(280))
+                }
+                suspend fun subir(l: LazyListState) = if (l.firstVisibleItemIndex > 12) desvanecer { l.scrollToItem(0) } else l.animateScrollToItem(0)
+                suspend fun subir(g: LazyGridState) = if (g.firstVisibleItemIndex > 12) desvanecer { g.scrollToItem(0) } else g.animateScrollToItem(0)
                 when (seccion) {
                     SeccionBiblioteca.ALBUMES -> if (cuadriculaAlbumes) subir(gridAlbumes) else subir(listaAlbumes)
                     SeccionBiblioteca.CANCIONES -> if (cuadriculaCanciones) subir(gridCanciones) else subir(listaCanciones)
@@ -486,6 +540,15 @@ fun PantallaBiblioteca(
                 albumes = albumes,
                 artistas = artistas,
                 artistasBusqueda = artistasBusqueda,
+                cancionesVisibles = cancionesVisibles,
+                albumesVisibles = albumesVisibles,
+                artistasVisibles = artistasVisibles,
+                orden = PreferenciasBiblioteca.orden(seccion),
+                filtrosActivos = filtros.activo || !PreferenciasBiblioteca.orden(seccion).esPredeterminado,
+                onAbrirFiltros = { hojaFiltros = true },
+                columnas = PreferenciasBiblioteca.columnas(seccion),
+                onColumnas = { PreferenciasBiblioteca.fijarColumnas(seccion, it) },
+                alfaContenido = alfaContenido,
                 colecciones = colecciones,
                 acciones = acciones,
                 seccion = seccion,
@@ -503,10 +566,6 @@ fun PantallaBiblioteca(
                 onConsulta = { consulta = it },
                 onActivarBusqueda = { buscando = true },
                 onCancelarBusqueda = cancelarBusqueda,
-                onFavoritos = { subVista = VISTA_FAVORITOS },
-                onAudiolibros = { subVista = VISTA_AUDIOLIBROS },
-                onRecientes = { subVista = VISTA_RECIENTES },
-                numAudiolibros = audiolibros.size,
                 onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
                 onAbrirArtista = { abrirVista(PREFIJO_ARTISTA + it) },
                 // Como álbumes y artistas: desde la búsqueda, «atrás» vuelve a los resultados
@@ -521,6 +580,21 @@ fun PantallaBiblioteca(
     }
     }
     }
+    }
+
+    // ---------- Orden y filtros ----------
+    if (hojaFiltros) {
+        HojaFiltrosBiblioteca(
+            seccion = seccion,
+            orden = PreferenciasBiblioteca.orden(seccion),
+            onOrden = { PreferenciasBiblioteca.fijarOrden(seccion, it) },
+            filtros = filtros,
+            onFiltros = { filtros = it },
+            generos = generosDisponibles,
+            artistas = artistas.artistas,
+            progresoAnalisis = AnalisisArchivos.progreso,
+            onCerrar = { hojaFiltros = false }
+        )
     }
 
     // ---------- Panel de selección múltiple ----------
@@ -637,6 +711,16 @@ fun VistaPrincipalBiblioteca(
     albumes: List<GrupoAlbum>,
     artistas: BibliotecaArtistas,
     artistasBusqueda: List<Pair<String, List<Cancion>>>,
+    // Lo que se ve en cada sección: ya filtrado y ordenado
+    cancionesVisibles: List<Cancion>,
+    albumesVisibles: List<GrupoAlbum>,
+    artistasVisibles: List<Artista>,
+    orden: OrdenBiblioteca,
+    filtrosActivos: Boolean,
+    onAbrirFiltros: () -> Unit,
+    columnas: Int,
+    onColumnas: (Int) -> Unit,
+    alfaContenido: androidx.compose.animation.core.Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     colecciones: Colecciones,
     acciones: AccionesReproductor,
     seccion: SeccionBiblioteca,
@@ -648,10 +732,6 @@ fun VistaPrincipalBiblioteca(
     onConsulta: (String) -> Unit,
     onActivarBusqueda: () -> Unit,
     onCancelarBusqueda: () -> Unit,
-    onFavoritos: () -> Unit,
-    onAudiolibros: () -> Unit,
-    onRecientes: () -> Unit,
-    numAudiolibros: Int,
     onAbrirAlbum: (String) -> Unit,
     onAbrirArtista: (String) -> Unit, // identidad del artista
     listasBuscables: List<ListaBuscable>,
@@ -727,37 +807,29 @@ fun VistaPrincipalBiblioteca(
                 onConsulta = onConsulta,
                 buscando = buscando,
                 onActivar = onActivarBusqueda,
-                onCancelar = onCancelarBusqueda
-            )
-
-            AnimatedVisibility(visible = !buscando && canciones.isNotEmpty()) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                ) {
-                    BurbujaColeccion(
-                        titulo = "Favoritos",
-                        detalle = "${colecciones.favoritos.size}",
-                        icono = R.drawable.ic_favorite,
-                        onClick = onFavoritos,
-                        modifier = Modifier.weight(1f)
-                    )
-                    BurbujaColeccion(
-                        titulo = "Recientes",
-                        detalle = "${remember(canciones) { agregadasEnDias(canciones, 30, System.currentTimeMillis() / 1000) }}",
-                        icono = R.drawable.ic_timer,
-                        onClick = onRecientes,
-                        modifier = Modifier.weight(1f)
-                    )
-                    BurbujaColeccion(
-                        titulo = "Audiolibros",
-                        detalle = "$numAudiolibros",
-                        icono = R.drawable.ic_audiobook,
-                        onClick = onAudiolibros,
-                        modifier = Modifier.weight(1f)
-                    )
+                onCancelar = onCancelarBusqueda,
+                // Botón de orden y filtros, a un lado de la búsqueda; el punto avisa que hay algo distinto al predeterminado
+                acciones = {
+                    Box {
+                        FilledTonalIconButton(
+                            onClick = onAbrirFiltros,
+                            shape = CircleShape,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Icon(painterResource(R.drawable.ic_sort), contentDescription = "Ordenar y filtrar", modifier = Modifier.size(22.dp))
+                        }
+                        if (filtrosActivos) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 2.dp, end = 2.dp)
+                                    .size(12.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
+                            )
+                        }
+                    }
                 }
-            }
+            )
         }
 
         when {
@@ -793,36 +865,61 @@ fun VistaPrincipalBiblioteca(
                             }
                         },
                         label = "vistaBiblioteca",
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = alfaContenido.value }
+                            // Dos dedos: más o menos columnas (2 a 5) en las cuadrículas
+                            .then(if (enCuadricula) Modifier.zoomDeCuadricula(columnas, onColumnas) else Modifier)
                     ) { (s, cuadricula) ->
                         when (s) {
                             SeccionBiblioteca.ALBUMES ->
-                                if (cuadricula) CuadriculaAlbumes(albumes, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion)
-                                else ListaAlbumes(albumes, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion)
+                                if (cuadricula) CuadriculaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion, columnas = columnas)
+                                else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion)
 
                             SeccionBiblioteca.CANCIONES ->
-                                if (cuadricula) CuadriculaCanciones(canciones, acciones, onMantener, estadosListas.gridCanciones, seleccion)
-                                else ListaCanciones(canciones, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
+                                if (cuadricula) CuadriculaCanciones(cancionesVisibles, acciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)
+                                else ListaCanciones(cancionesVisibles, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
 
                             SeccionBiblioteca.ARTISTAS ->
-                                if (cuadricula) CuadriculaArtistas(artistas.artistas, estadosListas.gridArtistas, onAbrirArtista)
-                                else ListaArtistas(artistas.artistas, estadosListas.listaArtistas, onAbrirArtista)
+                                if (cuadricula) CuadriculaArtistas(artistasVisibles, estadosListas.gridArtistas, columnas, onAbrirArtista)
+                                else ListaArtistas(artistasVisibles, estadosListas.listaArtistas, onAbrirArtista)
                         }
                     }
+                    // Con filtros que no dejan nada
+                    val sinResultados = when (seccion) {
+                        SeccionBiblioteca.ALBUMES -> albumesVisibles.isEmpty()
+                        SeccionBiblioteca.CANCIONES -> cancionesVisibles.isEmpty()
+                        SeccionBiblioteca.ARTISTAS -> artistasVisibles.isEmpty()
+                    }
+                    if (sinResultados) MensajeSuave("Nada coincide con los filtros. Cámbialos desde el botón de arriba.")
                 }
 
                 // ----- Índice A–Z en el borde derecho -----
-                val primeras = remember(seccion, canciones, albumes, artistas) {
-                    primerasPosiciones(
+                // Solo con orden por título o artista; con otro orden se desvanece
+                val primeras: Map<Char, Int>? = remember(seccion, orden, cancionesVisibles, albumesVisibles, artistasVisibles) {
+                    if (!orden.criterio.alfabetico) null
+                    else primerasPosiciones(
                         when (seccion) {
-                            SeccionBiblioteca.ALBUMES -> albumes.map { it.nombre }
-                            SeccionBiblioteca.CANCIONES -> canciones.map { it.titulo }
-                            SeccionBiblioteca.ARTISTAS -> artistas.artistas.map { it.nombre }
+                            SeccionBiblioteca.ALBUMES -> albumesVisibles.map { if (orden.criterio == CriterioBiblioteca.ARTISTA) it.artista else it.nombre }
+                            SeccionBiblioteca.CANCIONES -> cancionesVisibles.map { if (orden.criterio == CriterioBiblioteca.ARTISTA) it.artista else it.titulo }
+                            SeccionBiblioteca.ARTISTAS -> artistasVisibles.map { it.nombre }
                         }
                     )
                 }
+                val primerasMostradas = remember { mutableStateOf<Map<Char, Int>>(emptyMap()) }
+                if (primeras != null) primerasMostradas.value = primeras
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = primeras != null,
+                    enter = fadeIn(tween(220)),
+                    exit = fadeOut(tween(160)),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(bottom = EspacioFinal + 8.dp, end = 2.dp)
+                        .rellenoSuperiorVariable { AltoFilaFlotante + reservaArriba() + 8.dp }
+                        .fillMaxHeight()
+                ) {
                 IndiceAlfabetico(
-                    primeras = primeras,
+                    primeras = primerasMostradas.value,
                     onSalto = { i ->
                         when (seccion) {
                             SeccionBiblioteca.ALBUMES ->
@@ -833,13 +930,9 @@ fun VistaPrincipalBiblioteca(
                                 if (enCuadricula) estadosListas.gridArtistas.scrollToItem(i) else estadosListas.listaArtistas.scrollToItem(i)
                         }
                     },
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(bottom = EspacioFinal + 8.dp, end = 2.dp)
-                        // Arriba: el mismo valor de antes (un solo redondeo a píxeles), leído al medir
-                        .rellenoSuperiorVariable { AltoFilaFlotante + reservaArriba() + 8.dp }
-                        .fillMaxHeight()
+                    modifier = Modifier.fillMaxHeight()
                 )
+                }
 
                 // ----- Fila flotante: [vista] [Álbumes · Canciones · Artistas] [mezclar] -----
                 // Sin fondo propio: entre y detrás de las píldoras se ve el contenido.
@@ -852,12 +945,6 @@ fun VistaPrincipalBiblioteca(
                         .rellenoSuperiorVariable { reservaArriba() }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                 ) {
-                    BotonBurbuja(
-                        icono = if (enCuadricula) R.drawable.ic_view_list else R.drawable.ic_grid,
-                        descripcion = if (enCuadricula) "Ver como lista" else "Ver como cuadrícula",
-                        onClick = onAlternarVista,
-                        flotante = true
-                    )
                     GrupoConectado(
                         opciones = SeccionBiblioteca.entries.map { it.titulo },
                         seleccion = seccion.ordinal,
@@ -866,9 +953,15 @@ fun VistaPrincipalBiblioteca(
                         modifier = Modifier.weight(1f)
                     )
                     BotonBurbuja(
+                        icono = if (enCuadricula) R.drawable.ic_view_list else R.drawable.ic_grid,
+                        descripcion = if (enCuadricula) "Ver como lista" else "Ver como cuadrícula",
+                        onClick = onAlternarVista,
+                        flotante = true
+                    )
+                    BotonBurbuja(
                         icono = R.drawable.ic_shuffle,
                         descripcion = "Reproducción mixta",
-                        onClick = { acciones.mezclar(canciones) },
+                        onClick = { acciones.mezclar(cancionesVisibles) },
                         flotante = true
                     )
                 }

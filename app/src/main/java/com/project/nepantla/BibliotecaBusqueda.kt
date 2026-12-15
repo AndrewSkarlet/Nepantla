@@ -116,7 +116,9 @@ fun BarraBusqueda(
     onConsulta: (String) -> Unit,
     buscando: Boolean,
     onActivar: () -> Unit,
-    onCancelar: () -> Unit
+    onCancelar: () -> Unit,
+    // Botón(es) a un lado de la píldora (p. ej. el filtro); se esconden al buscar
+    acciones: @Composable () -> Unit = {}
 ) {
     val colores = MaterialTheme.colorScheme
     val foco = remember { FocusRequester() }
@@ -180,6 +182,12 @@ fun BarraBusqueda(
         }
         AnimatedVisibility(visible = buscando) {
             TextButton(onClick = onCancelar) { Text("Cancelar") }
+        }
+        AnimatedVisibility(visible = !buscando) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.width(10.dp))
+                acciones()
+            }
         }
     }
 }
