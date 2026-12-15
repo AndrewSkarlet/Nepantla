@@ -1,5 +1,11 @@
 package com.project.nepantla
 
+import com.project.nepantla.busqueda.local.ProveedorLocal
+import com.project.nepantla.busqueda.local.ListaBuscable
+import com.project.nepantla.busqueda.buscarSeguro
+import com.project.nepantla.busqueda.TipoContenido
+import com.project.nepantla.busqueda.RespuestaProveedor
+import com.project.nepantla.busqueda.Consulta
 import android.widget.Toast
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -175,34 +181,62 @@ fun BarraBusqueda(
 
 // ---------- Búsqueda en la biblioteca ----------
 
-// Lo encontrado para una consulta (artistas, álbumes y canciones)
+// Lo encontrado para una consulta, ya traducido a lo que la pantalla sabe abrir, en orden de
+// relevancia dentro de cada grupo
 internal class ResultadoBusqueda(
     val consulta: String,
     val artistas: List<Pair<String, List<Cancion>>>,
     val albumes: List<GrupoAlbum>,
     val canciones: List<Cancion>,
+    val listas: List<ListaBuscable>,
     // De qué datos de la biblioteca salió (si cambian, se vuelve a buscar)
-    private val origen: List<Any>
+    private val origen: List<Any>,
+    val fallo: Boolean = false
 ) {
-    val vacio: Boolean get() = artistas.isEmpty() && albumes.isEmpty() && canciones.isEmpty()
-    fun esDe(canciones: List<Cancion>, albumes: List<GrupoAlbum>, artistas: List<Pair<String, List<Cancion>>>): Boolean =
-        origen[0] === canciones && origen[1] === albumes && origen[2] === artistas
+    val vacio: Boolean get() = !fallo && artistas.isEmpty() && albumes.isEmpty() && canciones.isEmpty() && listas.isEmpty()
+    fun esDe(
+        canciones: List<Cancion>, albumes: List<GrupoAlbum>,
+        artistas: List<Pair<String, List<Cancion>>>, listas: List<ListaBuscable>
+    ): Boolean = origen[0] === canciones && origen[1] === albumes && origen[2] === artistas && origen[3] == listas
 }
 
-// Los mismos criterios de siempre: sin distinguir mayúsculas; artistas por nombre,
-// álbumes por nombre y canciones por título o artista. Función pura (sin Compose).
-internal fun buscarEnBiblioteca(
+// Tope por tipo de contenido; con búsqueda difusa conviene no devolver miles de coincidencias débiles
+internal const val LIMITE_RESULTADOS = 300
+private const val TIEMPO_MAXIMO_BUSQUEDA_MS = 5_000L
+
+// Pregunta al proveedor de la biblioteca local (índice ya construido) y traduce sus resultados
+// a lo que abre la pantalla. Se llama fuera del hilo principal. Sustituye a la antigua
+// comparación por subcadenas: ahora también tolera erratas, orden distinto de palabras,
+// y busca por álbum; ver busqueda/.
+internal suspend fun buscarEnLocal(
     q: String,
     canciones: List<Cancion>,
     albumes: List<GrupoAlbum>,
-    artistas: List<Pair<String, List<Cancion>>>
-): ResultadoBusqueda = ResultadoBusqueda(
-    consulta = q,
-    artistas = artistas.filter { it.first.contains(q, ignoreCase = true) },
-    albumes = albumes.filter { it.nombre.contains(q, ignoreCase = true) },
-    canciones = canciones.filter { it.titulo.contains(q, ignoreCase = true) || it.artista.contains(q, ignoreCase = true) },
-    origen = listOf(canciones, albumes, artistas)
-)
+    artistas: List<Pair<String, List<Cancion>>>,
+    listas: List<ListaBuscable>
+): ResultadoBusqueda {
+    val origen = listOf<Any>(canciones, albumes, artistas, listas)
+    val biblioteca = BusquedaLocal.de(canciones, albumes, artistas)
+    val proveedor = ProveedorLocal(biblioteca.indice, { listas })
+    val respuesta = proveedor.buscarSeguro(Consulta(q, limite = LIMITE_RESULTADOS), TIEMPO_MAXIMO_BUSQUEDA_MS)
+    if (respuesta !is RespuestaProveedor.Exito) {
+        return ResultadoBusqueda(q, emptyList(), emptyList(), emptyList(), emptyList(), origen, fallo = true)
+    }
+    val porLista = listas.associateBy { it.clave }
+    val rArtistas = ArrayList<Pair<String, List<Cancion>>>()
+    val rAlbumes = ArrayList<GrupoAlbum>()
+    val rCanciones = ArrayList<Cancion>()
+    val rListas = ArrayList<ListaBuscable>()
+    for (r in respuesta.resultados) {
+        when (r.tipo) {
+            TipoContenido.CANCION -> r.idOriginal.toLongOrNull()?.let { biblioteca.cancionPorId[it] }?.let { rCanciones += it }
+            TipoContenido.ALBUM -> biblioteca.albumPorClave[r.idOriginal]?.let { rAlbumes += it }
+            TipoContenido.ARTISTA -> biblioteca.artistaPorNombre[r.idOriginal]?.let { rArtistas += r.idOriginal to it }
+            TipoContenido.LISTA -> porLista[r.idOriginal]?.let { rListas += it }
+        }
+    }
+    return ResultadoBusqueda(q, rArtistas, rAlbumes, rCanciones, rListas, origen)
+}
 
 // Espera tras la última tecla antes de buscar (solo mientras se escribe)
 internal const val ESPERA_TECLEO_MS = 120L
@@ -217,13 +251,14 @@ internal fun rememberResultadosBusqueda(
     canciones: List<Cancion>,
     albumes: List<GrupoAlbum>,
     artistas: List<Pair<String, List<Cancion>>>,
+    listas: List<ListaBuscable>,
     calculo: CoroutineDispatcher = Dispatchers.Default,
-    buscar: (String, List<Cancion>, List<GrupoAlbum>, List<Pair<String, List<Cancion>>>) -> ResultadoBusqueda = ::buscarEnBiblioteca
-): State<ResultadoBusqueda?> = produceState<ResultadoBusqueda?>(null, q, canciones, albumes, artistas) {
+    buscar: suspend (String, List<Cancion>, List<GrupoAlbum>, List<Pair<String, List<Cancion>>>, List<ListaBuscable>) -> ResultadoBusqueda = ::buscarEnLocal
+): State<ResultadoBusqueda?> = produceState<ResultadoBusqueda?>(null, q, canciones, albumes, artistas, listas) {
     val previo = value
-    if (previo != null && previo.consulta == q && previo.esDe(canciones, albumes, artistas)) return@produceState
+    if (previo != null && previo.consulta == q && previo.esDe(canciones, albumes, artistas, listas)) return@produceState
     if (previo != null && previo.consulta != q) delay(ESPERA_TECLEO_MS)
-    value = withContext(calculo) { buscar(q, canciones, albumes, artistas) }
+    value = withContext(calculo) { buscar(q, canciones, albumes, artistas, listas) }
 }
 
 @Composable
@@ -236,7 +271,9 @@ fun ResultadosBusqueda(
     onMantener: (Cancion) -> Unit,
     onAbrirAlbum: (String) -> Unit,   // identidad del álbum
     onAbrirArtista: (String) -> Unit, // nombre del artista
-    colecciones: Colecciones
+    colecciones: Colecciones,
+    listas: List<ListaBuscable>,
+    onAbrirLista: (String) -> Unit    // clave de la lista
 ) {
     val q = consulta.trim()
     if (q.isEmpty()) {
@@ -244,7 +281,15 @@ fun ResultadosBusqueda(
         return
     }
     // El filtrado ya no corre en el hilo principal en cada tecla (ver rememberResultadosBusqueda)
-    val resultado = rememberResultadosBusqueda(q, canciones, albumes, artistas).value ?: return
+    val resultado = rememberResultadosBusqueda(q, canciones, albumes, artistas, listas).value
+    if (resultado == null) {
+        IndicadorDeCarga() // nada al principio: solo si tarda
+        return
+    }
+    if (resultado.fallo) {
+        MensajeSuave("No se pudo completar la búsqueda. Intenta de nuevo.")
+        return
+    }
     if (resultado.vacio) {
         MensajeSuave("Sin resultados para \"${resultado.consulta}\"")
         return
@@ -252,6 +297,7 @@ fun ResultadosBusqueda(
     val rArtistas = resultado.artistas
     val rAlbumes = resultado.albumes
     val rCanciones = resultado.canciones
+    val rListas = resultado.listas
 
     LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
         if (rArtistas.isNotEmpty()) {
@@ -275,6 +321,19 @@ fun ResultadosBusqueda(
                 if (i < mostrados.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }
+        if (rListas.isNotEmpty()) {
+            item { EncabezadoResultados("Listas") }
+            // Tocar abre la lista (tuya o automática); no reproduce
+            val mostradas = rListas.take(5)
+            itemsIndexed(mostradas, key = { _, l -> "li:" + l.clave }) { i, lista ->
+                FilaTarjeta(
+                    lista.titulo,
+                    if (lista.automatica) "Lista automática · ${textoPistas(lista.cantidad)}" else "Lista · ${textoPistas(lista.cantidad)}",
+                    lista.idPortada, null, primera = i == 0, ultima = i == mostradas.lastIndex
+                ) { onAbrirLista(lista.clave) }
+                if (i < mostradas.lastIndex) Spacer(Modifier.height(3.dp))
+            }
+        }
         if (rCanciones.isNotEmpty()) {
             item { EncabezadoResultados("Canciones") }
             // Mismas filas agrupadas que la lista de canciones de la biblioteca
@@ -287,6 +346,17 @@ fun ResultadosBusqueda(
                 )
                 if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
             }
+        }
+    }
+}
+
+// Un indicador discreto que solo aparece si la búsqueda tarda más de un momento
+@Composable
+private fun IndicadorDeCarga() {
+    val visible by produceState(false) { delay(400); value = true }
+    if (visible) {
+        Box(Modifier.fillMaxSize().padding(top = 48.dp), contentAlignment = Alignment.TopCenter) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(28.dp))
         }
     }
 }
