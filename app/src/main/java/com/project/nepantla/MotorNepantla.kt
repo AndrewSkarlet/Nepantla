@@ -10,7 +10,7 @@ import org.json.JSONObject
 //
 // La librería libnepantla_motor.so la compila GitHub Actions desde la carpeta
 // motor/. Si la app se compiló sin ella (p. ej. en una PC sin Rust), el motor
-// simplemente no está disponible y todo sigue funcionando con ExoPlayer.
+// no está disponible y la app no puede reproducir (avisa «motor no disponible»).
 // @Keep: el optimizador (R8) no debe renombrar esta clase ni sus funciones
 // "external", porque el motor las busca por su nombre exacto.
 //
@@ -72,6 +72,8 @@ object MotorNepantla {
             errorCarga = "${e.javaClass.simpleName}: ${e.message}"
             false
         }
+        // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
+        if (disponible) AjustesAudio.aplicarEcualizador()
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -81,14 +83,14 @@ object MotorNepantla {
     @Volatile var ultimaSesion: Long = -1
         private set
 
-    fun reproducir(context: Context, cancion: Cancion, backend: Backend, exclusivo: Boolean, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
-        reproducirUri(context, cancion.uri, backend, exclusivo, remuestreo, plan = plan, ganancia = ganancia)
+    fun reproducir(context: Context, cancion: Cancion, backend: Backend, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
+        reproducirUri(context, cancion.uri, backend, remuestreo, plan = plan, ganancia = ganancia)
 
     // `token`: número con el que la app reconoce esta pista en la foto del motor (0 = sin token).
     // `plan`: JSON del plan de salida del detector (ReglaSalida.Plan.aJson); vacío = sin plan.
     // `ganancia`: petición de ReplayGain de la pista (Sonoridad.peticion); vacío = sin ReplayGain.
     fun reproducirUri(
-        context: Context, uri: android.net.Uri, backend: Backend, exclusivo: Boolean,
+        context: Context, uri: android.net.Uri, backend: Backend,
         remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = "", ganancia: String = ""
     ): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
@@ -97,8 +99,7 @@ object MotorNepantla {
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            // El modo exclusivo solo existe en AAudio nativo
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, exclusivo && backend == Backend.AAUDIO, remuestreo.aJson(), plan, ganancia, token))
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, remuestreo.aJson(), plan, ganancia, token))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -161,6 +162,17 @@ object MotorNepantla {
         "dff", "x-dff" -> "dff"
         else -> ""
     }
+
+    // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
+    // `perfil`: JSON v1 (motor/ECUALIZADOR.md); "" = sin ecualizador. Se aplica a lo que suena y a
+    // las sesiones que vengan. Devuelve {"ok": true, "ecualizador": {…}} o {"error": {…}} (con
+    // error no cambia nada); null sin motor.
+    fun fijarEcualizador(perfil: String): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizador(perfil)) }.getOrNull()
+
+    // La pantalla del ecualizador se abrió (true) o se cerró (false): el motor podrá bajar el
+    // búfer mientras se ajusta (búfer adaptable, pendiente). Llamar al abrir y al cerrar.
+    fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
     fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }
     fun detener() { if (disponible) runCatching { nativeDetener() } }
@@ -235,19 +247,6 @@ object MotorNepantla {
 
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
-    // ---------- Experimento de salida directa (0.12.0, bloque 1) ----------
-    // Flujo AAudio aparte del motor de reproducción. formato: AAUDIO_FORMAT_*
-    // (4 entero 32, 2 flotante); rendimiento: AAUDIO_PERFORMANCE_MODE_* (10 ninguno, 12 baja latencia);
-    // contenido: AAUDIO_CONTENT_TYPE_* (2 música, 0 sin fijar); compartido: 1 compartido, 0 exclusivo.
-    fun experimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): JSONObject {
-        if (!disponible) return JSONObject().put("error", JSONObject().put("codigo", "SIN_MOTOR").put("mensaje", "El motor no está incluido en esta compilación"))
-        return try {
-            JSONObject(nativeExperimentoSalida(frecuencia, formato, rendimiento, contenido, compartido))
-        } catch (e: Throwable) {
-            JSONObject().put("error", JSONObject().put("codigo", "JNI").put("mensaje", e.message ?: "Error desconocido"))
-        }
-    }
-
     // Detector de salida (bloque 2): frecuencia del mezclador de la ruta actual (sondeo AAudio). null = desconocida
     fun sondearMezclador(): Int? =
         if (!disponible) null else runCatching { nativeSondearMezclador() }.getOrNull()?.takeIf { it > 0 }
@@ -259,19 +258,6 @@ object MotorNepantla {
             (0 until a.length()).associate { i -> a.getJSONObject(i).let { it.getString("extension") to it.getString("descripcion") } }
         }.getOrDefault(emptyMap())
     }
-
-    // Bitácora de aperturas del experimento (Core): eventos con "ms" (epoch) y "evento"
-    fun experimentoBitacora(): org.json.JSONArray =
-        if (!disponible) org.json.JSONArray() else runCatching { org.json.JSONArray(nativeExperimentoBitacora()) }.getOrDefault(org.json.JSONArray())
-
-    // Pausa (true) o reanuda (false) el flujo del experimento. false = no hay flujo o se rechazó
-    fun experimentoPausar(pausa: Boolean): Boolean =
-        disponible && runCatching { nativeExperimentoPausar(pausa) }.getOrDefault(false)
-
-    fun experimentoDetener() { if (disponible) runCatching { nativeExperimentoDetener() } }
-
-    fun experimentoEstado(): JSONObject? =
-        if (!disponible) null else runCatching { JSONObject(nativeExperimentoEstado()) }.getOrNull()
 
     // Advertencia de contenido (explícito) leída por Symphonia, sin decodificar audio.
     // null = el motor no está disponible o Android no abrió el archivo (no se sabe).
@@ -314,12 +300,14 @@ object MotorNepantla {
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, exclusivo: Boolean, remuestreo: String, salida: String, ganancia: String, token: Long): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, remuestreo: String, salida: String, ganancia: String, token: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
     @Keep private external fun nativeFormatosSoportados(): String
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
+    @Keep private external fun nativeFijarEcualizador(perfil: String): String
+    @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
@@ -332,12 +320,7 @@ object MotorNepantla {
     @Keep private external fun nativeVersion(): String
     @Keep private external fun nativeGenerarPrueba(fd: Int, formato: Int): String
     @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
-    @Keep private external fun nativeExperimentoSalida(frecuencia: Int, formato: Int, rendimiento: Int, contenido: Int, compartido: Int): String
-    @Keep private external fun nativeExperimentoDetener()
     @Keep private external fun nativeSondearMezclador(): Int
-    @Keep private external fun nativeExperimentoBitacora(): String
-    @Keep private external fun nativeExperimentoPausar(pausa: Boolean): Boolean
-    @Keep private external fun nativeExperimentoEstado(): String
 }
 
 // Lectura cómoda de JSON: null si falta o es null (nunca inventa 0)

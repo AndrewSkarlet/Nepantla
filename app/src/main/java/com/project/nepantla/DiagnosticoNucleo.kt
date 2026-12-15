@@ -105,16 +105,6 @@ object CausasError {
     const val ERROR_SALIDA_AUDIO = "ERROR_SALIDA_AUDIO"
     const val DESCONOCIDO = "DESCONOCIDO"
 
-    // Códigos de PlaybackException de Media3 (ExoPlayer) → causa
-    fun deExoPlayer(codigo: Int): String = when (codigo) {
-        4004, 4005, 3003, 3004 -> CODEC_NO_SOPORTADO   // DECODING_FORMAT_EXCEEDS_CAPABILITIES / _UNSUPPORTED, PARSING_*_UNSUPPORTED
-        3001, 3002 -> ARCHIVO_CORRUPTO                  // PARSING_CONTAINER_MALFORMED / MANIFEST_MALFORMED
-        in 2000..2999 -> ERROR_LECTURA                  // IO_*
-        4001, 4006 -> ERROR_INICIALIZACION_DECODIFICADOR // DECODER_INIT_FAILED / DECODING_RESOURCES_RECLAIMED
-        4002, 4003 -> ERROR_DECODIFICACION              // DECODER_QUERY_FAILED / DECODING_FAILED
-        in 5000..5999 -> ERROR_SALIDA_AUDIO             // AUDIO_TRACK_*
-        else -> DESCONOCIDO
-    }
 }
 
 // Qué hacer con una pista que falló (reglas acordadas):
@@ -189,30 +179,9 @@ class ColaDiagnostico(private val capacidad: Int) {
 
 // ---------- Instantánea técnica (lo que muestra el panel) ----------
 
-// Lo que ExoPlayer informa por sus APIs (AnalyticsListener). Todo puede faltar.
-data class DatosExo(
-    val contenedorMime: String? = null,
-    val codecMime: String? = null,
-    val codecs: String? = null,
-    val frecuenciaHz: Int? = null,
-    val canales: Int? = null,
-    val codificacionPcm: Int? = null,   // Format.pcmEncoding (solo PCM crudo)
-    val bitrate: Int? = null,
-    val decodificador: String? = null,
-    // AudioSink.AudioTrackConfig (lo que ExoPlayer usó al crear el AudioTrack)
-    val pistaCodificacion: Int? = null,
-    val pistaFrecuenciaHz: Int? = null,
-    val pistaMascaraCanales: Int? = null,
-    val pistaBuferBytes: Int? = null,
-    val pistaOffload: Boolean? = null,
-    val pistaTunneling: Boolean? = null,
-    val subdesbordamientos: Long = 0,
-    val erroresSalida: Long = 0,
-    val erroresCodec: Long = 0
-)
-
 object InstantaneaAudio {
     const val MOTOR_NEPANTLA = "NEPANTLA_CORE"
+    // Solo para leer informes de antes de 0.13.0 (ExoPlayer se retiró)
     const val MOTOR_EXOPLAYER = "EXOPLAYER"
 
     private fun n(v: Any?): Any = v ?: JSONObject.NULL
@@ -321,76 +290,6 @@ object InstantaneaAudio {
             })
         }
     }
-
-    // Instantánea con lo que informa ExoPlayer. Lo que su API no da queda en null.
-    fun desdeExo(d: DatosExo, versionMedia3: String, versionInterfaz: String, commit: String?, duracionMs: Long?): JSONObject {
-        val canalesPista = d.pistaMascaraCanales?.let { Integer.bitCount(it) }?.takeIf { it > 0 }
-        val bitsPista = bitsDeCodificacion(d.pistaCodificacion)
-        // Frames del búfer: solo se puede calcular si la salida es PCM (bytes por frame conocidos)
-        val buferFrames = if (d.pistaBuferBytes != null && bitsPista != null && canalesPista != null)
-            d.pistaBuferBytes / (bitsPista / 8 * canalesPista) else null
-        val latencia = if (buferFrames != null && d.pistaFrecuenciaHz != null && d.pistaFrecuenciaHz > 0)
-            buferFrames * 1000.0 / d.pistaFrecuenciaHz else null
-        return JSONObject().apply {
-            put("motor_activo", MOTOR_EXOPLAYER)
-            // ExoPlayer hace gapless por su cuenta (Media3) y no expone estos datos
-            put("transiciones", JSONObject().apply {
-                listOf("siguiente", "ms_preparacion", "ultima_tipo", "ultima_continuidad", "ultima_bit_perfecta",
-                    "ultima_corte_ms", "ultima_subdesbordamientos", "metadatos_gapless",
-                    "retardo_codificador_frames", "relleno_codificador_frames").forEach { put(it, JSONObject.NULL) }
-                put("nota", "ExoPlayer encadena las pistas por su cuenta y no informa estos datos")
-            })
-            put("archivo", JSONObject().apply {
-                put("contenedor", n(d.contenedorMime))
-                put("codec", n(d.codecMime))
-                put("frecuencia_hz", n(d.frecuenciaHz))
-                put("bits", n(bitsDeCodificacion(d.codificacionPcm)))
-                put("canales", n(d.canales))
-                put("duracion_ms", n(duracionMs))
-                put("bitrate", n(d.bitrate))
-            })
-            put("decodificador", JSONObject().apply {
-                put("nombre", n(d.decodificador))
-                put("version", JSONObject.NULL) // ExoPlayer no informa la versión del códec
-                put("codec", n(d.codecs ?: d.codecMime))
-                put("formato_pcm", n(nombreCodificacion(d.pistaCodificacion)))
-            })
-            put("motor", JSONObject().apply {
-                put("nombre", "ExoPlayer (Media3)")
-                put("version", versionMedia3)
-                put("version_interfaz", versionInterfaz)
-                put("commit", n(commit?.ifEmpty { null }))
-            })
-            // ExoPlayer no expone un remuestreador propio para la frecuencia de salida
-            put("remuestreador", JSONObject().apply {
-                listOf("solicitado", "activo", "estado", "algoritmo", "calidad", "fase", "filtro_empinado",
-                    "entrada_hz", "salida_hz", "motor_interno").forEach { put(it, JSONObject.NULL) }
-                put("nota", "ExoPlayer no informa remuestreo")
-            })
-            put("salida", JSONObject().apply {
-                put("backend", if (d.pistaCodificacion != null) "AudioTrack (ExoPlayer)" else JSONObject.NULL)
-                put("dispositivo", JSONObject.NULL)
-                put("frecuencia_solicitada_hz", n(d.pistaFrecuenciaHz))
-                put("frecuencia_aceptada_hz", JSONObject.NULL)
-                put("formato_solicitado", n(nombreCodificacion(d.pistaCodificacion)))
-                put("formato_aceptado", JSONObject.NULL)
-                put("canales", n(canalesPista))
-                put("modo", JSONObject.NULL)
-                put("exclusivo_pedido", JSONObject.NULL)
-                put("exclusivo_real", JSONObject.NULL)
-                put("rafaga_frames", JSONObject.NULL)
-                put("capacidad_bufer_frames", n(buferFrames))
-                put("latencia_estimada_ms", n(latencia))
-                put("offload", n(d.pistaOffload))
-                put("tunneling", n(d.pistaTunneling))
-            })
-            put("estadisticas", JSONObject().apply {
-                put("subdesbordamientos", d.subdesbordamientos)
-                put("errores_salida", d.erroresSalida)
-                put("errores_codec", d.erroresCodec)
-            })
-        }
-    }
 }
 
 // ---------- Informe de una grabación ----------
@@ -400,7 +299,9 @@ object InformeReproduccion {
     // más instantáneas y una línea de tiempo de eventos.
     // 5: cada evento lleva origen (USUARIO/SISTEMA/MOTOR/AUTOMATICO/APLICACION), motor,
     //    sesión y pista; los informes de esquema 4 se migran al leerlos (migrar()).
-    const val VERSION_ESQUEMA = 5
+    // 6 (0.13.0): Nepantla Core es el único motor; ya no hay instantáneas ni eventos de
+    //    ExoPlayer. Los informes viejos se leen igual (EXOPLAYER sigue reconociéndose).
+    const val VERSION_ESQUEMA = 6
     const val TIPO = "NEPANTLA_DIAGNOSTICO_REPRODUCCION"
     const val EXTENSION = "nadreport"
 
@@ -449,6 +350,12 @@ object InformeReproduccion {
         val version = original.optInt("schema_version", VERSION_ESQUEMA)
         if (version >= VERSION_ESQUEMA) return original
         val j = JSONObject(original.toString())
+        // 5 → 6: mismos campos (solo dejó de haber ExoPlayer): nada que cambiar
+        if (version == 5) {
+            j.put("schema_version", VERSION_ESQUEMA)
+            j.put("migrado_desde", version)
+            return j
+        }
         val motorInicial = j.textoONulo("motor_inicial")
         j.optJSONArray("eventos")?.let { eventos ->
             for (i in 0 until eventos.length()) {

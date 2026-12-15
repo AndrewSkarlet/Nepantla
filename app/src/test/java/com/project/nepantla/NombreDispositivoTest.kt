@@ -49,17 +49,10 @@ class NombreDispositivoTest {
 
     @Test
     fun la_ruta_lleva_el_nombre_del_dispositivo() {
-        val ruta = JSONObject().put("ruta", "DIRECTA").put("frecuencia", 384_000).put("dispositivo", "FiiO KA3")
-        assertEquals("Directa 384 kHz · FiiO KA3", textoRuta(ruta))
+        val ruta = JSONObject().put("ruta", "MEZCLADOR").put("frecuencia", 96_000).put("dispositivo", "FiiO KA3")
+        assertEquals("Mezclador 96 kHz · FiiO KA3", textoRuta(ruta))
         // El del detector manda sobre el que Core recibió al abrir
-        assertEquals("Directa 384 kHz · Audífonos USB", textoRuta(ruta, "Audífonos USB"))
+        assertEquals("Mezclador 96 kHz · Audífonos USB", textoRuta(ruta, "Audífonos USB"))
         assertEquals("Mezclador 48 kHz", textoRuta(JSONObject().put("ruta", "MEZCLADOR").put("frecuencia", 48_000)))
-    }
-
-    @Test
-    fun texto_del_dispositivo_en_el_laboratorio() {
-        val d = JSONObject().put("id", 12).put("tipo", "USB_DIADEMA").put("tipo_codigo", 22)
-            .put("nombre", "USB-Audio - Generic").put("nombre_mostrado", "Audífonos USB")
-        assertEquals("Audífonos USB · USB_DIADEMA · Android: «USB-Audio - Generic» (id 12)", textoDispositivo(d))
     }
 }

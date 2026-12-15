@@ -84,3 +84,26 @@ detener y la pista siguiente lista).
 | `PREPARACION_PISTA_COMPLETADA` (`estado_decodificador`, `segundos_tramo`, `frames_tramo_salida`), `TRAMO_PREVIO_USADO`, `TRAMO_PREVIO_DESCARTADO` | Bloque 7: al preparar la pista siguiente, su hilo (prioridad baja) deja decodificado al menos 1.5 s (`PRIMER_TRAMO_DECODIFICADO`) y, si ya se sabe la ruta, también remuestreado (`PRIMER_TRAMO_REMUESTREADO`). En la transición solo falta el limitador y copiarlo al búfer mientras el decodificador sigue con lo demás. Si la ruta cambió entre tanto, el tramo se vuelve a remuestrear (`TRAMO_PREVIO_DESCARTADO`). Lo decodificado al prepararla se suma a las métricas de la sesión solo si la pista llega a usarse. |
 | `HILO_PRINCIPAL_LENTO` (app), notas de `salida` al abrir | Bloque 7: cerrar y arrancar sesiones, abrir archivos y preparar la siguiente corre en el hilo «nepantla-motor» de la app; el hilo principal solo actualiza el estado y mide cada orden (trazas `nepantla:<orden>`; evento si pasa de 32 ms; resumen «Hilo principal» en el informe). En AAudio, si un flujo directo estacionado no sirve y se cierra, se espera a que Android libere la salida; `AAUDIO_ERROR_INVALID_STATE` al abrir la directa se reintenta hasta 4 veces cada 250 ms (queda en las notas de la salida). |
 | plan `calidad_directa` (`ALTA` / `MUY_ALTA`), `remuestreo.descripcion` | Bloque 7: en la ruta directa SoXR va en «alta» (20 bits) por defecto: THD+N de un 1 kHz cerca de −130 dB y respuesta plana ±0.008 dB hasta 20 kHz, ~25 % más rápida que «muy alta». «Muy alta» queda como opción (Ajustes › Calidad de SoXr en la salida directa). En el mezclador manda el ajuste del remuestreo. |
+
+## Esquema 5 (0.13.0, punto D): fuera lo que ya mide la Sonda
+
+`version_esquema` pasa a 5. Se **quitan** (los informes viejos los siguen trayendo; la app los lee igual):
+
+| Campo | Por qué |
+|---|---|
+| `exclusivo_pedido` (informe y foto) y el dato del evento `SESION_INICIADA` | Core ya no pide modo exclusivo: Android nunca lo concedió en las pruebas. `salida.modo_compartido` sigue diciendo lo que aceptó AAudio. |
+| `dac` (`verificado`, `nota`) | Siempre decía «no verificado». Lo que llega al DAC lo mide la Sonda (kernel, registros) en su perfil del dispositivo. |
+| `salida.mmap_en_uso` y la nota «El uso de MMAP no se puede consultar…» | Siempre era null. |
+
+Se quita también el experimento de salida directa (funciones JNI `nativeExperimento*`). La limitación «No se puede
+verificar qué frecuencia y profundidad llegan físicamente al DAC» sigue en `limitaciones`.
+
+### Plan de salida: solo el mezclador (0.13.0, punto D)
+
+El plan ya no tiene `ruta`, `perfil`, `frecuencia_directa`, `calidad_directa`, `directas` ni `alterna` (si
+llegan, se ignoran). Lleva `mezclador_hz`, `dispositivo`, `dispositivo_id` y `bits_16` (salida en entero de
+16 con dither TPDF; hoy la app no lo pide). En la foto, `ruta_salida.ruta` siempre es `MEZCLADOR` (o
+`SIN_PLAN`), `volumen` siempre `SISTEMA_EN_EL_MEZCLADOR`, y ya no están `frecuencia_directa` ni `alterna`.
+Dejan de aparecer los eventos `RUTA_ALTERNA` y `ESPERA_LIBERACION_SALIDA`, y las notas de la salida sobre la
+espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de arriba sobre la ruta directa y
+`calidad_directa` queda como historia.

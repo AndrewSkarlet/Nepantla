@@ -167,7 +167,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
             // Datos mal formados o cortados: el archivo está dañado
             ErrorSym::IoError(_) | ErrorSym::DecodeError(_) | ErrorSym::LimitError(_) =>
                 ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El contenedor está dañado o incompleto: {e}")),
-            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("Formato no compatible: contenedor no reconocido ({e})")),
+            _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("{AUN_NO_COMPATIBLE}: contenedor no reconocido ({e})")),
         })?;
     let pistas_totales = formato.tracks().len();
     let elegida = formato
@@ -182,19 +182,28 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         .clone();
     let registro_codecs = codecs();
     let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
-    let decodificador = match registro_codecs.get_audio_decoder(p.codec) {
+    let mut decodificador = match registro_codecs.get_audio_decoder(p.codec) {
         // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
         None => {
             let nombre = nombre_codec_sin_decodificador(p.codec);
-            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Formato no compatible: {nombre}")));
+            return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: {nombre}")));
         }
         Some(_) => registro_codecs.make_audio_decoder(&p, &AudioDecoderOptions::default()).map_err(|e| match e {
+            // HE-AAC con señalización explícita (la configuración declara SBR o PS)
+            ErrorSym::Unsupported(_) if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC =>
+                ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{}: {} ({e})", AUN_NO_COMPATIBLE, nombre_aac(p.extra_data.as_deref()))),
             ErrorSym::Unsupported(_) => ErrorMotor::fatal("CODEC_NO_SOPORTADO",
-                format!("Formato no compatible: variante de {} ({e})", codec.clone().unwrap_or_default())),
+                format!("{AUN_NO_COMPATIBLE}: variante de {} ({e})", codec.clone().unwrap_or_default())),
             _ => ErrorMotor::fatal("ERROR_INICIALIZACION_DECODIFICADOR",
                 format!("No se pudo crear el decodificador de «{}»: {e}", codec.clone().unwrap_or_default())),
         })?,
     };
+    // HE-AAC con señalización implícita (se declara AAC-LC y el SBR viaja en los datos): se mira
+    // en los primeros paquetes, antes de que suene nada, y se rechaza en lugar de reproducir solo
+    // el núcleo AAC-LC (la mitad del ancho de banda)
+    if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC {
+        revisar_he_aac(&mut formato, &mut decodificador, elegida.id)?;
+    }
     let bits = p.bits_per_sample.or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm));
     let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
     let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
@@ -317,6 +326,50 @@ fn etiquetas_replaygain(formato: &mut Box<dyn FormatReader + 'static>) -> crate:
         }
     }
     crate::replaygain::de_etiquetas(tags.iter())
+}
+
+/// Comienzo de los mensajes de formatos que Core aún no lee (los cubrirá FFmpeg). La app muestra
+/// la línea que empieza así
+pub const AUN_NO_COMPATIBLE: &str = "Formato aún no compatible";
+
+/// Paquetes de una pista AAC que se miran al abrir buscando SBR (cada trama de HE-AAC lo trae)
+const PAQUETES_REVISION_AAC: usize = 8;
+
+/// Decodifica los primeros paquetes de la pista AAC: si traen SBR (HE-AAC o HE-AACv2, cuyo PS va
+/// dentro del SBR) el decodificador parchado lo rechaza y la pista no se abre. Si no, vuelve al
+/// inicio y deja el decodificador como nuevo.
+fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32) -> Result<(), ErrorMotor> {
+    let mut revisados = 0;
+    while revisados < PAQUETES_REVISION_AAC {
+        let paquete = match formato.next_packet() {
+            Ok(Some(x)) => x,
+            _ => break, // fin o error: lo atiende la decodificación normal
+        };
+        if paquete.track_id != pista {
+            continue;
+        }
+        revisados += 1;
+        if let Err(ErrorSym::Unsupported(m)) = decodificador.decode(&paquete) {
+            if m.contains("SBR") {
+                return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO",
+                    format!("{AUN_NO_COMPATIBLE}: HE-AAC (SBR/PS); Core solo lee AAC-LC")));
+            }
+        }
+    }
+    decodificador.reset();
+    formato.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from_millis_u64(0), track_id: Some(pista) })
+        .map_err(|e| ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("No se pudo volver al inicio tras revisar el AAC: {e}")))?;
+    Ok(())
+}
+
+/// Qué AAC declara la configuración (AudioSpecificConfig): tipo de objeto 5 = HE-AAC (SBR),
+/// 29 = HE-AACv2 (PS)
+pub(crate) fn nombre_aac(asc: Option<&[u8]>) -> &'static str {
+    match asc.and_then(|a| a.first()).map(|b| b >> 3) {
+        Some(5) => "HE-AAC (SBR)",
+        Some(29) => "HE-AACv2 (PS)",
+        _ => "variante de AAC que Core no lee (HE-AAC u otra)",
+    }
 }
 
 /// Nombre legible de un códec conocido que Symphonia no puede decodificar
@@ -473,11 +526,24 @@ pub fn decodificar(
     for (c, n, t) in preludio.avisos.drain(..) {
         aviso(c, n, t);
     }
+    // Frames de un bloque entrelazado
+    let frames_de = |m: &[f64], c: usize| (m.len() / c.max(1)) as u64;
+    let total_preludio: u64 = preludio.bloques.iter().map(|(m, c)| frames_de(m, *c)).sum();
+    // Lo decodificado que no se entregó (detener o buscar) se cuenta: no es pérdida
+    let tirar = |n: u64| { metricas.frames_adelanto_descartados.fetch_add(n, Relaxed); };
     if let Some(fin) = preludio.fin.take() {
         // La predecodificación ya encontró un error: lo legible suena y se informa
+        let mut dados = 0u64;
         for (m, c) in &preludio.bloques {
             for trozo in m.chunks(FRAMES_POR_TROZO * (*c).max(1)) {
-                if parar.load(Relaxed) || !entregar(Entrega::Audio(trozo, *c)) {
+                if parar.load(Relaxed) {
+                    tirar(total_preludio - dados);
+                    return FinDecodificacion::Detenido;
+                }
+                // Un trozo entregado ya cuenta como convertido aunque la sesión se detenga
+                dados += frames_de(trozo, *c);
+                if !entregar(Entrega::Audio(trozo, *c)) {
+                    tirar(total_preludio - dados);
                     return FinDecodificacion::Detenido;
                 }
             }
@@ -491,7 +557,7 @@ pub fn decodificar(
     // pasa al decodificador por aquí
     let buscar_interno = AtomicU64::new(SIN_BUSQUEDA);
     let espera = std::time::Duration::from_millis(20);
-    std::thread::scope(|ambito| {
+    let resultado = std::thread::scope(|ambito| {
         let (cola, senal, cortar, buscar_interno) = (&cola, &senal, &cortar, &buscar_interno);
         let hilo = std::thread::Builder::new().name("nepantla-decodificador".into()).spawn_scoped(ambito, move || {
             let mut desde = Instant::now();
@@ -524,6 +590,7 @@ pub fn decodificar(
                     Entrega::Busqueda { ms } => {
                         // Lo decodificado antes de la búsqueda ya no debe sonar
                         g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
+                        tirar(g.frames);
                         g.frames = 0;
                         g.mensajes.push_back(Mensaje::Busqueda { ms });
                         senal.notify_all();
@@ -555,6 +622,7 @@ pub fn decodificar(
             senal.notify_all();
             FinDecodificacion::Detenido
         };
+        let mut dados_preludio = 0u64;
         // Mientras el decodificador sigue en su hilo, sale lo que ya estaba decodificado
         // (una búsqueda o detener lo interrumpen: lo atiende el ciclo de abajo)
         for trozo in preludio.convertido.chunks(FRAMES_POR_TROZO * 2) {
@@ -568,9 +636,12 @@ pub fn decodificar(
         'preludio: for (m, c) in &preludio.bloques {
             for trozo in m.chunks(FRAMES_POR_TROZO * (*c).max(1)) {
                 if buscar.load(Relaxed) != SIN_BUSQUEDA || parar.load(Relaxed) {
+                    tirar(total_preludio - dados_preludio);
                     break 'preludio;
                 }
+                dados_preludio += frames_de(trozo, *c);
                 if !entregar(Entrega::Audio(trozo, *c)) {
+                    tirar(total_preludio - dados_preludio);
                     return detener();
                 }
             }
@@ -589,6 +660,7 @@ pub fn decodificar(
                 let pedido = buscar.swap(SIN_BUSQUEDA, Relaxed);
                 buscar_interno.store(pedido, Relaxed);
                 g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
+                tirar(g.frames);
                 g.frames = 0;
                 esperando_busqueda = true;
                 senal.notify_all();
@@ -638,22 +710,34 @@ pub fn decodificar(
                     }
                 }
                 Some(Mensaje::Audio { muestras, canales, .. }) => {
+                    let total = frames_de(&muestras, canales);
                     if esperando_busqueda {
+                        tirar(total);
                         continue; // audio de antes de la búsqueda
                     }
+                    let mut dados = 0u64;
                     for trozo in muestras.chunks(FRAMES_POR_TROZO * canales.max(1)) {
                         // Llegó una búsqueda mientras se entregaba este paquete: el resto ya no va
                         if buscar.load(Relaxed) != SIN_BUSQUEDA {
+                            tirar(total - dados);
                             break;
                         }
+                        dados += frames_de(trozo, canales);
                         if !entregar(Entrega::Audio(trozo, canales)) {
+                            tirar(total - dados);
                             return detener();
                         }
                     }
                 }
             }
         }
-    })
+    });
+    // Lo que quedó decodificado por adelantado en la cola (al detener, o una pista terminada
+    // con una búsqueda pendiente): el hilo ya terminó, así que no llega nada más
+    let g = cola.lock().unwrap_or_else(|p| p.into_inner());
+    tirar(g.frames);
+    drop(g);
+    resultado
 }
 
 /// La decodificación en el hilo que llama (la usa el hilo de adelanto)

@@ -387,6 +387,13 @@ pub struct PeticionGanancia {
     /// Limitador suave con anticipación después del remuestreo (en lugar de recortar)
     #[serde(default = "si")]
     pub limitador: bool,
+    /// Memoria del preamp adaptativo del ecualizador (0.13.0): lo que la app recuerda para esta
+    /// canción con el perfil `eq_perfil` (dB ≤ 0). Core lo usa solo si `eq_perfil` es el hash del
+    /// perfil que tiene aplicado (`ecualizador::hash_perfil`)
+    #[serde(default)]
+    pub eq_adaptativo_db: Option<f64>,
+    #[serde(default)]
+    pub eq_perfil: Option<String>,
 }
 
 fn referencia_por_defecto() -> f64 {
@@ -710,7 +717,7 @@ mod pruebas {
     }
 
     fn pedir(modo: ModoRg) -> PeticionGanancia {
-        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true }
+        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None }
     }
 
     fn rg(pista: f64, pico_p: f64, album: Option<f64>, pico_a: Option<f64>) -> EtiquetasRg {
@@ -861,7 +868,8 @@ mod pruebas {
         assert!(r.lufs > -40.0 && r.lufs < -10.0, "{} LUFS", r.lufs);
         // Con ese análisis, la ganancia lleva el archivo a −18 LUFS
         let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0,
-            analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }), margen_db: -3.0, limitador: true };
+            analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }), margen_db: -3.0, limitador: true,
+            eq_adaptativo_db: None, eq_perfil: None };
         let g = decidir(&EtiquetasRg::vacias(), Some(&p));
         assert_eq!(g.origen, Origen::AnalisisPista);
         let esperado = (-18.0 - r.lufs).min(-20.0 * r.pico_real.log10());

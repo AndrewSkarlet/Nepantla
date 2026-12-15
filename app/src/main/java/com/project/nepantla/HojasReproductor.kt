@@ -4,7 +4,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
-import android.media.audiofx.AudioEffect
 import android.provider.MediaStore
 import android.provider.Settings
 import android.widget.Toast
@@ -83,6 +82,8 @@ data class TarjetaOpcion(
     @param:DrawableRes val icono: Int,
     val subtitulo: String? = null,
     @param:DrawableRes val iconoFinal: Int? = R.drawable.ic_chevron_right,
+    // false: se ve atenuada y no responde (p. ej. «Próximamente»)
+    val habilitada: Boolean = true,
     val onClick: () -> Unit
 )
 
@@ -100,7 +101,8 @@ fun GrupoTarjetas(
                     .fillMaxWidth()
                     .clip(formaEnGrupo(i, opciones.size))
                     .background(colorTarjeta())
-                    .clickable(onClick = o.onClick)
+                    .clickable(enabled = o.habilitada, onClick = o.onClick)
+                    .graphicsLayer { alpha = if (o.habilitada) 1f else 0.38f }
                     .padding(horizontal = 18.dp, vertical = rellenoVertical)
             ) {
                 Icon(painterResource(o.icono), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
@@ -189,7 +191,10 @@ fun HojaOpcionesPista(titulo: String, artista: String, onCerrar: () -> Unit, onO
                         onOpcion(OpcionPista.TEMPORIZADOR)
                     },
                     TarjetaOpcion("Ecualizador", R.drawable.ic_equalizer) { onOpcion(OpcionPista.ECUALIZADOR) },
-                    TarjetaOpcion("Velocidad y tono", R.drawable.ic_speed) { onOpcion(OpcionPista.VELOCIDAD) },
+                    // Solo existía con ExoPlayer: vuelve cuando Nepantla Core ajuste velocidad y tono
+                    TarjetaOpcion("Velocidad y tono", R.drawable.ic_speed, subtitulo = "Próximamente", iconoFinal = null, habilitada = false) {
+                        onOpcion(OpcionPista.VELOCIDAD)
+                    },
                     TarjetaOpcion(
                         if (AjustesAudio.volumenVisible) "Ocultar volumen" else "Mostrar volumen",
                         if (AjustesAudio.volumenVisible) R.drawable.ic_volume_off else R.drawable.ic_volume_up
@@ -441,12 +446,13 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
                 .padding(bottom = 12.dp)
         ) {
             TituloHoja("Velocidad y tono")
-            // Nepantla Core todavía no cambia velocidad ni tono: los controles se ven
-            // atenuados y no responden (el aviso dice dónde sí funcionan)
-            val bloqueado = AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA
+            // Nepantla Core todavía no cambia velocidad ni tono (solo existía con ExoPlayer, que ya no
+            // está): la opción del reproductor dice «Próximamente» y, si se llega aquí, los controles
+            // se ven atenuados y no responden
+            val bloqueado = true
             if (bloqueado) {
                 Text(
-                    "Disponible con ExoPlayer. Nepantla Core aún no ajusta velocidad ni tono; puedes cambiar el motor en Ajustes.",
+                    "Próximamente: Nepantla Core aún no ajusta velocidad ni tono.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
@@ -756,19 +762,6 @@ fun compartirArchivo(context: Context, cancion: Cancion) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Compartir \"${cancion.titulo}\""))
-}
-
-fun abrirEcualizador(context: Context) {
-    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-        putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    try {
-        context.startActivity(intent)
-    } catch (e: Exception) {
-        Toast.makeText(context, "No encontré un ecualizador en el teléfono", Toast.LENGTH_SHORT).show()
-    }
 }
 
 // ---------- Claves de la fila de reproducción ----------

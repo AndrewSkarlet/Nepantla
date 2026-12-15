@@ -122,51 +122,19 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
             },
             colors = sinFondo
         )
-        ListItem(
-            headlineContent = { Text("Salida directa (prueba)") },
-            supportingContent = {
-                Text(
-                    when {
-                        AjustesAudio.motorEfectivo == MotorReproduccion.NEPANTLA -> "Con Nepantla Core el reproductor muestra la ruta real (Directa o Mezclador)"
-                        AjustesAudio.salidaDirecta -> "BitPerfect: directo al DAC, sin remuestreo"
-                        else -> "BitPerfect × Mixed: pasa por el mezclador de Android"
-                    }
-                )
-            },
-            trailingContent = {
-                Switch(
-                    checked = AjustesAudio.salidaDirecta,
-                    enabled = AjustesAudio.modoAvanzado && AjustesAudio.motorEfectivo != MotorReproduccion.NEPANTLA,
-                    onCheckedChange = { AjustesAudio.cambiarSalidaDirecta(it) }
-                )
-            },
-            colors = sinFondo
-        )
-        // ----- Motor de reproducción -----
+        // ----- Motor de reproducción (Nepantla Core, el único) -----
         ListItem(
             headlineContent = { Text("Motor de reproducción") },
             supportingContent = {
                 Text(
-                    when {
-                        !MotorNepantla.disponible -> "Nepantla Core no está incluido en esta compilación; suena ExoPlayer"
-                        AjustesAudio.motorNepantla -> "Nepantla Core: Symphonia + AAudio. Sin velocidad ni tono por ahora"
-                        else -> "ExoPlayer (Media3): con velocidad y tono"
-                    }
+                    if (AjustesAudio.motorNoDisponible) "Nepantla Core no se pudo cargar: no se puede reproducir música en este dispositivo (el motor solo existe para arm64)" +
+                        (MotorNepantla.errorCarga?.let { ". $it" } ?: "")
+                    else "Nepantla Core: Symphonia + AAudio"
                 )
             },
             colors = sinFondo
         )
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
-            MotorReproduccion.entries.forEachIndexed { i, m ->
-                SegmentedButton(
-                    selected = AjustesAudio.motor == m,
-                    onClick = { AjustesAudio.cambiarMotor(m) },
-                    enabled = m != MotorReproduccion.NEPANTLA || MotorNepantla.disponible,
-                    shape = SegmentedButtonDefaults.itemShape(i, MotorReproduccion.entries.size)
-                ) { Text(m.nombre) }
-            }
-        }
-        if (AjustesAudio.motorNepantla && MotorNepantla.disponible) {
+        if (MotorNepantla.disponible) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
                 val r = AjustesAudio.remuestreo
                 ControlesRemuestreo(
@@ -181,65 +149,11 @@ fun PantallaAjustes(acciones: AccionesReproductor? = null, canciones: List<Canci
                     tipos = listOf(MotorNepantla.TipoRemuestreo.SOXR),
                     calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA),
                     titulo = "Remuestreo (SoXR)",
-                    destino = "Convierte a la frecuencia exacta de la salida: la directa (352.8 o 384 kHz) o la del mezclador"
+                    destino = "Convierte a la frecuencia exacta del mezclador de Android (nunca sube por encima de ella)"
                 )
                 if (r != REMUESTREO_PREDETERMINADO) {
                     TextButton(onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }) { Text("Volver a SoXr Muy alta, fase lineal") }
                 }
-                // ----- Perfil de salida: calidad o eficiente -----
-                Text("Perfil de salida", style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
-                val opcionesPerfil = ReglaSalida.PerfilSalida.entries
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    opcionesPerfil.forEachIndexed { i, p ->
-                        SegmentedButton(
-                            selected = AjustesAudio.perfilSalida == p,
-                            onClick = { AjustesAudio.cambiarPerfilSalida(p) },
-                            shape = SegmentedButtonDefaults.itemShape(i, opcionesPerfil.size)
-                        ) { Text(p.nombre) }
-                    }
-                }
-                Text(AjustesAudio.perfilSalida.descripcion + ".", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
-                // ----- Frecuencia en salida directa -----
-                Text("Frecuencia en salida directa", style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
-                val opcionesDirecta = ReglaSalida.FrecuenciaDirecta.entries
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    opcionesDirecta.forEachIndexed { i, f ->
-                        SegmentedButton(
-                            selected = AjustesAudio.frecuenciaDirecta == f,
-                            onClick = { AjustesAudio.cambiarFrecuenciaDirecta(f) },
-                            shape = SegmentedButtonDefaults.itemShape(i, opcionesDirecta.size)
-                        ) { Text(f.nombre) }
-                    }
-                }
-                Text(
-                    AjustesAudio.frecuenciaDirecta.descripcion +
-                        ". Solo con audífonos con cable, línea o USB con salida directa; en el resto, el mezclador.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
-                )
-                // ----- Calidad de SoXR en la ruta directa (bloque 7) -----
-                Text("Calidad de SoXr en la salida directa", style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 14.dp, bottom = 8.dp))
-                val opcionesCalidad = ReglaSalida.CalidadDirecta.entries
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    opcionesCalidad.forEachIndexed { i, c ->
-                        SegmentedButton(
-                            selected = AjustesAudio.calidadDirecta == c,
-                            onClick = { AjustesAudio.cambiarCalidadDirecta(c) },
-                            shape = SegmentedButtonDefaults.itemShape(i, opcionesCalidad.size)
-                        ) { Text(c.nombre) }
-                    }
-                }
-                Text(
-                    AjustesAudio.calidadDirecta.descripcion + ". En el mezclador se usa la calidad de arriba.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 6.dp, top = 6.dp)
-                )
                 RutaSalidaActual.texto?.let {
                     Text("Ahora: $it", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, top = 4.dp))

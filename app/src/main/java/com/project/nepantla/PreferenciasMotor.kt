@@ -2,18 +2,16 @@ package com.project.nepantla
 
 // ---------- Preferencias del motor (lógica pura, probada con pruebas unitarias) ----------
 
-// Motor que reproduce la música de toda la app
-enum class MotorReproduccion(val clave: String, val nombre: String) {
-    NEPANTLA("NEPANTLA", "Nepantla Core"),
-    EXOPLAYER("EXOPLAYER", "ExoPlayer");
+// Nepantla Core es el único motor (0.13.0: ExoPlayer se retiró). La preferencia vieja
+// «motor_reproduccion» (Core o ExoPlayer) se ignora si quedó guardada.
 
-    companion object {
-        // Sin valor guardado (o uno desconocido) = Nepantla Core
-        fun desdeClave(clave: String?): MotorReproduccion = entries.firstOrNull { it.clave == clave } ?: NEPANTLA
-    }
-}
+// Perfil del ecualizador v1 (JSON); la versión va también dentro del perfil
+internal const val CLAVE_ECUALIZADOR = "ecualizador_perfil_v1"
 
-internal const val CLAVE_MOTOR = "motor_reproduccion"
+// Sin la librería nativa (libnepantla_motor.so, solo arm64-v8a) no hay con qué reproducir: el
+// servicio sigue vivo con un Player válido en pausa, al tocar play sale el diálogo «motor no
+// disponible» y Ajustes lo dice en una línea
+internal fun faltaMotor(motorCargado: Boolean): Boolean = !motorCargado
 
 val REMUESTREO_PREDETERMINADO = MotorNepantla.ConfigRemuestreo(
     tipo = MotorNepantla.TipoRemuestreo.SOXR,
@@ -44,6 +42,3 @@ fun soxrParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemue
     )
 }
 
-internal const val CLAVE_FRECUENCIA_DIRECTA = "frecuencia_salida_directa"
-internal const val CLAVE_CALIDAD_DIRECTA = "calidad_soxr_directa"
-internal const val CLAVE_PERFIL_SALIDA = "perfil_salida"

@@ -491,3 +491,49 @@ fn los_paquetes_enormes_llegan_en_trozos_acotados() {
     assert_eq!(total, 2_400_000);
     assert!(trozos >= 2_400_000 / decodificador::FRAMES_POR_TROZO);
 }
+
+// ---------- Formatos que Core aún no lee (0.13.0, retiro de ExoPlayer) ----------
+
+fn error_al_abrir(nombre: &str) -> crate::contratos::ErrorMotor {
+    let extension = nombre.rsplit('.').next().unwrap_or("").to_string();
+    let bytes = std::fs::read(ruta(nombre)).unwrap();
+    match decodificador::abrir(lector(bytes), &extension) {
+        Ok(_) => panic!("{nombre} no debió abrir"),
+        Err(e) => e,
+    }
+}
+
+/// HE-AAC implícito (el encabezado dice AAC-LC a 22.05 kHz y el SBR viaja en los datos: ffprobe lo
+/// ve como HE-AAC a 44.1 kHz). Antes sonaba solo el núcleo AAC-LC, a la mitad del ancho de banda.
+/// Ahora se rechaza al abrir, sin entregar una sola muestra
+#[test]
+fn he_aac_implicito_se_rechaza_al_abrir() {
+    let e = error_al_abrir("he_aac_implicito.aac");
+    assert_eq!(e.codigo, "CODEC_NO_SOPORTADO");
+    assert!(e.mensaje.starts_with("Formato aún no compatible: HE-AAC"), "{}", e.mensaje);
+}
+
+/// El AAC-LC de siempre se sigue leyendo completo (MP4 y ADTS), también a 22.05 kHz: la revisión
+/// de SBR vuelve al inicio y no se pierde nada
+#[test]
+fn aac_lc_se_sigue_leyendo_completo() {
+    for nombre in ["aac_lc.m4a", "aac_lc.aac", "aac_lc_22050.aac"] {
+        let (x, c, a) = todo(nombre);
+        assert_eq!(c, 2, "{nombre}");
+        let f = a.info.frecuencia.unwrap();
+        // ~1 s de audio (el AAC agrega el retardo del codificador en ADTS)
+        let segundos = x.len() as f64 / 2.0 / f as f64;
+        assert!((0.95..1.2).contains(&segundos), "{nombre}: {segundos} s");
+        let (hz, rms) = tono(&x, 2, 0, f);
+        assert!((hz - 440.0).abs() < 5.0, "{nombre}: tono de {hz} Hz");
+        assert!(rms > 0.01, "{nombre}: suena ({rms})");
+    }
+}
+
+#[test]
+fn nombre_del_aac_segun_su_configuracion() {
+    // AudioSpecificConfig: los 5 primeros bits son el tipo de objeto
+    assert_eq!(decodificador::nombre_aac(Some(&[5 << 3, 0])), "HE-AAC (SBR)");
+    assert_eq!(decodificador::nombre_aac(Some(&[29 << 3, 0])), "HE-AACv2 (PS)");
+    assert!(decodificador::nombre_aac(None).starts_with("variante de AAC"));
+}

@@ -110,3 +110,16 @@ El archivo guardado no se modifica; la migración se hace al leerlo o exportarlo
 `ultima_continuidad`, `ultima_bit_perfecta`, `ultima_corte_ms`, `ultima_subdesbordamientos`,
 `metadatos_gapless`, `retardo_codificador_frames`, `relleno_codificador_frames`.
 Con ExoPlayer todo es `null` (Media3 encadena por su cuenta y no lo informa).
+
+## Esquema 6 (0.13.0)
+
+Nepantla Core es el único motor: ExoPlayer se retiró. Ya no hay instantáneas `desdeExo`, eventos de
+`AnalyticsListener` ni `onPlayerError` de ExoPlayer, y `motor_inicial` siempre es `NEPANTLA_CORE`. Los
+campos no cambian: un informe del esquema 5 se lee igual (`migrar()` solo sube el número y anota
+`migrado_desde`) y `EXOPLAYER` se sigue reconociendo en informes viejos.
+
+Desde 0.13.0 (punto D), sin cambiar el número de esquema: `salida.exclusivo_pedido` es `null` (Core ya
+no pide modo exclusivo ni lo informa; `salida.modo` y `exclusivo_real` siguen diciendo lo que aceptó
+AAudio). El informe de diagnóstico ya no agrega `audio_android.dispositivos_salida` (la lista de
+AudioDeviceInfo; la mide la Sonda) y el texto ya no dice «MMAP no consultable» ni «DAC físico NO
+verificado»; los informes viejos que los traen se siguen leyendo.
