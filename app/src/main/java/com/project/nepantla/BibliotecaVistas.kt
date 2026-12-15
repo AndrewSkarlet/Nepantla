@@ -518,7 +518,7 @@ fun CuadriculaAlbumes(
             val esquinas = esquinasAlPresionar(interaccion, normal = if (elegido) 30.dp else 18.dp, presionado = 36.dp)
             val escala by animateFloatAsState(if (elegido) 0.9f else 1f, label = "escalaAlbumElegido")
             Column(
-                Modifier.tocable(
+                Modifier.animateItem().tocable(
                     interaccion,
                     onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave) },
                     onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
@@ -601,7 +601,7 @@ fun CuadriculaCanciones(
             val esquinas = esquinasAlPresionar(interaccion, normal = if (elegido) 28.dp else 16.dp, presionado = 30.dp)
             val escala by animateFloatAsState(if (elegido) 0.88f else 1f, label = "escalaCancionElegida")
             Column(
-                Modifier.tocable(
+                Modifier.animateItem().tocable(
                     interaccion,
                     onClick = { if (modo) seleccion?.alternar(clave) else acciones.reproducir(canciones, i) },
                     onLongClick = {
@@ -657,7 +657,7 @@ fun CuadriculaArtistas(
             val interaccion = remember { MutableInteractionSource() }
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.tocable(
+                modifier = Modifier.animateItem().tocable(
                     interaccion,
                     onClick = { onAbrir(artista.id) },
                     escalaPresion = 0.9f

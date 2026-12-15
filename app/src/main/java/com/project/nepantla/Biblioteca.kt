@@ -746,6 +746,15 @@ fun VistaPrincipalBiblioteca(
     var alturaEncabezado by alturaEncabezadoState
     var plegado by estadoPlegado
     val buscandoActual by rememberUpdatedState(buscando)
+    // Al cambiar de columnas la cuadrícula «se asienta»: arranca un poco más chica y vuelve con un muelle
+    // (las celdas, además, se deslizan a su nuevo lugar con animateItem)
+    val asentado = remember { androidx.compose.animation.core.Animatable(1f) }
+    var primeraVez by remember { mutableStateOf(true) }
+    LaunchedEffect(columnas) {
+        if (primeraVez) { primeraVez = false; return@LaunchedEffect }
+        asentado.snapTo(0.955f)
+        asentado.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
+    }
 
     // Al buscar, el encabezado siempre se muestra completo
     LaunchedEffect(buscando) { if (buscando) plegado = 0f }
@@ -867,7 +876,10 @@ fun VistaPrincipalBiblioteca(
                         label = "vistaBiblioteca",
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = alfaContenido.value }
+                            .graphicsLayer {
+                                alpha = alfaContenido.value
+                                scaleX = asentado.value; scaleY = asentado.value
+                            }
                             // Dos dedos: más o menos columnas (2 a 5) en las cuadrículas
                             .then(if (enCuadricula) Modifier.zoomDeCuadricula(columnas, onColumnas) else Modifier)
                     ) { (s, cuadricula) ->

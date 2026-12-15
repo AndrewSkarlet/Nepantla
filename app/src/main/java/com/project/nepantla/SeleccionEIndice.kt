@@ -327,12 +327,15 @@ fun IndiceAlfabetico(
     // Al manipularlo la barra se ensancha y las letras cercanas al dedo crecen y se acercan (efecto «lupa»)
     val ancho by animateDpAsState(if (letra != null) 36.dp else 24.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "anchoIndice")
     val posicionDedo = (dedoY / alto) * LETRAS.length - 0.5f
+    // Además se despega de la orilla hacia el centro, con un pequeño rebote, para manipularla con comodidad
+    val separacion by animateDpAsState(if (letra != null) 16.dp else 0.dp, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow), label = "separacionIndice")
 
     Box(modifier) {
         Column(
             verticalArrangement = Arrangement.SpaceEvenly,
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
+                .offset { IntOffset(-separacion.roundToPx(), 0) }
                 .fillMaxHeight()
                 .width(ancho)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = fondoAlfa), CircleShape)
@@ -384,7 +387,7 @@ fun IndiceAlfabetico(
                 .offset {
                     val b = with(densidad) { tamanoBurbuja.toPx() }
                     IntOffset(
-                        x = -with(densidad) { (ancho + 18.dp).roundToPx() },
+                        x = -with(densidad) { (ancho + separacion + 18.dp).roundToPx() },
                         y = (dedoY - b / 2f).roundToInt()
                     )
                 }
