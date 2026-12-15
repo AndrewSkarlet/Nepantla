@@ -87,7 +87,10 @@ fun PantallaAlbum(
     colecciones: Colecciones,
     // Si no es null, se muestra una lista: conserva su orden y la pulsación larga abre el menú
     subtituloLista: String? = null,
-    onMantenerPista: ((Cancion) -> Unit)? = null,
+    // Solo en listas: quitar las elegidas de la lista (no borra archivos); null = no se puede
+    onQuitarDeLista: ((List<Cancion>) -> Unit)? = null,
+    // Solo en listas: «Ordenar canciones» abre la hoja de criterios en vez del menú sencillo
+    onPedirOrden: (() -> Unit)? = null,
     portadaPropia: androidx.compose.ui.graphics.ImageBitmap? = null,
     onEditar: (() -> Unit)? = null
 ) {
@@ -303,11 +306,7 @@ fun PantallaAlbum(
                                 if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i)
                             },
                             onMantener = {
-                                when {
-                                    seleccion.activa -> seleccion.alternar(claveCancion(c))
-                                    onMantenerPista != null -> onMantenerPista(c)
-                                    else -> seleccion.empezar(claveCancion(c))
-                                }
+                                if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c))
                             },
                             onAlternar = acciones.alternar
                         )
@@ -369,7 +368,8 @@ fun PantallaAlbum(
                         // En una lista: «Editar lista» (nombre, imagen y canciones); las
                         // automáticas no tienen ninguna de las dos
                         onAnadirALista = if (subtituloLista == null) ({ onAnadirALista(ordenadas) }) else null,
-                        onEditar = onEditar
+                        onEditar = onEditar,
+                        onPedirOrden = onPedirOrden
                     )
                 }
             }
@@ -414,7 +414,10 @@ fun PantallaAlbum(
                         Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                         seleccion.salir()
                     },
-                    onEliminar = { eliminar(elegidas()) }
+                    // En una lista el botón rojo quita de la lista; en un álbum borra los archivos
+                    onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
+                    else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
+                    etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" }
                 )
             }
         }
@@ -447,7 +450,8 @@ private fun MenuAlbum(
     onReproducirSiguiente: () -> Unit,
     onAgregarAFila: () -> Unit,
     onAnadirALista: (() -> Unit)?,
-    onEditar: (() -> Unit)? = null
+    onEditar: (() -> Unit)? = null,
+    onPedirOrden: (() -> Unit)? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
     LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
@@ -476,7 +480,9 @@ private fun MenuAlbum(
                         }
                     }
                 } else {
-                    ItemMenuAlbum("Ordenar canciones", R.drawable.ic_sort) { eligiendoOrden = true }
+                    ItemMenuAlbum("Ordenar canciones", R.drawable.ic_sort) {
+                        if (onPedirOrden != null) { onPedirOrden(); onCerrar() } else eligiendoOrden = true
+                    }
                     HorizontalDivider(Modifier.padding(horizontal = 8.dp))
                     ItemMenuAlbum("Reproducir siguiente", R.drawable.ic_play_next) {
                         onReproducirSiguiente(); onCerrar()

@@ -628,22 +628,7 @@ internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
         estado = nuevo
         respuesta = AjustesAudio.cambiarEcualizador(nuevo.aPerfil())
     }
-    // Pantalla completa propia: entra deslizándose y, al salir, se desliza antes de cerrarse
-    val visible = remember { androidx.compose.animation.core.MutableTransitionState(false).apply { targetState = true } }
-    val cerrar = { visible.targetState = false }
-    LaunchedEffect(visible.currentState, visible.isIdle) {
-        if (visible.isIdle && !visible.currentState && !visible.targetState) onCerrar()
-    }
-    Dialog(onDismissRequest = cerrar, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        BarrasDeHoja(ajustarBordes = false)
-        // Sin oscurecer lo de atrás: la pantalla lo cubre todo
-        (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f)
-        androidx.compose.animation.AnimatedVisibility(
-            visibleState = visible,
-            enter = androidx.compose.animation.slideInHorizontally { it },
-            exit = androidx.compose.animation.slideOutHorizontally { it }
-        ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background.copy(alpha = 1f)) {
+    PantallaCompleta(onCerrar = onCerrar) { cerrar ->
             Column(Modifier.verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                     BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver", onClick = cerrar)
@@ -709,8 +694,6 @@ internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
                     FilledTonalButton(onClick = { aplicar(estado.copy(ganancias = List(BANDAS_EQ_PRUEBA) { 0f })) }) { Text("Todo a 0") }
                 }
             }
-        }
-        }
     }
 }
 

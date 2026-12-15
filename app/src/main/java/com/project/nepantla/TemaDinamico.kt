@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
@@ -112,6 +114,7 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     }
 
     val fondoBase = base.background
+    CompositionLocalProvider(LocalFondoBase provides fondoBase) {
     MaterialTheme(
         colorScheme = esquema.copy(background = Color.Transparent),
         typography = MaterialTheme.typography,
@@ -126,11 +129,16 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
             contenido()
         }
     }
+    }
 }
+
+// Color de fondo real de la app (dentro de TemaDesdePortada el del tema es transparente).
+// Las pantallas que abren su propia ventana lo usan para pintar el mismo fondo difuminado.
+val LocalFondoBase = compositionLocalOf<Color?> { null }
 
 // Portada actual muy borrosa y oscurecida, con fundido al cambiar de canción
 @Composable
-private fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean) {
+internal fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean) {
     val context = LocalContext.current
     // Se conserva la portada anterior hasta que cargue la nueva (evita parpadeos)
     var portada by remember { mutableStateOf<ImageBitmap?>(null) }

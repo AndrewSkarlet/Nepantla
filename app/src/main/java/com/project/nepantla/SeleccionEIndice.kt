@@ -97,8 +97,10 @@ fun PanelSeleccion(
     onAgregarAFila: () -> Unit,
     todosFavoritos: Boolean,
     onFavoritos: () -> Unit,
-    onEliminar: () -> Unit,
-    modifier: Modifier = Modifier
+    // null: sin botón final. En una lista no se borran archivos: la etiqueta cambia a «Quitar de la lista»
+    onEliminar: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    etiquetaEliminar: ((Int) -> String)? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -199,26 +201,29 @@ fun PanelSeleccion(
                                 Modifier.weight(1f)
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        // Acción destructiva: rojo intenso
-                        Button(
-                            onClick = onEliminar,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                        ) {
-                            Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Eliminar $cantidad ${if (cantidad == 1) singular else plural}",
-                                maxLines = 1,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                        if (onEliminar != null) {
+                            Spacer(Modifier.height(12.dp))
+                            // Acción destructiva: rojo intenso
+                            Button(
+                                onClick = onEliminar,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    etiquetaEliminar?.invoke(cantidad) ?: "Eliminar $cantidad ${if (cantidad == 1) singular else plural}",
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
                         }
                     }
                 }

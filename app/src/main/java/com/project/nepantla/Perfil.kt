@@ -72,13 +72,7 @@ object PerfilUsuario {
 
     suspend fun guardarFoto(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
-            val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, limites) }
-            var muestra = 1
-            while (limites.outWidth / (muestra * 2) >= 512 && limites.outHeight / (muestra * 2) >= 512) muestra *= 2
-            val bmp = context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = muestra })
-            } ?: return@withContext false
+            val bmp = leerImagenOrientada(context, uri, 512) ?: return@withContext false
             archivoFoto(context).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
             withContext(Dispatchers.Main) { versionFoto++ }
             true

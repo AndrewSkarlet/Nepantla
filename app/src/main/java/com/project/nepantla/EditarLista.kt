@@ -1,5 +1,14 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.launch
 import android.content.Context
 import android.graphics.Bitmap
@@ -61,13 +70,7 @@ object PortadasListas {
 
     suspend fun guardar(context: Context, nombre: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
-            val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, limites) }
-            var muestra = 1
-            while (limites.outWidth / (muestra * 2) >= 1024 && limites.outHeight / (muestra * 2) >= 1024) muestra *= 2
-            val mapa = context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = muestra })
-            } ?: return@withContext false
+            val mapa = leerImagenOrientada(context, uri, 1024) ?: return@withContext false
             archivo(context, nombre).outputStream().use { mapa.compress(Bitmap.CompressFormat.JPEG, 90, it) }
             version++
             true
@@ -114,7 +117,11 @@ fun PantallaCompleta(onCerrar: () -> Unit, contenido: @Composable (cerrar: () ->
             enter = slideInHorizontally { it },
             exit = slideOutHorizontally { it }
         ) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background.copy(alpha = 1f)) {
+            // El mismo fondo que el resto de la app: la portada de lo que suena, difuminada
+            val base = LocalFondoBase.current ?: MaterialTheme.colorScheme.background.copy(alpha = 1f)
+            val estado = LocalEstadoReproductor.current
+            Box(Modifier.fillMaxSize().background(base)) {
+                FondoDifuminado(estado?.let { it.idPortada ?: it.idActual }, base, base.luminance() < 0.5f)
                 contenido(cerrar)
             }
         }
@@ -137,6 +144,18 @@ fun EditarLista(
     var imagenNueva by remember { mutableStateOf<Uri?>(null) }
     var quitarImagen by remember { mutableStateOf(false) }
     var eligiendo by remember { mutableStateOf(false) }
+    var orden by remember { mutableStateOf(colecciones.orden(nombre)) }
+    var eligiendoOrden by remember { mutableStateOf(false) }
+    val veces = remember { Historial.veces(context) }
+    val recientes = remember { Historial.recientes(context) }
+    val extras by produceState(emptyMap<Long, ExtrasCancion>(), orden, ids.size) {
+        value = if (orden.necesitaExtras) leerExtras(context, ids.toList()) else emptyMap()
+    }
+    val estadoLista = rememberLazyListState()
+    val alcance = rememberCoroutineScope()
+    var arrastrada by remember { mutableStateOf<Long?>(null) }
+    var desplazamiento by remember { mutableFloatStateOf(0f) }
+    val manual = orden == CriterioOrden.PERSONALIZADO
     val elegirImagen = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) { imagenNueva = uri; quitarImagen = false }
     }
@@ -144,9 +163,7 @@ fun EditarLista(
     val vista by produceState<ImageBitmap?>(null, imagenNueva, quitarImagen, propia) {
         value = when {
             imagenNueva != null -> withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openInputStream(imagenNueva!!)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 2 }) }
-                }.getOrNull()?.asImageBitmap()
+                runCatching { leerImagenOrientada(context, imagenNueva!!, 512) }.getOrNull()?.asImageBitmap()
             }
             quitarImagen -> null
             else -> propia
@@ -165,6 +182,7 @@ fun EditarLista(
                 PortadasListas.renombrar(context, nombre, nuevo)
             }
             colecciones.fijarLista(nuevo, ids.toList())
+            colecciones.fijarOrden(nuevo, orden)
             if (quitarImagen) PortadasListas.borrar(context, nuevo)
             imagenNueva?.let { uri ->
                 // La imagen se guarda en segundo plano; la lista ya quedó guardada
@@ -184,6 +202,7 @@ fun EditarLista(
                 Button(onClick = ::guardar) { Text("Guardar") }
             }
             LazyColumn(
+                state = estadoLista,
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier.weight(1f)
@@ -234,13 +253,91 @@ fun EditarLista(
                         }
                     }
                 }
-                val filas = ids.mapNotNull { id -> porId[id] }
-                items(filas, key = { it.id }) { c ->
-                    val i = filas.indexOf(c)
+                item {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth().clip(formaEnGrupo(i, filas.size)).background(colorTarjeta()).padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(colorTarjeta())
+                            .clickable { eligiendoOrden = true }
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
+                        Icon(painterResource(R.drawable.ic_sort), null)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Orden", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                orden.titulo + if (manual) " · arrastra ⠿ para acomodar" else " · ${orden.detalle}",
+                                style = MaterialTheme.typography.bodyMedium, maxLines = 2
+                            )
+                        }
+                        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                val enLista = ids.mapNotNull { id -> porId[id] }
+                val filas = if (manual) enLista else ordenarCanciones(enLista, orden, extras, veces, recientes)
+
+                // Cambia de lugar la canción que se arrastra cuando pasa por encima de otra
+                fun reordenar(id: Long) {
+                    val info = estadoLista.layoutInfo
+                    val actual = info.visibleItemsInfo.firstOrNull { it.key == id } ?: return
+                    val centro = actual.offset + actual.size / 2f + desplazamiento
+                    val destino = info.visibleItemsInfo.firstOrNull {
+                        it.key is Long && it.key != id && centro >= it.offset && centro <= it.offset + it.size
+                    }
+                    if (destino != null) {
+                        val de = ids.indexOf(id)
+                        val a = ids.indexOf(destino.key as Long)
+                        if (de >= 0 && a >= 0) {
+                            val nuevoOffset = if (destino.index > actual.index) destino.offset + destino.size - actual.size else destino.offset
+                            desplazamiento += actual.offset - nuevoOffset
+                            ids.add(a, ids.removeAt(de))
+                        }
+                    }
+                    // Cerca de un borde, la lista se desplaza sola
+                    when {
+                        centro < 140f -> alcance.launch { estadoLista.scrollBy(-26f) }
+                        centro > info.viewportEndOffset - 140f -> alcance.launch { estadoLista.scrollBy(26f) }
+                    }
+                }
+                items(filas, key = { it.id }) { c ->
+                    val i = filas.indexOf(c)
+                    val moviendo = arrastrada == c.id
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (moviendo) Modifier.zIndex(2f).graphicsLayer { translationY = desplazamiento; shadowElevation = 24f }
+                                else Modifier.animateItem()
+                            )
+                            .clip(formaEnGrupo(i, filas.size))
+                            .background(if (moviendo) MaterialTheme.colorScheme.surfaceContainerHighest else colorTarjeta())
+                            .padding(start = if (manual) 2.dp else 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                    ) {
+                        if (manual) {
+                            Icon(
+                                painterResource(R.drawable.ic_drag), "Arrastrar para acomodar",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .padding(10.dp)
+                                    .pointerInput(c.id) {
+                                        detectDragGestures(
+                                            onDragStart = { arrastrada = c.id; desplazamiento = 0f },
+                                            onDragEnd = { arrastrada = null; desplazamiento = 0f },
+                                            onDragCancel = { arrastrada = null; desplazamiento = 0f },
+                                            onDrag = { cambio, arrastre ->
+                                                cambio.consume()
+                                                desplazamiento += arrastre.y
+                                                reordenar(c.id)
+                                            }
+                                        )
+                                    }
+                            )
+                        }
                         Caratula(c.titulo, tamano = 48.dp, esquinas = 12.dp, id = c.id, resolucionMax = 144)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -255,6 +352,9 @@ fun EditarLista(
                 }
             }
         }
+    }
+    if (eligiendoOrden) {
+        HojaOrdenLista(actual = orden, subtitulo = titulo.ifBlank { nombre }, onElegir = { orden = it }, onCerrar = { eligiendoOrden = false })
     }
     if (eligiendo) {
         SelectorDeCanciones(porId.values.sortedBy { it.titulo.lowercase() }, ids.toSet(), onCerrar = { eligiendo = false }) { elegidas ->

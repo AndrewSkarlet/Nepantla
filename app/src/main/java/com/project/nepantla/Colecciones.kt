@@ -23,6 +23,17 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     var listas by mutableStateOf(cargarListas())
         private set
 
+    // Cómo se ordena cada lista (las que no aparecen usan el orden personalizado)
+    var ordenes by mutableStateOf(cargarOrdenes())
+        private set
+
+    fun orden(nombre: String): CriterioOrden = ordenes[nombre] ?: CriterioOrden.PERSONALIZADO
+
+    fun fijarOrden(nombre: String, criterio: CriterioOrden) {
+        ordenes = if (criterio == CriterioOrden.PERSONALIZADO) ordenes - nombre else ordenes + (nombre to criterio)
+        guardarOrdenes()
+    }
+
     // ---------- Favoritos ----------
 
     fun esFavorito(id: Long) = id in favoritos
@@ -55,6 +66,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     fun borrarLista(nombre: String) {
         listas = listas - nombre
         guardarListas()
+        fijarOrden(nombre, CriterioOrden.PERSONALIZADO)
     }
 
     // Cambia el nombre conservando su sitio entre las listas
@@ -63,6 +75,9 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         if (limpio.isEmpty() || (limpio != viejo && limpio in listas) || viejo !in listas) return false
         listas = listas.entries.associate { (if (it.key == viejo) limpio else it.key) to it.value }
         guardarListas()
+        val orden = orden(viejo)
+        fijarOrden(viejo, CriterioOrden.PERSONALIZADO)
+        fijarOrden(limpio, orden)
         return true
     }
 
@@ -93,6 +108,15 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         guardarListas()
     }
 
+    // Varias a la vez, con una sola escritura
+    fun quitarDeLista(nombre: String, ids: Collection<Long>) {
+        val actual = listas[nombre] ?: return
+        val fuera = ids.toHashSet()
+        if (actual.none { it in fuera }) return
+        listas = listas + (nombre to actual.filter { it !in fuera })
+        guardarListas()
+    }
+
     fun quitarDeLista(nombre: String, id: Long) {
         val actual = listas[nombre] ?: return
         listas = listas + (nombre to actual - id)
@@ -117,6 +141,22 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         } catch (e: Exception) {
             emptyMap()
         }
+    }
+
+    private fun cargarOrdenes(): Map<String, CriterioOrden> {
+        val texto = prefs.getString("ordenes", null) ?: return emptyMap()
+        return try {
+            val json = JSONObject(texto)
+            json.keys().asSequence().associateWith { CriterioOrden.deNombre(json.getString(it)) }
+        } catch (e: Exception) {
+            emptyMap()
+        }
+    }
+
+    private fun guardarOrdenes() {
+        val json = JSONObject()
+        ordenes.forEach { (nombre, criterio) -> json.put(nombre, criterio.name) }
+        prefs.edit().putString("ordenes", json.toString()).apply()
     }
 
     private fun guardarFavoritos() {
