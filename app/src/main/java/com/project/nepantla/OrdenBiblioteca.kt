@@ -1,0 +1,146 @@
+package com.project.nepantla
+
+import com.project.nepantla.artistas.Artista
+import com.project.nepantla.busqueda.Normalizacion
+
+// ---------- Orden de Álbumes, Canciones y Artistas en Biblioteca (sin Android) ----------
+
+enum class CriterioBiblioteca(
+    val titulo: String,
+    private val asc: String,     // qué significa «ascendente»; {x} = álbumes / canciones / artistas
+    private val desc: String,
+    val ascPorDefecto: Boolean,
+    val necesitaExtras: Boolean = false
+) {
+    AGREGADO("Añadidos recientemente", "Lo más antiguo primero", "Los últimos {x} incorporados primero", false),
+    TITULO("Título", "A–Z", "Z–A", true),
+    ARTISTA("Artista", "Agrupados alfabéticamente por artista", "Agrupados por artista, de Z a A", true),
+    ANIO("Año de lanzamiento", "Más antiguos primero", "Más recientes primero", false, true),
+    CANCIONES("Número de canciones", "Menor cantidad primero", "Mayor cantidad primero", false),
+    DURACION("Duración total", "Los más cortos primero", "Los más largos primero", false),
+    ULTIMA("Última reproducción", "Los escuchados hace más tiempo", "Los {x} escuchados recientemente", false),
+    REPRODUCCIONES("Reproducciones", "Los menos escuchados primero", "Los más escuchados primero", false);
+
+    fun detalle(ascendente: Boolean, plural: String) = (if (ascendente) asc else desc).replace("{x}", plural)
+
+    // Solo el título y el artista dan letras para el índice A–Z
+    val alfabetico: Boolean get() = this == TITULO || this == ARTISTA
+}
+
+data class OrdenBiblioteca(val criterio: CriterioBiblioteca = CriterioBiblioteca.TITULO, val ascendente: Boolean = true) {
+    val esPredeterminado: Boolean get() = criterio == CriterioBiblioteca.TITULO && ascendente
+
+    fun serializar() = "${criterio.name}:${if (ascendente) "asc" else "desc"}"
+
+    companion object {
+        fun deTexto(texto: String?): OrdenBiblioteca {
+            val partes = texto?.split(':') ?: return OrdenBiblioteca()
+            val c = CriterioBiblioteca.entries.firstOrNull { it.name == partes.getOrNull(0) } ?: return OrdenBiblioteca()
+            return OrdenBiblioteca(c, partes.getOrNull(1) != "desc")
+        }
+        fun alElegir(c: CriterioBiblioteca) = OrdenBiblioteca(c, c.ascPorDefecto)
+    }
+}
+
+// Qué criterios tiene cada sección
+fun criteriosDe(seccion: SeccionBiblioteca): List<CriterioBiblioteca> = when (seccion) {
+    SeccionBiblioteca.ALBUMES -> CriterioBiblioteca.entries
+    SeccionBiblioteca.CANCIONES -> listOf(
+        CriterioBiblioteca.TITULO, CriterioBiblioteca.ARTISTA, CriterioBiblioteca.AGREGADO, CriterioBiblioteca.ANIO,
+        CriterioBiblioteca.DURACION, CriterioBiblioteca.ULTIMA, CriterioBiblioteca.REPRODUCCIONES
+    )
+    SeccionBiblioteca.ARTISTAS -> listOf(
+        CriterioBiblioteca.TITULO, CriterioBiblioteca.AGREGADO, CriterioBiblioteca.CANCIONES,
+        CriterioBiblioteca.DURACION, CriterioBiblioteca.ULTIMA, CriterioBiblioteca.REPRODUCCIONES
+    )
+}
+
+fun pluralDe(seccion: SeccionBiblioteca) = when (seccion) {
+    SeccionBiblioteca.ALBUMES -> "álbumes"
+    SeccionBiblioteca.CANCIONES -> "canciones"
+    SeccionBiblioteca.ARTISTAS -> "artistas"
+}
+
+// Lo que se sabe de un elemento para ordenarlo
+class Metricas(
+    val titulo: String,
+    val artista: String,
+    val agregado: Long,        // segundos desde 1970
+    val anio: Int,             // 0 = no se sabe
+    val canciones: Int,
+    val duracionMs: Long,
+    val recencia: Int,         // 0 = nunca sonó; mayor = sonó más recientemente
+    val reproducciones: Int
+)
+
+private fun metricasDe(
+    ids: List<Long>, veces: Map<Long, Int>, recientes: List<Long>, extras: Map<Long, ExtrasCancion>
+): Triple<Int, Int, Int> {
+    var rep = 0
+    var mejor = 0
+    var anio = 0
+    for (id in ids) {
+        rep += veces[id] ?: 0
+        val pos = recientes.indexOf(id)
+        if (pos >= 0) mejor = maxOf(mejor, recientes.size - pos)
+        anio = maxOf(anio, extras[id]?.anio ?: 0)
+    }
+    return Triple(rep, mejor, anio)
+}
+
+fun metricasAlbum(g: GrupoAlbum, extras: Map<Long, ExtrasCancion>, veces: Map<Long, Int>, recientes: List<Long>): Metricas {
+    val (rep, rec, anio) = metricasDe(g.pistas.map { it.id }, veces, recientes, extras)
+    return Metricas(g.nombre, g.artista, g.pistas.maxOfOrNull { it.fechaAgregada } ?: 0L, anio,
+        g.pistas.size, g.pistas.sumOf { it.duracionMs }, rec, rep)
+}
+
+fun metricasCancion(c: Cancion, extras: Map<Long, ExtrasCancion>, veces: Map<Long, Int>, recientes: List<Long>): Metricas {
+    val (rep, rec, anio) = metricasDe(listOf(c.id), veces, recientes, extras)
+    return Metricas(c.titulo, c.artista, c.fechaAgregada, anio, 1, c.duracionMs, rec, rep)
+}
+
+fun metricasArtista(a: Artista, extras: Map<Long, ExtrasCancion>, veces: Map<Long, Int>, recientes: List<Long>): Metricas {
+    val (rep, rec, anio) = metricasDe(a.canciones.map { it.id }, veces, recientes, extras)
+    return Metricas(a.nombre, a.nombre, a.canciones.maxOfOrNull { it.fechaAgregada } ?: 0L, anio,
+        a.canciones.size, a.canciones.sumOf { it.duracionMs }, rec, rep)
+}
+
+// Orden estable. Lo que no tiene el dato (año 0, nunca sonó) va SIEMPRE al final, en cualquier dirección.
+// Desempates: título A–Z.
+fun <T> ordenarBiblioteca(items: List<T>, orden: OrdenBiblioteca, metricas: (T) -> Metricas): List<T> {
+    val m = items.map { it to metricas(it) }
+    val titulo = Comparator<Pair<T, Metricas>> { a, b ->
+        Normalizacion.normalizar(a.second.titulo).compareTo(Normalizacion.normalizar(b.second.titulo))
+    }
+    fun texto(sel: (Metricas) -> String) = Comparator<Pair<T, Metricas>> { a, b ->
+        val c = Normalizacion.normalizar(sel(a.second)).compareTo(Normalizacion.normalizar(sel(b.second)))
+        if (orden.ascendente) c else -c
+    }
+    fun numero(sel: (Metricas) -> Long, ausente: (Metricas) -> Boolean = { false }) = Comparator<Pair<T, Metricas>> { a, b ->
+        val x = ausente(a.second); val y = ausente(b.second)
+        when {
+            x && y -> 0
+            x -> 1
+            y -> -1
+            else -> sel(a.second).compareTo(sel(b.second)).let { if (orden.ascendente) it else -it }
+        }
+    }
+    val base: Comparator<Pair<T, Metricas>> = when (orden.criterio) {
+        CriterioBiblioteca.TITULO -> texto { it.titulo }
+        CriterioBiblioteca.ARTISTA -> texto { it.artista }
+        CriterioBiblioteca.AGREGADO -> numero({ it.agregado })
+        CriterioBiblioteca.ANIO -> numero({ it.anio.toLong() }, { it.anio <= 0 })
+        CriterioBiblioteca.CANCIONES -> numero({ it.canciones.toLong() })
+        CriterioBiblioteca.DURACION -> numero({ it.duracionMs })
+        CriterioBiblioteca.ULTIMA -> numero({ it.recencia.toLong() }, { it.recencia <= 0 })
+        CriterioBiblioteca.REPRODUCCIONES -> numero({ it.reproducciones.toLong() })
+    }
+    return m.sortedWith(base.then(titulo)).map { it.first }
+}
+
+// Texto que da la letra del índice A–Z para este orden (null = sin índice)
+fun textoDeIndice(orden: OrdenBiblioteca, m: Metricas): String? = when (orden.criterio) {
+    CriterioBiblioteca.TITULO -> m.titulo
+    CriterioBiblioteca.ARTISTA -> m.artista
+    else -> null
+}
