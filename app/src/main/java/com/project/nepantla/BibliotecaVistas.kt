@@ -215,23 +215,93 @@ fun ListaAlbumes(
     estadoLista: LazyListState = rememberLazyListState(),
     seleccion: SeleccionBiblioteca? = null
 ) {
+    // Mismo estilo que la lista de canciones: tarjetas pegadas, con esquinas grandes arriba y abajo
     LazyColumn(
         state = estadoLista,
         contentPadding = rellenoDeLista(fin = 0.dp, abajo = EspacioFinal),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
-            val (album, pistas) = grupo
+        itemsIndexed(albumes, key = { _, g -> "album_${g.clave}" }, contentType = { _, _ -> "album" }) { i, grupo ->
             val clave = claveAlbum(grupo.clave)
             val modo = seleccion?.activa == true
-            FilaGrupo(
-                album, pistas.first().artista, pistas.first().id, null,
+            FilaAlbumAgrupada(
+                grupo, posicion = i, total = albumes.size,
                 seleccionado = modo && seleccion?.contiene(clave) == true,
-                onLongClick = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
-            ) {
-                if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave)
-            }
+                onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave) },
+                onMantener = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
+            )
         }
+    }
+}
+
+// Una fila de álbum con el mismo diseño que FilaCancionAgrupada (tarjetas pegadas, esquinas por posición,
+// portada de 52 dp). Si suena una de sus pistas, se resalta con las barras que bailan.
+@Composable
+fun FilaAlbumAgrupada(
+    grupo: GrupoAlbum,
+    posicion: Int,
+    total: Int,
+    onClick: () -> Unit,
+    onMantener: (() -> Unit)?,
+    seleccionado: Boolean = false
+) {
+    val estado = LocalEstadoReproductor.current
+    val sonando by remember(grupo.clave, estado) { derivedStateOf { grupo.pistas.any { it.id == estado?.idActual } } }
+    val reproduciendo by remember(grupo.clave, estado) { derivedStateOf { sonando && estado?.reproduciendo == true } }
+    val colores = MaterialTheme.colorScheme
+    val grande = 26.dp
+    val chica = 6.dp
+    val forma = RoundedCornerShape(
+        topStart = if (posicion == 0) grande else chica, topEnd = if (posicion == 0) grande else chica,
+        bottomStart = if (posicion == total - 1) grande else chica, bottomEnd = if (posicion == total - 1) grande else chica
+    )
+    val fondo by animateColorAsState(
+        when {
+            seleccionado -> colores.secondaryContainer
+            sonando -> colores.primaryContainer
+            else -> colores.surfaceContainer
+        },
+        label = "fondoFilaAlbum"
+    )
+    val textoPrincipal = if (sonando) colores.onPrimaryContainer else colores.onSurface
+    val textoSecundario = if (sonando) colores.onPrimaryContainer.copy(alpha = 0.8f) else colores.onSurfaceVariant
+    val primera = grupo.pistas.first()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .presionable(onClick = onClick, escalaPresion = 0.97f, forma = forma, onLongClick = onMantener)
+            .background(fondo)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+    ) {
+        Box {
+            Caratula(grupo.nombre, tamano = 52.dp, esquinas = 12.dp, id = primera.id, resolucionMax = 144)
+            MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                grupo.nombre, color = textoPrincipal, style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${primera.artista} · ${textoPistas(grupo.pistas.size)}", color = textoSecundario,
+                style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
+        }
+        AnimatedVisibility(visible = sonando) {
+            BarrasEcualizador(
+                animando = reproduciendo, color = colores.onPrimaryContainer,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp).size(width = 18.dp, height = 18.dp)
+            )
+        }
+        Icon(
+            painterResource(R.drawable.ic_chevron_right), contentDescription = null,
+            tint = textoSecundario, modifier = Modifier.size(24.dp)
+        )
     }
 }
 
