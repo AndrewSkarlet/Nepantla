@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import com.project.nepantla.busqueda.Acceso
+import com.project.nepantla.busqueda.EstadoConsulta
+import com.project.nepantla.busqueda.CoordinadorBusqueda
 import com.project.nepantla.busqueda.local.ProveedorLocal
 import com.project.nepantla.busqueda.local.ListaBuscable
 import com.project.nepantla.busqueda.buscarSeguro
@@ -217,9 +220,10 @@ internal suspend fun buscarEnLocal(
 ): ResultadoBusqueda {
     val origen = listOf<Any>(canciones, albumes, artistas, listas)
     val biblioteca = BusquedaLocal.de(canciones, albumes, artistas)
-    val proveedor = ProveedorLocal(biblioteca.indice, { listas })
-    val respuesta = proveedor.buscarSeguro(Consulta(q, limite = LIMITE_RESULTADOS), TIEMPO_MAXIMO_BUSQUEDA_MS)
-    if (respuesta !is RespuestaProveedor.Exito) {
+    // Hoy solo está conectado el proveedor local; otros se añadirán a esta lista sin tocar nada más
+    val coordinador = CoordinadorBusqueda(ProveedorLocal(biblioteca.indice, { listas }), tiempoPorProveedorMs = TIEMPO_MAXIMO_BUSQUEDA_MS)
+    val federada = coordinador.buscar(Consulta(q, limite = LIMITE_RESULTADOS))
+    if (federada.estados.any { it is EstadoConsulta.Fallo && it.proveedorId == ProveedorLocal.ID }) {
         return ResultadoBusqueda(q, emptyList(), emptyList(), emptyList(), emptyList(), origen, fallo = true)
     }
     val porLista = listas.associateBy { it.clave }
@@ -227,7 +231,8 @@ internal suspend fun buscarEnLocal(
     val rAlbumes = ArrayList<GrupoAlbum>()
     val rCanciones = ArrayList<Cancion>()
     val rListas = ArrayList<ListaBuscable>()
-    for (r in respuesta.resultados) {
+    // La pantalla solo sabe abrir lo local; los resultados de otras fuentes se mostrarán cuando exista su interfaz
+    for (r in federada.resultados.filter { it.acceso is Acceso.Local }) {
         when (r.tipo) {
             TipoContenido.CANCION -> r.idOriginal.toLongOrNull()?.let { biblioteca.cancionPorId[it] }?.let { rCanciones += it }
             TipoContenido.ALBUM -> biblioteca.albumPorClave[r.idOriginal]?.let { rAlbumes += it }
@@ -326,11 +331,15 @@ fun ResultadosBusqueda(
             // Tocar abre la lista (tuya o automática); no reproduce
             val mostradas = rListas.take(5)
             itemsIndexed(mostradas, key = { _, l -> "li:" + l.clave }) { i, lista ->
+                // La misma portada que en Playlist: la imagen que le pusiste, o la de su primera canción
+                val propia = if (lista.automatica) null else rememberPortadaLista(lista.clave)
                 FilaTarjeta(
                     lista.titulo,
                     if (lista.automatica) "Lista automática · ${textoPistas(lista.cantidad)}" else "Lista · ${textoPistas(lista.cantidad)}",
-                    lista.idPortada, null, primera = i == 0, ultima = i == mostradas.lastIndex
-                ) { onAbrirLista(lista.clave) }
+                    lista.idPortada, null, primera = i == 0, ultima = i == mostradas.lastIndex,
+                    onClick = { onAbrirLista(lista.clave) },
+                    imagen = propia
+                )
                 if (i < mostradas.lastIndex) Spacer(Modifier.height(3.dp))
             }
         }
