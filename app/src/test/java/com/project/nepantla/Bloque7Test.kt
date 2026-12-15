@@ -51,31 +51,6 @@ class MedidorHiloPrincipalTest {
     }
 }
 
-class CalidadDirectaTest {
-    private fun perfil() = listOf(ReglaSalida.Perfil(ReglaSalida.PCM_32, listOf(352_800, 384_000), listOf(0xC)))
-
-    @Test
-    fun altaPorDefectoYViajaEnElPlan() {
-        val p = ReglaSalida.plan(perfil(), 48_000, ReglaSalida.AUDIFONOS_CABLE, ReglaSalida.FrecuenciaDirecta.FIJA_384)
-        assertEquals(ReglaSalida.Ruta.DIRECTA, p.ruta)
-        assertEquals(ReglaSalida.CalidadDirecta.ALTA, p.calidadDirecta)
-        assertEquals("ALTA", JSONObject(p.aJson()).getString("calidad_directa"))
-        val muy = p.copy(calidadDirecta = ReglaSalida.CalidadDirecta.MUY_ALTA)
-        assertEquals("MUY_ALTA", JSONObject(muy.aJson()).getString("calidad_directa"))
-        // Cambiarla reabre la salida directa (se oye otro filtro)
-        org.junit.Assert.assertFalse(p.mismaSalidaQue(muy))
-        assertEquals(ReglaSalida.CalidadDirecta.ALTA, ReglaSalida.CalidadDirecta.desdeClave(null))
-        assertEquals(ReglaSalida.CalidadDirecta.MUY_ALTA, ReglaSalida.CalidadDirecta.desdeClave("MUY_ALTA"))
-    }
-
-    @Test
-    fun enElMezcladorLaCalidadDirectaNoReabre() {
-        val p = ReglaSalida.plan(emptyList(), 48_000, ReglaSalida.ALTAVOZ, ReglaSalida.FrecuenciaDirecta.FIJA_384)
-        assertEquals(ReglaSalida.Ruta.MEZCLADOR, p.ruta)
-        org.junit.Assert.assertTrue(p.mismaSalidaQue(p.copy(calidadDirecta = ReglaSalida.CalidadDirecta.MUY_ALTA)))
-    }
-}
-
 // Punto 6: el título se incluye por defecto al exportar; solo se anonimizan los Bluetooth
 class ExportarInformeTest {
     private fun informe(conCancion: Boolean): InformeDiagnostico.Informe {
@@ -157,22 +132,6 @@ class PortadaCarpetaTest {
     }
 }
 
-// Perfil eficiente: siempre el mezclador, en el plan y en el JSON para Core
-class PerfilEficienteTest {
-    @Test
-    fun conAudifonosVaAlMezclador() {
-        val perfil = listOf(ReglaSalida.Perfil(ReglaSalida.PCM_32, listOf(352_800, 384_000), listOf(0xC)))
-        val calidad = ReglaSalida.plan(perfil, 48_000, ReglaSalida.AUDIFONOS_CABLE, ReglaSalida.FrecuenciaDirecta.FIJA_384)
-        assertEquals(ReglaSalida.Ruta.DIRECTA, calidad.ruta)
-        val eficiente = calidad.conPerfil(ReglaSalida.PerfilSalida.EFICIENTE)
-        assertEquals(ReglaSalida.Ruta.MEZCLADOR, eficiente.ruta)
-        assertEquals("EFICIENTE", JSONObject(eficiente.aJson()).getString("perfil"))
-        assertEquals("CALIDAD", JSONObject(calidad.conPerfil(ReglaSalida.PerfilSalida.CALIDAD).aJson()).getString("perfil"))
-        org.junit.Assert.assertFalse("cambiar de perfil reabre", calidad.mismaSalidaQue(eficiente))
-        assertEquals(ReglaSalida.PerfilSalida.CALIDAD, ReglaSalida.PerfilSalida.desdeClave(null))
-    }
-}
-
 // Pruebas de la #7.20: el mismo dispositivo vuelve antes de 30 s; play en el altavoz
 class ReconexionSalidaTest {
     @Test
@@ -231,7 +190,7 @@ class ReconexionSalidaTest {
 
     @Test
     fun elPlanLlevaElDispositivo() {
-        val p = ReglaSalida.plan(emptyList(), 48_000, ReglaSalida.USB_DIADEMA, ReglaSalida.FrecuenciaDirecta.FIJA_384)
+        val p = ReglaSalida.plan(48_000, ReglaSalida.USB_DIADEMA)
         val earpods = p.copy(dispositivoId = 255)
         assertEquals(255, JSONObject(earpods.aJson()).getInt("dispositivo_id"))
         org.junit.Assert.assertFalse("otro dispositivo reabre", earpods.mismaSalidaQue(p.copy(dispositivoId = 2)))

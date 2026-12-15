@@ -129,7 +129,7 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
 // ---------- Ruta de salida activa (0.12.0, bloque 3) ----------
 //
 // La escribe el reproductor con lo que informa Nepantla Core (foto «ruta_salida»).
-// null = no se sabe (ExoPlayer, o sin sesión de Core).
+// null = no se sabe (sin sesión de Core).
 object RutaSalidaActual {
     var texto by mutableStateOf<String?>(null)
         private set
@@ -150,7 +150,8 @@ object RutaSalidaActual {
     fun limpiar() { texto = null; replayGain = false; dispositivo = null }
 }
 
-// «Directa 384 kHz» / «Mezclador 48 kHz» (+ « · alterna» si Android rechazó la directa)
+// «Mezclador 48 kHz · Audífonos con cable». Desde 0.13.0 Core siempre sale por el mezclador;
+// «Directa» solo aparece en informes viejos.
 fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONulo("dispositivo")): String? {
     if (ruta == null) return null
     val nombre = when (ruta.optString("ruta")) {
@@ -162,21 +163,16 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
     return buildString {
         append(nombre)
         if (hz > 0) append(" ").append(textoKhz(hz))
-        if (ruta.optBoolean("alterna")) append(" · alterna")
         if (!dispositivo.isNullOrBlank()) append(" · ").append(dispositivo)
     }
 }
 
 // ---------- Ajustes del motor de audio ----------
 //
-// «Salida directa (prueba)» solo cambia el texto de la píldora cuando suena ExoPlayer:
-// con Nepantla Core la píldora muestra la ruta real (RutaSalidaActual).
+// La píldora del reproductor muestra la ruta real de Nepantla Core (RutaSalidaActual).
 object AjustesAudio {
     // Muestra la ruta de salida (BitPerfect…) en vez del formato del archivo
     var modoAvanzado by mutableStateOf(false)
-        private set
-    // true = sale directo al DAC sin remuestreo; false = pasa por el mezclador de Android
-    var salidaDirecta by mutableStateOf(false)
         private set
 
     // Portada del reproductor: false = normal (con fondo desenfocado), true = ligera
@@ -192,30 +188,14 @@ object AjustesAudio {
     var volumenVisible by mutableStateOf(true)
         private set
 
-    // Motor de reproducción de toda la app. Nepantla Core es el predeterminado;
-    // ExoPlayer (Media3) queda como alternativa. Si el motor no se pudo cargar,
-    // el servicio usa ExoPlayer aunque esto diga Nepantla.
-    var motor by mutableStateOf(MotorReproduccion.NEPANTLA)
-        private set
-    val motorNepantla: Boolean get() = motor == MotorReproduccion.NEPANTLA
-    // Motor que de verdad suena (el elegido, salvo que el nativo no esté)
-    val motorEfectivo: MotorReproduccion
-        get() = if (motor == MotorReproduccion.NEPANTLA && MotorNepantla.disponible) MotorReproduccion.NEPANTLA else MotorReproduccion.EXOPLAYER
+    // Sin la librería nativa no se puede reproducir (Nepantla Core es el único motor)
+    val motorNoDisponible: Boolean
+        get() = faltaMotor(MotorNepantla.disponible)
 
     // Remuestreo del motor Nepantla cuando reproduce para toda la app.
     // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR
-    // de calidad alta o muy alta (se elige en Ajustes).
+    // de calidad alta o muy alta (se elige en Ajustes) a la frecuencia del mezclador.
     var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
-        private set
-
-    // «Frecuencia en salida directa»: 384 kHz fijos (predeterminado) o por familia
-    var frecuenciaDirecta by mutableStateOf(ReglaSalida.FrecuenciaDirecta.FIJA_384)
-        private set
-    // Perfil de salida: calidad (predeterminado) o eficiente
-    var perfilSalida by mutableStateOf(ReglaSalida.PerfilSalida.CALIDAD)
-        private set
-    // Calidad de SoXR en la ruta directa (bloque 7): «alta» por defecto
-    var calidadDirecta by mutableStateOf(ReglaSalida.CalidadDirecta.ALTA)
         private set
 
     // ----- ReplayGain (bloque 4) -----
@@ -272,43 +252,10 @@ object AjustesAudio {
         alCambiarGanancia?.invoke()
     }
 
-    fun cambiarPerfilSalida(valor: ReglaSalida.PerfilSalida) {
-        if (valor == perfilSalida) return
-        perfilSalida = valor
-        prefs?.edit()?.putString(CLAVE_PERFIL_SALIDA, valor.clave)?.apply()
-        // Se vuelve a calcular el plan y se reabre en la misma posición
-        PropiedadesAudio.refrescar()
-    }
-
-    fun cambiarCalidadDirecta(valor: ReglaSalida.CalidadDirecta) {
-        if (valor == calidadDirecta) return
-        calidadDirecta = valor
-        prefs?.edit()?.putString(CLAVE_CALIDAD_DIRECTA, valor.clave)?.apply()
-        // Como la frecuencia: se vuelve a calcular el plan y, si cambió, se reabre donde va
-        PropiedadesAudio.refrescar()
-    }
-
-    fun cambiarFrecuenciaDirecta(valor: ReglaSalida.FrecuenciaDirecta) {
-        if (valor == frecuenciaDirecta) return
-        frecuenciaDirecta = valor
-        prefs?.edit()?.putString(CLAVE_FRECUENCIA_DIRECTA, valor.clave)?.apply()
-        // El reproductor vuelve a calcular el plan y, si cambió, reabre en la misma posición
-        PropiedadesAudio.refrescar()
-    }
-
     // Opciones de desarrollador (dan acceso al Laboratorio)
     var opcionesDesarrollador by mutableStateOf(false)
         private set
 
-    // El servicio de reproducción se registra aquí para cambiar de motor en vivo
-    var alCambiarMotor: (() -> Unit)? = null
-
-    fun cambiarMotor(valor: MotorReproduccion) {
-        if (valor == motor) return
-        motor = valor
-        prefs?.edit()?.putString(CLAVE_MOTOR, valor.clave)?.apply()
-        alCambiarMotor?.invoke()
-    }
 
 
     fun cambiarRemuestreo(config: MotorNepantla.ConfigRemuestreo) {
@@ -326,6 +273,27 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("opcionesDesarrollador", valor)?.apply()
     }
 
+    // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
+    // Perfil guardado (JSON v1, motor/ECUALIZADOR.md); "" = sin ecualizador. Solo lo aplica Core.
+    // Por ahora uno global; el EQ por canción o playlist elegirá cuál mandar sin cambiar el formato.
+    var perfilEcualizador by mutableStateOf("")
+        private set
+
+    // Lo valida el motor: si lo rechaza, no se guarda y se devuelve el error ({"error": …}).
+    // Sin motor (no cargó) se guarda igual para cuando esté. Devuelve la respuesta del motor.
+    fun cambiarEcualizador(perfil: String): org.json.JSONObject? {
+        val r = MotorNepantla.fijarEcualizador(perfil)
+        if (r?.has("error") == true) return r
+        perfilEcualizador = perfil
+        prefs?.edit()?.putString(CLAVE_ECUALIZADOR, perfil)?.apply()
+        return r
+    }
+
+    // Manda el perfil guardado al motor (al cargarse el motor o los ajustes; repetirlo no cambia nada)
+    fun aplicarEcualizador() {
+        if (prefs != null && perfilEcualizador.isNotEmpty()) MotorNepantla.fijarEcualizador(perfilEcualizador)
+    }
+
     private var prefs: SharedPreferences? = null
 
     fun iniciar(context: Context) {
@@ -333,19 +301,12 @@ object AjustesAudio {
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
         modoAvanzado = p.getBoolean("audioAvanzado", false)
-        salidaDirecta = p.getBoolean("salidaDirecta", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
-        // Clave nueva a propósito: la elección vieja (interruptor experimental, apagado
-        // por defecto) no se arrastra; ahora el predeterminado es Nepantla Core.
-        motor = MotorReproduccion.desdeClave(p.getString(CLAVE_MOTOR, null))
         remuestreo = soxrParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
         ))
-        frecuenciaDirecta = ReglaSalida.FrecuenciaDirecta.desdeClave(p.getString(CLAVE_FRECUENCIA_DIRECTA, null))
-        calidadDirecta = ReglaSalida.CalidadDirecta.desdeClave(p.getString(CLAVE_CALIDAD_DIRECTA, null))
-        perfilSalida = ReglaSalida.PerfilSalida.desdeClave(p.getString(CLAVE_PERFIL_SALIDA, null))
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
@@ -354,6 +315,8 @@ object AjustesAudio {
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
+        perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
+        aplicarEcualizador()
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo_v2"
@@ -368,16 +331,11 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("audioAvanzado", valor)?.apply()
     }
 
-    fun cambiarSalidaDirecta(valor: Boolean) {
-        salidaDirecta = valor
-        prefs?.edit()?.putBoolean("salidaDirecta", valor)?.apply()
-    }
-
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
         val inicio = if (modoAvanzado) {
-            // Con Nepantla Core, la ruta real; si no, el texto de prueba del interruptor
-            RutaSalidaActual.texto ?: if (salidaDirecta) "BitPerfect" else "BitPerfect × Mixed"
+            // La ruta real de Nepantla Core (antes de la primera foto del motor, el formato)
+            RutaSalidaActual.texto ?: info.formato.orEmpty()
         } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")
         return unirPildora(inicio, info.detalle, RutaSalidaActual.replayGain)
     }

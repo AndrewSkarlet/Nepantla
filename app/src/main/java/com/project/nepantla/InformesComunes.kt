@@ -31,24 +31,14 @@ object ContextoInforme {
     }
 
     fun datosAudio(context: Context) = JSONObject().apply {
-        val am = context.getSystemService(AudioManager::class.java)
         // Del caché: no se pregunta a Android en cada informe
         val mezclador = PropiedadesAudio.mezclador(context)
         put("frecuencia_salida_nativa", mezclador.hz ?: JSONObject.NULL)
         put("frames_por_bufer_nativo", mezclador.framesPorBufer ?: JSONObject.NULL)
         // Uso y contenido con que Android registró las reproducciones activas
         put("reproducciones_activas", JSONArray(UsoAndroid.reproducciones(context)))
-        put("dispositivos_salida", JSONArray().apply {
-            am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.forEach { d ->
-                put(JSONObject().apply {
-                    put("tipo", tipoDispositivo(d.type))
-                    put("nombre", nombreMostrado(d))
-                    put("frecuencias", JSONArray(d.sampleRates.toList()))
-                    put("canales", JSONArray(d.channelCounts.toList()))
-                    put("codificaciones", JSONArray(d.encodings.map(::nombreCodificacion)))
-                })
-            }
-        })
+        // La lista de salidas según AudioDeviceInfo ya no va (0.13.0): no sirve para decidir y la
+        // mide mejor la Sonda. Los informes viejos la traen y se siguen leyendo.
     }
 
     // Códigos AudioFormat.ENCODING_* → nombre
@@ -147,12 +137,64 @@ fun textoDbfs(v: Double?): String =
 fun textoMuestrasSaturadas(pista: JSONObject?, sesion: JSONObject?): String =
     "Pista: ${pista?.optLong("muestras_saturadas") ?: 0} · Sesión: ${sesion?.optLong("muestras_saturadas") ?: 0}"
 
-// Limitador suave (corrección 3): solo existe cuando Core remuestrea
+// Limitador suave: con remuestreo (corrección 3) o con el ecualizador (0.13.0)
 fun textoMuestrasLimitadas(pista: JSONObject?, sesion: JSONObject?): String {
-    if (pista == null || pista.isNull("limitador")) return "Sin limitador (no hay remuestreo)"
+    val enSesion = sesion?.optLong("muestras_limitadas") ?: 0
+    val pico = pista?.decimalONulo("pico_previo_dbfs")?.let { " · pico antes del limitador ${textoDbfs(it)}" } ?: ""
+    if (pista == null || pista.isNull("limitador")) {
+        // Esquema 3: el limitador del ecualizador no se marcaba en la pista, pero sí contaba
+        if (enSesion > 0) return "Pista: ${pista?.optLong("muestras_limitadas") ?: 0} · Sesión: $enSesion$pico"
+        return "Sin limitador (sin remuestreo ni ecualizador)"
+    }
     if (!pista.optBoolean("limitador")) return "Limitador apagado"
-    return "Pista: ${pista.optLong("muestras_limitadas")} · Sesión: ${sesion?.optLong("muestras_limitadas") ?: 0}" +
-        (pista.decimalONulo("pico_previo_dbfs")?.let { " · pico antes del limitador ${textoDbfs(it)}" } ?: "")
+    return "Pista: ${pista.optLong("muestras_limitadas")} · Sesión: $enSesion$pico"
+}
+
+// ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
+// `eq` = el bloque «ecualizador» del motor (null en informes del esquema 3 o sin salida abierta)
+
+private fun textoDb(v: Double): String = String.format(java.util.Locale.US, "%+.2f dB", v).replace('-', '−')
+
+fun lineasEcualizador(eq: JSONObject?): List<String> {
+    if (eq == null) return listOf("No informado (informe anterior al esquema 4, o sin salida abierta)")
+    if (!eq.optBoolean("activo")) return listOf("Apagado")
+    if (eq.optBoolean("plano")) return listOf("Plano: Core lo salta (las muestras salen intactas)")
+    val modo = if (eq.optString("modo") == "GRAFICO") "gráfico" else "paramétrico"
+    val lineas = mutableListOf(
+        "Activo · modo $modo · ${eq.optInt("bandas")} bandas" + if (eq.optBoolean("en_fundido")) " · en fundido" else "",
+        "Preamp efectivo ${eq.decimalONulo("preamp_db")?.let(::textoDb) ?: "desconocido"} · headroom automático: " +
+            (if (eq.optBoolean("preamp_automatico")) "sí" else "no (manual)") +
+            " · pico de la respuesta ${eq.decimalONulo("pico_db")?.let(::textoDb) ?: "desconocido"}"
+    )
+    // Esquema 4 con #2.14: el preamp adaptativo (masters recortados) y de dónde vino
+    eq.decimalONulo("preamp_adaptativo_db")?.let { db ->
+        val origen = when (eq.optString("preamp_adaptativo_origen")) {
+            "MEDICION" -> "medido en esta pista"
+            "MEMORIA" -> "de memoria (canción + perfil)"
+            else -> "sin cambios"
+        }
+        lineas += "Preamp adaptativo ${textoDb(db)} ($origen) · total ${eq.decimalONulo("preamp_total_db")?.let(::textoDb) ?: "desconocido"}"
+    }
+    eq.optJSONArray("detalle")?.let { d ->
+        val bandas = (0 until d.length()).map { i ->
+            val b = d.getJSONObject(i)
+            val q = b.decimalONulo("pendiente")?.let { "S ${String.format(java.util.Locale.US, "%.2f", it)}" }
+                ?: "Q ${String.format(java.util.Locale.US, "%.2f", b.optDouble("q"))}"
+            val g = b.optDouble("ganancia_db")
+            "${b.optString("tipo")} ${b.optDouble("frecuencia_hz").let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() }} Hz $q" +
+                if (b.optString("tipo") in setOf("PICO", "SHELF_BAJO", "SHELF_ALTO")) " ${textoDb(g)}" else ""
+        }
+        if (bandas.isNotEmpty()) lineas += "Perfil: " + bandas.joinToString("; ")
+    }
+    return lineas
+}
+
+// «bit_perfecta» del informe del motor (esquema 4): sin remuestreo del motor y sin ecualizador
+fun textoBitPerfecta(motor: JSONObject?): String = when {
+    motor == null || !motor.has("bit_perfecta") -> "no informado (informe anterior al esquema 4)"
+    motor.isNull("bit_perfecta") -> "desconocido"
+    motor.optBoolean("bit_perfecta") -> "sí (sin remuestreo del motor ni ecualizador)"
+    else -> "no (remuestreo del motor o ecualizador)"
 }
 
 // «−3.0 dB antes de SoXR (pedido −3.0)» o, si ReplayGain ya baja, lo que falta
@@ -167,8 +209,16 @@ fun textoPicoSalida(pista: JSONObject?, sesion: JSONObject?): String =
     "Pista: ${textoDbfs(pista?.decimalONulo("pico_dbfs"))} · Sesión: ${textoDbfs(sesion?.decimalONulo("pico_dbfs"))}"
 
 // Con remuestreo el pico es el que sale de SoXR (con el margen); sin él, el del archivo
-fun etiquetaPicoSalida(pista: JSONObject?): String =
-    if (pista?.optString("estado") == "ACTIVO") "Pico tras remuestreo" else "Pico (sin remuestreo)"
+fun etiquetaPicoSalida(pista: JSONObject?, ecualizador: JSONObject? = null): String {
+    val eq = ecualizador?.optBoolean("activo") == true && !ecualizador.optBoolean("plano")
+    val remuestreo = pista?.optString("estado") == "ACTIVO"
+    return when {
+        remuestreo && eq -> "Pico tras remuestreo y ecualizador"
+        eq -> "Pico tras el ecualizador"
+        remuestreo -> "Pico tras remuestreo"
+        else -> "Pico (sin remuestreo)"
+    }
+}
 
 // ---------- Privacidad de los nombres de dispositivos (0.12.0, corrección 5) ----------
 //

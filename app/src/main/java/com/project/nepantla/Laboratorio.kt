@@ -49,11 +49,11 @@ import java.util.Locale
 
 // ---------- Laboratorio del motor: consola de diagnóstico ----------
 //
-// Prueba el motor Nepantla con la canción actual (ExoPlayer se pausa, no se
+// Prueba el motor Nepantla con la canción actual (el reproductor se pausa, no se
 // modifica) y muestra en vivo qué pasa en cada etapa del pipeline.
 // Lo que el motor no sabe se muestra como "Desconocido", nunca como 0.
 
-private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Salida directa", "Eventos", "Historial")
+private val PESTANAS = listOf("Resumen", "Pipeline", "Rendimiento", "Formatos", "Eventos", "Historial")
 private val NIVELES = listOf("RASTREO", "DEPURACION", "INFO", "ADVERTENCIA", "ERROR")
 private val NOMBRE_NIVEL = mapOf(
     "RASTREO" to "Rastreo", "DEPURACION" to "Depuración", "INFO" to "Info",
@@ -106,7 +106,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val cancion = archivoAbierto ?: cancionReproductor
 
     var backend by rememberSaveable { mutableStateOf(MotorNepantla.Backend.AAUDIO) }
-    var exclusivo by rememberSaveable { mutableStateOf(false) }
     var tipoRem by rememberSaveable { mutableStateOf(MotorNepantla.TipoRemuestreo.NINGUNO) }
     var calidadRem by rememberSaveable { mutableStateOf(MotorNepantla.CalidadSoxr.MUY_ALTA) }
     var faseRem by rememberSaveable { mutableStateOf(MotorNepantla.FaseSoxr.LINEAL) }
@@ -123,10 +122,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     // Sesión que lanzó el Laboratorio (al salir solo se detiene esa, no la del reproductor)
     var sesionLab by remember { mutableLongStateOf(-1L) }
     val eventos = remember { mutableStateListOf<JSONObject>() }
-    // Frecuencia de la canción actual (la familia 44.1/48 del detector de salida)
-    val frecuenciaCancion by produceState<Int?>(null, cancion?.id) {
-        value = cancion?.let { runCatching { infoDeAudio(context, it.id)?.tasaHz }.getOrNull() }
-    }
     var ultimoEvento by remember { mutableLongStateOf(0L) }
     val historiaBufer = remember { mutableStateListOf<Float>() }
     val historiaRtf = remember { mutableStateListOf<Float>() }
@@ -142,29 +137,25 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     }
     // Lanza una prueba con la canción del reproductor o con un archivo abierto a mano
     fun probar(c: Cancion) {
-        acciones?.pausar() // Que ExoPlayer no suene encima
+        acciones?.pausar() // Que el reproductor no suene encima
         historiaBufer.clear(); historiaRtf.clear(); historiaFaltantes.clear()
         val anterior = cancionSesion
         cancionSesion = c
         alcance.launch {
             errorInicio = withContext(Dispatchers.IO) {
                 // Si había una prueba a medias, su informe se guarda antes de reiniciar
-                ExperimentoSalida.detener()
                 MotorNepantla.detener()
                 if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
                 // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
                 val plan = if (backend == MotorNepantla.Backend.AAUDIO)
-                    runCatching { DetectorSalida.plan(context, AjustesAudio.frecuenciaDirecta).aJson() }.getOrDefault("")
+                    runCatching { DetectorSalida.plan(context).aJson() }.getOrDefault("")
                 else ""
-                MotorNepantla.reproducir(context, c, backend, exclusivo, configRem, plan,
+                MotorNepantla.reproducir(context, c, backend, configRem, plan,
                     ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
                     .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
             }
         }
     }
-    // Experimento de salida (propuesta o manual): un solo flujo, que la barra pausa y detiene
-    var experimento by remember { mutableStateOf<JSONObject?>(null) }
-
     // Consulta al motor 4 veces por segundo (el motor responde con una foto atómica)
     LaunchedEffect(Unit) {
         while (true) {
@@ -172,12 +163,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 MotorNepantla.estado() to MotorNepantla.eventos(ultimoEvento)
             }
             foto = f
-            val exp = withContext(Dispatchers.Default) { ExperimentoSalida.estado(context) }
-            experimento = exp
-            // Seguridad: el tono no suena para siempre si uno se olvida
-            if ((exp?.optDouble("segundos") ?: 0.0) > ExperimentoSalida.SEGUNDOS_MAXIMOS) {
-                withContext(Dispatchers.IO) { ExperimentoSalida.detener() }
-            }
             for (i in 0 until nuevos.length()) nuevos.optJSONObject(i)?.let { e ->
                 eventos.add(e)
                 ultimoEvento = maxOf(ultimoEvento, e.optLong("id"))
@@ -206,7 +191,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
             val c = cancionSesion
             val propia = sesionLab
             Thread {
-                ExperimentoSalida.detener()
                 MotorNepantla.detenerSi(propia)
                 if (propia >= 0) HistorialMotor.guardarSiFalta(context.applicationContext, c)
             }.start()
@@ -216,10 +200,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     val estadoMotor = foto?.optString("estado") ?: "INACTIVO"
     val activo = estadoMotor in ESTADOS_ACTIVOS
     val pausado = estadoMotor == "EN_PAUSA"
-    // La barra controla lo que esté sonando: el experimento si lo hay, si no la prueba del motor
-    val experimentoActivo = experimento != null
-    val hayFlujo = activo || experimentoActivo
-    val enPausa = if (experimentoActivo) experimento?.optBoolean("pausado") == true else pausado
 
     // Colores fijos del sistema (Material You de Android), no los de la portada:
     // el tema de la portada usa superficies transparentes y aquí se leen datos
@@ -262,7 +242,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             Spacer(Modifier.height(14.dp))
                             Controles(
                                 backend = backend, onBackend = { backend = it },
-                                exclusivo = exclusivo, onExclusivo = { exclusivo = it },
                                 activo = activo
                             )
                             Spacer(Modifier.height(14.dp))
@@ -280,6 +259,8 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             Spacer(Modifier.height(14.dp))
                             ArchivosDePrueba()
                             Spacer(Modifier.height(14.dp))
+                            PruebasEcualizador(foto)
+                            Spacer(Modifier.height(14.dp))
                             ControlesRemuestreo(
                                 config = configRem,
                                 onTipo = { tipoRem = it }, onCalidad = { calidadRem = it }, onFase = { faseRem = it },
@@ -294,17 +275,7 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                             Spacer(Modifier.height(14.dp))
                             FormatosBiblioteca()
                         }
-                        4 -> Desplazable {
-                            PestanaSalidaDirecta(
-                                frecuenciaArchivo = frecuenciaCancion,
-                                vivo = experimento,
-                                antesDeProbar = { acciones?.pausar() }, // Que el reproductor no suene encima
-                                // Fuera del hilo principal y antes de abrir: cualquier sesión de Core (también
-                                // la del reproductor en pausa, que puede tener ocupada la salida directa)
-                                detenerLoQueSuena = { MotorNepantla.detener() }
-                            )
-                        }
-                        5 -> Eventos(eventos, onLimpiar = { eventos.clear() })
+                        4 -> Eventos(eventos, onLimpiar = { eventos.clear() })
                         else -> Historial(versionHistorial, onAbrir = { informeAbierto = it }, onCambio = { versionHistorial++ })
                     }
                 }
@@ -328,26 +299,16 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                         Text(if (activo) "Reiniciar" else "Probar")
                     }
                     FilledTonalIconButton(
-                        enabled = hayFlujo,
-                        onClick = {
-                            if (experimentoActivo) alcance.launch(Dispatchers.IO) { ExperimentoSalida.pausar(!enPausa) }
-                            else MotorNepantla.pausar(!pausado)
-                        },
+                        enabled = activo,
+                        onClick = { MotorNepantla.pausar(!pausado) },
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.size(52.dp)
                     ) {
-                        Icon(painterResource(if (enPausa) R.drawable.ic_play else R.drawable.ic_pause), if (enPausa) "Reanudar" else "Pausa")
+                        Icon(painterResource(if (pausado) R.drawable.ic_play else R.drawable.ic_pause), if (pausado) "Reanudar" else "Pausa")
                     }
                     FilledTonalButton(
-                        enabled = hayFlujo,
-                        onClick = {
-                            if (experimentoActivo) ExperimentoSalida.anotar("DETENER", JSONObject().put("pedido_por", "BARRA"))
-                            val motorActivo = activo
-                            alcance.launch(Dispatchers.IO) {
-                                ExperimentoSalida.detener()
-                                if (motorActivo) MotorNepantla.detener() // como antes hacía la X
-                            }
-                        },
+                        enabled = activo,
+                        onClick = { alcance.launch(Dispatchers.IO) { MotorNepantla.detener() } },
                         shape = RoundedCornerShape(16.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp),
                         modifier = Modifier.height(52.dp)
@@ -478,8 +439,6 @@ private fun BotonCopiar(texto: String, contenido: String, anonimizar: Boolean = 
 private fun Controles(
     backend: MotorNepantla.Backend,
     onBackend: (MotorNepantla.Backend) -> Unit,
-    exclusivo: Boolean,
-    onExclusivo: (Boolean) -> Unit,
     activo: Boolean
 ) {
     Text("Salida de audio", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
@@ -499,23 +458,6 @@ private fun Controles(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(start = 6.dp, top = 6.dp)
     )
-    if (backend == MotorNepantla.Backend.AAUDIO) {
-        Row(
-            Modifier
-                .padding(top = 10.dp)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colorTarjeta())
-                .padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Pedir modo exclusivo", style = MaterialTheme.typography.bodyLarge)
-                Text("Android puede negarlo; el informe dirá qué concedió", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Switch(checked = exclusivo, onCheckedChange = onExclusivo)
-        }
-    }
 }
 
 // Laboratorio › Abrir archivo (bloque 5b): cualquier archivo con el selector de Android,
@@ -579,6 +521,176 @@ private fun ArchivosDePrueba() {
     if (trabajando) Text("Creando…", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
     resultado?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+    }
+}
+
+// ---------- Ecualizador v1: perfiles de prueba (0.13.0, bloque 2) ----------
+// Mientras no exista la pantalla del EQ. Se guardan como el perfil de la app y aplican a todo lo
+// que suene con Core (el reproductor y el Laboratorio).
+private val PERFILES_PRUEBA_EQ = listOf(
+    "Plano" to """{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}""",
+    "+6 dB graves" to """{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}""",
+    "Corte en medios" to """{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}""",
+    "Paso alto 200 Hz" to """{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PASO_ALTO","frecuencia_hz":200,"q":0.7071}]}}""",
+    "Sin EQ" to ""
+)
+
+private fun textoRespuestaEq(r: JSONObject?): String {
+    if (r == null) return "Sin motor: el perfil se guardó para cuando Core esté disponible"
+    r.optJSONObject("error")?.let { return "Error ${it.optString("codigo")}: ${it.optString("mensaje")}" }
+    val e = r.optJSONObject("ecualizador") ?: return "Aplicado"
+    return when {
+        !e.optBoolean("activo") -> "Sin ecualizador"
+        e.optBoolean("plano") -> "Plano: Core se salta el EQ (las muestras salen intactas)"
+        else -> "Aplicado: ${e.optString("modo").lowercase()}, preamp ${numero(e.optDouble("preamp_db"), 1, " dB")} " +
+            "(${if (e.optBoolean("preamp_automatico")) "automático" else "manual"}), pico de la respuesta ${numero(e.optDouble("pico_db"), 1, " dB")}"
+    }
+}
+
+@Composable
+private fun PruebasEcualizador(foto: JSONObject?) {
+    var resultado by remember { mutableStateOf<String?>(null) }
+    var pantalla by remember { mutableStateOf(false) }
+    var deslizadores by remember { mutableStateOf(false) }
+    if (deslizadores) PantallaEqPrueba(onCerrar = { deslizadores = false; pantalla = false })
+    // Encendido: se renueva el aviso cada 10 s (en el motor vale 30 s; si la app muere, vuelve solo a 1 s)
+    LaunchedEffect(pantalla) {
+        if (pantalla) {
+            while (true) {
+                MotorNepantla.pantallaEcualizador(true)
+                delay(10_000)
+            }
+        } else {
+            MotorNepantla.pantallaEcualizador(false)
+        }
+    }
+    // Al cerrar el Laboratorio el aviso se retira
+    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
+    Text("Ecualizador (prueba)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 4.dp))
+    Text(
+        "Perfiles fijos del Ecualizador v1 mientras no exista su pantalla. Se aplican a lo que suena con Nepantla Core (también el reproductor) y quedan guardados.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 6.dp, bottom = 8.dp)
+    )
+    FilledTonalButton(
+        enabled = MotorNepantla.disponible,
+        onClick = { deslizadores = true },
+        modifier = Modifier.padding(bottom = 8.dp)
+    ) { Text("Abrir ecualizador de prueba (10 bandas)") }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PERFILES_PRUEBA_EQ.forEach { (nombre, perfil) ->
+            FilledTonalButton(
+                enabled = MotorNepantla.disponible,
+                onClick = { resultado = textoRespuestaEq(AjustesAudio.cambiarEcualizador(perfil)) }
+            ) { Text(nombre) }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 6.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Pantalla del EQ abierta", style = MaterialTheme.typography.bodyMedium)
+            Text(
+                "Búfer bajo (200 ms; 400 con APE y DSD) para que un cambio se oiga pronto" +
+                    (foto?.takeIf { it.has("bufer_objetivo_ms") }?.let { " · ahora: ${it.optLong("bufer_objetivo_ms")} ms" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(checked = pantalla, enabled = MotorNepantla.disponible, onCheckedChange = { pantalla = it })
+    }
+    resultado?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 6.dp, top = 6.dp))
+    }
+}
+
+// Pantalla temporal del ecualizador (solo pruebas, no es el diseño final): 10 deslizadores de
+// ±12 dB, preamp manual, headroom automático, encendido, y en vivo el preamp efectivo y el pico
+// que calcula Core. Mientras está abierta avisa «pantalla del EQ abierta» (búfer bajo).
+// También la abre la opción «Ecualizador» del reproductor hasta que exista la pantalla final.
+@Composable
+internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
+    var estado by remember { mutableStateOf(EstadoEqPrueba.desdePerfil(AjustesAudio.perfilEcualizador)) }
+    var respuesta by remember { mutableStateOf<JSONObject?>(null) }
+    // Al abrir: aviso renovado cada 10 s (en el motor vale 30 s); al cerrar se retira
+    LaunchedEffect(Unit) {
+        // El resumen del perfil guardado (volver a mandarlo no cambia lo que suena)
+        respuesta = MotorNepantla.fijarEcualizador(AjustesAudio.perfilEcualizador)
+        while (true) {
+            MotorNepantla.pantallaEcualizador(true)
+            delay(10_000)
+        }
+    }
+    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
+    fun aplicar(nuevo: EstadoEqPrueba) {
+        estado = nuevo
+        respuesta = AjustesAudio.cambiarEcualizador(nuevo.aPerfil())
+    }
+    Dialog(onDismissRequest = onCerrar, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth(0.95f).fillMaxHeight(0.92f), shape = RoundedCornerShape(28.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Text("Ecualizador (prueba)", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "Pantalla temporal para probar Core, no el diseño final. Mientras está abierta el búfer del motor baja a 200 ms.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                // En vivo: lo que calculó Core con el último cambio
+                val eq = respuesta?.optJSONObject("ecualizador")
+                val error = respuesta?.optJSONObject("error")
+                Text(
+                    when {
+                        respuesta == null -> "Sin motor"
+                        error != null -> "Error ${error.optString("codigo")}: ${error.optString("mensaje")}"
+                        eq == null || !eq.optBoolean("activo") -> "Apagado"
+                        eq.optBoolean("plano") -> "Plano: Core lo salta (muestras intactas)"
+                        else -> "Preamp efectivo ${textoDbEq(eq.decimalONulo("preamp_db"))} · pico calculado ${textoDbEq(eq.decimalONulo("pico_db"))}" +
+                            (eq.decimalONulo("preamp_adaptativo_db")?.takeIf { it < 0.0 }?.let { " · adaptativo ${textoDbEq(it)}" } ?: "")
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Encendido", Modifier.weight(1f))
+                    Switch(checked = estado.activo, onCheckedChange = { aplicar(estado.copy(activo = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Headroom automático", Modifier.weight(1f))
+                    Switch(checked = estado.headroomAutomatico, onCheckedChange = { aplicar(estado.copy(headroomAutomatico = it)) })
+                }
+                Text(
+                    "Preamp manual ${textoDbEq(estado.preampDb.toDouble())}" + if (estado.headroomAutomatico) " (sin usar: automático)" else "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                Slider(
+                    value = estado.preampDb,
+                    onValueChange = { aplicar(estado.copy(preampDb = EstadoEqPrueba.redondearMedio(it))) },
+                    valueRange = PREAMP_EQ_MIN_DB..PREAMP_EQ_MAX_DB,
+                    enabled = !estado.headroomAutomatico
+                )
+                CENTROS_EQ_PRUEBA.forEachIndexed { i, nombre ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("$nombre Hz", style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(56.dp))
+                        Slider(
+                            value = estado.ganancias[i],
+                            onValueChange = { v ->
+                                aplicar(estado.copy(ganancias = estado.ganancias.toMutableList().also { it[i] = EstadoEqPrueba.redondearMedio(v) }))
+                            },
+                            valueRange = -GANANCIA_EQ_PRUEBA_DB..GANANCIA_EQ_PRUEBA_DB,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(textoDbEq(estado.ganancias[i].toDouble()), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(76.dp))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { aplicar(estado.copy(ganancias = List(BANDAS_EQ_PRUEBA) { 0f })) }) { Text("Todo a 0") }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = onCerrar) { Text("Cerrar") }
+                }
+            }
+        }
     }
 }
 
@@ -830,8 +942,7 @@ private fun Formatos(foto: JSONObject?) {
         "Ráfaga" to salida.t("frames_por_rafaga", " frames"),
         "Capacidad" to salida.t("capacidad_bufer_frames", " frames"),
         "Latencia estimada" to numero(salida?.decimalONulo("latencia_estimada_ms"), 1, " ms"),
-        "Dispositivo" to "${nombreSalida(foto)} (id ${salida.t("dispositivo_id")})",
-        "MMAP" to (salida?.let { if (it.isNull("mmap_en_uso")) "No consultable (API pública)" else if (it.optBoolean("mmap_en_uso")) "Sí" else "No" } ?: DESCONOCIDO)
+        "Dispositivo" to "${nombreSalida(foto)} (id ${salida.t("dispositivo_id")})"
     ))
     Filas("Android", listOf(
         "Mezclador (sondeo)" to hz(salida, "frecuencia_mezclador_sondeo"),

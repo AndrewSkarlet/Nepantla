@@ -1,5 +1,9 @@
 # Salida directa en Android 14: qué puede pedir una app sin root
 
+> **Retirada en 0.13.0 (punto D).** Nepantla Core ya no usa la ruta directa: la Sonda mostró que en el
+> LG G8 el DAC recibe 16 bits / 48 kHz igual, y el Moto no tiene salidas directas PCM. Este documento
+> queda como historia de la investigación (ver `docs/Propuesta-ModosSalida-0.13.0.md`).
+
 Investigación del bloque 2 de Nepantla 0.12.0. Fuentes: código de AOSP en la etiqueta
 `android-14.0.0_r1` (enlaces al final) y los dumps de `docs/DumpsAudio/` (índice por versión en su `LEEME.md`).
 

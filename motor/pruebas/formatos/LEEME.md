@@ -12,3 +12,9 @@
 - `../tono_ac3.mka`: AC-3 (códec que Core no decodifica) para la prueba de error.
 - `ape_extra.ape` (Extra High, c4000) y `ape_insane.ape` (Insane, c5000) con sus referencias
   `*_ref.wav`: del mismo repositorio de `ape-decoder`.
+- `aac_lc.m4a`, `aac_lc.aac` (ADTS) y `aac_lc_22050.aac`: AAC-LC hecho con ffmpeg desde `fuente16.wav`
+  (0.13.0): Core los sigue leyendo completos.
+- `he_aac_implicito.aac`: HE-AAC con señalización implícita armado a mano (no hay codificador HE-AAC en
+  ffmpeg sin libfdk): encabezado ADTS de AAC-LC a 22,05 kHz y, en cada trama, un CPE en silencio seguido de
+  `ID_FIL` con `EXT_SBR_DATA` e `ID_END`, como lo arma un codificador. ffprobe lo ve como `HE-AAC` a 44,1 kHz.
+  Core debe rechazarlo al abrir («Formato aún no compatible: HE-AAC»).

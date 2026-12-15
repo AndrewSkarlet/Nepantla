@@ -16,7 +16,6 @@ use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
 
 pub mod codigos;
-pub mod liberacion;
 pub mod plan;
 #[cfg(target_os = "android")]
 pub mod aaudio_ffi;
@@ -217,8 +216,6 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
 pub struct Peticion {
     pub frecuencia: u32,
     pub canales: u16,
-    /// Solo AAudio: pedir modo exclusivo (Android puede negarlo)
-    pub exclusivo: bool,
     /// Solo AAudio: AAUDIO_PERFORMANCE_MODE_* (lo decide el plan de salida)
     pub rendimiento: i32,
     /// Solo AAudio: AAUDIO_FORMAT_PCM_I32 (siempre) o I16 (perfil eficiente)
@@ -228,7 +225,7 @@ pub struct Peticion {
 }
 
 /// Lo que debe coincidir para reutilizar un flujo abierto (corrección 2 de 0.12.0):
-/// frecuencia, formato y dispositivo (más canales, rendimiento y modo, que también
+/// frecuencia, formato y dispositivo (más canales y rendimiento, que también
 /// cambian la salida de Android). El dispositivo cuenta por generación: cada cambio de
 /// dispositivo (la app vuelve a detectar y sondea) descarta el flujo estacionado.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -237,23 +234,21 @@ pub struct ClaveFlujo {
     pub canales: u16,
     pub formato: i32,
     pub rendimiento: i32,
-    pub exclusivo: bool,
     /// Dispositivo de Android al que debe ir (del plan). Sin saberlo no se reutiliza.
     pub dispositivo: Option<i32>,
 }
 
 impl ClaveFlujo {
     pub fn de(p: &Peticion) -> Self {
-        Self { frecuencia: p.frecuencia, canales: p.canales, formato: p.formato, rendimiento: p.rendimiento, exclusivo: p.exclusivo, dispositivo: p.dispositivo }
+        Self { frecuencia: p.frecuencia, canales: p.canales, formato: p.formato, rendimiento: p.rendimiento, dispositivo: p.dispositivo }
     }
 
     /// ¿Un flujo abierto con `self`, cuyo dispositivo real es `real`, sirve para `pedida`?
-    /// Misma frecuencia, canales, formato, rendimiento y modo (el perfil queda en formato y
-    /// rendimiento), y el dispositivo que pide el plan es el del flujo. Un flujo directo de
+    /// Misma frecuencia, canales, formato y rendimiento, y el dispositivo que pide el plan es el del flujo. Un flujo directo de
     /// audífonos nunca sirve para el altavoz.
     pub fn sirve_para(&self, pedida: &ClaveFlujo, real: Option<i32>) -> bool {
         self.frecuencia == pedida.frecuencia && self.canales == pedida.canales && self.formato == pedida.formato
-            && self.rendimiento == pedida.rendimiento && self.exclusivo == pedida.exclusivo
+            && self.rendimiento == pedida.rendimiento
             && pedida.dispositivo.is_some() && pedida.dispositivo == self.dispositivo && pedida.dispositivo == real
     }
 }
@@ -353,12 +348,11 @@ mod pruebas {
     /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
     #[test]
     fn clave_de_reutilizacion() {
-        let p = Peticion { frecuencia: 384_000, canales: 2, exclusivo: false, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32, dispositivo: Some(239) };
+        let p = Peticion { frecuencia: 384_000, canales: 2, rendimiento: codigos::RENDIMIENTO_NINGUNO, formato: codigos::FORMATO_I32, dispositivo: Some(239) };
         assert_eq!(ClaveFlujo::de(&p), ClaveFlujo::de(&p.clone()));
         assert_eq!(ClaveFlujo::de(&p).formato, codigos::FORMATO_I32);
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { frecuencia: 352_800, ..p }), "otra frecuencia");
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { rendimiento: codigos::RENDIMIENTO_BAJA_LATENCIA, ..p }), "otra ruta");
-        assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { exclusivo: true, ..p }));
         assert_ne!(ClaveFlujo::de(&p), ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I16, ..p }), "otro formato");
         // Pruebas de la #7.20: solo con el mismo dispositivo, y el real del flujo
         let k = ClaveFlujo::de(&p);

@@ -2,8 +2,8 @@
 //!
 //! El flujo de 1 bit se convierte a PCM f64 con un FIR de diezmado de fase lineal:
 //! - Salida a 352.8 kHz (DSD64/128/256/512 de la familia de 44.1 kHz) o 384 kHz (familia
-//!   de 48 kHz). Después, la cadena de siempre la lleva a la frecuencia del plan (directa
-//!   por familia: sin remuestrear; fija a 384 kHz o mezclador: SoXR).
+//!   de 48 kHz). Después, la cadena de siempre la lleva con SoXR a la frecuencia del
+//!   mezclador.
 //! - Filtro: ventana de Kaiser (≈110 dB), paso plano hasta 30 kHz y rechazo desde 100 kHz:
 //!   quita el ruido ultrasónico que el modulador sigma-delta empuja arriba y evita que el
 //!   que queda se pliegue al diezmar. Ganancia 1: 0 dB SACD (modulación del 50 %) = −6 dBFS.

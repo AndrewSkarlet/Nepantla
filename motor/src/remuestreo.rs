@@ -473,7 +473,8 @@ mod pruebas {
     }
 }
 
-/// Bloque 7, punto 5: SoXR «alta» contra «muy alta» en la ruta directa (→ 384 kHz)
+/// Bloque 7, punto 5: SoXR «alta» contra «muy alta» a 384 kHz (medición de la antigua ruta
+/// directa, retirada en 0.13.0; sirve para comparar las calidades de SoXR)
 #[cfg(test)]
 mod calidad_384 {
     use super::*;
