@@ -62,13 +62,17 @@ class DatosBiblioteca private constructor(
                 unicas = unicas,
                 albumes = albumes,
                 artistas = artistas,
-                artistasParaBusqueda = artistas.artistas.filter { it.canciones.isNotEmpty() }.map { it.nombre to it.canciones },
+                artistasParaBusqueda = artistasParaBusqueda(artistas),
                 porId = unicas.associateBy { it.id },
                 audiolibros = audiolibros
             )
         }
     }
 }
+
+// Lo mismo, para el motor de búsqueda, que no conoce el modelo de artistas: (nombre, canciones)
+fun artistasParaBusqueda(b: BibliotecaArtistas): List<Pair<String, List<Cancion>>> =
+    b.artistas.filter { it.canciones.isNotEmpty() }.map { it.nombre to it.canciones }
 
 // Qué impidió la última lectura (los datos anteriores se conservan)
 enum class ProblemaBiblioteca { SIN_PERMISO, ERROR_LECTURA }

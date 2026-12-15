@@ -158,3 +158,8 @@ class AlmacenMusicBrainz(private val persistencia: Persistencia) {
         }
     }
 }
+
+// ¿MusicBrainz confirmó a este artista con una coincidencia fiable? Solo RESUELTO con MBID cuenta:
+// lo ambiguo, lo que no tuvo coincidencia y los errores NO son evidencia (nunca crean identidades).
+fun AlmacenMusicBrainz.confirmado(clave: String): Boolean =
+    this[clave]?.let { it.estado == EstadoMB.RESUELTO && !it.mbid.isNullOrBlank() } == true

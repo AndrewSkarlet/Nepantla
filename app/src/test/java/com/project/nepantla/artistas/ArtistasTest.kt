@@ -81,8 +81,8 @@ class ArtistasTest {
         val rihanna = bib.por("Rihanna")!!
         val drake = bib.por("Drake")!!
         assertEquals(2, drake.canciones.size)
-        // Rihanna conserva su canción propia y además aparece en la de Drake
-        assertEquals(1, rihanna.canciones.size)
+        // Rihanna encuentra en su perfil su canción propia y también la de Drake (tiene crédito en ella)
+        assertEquals(2, rihanna.canciones.size)
         assertEquals(1, rihanna.apareceEn.size)
         assertEquals("Hit", rihanna.apareceEn.single().titulo)
         assertEquals(listOf("Drake", "Rihanna"), bib.nombres())

@@ -3,7 +3,11 @@ package com.project.nepantla
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import com.project.nepantla.artistas.Artista
+import com.project.nepantla.artistas.BibliotecaArtistas
+import com.project.nepantla.artistas.SinCorrecciones
+import com.project.nepantla.artistas.agruparArtistas
+import com.project.nepantla.artistas.musicbrainz.EstadoMB
+import com.project.nepantla.artistas.musicbrainz.confirmado
 import com.project.nepantla.artistas.musicbrainz.AlmacenMusicBrainz
 import com.project.nepantla.artistas.musicbrainz.ClienteLimitado
 import com.project.nepantla.artistas.musicbrainz.ClienteMusicBrainzHttp
@@ -56,14 +60,33 @@ object EnriquecimientoArtistas {
         return enCasa || AjustesArtistas.permitirDatosMoviles
     }
 
-    fun trabajos(artistas: List<Artista>): List<TrabajoMB> = artistas.map { a ->
-        TrabajoMB(a.clave, a.albumes.map { it.nombre }.filter { it.isNotBlank() }.distinct().take(3))
+    // Qué consultar: primero los nombres que aún están SIN RESOLVER (si MusicBrainz los confirma con una
+    // coincidencia fiable pasan a ser identidades) y después las identidades verificadas (para su MBID,
+    // tipo, país y año). Los créditos completos no verificados («A & B») no se consultan: no son un nombre.
+    fun trabajos(bib: BibliotecaArtistas): List<TrabajoMB> =
+        bib.candidatos.map { TrabajoMB(it.clave, it.albumes) } +
+            bib.artistas.filter { it.verificado }.map { a ->
+                TrabajoMB(a.clave, a.albumes.map { it.nombre }.filter { it.isNotBlank() }.distinct().take(3))
+            }
+
+    fun iniciar(context: Context, bib: BibliotecaArtistas) {
+        if (!AjustesArtistas.enriquecerMusicBrainz) return
+        cola(context).iniciar(alcance, trabajos(bib))
     }
 
-    fun iniciar(context: Context, artistas: List<Artista>) {
-        if (!AjustesArtistas.enriquecerMusicBrainz) return
-        cola(context).iniciar(alcance, trabajos(artistas))
+    // ----- La evidencia de MusicBrainz llega al resolutor de artistas -----
+    // Solo cuenta lo RESUELTO con MBID: lo ambiguo, lo que no tuvo coincidencia y los errores no son evidencia.
+    // Cambia cuando se confirma (o se borra) un artista: las pantallas vuelven a agrupar solo entonces.
+    fun firma(context: Context): Int = almacen(context).todas().count { it.estado == EstadoMB.RESUELTO && !it.mbid.isNullOrBlank() }
+
+    fun agrupar(context: Context, canciones: List<com.project.nepantla.Cancion>, albumes: List<com.project.nepantla.GrupoAlbum>): BibliotecaArtistas {
+        val a = almacen(context)
+        return agruparArtistas(canciones, albumes, SinCorrecciones) { a.confirmado(it) }
     }
+
+    // Lo que ya calculó la lectura de la biblioteca, salvo que MusicBrainz haya confirmado algo
+    fun resolver(context: Context, datos: DatosBiblioteca): BibliotecaArtistas =
+        if (firma(context) == 0) datos.artistas else agrupar(context, datos.unicas, datos.albumes)
 
     fun pausar(context: Context) = cola(context).pausar()
     fun reanudar(context: Context) = cola(context).reanudar()
@@ -72,9 +95,9 @@ object EnriquecimientoArtistas {
         colaInterna?.detener()
     }
 
-    fun reintentar(context: Context, artistas: List<Artista>) {
+    fun reintentar(context: Context, bib: BibliotecaArtistas) {
         almacen(context).reintentarSinCoincidenciaYErrores()
-        iniciar(context, artistas)
+        iniciar(context, bib)
     }
 
     fun borrarDatos(context: Context) {
@@ -83,7 +106,7 @@ object EnriquecimientoArtistas {
     }
 
     // Línea discreta de la página del artista (datos ya guardados; no consulta nada)
-    fun info(context: Context, artista: Artista): String? = InfoMusicBrainz.texto(almacen(context)[artista.clave])
+    fun info(context: Context, artista: com.project.nepantla.artistas.Artista): String? = InfoMusicBrainz.texto(almacen(context)[artista.clave])
 }
 
 // Archivo con escritura atómica: se escribe uno temporal y se renombra

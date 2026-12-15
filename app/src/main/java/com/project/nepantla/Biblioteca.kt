@@ -289,8 +289,13 @@ fun PantallaBiblioteca(
     }
     // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
     val albumes = datos.albumes
-    val artistas = datos.artistas
-    val artistasBusqueda = datos.artistasParaBusqueda
+    // Los artistas salen de la lectura de la biblioteca y, si MusicBrainz confirmó a alguien que estaba
+    // sin resolver, se vuelven a relacionar con sus canciones y álbumes (solo cuando eso cambia)
+    val almacenMbGlobal = remember { EnriquecimientoArtistas.almacen(context) }
+    val versionMbGlobal by almacenMbGlobal.version.collectAsState()
+    val firmaMb = remember(versionMbGlobal) { EnriquecimientoArtistas.firma(context) }
+    val artistas = remember(datos, firmaMb) { EnriquecimientoArtistas.resolver(context, datos) }
+    val artistasBusqueda = remember(artistas) { if (artistas === datos.artistas) datos.artistasParaBusqueda else artistasParaBusqueda(artistas) }
 
     // ----- Orden y filtros de Biblioteca -----
     var filtros by remember { mutableStateOf(FiltrosAvanzados()) }
