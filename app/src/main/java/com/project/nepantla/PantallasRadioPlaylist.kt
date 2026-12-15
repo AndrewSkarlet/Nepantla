@@ -293,6 +293,7 @@ fun PantallaRadio() {
     }
     androidx.compose.material3.FloatingActionButton(
         onClick = { pronto() },
+        shape = androidx.compose.foundation.shape.CircleShape,
         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
     ) {
         Icon(painterResource(R.drawable.ic_add), contentDescription = "Agregar estación")

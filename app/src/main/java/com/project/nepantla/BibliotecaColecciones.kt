@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.graphics.ImageBitmap
@@ -288,7 +289,7 @@ fun VistaListas(
                     CuadroLista(
                         nombre = nombre,
                         detalle = "${ids.size} canciones",
-                        idPortada = ids.firstNotNullOfOrNull { porId[it] }?.id,
+                        idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
                         icono = R.drawable.ic_playlist,
                         propia = rememberPortadaLista(nombre),
                         seleccionando = seleccionando,
@@ -307,7 +308,7 @@ fun VistaListas(
             exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
             modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
         ) {
-            androidx.compose.material3.FloatingActionButton(onClick = onNueva) {
+            androidx.compose.material3.FloatingActionButton(onClick = onNueva, shape = CircleShape) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = "Nueva lista")
             }
         }
@@ -379,6 +380,20 @@ internal fun cancionesDeLista(
     else -> (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
 }
 
+// La primera canción de la lista según el orden que tiene (la portada sigue a ese orden)
+@Composable
+private fun rememberPrimeraDeLista(nombre: String, ids: List<Long>, porId: Map<Long, Cancion>, orden: CriterioOrden): Long? {
+    val context = LocalContext.current
+    val pistas = remember(ids, porId) { ids.mapNotNull { porId[it] } }
+    if (orden == CriterioOrden.PERSONALIZADO) return pistas.firstOrNull()?.id
+    val veces = remember(nombre, ids) { Historial.veces(context) }
+    val recientes = remember(nombre, ids) { Historial.recientes(context) }
+    val extras by produceState(emptyMap<Long, ExtrasCancion>(), pistas, orden) {
+        value = if (orden.necesitaExtras) leerExtras(context, pistas.map { it.id }) else emptyMap()
+    }
+    return remember(pistas, orden, extras) { ordenarCanciones(pistas, orden, extras, veces, recientes).firstOrNull()?.id }
+}
+
 // Cuadro de una lista, igual que los álbumes de la cuadrícula
 @Composable
 private fun CuadroLista(
@@ -439,9 +454,19 @@ fun VistaDeLista(
     val automatica = clave.startsWith(PREFIJO_AUTO)
     var editando by remember { mutableStateOf(false) }
     val propia = if (automatica) null else rememberPortadaLista(clave)
-    val pistas = remember(clave, colecciones.listas, colecciones.favoritos, porId) {
+    var eligiendoOrden by remember { mutableStateOf(false) }
+    // Las automáticas recuerdan el orden solo mientras la pantalla está abierta
+    var ordenAuto by remember(clave) { mutableStateOf(if (clave == LISTA_MAS_ESCUCHADAS) CriterioOrden.MAS_REPRODUCIDAS else CriterioOrden.TITULO) }
+    val orden = if (automatica) ordenAuto else colecciones.orden(clave)
+    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, porId) {
         cancionesDeLista(clave, porId, colecciones, Historial.veces(context))
     }
+    val veces = remember(clave, basePistas) { Historial.veces(context) }
+    val recientes = remember(clave, basePistas) { Historial.recientes(context) }
+    val extras by produceState(emptyMap<Long, ExtrasCancion>(), basePistas, orden) {
+        value = if (orden.necesitaExtras) leerExtras(context, basePistas.map { it.id }) else emptyMap()
+    }
+    val pistas = remember(basePistas, orden, extras) { ordenarCanciones(basePistas, orden, extras, veces, recientes) }
     if (pistas.isEmpty()) {
         VistaCanciones(
             titulo = tituloDeLista(clave),
@@ -467,13 +492,22 @@ fun VistaDeLista(
             onAnadirALista = onAnadirALista,
             colecciones = colecciones,
             subtituloLista = if (automatica) "Lista automática" else "Lista",
-            onMantenerPista = onMantener,
+            onPedirOrden = { eligiendoOrden = true },
+            onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
             portadaPropia = propia,
             // Las automáticas no se editan ni reciben canciones
             onEditar = if (automatica) null else ({ editando = true })
         )
     }
     if (editando) EditarLista(clave, porId, colecciones, onRenombrada = onRenombrada, onCerrar = { editando = false })
+    if (eligiendoOrden) {
+        HojaOrdenLista(
+            actual = orden,
+            subtitulo = tituloDeLista(clave),
+            onElegir = { if (automatica) ordenAuto = it else colecciones.fijarOrden(clave, it) },
+            onCerrar = { eligiendoOrden = false }
+        )
+    }
 }
 
 // ---------- Menú de canción y diálogo de lista nueva ----------
