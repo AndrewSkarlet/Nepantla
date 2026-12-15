@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.collectAsState
 import com.project.nepantla.artistas.BibliotecaArtistas
 import com.project.nepantla.busqueda.local.ListaBuscable
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -440,8 +441,13 @@ fun PantallaBiblioteca(
         vista != null && vista.startsWith(PREFIJO_ARTISTA) -> {
             // Se abre por identidad (no por nombre): dos grafías del mismo artista son uno solo
             val artista = artistas.porId[vista.removePrefix(PREFIJO_ARTISTA)]
+            // Datos de MusicBrainz ya guardados (si los hay): tipo, país y año de inicio
+            val almacenMb = remember { EnriquecimientoArtistas.almacen(context) }
+            val versionMb by almacenMb.version.collectAsState()
+            val infoMb = remember(artista, versionMb) { artista?.let { EnriquecimientoArtistas.info(context, it) } }
             PantallaArtista(
                 artista = artista,
+                infoExtra = infoMb,
                 acciones = acciones,
                 colecciones = colecciones,
                 onAtras = { regresar() },

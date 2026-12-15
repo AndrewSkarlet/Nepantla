@@ -110,7 +110,7 @@ private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @Dr
     ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
     SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
     APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
-    BIBLIOTECA("Biblioteca", "Carpetas, letras y grabaciones", R.drawable.ic_album),
+    BIBLIOTECA("Biblioteca", "Carpetas, artistas y grabaciones", R.drawable.ic_album),
     EXTENSIONES("Extensiones y temas", "Temas y complementos", R.drawable.ic_add),
     ACERCA("Acerca de", "Versiones y diagnóstico", R.drawable.ic_info)
 }
@@ -169,7 +169,7 @@ fun PantallaAjustes(
                     SeccionAjustes.SONIDO -> AjustesSonido()
                     SeccionAjustes.SALIDAS -> AjustesSalidas()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
-                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca()
+                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones)
                     SeccionAjustes.ACERCA -> AjustesAcercaDe(acciones, canciones)
                     SeccionAjustes.EXTENSIONES -> Tarjeta(0, 1) {
                         Text(
@@ -484,7 +484,7 @@ private fun AjustesApariencia() {
 }
 
 @Composable
-private fun AjustesBiblioteca() {
+private fun AjustesBiblioteca(canciones: List<Cancion>) {
     val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
         val context = LocalContext.current
     Tarjeta(0, 2) {
@@ -511,6 +511,7 @@ private fun AjustesBiblioteca() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
         )
+    AjustesDeArtistas(canciones)
 }
 
 @Composable
@@ -718,6 +719,169 @@ private fun TituloGrupo(texto: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 32.dp, top = 20.dp, bottom = 8.dp)
     )
+}
+
+// ---------- Biblioteca → Artistas ----------
+//
+// Dos opciones INDEPENDIENTES:
+//  · portadas de álbumes como imagen de artista: todo local, funciona sin Internet;
+//  · enriquecer con MusicBrainz: servicio externo opcional (apagado de fábrica).
+@Composable
+private fun AjustesDeArtistas(canciones: List<Cancion>) {
+    val context = LocalContext.current
+    val sinFondo = ListItemDefaults.colors(containerColor = Color.Transparent)
+    val artistas = remember(canciones) { com.project.nepantla.artistas.agruparArtistas(canciones, agruparAlbumes(canciones)).artistas }
+    var avisando by remember { mutableStateOf(false) }
+    val mb = AjustesArtistas.enriquecerMusicBrainz
+    val tarjetas = if (mb) 3 else 2
+
+    TituloGrupo("Artistas")
+    Tarjeta(0, tarjetas) {
+        ListItem(
+            headlineContent = { Text("Usar portadas de álbumes como imágenes de artistas") },
+            supportingContent = {
+                Text("Si un artista no tiene imagen propia, se usa la portada de uno de sus álbumes. Funciona sin Internet. La imagen que tú elijas siempre tiene prioridad")
+            },
+            trailingContent = {
+                Switch(checked = AjustesArtistas.usarPortadasDeAlbum, onCheckedChange = { AjustesArtistas.cambiarPortadasDeAlbum(it) })
+            },
+            colors = sinFondo
+        )
+    }
+    Tarjeta(1, tarjetas) {
+        ListItem(
+            headlineContent = { Text("Enriquecer información con MusicBrainz") },
+            supportingContent = {
+                Text("Identifica a tus artistas en MusicBrainz y guarda su identificador, tipo, país y año de inicio. Es opcional y no trae fotografías")
+            },
+            trailingContent = {
+                Switch(checked = mb, onCheckedChange = {
+                    if (it) avisando = true
+                    else { AjustesArtistas.cambiarMusicBrainz(false); EnriquecimientoArtistas.apagar(context) }
+                })
+            },
+            colors = sinFondo
+        )
+        if (mb) {
+            ListItem(
+                headlineContent = { Text("Permitir datos móviles") },
+                supportingContent = { Text(if (AjustesArtistas.permitirDatosMoviles) "Consulta también con datos móviles" else "Solo con Wi-Fi") },
+                trailingContent = {
+                    Switch(checked = AjustesArtistas.permitirDatosMoviles, onCheckedChange = { AjustesArtistas.cambiarDatosMoviles(it) })
+                },
+                colors = sinFondo
+            )
+        }
+    }
+    if (mb) Tarjeta(2, tarjetas) { PanelMusicBrainz(artistas) }
+
+    if (avisando) {
+        AlertDialog(
+            onDismissRequest = { avisando = false },
+            title = { BarrasDeHoja(ajustarBordes = false); Text("Enriquecer con MusicBrainz") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Qué se envía", style = MaterialTheme.typography.titleSmall)
+                    Text("A musicbrainz.org se envía el nombre de cada artista de tu biblioteca, en minúsculas y sin acentos. " +
+                        "Solo si varios artistas de MusicBrainz tienen ese mismo nombre, se envían además hasta 3 títulos de álbumes de ese artista para distinguirlos.")
+                    Text("Qué no se envía", style = MaterialTheme.typography.titleSmall)
+                    Text("Ni canciones, ni rutas o nombres de archivo, ni tus listas, historial o datos personales. " +
+                        "Como en cualquier sitio web, el servicio recibe tu dirección IP.")
+                    Text("Qué se guarda", style = MaterialTheme.typography.titleSmall)
+                    Text("El identificador (MBID), el tipo, el país y el año de inicio quedan en tu teléfono para no repetir consultas. " +
+                        "Puedes borrarlos cuando quieras. Por defecto solo se usa Wi-Fi.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { avisando = false; AjustesArtistas.cambiarMusicBrainz(true) }) { Text("Activar") }
+            },
+            dismissButton = { TextButton(onClick = { avisando = false }) { Text("Cancelar") } }
+        )
+    }
+}
+
+@Composable
+private fun PanelMusicBrainz(artistas: List<com.project.nepantla.artistas.Artista>) {
+    val context = LocalContext.current
+    val almacen = remember { EnriquecimientoArtistas.almacen(context) }
+    val cola = remember { EnriquecimientoArtistas.cola(context) }
+    val version by almacen.version.collectAsState()
+    val estado by cola.estado.collectAsState()
+    val claves = remember(artistas) { artistas.map { it.clave } }
+    val nombres = remember(artistas) { artistas.associate { it.clave to it.nombre } }
+    val resumen = remember(version, claves, estado.hechosEstaVez, estado.fase) { almacen.resumen(claves, System.currentTimeMillis()) }
+    val duplicados = remember(version, claves) { almacen.posiblesDuplicados(claves) }
+    var borrando by remember { mutableStateOf(false) }
+    val fase = estado.fase
+    val activa = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.EJECUTANDO ||
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED
+    val pausada = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA
+
+    Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("${resumen.resueltos} de ${resumen.total} identificados", style = MaterialTheme.typography.titleMedium)
+        val detalle = buildList {
+            if (resumen.ambiguos > 0) add("${resumen.ambiguos} ambiguos")
+            if (resumen.sinCoincidencia > 0) add("${resumen.sinCoincidencia} sin coincidencia")
+            if (resumen.errores > 0) add("${resumen.errores} con error")
+            if (resumen.pendientes > 0) add("${resumen.pendientes} pendientes")
+        }
+        if (detalle.isNotEmpty()) {
+            Text(detalle.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (activa || pausada) {
+            if (estado.totalEstaVez > 0) {
+                LinearProgressIndicator(
+                    progress = { estado.hechosEstaVez.toFloat() / estado.totalEstaVez },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Text(
+                when (fase) {
+                    com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ->
+                        if (AjustesArtistas.permitirDatosMoviles) "Esperando conexión…" else "Esperando conexión Wi-Fi…"
+                    com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA -> "En pausa"
+                    else -> "Consultando · ${estado.actual?.let { nombres[it] ?: it } ?: ""}"
+                } + " (${estado.hechosEstaVez} de ${estado.totalEstaVez})",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            when {
+                activa -> FilledTonalButton(onClick = { EnriquecimientoArtistas.pausar(context) }) { Text("Pausar") }
+                pausada -> Button(onClick = { EnriquecimientoArtistas.reanudar(context) }) { Text("Reanudar") }
+                else -> Button(
+                    onClick = { EnriquecimientoArtistas.iniciar(context, artistas) },
+                    enabled = resumen.pendientes > 0
+                ) { Text(if (resumen.resueltos == 0 && resumen.pendientes == resumen.total) "Identificar artistas" else "Continuar") }
+            }
+        }
+        Row {
+            if (resumen.sinCoincidencia + resumen.errores > 0) {
+                TextButton(onClick = { EnriquecimientoArtistas.reintentar(context, artistas) }) { Text("Reintentar los que fallaron") }
+            }
+            TextButton(onClick = { borrando = true }) { Text("Borrar datos") }
+        }
+        if (duplicados.isNotEmpty()) {
+            Text("Posibles duplicados", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+            Text(
+                "Estos artistas de tu biblioteca comparten identificador en MusicBrainz. Es solo informativo: no se fusionan.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            duplicados.take(20).forEach { d ->
+                Text("• " + d.claves.joinToString(" ≈ ") { nombres[it] ?: it }, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+    if (borrando) {
+        AlertDialog(
+            onDismissRequest = { borrando = false },
+            title = { Text("Borrar datos de MusicBrainz") },
+            text = { Text("Se quitan los identificadores y datos guardados en este teléfono. Tu biblioteca no cambia. Podrás volver a identificar a tus artistas cuando quieras.") },
+            confirmButton = { TextButton(onClick = { borrando = false; EnriquecimientoArtistas.borrarDatos(context) }) { Text("Borrar") } },
+            dismissButton = { TextButton(onClick = { borrando = false }) { Text("Cancelar") } }
+        )
+    }
 }
 
 // ---------- Creador y créditos ----------
