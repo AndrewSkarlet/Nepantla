@@ -38,6 +38,21 @@ class OrdenYFiltrosBibliotecaTest {
     private fun orden(c: CriterioBiblioteca, asc: Boolean = c.ascPorDefecto) =
         ordenarBiblioteca(albumes, OrdenBiblioteca(c, asc)) { metricasAlbum(it, extras, veces, recientes) }.map { it.nombre }
 
+    @Test fun `los textos del orden concuerdan con cada seccion`() {
+        val canciones = pluralDe(SeccionBiblioteca.CANCIONES)
+        val albumes = pluralDe(SeccionBiblioteca.ALBUMES)
+        assertEquals("Las últimas canciones incorporadas primero", CriterioBiblioteca.AGREGADO.detalle(false, canciones))
+        assertEquals("Las canciones escuchadas recientemente", CriterioBiblioteca.ULTIMA.detalle(false, canciones))
+        assertEquals("Las más largas primero", CriterioBiblioteca.DURACION.detalle(false, canciones))
+        assertEquals("Los últimos álbumes incorporados primero", CriterioBiblioteca.AGREGADO.detalle(false, albumes))
+        assertEquals("Los álbumes escuchados recientemente", CriterioBiblioteca.ULTIMA.detalle(false, albumes))
+        CriterioBiblioteca.entries.forEach { c ->
+            listOf(true, false).forEach { asc ->
+                SeccionBiblioteca.entries.forEach { s -> assertFalse("{" in c.detalle(asc, pluralDe(s))) }
+            }
+        }
+    }
+
     @Test fun `añadidos recientemente pone primero lo ultimo incorporado`() {
         assertEquals(listOf("Beto", "Cero", "Alfa"), orden(CriterioBiblioteca.AGREGADO))
         assertEquals(listOf("Alfa", "Cero", "Beto"), orden(CriterioBiblioteca.AGREGADO, asc = true))
