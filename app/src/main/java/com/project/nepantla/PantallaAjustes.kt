@@ -184,12 +184,11 @@ fun PantallaAjustes(
 @Composable
 private fun ListaDeSecciones(onAbrir: (SeccionAjustes) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        // Simple · Avanzado (deshabilitado por ahora)
+        // Simple · Avanzado (0.15.0 #4.2, TEMPORAL: lo reemplazan los modos de #5 y #6)
         GrupoConectado(
             opciones = listOf("Simple", "Avanzado"),
-            seleccion = 0,
-            onSeleccion = {},
-            deshabilitadas = setOf(1),
+            seleccion = if (AjustesAudio.ajustesAvanzados) 1 else 0,
+            onSeleccion = { AjustesAudio.cambiarAjustesAvanzados(it == 1) },
             modifier = Modifier.padding(top = 16.dp, bottom = 18.dp)
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -258,7 +257,9 @@ private fun AjustesSonido() {
     val calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
     val fases = MotorNepantla.FaseSoxr.entries
     val esSoxr = r.tipo == MotorNepantla.TipoRemuestreo.SOXR
-    SeccionDeFilas("Remuestreo") {
+    val esSinc = r.tipo == MotorNepantla.TipoRemuestreo.RUBATO_SINC
+    val avanzado = AjustesAudio.ajustesAvanzados
+    SeccionDeFilas(if (avanzado) "Remuestreo · Avanzado" else "Remuestreo") {
         // TEMPORAL (0.15.0 #2): solo para probar Rubato en el reproductor; se rediseña después
         fila("remuestreador") {
             FilaControl("Remuestreador (temporal, para pruebas)", "${r.tipo.descripcion} · se aplica al instante en la canción que suena") {
@@ -277,8 +278,12 @@ private fun AjustesSonido() {
                     (RutaSalidaActual.texto?.let { "\nAhora: $it" } ?: "")
             )
         }
-        if (esSoxr) fila("calidad") {
-            FilaControl("Calidad") {
+        // SoXR y Rubato Sinc comparten los niveles Alta y Muy alta (0.15.0 #4)
+        if (esSoxr || esSinc) fila("calidad") {
+            FilaControl(
+                "Calidad",
+                if (esSinc) "Alta: interpolación cuadrática · Muy alta: cúbica (${r.longitudSinc} puntos)" else null
+            ) {
                 GrupoConectado(
                     fondoSinElegir = colorSobreTarjeta(),
                     opciones = calidades.map { it.nombre },
@@ -301,6 +306,24 @@ private fun AjustesSonido() {
                     opciones = fases.map { it.nombre },
                     seleccion = fases.indexOf(r.fase),
                     onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(fase = fases[it])) }
+                )
+            }
+        }
+        // Solo en Avanzado: longitud del filtro de Rubato Sinc (TEMPORAL, sin diseño)
+        if (esSinc && avanzado) fila("longitud_sinc") {
+            FilaControl(
+                "Longitud del filtro (Sinc)",
+                when {
+                    r.longitudSinc >= 512 -> "512 puntos: el filtro más empinado; casi el doble de CPU que 256"
+                    r.longitudSinc >= 256 -> "256 puntos (predeterminado): plano hasta 20 kHz"
+                    else -> "${r.longitudSinc} puntos: menos CPU, pero recorta agudos cerca de 20 kHz y deja pasar más alias"
+                }
+            ) {
+                GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(),
+                    opciones = LONGITUDES_SINC_AVANZADO.map { "$it" },
+                    seleccion = LONGITUDES_SINC_AVANZADO.indexOf(r.longitudSinc),
+                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(longitudSinc = LONGITUDES_SINC_AVANZADO[it])) }
                 )
             }
         }
