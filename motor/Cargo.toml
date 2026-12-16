@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 jni = "0.21"
 symphonia = { version = "0.6.1", features = ["all"] }
 # Remuestreo: rubato (Rust puro) y libsoxr (C, se compila en build.rs)
-rubato = "5.1"
+rubato = "5.1.1"
 audioadapter-buffers = "5.1"
 ringbuf = "0.4"
 log = "0.4"

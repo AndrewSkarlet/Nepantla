@@ -303,7 +303,7 @@ object AjustesAudio {
         modoAvanzado = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
-        remuestreo = soxrParaElPlan(leerRemuestreo(
+        remuestreo = remuestreoParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
         ))

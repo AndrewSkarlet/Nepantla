@@ -1122,7 +1122,7 @@ fn posiciones_de(abierto: &Abierto, canales: usize) -> Vec<u64> {
 /// preparar la siguiente). None si no habrá remuestreo.
 fn ruta_prevista(s: &Sesion, frecuencia: u32, mezclador: Option<u32>) -> Option<(u32, Remuestreador)> {
     let (destino, r) = match s.plan() {
-        Some(plan) => (plan.destino(mezclador), soxr_del_plan(s.remuestreador)),
+        Some(plan) => (plan.destino(mezclador), remuestreador_del_plan(s.remuestreador)),
         None => match crate::remuestreo::decidir(s.remuestreador, frecuencia, mezclador) {
             (d, "ACTIVO") => (d, s.remuestreador),
             _ => return None,
@@ -1696,8 +1696,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     if nivelador.limitador.is_some() {
         s.con_remuestreo_de(p.token, |r| r.limitador = Some(true));
     }
-    // Al buscar se rehace con el MISMO remuestreador que eligió la pista (con plan se usa
-    // SoXR aunque la sesión no lo pidiera)
+    // Al buscar se rehace con el MISMO remuestreador que eligió la pista (con plan, el de
+    // remuestreador_del_plan)
     let (frecuencia, destino, token, remuestreador) = (p.frecuencia, p.destino, p.token, p.remuestreo.solicitado);
 
     // ---- Primer tramo ya decodificado Y remuestreado al prepararla (bloque 7, punto 2) ----
@@ -2379,16 +2379,20 @@ fn esperar_plan(s: &Sesion) {
     }
 }
 
-/// Con plan: SoXR de calidad alta o muy alta (lo que pida la app); si pidió otra cosa, muy alta
-pub fn soxr_del_plan(r: Remuestreador) -> Remuestreador {
+/// Con plan (0.15.0 #2): se respeta el remuestreador pedido. SoXR, de calidad alta o muy alta
+/// (otra calidad sube a muy alta); Rubato FFT y Rubato Sinc tal cual. "Ninguno" no cabe con
+/// plan (la ruta fija la frecuencia): SoXR muy alta, el predeterminado.
+pub fn remuestreador_del_plan(r: Remuestreador) -> Remuestreador {
     match r {
         Remuestreador::Soxr { calidad: CalidadSoxr::Alta | CalidadSoxr::MuyAlta, .. } => r,
         Remuestreador::Soxr { fase, empinado, .. } => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase, empinado },
-        _ => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false },
+        Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => r,
+        Remuestreador::Ninguno => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false },
     }
 }
 
-/// El plan fija la frecuencia de salida; el motor convierte con SoXR a esa frecuencia exacta
+/// El plan fija la frecuencia de salida; el motor convierte a esa frecuencia exacta con el
+/// remuestreador pedido (remuestreador_del_plan)
 fn remuestreo_del_plan(
     s: &Sesion,
     plan: &PlanSalida,
@@ -2397,7 +2401,7 @@ fn remuestreo_del_plan(
     mut info: InfoRemuestreo,
 ) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
     let destino = plan.destino(mezclador);
-    let r = soxr_del_plan(s.remuestreador);
+    let r = remuestreador_del_plan(s.remuestreador);
     info.solicitado = r;
     info.descripcion = r.descripcion();
     info.salida_hz = destino;
