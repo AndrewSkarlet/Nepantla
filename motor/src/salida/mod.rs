@@ -125,6 +125,21 @@ impl MuestraSalida for f32 {
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as f32 }
 }
 
+/// 0.15.0 #4: muestra float de la salida AAudio PCM_FLOAT cuando el búfer lleva los bits del
+/// f32 (la sesión ya convirtió f64 → f32; aquí solo se reinterpreta, sin pasar por entero).
+/// Mismo diseño en memoria que f32: el callback recibe el puntero de AAudio como `[F32Crudo]`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(transparent)]
+pub struct F32Crudo(pub f32);
+
+impl MuestraSalida for F32Crudo {
+    const SILENCIO: Self = F32Crudo(0.0);
+    #[inline]
+    fn desde_i32(v: i32) -> Self { F32Crudo(f32::from_bits(v as u32)) }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { F32Crudo((self.0 as f64 * g) as f32) }
+}
+
 /// Fundido lineal sobre frames estéreo: el frame `i` (de `total`) lleva `ganancia(i)`
 #[inline]
 fn fundir<T: MuestraSalida>(frames: &mut [T], ganancia: impl Fn(usize) -> f64) {
@@ -218,7 +233,7 @@ pub struct Peticion {
     pub canales: u16,
     /// Solo AAudio: AAUDIO_PERFORMANCE_MODE_* (lo decide el plan de salida)
     pub rendimiento: i32,
-    /// Solo AAudio: AAUDIO_FORMAT_PCM_I32 (siempre) o I16 (perfil eficiente)
+    /// Solo AAudio: AAUDIO_FORMAT_PCM_I32, I16 (mezclador de 16 bits) o FLOAT (0.15.0 #4)
     pub formato: i32,
     /// Id de Android del dispositivo al que debe ir (del plan); None = no se sabe
     pub dispositivo: Option<i32>,
@@ -555,5 +570,25 @@ mod pruebas {
         let mut d = [9.0f32; 4];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d, [0.5, -0.5, 1.0, -1.0]);
+    }
+
+    /// 0.15.0 #4: con salida float el búfer lleva los bits del f32: se reinterpretan tal cual
+    /// (sin pasar por entero) y el fundido de una búsqueda los escala igual
+    #[test]
+    fn aaudio_float_reinterpreta_los_bits() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        let valores = [0.123_456_79f32, -0.5, 1.25, -1.0e-9];
+        p.push_slice(&valores.map(|v| v.to_bits() as i32));
+        let mut d = [F32Crudo(9.0); 4];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d.map(|x| x.0), valores, "exacto, incluso > 1.0 y valores muy pequeños");
+        // Fundido de salida de una búsqueda: el último frame del fundido queda en 0
+        p.push_slice(&[0.5f32, 0.5, 0.5, 0.5].map(|v| v.to_bits() as i32));
+        comp.fundido_frames.store(2, Relaxed);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [F32Crudo(9.0); 4];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d.map(|x| x.0), [0.25, 0.25, 0.0, 0.0]);
     }
 }

@@ -35,16 +35,25 @@ fun leerRemuestreo(tipo: String?, calidad: String?, fase: String?, empinado: Boo
 // respeta el remuestreador elegido: Rubato FFT y Rubato Sinc tal cual; SoXR en calidad alta o
 // muy alta (otra calidad sube a muy alta). «Ninguno» no cabe con plan: SoXR muy alta, conservando
 // fase y filtro. Igual que remuestreador_del_plan en el motor (sesion.rs).
+// Rubato Sinc (0.15.0 #4): los mismos niveles Alta y Muy alta que SoXR, con 256 puntos (512
+// solo en Avanzado).
 fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemuestreo {
     val calidades = setOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
     return when (c.tipo) {
-        MotorNepantla.TipoRemuestreo.RUBATO_FFT, MotorNepantla.TipoRemuestreo.RUBATO_SINC -> c
+        MotorNepantla.TipoRemuestreo.RUBATO_FFT -> c
+        MotorNepantla.TipoRemuestreo.RUBATO_SINC -> c.copy(
+            calidad = if (c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA,
+            longitudSinc = LONGITUD_SINC_PREDETERMINADA
+        )
         else -> c.copy(
             tipo = MotorNepantla.TipoRemuestreo.SOXR,
             calidad = if (c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA
         )
     }
 }
+
+// Longitud del filtro de Rubato Sinc (puntos): 256 por defecto; 512 solo en Avanzado
+const val LONGITUD_SINC_PREDETERMINADA = 256
 
 // Remuestreadores que se pueden elegir para el reproductor (fila temporal de Ajustes, 0.15.0 #2)
 val REMUESTREADORES_REPRODUCTOR = listOf(

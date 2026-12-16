@@ -188,3 +188,84 @@ misma canción y posición).
 
 **Fuera de este bloque:** el salto de Rubato Sinc en gapless entre frecuencias (#2) se
 resuelve con el crossfade.
+
+---
+
+## #4 · Motor: salida float, procesado en 64 bits, niveles de Sinc
+
+Sin pantalla. Prepara lo que mostrarán los modos de salida (#5 y #6).
+
+### Formato de salida: el del mezclador de Android
+
+Regla (`docs/Propuesta-ModosSalida-0.13.0.md`): Core entrega en el formato del mezclador.
+
+| Mezclador | Core entrega | Dither |
+|---|---|---|
+| 16 bits | Entero 16 (`AAUDIO_FORMAT_PCM_I16`) | TPDF (salvo archivo de 16 bits sin procesar: exacto) |
+| Float o 32 bits, o sin perfil medido | **Float 32** (`AAUDIO_FORMAT_PCM_FLOAT`) | No |
+
+Android no publica el formato de su mezclador. Lo decide `ReglaSalida.mezcladorDe16Bits(modelo,
+rom)` con lo **medido con la Sonda**:
+
+- **LG G8 con LineageOS** (`Build.MODEL` empieza por `LM-G820` y `Build.DISPLAY` contiene
+  `lineage`): mezclador de 16 bits → **entero 16 con dither**. Es el único caso especial.
+- **Todos los demás** (Moto Edge 60 Fusion incluido, mezclador de 32 bits): **float 32**. El G8
+  con otra ROM no se midió y sigue esta regla.
+
+Antes de 0.15.0 la salida era siempre entero de 32. El plan nuevo lleva `bits_16` y `flotante`;
+un plan sin `flotante` (app anterior) sigue en entero de 32.
+
+**Para la interfaz:**
+- `ReglaSalida.Plan.formato`: «Float 32», «Entero 16 con dither TPDF» o «Entero 32» (lo pedido).
+- Lo que **AAudio aceptó**: `ruta_salida.formato` de la foto del motor (`FLOTANTE_32`,
+  `ENTERO_16`, `ENTERO_32`). Si AAudio no acepta el formato pedido, la sesión falla con
+  `FORMATO_SALIDA_NO_ACEPTADO` (no hay vuelta atrás silenciosa).
+- Lo que hace **el mezclador** con eso (16 o 32 bits) **no se puede verificar** sin Shizuku o root:
+  es «detectado» (perfil de la Sonda), nunca «medido».
+- `bit_perfecta` (informe) ahora también exige que el formato guarde exactas las muestras del
+  archivo: float 32 guarda enteros de hasta 24 bits y float 32; **un archivo de enteros de 32 bits
+  ya no es bit-perfect con salida float** (`exacta_en_formato`).
+
+### Procesado interno a 64 bits: dónde sí y dónde no
+
+Revisado en el código antes de que la interfaz lo afirme:
+
+| Etapa | Precisión |
+|---|---|
+| Decodificación → PCM interno | f64. Enteros de 8–32 bits y float 32 pasan **exactos** |
+| Códecs con pérdida (MP3, AAC, Vorbis, Opus) | ⚠ el códec entrega **float 32** (Symphonia, libopus); de ahí a f64 es exacto. La fuente tiene 24 bits de mantisa |
+| ReplayGain, margen, downmix, mono → estéreo | f64 |
+| DSD → PCM (FIR de diezmado) | f64 |
+| Ecualizador (biquads, rampas, fundidos, preamp adaptativo) | f64 |
+| Rubato FFT y Rubato Sinc | f64 (`Resampler<f64>`) |
+| **SoXR Muy alta** | f64 (motor `cr64`, doble precisión) |
+| ⚠ **SoXR Alta** (y Media, Baja, Rápida) | **f32 por dentro** (motor `cr32` de libsoxr), aunque recibe y entrega f64. Medido: 132 dB de SNR (Muy alta: 187 dB) |
+| Limitador suave | f64 |
+| Dither TPDF y cuantización final | f64 → formato de salida |
+| Búfer hacia la salida | El formato de salida (entero 32, entero 16, o los bits de float 32) |
+
+Conclusión: «Procesado interno a 64 bits» es cierto **salvo con SoXR Alta** (o inferiores). Con
+Automático (SoXR Muy alta) es cierto. Si la interfaz lo muestra, que dependa del remuestreador y
+nivel: SoXR Alta → «32 bits en el remuestreo».
+
+### ReplayGain, margen y limitador al instante
+
+Pasan por `reaplicarConfiguracion()` (#3): se oyen ya en la canción que suena, con fundidos, y
+cambios seguidos (arrastrar el control del margen) reabren una sola vez. Motivo en el
+diagnóstico: `AJUSTE_GANANCIA`.
+
+### Rubato Sinc: los mismos niveles que SoXR
+
+| Nivel | Interpolación | Puntos | Peor caso medido (15 kHz, 44.1 → 48) | Comparable a |
+|---|---|---|---|---|
+| Alta | cuadrática | 256 | 139.5 dB | SoXR Alta: 133 dB |
+| Muy alta (predeterminado) | cúbica | 256 | 183.6 dB | SoXR Muy alta: 189 dB |
+
+- 256 puntos siempre (Automático y Manual). **512 solo en Avanzado** (#6).
+- Por qué el nivel no cambia la longitud: con 128 puntos el filtro ya cae 0.9 dB a 20 kHz y el
+  alias de 25 kHz (96 → 48 kHz) queda en −64 dB; con 256 es plano hasta 20 kHz y −104 dB; con 512,
+  −172 dB. La longitud es la pendiente del filtro; la interpolación, la precisión.
+- `ConfigRemuestreo.calidad` vale para SoXR y para Sinc; `remuestreoParaElPlan` lo deja en Alta o
+  Muy alta y fija 256 puntos. El motor acepta `{"tipo":"RUBATO_SINC","longitud":256,"calidad":"ALTA"}`;
+  sin `calidad`, Muy alta (lo de antes).
+- Rubato FFT no tiene niveles (un solo ajuste, ~196 dB a 1 kHz).

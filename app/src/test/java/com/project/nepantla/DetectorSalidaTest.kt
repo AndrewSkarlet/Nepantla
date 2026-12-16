@@ -68,10 +68,10 @@ class DetectorSalidaTest {
     fun rubatoSeRespetaConElPlan() {
         val fft = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.RUBATO_FFT)
         assertEquals(fft, remuestreoParaElPlan(fft))
-        val sinc = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.RUBATO_SINC, longitudSinc = 128)
+        val sinc = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.RUBATO_SINC)
         assertEquals(sinc, remuestreoParaElPlan(sinc))
         assertEquals("""{"tipo":"RUBATO_FFT"}""", fft.aJson())
-        assertEquals("""{"tipo":"RUBATO_SINC","longitud":128}""", sinc.aJson())
+        assertEquals("""{"tipo":"RUBATO_SINC","longitud":256,"calidad":"MUY_ALTA"}""", sinc.aJson())
         // Lo guardado se lee igual
         assertEquals(MotorNepantla.TipoRemuestreo.RUBATO_SINC, leerRemuestreo("RUBATO_SINC", "MUY_ALTA", "LINEAL", false).tipo)
         // El predeterminado no cambia: SoXR muy alta, fase lineal
@@ -79,5 +79,42 @@ class DetectorSalidaTest {
         assertEquals(REMUESTREO_PREDETERMINADO, remuestreoParaElPlan(leerRemuestreo(null, null, null, false)))
         // El selector temporal ofrece los tres
         assertEquals(3, REMUESTREADORES_REPRODUCTOR.size)
+    }
+
+    // 0.15.0 #4: Sinc con los niveles de SoXR y 256 puntos (512 solo en Avanzado)
+    @Test
+    fun sincUsaLosNivelesDeSoxrY256Puntos() {
+        val base = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.RUBATO_SINC)
+        val alta = remuestreoParaElPlan(base.copy(calidad = MotorNepantla.CalidadSoxr.ALTA, longitudSinc = 512))
+        assertEquals(MotorNepantla.CalidadSoxr.ALTA, alta.calidad)
+        assertEquals(256, alta.longitudSinc)
+        assertEquals("""{"tipo":"RUBATO_SINC","longitud":256,"calidad":"ALTA"}""", alta.aJson())
+        // Otra calidad (de SoXR) sube a muy alta
+        assertEquals(MotorNepantla.CalidadSoxr.MUY_ALTA, remuestreoParaElPlan(base.copy(calidad = MotorNepantla.CalidadSoxr.MEDIA)).calidad)
+        assertEquals(256, LONGITUD_SINC_PREDETERMINADA)
+    }
+
+    // 0.15.0 #4: formato de salida. Solo el G8 con LineageOS mezcla en 16 bits (medido con la Sonda)
+    @Test
+    fun formatoDelMezclador() {
+        assertTrue(ReglaSalida.mezcladorDe16Bits("LM-G820", "lineage_alphaplus-userdebug 14 AP2A.240905.003 e06c967f7b"))
+        assertTrue(ReglaSalida.mezcladorDe16Bits("LM-G820N", "lineage_alphaplus-userdebug 14"))
+        // El G8 con otra ROM no se midió: regla general (float)
+        assertFalse(ReglaSalida.mezcladorDe16Bits("LM-G820", "QKQ1.200216.002"))
+        // Los demás teléfonos, nunca
+        assertFalse(ReglaSalida.mezcladorDe16Bits("motorola edge 60 fusion", "A171VCH.41-15"))
+        assertFalse(ReglaSalida.mezcladorDe16Bits("Pixel 8", "lineage_shiba-userdebug 15"))
+        assertFalse(ReglaSalida.mezcladorDe16Bits(null, null))
+        // El plan lo lleva al motor: 16 bits en el G8, float en los demás
+        val g8 = org.json.JSONObject(ReglaSalida.plan(48_000, ReglaSalida.AUDIFONOS_CABLE, mezclador16 = true).aJson())
+        assertTrue(g8.getBoolean("bits_16"))
+        assertFalse(g8.getBoolean("flotante"))
+        val moto = ReglaSalida.plan(48_000, ReglaSalida.ALTAVOZ)
+        val j = org.json.JSONObject(moto.aJson())
+        assertFalse(j.getBoolean("bits_16"))
+        assertTrue(j.getBoolean("flotante"))
+        assertEquals("Float 32", moto.formato)
+        // Cambiar de formato obliga a reabrir la salida
+        assertFalse(moto.mismaSalidaQue(ReglaSalida.plan(48_000, ReglaSalida.ALTAVOZ, mezclador16 = true)))
     }
 }

@@ -334,8 +334,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 "El hilo principal tardó ${"%.0f".format(java.util.Locale.ROOT, ms)} ms en «$nombre»", OrigenDiag.APLICACION,
                 org.json.JSONObject().put("orden", nombre).put("ms", ms))
         }
-        // Cambiar ReplayGain en Ajustes se oye ya: la canción se reabre donde va
-        AjustesAudio.alCambiarGanancia = { principal.post { if (sesionPropia >= 0 && !liberado) reiniciarActual("AJUSTE_REPLAYGAIN") } }
+        // ReplayGain, margen y limitador (0.15.0 #4): igual que el remuestreo, se oyen ya con
+        // fundidos y agrupando cambios seguidos (p. ej. arrastrar el control del margen)
+        AjustesAudio.alCambiarGanancia = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_GANANCIA") } }
         // 0.15.0 #3: remuestreador, calidad, fase o filtro de SoXR se oyen ya (agrupados)
         AjustesAudio.alCambiarRemuestreo = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_REMUESTREO") } }
     }

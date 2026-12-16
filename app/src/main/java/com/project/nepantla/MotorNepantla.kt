@@ -55,7 +55,8 @@ object MotorNepantla {
             put("tipo", tipo.clave)
             when (tipo) {
                 TipoRemuestreo.SOXR -> { put("calidad", calidad.clave); put("fase", fase.clave); put("empinado", empinado) }
-                TipoRemuestreo.RUBATO_SINC -> put("longitud", longitudSinc)
+                // 0.15.0 #4: los mismos niveles que SoXR (Alta = cuadrático, Muy alta = cúbico)
+                TipoRemuestreo.RUBATO_SINC -> { put("longitud", longitudSinc); put("calidad", calidad.clave) }
                 else -> {}
             }
         }.toString()
