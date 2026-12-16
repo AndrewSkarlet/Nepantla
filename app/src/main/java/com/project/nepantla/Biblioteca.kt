@@ -203,6 +203,7 @@ fun agregadasEnDias(canciones: List<Cancion>, dias: Int, ahoraS: Long): Int =
 fun recienAgregadas(canciones: List<Cancion>): List<Cancion> =
     canciones.sortedWith(compareByDescending<Cancion> { it.fechaAgregada }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.titulo })
 internal const val PREFIJO_ARTISTA = "artista:"
+internal const val PREFIJO_CANCIONES_ARTISTA = "cancionesArtista:"
 
 // Pila de sub-vistas de la Biblioteca (lógica pura, probada en NavegacionBibliotecaTest)
 object NavegacionBiblioteca {
@@ -275,6 +276,8 @@ fun PantallaBiblioteca(
     }
     // Canción a la que se le hizo pulsación larga (abre el menú de abajo)
     var menuCancion by remember { mutableStateOf<Cancion?>(null) }
+    // Dónde iba cada página de artista abierta (se olvida al salir de ella)
+    val desplazamientoArtistas = remember { HashMap<String, LazyListState>() }
     var listaDelMenu by remember { mutableStateOf<String?>(null) }
     // Canciones (por ejemplo, un álbum completo) que se van a mandar a una lista
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
@@ -514,6 +517,17 @@ fun PantallaBiblioteca(
             )
         }
 
+        vista != null && vista.startsWith(PREFIJO_CANCIONES_ARTISTA) -> {
+            val id = vista.removePrefix(PREFIJO_CANCIONES_ARTISTA)
+            PantallaCancionesDeArtista(
+                artista = artistasBase.porId[id] ?: artistas.porId[id] ?: artistasLibros.porId[id],
+                acciones = acciones,
+                colecciones = colecciones,
+                seleccion = seleccion,
+                onAtras = { regresar() }
+            )
+        }
+
         vista != null && vista.startsWith(PREFIJO_ARTISTA) -> {
             // Se abre por identidad (no por nombre): dos grafías del mismo artista son uno solo
             val idArtista = vista.removePrefix(PREFIJO_ARTISTA)
@@ -527,9 +541,11 @@ fun PantallaBiblioteca(
                 infoExtra = infoMb,
                 acciones = acciones,
                 colecciones = colecciones,
-                onAtras = { regresar() },
+                onAtras = { desplazamientoArtistas.remove(idArtista); regresar() },
                 onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
-                seleccion = seleccion
+                seleccion = seleccion,
+                estadoLista = desplazamientoArtistas.getOrPut(idArtista) { LazyListState() },
+                onVerCanciones = { abrirVista(PREFIJO_CANCIONES_ARTISTA + idArtista) }
             )
         }
 

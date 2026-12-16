@@ -6,12 +6,13 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -47,12 +48,14 @@ import kotlinx.coroutines.launch
 //
 // Secciones (solo las que tienen algo):
 //   Más escuchadas (con historial) o «Para empezar» (orden de la biblioteca, sin inventar
-//   popularidad) · Álbumes · EP · Sencillos · Canciones · Aparece en.
+//   popularidad) · Álbumes · EP y sencillos · Canciones (5 y «Ver todas») · Aparece en.
 //
 // La imagen sale de artistas/ImagenesArtista.kt: personalizada → portada de álbum (si el
 // ajuste está activado) → marcador.
 
 private const val POPULARES = 5
+// Canciones que se ven en la página; el resto, en «Ver todas las canciones»
+private const val CANCIONES_EN_PAGINA = 5
 
 @Composable
 fun PantallaArtista(
@@ -62,6 +65,9 @@ fun PantallaArtista(
     onAtras: () -> Unit,
     onAbrirAlbum: (String) -> Unit,
     seleccion: SeleccionBiblioteca, // pulsación larga en una canción
+    onVerCanciones: () -> Unit,
+    // La guarda quien la abre: al volver de un álbum o de «Ver todas» sigue donde estaba
+    estadoLista: LazyListState,
     // Línea discreta bajo el nombre (p. ej. tipo, país y año desde MusicBrainz); null = no hay
     infoExtra: String? = null
 ) {
@@ -78,6 +84,12 @@ fun PantallaArtista(
     val populares = remember(artista, veces) { CancionesPopulares.de(artista.canciones, veces, POPULARES) }
     val discografia = remember(artista) { ClasificadorLanzamientos.clasificar(artista.albumes) }
     val apareceEn = remember(artista) { agruparApareceEn(artista.apareceEn) }
+    // EP y sencillos juntos, lo más reciente primero
+    val cortos = remember(discografia) {
+        (discografia.eps + discografia.sencillos).sortedWith(
+            compareByDescending<GrupoAlbum> { g -> g.pistas.maxOfOrNull { it.fechaAgregada } ?: 0L }.thenBy { it.nombre.lowercase() }
+        )
+    }
     val todas = remember(artista) { artista.canciones.sortedBy { it.titulo.lowercase() } }
     LaunchedEffect(todas) { seleccion.alcance = todas.map { claveCancion(it) } }
     // «Reproducir»: lo más escuchado primero si hay historial; si no, la biblioteca por título
@@ -113,11 +125,45 @@ fun PantallaArtista(
         }
     }
 
+    var menuAbierto by remember { mutableStateOf(false) }
+    var anadiendo by remember { mutableStateOf(false) }
+
     MaterialTheme(colorScheme = esquema) {
+        if (menuAbierto) {
+            fun opcion(texto: String, icono: Int, hacer: () -> Unit) =
+                TarjetaOpcion(texto, icono) { menuAbierto = false; hacer() }
+            HojaDeOpciones(
+                artista.nombre, detalleArtista(artista),
+                listOf(
+                    listOf(
+                        opcion("Reproducir después", R.drawable.ic_play_next) {
+                            acciones.reproducirSiguiente(paraReproducir)
+                            Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
+                        },
+                        opcion("Agregar a la fila", R.drawable.ic_queue_add) {
+                            acciones.agregarAFila(paraReproducir)
+                            Toast.makeText(context, "Agregado a la fila", Toast.LENGTH_SHORT).show()
+                        },
+                        opcion("Añadir a la lista", R.drawable.ic_playlist_add) { anadiendo = true }
+                    ),
+                    buildList {
+                        add(opcion("Cambiar imagen", R.drawable.ic_edit) {
+                            elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        })
+                        if (artista.id in ImagenesArtistaPropias.ids) {
+                            add(opcion("Quitar imagen personalizada", R.drawable.ic_delete) {
+                                ImagenesArtistaPropias.quitar(context, artista.id)
+                            })
+                        }
+                    }
+                ),
+                onCerrar = { menuAbierto = false }
+            )
+        }
+        if (anadiendo) AnadirALista(todas, colecciones) { anadiendo = false }
         Box(Modifier.fillMaxSize()) {
             FondoAlbumDesenfocado(idPortada = if (imagen.bitmap != null) null else imagen.idCancion, superficie = fondo, respaldo = imagen.bitmap)
 
-            val estadoLista = rememberLazyListState()
             LazyColumn(
                 state = estadoLista,
                 contentPadding = PaddingValues(bottom = EspacioFinal),
@@ -251,26 +297,40 @@ fun PantallaArtista(
                     }
                 }
 
-                // ----- Discografía -----
-                for (tipo in TipoLanzamiento.entries) {
-                    val grupos = discografia.de(tipo)
-                    if (grupos.isEmpty()) continue
-                    item(key = "titulo" + tipo.name) { TituloSeccionArtista(tipo.plural, fondo) }
-                    item(key = "fila" + tipo.name) { FilaDeAlbumes(grupos, fondo, onAbrirAlbum) }
+                // ----- Discografía: álbumes y, juntos, EP y sencillos -----
+                if (discografia.albumes.isNotEmpty()) {
+                    item(key = "tituloAlbumes") { TituloSeccionArtista(TipoLanzamiento.ALBUM.plural, fondo) }
+                    item(key = "filaAlbumes") { FilaDeAlbumes(discografia.albumes, fondo, onAbrirAlbum) }
+                }
+                if (cortos.isNotEmpty()) {
+                    item(key = "tituloCortos") { TituloSeccionArtista("EP y sencillos", fondo) }
+                    item(key = "filaCortos") { FilaDeAlbumes(cortos, fondo, onAbrirAlbum) }
                 }
 
-                // ----- Todas las canciones -----
+                // ----- Canciones: las primeras, numeradas -----
                 if (todas.isNotEmpty()) {
+                    val primeras = todas.take(CANCIONES_EN_PAGINA)
                     item(key = "tituloCanciones") { TituloSeccionArtista("Canciones", fondo) }
-                    itemsIndexed(todas, key = { _, c -> "c:" + c.id }) { i, c ->
+                    itemsIndexed(primeras, key = { _, c -> "c:" + c.id }) { i, c ->
                         FilaDeArtista(fondo) {
                             FilaCancionAgrupada(
-                                c, posicion = i, total = todas.size,
+                                c, posicion = i, total = primeras.size, numero = i + 1,
                                 favorito = colecciones.esFavorito(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
                                 onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
                             )
+                        }
+                    }
+                    if (todas.size > primeras.size) {
+                        item(key = "verCanciones") {
+                            Box(Modifier.fillMaxWidth().background(fondo).padding(horizontal = 26.dp, vertical = 8.dp)) {
+                                FilledTonalButton(
+                                    onClick = onVerCanciones,
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                ) { Text("Ver todas las canciones (${todas.size})", style = MaterialTheme.typography.titleSmall) }
+                            }
                         }
                     }
                 }
@@ -299,51 +359,59 @@ fun PantallaArtista(
                         )
                     )
             )
-            var menuAbierto by remember { mutableStateOf(false) }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 BotonCirculoAlbum(R.drawable.ic_back, "Atrás", onAtras)
                 Spacer(Modifier.weight(1f))
-                Box {
-                    BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
-                    DropdownMenu(expanded = menuAbierto, onDismissRequest = { menuAbierto = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Reproducir siguiente") },
-                            onClick = {
-                                menuAbierto = false
-                                acciones.reproducirSiguiente(paraReproducir)
-                                Toast.makeText(context, "Se reproducirá después de la canción actual", Toast.LENGTH_SHORT).show()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Agregar a la fila") },
-                            onClick = {
-                                menuAbierto = false
-                                acciones.agregarAFila(paraReproducir)
-                                Toast.makeText(context, "Agregado a la fila", Toast.LENGTH_SHORT).show()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("Cambiar imagen") },
-                            onClick = {
-                                menuAbierto = false
-                                elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            }
-                        )
-                        if (artista.id in ImagenesArtistaPropias.ids) {
-                            DropdownMenuItem(
-                                text = { Text("Quitar imagen personalizada") },
-                                onClick = {
-                                    menuAbierto = false
-                                    ImagenesArtistaPropias.quitar(context, artista.id)
-                                }
-                            )
-                        }
-                    }
+                BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
+            }
+        }
+    }
+}
+
+// «Ver todas las canciones»: la lista completa del artista, numerada
+@Composable
+fun PantallaCancionesDeArtista(
+    artista: Artista?,
+    acciones: AccionesReproductor,
+    colecciones: Colecciones,
+    seleccion: SeleccionBiblioteca,
+    onAtras: () -> Unit
+) {
+    if (artista == null) {
+        LaunchedEffect(Unit) { onAtras() }
+        return
+    }
+    val todas = remember(artista) { artista.canciones.sortedBy { it.titulo.lowercase() } }
+    LaunchedEffect(todas) { seleccion.alcance = todas.map { claveCancion(it) } }
+    LazyColumn(
+        contentPadding = PaddingValues(
+            top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 24.dp,
+            bottom = EspacioFinal
+        ),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item(key = "titulo") {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+                BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(artista.nombre, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("${todas.size} canciones", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        itemsIndexed(todas, key = { _, c -> c.id }) { i, c ->
+            FilaCancionAgrupada(
+                c, posicion = i, total = todas.size, numero = i + 1,
+                favorito = colecciones.esFavorito(c.id),
+                seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
+                onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
+                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
+            )
         }
     }
 }
@@ -374,12 +442,15 @@ private fun FilaDeAlbumes(
         modifier = Modifier.fillMaxWidth().background(fondo).padding(bottom = 6.dp)
     ) {
         items(albumes, key = { it.clave }) { g ->
-            Column(
-                Modifier.width(140.dp).clip(RoundedCornerShape(18.dp)).clickable { onAbrir(g.clave) }
-            ) {
-                Caratula(g.nombre, tamano = 140.dp, esquinas = 18.dp, id = g.pistas.first().id, resolucionMax = 256)
+            val toque = remember { MutableInteractionSource() }
+            // Solo la portada se recorta y se oprime; un borde redondo sobre el texto lo cortaba
+            Column(Modifier.width(140.dp).clickable(interactionSource = toque, indication = null) { onAbrir(g.clave) }) {
+                Box(Modifier.presionable(onClick = { onAbrir(g.clave) }, interaccion = toque, forma = RoundedCornerShape(18.dp))) {
+                    Caratula(g.nombre, tamano = 140.dp, esquinas = 18.dp, id = g.pistas.first().id, resolucionMax = 256)
+                }
                 Spacer(Modifier.height(6.dp))
-                Text(g.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                // Siempre dos líneas: si la fila cambiara de alto al deslizarla, lo de abajo «bailaría»
+                Text(g.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(
                     if (conArtista) g.artista.ifBlank { textoPistas(g.pistas.size) } else textoPistas(g.pistas.size),
                     style = MaterialTheme.typography.bodySmall,

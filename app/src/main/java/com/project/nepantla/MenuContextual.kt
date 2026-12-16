@@ -83,12 +83,24 @@ fun HojaOpcionesPista(
         }
     }
 
+    HojaDeOpciones(titulo, artista, listOf(acciones, sobreLaPista), onCerrar)
+}
+
+// La forma del menú contextual: título y grupos de tarjetas
+@Composable
+fun HojaDeOpciones(
+    titulo: String,
+    subtitulo: String?,
+    grupos: List<List<TarjetaOpcion>>,
+    onCerrar: () -> Unit
+) {
     Solapa(onCerrar, completa = true) {
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(titulo, artista)
-            GrupoTarjetas(acciones, separacion = 2.dp, rellenoVertical = 14.dp)
-            Spacer(Modifier.height(10.dp))
-            GrupoTarjetas(sobreLaPista, separacion = 2.dp, rellenoVertical = 14.dp)
+            TituloHoja(titulo, subtitulo)
+            grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
+                if (i > 0) Spacer(Modifier.height(10.dp))
+                GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
+            }
         }
     }
 }

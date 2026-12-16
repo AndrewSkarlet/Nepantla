@@ -210,8 +210,6 @@ private fun ContenidoInicio(
         EstadoUI.seleccionActiva = seleccion.activa
     }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
-    // La lupa de Audiolibros abre la lista ya buscando
-    var buscarAlAbrir by rememberSaveable { mutableStateOf(false) }
     fun elegidas() = (canciones + audiolibros).filter { seleccion.contiene(claveCancion(it)) }
     // Lo que «Seleccionar todo» abarca: la lista abierta o las filas que se ven
     fun clavesVisibles(): List<String> = when (verTodo) {
@@ -235,7 +233,7 @@ private fun ContenidoInicio(
         label = "inicioLista"
     ) { abierta ->
     if (abierta == ListaInicio.AUDIOLIBROS) {
-        ListaDeAudiolibros(audiolibros, acciones, colecciones, seleccion, buscarAlAbrir) { onVerTodo(null) }
+        ListaDeAudiolibros(audiolibros, acciones, colecciones, seleccion) { onVerTodo(null) }
     } else if (abierta != null) {
         ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, colecciones, seleccion) { onVerTodo(null) }
     } else
@@ -286,8 +284,7 @@ private fun ContenidoInicio(
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
                     FilaDeAudiolibros(
                         audiolibros, acciones, seleccion,
-                        onVerTodo = { buscarAlAbrir = false; onVerTodo(ListaInicio.AUDIOLIBROS) },
-                        onBuscar = { buscarAlAbrir = true; onVerTodo(ListaInicio.AUDIOLIBROS) }
+                        onVerTodo = { onVerTodo(ListaInicio.AUDIOLIBROS) }
                     )
                 }
             }
