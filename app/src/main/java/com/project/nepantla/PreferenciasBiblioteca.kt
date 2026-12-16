@@ -25,7 +25,7 @@ object PreferenciasBiblioteca {
         ordenAlbumes = OrdenBiblioteca.deTexto(p.getString("orden_albumes", null))
         ordenCanciones = OrdenBiblioteca.deTexto(p.getString("orden_canciones", null))
         ordenArtistas = OrdenBiblioteca.deTexto(p.getString("orden_artistas", null))
-        colAlbumes = p.getInt("col_albumes", 2).coerceIn(COLUMNAS_MIN, COLUMNAS_MAX)
+        colAlbumes = p.getInt("col_albumes", 2).coerceIn(COLUMNAS_MIN, COLUMNAS_MAX_ALBUMES)
         colCanciones = p.getInt("col_canciones", 3).coerceIn(COLUMNAS_MIN, COLUMNAS_MAX)
         colArtistas = p.getInt("col_artistas", 3).coerceIn(COLUMNAS_MIN, COLUMNAS_MAX)
     }
@@ -52,7 +52,7 @@ object PreferenciasBiblioteca {
     }
 
     fun fijarColumnas(s: SeccionBiblioteca, n: Int) {
-        val v = n.coerceIn(COLUMNAS_MIN, COLUMNAS_MAX)
+        val v = n.coerceIn(COLUMNAS_MIN, if (s == SeccionBiblioteca.ALBUMES) COLUMNAS_MAX_ALBUMES else COLUMNAS_MAX)
         when (s) {
             SeccionBiblioteca.ALBUMES -> colAlbumes = v
             SeccionBiblioteca.CANCIONES -> colCanciones = v

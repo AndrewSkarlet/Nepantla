@@ -28,12 +28,14 @@ data class FiltrosAvanzados(
     val soloFavoritos: Boolean = false,
     val portada: FiltroPortada = FiltroPortada.TODAS,
     val formatos: Set<String> = emptySet(),
-    val frecuenciasHz: Set<Int> = emptySet()
+    val frecuenciasHz: Set<Int> = emptySet(),
+    // No filtra canciones: cambia lo que se mira (audiolibros en vez de música)
+    val soloAudiolibros: Boolean = false
 ) {
     val activo: Boolean get() = this != FiltrosAvanzados()
     val cantidadActivos: Int get() = listOf(
         tipos.isNotEmpty(), artistaId != null, generos.isNotEmpty(), anioDesde != null || anioHasta != null,
-        soloFavoritos, portada != FiltroPortada.TODAS, formatos.isNotEmpty(), frecuenciasHz.isNotEmpty()
+        soloFavoritos, portada != FiltroPortada.TODAS, formatos.isNotEmpty(), frecuenciasHz.isNotEmpty(), soloAudiolibros
     ).count { it }
     // Estos filtros necesitan leer los archivos
     val necesitaAnalisis: Boolean get() = portada != FiltroPortada.TODAS || formatos.isNotEmpty() || frecuenciasHz.isNotEmpty()

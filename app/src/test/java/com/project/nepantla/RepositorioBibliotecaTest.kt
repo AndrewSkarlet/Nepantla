@@ -90,7 +90,8 @@ class RepositorioBibliotecaTest {
         // Artistas ordenados sin distinguir mayúsculas
         assertEquals(listOf("Ana", "Beto", "carla", "Dani"), e.datos.artistas.artistas.map { it.nombre })
         assertEquals(listOf(a1, a2), e.datos.artistas.artistas.first { it.nombre == "Ana" }.canciones)
-        assertEquals(setOf(1L, 2L, 3L, 4L, 5L), e.datos.porId.keys)
+        // Los audiolibros también están en porId (se reproducen y pueden ir en listas), no en canciones
+        assertEquals(setOf(1L, 2L, 3L, 4L, 5L, libro.id), e.datos.porId.keys)
         assertSame(b1, e.datos.porId[3L])
     }
 

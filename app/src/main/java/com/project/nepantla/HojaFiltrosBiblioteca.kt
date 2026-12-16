@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -64,6 +65,7 @@ fun HojaFiltrosBiblioteca(
     generos: List<Pair<String, Int>>,
     artistas: List<Artista>,
     progresoAnalisis: Pair<Int, Int>?,
+    audiolibros: Int,
     onCerrar: () -> Unit
 ) {
     var pestana by rememberSaveable { mutableStateOf(0) }
@@ -81,7 +83,7 @@ fun HojaFiltrosBiblioteca(
             )
             Spacer(Modifier.height(14.dp))
             if (pestana == 0) PestanaOrden(seccion, orden, onOrden, onCerrar)
-            else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis) { eligiendoArtista = true }
+            else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis, audiolibros) { eligiendoArtista = true }
         }
     }
     if (eligiendoArtista) {
@@ -144,6 +146,7 @@ private fun PestanaAvanzado(
     onFiltros: (FiltrosAvanzados) -> Unit,
     generos: List<Pair<String, Int>>,
     progreso: Pair<Int, Int>?,
+    audiolibros: Int,
     onElegirArtista: () -> Unit
 ) {
     fun <T> alternar(conjunto: Set<T>, x: T) = if (x in conjunto) conjunto - x else conjunto + x
@@ -226,6 +229,22 @@ private fun PestanaAvanzado(
                     Text("Formato, frecuencia y portada se leen una sola vez de tus archivos y se guardan en el teléfono.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        // Último filtro: cambia la música por los audiolibros
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth().clip(CircleShape).clickable { onFiltros(f.copy(soloAudiolibros = !f.soloAudiolibros)) }.padding(vertical = 2.dp)
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Audiolibros", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    if (audiolibros == 0) "No hay ninguno. Para marcar uno, deja presionada una canción o un álbum"
+                    else "Ver solo tus audiolibros ($audiolibros)",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(checked = f.soloAudiolibros, onCheckedChange = { onFiltros(f.copy(soloAudiolibros = it)) })
         }
         if (f.activo) TextButton(onClick = { onFiltros(FiltrosAvanzados()) }) { Text("Restablecer filtros") }
     }

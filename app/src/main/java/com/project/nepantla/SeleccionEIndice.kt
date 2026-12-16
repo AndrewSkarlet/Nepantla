@@ -104,7 +104,8 @@ fun PanelSeleccion(
     // null: sin botón final. En una lista no se borran archivos: la etiqueta cambia a «Quitar de la lista»
     onEliminar: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    etiquetaEliminar: ((Int) -> String)? = null
+    etiquetaEliminar: ((Int) -> String)? = null,
+    audiolibro: AccionAudiolibro? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -203,6 +204,13 @@ fun PanelSeleccion(
                                 if (todosFavoritos) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
                                 onFavoritos,
                                 Modifier.weight(1f)
+                            )
+                        }
+                        if (audiolibro != null) {
+                            Spacer(Modifier.height(10.dp))
+                            PildoraAccion(
+                                if (audiolibro.quitar) "Quitar de audiolibros" else "Marcar como audiolibro",
+                                R.drawable.ic_audiobook, audiolibro.alPulsar, Modifier.fillMaxWidth()
                             )
                         }
                         if (onEliminar != null) {
