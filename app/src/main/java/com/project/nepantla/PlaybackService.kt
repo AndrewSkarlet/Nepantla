@@ -1,11 +1,15 @@
 package com.project.nepantla
 
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 
 // El "corazón" de Nepantla: el reproductor vive aquí, no en la pantalla.
 // Así la música sigue aunque cierres la app, y Android muestra
@@ -13,11 +17,19 @@ import androidx.media3.session.MediaSessionService
 //
 // Motor: Nepantla Core, el único (0.13.0). Sin la librería nativa el reproductor sigue siendo un
 // Player válido, en pausa, y la app avisa «motor no disponible».
+//
+// Cola guardada (0.14.0 #4): al arrancar se restaura la última cola, en pausa (AlmacenCola.kt), y
+// desde ahí se guarda cuando cambia. Si llega un «play» con la cola vacía (por ejemplo, de unos
+// audífonos Bluetooth antes de que termine la restauración), Media3 pide onPlaybackResumption.
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private var oyente: OyenteReproduccion? = null
     private var cargadorPortadas: CargadorPortadas? = null
+    private var reproductor: ReproductorNepantla? = null
+    private var guardado: GuardadoCola? = null
+    // La cola guardada, leída y comprobada en AlmacenCola.hilo (null = nada que restaurar)
+    private val restauracion: SettableFuture<ColaRestaurada?> = SettableFuture.create()
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -34,6 +46,7 @@ class PlaybackService : MediaSessionService() {
         PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         DiagnosticoReproduccion.iniciar(this)
         val player = crearReproductor()
+        reproductor = player
         mediaSession = MediaSession.Builder(this, player)
             // Portadas de la notificación: nepantla://portada/<id> se lee de la caché
             // de portadas de la app (sin decodificar dos veces); lo demás, con BitmapFactory.
@@ -43,10 +56,54 @@ class PlaybackService : MediaSessionService() {
             // con el reproductor principal. Los botones de la notificación NO usan esto:
             // Media3 los manda directo al servicio, sin abrir la app.
             .setSessionActivity(intentAbrirReproductor())
+            .setCallback(LlamadasSesion())
             .build()
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
+        restaurarCola(player)
     }
+
+    // Lee la cola guardada en segundo plano y la aplica en pausa si la cola sigue vacía. Después
+    // (haya restaurado o no) empieza a guardar.
+    @OptIn(UnstableApi::class)
+    private fun restaurarCola(player: ReproductorNepantla) {
+        val guardar = GuardadoCola(applicationContext, player).also { guardado = it }
+        player.addListener(guardar)
+        val app = applicationContext
+        runCatching {
+            AlmacenCola.hilo.execute {
+                restauracion.set(runCatching { AlmacenCola.restaurar(app) }.getOrNull())
+            }
+        }.onFailure { restauracion.set(null) }
+        restauracion.addListener({
+            if (reproductor !== player) return@addListener // el servicio ya se cerró
+            runCatching { restauracion.get() }.getOrNull()?.let { player.restaurarCola(it) }
+            guardar.activar()
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    // Llamadas de la sesión de Media3
+    @OptIn(UnstableApi::class)
+    private inner class LlamadasSesion : MediaSession.Callback {
+        // «Play» con la cola vacía: la cola guardada (la misma lectura que la restauración). Se
+        // aplica aquí si aún no se aplicó y se devuelve tal cual está en el reproductor; la sesión la
+        // vuelve a mandar y el reproductor reconoce que es la misma (no la rehace ni la baraja).
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val player = reproductor ?: return Futures.immediateFuture(sinCola())
+            return Futures.transform(restauracion, { r ->
+                r?.let { player.restaurarCola(it) }
+                val items = player.itemsCola()
+                if (items.isEmpty()) return@transform sinCola()
+                if (isForPlayback) player.esperarReanudacion()
+                MediaSession.MediaItemsWithStartPosition(items, player.indiceCola, player.currentPosition)
+            }, ContextCompat.getMainExecutor(this@PlaybackService))
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun sinCola() = MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L)
 
     private fun intentAbrirReproductor(): android.app.PendingIntent {
         val intent = android.content.Intent(this, MainActivity::class.java)
@@ -59,7 +116,7 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
-    private fun crearReproductor(): Player = ReproductorNepantla(this)
+    private fun crearReproductor(): ReproductorNepantla = ReproductorNepantla(this)
 
     private fun conectarDiagnostico(player: Player) {
         oyente?.let { viejo -> DiagnosticoReproduccion.reproductor?.removeListener(viejo) }
@@ -74,6 +131,10 @@ class PlaybackService : MediaSessionService() {
         mediaSession
 
     override fun onDestroy() {
+        // Lo último de la cola, antes de soltar el reproductor
+        guardado?.cerrar()
+        guardado = null
+        reproductor = null
         DiagnosticoReproduccion.reproductor = null
         mediaSession?.run {
             player.release()

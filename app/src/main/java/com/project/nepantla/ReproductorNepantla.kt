@@ -38,7 +38,9 @@ import com.google.common.util.concurrent.ListenableFuture
 // AAudio muere: el reproductor abre una sesión nueva en la misma posición.
 class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Looper.getMainLooper()) {
 
-    private class Elemento(val item: MediaItem, var duracionMs: Long = C.TIME_UNSET) {
+    // Duración inicial: la de los metadatos (MediaStore), para mostrar la posición antes de que
+    // suene (cola restaurada, 0.14.0 #4). El motor la corrige en cuanto la lee.
+    private class Elemento(val item: MediaItem, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
     }
 
@@ -919,8 +921,69 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .build()
     }
 
+    // ----- Cola guardada (0.14.0 #4) -----
+
+    // Filas para guardar: ids en el orden en que suena (URI solo en las propias) y, con aleatorio,
+    // el lugar de cada una en el orden original. Hilo principal.
+    internal fun filasCola(): List<FilaCola> {
+        val ordenOriginal = mezcla.ordenOriginal()?.let { original ->
+            val lugar = java.util.IdentityHashMap<Elemento, Int>()
+            lista.forEachIndexed { i, e -> lugar[e] = i }
+            original.map { lugar[it] ?: -1 }
+        }
+        val posOriginal = posicionesOriginales(lista.size, ordenOriginal)
+        return lista.mapIndexed { i, e ->
+            val id = e.item.mediaId.toLongOrNull() ?: 0L
+            FilaCola(id, if (id < 0) e.item.localConfiguration?.uri?.toString() else null, posOriginal[i])
+        }
+    }
+
+    // Estado para guardar (índice, id de la actual, posición, repetir, aleatorio). Hilo principal.
+    internal fun estadoCola(): EstadoCola = EstadoCola(
+        version = VERSION_COLA_GUARDADA,
+        indice = indice,
+        mediaIdActual = lista.getOrNull(indice)?.item?.mediaId?.toLongOrNull(),
+        posicionMs = if (lista.isEmpty()) 0L else currentPosition.coerceAtLeast(0),
+        repeticion = repeticion,
+        aleatorio = aleatorio
+    )
+
+    // Aplica la cola restaurada, en pausa y sin abrir el motor (lo abre el primer play: la sesión
+    // de Media3 prepara un reproductor en IDLE). Solo si la cola está vacía. true = se aplicó.
+    internal fun restaurarCola(r: ColaRestaurada): Boolean {
+        if (liberado || lista.isNotEmpty() || r.items.isEmpty()) return false
+        val elementos = r.items.map { Elemento(it) }
+        lista.addAll(elementos)
+        indice = r.indice.coerceIn(0, lista.lastIndex)
+        posicionMs = r.posicionMs.coerceAtLeast(0)
+        repeticion = r.repeticion
+        mezcla.restaurar(lista, r.ordenOriginal?.mapNotNull { elementos.getOrNull(it) })
+        terminado = false
+        invalidateState()
+        return true
+    }
+
+    // onPlaybackResumption devuelve la cola que ya tiene el reproductor y la sesión la vuelve a
+    // mandar con setMediaItems: esa vez no se rehace (ni se baraja de nuevo ni se reinicia el motor)
+    private var reanudacionEsperada: List<String>? = null
+
+    internal fun esperarReanudacion() {
+        reanudacionEsperada = lista.map { it.item.mediaId }
+    }
+
+    internal fun itemsCola(): List<MediaItem> = lista.map { it.item }
+    internal val indiceCola: Int get() = indice
+
     // ----- Órdenes de Media3 -----
     override fun handleSetMediaItems(mediaItems: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {
+        val esperada = reanudacionEsperada
+        reanudacionEsperada = null
+        if (esperada != null && esperada == mediaItems.map { it.mediaId } && esperada.isNotEmpty() &&
+            (startIndex == C.INDEX_UNSET || startIndex == indice)
+        ) {
+            if (startPositionMs != C.TIME_UNSET) posicionMs = startPositionMs
+            return Futures.immediateVoidFuture()
+        }
         return MedidorHiloPrincipal.medir("cola_nueva") {
             pausaPorFoco.cancelar()
             cerrarSesion("COLA_NUEVA")
