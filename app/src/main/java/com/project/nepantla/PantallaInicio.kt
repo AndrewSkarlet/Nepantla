@@ -37,7 +37,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -76,6 +75,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -192,10 +196,29 @@ private fun ContenidoInicio(
     val nuevas = remember(canciones) {
         canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.identidadAlbum }.take(20)
     }
-    // Pulsación larga en una canción: el menú contextual
-    var delMenu by remember { mutableStateOf<Cancion?>(null) }
-    delMenu?.let { MenuCancion(it, colecciones, listaActual = null, acciones = acciones) { delMenu = null } }
-    val abrirMenu: (Cancion) -> Unit = { delMenu = it }
+    // Pulsación larga en una canción: selección múltiple, con el mismo panel que en Biblioteca
+    val seleccion = remember { SeleccionBiblioteca() }
+    var panelExpandido by remember { mutableStateOf(true) }
+    var altoPanel by remember { mutableIntStateOf(0) }
+    var anadiendo by remember { mutableStateOf<List<Cancion>?>(null) }
+    val colapsarAlDesplazar = rememberColapsarAlDesplazar(seleccion.activa) { panelExpandido = false }
+    val eliminar = rememberEliminador { seleccion.salir() }
+    LaunchedEffect(seleccion.activa) {
+        if (seleccion.activa) panelExpandido = true
+        EstadoUI.seleccionActiva = seleccion.activa
+    }
+    DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
+    fun elegidas() = canciones.filter { seleccion.contiene(claveCancion(it)) }
+    // Lo que «Seleccionar todo» abarca: la lista abierta o las dos filas
+    fun visibles() = when (verTodo) {
+        ListaInicio.VUELVE -> vuelve
+        ListaInicio.NUEVAS -> nuevas
+        null -> vuelve + nuevas
+    }
+    val espacioInferior = if (seleccion.activa) with(LocalDensity.current) { altoPanel.toDp() } + 12.dp else EspacioFinal
+
+    Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
+    CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
     // La lista completa entra con un acercamiento suave; al volver, al revés
     AnimatedContent(
         targetState = verTodo,
@@ -207,7 +230,7 @@ private fun ContenidoInicio(
         label = "inicioLista"
     ) { abierta ->
     if (abierta != null) {
-        ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, abrirMenu) { onVerTodo(null) }
+        ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, colecciones, seleccion) { onVerTodo(null) }
     } else
     LazyColumn(
         state = estado,
@@ -254,17 +277,62 @@ private fun ContenidoInicio(
         if (vuelve.isNotEmpty()) {
             item(key = "vuelve") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                    FilaDeCanciones(ListaInicio.VUELVE.titulo, vuelve, acciones, abrirMenu) { onVerTodo(ListaInicio.VUELVE) }
+                    FilaDeCanciones(ListaInicio.VUELVE.titulo, vuelve, acciones, seleccion) { onVerTodo(ListaInicio.VUELVE) }
                 }
             }
         }
         item(key = "nuevas") {
             Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, abrirMenu) { onVerTodo(ListaInicio.NUEVAS) }
+                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion) { onVerTodo(ListaInicio.NUEVAS) }
             }
         }
     }
     }
+    }
+
+    AnimatedVisibility(
+        visible = seleccion.activa,
+        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+        modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { altoPanel = it.height }
+    ) {
+        PanelSeleccion(
+            cantidad = seleccion.cantidad,
+            singular = "pista",
+            plural = "pistas",
+            expandido = panelExpandido,
+            onCambiarExpandido = { panelExpandido = it },
+            onSalir = { seleccion.salir() },
+            onSeleccionarTodo = { seleccion.elegirTodos(visibles().map { claveCancion(it) }) },
+            onAnadirALista = {
+                anadiendo = elegidas()
+                seleccion.salir()
+            },
+            onReproducirSiguiente = {
+                acciones.reproducirSiguiente(elegidas())
+                Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onAgregarAFila = {
+                acciones.agregarAFila(elegidas())
+                Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            todosFavoritos = seleccion.activa && elegidas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } },
+            onFavoritos = {
+                val lista = elegidas()
+                val quitar = lista.all { colecciones.esFavorito(it.id) }
+                colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
+                Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onEliminar = { eliminar(elegidas()) }
+        )
+    }
+    }
+    // Va después del contenido para tener prioridad sobre el «atrás» de la lista abierta
+    AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
+    anadiendo?.let { grupo -> AnadirALista(grupo, colecciones) { anadiendo = null } }
 }
 
 @Composable
@@ -330,7 +398,7 @@ private fun TarjetaMezcla(
 @Composable
 private fun FilaDeCanciones(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
-    onMantener: (Cancion) -> Unit, onVerTodo: () -> Unit
+    seleccion: SeleccionBiblioteca, onVerTodo: () -> Unit
 ) {
     Column {
         Row(
@@ -355,6 +423,9 @@ private fun FilaDeCanciones(
         ) {
             itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
                 val toque = remember { MutableInteractionSource() }
+                val clave = claveCancion(c)
+                val elegido = seleccion.activa && seleccion.contiene(clave)
+                val escala by animateFloatAsState(if (elegido) 0.88f else 1f, label = "escalaElegidaInicio")
                 Column(
                     Modifier
                         .animateItem(fadeInSpec = tween(500), placementSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessLow))
@@ -362,12 +433,17 @@ private fun FilaDeCanciones(
                 ) {
                     // Solo el cuadrado de la portada se oprime y se ilumina; el texto no
                     Box(
-                        Modifier.presionable(
-                            onClick = { acciones.reproducir(lista, i) }, interaccion = toque,
-                            forma = RoundedCornerShape(20.dp), onLongClick = { onMantener(c) }
-                        )
+                        Modifier
+                            .graphicsLayer { scaleX = escala; scaleY = escala }
+                            .presionable(
+                                onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
+                                interaccion = toque,
+                                forma = RoundedCornerShape(20.dp),
+                                onLongClick = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
+                            )
                     ) {
                         Caratula(texto = c.titulo, tamano = 132.dp, esquinas = 20.dp, id = c.id, resolucionMax = 256)
+                        MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(c.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
@@ -383,10 +459,9 @@ private fun FilaDeCanciones(
 }
 
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun ListaCompletaInicio(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
-    onMantener: (Cancion) -> Unit, onAtras: () -> Unit
+    colecciones: Colecciones, seleccion: SeleccionBiblioteca, onAtras: () -> Unit
 ) {
     AtrasEnPestana(onBack = onAtras)
     LazyColumn(
@@ -405,26 +480,14 @@ private fun ListaCompletaInicio(
             }
         }
         itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(formaEnGrupo(i, lista.size))
-                    .background(colorTarjeta())
-                    .combinedClickable(onClick = { acciones.reproducir(lista, i) }, onLongClick = { onMantener(c) })
-                    .padding(12.dp)
-            ) {
-                Caratula(texto = c.titulo, tamano = 52.dp, esquinas = 14.dp, id = c.id, resolucionMax = 144)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(c.titulo, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        c.artista, style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(painterResource(R.drawable.ic_play), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            val clave = claveCancion(c)
+            FilaCancionAgrupada(
+                c, posicion = i, total = lista.size,
+                favorito = colecciones.esFavorito(c.id),
+                seleccionado = seleccion.activa && seleccion.contiene(clave),
+                onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
+                onMantener = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
+            )
         }
     }
 }

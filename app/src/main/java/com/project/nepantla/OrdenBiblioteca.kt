@@ -7,21 +7,29 @@ import com.project.nepantla.busqueda.Normalizacion
 
 enum class CriterioBiblioteca(
     val titulo: String,
-    private val asc: String,     // qué significa «ascendente»; {x} = álbumes / canciones / artistas
+    private val asc: String,     // qué significa «ascendente»; {x} = álbumes / canciones / artistas; {o} = o / a
     private val desc: String,
     val ascPorDefecto: Boolean,
     val necesitaExtras: Boolean = false
 ) {
-    AGREGADO("Añadidos recientemente", "Lo más antiguo primero", "Los últimos {x} incorporados primero", false),
+    AGREGADO("Añadidos recientemente", "Lo más antiguo primero", "L{o}s últim{o}s {x} incorporad{o}s primero", false),
     TITULO("Título", "A–Z", "Z–A", true),
-    ARTISTA("Artista", "Agrupados alfabéticamente por artista", "Agrupados por artista, de Z a A", true),
-    ANIO("Año de lanzamiento", "Más antiguos primero", "Más recientes primero", false, true),
+    ARTISTA("Artista", "Agrupad{o}s alfabéticamente por artista", "Agrupad{o}s por artista, de Z a A", true),
+    ANIO("Año de lanzamiento", "Más antigu{o}s primero", "Más recientes primero", false, true),
     CANCIONES("Número de canciones", "Menor cantidad primero", "Mayor cantidad primero", false),
-    DURACION("Duración total", "Los más cortos primero", "Los más largos primero", false),
-    ULTIMA("Última reproducción", "Los escuchados hace más tiempo", "Los {x} escuchados recientemente", false),
-    REPRODUCCIONES("Reproducciones", "Los menos escuchados primero", "Los más escuchados primero", false);
+    DURACION("Duración total", "L{o}s más cort{o}s primero", "L{o}s más larg{o}s primero", false),
+    ULTIMA("Última reproducción", "L{o}s escuchad{o}s hace más tiempo", "L{o}s {x} escuchad{o}s recientemente", false),
+    REPRODUCCIONES("Reproducciones", "L{o}s menos escuchad{o}s primero", "L{o}s más escuchad{o}s primero", false);
 
-    fun detalle(ascendente: Boolean, plural: String) = (if (ascendente) asc else desc).replace("{x}", plural)
+    // «Canciones» es femenino: «Las últimas canciones incorporadas»; álbumes y artistas, masculino
+    fun detalle(ascendente: Boolean, plural: String): String {
+        val genero = if (plural == pluralDe(SeccionBiblioteca.CANCIONES)) "a" else "o"
+        // «Los» es la excepción: su femenino es «Las»
+        return (if (ascendente) asc else desc)
+            .replace("L{o}s", if (genero == "a") "Las" else "Los")
+            .replace("{o}", genero)
+            .replace("{x}", plural)
+    }
 
     // Solo el título y el artista dan letras para el índice A–Z
     val alfabetico: Boolean get() = this == TITULO || this == ARTISTA
