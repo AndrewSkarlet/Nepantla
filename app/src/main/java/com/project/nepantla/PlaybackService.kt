@@ -21,6 +21,10 @@ import com.google.common.util.concurrent.SettableFuture
 // Cola guardada (0.14.0 #4): al arrancar se restaura la última cola, en pausa (AlmacenCola.kt), y
 // desde ahí se guarda cuando cambia. Si llega un «play» con la cola vacía (por ejemplo, de unos
 // audífonos Bluetooth antes de que termine la restauración), Media3 pide onPlaybackResumption.
+//
+// Botón de los audífonos con el proceso muerto (0.14.0 #4b): MediaButtonReceiver (manifiesto)
+// arranca este servicio y le entrega la tecla. onCreate empieza la restauración y el «play» llega
+// con la cola vacía, así que entra por onPlaybackResumption, que espera esa misma lectura.
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
