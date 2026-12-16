@@ -33,7 +33,8 @@ class IndiceBusqueda private constructor(
     internal val documentos: IntArray,        // lista de documentos de cada palabra
     internal val pesos: FloatArray,           // peso del campo en que apareció (el mayor)
     internal val titulos: Array<String>,      // título normalizado de cada documento
-    internal val principales: Array<String>   // título + artista + álbum normalizados
+    internal val principales: Array<String>,  // título + artista + álbum normalizados
+    internal val principalesSinEspacios: Array<String>   // los mismos sin espacios (respaldo del Buscador)
 ) {
     val tamanoVocabulario: Int get() = vocabulario.size
 
@@ -45,6 +46,7 @@ class IndiceBusqueda private constructor(
         total += desplazamientos.size * 4L + documentos.size * 4L + pesos.size * 4L
         for (t in titulos) total += 48 + t.length + 8
         for (p in principales) total += 48 + p.length + 8
+        for (p in principalesSinEspacios) total += 48 + p.length + 8
         return total
     }
 
@@ -138,7 +140,8 @@ class IndiceBusqueda private constructor(
                 documentos = docs1.copyOf(w),
                 pesos = pesos1.copyOf(w),
                 titulos = titulos,
-                principales = principales
+                principales = principales,
+                principalesSinEspacios = Array(principales.size) { principales[it].replace(" ", "") }
             )
         }
     }
