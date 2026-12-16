@@ -109,6 +109,7 @@ import kotlin.math.sin
 @Composable
 fun PantallaInicio(
     canciones: List<Cancion>,
+    audiolibros: List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones
 ) {
@@ -139,7 +140,7 @@ fun PantallaInicio(
         } else {
             // Arrastrar hacia abajo desde el saludo: actualiza la biblioteca
             ActualizarAlArrastrar(Modifier.fillMaxSize()) {
-                ContenidoInicio(canciones, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPerfil = { enPerfil = true })
+                ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPerfil = { enPerfil = true })
             }
         }
     }
@@ -165,11 +166,12 @@ internal fun mezclaDelDia(
     return (escuchadas + queridas + azar).distinctBy { it.id }.take(total).shuffled(java.util.Random(dia))
 }
 
-private enum class ListaInicio(val titulo: String) { VUELVE("Vuelve a escuchar"), NUEVAS("Recién agregadas") }
+private enum class ListaInicio(val titulo: String) { VUELVE("Vuelve a escuchar"), NUEVAS("Recién agregadas"), AUDIOLIBROS("Audiolibros") }
 
 @Composable
 private fun ContenidoInicio(
     canciones: List<Cancion>,
+    audiolibros: List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones,
     estado: androidx.compose.foundation.lazy.LazyListState,
@@ -177,7 +179,7 @@ private fun ContenidoInicio(
     onVerTodo: (ListaInicio?) -> Unit,
     onPerfil: () -> Unit
 ) {
-    if (canciones.isEmpty()) {
+    if (canciones.isEmpty() && audiolibros.isEmpty()) {
         MensajeVacio()
         return
     }
@@ -208,12 +210,15 @@ private fun ContenidoInicio(
         EstadoUI.seleccionActiva = seleccion.activa
     }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
-    fun elegidas() = canciones.filter { seleccion.contiene(claveCancion(it)) }
-    // Lo que «Seleccionar todo» abarca: la lista abierta o las dos filas
-    fun visibles() = when (verTodo) {
-        ListaInicio.VUELVE -> vuelve
-        ListaInicio.NUEVAS -> nuevas
-        null -> vuelve + nuevas
+    // La lupa de Audiolibros abre la lista ya buscando
+    var buscarAlAbrir by rememberSaveable { mutableStateOf(false) }
+    fun elegidas() = (canciones + audiolibros).filter { seleccion.contiene(claveCancion(it)) }
+    // Lo que «Seleccionar todo» abarca: la lista abierta o las filas que se ven
+    fun clavesVisibles(): List<String> = when (verTodo) {
+        ListaInicio.VUELVE -> vuelve.map { claveCancion(it) }
+        ListaInicio.NUEVAS -> nuevas.map { claveCancion(it) }
+        ListaInicio.AUDIOLIBROS -> seleccion.alcance
+        null -> (vuelve + audiolibros + nuevas).map { claveCancion(it) }
     }
     val espacioInferior = if (seleccion.activa) with(LocalDensity.current) { altoPanel.toDp() } + 12.dp else EspacioFinal
 
@@ -229,7 +234,9 @@ private fun ContenidoInicio(
         },
         label = "inicioLista"
     ) { abierta ->
-    if (abierta != null) {
+    if (abierta == ListaInicio.AUDIOLIBROS) {
+        ListaDeAudiolibros(audiolibros, acciones, colecciones, seleccion, buscarAlAbrir) { onVerTodo(null) }
+    } else if (abierta != null) {
         ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, colecciones, seleccion) { onVerTodo(null) }
     } else
     LazyColumn(
@@ -274,6 +281,17 @@ private fun ContenidoInicio(
                 }
             }
         }
+        if (audiolibros.isNotEmpty()) {
+            item(key = "audiolibros") {
+                Box(Modifier.animateItem(fadeInSpec = tween(450))) {
+                    FilaDeAudiolibros(
+                        audiolibros, acciones, seleccion,
+                        onVerTodo = { buscarAlAbrir = false; onVerTodo(ListaInicio.AUDIOLIBROS) },
+                        onBuscar = { buscarAlAbrir = true; onVerTodo(ListaInicio.AUDIOLIBROS) }
+                    )
+                }
+            }
+        }
         if (vuelve.isNotEmpty()) {
             item(key = "vuelve") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
@@ -303,7 +321,7 @@ private fun ContenidoInicio(
             expandido = panelExpandido,
             onCambiarExpandido = { panelExpandido = it },
             onSalir = { seleccion.salir() },
-            onSeleccionarTodo = { seleccion.elegirTodos(visibles().map { claveCancion(it) }) },
+            onSeleccionarTodo = { seleccion.elegirTodos(clavesVisibles()) },
             onAnadirALista = {
                 anadiendo = elegidas()
                 seleccion.salir()
@@ -470,13 +488,13 @@ private fun ListaCompletaInicio(
     LazyColumn(
         contentPadding = PaddingValues(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 24.dp,
-            bottom = EspacioFinal, start = 16.dp, end = 16.dp
+            bottom = EspacioFinal
         ),
         verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
                 Spacer(Modifier.width(14.dp))
                 Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)

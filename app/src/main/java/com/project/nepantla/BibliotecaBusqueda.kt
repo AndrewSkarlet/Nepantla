@@ -120,7 +120,8 @@ fun BarraBusqueda(
     // Botón(es) a un lado de la píldora (p. ej. el filtro); se esconden al buscar
     acciones: @Composable () -> Unit = {},
     // Flotante: la píldora lleva sombra para despegarse del contenido que pasa detrás
-    flotante: Boolean = false
+    flotante: Boolean = false,
+    indicacion: String = "Busca en tu biblioteca"
 ) {
     val colores = MaterialTheme.colorScheme
     val foco = remember { FocusRequester() }
@@ -154,7 +155,7 @@ fun BarraBusqueda(
                 Box(Modifier.weight(1f)) {
                     if (consulta.isEmpty()) {
                         Text(
-                            "Busca en tu biblioteca",
+                            indicacion,
                             color = colores.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyLarge
                         )
