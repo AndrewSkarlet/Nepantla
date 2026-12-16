@@ -78,6 +78,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private val mezcla = OrdenMezcla<Elemento>()
     private val aleatorio: Boolean get() = mezcla.activa
     private var posicionMs = 0L
+    // Último estado del pipeline del motor para la sesión propia (null = sin sesión). Lo usa
+    // getState() para decidir BUFFERING (0.15.0 #1); se pone en alArrancar y en cada sondeo.
+    private var estadoMotor: String? = null
     // Tras una búsqueda, la posición pedida manda hasta que el motor la confirma
     // (un sondeo puede traer todavía la posición anterior)
     private val sincronizador = SincronizadorPosicion()
@@ -349,6 +352,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             actualizarWakeLock()
             return
         }
+        estadoMotor = e.optString("estado").ifEmpty { null }
         // 1) ¿Lo que se oye ya es otra pista? (transición gapless hecha por el motor)
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
@@ -694,6 +698,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         ordenMotor.incrementAndGet()
         arrancando = false
         sesionPropia = -1
+        estadoMotor = null
         siguientePedido = null
         tokenSiguienteVigente = 0
         actualizarWakeLock()
@@ -807,6 +812,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         tokenActual = token
         sesionPropia = sesion
+        // Recién abierta: el motor inicializa y llena el búfer hasta el primer sondeo
+        estadoMotor = "INICIALIZANDO"
         actualizarWakeLock()
         // Reproducir o pausar pudo cambiar mientras arrancaba
         MotorNepantla.pausar(!playWhenReady)
@@ -899,12 +906,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 .setIsSeekable(true)
                 .build()
         }
-        val estado = when {
-            lista.isEmpty() -> Player.STATE_IDLE
-            terminado -> Player.STATE_ENDED
-            !preparado -> Player.STATE_IDLE
-            else -> Player.STATE_READY
-        }
+        val estado = estadoReproduccion(
+            hayCola = lista.isNotEmpty(), terminado = terminado, preparado = preparado,
+            arrancando = arrancando, estadoMotor = if (sesionPropia >= 0) estadoMotor else null,
+            busquedaPendiente = sesionPropia >= 0 && sincronizador.pendiente
+        )
         val sonando = playWhenReady && estado == Player.STATE_READY
         return State.Builder()
             .setAvailableCommands(comandos)
@@ -1167,3 +1173,32 @@ internal fun intervaloSondeo(sesionPropia: Long, playWhenReady: Boolean, ahorro:
     playWhenReady -> SONDEO_SONANDO_MS
     else -> SONDEO_PAUSA_MS
 }
+
+// ---------- Estado de reproducción para Media3 (0.15.0 #1) ----------
+// Estados del pipeline del motor que ocurren ANTES de que suene la pista: la sesión se abre,
+// lee, prepara la salida y llena el búfer (medio segundo) antes de empezar a sonar.
+internal val ESTADOS_MOTOR_CARGANDO = setOf(
+    "INICIALIZANDO", "LEYENDO", "DECODIFICANDO", "PROCESANDO", "LLENANDO_BUFER", "INICIANDO_SALIDA"
+)
+
+// Player.STATE_* que ve la interfaz. BUFFERING mientras no hay audio listo:
+//  - la sesión del motor todavía se está abriendo (`arrancando`: empezar, saltar de canción);
+//  - el motor está en un estado de carga (ESTADOS_MOTOR_CARGANDO);
+//  - hay una búsqueda pedida que el motor aún no confirma (seek: rellena el búfer en la
+//    posición nueva sin cambiar de estado, así que se detecta por la posición pendiente).
+// Sin sesión (cola restaurada, pausada) sigue siendo READY: no se está cargando nada.
+internal fun estadoReproduccion(
+    hayCola: Boolean, terminado: Boolean, preparado: Boolean,
+    arrancando: Boolean, estadoMotor: String?, busquedaPendiente: Boolean
+): Int = when {
+    !hayCola -> Player.STATE_IDLE
+    terminado -> Player.STATE_ENDED
+    !preparado -> Player.STATE_IDLE
+    arrancando || busquedaPendiente || estadoMotor in ESTADOS_MOTOR_CARGANDO -> Player.STATE_BUFFERING
+    else -> Player.STATE_READY
+}
+
+// «Está sonando o va a sonar en cuanto cargue»: lo que el botón play/pausa debe mostrar. Con
+// BUFFERING `isPlaying` es false aunque el usuario ya pidió reproducir.
+internal fun sonandoOCargando(isPlaying: Boolean, playWhenReady: Boolean, playbackState: Int): Boolean =
+    isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)

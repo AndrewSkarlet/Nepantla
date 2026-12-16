@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         reproducir = { lista, indice -> reproducir(lista, indice) },
         mezclar = { lista -> mezclar(lista) },
         alternar = {
-            controller?.let { if (it.isPlaying) it.pause() else if (motorListo()) it.play() }
+            controller?.let { if (sonandoOCargando(it.isPlaying, it.playWhenReady, it.playbackState)) it.pause() else if (motorListo()) it.play() }
         },
         siguiente = { controller?.seekToNextMediaItem() },
         anterior = { controller?.seekToPreviousMediaItem() },
@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
     private fun actualizarEstado(player: Player) {
         estado.titulo = player.mediaMetadata.title?.toString()
         estado.artista = player.mediaMetadata.artist?.toString()
-        estado.reproduciendo = player.isPlaying
+        estado.reproduciendo = sonandoOCargando(player.isPlaying, player.playWhenReady, player.playbackState)
         val idNuevo = player.currentMediaItem?.mediaId?.toLongOrNull()
         if (idNuevo != estado.idActual) sincronizador.olvidar()
         estado.idActual = idNuevo
