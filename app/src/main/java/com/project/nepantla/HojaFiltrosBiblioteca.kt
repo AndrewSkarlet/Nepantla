@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -189,7 +188,7 @@ private fun PestanaAvanzado(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clip(CircleShape).clickable { onFiltros(f.copy(soloFavoritos = !f.soloFavoritos)) }.padding(vertical = 2.dp)
+            modifier = Modifier.fillMaxWidth().clickable { onFiltros(f.copy(soloFavoritos = !f.soloFavoritos)) }.padding(vertical = 2.dp)
         ) {
             Text("Solo favoritos", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
             Switch(checked = f.soloFavoritos, onCheckedChange = { onFiltros(f.copy(soloFavoritos = it)) })
@@ -233,7 +232,7 @@ private fun PestanaAvanzado(
         // Último filtro: cambia la música por los audiolibros
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clip(CircleShape).clickable { onFiltros(f.copy(soloAudiolibros = !f.soloAudiolibros)) }.padding(vertical = 2.dp)
+            modifier = Modifier.fillMaxWidth().clickable { onFiltros(f.copy(soloAudiolibros = !f.soloAudiolibros)) }.padding(vertical = 2.dp)
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Audiolibros", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
