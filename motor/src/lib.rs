@@ -1,7 +1,8 @@
-//! Motor de audio de Nepantla 0.3 — diagnóstico, remuestreo y base del pipeline.
+//! Nepantla Core: el motor de audio de Nepantla (versión en Cargo.toml).
 //!
-//! Pipeline: archivo → lector → Symphonia → PCM Float64 → remuestreo SoXR (f64) → entero 32 bits → búfer SPSC → salida AAudio I32
-//! (AAudio nativo o cpal/Oboe, a elegir) → Android.
+//! Pipeline: archivo → lector (Symphonia, libopus, APE, WavPack, DSD) → PCM f64 → estéreo con ReplayGain
+//! y margen → remuestreo SoXR (f64) → ecualizador → limitador → entero 32 bits (o 16 con dither TPDF)
+//! → búfer SPSC → salida AAudio (la del reproductor; cpal/Oboe solo desde el Laboratorio) → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
 //! función JNI atrapa los pánicos: un error del motor nunca cierra la app.

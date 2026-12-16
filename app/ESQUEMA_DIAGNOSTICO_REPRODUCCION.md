@@ -27,10 +27,11 @@ Cada motor llena solo lo que de verdad informa; el resto es `null`
 («No disponible» en pantalla). Nunca se copian datos de un motor al otro.
 
 - **Nepantla Core**: sale de `MotorNepantla.estado()` (foto del motor). Agrega `sesion_motor` y `estado_motor`.
-- **ExoPlayer**: sale de `AnalyticsListener` (`Format` de entrada, nombre del decodificador,
-  `AudioSink.AudioTrackConfig`, subdesbordamientos y errores). Agrega `salida.offload`,
-  `salida.tunneling` y `estadisticas`. No expone remuestreo, dispositivo, modo compartido ni ráfaga.
-  La capacidad del búfer en frames y la latencia se *calculan* del tamaño en bytes (solo salida PCM).
+- **ExoPlayer** (solo en informes anteriores a 0.13.0; ver «Esquema 6»): salía de `AnalyticsListener`
+  (`Format` de entrada, nombre del decodificador, `AudioSink.AudioTrackConfig`, subdesbordamientos y
+  errores) y agregaba `salida.offload`, `salida.tunneling` y `estadisticas`. No exponía remuestreo,
+  dispositivo, modo compartido ni ráfaga. La capacidad del búfer en frames y la latencia se *calculaban*
+  del tamaño en bytes (solo salida PCM).
 
 ## Privacidad
 
@@ -68,7 +69,7 @@ Quién originó algo y qué motor lo informó son campos distintos: un subdesbor
 | `REINTENTO` / `SALTO_AUTOMATICO_POR_ERROR` / `CONTINUACION_COLA` / `COLA_DETENIDA` / `REAPERTURA_SALIDA` | AUTOMATICO | qué se hizo después |
 | `ERROR_FATAL_MOTOR` | MOTOR | el motor falló sin una pista culpable |
 | `CAMBIO_MOTOR_USUARIO` / `CAMBIO_MOTOR_AUTOMATICO` / `COLA_TRANSFERIDA` | USUARIO / AUTOMATICO / APLICACION | |
-| `SUBDESBORDAMIENTO_BUFER` / `SUBDESBORDAMIENTO_SISTEMA` / `SUBDESBORDAMIENTO` | MOTOR | Core: motor / AAudio (XRun); ExoPlayer: AudioTrack |
+| `SUBDESBORDAMIENTO_BUFER` / `SUBDESBORDAMIENTO_SISTEMA` / `SUBDESBORDAMIENTO` | MOTOR | Core: motor / AAudio (XRun); en informes anteriores a 0.13.0, ExoPlayer: AudioTrack |
 
 Medido / informado / no disponible: las cifras con `fuente_medicion` las midió el motor (relojes o
 contadores del callback); los estados (`estado_decodificador`, `remuestreo`) los informa el motor;
@@ -109,7 +110,8 @@ El archivo guardado no se modifica; la migración se hace al leerlo o exportarlo
 `transiciones`: `siguiente` (`NINGUNA`/`PREPARANDO`/`LISTA`/`FALLIDA`), `ms_preparacion`, `ultima_tipo`,
 `ultima_continuidad`, `ultima_bit_perfecta`, `ultima_corte_ms`, `ultima_subdesbordamientos`,
 `metadatos_gapless`, `retardo_codificador_frames`, `relleno_codificador_frames`.
-Con ExoPlayer todo es `null` (Media3 encadena por su cuenta y no lo informa).
+En informes anteriores a 0.13.0 grabados con ExoPlayer todo es `null` (Media3 encadenaba por su cuenta y
+no lo informaba).
 
 ## Esquema 6 (0.13.0)
 
