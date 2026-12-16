@@ -322,7 +322,9 @@ fun agruparArtistas(
             },
             verificado = !enteroSinEvidencia
         )
-    }.sortedWith(compareBy<Artista> { Normalizacion.normalizar(it.nombre) }.thenBy { it.id })
+    }.map { it to Normalizacion.normalizar(it.nombre) }   // la clave se normaliza una vez por artista
+        .sortedWith(compareBy<Pair<Artista, String>> { it.second }.thenBy { it.first.id })
+        .map { it.first }
 
     val candidatos = candidatosPorClave.entries
         .filter { (k, _) -> k !in claves } // los Album Artist sin resolver (sin pista) no cuentan

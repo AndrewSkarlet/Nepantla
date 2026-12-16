@@ -119,25 +119,30 @@ fun metricasArtista(a: Artista, extras: Map<Long, ExtrasCancion>, veces: Map<Lon
 
 // Orden estable. Lo que no tiene el dato (año 0, nunca sonó) va SIEMPRE al final, en cualquier dirección.
 // Desempates: título A–Z.
+// El título y el artista se normalizan una sola vez por elemento, no en cada comparación.
+private class Ordenable<T>(val item: T, val metricas: Metricas, val titulo: String, val artista: String)
+
 fun <T> ordenarBiblioteca(items: List<T>, orden: OrdenBiblioteca, metricas: (T) -> Metricas): List<T> {
-    val m = items.map { it to metricas(it) }
-    val titulo = Comparator<Pair<T, Metricas>> { a, b ->
-        Normalizacion.normalizar(a.second.titulo).compareTo(Normalizacion.normalizar(b.second.titulo))
+    val porArtista = orden.criterio == CriterioBiblioteca.ARTISTA
+    val m = items.map {
+        val x = metricas(it)
+        Ordenable(it, x, Normalizacion.normalizar(x.titulo), if (porArtista) Normalizacion.normalizar(x.artista) else "")
     }
-    fun texto(sel: (Metricas) -> String) = Comparator<Pair<T, Metricas>> { a, b ->
-        val c = Normalizacion.normalizar(sel(a.second)).compareTo(Normalizacion.normalizar(sel(b.second)))
+    val titulo = Comparator<Ordenable<T>> { a, b -> a.titulo.compareTo(b.titulo) }
+    fun texto(sel: (Ordenable<T>) -> String) = Comparator<Ordenable<T>> { a, b ->
+        val c = sel(a).compareTo(sel(b))
         if (orden.ascendente) c else -c
     }
-    fun numero(sel: (Metricas) -> Long, ausente: (Metricas) -> Boolean = { false }) = Comparator<Pair<T, Metricas>> { a, b ->
-        val x = ausente(a.second); val y = ausente(b.second)
+    fun numero(sel: (Metricas) -> Long, ausente: (Metricas) -> Boolean = { false }) = Comparator<Ordenable<T>> { a, b ->
+        val x = ausente(a.metricas); val y = ausente(b.metricas)
         when {
             x && y -> 0
             x -> 1
             y -> -1
-            else -> sel(a.second).compareTo(sel(b.second)).let { if (orden.ascendente) it else -it }
+            else -> sel(a.metricas).compareTo(sel(b.metricas)).let { if (orden.ascendente) it else -it }
         }
     }
-    val base: Comparator<Pair<T, Metricas>> = when (orden.criterio) {
+    val base: Comparator<Ordenable<T>> = when (orden.criterio) {
         CriterioBiblioteca.TITULO -> texto { it.titulo }
         CriterioBiblioteca.ARTISTA -> texto { it.artista }
         CriterioBiblioteca.AGREGADO -> numero({ it.agregado })
@@ -147,7 +152,7 @@ fun <T> ordenarBiblioteca(items: List<T>, orden: OrdenBiblioteca, metricas: (T) 
         CriterioBiblioteca.ULTIMA -> numero({ it.recencia.toLong() }, { it.recencia <= 0 })
         CriterioBiblioteca.REPRODUCCIONES -> numero({ it.reproducciones.toLong() })
     }
-    return m.sortedWith(base.then(titulo)).map { it.first }
+    return m.sortedWith(base.then(titulo)).map { it.item }
 }
 
 // Texto que da la letra del índice A–Z para este orden (null = sin índice)
