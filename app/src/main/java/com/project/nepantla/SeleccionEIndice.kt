@@ -9,6 +9,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -48,6 +49,9 @@ class SeleccionBiblioteca {
     val elegidos = mutableStateMapOf<String, Boolean>()
     var activa by mutableStateOf(false)
         private set
+
+    // En la búsqueda y en la página del artista: lo que abarca «Seleccionar todo»
+    var alcance: List<String> = emptyList()
 
     fun contiene(clave: String) = elegidos.containsKey(clave)
     val cantidad: Int get() = elegidos.size
@@ -97,8 +101,11 @@ fun PanelSeleccion(
     onAgregarAFila: () -> Unit,
     todosFavoritos: Boolean,
     onFavoritos: () -> Unit,
-    onEliminar: () -> Unit,
-    modifier: Modifier = Modifier
+    // null: sin botón final. En una lista no se borran archivos: la etiqueta cambia a «Quitar de la lista»
+    onEliminar: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    etiquetaEliminar: ((Int) -> String)? = null,
+    audiolibro: AccionAudiolibro? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -199,26 +206,36 @@ fun PanelSeleccion(
                                 Modifier.weight(1f)
                             )
                         }
-                        Spacer(Modifier.height(12.dp))
-                        // Acción destructiva: rojo intenso
-                        Button(
-                            onClick = onEliminar,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                        ) {
-                            Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "Eliminar $cantidad ${if (cantidad == 1) singular else plural}",
-                                maxLines = 1,
-                                fontWeight = FontWeight.SemiBold
+                        if (audiolibro != null) {
+                            Spacer(Modifier.height(10.dp))
+                            PildoraAccion(
+                                if (audiolibro.quitar) "Quitar de audiolibros" else "Marcar como audiolibro",
+                                R.drawable.ic_audiobook, audiolibro.alPulsar, Modifier.fillMaxWidth()
                             )
+                        }
+                        if (onEliminar != null) {
+                            Spacer(Modifier.height(12.dp))
+                            // Acción destructiva: rojo intenso
+                            Button(
+                                onClick = onEliminar,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                            ) {
+                                Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    etiquetaEliminar?.invoke(cantidad) ?: "Eliminar $cantidad ${if (cantidad == 1) singular else plural}",
+                                    maxLines = 1,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
                         }
                     }
                 }
@@ -228,9 +245,10 @@ fun PanelSeleccion(
 }
 
 @Composable
-private fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -> Unit, modifier: Modifier) {
+internal fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -> Unit, modifier: Modifier, habilitada: Boolean = true) {
     FilledTonalButton(
         onClick = onClick,
+        enabled = habilitada,
         shape = CircleShape,
         contentPadding = PaddingValues(horizontal = 12.dp),
         modifier = modifier.height(52.dp)
@@ -317,14 +335,20 @@ fun IndiceAlfabetico(
     }
 
     val fondoAlfa by animateFloatAsState(if (letra != null) 0.85f else 0f, label = "fondoIndice")
+    // Al manipularlo la barra se ensancha y las letras cercanas al dedo crecen y se acercan (efecto «lupa»)
+    val ancho by animateDpAsState(if (letra != null) 36.dp else 24.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium), label = "anchoIndice")
+    val posicionDedo = (dedoY / alto) * LETRAS.length - 0.5f
+    // Además se despega de la orilla hacia el centro, con un pequeño rebote, para manipularla con comodidad
+    val separacion by animateDpAsState(if (letra != null) 16.dp else 0.dp, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow), label = "separacionIndice")
 
     Box(modifier) {
         Column(
             verticalArrangement = Arrangement.SpaceEvenly,
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
+                .offset { IntOffset(-separacion.roundToPx(), 0) }
                 .fillMaxHeight()
-                .width(24.dp)
+                .width(ancho)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = fondoAlfa), CircleShape)
                 .onSizeChanged { alto = it.height.coerceAtLeast(1) }
                 .pointerInput(Unit) {
@@ -343,11 +367,19 @@ fun IndiceAlfabetico(
                     }
                 }
         ) {
-            LETRAS.forEach { l ->
+            LETRAS.forEachIndexed { indice, l ->
+                // 0 lejos del dedo … 1 justo debajo
+                val cercania = if (letra == null) 0f else (1f - kotlin.math.abs(indice - posicionDedo) / 3.5f).coerceIn(0f, 1f)
+                val crecimiento by animateFloatAsState(cercania, spring(stiffness = Spring.StiffnessMedium), label = "lupaLetra")
                 Text(
                     l.toString(),
                     fontSize = 10.sp,
                     lineHeight = 10.sp,
+                    modifier = Modifier.graphicsLayer {
+                        val e = 1f + 0.9f * crecimiento
+                        scaleX = e; scaleY = e
+                        translationX = -9.dp.toPx() * crecimiento
+                    },
                     fontWeight = if (l == letra) FontWeight.Black else FontWeight.SemiBold,
                     color = if (l == letra) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (primeras.containsKey(l)) 0.9f else 0.35f)
@@ -366,7 +398,7 @@ fun IndiceAlfabetico(
                 .offset {
                     val b = with(densidad) { tamanoBurbuja.toPx() }
                     IntOffset(
-                        x = -with(densidad) { (24.dp + 18.dp).roundToPx() },
+                        x = -with(densidad) { (ancho + separacion + 18.dp).roundToPx() },
                         y = (dedoY - b / 2f).roundToInt()
                     )
                 }

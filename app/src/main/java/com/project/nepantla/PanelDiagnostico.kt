@@ -77,11 +77,9 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)

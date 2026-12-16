@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -71,13 +72,7 @@ object PerfilUsuario {
 
     suspend fun guardarFoto(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
-            val limites = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, limites) }
-            var muestra = 1
-            while (limites.outWidth / (muestra * 2) >= 512 && limites.outHeight / (muestra * 2) >= 512) muestra *= 2
-            val bmp = context.contentResolver.openInputStream(uri)?.use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = muestra })
-            } ?: return@withContext false
+            val bmp = leerImagenOrientada(context, uri, 512) ?: return@withContext false
             archivoFoto(context).outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 92, it) }
             withContext(Dispatchers.Main) { versionFoto++ }
             true
@@ -159,11 +154,19 @@ fun PantallaPerfil(
             guardandoFoto = null
         }
     }
-    val estadisticas = remember(canciones, colecciones.listas.size) {
+    // Artistas con la misma agrupación que la biblioteca (una variante de mayúsculas no cuenta doble)
+    val contextoPerfil = LocalContext.current
+    val almacenMbPerfil = remember { EnriquecimientoArtistas.almacen(contextoPerfil) }
+    val versionMbPerfil by almacenMbPerfil.version.collectAsState()
+    val firmaMbPerfil = remember(versionMbPerfil) { EnriquecimientoArtistas.firma(contextoPerfil) }
+    val artistasDeLaBiblioteca = remember(canciones, firmaMbPerfil) {
+        EnriquecimientoArtistas.agrupar(contextoPerfil, canciones, agruparAlbumes(canciones)).artistas.size
+    }
+    val estadisticas = remember(canciones, artistasDeLaBiblioteca, colecciones.listas.size) {
         listOf(
             "Canciones" to canciones.size,
             "Álbumes" to canciones.map { it.identidadAlbum }.distinct().size,
-            "Artistas" to canciones.map { it.artista }.distinct().size,
+            "Artistas" to artistasDeLaBiblioteca,
             "Favoritas" to canciones.count { colecciones.esFavorito(it.id) },
             "Listas" to colecciones.listas.size
         )
@@ -175,7 +178,12 @@ fun PantallaPerfil(
             .verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, bottom = EspacioFinal)
     ) {
-        EncabezadoConAtras("Perfil", onAtras)
+        // Encabezado igual al de las páginas de Ajustes
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.statusBarsPadding().padding(top = 24.dp, bottom = 8.dp)) {
+            BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
+            Spacer(Modifier.width(14.dp))
+            Text("Perfil", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
         Spacer(Modifier.height(8.dp))
 
         // Foto + botones
@@ -190,7 +198,11 @@ fun PantallaPerfil(
                 }
                 val hayFoto = remember(PerfilUsuario.versionFoto) { PerfilUsuario.archivoFoto(context).exists() }
                 if (hayFoto) {
-                    TextButton(onClick = { PerfilUsuario.quitarFoto(context) }) { Text("Quitar") }
+                    FilledTonalButton(onClick = { PerfilUsuario.quitarFoto(context) }) {
+                        Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Quitar")
+                    }
                 }
             }
         }
@@ -209,14 +221,20 @@ fun PantallaPerfil(
             }),
             trailingIcon = {
                 if (nombre.trim() != PerfilUsuario.nombre) {
-                    TextButton(onClick = {
-                        PerfilUsuario.cambiarNombre(context, nombre)
-                        foco.clearFocus()
-                    }) { Text("Guardar") }
+                    FilledIconButton(
+                        onClick = {
+                            PerfilUsuario.cambiarNombre(context, nombre)
+                            foco.clearFocus()
+                        },
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) { Icon(painterResource(R.drawable.ic_check), "Guardar nombre") }
                 }
             },
             modifier = Modifier.fillMaxWidth()
         )
+
+        Spacer(Modifier.height(24.dp))
+        ResumenDeEscucha(canciones)
 
         Spacer(Modifier.height(24.dp))
         Text(
@@ -232,12 +250,95 @@ fun PantallaPerfil(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(formaEnGrupo(i, estadisticas.size))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .background(colorTarjeta())
                         .padding(horizontal = 20.dp, vertical = 16.dp)
                 ) {
                     Text(etiqueta, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                     Text("$valor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
+            }
+        }
+    }
+}
+
+// ---------- Resumen de escucha (como el «rewind» de fin de mes) ----------
+
+@Composable
+private fun ResumenDeEscucha(canciones: List<Cancion>) {
+    val context = LocalContext.current
+    var periodo by rememberSaveable { mutableIntStateOf(0) }
+    val datos = remember(periodo) {
+        when (periodo) {
+            0 -> Historial.delMes(context, Historial.mes())
+            1 -> Historial.delMes(context, Historial.mes(1))
+            else -> Historial.total(context)
+        }
+    }
+    val porId = remember(canciones) { canciones.associateBy { it.id } }
+    val oidas = datos.entries.mapNotNull { (id, e) -> porId[id]?.let { it to e } }
+        .sortedWith(compareByDescending<Pair<Cancion, Escucha>> { it.second.veces }.thenByDescending { it.second.segundos })
+    val minutos = datos.values.sumOf { it.segundos } / 60
+    val reproducciones = datos.values.sumOf { it.veces }
+    fun veces(n: Int) = if (n == 1) "1 vez" else "$n veces"
+    val artistas = oidas.groupBy { it.first.artista }.map { (nombre, l) -> nombre to l.sumOf { it.second.veces } }
+        .sortedByDescending { it.second }.take(5)
+    val album = oidas.groupBy { it.first.identidadAlbum }.values.maxByOrNull { l -> l.sumOf { it.second.veces } }
+
+    Text(
+        "Tu resumen",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+    )
+    GrupoConectado(listOf("Este mes", "Mes pasado", "Todo"), periodo, { periodo = it }, Modifier.padding(bottom = 10.dp))
+    if (datos.isEmpty()) {
+        Text(
+            "Aún no hay escuchas en este periodo. Se cuentan desde esta versión de la app.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+        )
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("$minutos" to "minutos", "$reproducciones" to "reproducciones", "${oidas.size}" to "canciones").forEach { (cifra, rotulo) ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer).padding(vertical = 16.dp)
+            ) {
+                val color = MaterialTheme.colorScheme.onPrimaryContainer
+                Text(cifra, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
+                Text(rotulo, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+            }
+        }
+    }
+    GrupoResumen("Tus canciones", oidas.take(5).map { it.first.titulo to veces(it.second.veces) })
+    GrupoResumen("Tus artistas", artistas.map { it.first to veces(it.second) })
+    album?.let { l -> GrupoResumen("Tu álbum", listOf(l.first().first.album to veces(l.sumOf { it.second.veces }))) }
+}
+
+@Composable
+private fun GrupoResumen(titulo: String, filas: List<Pair<String, String>>) {
+    if (filas.isEmpty()) return
+    Text(
+        titulo,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        filas.forEachIndexed { i, (nombre, dato) ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().clip(formaEnGrupo(i, filas.size)).background(colorTarjeta())
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                Text("${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(28.dp))
+                Text(nombre, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Spacer(Modifier.width(12.dp))
+                Text(dato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

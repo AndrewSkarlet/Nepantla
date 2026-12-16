@@ -19,9 +19,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.project.nepantla.busqueda.Consulta
+import com.project.nepantla.busqueda.RespuestaProveedor
+import com.project.nepantla.busqueda.TipoContenido
+import com.project.nepantla.busqueda.local.IndiceLocal
+import com.project.nepantla.busqueda.local.ListaBuscable
+import com.project.nepantla.busqueda.local.ProveedorLocal
 import java.util.Collections
 
-// Bloque 0.11.0 C5: búsqueda de la biblioteca fuera del hilo principal
+// Bloque 0.11.0 C5: búsqueda de la biblioteca fuera del hilo principal.
+// Desde la integración del motor de búsqueda: la biblioteca se consulta con el proveedor local.
 
 private class SinNodos : AbstractApplier<Unit>(Unit) {
     override fun insertTopDown(index: Int, instance: Unit) {}
@@ -40,21 +47,103 @@ class BusquedaBibliotecaTest {
     private val albumes = agruparAlbumes(canciones)
     private val artistas = canciones.groupBy { it.artista }.toList().sortedBy { it.first.lowercase() }
 
+    private val listas = listOf(
+        ListaBuscable("Rock favorito", "Rock favorito", cantidad = 2, idPortada = 1),
+        ListaBuscable(LISTA_FAVORITAS, "Favoritas", automatica = true, cantidad = 1, idPortada = 3)
+    )
+
+    private fun ids(l: List<Cancion>) = l.map { it.id }.toSet()
+
+    private suspend fun buscar(q: String) = buscarEnLocal(q, canciones, albumes, artistas, listas)
+
+    // La búsqueda de antes (subcadenas, sin distinguir mayúsculas), solo como referencia de la
+    // equivalencia: artistas y álbumes por nombre; canciones por título o artista
+    private class Antigua(val artistas: List<String>, val albumes: List<String>, val canciones: List<Cancion>)
+    private fun antigua(q: String) = Antigua(
+        artistas.filter { it.first.contains(q, ignoreCase = true) }.map { it.first },
+        albumes.filter { it.nombre.contains(q, ignoreCase = true) }.map { it.nombre },
+        canciones.filter { it.titulo.contains(q, ignoreCase = true) || it.artista.contains(q, ignoreCase = true) }
+    )
+
     @Test
-    fun mismos_criterios_de_siempre() {
-        // Canciones por título o artista, sin distinguir mayúsculas, en el mismo orden
-        val r = buscarEnBiblioteca("queen", canciones, albumes, artistas)
-        assertEquals(listOf(c1, c3), r.canciones)
+    fun mismos_criterios_de_siempre() = runBlocking {
+        // Canciones por artista, sin distinguir mayúsculas
+        val r = buscar("queen")
+        assertEquals(setOf(1L, 3L), ids(r.canciones))
         assertEquals(listOf("QUEEN", "Queen"), r.artistas.map { it.first }.sorted())
-        assertTrue(r.albumes.isEmpty())
+        // NUEVO: también salen los álbumes DE ese artista (antes solo los que se llamaban «queen»)
+        assertEquals(listOf("A Night at the Opera", "Innuendo"), r.albumes.map { it.nombre }.sorted())
 
-        val opera = buscarEnBiblioteca("OPERA", canciones, albumes, artistas)
-        assertEquals(listOf("A Night at the Opera", "Opera prima"), opera.albumes.map { it.nombre })
-        assertTrue(opera.canciones.isEmpty()) // "opera" no está en títulos ni artistas
+        // Álbumes por nombre… y, NUEVO, las canciones también salen por coincidencia de álbum:
+        // antes «opera» no devolvía canciones; ahora devuelve las de esos álbumes
+        val opera = buscar("OPERA")
+        assertEquals(listOf("A Night at the Opera", "Opera prima"), opera.albumes.map { it.nombre }.sorted())
+        assertEquals(setOf(1L, 4L), ids(opera.canciones))   // c1 y c4 por su álbum
 
-        val rapsodia = buscarEnBiblioteca("rapsod", canciones, albumes, artistas)
-        assertEquals(listOf(c2), rapsodia.canciones) // "Rhapsody" no coincide con "rapsod"
-        assertTrue(buscarEnBiblioteca("zzz", canciones, albumes, artistas).vacio)
+        // «rapsod» sigue encontrando «Rapsodia» y no «Rhapsody» (no es una errata de una letra)
+        assertEquals(listOf(c2), buscar("rapsod").canciones)
+        assertTrue(buscar("zzz").vacio)
+    }
+
+    @Test
+    fun la_coincidencia_por_titulo_tiene_mas_relevancia_que_la_de_album() = runBlocking {
+        val porTitulo = cancion(10, "Opera", "X", "Otro", albumId = 10)
+        val porAlbum = cancion(11, "Nada", "X", "Opera", albumId = 11)
+        // La biblioteca los trae con el de álbum primero: el orden de los resultados es por relevancia
+        val cs = listOf(porAlbum, porTitulo)
+        val al = agruparAlbumes(cs)
+        val ar = cs.groupBy { it.artista }.toList()
+        assertEquals(listOf(porTitulo, porAlbum), buscarEnLocal("opera", cs, al, ar, emptyList()).canciones)
+
+        val proveedor = ProveedorLocal(IndiceLocal.construir(cs, al, ar))
+        val canciones = (proveedor.buscar(Consulta("opera", tipos = setOf(TipoContenido.CANCION))) as RespuestaProveedor.Exito).resultados
+        assertEquals(listOf("10", "11"), canciones.map { it.idOriginal })
+        assertTrue(canciones[0].relevancia > canciones[1].relevancia)
+    }
+
+    @Test
+    fun equivalencia_funcional_con_la_busqueda_anterior() = runBlocking {
+        // Todo lo que encontraba la búsqueda de antes lo sigue encontrando la nueva (puede
+        // devolver además erratas y álbumes). Consultas de 3+ letras o palabras completas.
+        val consultas = listOf(
+            "queen", "QUEEN", "Queen", "opera", "rapsod", "night", "innuendo", "ver", "nada que", "bohemian rhapsody",
+            "ueen", "rhapsody", "otra", "prima", "banda", "sueños", "zzz", "grande"
+        )
+        for (q in consultas) {
+            val vieja = antigua(q)
+            val nueva = buscar(q)
+            assertTrue("«$q» artistas: ${vieja.artistas} no están en ${nueva.artistas.map { it.first }}",
+                nueva.artistas.map { it.first }.containsAll(vieja.artistas))
+            assertTrue("«$q» álbumes", nueva.albumes.map { it.nombre }.containsAll(vieja.albumes))
+            assertTrue("«$q» canciones: ${vieja.canciones.map { it.titulo }} no están en ${nueva.canciones.map { it.titulo }}",
+                nueva.canciones.containsAll(vieja.canciones))
+        }
+    }
+
+    @Test
+    fun consultas_de_una_o_dos_letras_coinciden_por_comienzo_de_palabra_no_por_el_medio() = runBlocking {
+        // Diferencia deliberada con la búsqueda anterior: «ue» ya no encuentra «Queen»
+        assertTrue(antigua("ue").canciones.isNotEmpty())
+        assertTrue(buscar("ue").canciones.isEmpty())
+        // pero por comienzo sí: «qu» → Queen
+        // «qu» también es el comienzo de «que» (c4)
+        assertTrue(ids(buscar("qu").canciones).containsAll(setOf(1L, 3L)))
+    }
+
+    @Test
+    fun las_listas_tambien_se_encuentran_y_traen_lo_necesario_para_abrirlas() = runBlocking {
+        val r = buscar("rock")
+        assertEquals(listOf(listas[0]), r.listas)
+        // «favoritas» encuentra la automática primero y, más débil, «Rock favorito» (singular)
+        assertEquals(LISTA_FAVORITAS, buscar("favoritas").listas.first().clave)
+        assertTrue(buscar("zzz").listas.isEmpty())
+    }
+
+    @Test
+    fun una_busqueda_que_falla_no_se_confunde_con_sin_resultados() {
+        val fallida = ResultadoBusqueda("x", emptyList(), emptyList(), emptyList(), emptyList(), listOf(Any()), fallo = true)
+        assertTrue(fallida.fallo)
+        assertTrue(!fallida.vacio)
     }
 
     // Composición headless que usa rememberResultadosBusqueda tal como la pantalla
@@ -83,8 +172,8 @@ class BusquedaBibliotecaTest {
         var datos by mutableStateOf(canciones)
         var resultado: ResultadoBusqueda? = null
         val escena = Escena(this) {
-            resultado = rememberResultadosBusqueda(q, datos, albumes, artistas, Dispatchers.Default) { a, b, c, d ->
-                buscadas += a; hilos += Thread.currentThread(); buscarEnBiblioteca(a, b, c, d)
+            resultado = rememberResultadosBusqueda(q, datos, albumes, artistas, emptyList(), Dispatchers.Default) { a, b, c, d, e ->
+                buscadas += a; hilos += Thread.currentThread(); buscarEnLocal(a, b, c, d, e)
             }.value
         }
         suspend fun esperar(condicion: () -> Boolean) = withTimeout(3_000) {
@@ -103,7 +192,7 @@ class BusquedaBibliotecaTest {
         assertEquals("q", resultado!!.consulta)
         esperar { resultado!!.consulta == "queen" }
         assertEquals(listOf("q", "queen"), buscadas.toList())
-        assertEquals(listOf(c1, c3), resultado!!.canciones)
+        assertEquals(setOf(1L, 3L), resultado!!.canciones.map { it.id }.toSet())
 
         // Sin cambios no se vuelve a buscar
         repeat(10) { escena.cuadro() }
@@ -124,10 +213,10 @@ class BusquedaBibliotecaTest {
     @Test
     fun mientras_no_hay_resultado_no_se_muestra_nada() = runBlocking {
         // Sin resultado todavía, la pantalla no dice "Sin resultados" por error
-        var resultado: ResultadoBusqueda? = ResultadoBusqueda("x", emptyList(), emptyList(), emptyList(), listOf(Any(), Any(), Any()))
+        var resultado: ResultadoBusqueda? = ResultadoBusqueda("x", emptyList(), emptyList(), emptyList(), emptyList(), listOf(Any(), Any(), Any(), Any()))
         val escena = Escena(this) {
-            resultado = rememberResultadosBusqueda("queen", canciones, albumes, artistas, Dispatchers.Default) { a, b, c, d ->
-                Thread.sleep(200); buscarEnBiblioteca(a, b, c, d)
+            resultado = rememberResultadosBusqueda("queen", canciones, albumes, artistas, emptyList(), Dispatchers.Default) { a, b, c, d, e ->
+                Thread.sleep(200); buscarEnLocal(a, b, c, d, e)
             }.value
         }
         escena.cuadro()
