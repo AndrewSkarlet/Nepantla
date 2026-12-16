@@ -48,14 +48,13 @@ import kotlinx.coroutines.launch
 //
 // Secciones (solo las que tienen algo):
 //   Más escuchadas (con historial) o «Para empezar» (orden de la biblioteca, sin inventar
-//   popularidad) · Álbumes · EP y sencillos · Canciones (5 y «Ver todas») · Aparece en.
+//   popularidad), numeradas y con «Ver todas las canciones» · Álbumes · EP y sencillos ·
+//   Aparece en.
 //
 // La imagen sale de artistas/ImagenesArtista.kt: personalizada → portada de álbum (si el
 // ajuste está activado) → marcador.
 
 private const val POPULARES = 5
-// Canciones que se ven en la página; el resto, en «Ver todas las canciones»
-private const val CANCIONES_EN_PAGINA = 5
 
 @Composable
 fun PantallaArtista(
@@ -91,7 +90,8 @@ fun PantallaArtista(
         )
     }
     val todas = remember(artista) { artista.canciones.sortedBy { it.titulo.lowercase() } }
-    LaunchedEffect(todas) { seleccion.alcance = todas.map { claveCancion(it) } }
+    // «Seleccionar todo» abarca lo que se ve en la página, no las que están en «Ver todas»
+    LaunchedEffect(populares) { seleccion.alcance = populares.canciones.map { claveCancion(it) } }
     // «Reproducir»: lo más escuchado primero si hay historial; si no, la biblioteca por título
     val paraReproducir = remember(artista, veces) {
         if (populares.conReproducciones) {
@@ -127,6 +127,9 @@ fun PantallaArtista(
 
     var menuAbierto by remember { mutableStateOf(false) }
     var anadiendo by remember { mutableStateOf(false) }
+
+    // Las tarjetas de la lista, un poco más claras que el fondo para que se distingan
+    val colorFila = lerp(fondo, if (oscuro) Color.White else Color.Black, 0.07f)
 
     MaterialTheme(colorScheme = esquema) {
         if (menuAbierto) {
@@ -276,23 +279,31 @@ fun PantallaArtista(
                     )
                 }
 
-                // ----- Más escuchadas / Para empezar -----
-                // Sin historial y con pocas canciones (hasta 10), la lista completa de abajo ya lo dice todo
-                val mostrarPopulares = populares.canciones.isNotEmpty() &&
-                    (populares.conReproducciones || todas.size > 2 * POPULARES)
-                if (mostrarPopulares) {
+                // ----- Más escuchadas / Para empezar: numeradas, como las listas -----
+                if (populares.canciones.isNotEmpty()) {
                     item(key = "tituloPopulares") {
                         TituloSeccionArtista(if (populares.conReproducciones) "Más escuchadas" else "Para empezar", fondo)
                     }
                     itemsIndexed(populares.canciones, key = { _, c -> "pop:" + c.id }) { i, c ->
                         FilaDeArtista(fondo) {
                             FilaCancionAgrupada(
-                                c, posicion = i, total = populares.canciones.size,
+                                c, posicion = i, total = populares.canciones.size, numero = i + 1, colorFondo = colorFila,
                                 favorito = colecciones.esFavorito(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
                                 onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
                             )
+                        }
+                    }
+                    if (todas.size > populares.canciones.size) {
+                        item(key = "verCanciones") {
+                            Box(Modifier.fillMaxWidth().background(fondo).padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                FilledTonalButton(
+                                    onClick = onVerCanciones,
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                                ) { Text("Ver todas las canciones (${todas.size})", style = MaterialTheme.typography.titleSmall) }
+                            }
                         }
                     }
                 }
@@ -305,34 +316,6 @@ fun PantallaArtista(
                 if (cortos.isNotEmpty()) {
                     item(key = "tituloCortos") { TituloSeccionArtista("EP y sencillos", fondo) }
                     item(key = "filaCortos") { FilaDeAlbumes(cortos, fondo, onAbrirAlbum) }
-                }
-
-                // ----- Canciones: las primeras, numeradas -----
-                if (todas.isNotEmpty()) {
-                    val primeras = todas.take(CANCIONES_EN_PAGINA)
-                    item(key = "tituloCanciones") { TituloSeccionArtista("Canciones", fondo) }
-                    itemsIndexed(primeras, key = { _, c -> "c:" + c.id }) { i, c ->
-                        FilaDeArtista(fondo) {
-                            FilaCancionAgrupada(
-                                c, posicion = i, total = primeras.size, numero = i + 1,
-                                favorito = colecciones.esFavorito(c.id),
-                                seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
-                                onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
-                                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
-                            )
-                        }
-                    }
-                    if (todas.size > primeras.size) {
-                        item(key = "verCanciones") {
-                            Box(Modifier.fillMaxWidth().background(fondo).padding(horizontal = 26.dp, vertical = 8.dp)) {
-                                FilledTonalButton(
-                                    onClick = onVerCanciones,
-                                    shape = CircleShape,
-                                    modifier = Modifier.fillMaxWidth().height(52.dp)
-                                ) { Text("Ver todas las canciones (${todas.size})", style = MaterialTheme.typography.titleSmall) }
-                            }
-                        }
-                    }
                 }
 
                 // ----- Aparece en: colaboraciones y recopilaciones -----
@@ -425,7 +408,7 @@ private fun TituloSeccionArtista(texto: String, fondo: Color) {
 
 @Composable
 private fun FilaDeArtista(fondo: Color, contenido: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().background(fondo).padding(horizontal = 14.dp, vertical = 1.5.dp)) { contenido() }
+    Box(Modifier.fillMaxWidth().background(fondo).padding(vertical = 1.5.dp)) { contenido() }
 }
 
 // Álbumes en una fila que se desliza: portada, nombre y cuántas pistas
