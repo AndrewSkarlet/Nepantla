@@ -361,7 +361,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
         val nombreSalida = DetectorSalida.nombreEnCache()
-        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida)
+        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida, e.optJSONObject("cadena"))
         registrarDispositivo(nombreSalida)
         revisarGanancia(e.optJSONObject("ganancia"))
         revisarAdaptativo(e)

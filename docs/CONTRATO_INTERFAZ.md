@@ -352,3 +352,76 @@ Qué muestra hoy, en Sonido → Remuestreo:
   avanzado)` solo la respeta en Avanzado. Al volver a Simple, Sinc vuelve a 256 puntos y se
   reaplica en la canción que suena.
 - Todo cambio se aplica al instante (`reaplicarConfiguracion`, #3).
+
+---
+
+## #5 · Modos de salida y pestaña «Audio»
+
+Pestaña nueva **Ajustes → Audio** (`PestanaAudio.kt`), funcional y **temporal, sin diseño**. El
+remuestreo sale de Ajustes → Sonido y la fila temporal de #2 desaparece.
+
+### Modo de salida
+
+`AjustesAudio.modoAudio` (`ModoAudio`: `AUTOMATICO`, `MANUAL`, `AVANZADO`), cambio con
+`AjustesAudio.cambiarModoAudio(modo)`; preferencia `modo_audio`. **Predeterminado: Automático.**
+(Quien había activado la vista Avanzado temporal de #4.2 entra en Avanzado.)
+
+| Modo | Remuestreo que usa el motor (`remuestreoDelModo`) | Qué se elige |
+|---|---|---|
+| Automático | SoXR Muy alta, fase lineal (`REMUESTREO_PREDETERMINADO`) | Nada |
+| Manual | El elegido: SoXR, Rubato FFT o Rubato Sinc, nivel Alto o Muy alto. Fase lineal, sin filtro empinado, Sinc a 256 puntos | Remuestreador y nivel |
+| Avanzado | Todo lo elegido (fase, filtro empinado, Sinc 64–512) | Lo de Manual + lo de #6 |
+
+- Lo elegido (`AjustesAudio.remuestreoElegido`, `cambiarRemuestreo(config)`) se conserva al
+  pasar a Automático; `AjustesAudio.remuestreo` es lo que usa el motor.
+- Todo cambio de modo o de elección que cambie lo que usa el motor se oye ya
+  (`reaplicarConfiguracion`, #3). Cambiar algo en Automático no cambia nada de lo que suena.
+- El selector **«Simple · Avanzado»** de la pantalla principal de Ajustes queda como atajo:
+  Avanzado = modo Avanzado; Simple desde Avanzado = Manual.
+- Los niveles Preciso / Natural / Ligero **no** están (esperan las pruebas de batería).
+
+### Cambio de nombre: `modoAvanzado` → `pildoraMuestraRuta`
+
+`AjustesAudio.modoAvanzado` chocaba con el modo Avanzado. Ahora es
+**`AjustesAudio.pildoraMuestraRuta`** (y `cambiarPildoraMuestraRuta(valor)`): la píldora del
+reproductor muestra la ruta de salida en vez del formato del archivo. Misma preferencia
+(`audioAvanzado`), así que no se pierde lo guardado. En Ajustes → Salidas la fila se llama «Ruta
+de salida en el reproductor».
+
+### La cadena real: `RutaSalidaActual.cadena`
+
+El motor manda en cada sondeo el objeto **`cadena`** (`Sesion::cadena`, también en la foto
+completa), y la app lo deja en `RutaSalidaActual.cadena` (`CadenaCore`, estado de Compose):
+
+| Campo | Qué es |
+|---|---|
+| `proceso_bits` | 64 (todo el procesado de Core es f64) |
+| `remuestreo.estado`, `solicitado`, `motor`, `entrada_hz`, `salida_hz` | El remuestreo de la pista que suena |
+| `remuestreo.bits` | **64, o 32 con SoXR por debajo de Muy alta** (lo que diga libsoxr: `cr64`/`cr32`); null si no remuestrea |
+| `fuente.formato_muestra`, `fuente.codec_float32` | Formato del archivo; `codec_float32` = códec con pérdida (llega en float 32) |
+| `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó AAudio** (difieren con el respaldo de #4.1) |
+
+**Resumen** (`textoResumenCadena(modo, cadena)`): cada parte sale de la cadena; si el motor no
+dice algo, esa parte no aparece.
+
+- Automático con SoXR Muy alta, float a 48 kHz: «Procesado interno a 64 bits · Ajustado al
+  dispositivo · Entregando: 32 float, 48 kHz · Remuestrado por SoXR automático Muy alto».
+- Con SoXR Alta: «Procesado interno a 64 bits, remuestreo a 32 bits · … · Remuestrado por SoXR Alto».
+- Con MP3/AAC/Opus se agrega «Fuente en float 32 (códec con pérdida)».
+- Sin remuestreo: «Sin remuestrear (ya está a 48 kHz)».
+
+### Panel «Nepantla Core» → «Salida de audio»
+
+`panelSalida(cadena, mezcladorHz, mezclador16, dispositivo)` → filas (Formato, Frecuencia, Por) y
+avisos. Izquierda: lo que entrega Core (lo aceptó AAudio: verificado). Derecha: lo que reporta
+Android.
+
+| Dato de la derecha | Fuente | Marca |
+|---|---|---|
+| Frecuencia del mezclador | Propiedad y sondeo AAudio (detector) | **detectado** |
+| Formato del mezclador | Solo con perfil medido (G8 con LineageOS: 16 bits) | **detectado**; si no: «No se puede leer sin Shizuku o root» |
+| Dispositivo | `AudioDeviceInfo` (detector) | — |
+
+Avisos: frecuencia distinta («44.1 kHz → 48 kHz: Android reconvierte la frecuencia»), float o 32
+hacia un mezclador de 16 bits («Android reduce los bits sin el dither de Core») y formato
+degradado («Android no aceptó 32 float: Core entrega 32 bits»).

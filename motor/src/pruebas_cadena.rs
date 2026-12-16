@@ -203,6 +203,8 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
             backend: "SIMULADA".into(),
             frecuencia_solicitada: Some(p.frecuencia),
             frecuencia_aceptada: Some(p.frecuencia),
+            formato_solicitado: Some(crate::salida::codigos::texto_formato(p.formato)),
+            formato_aceptado: Some(crate::salida::codigos::texto_formato(p.formato)),
             modo_compartido: Some("COMPARTIDO".into()),
             ..Default::default()
         };
@@ -2836,4 +2838,57 @@ fn tabla_preparacion() {
         }
         println!("| {nombre} | {} |", celdas.join(" | "));
     }
+}
+
+// ---------- La cadena real para la pestaña Audio (0.15.0 #5) ----------
+
+/// La foto ligera dice la precisión real: 64 bits con SoXR Muy alta y Rubato; con SoXR Alta el
+/// remuestreo es de 32 bits (libsoxr cr32). Y el formato pedido y el entregado
+#[test]
+fn la_cadena_dice_la_precision_y_el_formato_reales() {
+    let a = wav(44_100, 8_820, 5, None);
+    for (r, bits) in [(SOXR, 64), (SOXR_ALTA, 32), (RUBATO_FFT, 64), (RUBATO_SINC, 64)] {
+        let s = Sesion::nueva(Backend::AAudio, r);
+        s.fijar_plan(Some(plan_flotante()));
+        let (_reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let c = &s.foto_ligera()["cadena"];
+        assert_eq!(c["proceso_bits"], 64);
+        assert_eq!(c["remuestreo"]["estado"], "ACTIVO", "{r:?}");
+        assert_eq!(c["remuestreo"]["bits"], bits, "{r:?}: {c}");
+        assert_eq!(c["remuestreo"]["entrada_hz"], 44_100);
+        assert_eq!(c["remuestreo"]["salida_hz"], 48_000);
+        assert_eq!(c["formato_pedido"], "FLOTANTE_32");
+        assert_eq!(c["formato_entregado"], "FLOTANTE_32");
+        assert_eq!(c["frecuencia_entregada"], 48_000);
+        assert_eq!(c["fuente"]["formato_muestra"], "ENTERO_16");
+        assert_eq!(c["fuente"]["codec_float32"], false);
+    }
+    // Sin remuestreo (el archivo ya está a la frecuencia del mezclador): sin bits de remuestreo
+    let s = con_plan(plan_flotante());
+    let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 4_800, 1, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!(c["remuestreo"]["estado"], "NO_NECESARIO");
+    assert!(c["remuestreo"]["bits"].is_null());
+    assert_eq!(c["salida_exacta"], true);
+    // Con respaldo de formato: lo pedido y lo entregado difieren
+    let s = con_plan(plan_flotante());
+    let (_reg, h) = arrancar_rechazando(&s, fuente(1, wav(48_000, 4_800, 1, None), "wav"), Some(48_000),
+        |p| p.formato == crate::salida::codigos::FORMATO_FLOTANTE);
+    esperar_fin(&s, h);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["formato_pedido"].as_str(), c["formato_entregado"].as_str()), (Some("FLOTANTE_32"), Some("ENTERO_32")));
+}
+
+#[test]
+fn bits_de_cada_remuestreador() {
+    use crate::sesion::bits_de_remuestreo as b;
+    assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr64)")), 64);
+    assert_eq!(b(&SOXR_ALTA, Some("libsoxr 0.1.3 (cr32)")), 32);
+    // Lo que diga libsoxr manda sobre la calidad pedida
+    assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr32)")), 32);
+    assert_eq!(b(&SOXR_ALTA, None), 32);
+    assert_eq!(b(&RUBATO_FFT, None), 64);
+    assert_eq!(b(&RUBATO_SINC, None), 64);
 }

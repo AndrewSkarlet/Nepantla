@@ -106,7 +106,8 @@ import kotlin.math.sin
 
 private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @DrawableRes val icono: Int) {
     PERFIL("Perfil", "Tu nombre, foto y biblioteca", R.drawable.ic_artist),
-    SONIDO("Sonido", "Motor, remuestreo, ReplayGain", R.drawable.ic_volume_up),
+    AUDIO("Audio", "Modo de salida, remuestreo y la cadena", R.drawable.ic_speaker),
+    SONIDO("Sonido", "Motor, margen, ReplayGain", R.drawable.ic_volume_up),
     ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
     SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
     APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
@@ -165,6 +166,7 @@ fun PantallaAjustes(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
                     null -> ListaDeSecciones { abierta = it }
+                    SeccionAjustes.AUDIO -> AjustesAudioPestana()
                     SeccionAjustes.SONIDO -> AjustesSonido()
                     SeccionAjustes.SALIDAS -> AjustesSalidas()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
@@ -184,11 +186,15 @@ fun PantallaAjustes(
 @Composable
 private fun ListaDeSecciones(onAbrir: (SeccionAjustes) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        // Simple · Avanzado (0.15.0 #4.2, TEMPORAL: lo reemplazan los modos de #5 y #6)
+        // Simple · Avanzado: atajo del modo de salida Avanzado (0.15.0 #5; el modo completo está
+        // en la pestaña Audio). Simple desde Avanzado pasa a Manual (conserva lo elegido).
         GrupoConectado(
             opciones = listOf("Simple", "Avanzado"),
-            seleccion = if (AjustesAudio.ajustesAvanzados) 1 else 0,
-            onSeleccion = { AjustesAudio.cambiarAjustesAvanzados(it == 1) },
+            seleccion = if (AjustesAudio.modoAudio == ModoAudio.AVANZADO) 1 else 0,
+            onSeleccion = {
+                if (it == 1) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
+                else if (AjustesAudio.modoAudio == ModoAudio.AVANZADO) AjustesAudio.cambiarModoAudio(ModoAudio.MANUAL)
+            },
             modifier = Modifier.padding(top = 16.dp, bottom = 18.dp)
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -252,93 +258,7 @@ private fun AjustesSonido() {
     }
     if (!MotorNepantla.disponible) return
 
-    // ----- Remuestreo: SoXR (predeterminado, calidad alta o muy alta), Rubato FFT o Rubato Sinc -----
-    val r = AjustesAudio.remuestreo
-    val calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
-    val fases = MotorNepantla.FaseSoxr.entries
-    val esSoxr = r.tipo == MotorNepantla.TipoRemuestreo.SOXR
-    val esSinc = r.tipo == MotorNepantla.TipoRemuestreo.RUBATO_SINC
-    val avanzado = AjustesAudio.ajustesAvanzados
-    SeccionDeFilas(if (avanzado) "Remuestreo · Avanzado" else "Remuestreo") {
-        // TEMPORAL (0.15.0 #2): solo para probar Rubato en el reproductor; se rediseña después
-        fila("remuestreador") {
-            FilaControl("Remuestreador (temporal, para pruebas)", "${r.tipo.descripcion} · se aplica al instante en la canción que suena") {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = REMUESTREADORES_REPRODUCTOR.map { it.nombre },
-                    seleccion = REMUESTREADORES_REPRODUCTOR.indexOf(r.tipo),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(tipo = REMUESTREADORES_REPRODUCTOR[it])) }
-                )
-            }
-        }
-        fila("destino") {
-            FilaAjuste(
-                "Frecuencia de salida",
-                "Convierte a la frecuencia exacta del mezclador de Android (nunca sube por encima de ella) · aplica al reiniciar" +
-                    (RutaSalidaActual.texto?.let { "\nAhora: $it" } ?: "")
-            )
-        }
-        // SoXR y Rubato Sinc comparten los niveles Alta y Muy alta (0.15.0 #4)
-        if (esSoxr || esSinc) fila("calidad") {
-            FilaControl(
-                "Calidad",
-                if (esSinc) "Alta: interpolación cuadrática · Muy alta: cúbica (${r.longitudSinc} puntos)" else null
-            ) {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = calidades.map { it.nombre },
-                    seleccion = calidades.indexOf(r.calidad),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(calidad = calidades[it])) }
-                )
-            }
-        }
-        if (esSoxr) fila("fase") {
-            FilaControl(
-                "Fase del filtro",
-                when (r.fase) {
-                    MotorNepantla.FaseSoxr.LINEAL -> "Sin distorsión de fase; un pequeño eco antes de los golpes (pre-ringing)"
-                    MotorNepantla.FaseSoxr.INTERMEDIA -> "Punto medio entre lineal y mínima"
-                    MotorNepantla.FaseSoxr.MINIMA -> "Sin eco previo a los golpes; desplaza la fase en agudos"
-                }
-            ) {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = fases.map { it.nombre },
-                    seleccion = fases.indexOf(r.fase),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(fase = fases[it])) }
-                )
-            }
-        }
-        // Solo en Avanzado: longitud del filtro de Rubato Sinc (TEMPORAL, sin diseño)
-        if (esSinc && avanzado) fila("longitud_sinc") {
-            FilaControl(
-                "Longitud del filtro (Sinc)",
-                when {
-                    r.longitudSinc >= 512 -> "512 puntos: el filtro más empinado; casi el doble de CPU que 256"
-                    r.longitudSinc >= 256 -> "256 puntos (predeterminado): plano hasta 20 kHz"
-                    else -> "${r.longitudSinc} puntos: menos CPU, pero recorta agudos cerca de 20 kHz y deja pasar más alias"
-                }
-            ) {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = LONGITUDES_SINC_AVANZADO.map { "$it" },
-                    seleccion = LONGITUDES_SINC_AVANZADO.indexOf(r.longitudSinc),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(longitudSinc = LONGITUDES_SINC_AVANZADO[it])) }
-                )
-            }
-        }
-        if (esSoxr) fila("empinado") {
-            FilaInterruptor("Filtro empinado", "Conserva más agudos cerca del límite; un poco más de CPU", r.empinado) {
-                AjustesAudio.cambiarRemuestreo(r.copy(empinado = it))
-            }
-        }
-        if (r != REMUESTREO_PREDETERMINADO) fila("restaurar") {
-            FilaAjuste(
-                "Restaurar el remuestreo", "SoXR en calidad muy alta, fase lineal", icono = R.drawable.ic_restablecer,
-                onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }
-            )
-        }
-    }
+    // El remuestreo está en la pestaña Audio (0.15.0 #5, PestanaAudio.kt)
 
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     SeccionDeFilas("Margen y limitador") {
@@ -428,12 +348,12 @@ private fun AjustesSonido() {
 private fun AjustesSalidas() {
     val context = LocalContext.current
     SeccionDeFilas("Salida de audio") {
-        fila("avanzado") {
+        fila("pildora") {
             FilaInterruptor(
-                "Modo de audio avanzado",
-                "El reproductor muestra la ruta de salida (BitPerfect) en vez del formato",
-                AjustesAudio.modoAvanzado
-            ) { AjustesAudio.cambiarModoAvanzado(it) }
+                "Ruta de salida en el reproductor",
+                "La píldora del reproductor muestra la ruta de salida en vez del formato del archivo",
+                AjustesAudio.pildoraMuestraRuta
+            ) { AjustesAudio.cambiarPildoraMuestraRuta(it) }
         }
         fila("cambiar") {
             FilaAjuste(
