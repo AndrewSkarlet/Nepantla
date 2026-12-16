@@ -21,13 +21,14 @@ val REMUESTREO_PREDETERMINADO = MotorNepantla.ConfigRemuestreo(
 )
 
 // Lee la configuración guardada; lo que falte o no se reconozca toma el predeterminado
-fun leerRemuestreo(tipo: String?, calidad: String?, fase: String?, empinado: Boolean): MotorNepantla.ConfigRemuestreo {
+fun leerRemuestreo(tipo: String?, calidad: String?, fase: String?, empinado: Boolean, longitudSinc: Int = LONGITUD_SINC_PREDETERMINADA): MotorNepantla.ConfigRemuestreo {
     val d = REMUESTREO_PREDETERMINADO
     return MotorNepantla.ConfigRemuestreo(
         tipo = MotorNepantla.TipoRemuestreo.entries.firstOrNull { it.name == tipo } ?: d.tipo,
         calidad = MotorNepantla.CalidadSoxr.entries.firstOrNull { it.name == calidad } ?: d.calidad,
         fase = MotorNepantla.FaseSoxr.entries.firstOrNull { it.name == fase } ?: d.fase,
-        empinado = empinado
+        empinado = empinado,
+        longitudSinc = longitudSinc.takeIf { it in LONGITUDES_SINC_AVANZADO } ?: LONGITUD_SINC_PREDETERMINADA
     )
 }
 
@@ -35,15 +36,15 @@ fun leerRemuestreo(tipo: String?, calidad: String?, fase: String?, empinado: Boo
 // respeta el remuestreador elegido: Rubato FFT y Rubato Sinc tal cual; SoXR en calidad alta o
 // muy alta (otra calidad sube a muy alta). «Ninguno» no cabe con plan: SoXR muy alta, conservando
 // fase y filtro. Igual que remuestreador_del_plan en el motor (sesion.rs).
-// Rubato Sinc (0.15.0 #4): los mismos niveles Alta y Muy alta que SoXR, con 256 puntos (512
-// solo en Avanzado).
-fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemuestreo {
+// Rubato Sinc (0.15.0 #4): los mismos niveles Alta y Muy alta que SoXR, con 256 puntos. Con
+// `avanzado` (vista Avanzado de Ajustes) se respeta la longitud elegida: 64, 128, 256 o 512.
+fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo, avanzado: Boolean = false): MotorNepantla.ConfigRemuestreo {
     val calidades = setOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
     return when (c.tipo) {
         MotorNepantla.TipoRemuestreo.RUBATO_FFT -> c
         MotorNepantla.TipoRemuestreo.RUBATO_SINC -> c.copy(
             calidad = if (c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA,
-            longitudSinc = LONGITUD_SINC_PREDETERMINADA
+            longitudSinc = if (avanzado && c.longitudSinc in LONGITUDES_SINC_AVANZADO) c.longitudSinc else LONGITUD_SINC_PREDETERMINADA
         )
         else -> c.copy(
             tipo = MotorNepantla.TipoRemuestreo.SOXR,
@@ -54,6 +55,9 @@ fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.Confi
 
 // Longitud del filtro de Rubato Sinc (puntos): 256 por defecto; 512 solo en Avanzado
 const val LONGITUD_SINC_PREDETERMINADA = 256
+
+// Longitudes que ofrece Avanzado
+val LONGITUDES_SINC_AVANZADO = listOf(64, 128, 256, 512)
 
 // Remuestreadores que se pueden elegir para el reproductor (fila temporal de Ajustes, 0.15.0 #2)
 val REMUESTREADORES_REPRODUCTOR = listOf(

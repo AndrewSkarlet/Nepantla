@@ -259,7 +259,7 @@ object AjustesAudio {
 
 
     fun cambiarRemuestreo(pedido: MotorNepantla.ConfigRemuestreo) {
-        val config = remuestreoParaElPlan(pedido)
+        val config = remuestreoParaElPlan(pedido, ajustesAvanzados)
         if (config == remuestreo) return
         remuestreo = config
         prefs?.edit()
@@ -267,6 +267,7 @@ object AjustesAudio {
             ?.putString("remuestreo_calidad", config.calidad.name)
             ?.putString("remuestreo_fase", config.fase.name)
             ?.putBoolean("remuestreo_empinado", config.empinado)
+            ?.putInt("remuestreo_longitud_sinc", config.longitudSinc)
             ?.apply()
         // 0.15.0 #3: se oye ya en la canción que suena (el reproductor agrupa cambios seguidos)
         alCambiarRemuestreo?.invoke()
@@ -274,6 +275,19 @@ object AjustesAudio {
 
     // El reproductor se registra para reaplicar el remuestreo en la canción que suena
     var alCambiarRemuestreo: (() -> Unit)? = null
+
+    // Vista «Avanzado» de Ajustes (0.15.0 #4.2, TEMPORAL hasta los modos de #5 y #6). Muestra lo
+    // que solo vale ahí (hoy: la longitud de Rubato Sinc). No es `modoAvanzado` (la píldora).
+    var ajustesAvanzados by mutableStateOf(false)
+        private set
+
+    fun cambiarAjustesAvanzados(valor: Boolean) {
+        if (valor == ajustesAvanzados) return
+        ajustesAvanzados = valor
+        prefs?.edit()?.putBoolean("ajustes_avanzados", valor)?.apply()
+        // Al volver a Simple, lo que solo vale en Avanzado vuelve a lo normal (Sinc a 256 puntos)
+        if (!valor) cambiarRemuestreo(remuestreo)
+    }
 
     fun cambiarOpcionesDesarrollador(valor: Boolean) {
         opcionesDesarrollador = valor
@@ -310,10 +324,12 @@ object AjustesAudio {
         modoAvanzado = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
+        ajustesAvanzados = p.getBoolean("ajustes_avanzados", false)
         remuestreo = remuestreoParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
-            p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false)
-        ))
+            p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false),
+            p.getInt("remuestreo_longitud_sinc", LONGITUD_SINC_PREDETERMINADA)
+        ), ajustesAvanzados)
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()

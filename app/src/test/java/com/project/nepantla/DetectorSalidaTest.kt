@@ -94,6 +94,21 @@ class DetectorSalidaTest {
         assertEquals(256, LONGITUD_SINC_PREDETERMINADA)
     }
 
+    // 0.15.0 #4.2: la longitud de Sinc solo se respeta en la vista Avanzado
+    @Test
+    fun longitudDeSincSoloEnAvanzado() {
+        val sinc512 = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.RUBATO_SINC, longitudSinc = 512)
+        assertEquals(256, remuestreoParaElPlan(sinc512).longitudSinc)
+        assertEquals(512, remuestreoParaElPlan(sinc512, avanzado = true).longitudSinc)
+        assertEquals(64, remuestreoParaElPlan(sinc512.copy(longitudSinc = 64), avanzado = true).longitudSinc)
+        // Una longitud que no se ofrece vuelve a 256
+        assertEquals(256, remuestreoParaElPlan(sinc512.copy(longitudSinc = 300), avanzado = true).longitudSinc)
+        // Lo guardado se lee con su longitud
+        assertEquals(512, leerRemuestreo("RUBATO_SINC", "MUY_ALTA", "LINEAL", false, 512).longitudSinc)
+        assertEquals(256, leerRemuestreo("RUBATO_SINC", "MUY_ALTA", "LINEAL", false, 1000).longitudSinc)
+        assertEquals(listOf(64, 128, 256, 512), LONGITUDES_SINC_AVANZADO)
+    }
+
     // 0.15.0 #4: formato de salida. Solo el G8 con LineageOS mezcla en 16 bits (medido con la Sonda)
     @Test
     fun formatoDelMezclador() {

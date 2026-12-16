@@ -329,3 +329,26 @@ Además del tiempo de preparación, la app pide la siguiente cuando ve la sesió
 sondeo, ~250 ms después de empezar). Con canciones de menos de ~1 s puede haber hueco con
 cualquier remuestreador. Desde ~2 s no debería haberlo ni con Sinc de 512 puntos (estimado:
 supone el teléfono hasta ~5 veces más lento que la PC; confirmar con `ms_preparacion`).
+
+---
+
+## #4.2 · Botón «Avanzado» de Ajustes habilitado (temporal)
+
+El selector «Simple · Avanzado» de la pantalla principal de Ajustes ya funciona y se guarda
+(`AjustesAudio.ajustesAvanzados`, `cambiarAjustesAvanzados(valor)`; preferencia
+`ajustes_avanzados`). Es **temporal**: lo reemplazan los modos Automático / Manual / Avanzado
+de #5 y #6. No es `AjustesAudio.modoAvanzado` (ese decide la píldora del reproductor).
+
+Qué muestra hoy, en Sonido → Remuestreo:
+
+| | Simple | Avanzado |
+|---|---|---|
+| Remuestreador (SoXR, Rubato FFT, Rubato Sinc) | Sí | Sí |
+| Calidad Alta / Muy alta | SoXR y **Rubato Sinc** | SoXR y Rubato Sinc |
+| Fase y filtro empinado | SoXR | SoXR |
+| **Longitud del filtro de Sinc** (64, 128, 256, 512) | No (256) | **Sí** |
+
+- La longitud elegida se guarda (`remuestreo_longitud_sinc`); `remuestreoParaElPlan(config,
+  avanzado)` solo la respeta en Avanzado. Al volver a Simple, Sinc vuelve a 256 puntos y se
+  reaplica en la canción que suena.
+- Todo cambio se aplica al instante (`reaplicarConfiguracion`, #3).
