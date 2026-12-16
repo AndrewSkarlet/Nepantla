@@ -22,8 +22,9 @@ No compilé la app ni el motor y no corrí pruebas. Todo lo que dependa de eso q
    para la sesión, la notificación y la interfaz `Player` (`media3-session`, que trae `media3-common`).
    Core es el único motor. [V]
 2. Core cumple casi todo lo que hacía ExoPlayer. **Faltan:** velocidad y tono, guardar la cola y la
-   posición, crossfade (nunca existió) y el estado `BUFFERING`. El ecualizador está completo en el motor
-   pero su pantalla es temporal.
+   posición, crossfade (nunca existió) y el estado `BUFFERING`. **El aleatorio no barajaba** (corrección
+   del 16-12-2026; arreglado en 0.14.0 #4a, ver §2). El ecualizador está completo en el motor pero su
+   pantalla es temporal.
 3. **Formatos:** Core decodifica con Symphonia, libopus, ape-decoder, libwavpack y su propio DSD → PCM.
    **No hay FFmpeg en el código.** HE-AAC/v2 y AC-3/E-AC-3 se rechazan con un aviso. AMR y 3GP
    también deberían rechazarse, pero ninguna prueba lo cubre.
@@ -79,7 +80,8 @@ sesión, notificación y `Player` (no ExoPlayer). **ExoPlayer no cumple nada:** 
 
 | Responsabilidad | Quién la cumple hoy | Estado | Evidencia |
 |---|---|---|---|
-| **Cola** (siguiente, anterior, repetir, aleatorio, mover, quitar) | Core sobre el `Timeline` de `SimpleBasePlayer` (Media3 common) | Hecho | `ReproductorNepantla.kt:470-481` (`getNextWindowIndex` con repetición y aleatorio), `:920-968` (set/add/move/remove), `:1023-1038` [V]. Candado e ∞ no existen (decisión de 0.13.0, `docs/InventarioExoPlayer.md` §6) [V] |
+| **Cola** (siguiente, anterior, repetir, mover, quitar) | Core sobre el `Timeline` de `SimpleBasePlayer` (Media3 common) | Hecho | `ReproductorNepantla.kt:470-481` (`getNextWindowIndex` con repetición), `:920-968` (set/add/move/remove), `:1023-1038` [V]. Candado e ∞ no existen (decisión de 0.13.0, `docs/InventarioExoPlayer.md` §6) [V] |
+| **Aleatorio** (corregido el 16-12-2026; antes decía «Hecho» dentro de Cola) | Nadie en `7c6f08a` | **No funcionaba** | El `Timeline` de `SimpleBasePlayer` de Media3 1.11.1 no tiene orden aleatorio (`// TODO: Support shuffle order.`, `SimpleBasePlayer.java:1307-1309`) y el de base avanza de uno en uno (`Timeline.java:1081-1097`). Core solo guardaba la bandera (`ReproductorNepantla.kt:1029-1033`). «Reproducción mixta» empezaba en una canción al azar y seguía en orden [V]. **Arreglado en 0.14.0 #4a**: Core baraja la cola misma y recuerda el orden original (`OrdenMezcla.kt`) |
 | **MediaSession y notificación** | Media3 session | Hecho | `PlaybackService.kt:16`, `:37-46`, `:73-74` [V]. Comandos que declara Core: `ReproductorNepantla.kt:881-889`. **No** declara volumen ni velocidad [V] |
 | **Foco de audio** | Core | Hecho | Pide, pierde y reanuda tras una pérdida transitoria: `ReproductorNepantla.kt:204-237`, `:848-865`, `PausaPorFoco.kt`. Ducking: no se toca; lo baja Android (`:224-226`) [V]. Que el sistema baje de verdad el volumen de un flujo AAudio [PC en teléfono] |
 | **Audífonos desconectados** | Core | Hecho | `ACTION_AUDIO_BECOMING_NOISY` → pausa (`ReproductorNepantla.kt:252-264`). Reconexión del mismo dispositivo (`:369-389`, `ReconexionSalida.kt`) [V] |
