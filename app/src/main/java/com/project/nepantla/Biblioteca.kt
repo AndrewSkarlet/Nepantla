@@ -89,6 +89,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -726,8 +727,8 @@ fun PantallaBiblioteca(
 
 // ---------- Vista principal de la Biblioteca ----------
 
-// Encabezado que se pliega: al bajar se esconde poco a poco el título y al subir reaparece
-// gradualmente. La búsqueda, el filtro y los botones de sección flotan y se quedan a la vista.
+// El título queda fijo arriba. La búsqueda, el filtro y los botones de sección flotan sobre la
+// lista, que se desvanece al acercarse al título para que no se vea cortada.
 @Composable
 fun VistaPrincipalBiblioteca(
     canciones: List<Cancion>,
@@ -768,7 +769,6 @@ fun VistaPrincipalBiblioteca(
     val alturaEncabezadoState = remember { mutableIntStateOf(0) }
     var alturaEncabezado by alturaEncabezadoState
     var plegado by estadoPlegado
-    val buscandoActual by rememberUpdatedState(buscando)
     // Al cambiar de columnas la cuadrícula «se asienta»: arranca un poco más chica y vuelve con un muelle
     // (las celdas, además, se deslizan a su nuevo lugar con animateItem)
     val asentado = remember { androidx.compose.animation.core.Animatable(1f) }
@@ -784,18 +784,6 @@ fun VistaPrincipalBiblioteca(
     // Al buscar, el encabezado siempre se muestra completo
     LaunchedEffect(buscando) { if (buscando) plegado = 0f }
 
-    val conexion = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (buscandoActual) return Offset.Zero
-                val anterior = plegado
-                plegado = (plegado + available.y).coerceIn(-alturaEncabezado.toFloat(), 0f)
-                // Consumimos lo que usó el encabezado; el resto lo desplaza la lista
-                return Offset(0f, plegado - anterior)
-            }
-        }
-    }
-
     // Borde a borde: la barra de estado la reserva el encabezado; al plegarlo, la
     // reservan las píldoras y la lista pasa por detrás de la barra transparente.
     // `plegado` cambia en cada cuadro del desplazamiento: se lee al MEDIR (dentro de
@@ -808,23 +796,9 @@ fun VistaPrincipalBiblioteca(
     Column(
         Modifier
             .fillMaxSize()
-            .nestedScroll(conexion)
     ) {
-        // ----- Encabezado plegable -----
-        Column(
-            Modifier
-                .clipToBounds()
-                .layout { medible, restricciones ->
-                    val p = medible.measure(restricciones)
-                    alturaEncabezado = p.height
-                    val desplazamiento = plegado.roundToInt()
-                    val visible = (p.height + desplazamiento).coerceAtLeast(0)
-                    layout(p.width, visible) { p.placeRelative(0, desplazamiento) }
-                }
-                .graphicsLayer {
-                    alpha = if (alturaEncabezado > 0) 1f + plegado / alturaEncabezado else 1f
-                }
-        ) {
+        // ----- Encabezado fijo -----
+        Column {
             Spacer(Modifier.statusBarsPadding())
             // El título grande se oculta al buscar, como en Apple Music
             AnimatedVisibility(visible = !buscando) {
@@ -877,6 +851,7 @@ fun VistaPrincipalBiblioteca(
                             label = "vistaBiblioteca",
                             modifier = Modifier
                                 .fillMaxSize()
+                                .desvanecerArriba(AltoBarraBusqueda)
                                 .graphicsLayer {
                                     alpha = alfaContenido.value
                                     scaleX = asentado.value; scaleY = asentado.value
@@ -1033,6 +1008,21 @@ fun VistaPrincipalBiblioteca(
         }
     }
 }
+
+// Lo que pasa por los primeros `alto` se va haciendo transparente (sirve sobre cualquier fondo)
+private fun Modifier.desvanecerArriba(alto: Dp): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to androidx.compose.ui.graphics.Color.Transparent,
+                1f to androidx.compose.ui.graphics.Color.Black,
+                endY = alto.toPx()
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
+        )
+    }
 
 // Estados de scroll de las seis vistas de Biblioteca (lista y cuadrícula por pestaña)
 @Stable
