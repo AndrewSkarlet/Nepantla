@@ -437,7 +437,9 @@ fun FilaCancionAgrupada(
     onMantener: () -> Unit,
     seleccionado: Boolean = false,
     // Número de la canción en la lista (p. ej. 1–5 en la página del artista)
-    numero: Int? = null
+    numero: Int? = null,
+    // Color de la tarjeta, cuando el de siempre se confunde con el fondo de la pantalla
+    colorFondo: Color? = null
 ) {
     // derivedStateOf: cuando cambia la canción, solo se recomponen la fila que deja
     // de sonar y la que empieza (no toda la lista). El progreso nunca llega aquí.
@@ -467,7 +469,7 @@ fun FilaCancionAgrupada(
         when {
             seleccionado -> colores.secondaryContainer
             sonando -> colores.primaryContainer
-            else -> colores.surfaceContainer
+            else -> colorFondo ?: colores.surfaceContainer
         },
         label = "fondoFila"
     )
