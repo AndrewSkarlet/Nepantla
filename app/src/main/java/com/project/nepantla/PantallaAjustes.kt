@@ -297,11 +297,10 @@ private fun AjustesSonido() {
             }
         }
         if (r != REMUESTREO_PREDETERMINADO) fila("restaurar") {
-            FilaDeBotones {
-                BotonAjuste("Volver a SoXr Muy alta, fase lineal", R.drawable.ic_restablecer, {
-                    AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO)
-                })
-            }
+            FilaAjuste(
+                "Restaurar el remuestreo", "SoXR en calidad muy alta, fase lineal", icono = R.drawable.ic_restablecer,
+                onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }
+            )
         }
     }
 
@@ -330,12 +329,13 @@ private fun AjustesSonido() {
             ) { AjustesAudio.cambiarLimitadorSuave(it) }
         }
         if (AjustesAudio.margenRemuestreo != MARGEN_PREDETERMINADO_DB || !AjustesAudio.limitadorSuave) fila("restaurar") {
-            FilaDeBotones {
-                BotonAjuste("Volver a −3 dB con limitador", R.drawable.ic_restablecer, {
+            FilaAjuste(
+                "Restaurar margen y limitador", "−3 dB con el limitador encendido", icono = R.drawable.ic_restablecer,
+                onClick = {
                     AjustesAudio.cambiarMargenRemuestreo(MARGEN_PREDETERMINADO_DB)
                     AjustesAudio.cambiarLimitadorSuave(true)
-                })
-            }
+                }
+            )
         }
     }
 
@@ -463,21 +463,14 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
     }
 
     SeccionDeFilas("Carpetas de música") {
-        fila("resumen") {
-            FilaAjuste(
-                "Carpetas",
-                if (carpetas.isEmpty()) "Para ver APE, WavPack y DSD, que Android no indexa"
-                else "${carpetas.size} ${if (carpetas.size == 1) "carpeta" else "carpetas"} · ${EscaneoPropio.ultimoResumen}"
-            )
-        }
         carpetas.forEach { c ->
             fila("carpeta:$c") {
-                FilaAjuste(CarpetasMusica.nombre(c)) {
-                    BotonAjuste("Quitar", R.drawable.ic_close, {
+                FilaAjuste(CarpetasMusica.nombre(c), icono = R.drawable.ic_folder) {
+                    IconButton(onClick = {
                         CarpetasMusica.quitar(context, c)
                         carpetas = CarpetasMusica.lista(context)
                         BibliotecaCompartida.de(context).actualizar()
-                    })
+                    }) { Icon(painterResource(R.drawable.ic_close), "Quitar carpeta") }
                 }
             }
         }
@@ -486,30 +479,34 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
                 "Solo estas carpetas",
                 if (solo) "La biblioteca muestra solo lo que está dentro de estas carpetas"
                 else "Toda la música que Android conoce, más lo que Core encuentra en estas carpetas",
-                solo
+                solo,
+                icono = R.drawable.ic_album
             ) {
                 solo = it
                 CarpetasMusica.fijarSoloEstas(context, it)
                 BibliotecaCompartida.de(context).actualizar()
             }
         }
-        fila("acciones") {
-            Text(
-                "Se agregan los archivos que Core lee y que Android no tiene en su biblioteca; " +
-                    "lo que ya está en MediaStore se toma de ahí. Etiquetas y portadas las lee Core. Solo lectura: nada se escribe en tus archivos. " +
-                    "Para ver letras en archivos .lrc o .ttml, agrega la carpeta donde están tus canciones.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp)
-            )
-            FilaDeBotones {
-                BotonAjuste("Agregar carpeta", R.drawable.ic_add, {
+        fila("agregar") {
+            FilaAjuste(
+                "Agregar carpeta",
+                "Para ver APE, WavPack y DSD, que Android no indexa, y las letras .lrc o .ttml. Solo lectura: nada se escribe en tus archivos",
+                icono = R.drawable.ic_add,
+                onClick = {
                     // Empieza en la carpeta Música de la memoria interna
                     val inicio = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
                     runCatching { elegir.launch(inicio) }.onFailure { runCatching { elegir.launch(null) } }
-                })
-                BotonAjuste("Volver a buscar", R.drawable.ic_search, { BibliotecaCompartida.de(context).actualizar() })
-            }
+                }
+            )
+        }
+        fila("buscar") {
+            FilaAjuste(
+                "Volver a buscar",
+                if (carpetas.isEmpty()) "Actualiza la biblioteca con los archivos nuevos o borrados"
+                else EscaneoPropio.ultimoResumen,
+                icono = R.drawable.ic_search,
+                onClick = { BibliotecaCompartida.de(context).actualizar() }
+            )
         }
     }
 
@@ -518,7 +515,8 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
             FilaInterruptor(
                 "Omitir grabaciones",
                 "No muestra lo que está en las carpetas «Records», «Recordings» o «Call recordings»",
-                omitir
+                omitir,
+                icono = R.drawable.ic_waveform
             ) {
                 omitir = it
                 CarpetasMusica.fijarOmitirGrabaciones(context, it)
@@ -650,34 +648,37 @@ private fun AjustesDeArtistas(canciones: List<Cancion>) {
     var avisando by remember { mutableStateOf(false) }
     val mb = AjustesArtistas.enriquecerMusicBrainz
 
+    val filasMb = if (mb) filasDeMusicBrainz(artistas) else null
+
     SeccionDeFilas("Artistas") {
         fila("portadas") {
             FilaInterruptor(
                 "Usar portadas de álbumes como imágenes de artistas",
                 "Si un artista no tiene imagen propia, se usa la portada de uno de sus álbumes. Funciona sin Internet. La imagen que tú elijas siempre tiene prioridad",
-                AjustesArtistas.usarPortadasDeAlbum
+                AjustesArtistas.usarPortadasDeAlbum,
+                icono = R.drawable.ic_artist
             ) { AjustesArtistas.cambiarPortadasDeAlbum(it) }
         }
         fila("musicbrainz") {
             FilaInterruptor(
                 "Enriquecer información con MusicBrainz",
                 "Identifica a tus artistas en MusicBrainz y guarda su identificador, tipo, país y año de inicio. Es opcional y no trae fotografías",
-                mb
+                mb,
+                icono = R.drawable.ic_info
             ) {
                 if (it) avisando = true
                 else { AjustesArtistas.cambiarMusicBrainz(false); EnriquecimientoArtistas.apagar(context) }
             }
         }
-        if (mb) {
-            fila("datos") {
-                FilaInterruptor(
-                    "Permitir datos móviles",
-                    if (AjustesArtistas.permitirDatosMoviles) "Consulta también con datos móviles" else "Solo con Wi-Fi",
-                    AjustesArtistas.permitirDatosMoviles
-                ) { AjustesArtistas.cambiarDatosMoviles(it) }
-            }
-            fila("panel") { PanelMusicBrainz(artistas) }
+        if (mb) fila("datos") {
+            FilaInterruptor(
+                "Permitir datos móviles",
+                if (AjustesArtistas.permitirDatosMoviles) "Consulta también con datos móviles" else "Solo con Wi-Fi",
+                AjustesArtistas.permitirDatosMoviles,
+                icono = R.drawable.ic_smartphone
+            ) { AjustesArtistas.cambiarDatosMoviles(it) }
         }
+        filasMb?.invoke(this)
     }
 
     if (avisando) {
@@ -706,9 +707,9 @@ private fun AjustesDeArtistas(canciones: List<Cancion>) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+// Las filas de MusicBrainz dentro de «Artistas»: avance, acciones y posibles duplicados
 @Composable
-private fun PanelMusicBrainz(artistas: com.project.nepantla.artistas.BibliotecaArtistas) {
+private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.BibliotecaArtistas): FilasDeSeccion.() -> Unit {
     val context = LocalContext.current
     val almacen = remember { EnriquecimientoArtistas.almacen(context) }
     val cola = remember { EnriquecimientoArtistas.cola(context) }
@@ -720,67 +721,13 @@ private fun PanelMusicBrainz(artistas: com.project.nepantla.artistas.BibliotecaA
     val resumen = remember(version, claves, estado.hechosEstaVez, estado.fase) { almacen.resumen(claves, System.currentTimeMillis()) }
     val duplicados = remember(version, claves) { almacen.posiblesDuplicados(claves) }
     var borrando by remember { mutableStateOf(false) }
-    val fase = estado.fase
+    val avance = estado
+    val fase = avance.fase
     val activa = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.EJECUTANDO ||
         fase == com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED
     val pausada = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA
+    val permitirDatos = AjustesArtistas.permitirDatosMoviles
 
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("${resumen.resueltos} de ${resumen.total} identificados", style = MaterialTheme.typography.titleMedium)
-        val detalle = buildList {
-            if (resumen.ambiguos > 0) add("${resumen.ambiguos} ambiguos")
-            if (resumen.sinCoincidencia > 0) add("${resumen.sinCoincidencia} sin coincidencia")
-            if (resumen.errores > 0) add("${resumen.errores} con error")
-            if (resumen.pendientes > 0) add("${resumen.pendientes} pendientes")
-        }
-        if (detalle.isNotEmpty()) {
-            Text(detalle.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (activa || pausada) {
-            if (estado.totalEstaVez > 0) {
-                LinearProgressIndicator(
-                    progress = { estado.hechosEstaVez.toFloat() / estado.totalEstaVez },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            Text(
-                when (fase) {
-                    com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ->
-                        if (AjustesArtistas.permitirDatosMoviles) "Esperando conexión…" else "Esperando conexión Wi-Fi…"
-                    com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA -> "En pausa"
-                    else -> "Consultando · ${estado.actual?.let { nombres[it] ?: it } ?: ""}"
-                } + " (${estado.hechosEstaVez} de ${estado.totalEstaVez})",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            when {
-                activa -> BotonAjuste("Pausar", R.drawable.ic_pause, { EnriquecimientoArtistas.pausar(context) })
-                pausada -> BotonAjuste("Reanudar", R.drawable.ic_play, { EnriquecimientoArtistas.reanudar(context) })
-                else -> BotonAjuste(
-                    if (resumen.resueltos == 0 && resumen.pendientes == resumen.total) "Identificar artistas" else "Continuar",
-                    R.drawable.ic_play,
-                    { EnriquecimientoArtistas.iniciar(context, artistas) },
-                    habilitado = resumen.pendientes > 0
-                )
-            }
-            if (resumen.sinCoincidencia + resumen.errores > 0) {
-                BotonAjuste("Reintentar los que fallaron", R.drawable.ic_restablecer, { EnriquecimientoArtistas.reintentar(context, artistas) })
-            }
-            BotonAjuste("Borrar datos", R.drawable.ic_delete, { borrando = true }, peligro = true)
-        }
-        if (duplicados.isNotEmpty()) {
-            Text("Posibles duplicados", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-            Text(
-                "Estos artistas de tu biblioteca comparten identificador en MusicBrainz. Es solo informativo: no se fusionan.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            duplicados.take(20).forEach { d ->
-                Text("• " + d.claves.joinToString(" ≈ ") { nombres[it] ?: it }, style = MaterialTheme.typography.bodyMedium)
-            }
-        }
-    }
     if (borrando) {
         AlertDialog(
             onDismissRequest = { borrando = false },
@@ -789,6 +736,79 @@ private fun PanelMusicBrainz(artistas: com.project.nepantla.artistas.BibliotecaA
             confirmButton = { TextButton(onClick = { borrando = false; EnriquecimientoArtistas.borrarDatos(context) }) { Text("Borrar") } },
             dismissButton = { TextButton(onClick = { borrando = false }) { Text("Cancelar") } }
         )
+    }
+
+    val detalle = buildList {
+        if (resumen.ambiguos > 0) add("${resumen.ambiguos} ambiguos")
+        if (resumen.sinCoincidencia > 0) add("${resumen.sinCoincidencia} sin coincidencia")
+        if (resumen.errores > 0) add("${resumen.errores} con error")
+        if (resumen.pendientes > 0) add("${resumen.pendientes} pendientes")
+    }.joinToString(" · ")
+
+    return {
+        fila("avance") {
+            FilaAjuste("${resumen.resueltos} de ${resumen.total} identificados", detalle.ifEmpty { null }, icono = R.drawable.ic_stats)
+            if (activa || pausada) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (avance.totalEstaVez > 0) {
+                        LinearProgressIndicator(
+                            progress = { avance.hechosEstaVez.toFloat() / avance.totalEstaVez },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Text(
+                        when (fase) {
+                            com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ->
+                                if (permitirDatos) "Esperando conexión…" else "Esperando conexión Wi-Fi…"
+                            com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA -> "En pausa"
+                            else -> "Consultando · ${avance.actual?.let { nombres[it] ?: it } ?: ""}"
+                        } + " (${avance.hechosEstaVez} de ${avance.totalEstaVez})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        fila("cola") {
+            when {
+                activa -> FilaAjuste("Pausar", "Puedes continuar después", icono = R.drawable.ic_pause,
+                    onClick = { EnriquecimientoArtistas.pausar(context) })
+                pausada -> FilaAjuste("Reanudar", "Sigue donde se quedó", icono = R.drawable.ic_play,
+                    onClick = { EnriquecimientoArtistas.reanudar(context) })
+                else -> {
+                    val primera = resumen.resueltos == 0 && resumen.pendientes == resumen.total
+                    FilaAjuste(
+                        if (primera) "Identificar artistas" else "Continuar",
+                        if (resumen.pendientes > 0) "Consulta los ${resumen.pendientes} que faltan" else "No queda ninguno pendiente",
+                        icono = R.drawable.ic_play,
+                        habilitada = resumen.pendientes > 0,
+                        onClick = { EnriquecimientoArtistas.iniciar(context, artistas) }
+                    )
+                }
+            }
+        }
+        if (resumen.sinCoincidencia + resumen.errores > 0) fila("reintentar") {
+            FilaAjuste(
+                "Reintentar los que fallaron", "Vuelve a consultar los que no tuvieron coincidencia o dieron error",
+                icono = R.drawable.ic_restablecer,
+                onClick = { EnriquecimientoArtistas.reintentar(context, artistas) }
+            )
+        }
+        fila("borrar") {
+            FilaAjuste(
+                "Borrar datos", "Quita lo guardado de MusicBrainz en este teléfono",
+                icono = R.drawable.ic_delete,
+                onClick = { borrando = true }
+            ) { Icon(painterResource(R.drawable.ic_chevron_right), null) }
+        }
+        if (duplicados.isNotEmpty()) fila("duplicados") {
+            FilaAjuste(
+                "Posibles duplicados",
+                "Comparten identificador en MusicBrainz. Es solo informativo: no se fusionan.\n" +
+                    duplicados.take(20).joinToString("\n") { d -> "• " + d.claves.joinToString(" ≈ ") { nombres[it] ?: it } },
+                icono = R.drawable.ic_artist
+            )
+        }
     }
 }
 
