@@ -58,6 +58,12 @@ class OrdenMezcla<T : Any>(private val azar: Random = Random.Default) {
         return barajar(lista, inicio)
     }
 
+    // Cola restaurada (0.14.0 #4): `lista` ya está en el orden en que sonaba y `original` es el
+    // orden original guardado (null = sin aleatorio). Si no tienen los mismos elementos, sin aleatorio.
+    fun restaurar(lista: List<T>, original: List<T>?) {
+        this.original = original?.takeIf { mismosElementos(it, lista) }?.toMutableList()
+    }
+
     // Se insertaron `nuevos` en `lista` a partir de `index` (la lista ya los tiene)
     fun alAgregar(lista: List<T>, index: Int, nuevos: List<T>) {
         val o = original ?: return

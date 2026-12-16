@@ -253,6 +253,27 @@ class OrdenMezclaTest {
     }
 
     @Test
+    fun restaurar_el_orden_original_guardado() {
+        // 0.14.0 #4: la cola vuelve en el orden en que sonaba y con su orden original
+        val todos = elementos(5)
+        val suena = listOf(todos[3], todos[0], todos[4], todos[1], todos[2])
+        val c = Cola()
+        c.lista.addAll(suena)
+        c.mezcla.restaurar(c.lista, todos)
+        assertTrue(c.mezcla.activa)
+        assertEquals(suena, c.lista) // no se baraja de nuevo
+        c.aleatorio(false)
+        assertEquals(todos, c.lista)
+        // Sin orden original, o con uno que no coincide: sin aleatorio
+        val d = Cola()
+        d.lista.addAll(suena)
+        d.mezcla.restaurar(d.lista, null)
+        assertFalse(d.mezcla.activa)
+        d.mezcla.restaurar(d.lista, todos.take(4))
+        assertFalse(d.mezcla.activa)
+    }
+
+    @Test
     fun cola_vacia_con_aleatorio() {
         val c = Cola()
         c.aleatorio(true)

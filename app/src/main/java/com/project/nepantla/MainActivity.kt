@@ -12,7 +12,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -225,24 +224,8 @@ class MainActivity : ComponentActivity() {
         estado.progreso = progresoDe(player)
     }
 
-    private fun aMediaItems(lista: List<Cancion>): List<MediaItem> = lista.map { cancion ->
-        MediaItem.Builder()
-            .setMediaId(cancion.id.toString())
-            .setUri(cancion.uri)
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(cancion.titulo)
-                    .setArtist(cancion.artista)
-                    .setAlbumTitle(cancion.album)
-                    .setAlbumArtist(cancion.artistaAlbum)
-                    // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
-                    .setExtras(android.os.Bundle().apply { putString(EXTRA_ALBUM, cancion.identidadAlbum) })
-                    // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
-                    .setArtworkUri(CargadorPortadas.uriDe(cancion.id))
-                    .build()
-            )
-            .build()
-    }
+    // El mismo MediaItem que arma el servicio al restaurar la cola (Musica.kt)
+    private fun aMediaItems(lista: List<Cancion>): List<MediaItem> = lista.map(::mediaItemDe)
 
     // Manda toda la lista como cola, empezando por la canción tocada.
     // Así funcionan "siguiente" y "anterior" en la notificación.
