@@ -62,6 +62,8 @@ pub mod codigo {
     /// 0.15.0 #3: reabrir la canción con otra configuración (fundidos como una búsqueda)
     pub const SALIDA_APAGADA_PARA_REABRIR: &str = "SALIDA_APAGADA_PARA_REABRIR";
     pub const ENTRADA_CON_FUNDIDO: &str = "ENTRADA_CON_FUNDIDO";
+    /// 0.15.0 #4.1: Android rechazó el formato del plan y la salida abrió en uno de respaldo
+    pub const FORMATO_SALIDA_DEGRADADO: &str = "FORMATO_SALIDA_DEGRADADO";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
     /// Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (bloque 5a)
     pub const DOWNMIX_MULTICANAL: &str = "DOWNMIX_MULTICANAL";

@@ -2673,3 +2673,167 @@ fn entero_32_con_float_no_es_bit_perfect() {
     esperar_fin(&s, h);
     assert_eq!(s.informe().bit_perfecta, Some(true));
 }
+
+// ---------- Respaldo de formato (0.15.0 #4.1) ----------
+// Si Android rechaza el formato del plan: float → entero 32 → entero 16, con un evento. Solo
+// falla si ninguno abre.
+
+/// Android rechaza float: suena en entero de 32, exacto, y lo dice el diagnóstico
+#[test]
+fn si_android_rechaza_float_se_entrega_en_entero_32() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I32};
+    let a = wav(48_000, 20_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), |p| p.formato == FORMATO_FLOTANTE);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].formato, FORMATO_I32);
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "en entero de 32, exacto");
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FORMATO_SALIDA_DEGRADADO").expect("evento de respaldo").datos.clone().unwrap();
+    assert_eq!(d["pedido"], "FLOTANTE_32");
+    assert_eq!(d["entregado"], "ENTERO_32");
+    assert_eq!(d["rechazos"].as_array().unwrap().len(), 1);
+    let conv = s.foto()["conversiones"].to_string();
+    assert!(conv.contains("Entero 32") && !conv.contains("Float 32"), "{conv}");
+    // Primero se intentó float en FAST y sin FAST; después entero de 32
+    assert!(codigos(&s).contains(&"SALIDA_REINTENTO"));
+}
+
+/// Rechaza float y entero de 32: entero de 16 con dither (la pista se remuestrea)
+#[test]
+fn si_android_rechaza_float_y_32_se_entrega_en_16_con_dither() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    let a = wav(44_100, 20_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |p| p.formato == FORMATO_FLOTANTE || p.formato == FORMATO_I32);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].formato, FORMATO_I16);
+    assert!(r[0].consumido.iter().all(|v| v & 0xFFFF == 0), "solo valores de 16 bits");
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FORMATO_SALIDA_DEGRADADO").unwrap().datos.clone().unwrap();
+    assert_eq!((d["pedido"].as_str(), d["entregado"].as_str()), (Some("FLOTANTE_32"), Some("ENTERO_16")));
+    assert_eq!(d["rechazos"].as_array().unwrap().len(), 2);
+    assert!(s.foto()["conversiones"].to_string().contains("dither TPDF"));
+}
+
+/// La segunda pista de la sesión ya se configura en el formato de respaldo (gapless intacto)
+#[test]
+fn el_respaldo_vale_para_toda_la_cadena() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I32};
+    let (a, b) = (wav(44_100, 30_000, 5, None), wav(88_200, 20_000, 9, None));
+    let esperado = [
+        remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000),
+        remuestreado(&decodificado_f64(&b, "wav"), SOXR, 88_200, 48_000),
+    ].concat();
+    let s = con_plan(plan_flotante());
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |p| p.formato == FORMATO_FLOTANTE);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "gapless");
+    assert_eq!(r[0].formato, FORMATO_I32);
+    comparar(&r[0].consumido, &esperado, "A y B en entero de 32");
+}
+
+/// Si ningún formato abre, la sesión falla (como antes) con el error de la salida
+#[test]
+fn si_ningun_formato_abre_falla() {
+    let a = wav(48_000, 20_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |_| true);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+    assert!(reg.lock().unwrap().is_empty());
+    assert!(codigos(&s).contains(&"FLUJO_NO_ABIERTO"));
+    assert!(!codigos(&s).contains(&"FORMATO_SALIDA_DEGRADADO"));
+}
+
+#[test]
+fn cadena_de_formatos() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    use crate::sesion::cadena_formatos;
+    assert_eq!(cadena_formatos(FORMATO_FLOTANTE), &[FORMATO_FLOTANTE, FORMATO_I32, FORMATO_I16]);
+    assert_eq!(cadena_formatos(FORMATO_I32), &[FORMATO_I32, FORMATO_I16]);
+    // El G8 pide 16 bits: no hay a dónde bajar
+    assert_eq!(cadena_formatos(FORMATO_I16), &[FORMATO_I16]);
+}
+
+// ---------- La siguiente no llega a tiempo (0.15.0 #4.1) ----------
+
+/// Canción muy corta (0.3 s) y la siguiente tarda en prepararse (su primer bloque tarda 0.6 s
+/// en decodificarse). Lo que pasa: A suena completa; con el búfer casi vacío la cola de su
+/// remuestreador se entrega (no se puede esperar más para continuar con el mismo); el búfer se
+/// vacía y hay un HUECO de silencio, que se cuenta como corte; cuando B llega, suena completa en
+/// la misma salida. No se pierde ni se repite ninguna muestra y la sesión no se atora.
+#[test]
+fn si_la_siguiente_no_llega_a_tiempo_hay_un_hueco_y_nada_se_pierde() {
+    let a = wav(44_100, 13_230, 5, None); // 0.3 s
+    let b = crate::propios::pruebas::archivo_lento(48_000, 48_000, 2, 600);
+    let s = con_plan(plan_mezclador());
+    s.preparar_siguiente(fuente(2, b, "prueba"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(s.token_actual.load(Relaxed), 2, "B sonó");
+    let c = codigos(&s);
+    assert!(c.contains(&"REMUESTREO_VACIADO"), "la cola de A se entregó sin esperar a B");
+    assert!(!c.contains(&"REMUESTREO_CONTINUO"));
+    assert!(!c.contains(&"TRANSICION_FALLIDA"));
+    assert!(subdesbordamientos(&s) > 0, "el hueco se cuenta como corte");
+    // Lo que sonó: A completa y B completa, sin pérdidas ni duplicados (el silencio del hueco
+    // no es audio del búfer)
+    let esperado = [
+        remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000),
+        decodificado_f64_a_i32(&pcm_lenta(48_000, 96_000)),
+    ].concat();
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "la misma salida");
+    comparar(&r[0].consumido, &esperado, "A + B");
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["tipo"], "GAPLESS");
+}
+
+fn decodificado_f64_a_i32(v: &[f64]) -> Vec<i32> {
+    let mut o = Vec::new();
+    crate::contratos::cuantizar_i32(v, &mut o);
+    o
+}
+
+/// Tabla para CI (release, PC de GitHub): cuánto tarda en prepararse la pista siguiente (abrir,
+/// decodificar y remuestrear su primer tramo de 1.5 s) con cada remuestreador. Si tarda más que
+/// lo que queda de la actual, hay un hueco (ver la prueba de arriba).
+#[test]
+#[ignore = "tabla: cargo test --release tabla_preparacion -- --ignored --nocapture"]
+fn tabla_preparacion() {
+    let casos = [(44_100u32, "44.1 kHz"), (96_000, "96 kHz")];
+    let rs = [("SoXR Muy alta", SOXR), ("SoXR Alta", Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false }),
+        ("Rubato FFT", RUBATO_FFT), ("Rubato Sinc Alta", Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::Alta }), ("Rubato Sinc Muy alta", RUBATO_SINC),
+        ("Rubato Sinc 512", Remuestreador::RubatoSinc { longitud: 512, calidad: CalidadSoxr::MuyAlta })];
+    println!("| Preparar la siguiente (1.5 s, PC, release) | {} |", casos.map(|c| c.1).join(" | "));
+    println!("|---|{}", "---|".repeat(casos.len()));
+    for (nombre, r) in rs {
+        let mut celdas = Vec::new();
+        for (hz, _) in casos {
+            let mut ms = Vec::new();
+            for _ in 0..3 {
+                let s = con_plan_y(r);
+                s.compartido.pausa.store(true, Relaxed);
+                let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 96_000, 1, None), "wav"), Some(48_000));
+                s.preparar_siguiente(fuente(2, wav(hz, hz * 4, 2, None), "wav"));
+                esperar(|| codigos(&s).contains(&"PREPARACION_PISTA_COMPLETADA"), "preparada");
+                let ev = registro().de_sesion(s.id);
+                let e = ev.iter().find(|e| e.codigo == "PREPARACION_PISTA_COMPLETADA").unwrap();
+                ms.push(e.datos.as_ref().unwrap()["ms_preparacion"].as_u64().unwrap());
+                detener(&s, h);
+            }
+            ms.sort();
+            celdas.push(format!("{} ms", ms[1]));
+        }
+        println!("| {nombre} | {} |", celdas.join(" | "));
+    }
+}

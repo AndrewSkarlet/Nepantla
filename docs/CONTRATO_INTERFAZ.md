@@ -269,3 +269,63 @@ diagnóstico: `AJUSTE_GANANCIA`.
   Muy alta y fija 256 puntos. El motor acepta `{"tipo":"RUBATO_SINC","longitud":256,"calidad":"ALTA"}`;
   sin `calidad`, Muy alta (lo de antes).
 - Rubato FFT no tiene niveles (un solo ajuste, ~196 dB a 1 kHz).
+
+---
+
+## #4.1 · Respaldo de formato y la siguiente que no llega a tiempo
+
+### Si Android rechaza el formato
+
+Core ya no falla si AAudio no abre el formato del plan: prueba la cadena **float → entero 32 →
+entero 16** (cada uno en FAST y sin FAST) y **solo falla si ninguno abre** (`FLUJO_NO_ABIERTO`
+o `FORMATO_SALIDA_NO_ACEPTADO`, como antes).
+
+| Pedido | Se intenta |
+|---|---|
+| Float 32 | float → entero 32 → entero 16 |
+| Entero 32 | entero 32 → entero 16 |
+| Entero 16 (G8) | entero 16 |
+
+- Evento **`FORMATO_SALIDA_DEGRADADO`** (advertencia, módulo Salida) con `pedido`, `entregado` y
+  `rechazos` (formato, código y mensaje de cada uno que no abrió).
+- La pista se reconfigura antes de escribir nada: cuantización, dither (con 16 bits),
+  «bit-perfect» y el último paso de su lista de conversiones dicen el formato real.
+- Las pistas siguientes de la misma sesión ya usan el de respaldo (gapless intacto). Cada sesión
+  nueva vuelve a intentar el del plan; en un teléfono que rechazara float, eso cuesta un intento
+  fallido al empezar cada canción y que el flujo estacionado no se reutilice (en la práctica
+  AAudio acepta float desde Android 8; es una red de seguridad).
+- Para el panel (#5): **lo entregado** es `ruta_salida.formato` (lo que AAudio aceptó), no el
+  plan. Si difiere del plan, mostrar el aviso.
+
+### La siguiente canción que no llega a tiempo
+
+Tiempo de preparar la siguiente (abrir, decodificar y remuestrear su primer tramo de 1.5 s),
+**release en la PC** (tabla `tabla_preparacion`, también en el resumen de cada CI):
+
+| Remuestreador | 44.1 kHz | 96 kHz |
+|---|---|---|
+| SoXR Muy alta | 3 ms | 3 ms |
+| SoXR Alta | 2 ms | 2 ms |
+| Rubato FFT | 1 ms | 2 ms |
+| Rubato Sinc Alta | 13 ms | 12 ms |
+| Rubato Sinc Muy alta | 15 ms | 15 ms |
+| Rubato Sinc 512 | 28 ms | 28 ms |
+
+(WAV; FLAC o APE suman su decodificación.) **En el teléfono** el dato real está en cada
+transición: evento `PREPARACION_PISTA_COMPLETADA`, campo `ms_preparacion`.
+
+Qué pasa si no llega a tiempo (prueba `si_la_siguiente_no_llega_a_tiempo_hay_un_hueco_y_nada_se_pierde`):
+
+1. La actual suena completa.
+2. Con el búfer casi vacío (¼ de su capacidad o la mitad del objetivo), la cola de su
+   remuestreador se entrega ya (`REMUESTREO_VACIADO`): esa frontera deja de ser continua.
+3. Si el búfer se vacía antes de que llegue, hay un **hueco de silencio**, contado como corte
+   (`subdesbordamientos_motor`).
+4. Cuando llega, suena completa en la misma salida. No se pierde ni se repite ninguna muestra.
+5. Si tarda más de 10 s: `TRANSICION_FALLIDA`, la sesión termina y la app abre la siguiente
+   en una sesión nueva (sin gapless).
+
+Además del tiempo de preparación, la app pide la siguiente cuando ve la sesión viva (primer
+sondeo, ~250 ms después de empezar). Con canciones de menos de ~1 s puede haber hueco con
+cualquier remuestreador. Desde ~2 s no debería haberlo ni con Sinc de 512 puntos (estimado:
+supone el teléfono hasta ~5 veces más lento que la PC; confirmar con `ms_preparacion`).
