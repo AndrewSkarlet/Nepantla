@@ -168,7 +168,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val vista = LocalView.current
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     val iconosClaros = when {
-        reproductorAbierto && estado.titulo != null -> true
+        reproductorAbierto && estado.titulo != null -> !EstadoUI.reproductorIconosOscuros
         else -> EstadoUI.iconosClarosPedidos ?: temaOscuro // La pantalla actual puede pedir otros
     }
     if (!vista.isInEditMode) {
@@ -244,6 +244,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
+                // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
+                LocalIrAlAlbum provides remember {
+                    { album: String ->
+                        EstadoUI.albumPorAbrir = album
+                        pestana = Pestana.BIBLIOTECA
+                    }
+                },
                 // Primera lectura en curso: las pantallas vacías dicen "leyendo", no "no hay música"
                 LocalCargandoBiblioteca provides (estadoBiblioteca.cargando && !estadoBiblioteca.cargada)
             ) {
@@ -260,13 +267,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     when (p) {
                         Pestana.INICIO -> PantallaInicio(
                             canciones = canciones,
+                            audiolibros = datosBiblioteca.audiolibros,
                             acciones = acciones,
                             colecciones = colecciones
                         )
                         Pestana.BIBLIOTECA -> PantallaBiblioteca(datosBiblioteca, acciones, colecciones)
                         Pestana.RADIO -> PantallaRadio()
                         Pestana.PLAYLIST -> PantallaPlaylist(datosBiblioteca.porId, acciones, colecciones)
-                        Pestana.AJUSTES -> PantallaAjustes(acciones, canciones)
+                        Pestana.AJUSTES -> PantallaAjustes(acciones, canciones, colecciones)
                     }
                 }
             }
@@ -346,7 +354,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
                     NavigationBarItem(
                         selected = seleccionado,
-                        onClick = { pestana = p },
+                        onClick = { if (pestana == p) EstadoUI.reseleccion++ else pestana = p },
                         colors = NavigationBarItemDefaults.colors(
                             // Tono neutro translúcido: no choca con el color de ningún álbum
                             indicatorColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)

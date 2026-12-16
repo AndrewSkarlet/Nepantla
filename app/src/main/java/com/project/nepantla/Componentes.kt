@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -128,29 +129,35 @@ fun Caratula(
     val medido = pxMedido > 0
     val px = if (medido) pxMedido else pxEstimado
     val cubeta = if (px > 0) minOf(Caratulas.cubeta(px), Caratulas.cubeta(resolucionMax)) else 0
+    // La inicial solo aparece cuando ya se buscó la portada y no hay: mientras carga se
+    // ve el color liso, sin letras que parpadeen
+    var intentada by remember(id, cubeta) {
+        mutableStateOf(id == null || cubeta <= 0 || Caratulas.enMemoria(id, cubeta) != null)
+    }
     val portada by produceState(
         initialValue = if (id != null && cubeta > 0) Caratulas.enMemoria(id, cubeta) else null,
         id, cubeta, medido
     ) {
-        if (id == null || cubeta <= 0) return@produceState
+        if (id == null || cubeta <= 0) { value = null; return@produceState }
         // Ya en RAM (esta cubeta o una mayor): se usa sin pasar por el hilo de lectura
         val enRam = Caratulas.enMemoria(id, cubeta)
         if (enRam != null) {
             value = enRam
+            intentada = true
             // P0: un acierto por petición real (la estimada sin medir no cuenta)
             if (BuildConfig.DEBUG && medido) DiagnosticoPortadas.acierto(DiagnosticoPortadas.VIA_CARGAR, cubeta)
             return@produceState
         }
+        // Otra canción: nunca se queda la imagen de la anterior
+        value = null
         // No está: con `rellenar` se lee solo con el tamaño real (la cubeta estimada
         // puede no ser la buena y sería una lectura de más)
-        if (medido) Caratulas.cargar(context, id, cubeta)?.let { value = it }
+        if (medido) {
+            value = Caratulas.cargar(context, id, cubeta)
+            intentada = true
+        }
     }
-    val colores = MaterialTheme.colorScheme
-    val (fondo, frente) = when (abs(texto.hashCode()) % 3) {
-        0 -> colores.primaryContainer to colores.onPrimaryContainer
-        1 -> colores.secondaryContainer to colores.onSecondaryContainer
-        else -> colores.tertiaryContainer to colores.onTertiaryContainer
-    }
+    val fondo = colorSinPortada(texto)
     Box(
         modifier = (if (rellenar) Modifier.fillMaxSize() else Modifier.size(tamano))
             .onSizeChanged { pxMedido = maxOf(it.width, it.height) }
@@ -160,17 +167,19 @@ fun Caratula(
     ) {
         val imagen = portada
         if (imagen != null) {
+            // Si ya estaba en memoria aparece de golpe; si hay que leerla, con un fundido
+            val opacidad by animateFloatAsState(1f, tween(220), label = "opacidadPortada")
             Image(
                 bitmap = imagen,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = opacidad }
             )
-        } else {
-            // Sin portada: la inicial sobre un color del tema
+        } else if (intentada) {
+            // Sin portada: la inicial sobre su color
             Text(
-                texto.firstOrNull()?.uppercase() ?: "♪",
-                color = frente,
+                inicialSinPortada(texto),
+                color = Color.White,
                 style = if (tamano > 80.dp) MaterialTheme.typography.displayMedium
                 else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
@@ -302,7 +311,11 @@ fun GrupoConectado(
     onSeleccion: (Int) -> Unit,
     modifier: Modifier = Modifier,
     // Flotante: cada píldora lleva sombra para despegarse del contenido que pasa detrás
-    flotante: Boolean = false
+    flotante: Boolean = false,
+    // Opciones visibles que todavía no se pueden elegir
+    deshabilitadas: Set<Int> = emptySet(),
+    // Color de las opciones sin elegir, cuando el selector va encima de una tarjeta
+    fondoSinElegir: Color? = null
 ) {
     val colores = MaterialTheme.colorScheme
     Row(
@@ -331,7 +344,7 @@ fun GrupoConectado(
                 label = "ancho$i"
             )
             val fondo by animateColorAsState(
-                if (seleccionado) colores.primary else colores.surfaceContainerHigh,
+                if (seleccionado) colores.primary else fondoSinElegir ?: colores.surfaceContainerHigh,
                 label = "fondo$i"
             )
             val colorTexto by animateColorAsState(
@@ -348,7 +361,10 @@ fun GrupoConectado(
                 modifier = Modifier
                     .weight(ancho)
                     .fillMaxHeight()
-                    .presionable(onClick = { onSeleccion(i) }, escalaPresion = 0.92f, forma = forma)
+                    .then(
+                        if (i in deshabilitadas) Modifier.alpha(0.45f)
+                        else Modifier.presionable(onClick = { onSeleccion(i) }, escalaPresion = 0.92f, forma = forma)
+                    )
                     .then(if (flotante) Modifier.shadow(6.dp, forma) else Modifier)
                     .background(fondo, forma)
             ) {

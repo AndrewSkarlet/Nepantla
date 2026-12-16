@@ -1,5 +1,8 @@
 package com.project.nepantla
 
+import androidx.compose.ui.text.style.TextAlign
+import android.media.MediaFormat
+import android.media.MediaExtractor
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
@@ -50,11 +53,19 @@ import kotlin.math.roundToInt
 
 // ---------- Piezas comunes de los submenús ----------
 
-// Color de las tarjetas: un poco más claro que la hoja en ambos modos
+// Color de las tarjetas, distinto del fondo en los dos modos: de noche, más claro; de día,
+// más oscuro (en blanco sobre un fondo casi blanco no se veían)
 @Composable
 fun colorTarjeta(): Color {
     val c = MaterialTheme.colorScheme
-    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHighest else c.surfaceContainerLowest
+    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHighest else c.surfaceContainerHigh
+}
+
+// Lo que va encima de una tarjeta (p. ej. las opciones sin elegir de un selector)
+@Composable
+fun colorSobreTarjeta(): Color {
+    val c = MaterialTheme.colorScheme
+    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHigh else c.surfaceContainerLowest
 }
 
 // Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp
@@ -128,8 +139,7 @@ fun GrupoTarjetas(
 @Composable
 fun HojaSalidaAudio(onCerrar: () -> Unit) {
     val context = LocalContext.current
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -161,49 +171,7 @@ fun HojaSalidaAudio(onCerrar: () -> Unit) {
     }
 }
 
-// ---------- Submenú de opciones de la pista (⋮) ----------
-
-enum class OpcionPista { IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA, TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VOLUMEN }
-enum class DialogoReproductor { DETALLES, TEMPORIZADOR, VELOCIDAD, FILA }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaOpcionesPista(titulo: String, artista: String, onCerrar: () -> Unit, onOpcion: (OpcionPista) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            TituloHoja(titulo, artista)
-            GrupoTarjetas(
-                separacion = 2.dp,
-                rellenoVertical = 14.dp,
-                opciones = listOf(
-                    TarjetaOpcion("Ir al álbum", R.drawable.ic_album) { onOpcion(OpcionPista.IR_AL_ALBUM) },
-                    TarjetaOpcion("Detalles", R.drawable.ic_info) { onOpcion(OpcionPista.DETALLES) },
-                    TarjetaOpcion("Compartir", R.drawable.ic_share) { onOpcion(OpcionPista.COMPARTIR) },
-                    TarjetaOpcion("Compartir letra", R.drawable.ic_lyrics) { onOpcion(OpcionPista.COMPARTIR_LETRA) },
-                    TarjetaOpcion("Temporizador de apagado", R.drawable.ic_timer, subtitulo = Temporizador.descripcion()) {
-                        onOpcion(OpcionPista.TEMPORIZADOR)
-                    },
-                    TarjetaOpcion("Ecualizador", R.drawable.ic_equalizer) { onOpcion(OpcionPista.ECUALIZADOR) },
-                    // Solo existía con ExoPlayer: vuelve cuando Nepantla Core ajuste velocidad y tono
-                    TarjetaOpcion("Velocidad y tono", R.drawable.ic_speed, subtitulo = "Próximamente", iconoFinal = null, habilitada = false) {
-                        onOpcion(OpcionPista.VELOCIDAD)
-                    },
-                    TarjetaOpcion(
-                        if (AjustesAudio.volumenVisible) "Ocultar volumen" else "Mostrar volumen",
-                        if (AjustesAudio.volumenVisible) R.drawable.ic_volume_off else R.drawable.ic_volume_up
-                    ) { onOpcion(OpcionPista.VOLUMEN) }
-                )
-            )
-        }
-    }
-}
+enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, FILA }
 
 // ---------- Temporizador de apagado ----------
 
@@ -253,8 +221,7 @@ object Temporizador {
 fun HojaTemporizador(acciones: AccionesReproductor, estado: EstadoReproductor, onCerrar: () -> Unit) {
     val context = LocalContext.current
     val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -340,11 +307,9 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar
     val filas by produceState(initialValue = emptyList<Pair<String, String>>(), cancion?.id) {
         value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList()
     }
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 20.dp)
@@ -368,6 +333,143 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(valor, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------- Información de audio (se abre al tocar la insignia de calidad) ----------
+
+private class SeccionInfo(val titulo: String, val filas: List<Pair<String, String>>)
+
+private suspend fun leerInfoAudio(context: Context, cancion: Cancion, info: InfoAudio, duracionMs: Long): List<SeccionInfo> =
+    withContext(Dispatchers.IO) {
+        var canales: Int? = null
+        try {
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(context, cancion.uri, null)
+                for (i in 0 until extractor.trackCount) {
+                    val f = extractor.getTrackFormat(i)
+                    if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") != true) continue
+                    if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) canales = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    break
+                }
+            } finally {
+                extractor.release()
+            }
+        } catch (_: Exception) {
+        }
+        var bitsPorSegundo: Long? = null
+        val mmr = MediaMetadataRetriever()
+        try {
+            mmr.setDataSource(context, cancion.uri)
+            bitsPorSegundo = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
+        } catch (_: Exception) {
+        } finally {
+            try { mmr.release() } catch (_: Exception) {}
+        }
+        var bytes = 0L
+        var carpeta: String? = null
+        try {
+            context.contentResolver.query(cancion.uri, arrayOf(MediaStore.Audio.Media.SIZE, MediaStore.Audio.Media.DATA), null, null, null)?.use {
+                if (it.moveToFirst()) {
+                    bytes = it.getLong(0)
+                    carpeta = it.getString(1)?.substringBeforeLast('/')
+                        ?.replace(Regex("^/storage/emulated/\\d+"), "Almacenamiento interno")
+                }
+            }
+        } catch (_: Exception) {
+        }
+        // WavPack y DSD: Android no los abre, la tasa sale del tamaño y la duración
+        if (bitsPorSegundo == null && bytes > 0 && duracionMs > 0) bitsPorSegundo = bytes * 8_000 / duracionMs
+
+        val bits = info.bits
+        val tasa = info.tasaHz
+        // Tasa del audio sin comprimir (solo sin pérdida y con datos completos; en DSD no aplica)
+        val sinComprimir = if (bits != null && tasa != null && canales != null && info.categoria != CategoriaCalidad.DSD) {
+            tasa.toLong() * bits * canales!!
+        } else null
+        fun kbps(v: Long) = String.format(Locale.US, "%,d kbps", v / 1000)
+        val calidad = when (info.categoria) {
+            CategoriaCalidad.LOSSY -> "Con pérdida"
+            CategoriaCalidad.SQ -> "Sin pérdida de calidad"
+            CategoriaCalidad.HR -> "Alta resolución sin pérdida"
+            CategoriaCalidad.WV -> "WavPack"
+            CategoriaCalidad.DSD -> "DSD"
+        }
+        val archivo = listOf(
+            "Calidad" to calidad,
+            "Formato" to info.formato,
+            "Frecuencia de muestreo" to tasa?.let { textoKhz(it) },
+            "Profundidad de bits" to bits?.let { "$it-bit" },
+            "Canales" to canales?.let { when (it) { 1 -> "Mono"; 2 -> "Estéreo"; else -> "$it canales" } },
+            "Tasa de bits" to bitsPorSegundo?.let { kbps(it) },
+            "Duración" to duracionMs.takeIf { it > 0 }?.let { textoDuracion(it) },
+            "Tamaño" to bytes.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f MB", it / 1_048_576.0) },
+            "Compresión" to sinComprimir?.let { total -> bitsPorSegundo?.let { "${it * 100 / total} % del original" } },
+            "Ubicación" to carpeta
+        )
+        val senal = listOf(
+            "Tasa sin comprimir" to sinComprimir?.let { kbps(it) },
+            "Rango de frecuencia" to tasa?.takeIf { info.categoria != CategoriaCalidad.DSD }
+                ?.let { "Hasta ${String.format(Locale.US, "%.2f", it / 2000f).trimEnd('0').trimEnd('.')} kHz (Nyquist)" },
+            "Rango dinámico teórico" to bits?.takeIf { it in 8..24 && info.categoria != CategoriaCalidad.DSD }
+                ?.let { "${(it * 6.02).roundToInt()} dB" }
+        )
+        fun conDatos(l: List<Pair<String, String?>>) = l.mapNotNull { (k, v) -> v?.let { k to it } }
+        listOf(SeccionInfo("Archivo original", conDatos(archivo)), SeccionInfo("Señal", conDatos(senal)))
+            .filter { it.filas.isNotEmpty() }
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar: () -> Unit) {
+    val context = LocalContext.current
+    val secciones by produceState(initialValue = emptyList<SeccionInfo>(), cancion?.id, info) {
+        value = if (cancion != null && info != null) leerInfoAudio(context, cancion, info, duracionMs) else emptyList()
+    }
+    Solapa(onCerrar) {
+        Column(
+            Modifier
+                .padding(horizontal = 16.dp)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp)
+        ) {
+            TituloHoja(
+                "Información de audio",
+                info?.let { listOf(it.formato, it.detalle).filter { t -> t.isNotEmpty() }.joinToString(" · ") }
+            )
+            secciones.forEach { seccion ->
+                Text(
+                    seccion.titulo,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 10.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    seccion.filas.forEachIndexed { i, (etiqueta, valor) ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(formaEnGrupo(i, seccion.filas.size))
+                                .background(colorTarjeta())
+                                .padding(horizontal = 18.dp, vertical = 16.dp)
+                        ) {
+                            Text(etiqueta, style = MaterialTheme.typography.bodyLarge)
+                            Spacer(Modifier.width(16.dp))
+                            Text(
+                                valor,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (etiqueta == "Calidad") MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
@@ -436,11 +538,9 @@ private fun ChipValor(texto: String) {
 fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
     val ajuste = AjusteVelocidad
     val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
@@ -611,8 +711,8 @@ fun HojaFila(
     var desplazamiento by remember { mutableFloatStateOf(0f) }
     val destino = arrastrada?.let { (it + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(0, cola.lastIndex) }
 
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    // La fila trae su propia lista desplazable: ocupa lo que quede dentro del tope de la solapa
+    Solapa(onCerrar, desplazable = false) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             // Encabezado: título + acciones de la fila
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)) {
@@ -643,7 +743,7 @@ fun HojaFila(
                 state = estadoLista,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-                modifier = Modifier.fillMaxHeight(0.62f)
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
                     val c = porId[id]

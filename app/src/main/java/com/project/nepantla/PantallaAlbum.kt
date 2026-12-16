@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.ui.draw.clip
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.AnimatedVisibility
@@ -83,7 +84,15 @@ fun PantallaAlbum(
     acciones: AccionesReproductor,
     onAtras: () -> Unit,
     onAnadirALista: (List<Cancion>) -> Unit,
-    colecciones: Colecciones
+    colecciones: Colecciones,
+    // Si no es null, se muestra una lista: conserva su orden y la pulsación larga abre el menú
+    subtituloLista: String? = null,
+    // Solo en listas: quitar las elegidas de la lista (no borra archivos); null = no se puede
+    onQuitarDeLista: ((List<Cancion>) -> Unit)? = null,
+    // Solo en listas: «Ordenar canciones» abre la hoja de criterios en vez del menú sencillo
+    onPedirOrden: (() -> Unit)? = null,
+    portadaPropia: androidx.compose.ui.graphics.ImageBitmap? = null,
+    onEditar: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -102,7 +111,7 @@ fun PantallaAlbum(
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
     val ordenadas = remember(pistas, orden) {
         when (orden) {
-            OrdenPistas.PISTA -> pistas.sortedWith(
+            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else pistas.sortedWith(
                 compareBy<Cancion> { if (it.pista > 0) it.pista else Int.MAX_VALUE }.thenBy { it.titulo.lowercase() }
             )
             OrdenPistas.TITULO -> pistas.sortedBy { it.titulo.lowercase() }
@@ -111,7 +120,7 @@ fun PantallaAlbum(
     }
     val primera = pistas.firstOrNull()
     // firstOrNull: el álbum puede quedar vacío (p. ej. al borrar todas sus canciones)
-    val artista = remember(pistas) { pistas.firstOrNull()?.artista ?: "" }
+    val artista = subtituloLista ?: remember(pistas) { pistas.firstOrNull()?.artista ?: "" }
     // Si el álbum se quedó sin canciones, no hay nada que mostrar: volver
     LaunchedEffect(pistas.isEmpty()) { if (pistas.isEmpty()) onAtras() }
 
@@ -152,7 +161,7 @@ fun PantallaAlbum(
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
         Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-            FondoAlbumDesenfocado(idPortada = primera?.id, superficie = fondo)
+            FondoAlbumDesenfocado(idPortada = if (portadaPropia != null) null else primera?.id, superficie = fondo, respaldo = portadaPropia)
 
             // El panel de pistas se pinta de forma continua hasta abajo (aunque el
             // álbum tenga una sola pista no queda hueco antes de la barra inferior)
@@ -193,7 +202,14 @@ fun PantallaAlbum(
                                 .aspectRatio(1f)
                                 .shadow(18.dp, RoundedCornerShape(36.dp))
                         ) {
-                            Caratula(album, tamano = 280.dp, esquinas = 36.dp, rellenar = true, id = primera?.id)
+                            if (portadaPropia != null) {
+                                androidx.compose.foundation.Image(
+                                    portadaPropia, null, contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(36.dp))
+                                )
+                            } else {
+                                Caratula(album, tamano = 280.dp, esquinas = 36.dp, rellenar = true, id = primera?.id)
+                            }
                         }
                         Spacer(Modifier.height(22.dp))
                         Text(
@@ -280,7 +296,7 @@ fun PantallaAlbum(
                             .padding(horizontal = 14.dp, vertical = 1.5.dp)
                     ) {
                         FilaPistaAlbum(
-                            numero = if (orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
+                            numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
                             colorFila = colorFila,
                             cancion = c,
                             posicion = i,
@@ -349,7 +365,11 @@ fun PantallaAlbum(
                             acciones.agregarAFila(ordenadas)
                             Toast.makeText(context, "Agregado a la fila", Toast.LENGTH_SHORT).show()
                         },
-                        onAnadirALista = { onAnadirALista(ordenadas) }
+                        // En una lista: «Editar lista» (nombre, imagen y canciones); las
+                        // automáticas no tienen ninguna de las dos
+                        onAnadirALista = if (subtituloLista == null) ({ onAnadirALista(ordenadas) }) else null,
+                        onEditar = onEditar,
+                        onPedirOrden = onPedirOrden
                     )
                 }
             }
@@ -394,7 +414,13 @@ fun PantallaAlbum(
                         Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                         seleccion.salir()
                     },
-                    onEliminar = { eliminar(elegidas()) }
+                    // En una lista el botón rojo quita de la lista; en un álbum borra los archivos
+                    onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
+                    else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
+                    etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
+                    audiolibro = accionAudiolibro(
+                        context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
+                    ) { seleccion.salir() }
                 )
             }
         }
@@ -402,7 +428,7 @@ fun PantallaAlbum(
 }
 
 @Composable
-private fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
+internal fun BotonCirculoAlbum(@DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
     FilledTonalIconButton(
         onClick = onClick,
         shape = CircleShape,
@@ -426,7 +452,9 @@ private fun MenuAlbum(
     onOrden: (OrdenPistas) -> Unit,
     onReproducirSiguiente: () -> Unit,
     onAgregarAFila: () -> Unit,
-    onAnadirALista: () -> Unit
+    onAnadirALista: (() -> Unit)?,
+    onEditar: (() -> Unit)? = null,
+    onPedirOrden: (() -> Unit)? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
     LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
@@ -455,7 +483,9 @@ private fun MenuAlbum(
                         }
                     }
                 } else {
-                    ItemMenuAlbum("Ordenar canciones", R.drawable.ic_sort) { eligiendoOrden = true }
+                    ItemMenuAlbum("Ordenar canciones", R.drawable.ic_sort) {
+                        if (onPedirOrden != null) { onPedirOrden(); onCerrar() } else eligiendoOrden = true
+                    }
                     HorizontalDivider(Modifier.padding(horizontal = 8.dp))
                     ItemMenuAlbum("Reproducir siguiente", R.drawable.ic_play_next) {
                         onReproducirSiguiente(); onCerrar()
@@ -463,9 +493,17 @@ private fun MenuAlbum(
                     ItemMenuAlbum("Agregar a la fila", R.drawable.ic_queue_add) {
                         onAgregarAFila(); onCerrar()
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                    ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
-                        onAnadirALista(); onCerrar()
+                    if (onAnadirALista != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
+                            onAnadirALista(); onCerrar()
+                        }
+                    }
+                    if (onEditar != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        ItemMenuAlbum("Editar lista", R.drawable.ic_edit) {
+                            onEditar(); onCerrar()
+                        }
                     }
                 }
             }
@@ -635,7 +673,7 @@ private fun FilaPistaAlbum(
 // oscuros en las esquinas) y muy desenfocada, con un degradado encima que pasa de
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
-private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
+internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
     Box(
         Modifier
             .fillMaxSize()
@@ -647,7 +685,8 @@ private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
             idPortada,
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.75f)
+                .fillMaxHeight(0.75f),
+            respaldo = respaldo
         )
         Box(
             Modifier
@@ -663,30 +702,6 @@ private fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color) {
                 )
         )
     }
-}
-
-// Lista de tus playlists para mandar ahí todo el álbum
-@Composable
-fun DialogoAnadirALista(
-    colecciones: Colecciones,
-    onElegir: (String) -> Unit,
-    onNueva: () -> Unit,
-    onCerrar: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text("Añadir a la lista") },
-        text = {
-            Column {
-                colecciones.listas.keys.sortedBy { it.lowercase() }.forEach { nombre ->
-                    OpcionMenu(nombre, R.drawable.ic_playlist) { onElegir(nombre) }
-                }
-                OpcionMenu("Nueva lista…", R.drawable.ic_add, onClick = onNueva)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
-    )
 }
 
 // ---------- Utilidades ----------

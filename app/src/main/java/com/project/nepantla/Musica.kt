@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.async
 import android.content.ContentUris
 import android.content.Context
 import android.graphics.BitmapFactory
@@ -87,6 +88,16 @@ object Caratulas {
             (value.asAndroidBitmap().allocationByteCount / 1024).coerceAtLeast(1)
     }
     private val sinCaratula = java.util.Collections.synchronizedSet(mutableSetOf<Long>())
+
+    // Lee de antemano las portadas que se verán primero (p. ej. al volver arriba de una
+    // lista larga). Con tope de tiempo: nunca retrasa mucho lo que el usuario pidió.
+    suspend fun precargar(context: Context, ids: List<Long>, tamano: Int = 256) {
+        kotlinx.coroutines.withTimeoutOrNull(900) {
+            kotlinx.coroutines.coroutineScope {
+                ids.map { id -> async { cargar(context, id, tamano) } }.forEach { it.await() }
+            }
+        }
+    }
 
     // La mejor versión ya en memoria que alcance para ese tamaño (o null)
     fun enMemoria(id: Long, tamano: Int): ImageBitmap? {
@@ -293,7 +304,15 @@ private fun limpiar(texto: String?, porDefecto: String): String =
 // fuera del hilo principal (lo hace RepositorioBiblioteca).
 // null = la consulta falló (así un error no se confunde con "no hay música")
 fun leerMusica(context: Context): List<Cancion>? =
-    escanear(context, "${MediaStore.Audio.Media.IS_MUSIC} != 0") // Solo música, no tonos ni notas de voz
+    escanear(context, filtroMusica(CarpetasMusica.omitirGrabaciones(context))) // Solo música, no tonos ni notas de voz
+
+// LIKE de SQLite no distingue mayúsculas; solo cuenta el nombre completo de la carpeta
+internal fun filtroMusica(omitirGrabaciones: Boolean): String {
+    val base = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+    if (!omitirGrabaciones) return base
+    return base + listOf("Records", "Recordings", "Call recordings")
+        .joinToString("") { " AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%/$it/%'" }
+}
 
 // Audiolibros marcados como tales por Android (solo existe desde Android 10)
 fun escanearAudiolibros(context: Context): List<Cancion> =

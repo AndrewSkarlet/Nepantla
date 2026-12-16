@@ -1,5 +1,12 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -187,10 +194,12 @@ fun VistaCanciones(
     vacio: String,
     acciones: AccionesReproductor,
     onAtras: () -> Unit,
-    onMantener: (Cancion) -> Unit
+    onMantener: (Cancion) -> Unit,
+    accionExtra: (@Composable () -> Unit)? = null
 ) {
     Column(Modifier.fillMaxSize()) {
         EncabezadoConAtras(titulo, onAtras) {
+            accionExtra?.invoke()
             if (lista.isNotEmpty()) {
                 BotonBurbuja(R.drawable.ic_shuffle, "Reproducción mixta") { acciones.mezclar(lista) }
             }
@@ -222,198 +231,286 @@ fun VistaCanciones(
 fun VistaListas(
     colecciones: Colecciones,
     porId: Map<Long, Cancion>,
+    acciones: AccionesReproductor,
     onAbrir: (String) -> Unit,
     onNueva: () -> Unit,
     onAtras: (() -> Unit)?,
-    titulo: String = "Listas"
+    titulo: String = "Listas",
+    estado: androidx.compose.foundation.lazy.grid.LazyGridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
 ) {
-    var borrar by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    var borrando by remember { mutableStateOf<List<String>?>(null) }
+    var editando by remember { mutableStateOf<String?>(null) }
+    // Selección múltiple: pulsación larga en una lista
+    var elegidas by remember { mutableStateOf(setOf<String>()) }
+    val seleccionando = elegidas.isNotEmpty()
     val nombres = colecciones.listas.keys.sortedBy { it.lowercase() }
+    val veces = remember { Historial.veces(context) }
+    val automaticas = remember(porId, colecciones.favoritos) {
+        listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
+    }
+    val todas = remember(nombres) { listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + nombres }
+    fun cancionesElegidas() = elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
+    fun alternar(clave: String) { elegidas = if (clave in elegidas) elegidas - clave else elegidas + clave }
 
-    Column(Modifier.fillMaxSize()) {
-        EncabezadoConAtras(titulo, onAtras) {
-            BotonBurbuja(R.drawable.ic_add, "Nueva lista", onClick = onNueva)
-        }
-        if (nombres.isEmpty()) {
-            MensajeSuave("Aún no tienes listas. Toca + para crear una.")
-        } else {
+    // Con la selección activa se esconden el mini reproductor y la barra, como en Biblioteca
+    LaunchedEffect(seleccionando) { EstadoUI.seleccionActiva = seleccionando }
+    DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
+    AtrasEnPestana(enabled = seleccionando) { elegidas = emptySet() }
+    // Si una lista elegida se borra o cambia de nombre, sale de la selección
+    LaunchedEffect(nombres) { elegidas = elegidas.filter { it.startsWith(PREFIJO_AUTO) || it in nombres }.toSet() }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            EncabezadoConAtras(titulo, onAtras)
             LazyVerticalGrid(
+                state = estado,
                 columns = GridCells.Fixed(2),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = EspacioFinal),
+                // Abajo queda sitio para el botón flotante o para el panel de selección
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (seleccionando) 330.dp else EspacioFinal + 80.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
+                items(automaticas, key = { it.first }) { (clave, pistas) ->
+                    CuadroLista(
+                        nombre = tituloDeLista(clave),
+                        detalle = "Automática · ${pistas.size}",
+                        idPortada = pistas.firstOrNull()?.id,
+                        icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
+                        seleccionando = seleccionando,
+                        seleccionada = clave in elegidas,
+                        onClick = { if (seleccionando) alternar(clave) else onAbrir(clave) },
+                        onMantener = { alternar(clave) },
+                        modifier = Modifier.animateItem()
+                    )
+                }
                 items(nombres, key = { it }) { nombre ->
                     val ids = colecciones.listas[nombre] ?: emptyList()
-                    val primera = ids.firstNotNullOfOrNull { porId[it] }
-                    val forma = remember(nombre) { formaParaTexto(nombre) }
-                    val interaccion = remember { MutableInteractionSource() }
-                    Column(
-                        Modifier.tocable(
-                            interaccion,
-                            onClick = { onAbrir(nombre) },
-                            onLongClick = { borrar = nombre }
-                        )
-                    ) {
-                        Box(
-                            Modifier
-                                .aspectRatio(1f)
-                                .ondaEn(interaccion, forma)
-                        ) {
-                            Caratula(
-                                texto = nombre,
-                                tamano = 160.dp,
-                                esquinas = 0.dp,
-                                rellenar = true,
-                                forma = forma,
-                                id = primera?.id
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(nombre, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "${ids.size} canciones",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    CuadroLista(
+                        nombre = nombre,
+                        detalle = "${ids.size} canciones",
+                        idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
+                        icono = R.drawable.ic_playlist,
+                        propia = rememberPortadaLista(nombre),
+                        seleccionando = seleccionando,
+                        seleccionada = nombre in elegidas,
+                        onClick = { if (seleccionando) alternar(nombre) else onAbrir(nombre) },
+                        onMantener = { alternar(nombre) },
+                        modifier = Modifier.animateItem()
+                    )
                 }
             }
         }
+        // Flotante: por encima del mini reproductor y de la barra de navegación
+        androidx.compose.animation.AnimatedVisibility(
+            visible = !seleccionando,
+            enter = androidx.compose.animation.scaleIn() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.scaleOut() + androidx.compose.animation.fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
+        ) {
+            androidx.compose.material3.FloatingActionButton(onClick = onNueva, shape = CircleShape) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = "Nueva lista")
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = seleccionando,
+            enter = androidx.compose.animation.slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.slideOutVertically { it } + androidx.compose.animation.fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            val propias = elegidas.filter { !it.startsWith(PREFIJO_AUTO) }
+            PanelListas(
+                cantidad = elegidas.size,
+                onSalir = { elegidas = emptySet() },
+                onSeleccionarTodo = { elegidas = todas.toSet() },
+                onReproducir = { cancionesElegidas().let { if (it.isNotEmpty()) acciones.reproducir(it, 0) }; elegidas = emptySet() },
+                onReproducirSiguiente = {
+                    acciones.reproducirSiguiente(cancionesElegidas())
+                    Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                    elegidas = emptySet()
+                },
+                onAgregarAFila = {
+                    acciones.agregarAFila(cancionesElegidas())
+                    Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                    elegidas = emptySet()
+                },
+                onEditar = propias.singleOrNull()?.takeIf { elegidas.size == 1 }?.let { n -> { editando = n } },
+                borrables = propias.size,
+                onBorrar = { borrando = propias }
+            )
+        }
     }
 
-    borrar?.let { nombre ->
+    editando?.let { nombre ->
+        EditarLista(nombre, porId, colecciones, onRenombrada = {}, onCerrar = { editando = null; elegidas = emptySet() })
+    }
+    borrando?.let { aBorrar ->
         AlertDialog(
-            onDismissRequest = { borrar = null },
-            title = { BarrasDeHoja(ajustarBordes = false); Text("¿Borrar \"$nombre\"?") },
+            onDismissRequest = { borrando = null },
+            title = { BarrasDeHoja(ajustarBordes = false); Text(if (aBorrar.size == 1) "¿Borrar \"${aBorrar.first()}\"?" else "¿Borrar ${aBorrar.size} listas?") },
             text = { Text("Las canciones no se borran del teléfono, solo la lista.") },
             confirmButton = {
                 TextButton(onClick = {
-                    colecciones.borrarLista(nombre)
-                    borrar = null
+                    aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it) }
+                    borrando = null
+                    elegidas = emptySet()
                 }) { Text("Borrar") }
             },
-            dismissButton = { TextButton(onClick = { borrar = null }) { Text("Cancelar") } }
+            dismissButton = { TextButton(onClick = { borrando = null }) { Text("Cancelar") } }
         )
     }
 }
 
-// ---------- Menú de canción y diálogo de lista nueva ----------
+// Listas que se arman solas. La clave empieza con «auto:» para no chocar con las tuyas
+internal const val PREFIJO_AUTO = "auto:"
+internal const val LISTA_FAVORITAS = "auto:favoritas"
+internal const val LISTA_MAS_ESCUCHADAS = "auto:escuchadas"
 
-@OptIn(ExperimentalMaterial3Api::class)
+internal fun tituloDeLista(clave: String) = when (clave) {
+    LISTA_FAVORITAS -> "Favoritas"
+    LISTA_MAS_ESCUCHADAS -> "Más escuchadas"
+    else -> clave
+}
+
+internal fun cancionesDeLista(
+    clave: String, porId: Map<Long, Cancion>, colecciones: Colecciones, veces: Map<Long, Int>
+): List<Cancion> = when (clave) {
+    LISTA_FAVORITAS -> colecciones.favoritos.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
+    LISTA_MAS_ESCUCHADAS -> veces.entries.sortedByDescending { it.value }.mapNotNull { porId[it.key] }.take(50)
+    else -> (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
+}
+
+// La primera canción de la lista según el orden que tiene (la portada sigue a ese orden)
 @Composable
-fun MenuCancion(
-    cancion: Cancion,
-    colecciones: Colecciones,
-    listaActual: String?,
-    onCerrar: () -> Unit,
-    onNuevaLista: () -> Unit,
-    onAgregado: (String) -> Unit,
-    acciones: AccionesReproductor? = null
-) {
+private fun rememberPrimeraDeLista(nombre: String, ids: List<Long>, porId: Map<Long, Cancion>, orden: CriterioOrden): Long? {
     val context = LocalContext.current
-    val esFav = colecciones.esFavorito(cancion.id)
-
-    // Los íconos del menú se pintan con el color de la portada de la canción
-    val base = MaterialTheme.colorScheme
-    val oscuro = base.onSurface.luminance() > 0.5f
-    val semilla = rememberSemillaPortada(cancion.id)
-    val tinte = remember(semilla, base, oscuro) {
-        semilla?.let { esquemaDesdeSemilla(it, base, oscuro).primary } ?: base.primary
+    val pistas = remember(ids, porId) { ids.mapNotNull { porId[it] } }
+    if (orden == CriterioOrden.PERSONALIZADO) return pistas.firstOrNull()?.id
+    val veces = remember(nombre, ids) { Historial.veces(context) }
+    val recientes = remember(nombre, ids) { Historial.recientes(context) }
+    val extras by produceState(emptyMap<Long, ExtrasCancion>(), pistas, orden) {
+        value = if (orden.necesitaExtras) leerExtras(context, pistas.map { it.id }) else emptyMap()
     }
+    return remember(pistas, orden, extras) { ordenarCanciones(pistas, orden, extras, veces, recientes).firstOrNull()?.id }
+}
 
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+// Cuadro de una lista, igual que los álbumes de la cuadrícula
+@Composable
+private fun CuadroLista(
+    nombre: String,
+    detalle: String,
+    idPortada: Long?,
+    @DrawableRes icono: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    onMantener: (() -> Unit)? = null,
+    propia: ImageBitmap? = null,
+    seleccionando: Boolean = false,
+    seleccionada: Boolean = false
+) {
+    val interaccion = remember { MutableInteractionSource() }
+    val esquinas = esquinasAlPresionar(interaccion, normal = if (seleccionada) 30.dp else 18.dp, presionado = 36.dp)
+    val escala by animateFloatAsState(if (seleccionada) 0.9f else 1f, label = "escalaListaElegida")
+    Column(modifier.tocable(interaccion, onClick = onClick, onLongClick = onMantener)) {
+        Box(
+            Modifier
+                .aspectRatio(1f)
+                .graphicsLayer { scaleX = escala; scaleY = escala }
+                .ondaEn(interaccion, RoundedCornerShape(esquinas))
         ) {
-            Caratula(cancion.titulo, tamano = 56.dp, esquinas = 16.dp, id = cancion.id)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(cancion.titulo, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    cancion.artista,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        if (acciones != null) {
-            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-            OpcionMenu("Reproducir siguiente", R.drawable.ic_play_next, tinte) {
-                acciones.reproducirSiguiente(listOf(cancion))
-                Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
-                onCerrar()
-            }
-            OpcionMenu("Agregar a la fila", R.drawable.ic_queue_add, tinte) {
-                acciones.agregarAFila(listOf(cancion))
-                Toast.makeText(context, "Agregada a la fila", Toast.LENGTH_SHORT).show()
-                onCerrar()
-            }
-        }
-
-        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        OpcionMenu(
-            texto = if (esFav) "Quitar de favoritos" else "Agregar a favoritos",
-            icono = if (esFav) R.drawable.ic_favorite else R.drawable.ic_favorite_border,
-            tinte = tinte
-        ) {
-            colecciones.alternarFavorito(cancion.id)
-            onCerrar()
-        }
-
-        if (listaActual != null) {
-            OpcionMenu("Quitar de \"$listaActual\"", R.drawable.ic_playlist, tinte) {
-                colecciones.quitarDeLista(listaActual, cancion.id)
-                onCerrar()
-            }
-        }
-
-        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
-        Text(
-            "Añadir a la lista",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp)
-        )
-        colecciones.listas.keys.sortedBy { it.lowercase() }
-            .filter { it != listaActual }
-            .forEach { nombre ->
-                OpcionMenu(nombre, R.drawable.ic_playlist_add, tinte) {
-                    colecciones.agregarALista(nombre, cancion.id)
-                    onAgregado(nombre)
-                    onCerrar()
+            if (propia != null) {
+                Image(propia, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(esquinas)))
+            } else if (idPortada != null) {
+                Caratula(nombre, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = idPortada, resolucionMax = 256)
+            } else {
+                Box(
+                    Modifier.fillMaxSize().clip(RoundedCornerShape(esquinas)).background(MaterialTheme.colorScheme.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(painterResource(icono), null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
-        OpcionMenu("Nueva lista…", R.drawable.ic_add, tinte, onClick = onNuevaLista)
-        Spacer(Modifier.height(24.dp))
+            MarcaSeleccion(seleccionada, Modifier.align(Alignment.TopEnd).padding(8.dp))
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(nombre, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+        Text(detalle, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
+// Una lista abierta se ve como un álbum
 @Composable
-internal fun OpcionMenu(
-    texto: String,
-    @DrawableRes icono: Int,
-    tinte: Color = Color.Unspecified,
-    onClick: () -> Unit
+fun VistaDeLista(
+    clave: String,
+    porId: Map<Long, Cancion>,
+    colecciones: Colecciones,
+    acciones: AccionesReproductor,
+    onAtras: () -> Unit,
+    onAnadirALista: (List<Cancion>) -> Unit,
+    onMantener: (Cancion) -> Unit,
+    onRenombrada: (String) -> Unit = {}
 ) {
-    ListItem(
-        headlineContent = { Text(texto) },
-        leadingContent = {
-            Icon(
-                painterResource(icono),
-                contentDescription = null,
-                tint = if (tinte == Color.Unspecified) LocalContentColor.current else tinte
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = Modifier.clickable(onClick = onClick)
-    )
+    val context = LocalContext.current
+    val automatica = clave.startsWith(PREFIJO_AUTO)
+    var editando by remember { mutableStateOf(false) }
+    val propia = if (automatica) null else rememberPortadaLista(clave)
+    var eligiendoOrden by remember { mutableStateOf(false) }
+    // Las automáticas recuerdan el orden solo mientras la pantalla está abierta
+    var ordenAuto by remember(clave) { mutableStateOf(if (clave == LISTA_MAS_ESCUCHADAS) CriterioOrden.MAS_REPRODUCIDAS else CriterioOrden.TITULO) }
+    val orden = if (automatica) ordenAuto else colecciones.orden(clave)
+    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, porId) {
+        cancionesDeLista(clave, porId, colecciones, Historial.veces(context))
+    }
+    val veces = remember(clave, basePistas) { Historial.veces(context) }
+    val recientes = remember(clave, basePistas) { Historial.recientes(context) }
+    val extras by produceState(emptyMap<Long, ExtrasCancion>(), basePistas, orden) {
+        value = if (orden.necesitaExtras) leerExtras(context, basePistas.map { it.id }) else emptyMap()
+    }
+    val pistas = remember(basePistas, orden, extras) { ordenarCanciones(basePistas, orden, extras, veces, recientes) }
+    if (pistas.isEmpty()) {
+        VistaCanciones(
+            titulo = tituloDeLista(clave),
+            lista = pistas,
+            vacio = when (clave) {
+                LISTA_FAVORITAS -> "Toca dos veces una portada en el reproductor para marcarla como favorita"
+                LISTA_MAS_ESCUCHADAS -> "Aquí aparecerá lo que más escuches"
+                else -> "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista"
+            },
+            acciones = acciones,
+            onAtras = onAtras,
+            onMantener = onMantener,
+            accionExtra = if (automatica) null else ({
+                BotonBurbuja(R.drawable.ic_edit, "Editar lista") { editando = true }
+            })
+        )
+    } else {
+        PantallaAlbum(
+            album = tituloDeLista(clave),
+            pistas = pistas,
+            acciones = acciones,
+            onAtras = onAtras,
+            onAnadirALista = onAnadirALista,
+            colecciones = colecciones,
+            subtituloLista = if (automatica) "Lista automática" else "Lista",
+            onPedirOrden = { eligiendoOrden = true },
+            onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
+            portadaPropia = propia,
+            // Las automáticas no se editan ni reciben canciones
+            onEditar = if (automatica) null else ({ editando = true })
+        )
+    }
+    if (editando) EditarLista(clave, porId, colecciones, onRenombrada = onRenombrada, onCerrar = { editando = false })
+    if (eligiendoOrden) {
+        HojaOrdenLista(
+            actual = orden,
+            subtitulo = tituloDeLista(clave),
+            onElegir = { if (automatica) ordenAuto = it else colecciones.fijarOrden(clave, it) },
+            onCerrar = { eligiendoOrden = false }
+        )
+    }
 }
+
+// ---------- Diálogo de lista nueva ----------
 
 @Composable
 fun DialogoNuevaLista(onCerrar: () -> Unit, onCrear: (String) -> Unit) {

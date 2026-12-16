@@ -116,6 +116,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
+        AjustesArtistas.iniciar(this)
+        PreferenciasBiblioteca.iniciar(this)
+        ImagenesArtistaPropias.iniciar(this)
         PerfilUsuario.iniciar(this)
         MotorNepantla.iniciar(this)
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
@@ -162,6 +165,8 @@ class MainActivity : ComponentActivity() {
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener(
             {
+                // Si la app pasó a segundo plano antes de conectar, onStop ya la canceló
+                if (future.isCancelled) return@addListener
                 val c = future.get()
                 controller = c
                 c.addListener(escucha)
