@@ -23,6 +23,13 @@ class Discografia(
     val total: Int get() = albumes.size + eps.size + sencillos.size
 }
 
+// Ordena por `primero` y desempata por el texto normalizado, que se calcula una sola vez por
+// elemento (compareBy { normalizar(…) } lo recalcularía en cada comparación). Orden estable.
+private fun <T> List<T>.ordenarYLuegoPor(primero: Comparator<in T>, texto: (T) -> String): List<T> =
+    map { it to Normalizacion.normalizar(texto(it)) }
+        .sortedWith { a, b -> primero.compare(a.first, b.first).takeIf { it != 0 } ?: a.second.compareTo(b.second) }
+        .map { it.first }
+
 object ClasificadorLanzamientos {
     // «Nombre - Single», «Nombre (Single)», «Nombre [EP]», «Nombre - EP», «… Sencillo»
     private val MARCA_SENCILLO = Regex("""(?:^|[\s(\[-])(single|sencillo)(?:$|[\s)\]-])""", RegexOption.IGNORE_CASE)
@@ -47,11 +54,10 @@ object ClasificadorLanzamientos {
         val porTipo = albumes.groupBy { tipo(it) }
         // Primero lo más reciente (por fecha de agregado), después por nombre
         val orden = compareByDescending<GrupoAlbum> { g -> g.pistas.maxOfOrNull { it.fechaAgregada } ?: 0L }
-            .thenBy { Normalizacion.normalizar(it.nombre) }
         return Discografia(
-            albumes = porTipo[TipoLanzamiento.ALBUM].orEmpty().sortedWith(orden),
-            eps = porTipo[TipoLanzamiento.EP].orEmpty().sortedWith(orden),
-            sencillos = porTipo[TipoLanzamiento.SENCILLO].orEmpty().sortedWith(orden)
+            albumes = porTipo[TipoLanzamiento.ALBUM].orEmpty().ordenarYLuegoPor(orden) { it.nombre },
+            eps = porTipo[TipoLanzamiento.EP].orEmpty().ordenarYLuegoPor(orden) { it.nombre },
+            sencillos = porTipo[TipoLanzamiento.SENCILLO].orEmpty().ordenarYLuegoPor(orden) { it.nombre }
         )
     }
 }
@@ -74,15 +80,12 @@ object CancionesPopulares {
         val conDatos = canciones.filter { (veces[it.id] ?: 0) > 0 }
         if (conDatos.isNotEmpty()) {
             val orden = conDatos
-                .sortedWith(compareByDescending<Cancion> { veces[it.id] ?: 0 }.thenBy { Normalizacion.normalizar(it.titulo) })
+                .ordenarYLuegoPor(compareByDescending { veces[it.id] ?: 0 }) { it.titulo }
                 .take(limite)
             return Populares(orden, true)
         }
         val razonable = canciones
-            .sortedWith(
-                compareBy<Cancion> { if (it.pista > 0) it.pista else Int.MAX_VALUE }
-                    .thenBy { Normalizacion.normalizar(it.titulo) }
-            )
+            .ordenarYLuegoPor(compareBy { if (it.pista > 0) it.pista else Int.MAX_VALUE }) { it.titulo }
             .take(limite)
         return Populares(razonable, false)
     }

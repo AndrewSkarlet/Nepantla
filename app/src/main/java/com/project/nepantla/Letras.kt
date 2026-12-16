@@ -59,6 +59,7 @@ private fun palabrasDe(texto: String, inicioLinea: Long): List<Palabra> {
     return salida
 }
 private val ETIQUETA_LRC = Regex("""^\[(ar|ti|al|au|by|re|ve|length|offset|la):(.*)]$""", RegexOption.IGNORE_CASE)
+private val ESPACIOS_REPETIDOS = Regex("\\s{2,}")
 
 fun interpretarLetra(texto: String): Letra? {
     if (esTtml(texto)) return interpretarTtml(texto) // También puede venir incrustada
@@ -92,7 +93,7 @@ fun interpretarLetra(texto: String): Letra? {
             if (marca == "F" || (marca.startsWith("v") && marca != "v1")) voz = 2
             resto = resto.substring(it.range.last + 1)
         }
-        val limpio = resto.replace(MARCA_PALABRA, "").replace(Regex("\\s{2,}"), " ").trim()
+        val limpio = resto.replace(MARCA_PALABRA, "").replace(ESPACIOS_REPETIDOS, " ").trim()
         if (tiempos.isEmpty()) sueltas += limpio
         else tiempos.forEach {
             // Con varias marcas de línea los tiempos por palabra solo valdrían para una
@@ -367,10 +368,13 @@ private fun atomo(b: ByteArray, desde: Int, hasta: Int, ruta: List<String>): Str
 
 // ----- Búsqueda en el teléfono -----
 
+private val RUTA_INTERNA = Regex("^/storage/emulated/\\d+/(.+)$")
+private val RUTA_EXTERNA = Regex("^/storage/([^/]+)/(.+)$")
+
 // «/storage/emulated/0/Music/a.flac» → «primary:Music/a.flac» (como lo nombra el selector de carpetas)
 fun idDocumentoDeRuta(ruta: String): String? {
-    Regex("^/storage/emulated/\\d+/(.+)$").find(ruta)?.let { return "primary:" + it.groupValues[1] }
-    return Regex("^/storage/([^/]+)/(.+)$").find(ruta)?.let { "${it.groupValues[1]}:${it.groupValues[2]}" }
+    RUTA_INTERNA.find(ruta)?.let { return "primary:" + it.groupValues[1] }
+    return RUTA_EXTERNA.find(ruta)?.let { "${it.groupValues[1]}:${it.groupValues[2]}" }
 }
 
 fun estaEnArbol(idDocumento: String, idArbol: String): Boolean {
