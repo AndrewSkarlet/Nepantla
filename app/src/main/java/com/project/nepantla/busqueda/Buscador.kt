@@ -86,9 +86,9 @@ object Buscador {
         if (aciertos.isEmpty()) {
             val bloque = q.replace(" ", "")
             if (bloque.length >= 4) {
-                val principales = capas[0].principales
+                val sinEspacios = capas[0].principalesSinEspacios
                 for (d in 0 until total) {
-                    if (principales[d].replace(" ", "").contains(bloque)) aciertos += Coincidencia(d, 0.7)
+                    if (sinEspacios[d].contains(bloque)) aciertos += Coincidencia(d, 0.7)
                 }
             }
         }
