@@ -2237,8 +2237,8 @@ fn rubato_misma_frecuencia_sigue_con_el_mismo_remuestreador() {
     for r in [RUBATO_FFT, RUBATO_SINC] {
         let (a, b) = (wav(44_100, 30_000, 5, None), wav(44_100, 25_000, 9, None));
         let s = con_plan_y(r);
-        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
         s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
         esperar_fin(&s, h);
         assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"), "{r:?}");
         let mut juntos = decodificado_f64(&a, "wav");
@@ -2285,8 +2285,9 @@ fn rubato_sin_clics_en_las_fronteras() {
         // Misma frecuencia: continuar_remuestreo
         let (a, b) = (wav_24(44_100, &seno(44_100, 1_000.0, 0, 30_000)), wav_24(44_100, &seno(44_100, 1_000.0, 30_000, 30_000)));
         let s = con_plan_y(r);
-        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        // B preparada antes de arrancar: que llegue a tiempo no depende de la carga de la PC
         s.preparar_siguiente(fuente(2, b, "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
         esperar_fin(&s, h);
         let salto = salto_maximo(&reg.lock().unwrap()[0].consumido);
         assert!(salto <= limite_seno * 1.05, "{r:?}: clic en la frontera continua ({salto:.4} > {limite_seno:.4})");
@@ -2340,5 +2341,173 @@ fn rubato_busqueda_sonando_sin_clics() {
     for (r, salto) in &saltos {
         println!("salto máximo con búsqueda {r:?}: {salto:.4}");
         assert!(*salto <= soxr * 1.25 + 1e-3, "{r:?}: {salto:.4} contra SoXR {soxr:.4}");
+    }
+}
+
+// ---------- Reaplicar la configuración sobre la canción que suena (0.15.0 #3) ----------
+// La app cierra la sesión con apagar_para_reabrir (fundido de salida, como una búsqueda) y
+// abre otra con la configuración nueva en esa posición, con fundido de entrada.
+
+fn detener(s: &Arc<Sesion>, h: JoinHandle<()>) {
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+}
+
+/// Como lo hace la app al reaplicar: sesión nueva con su remuestreador, fundido de entrada y
+/// búsqueda a `ms` pedida en cuanto arranca
+fn reabrir(r: Remuestreador, archivo: Vec<u8>, ms: u64, token: u64, pausa: bool) -> (Arc<Sesion>, Registro, JoinHandle<()>) {
+    let s = con_plan_y(r);
+    s.entrar_con_fundido();
+    if pausa {
+        s.compartido.pausa.store(true, Relaxed);
+    }
+    let (reg, h) = arrancar(&s, fuente(token, archivo, "wav"), Some(48_000));
+    if ms > 0 {
+        assert!(s.buscar(ms));
+    }
+    (s, reg, h)
+}
+
+/// Lo que sonó en la sesión nueva coincide con la pista convertida desde `ms` (el decodificador
+/// redondea la posición a un frame): devuelve el frame de inicio que coincide
+fn coincide_desde(consumido: &[i32], pcm: &[f64], r: Remuestreador, ms: u64, saltar: usize) -> usize {
+    let base = (ms * 44_100 / 1000) as usize;
+    for f in base.saturating_sub(1)..=base + 1 {
+        let referencia = remuestreado(&pcm[f * 2..], r, 44_100, 48_000);
+        if consumido.len() == referencia.len() && consumido[saltar..] == referencia[saltar..] {
+            return f;
+        }
+    }
+    panic!("lo que sonó tras reabrir no es la pista desde {ms} ms ({} frames)", consumido.len() / 2);
+}
+
+/// Sonando: sin clic en el punto de reinicio (fundido de salida y de entrada) y la posición
+/// sigue donde iba (lo que sonó en la primera sesión cuadra con donde empieza la segunda)
+#[test]
+fn reaplicar_sonando_sin_clic_y_con_la_posicion_continua() {
+    let limite_seno = 0.5 * crate::remuestreo::factor_db(-3.0) * 2.0 * std::f64::consts::PI * 1_000.0 / 48_000.0;
+    let pcm_mono = seno(44_100, 1_000.0, 0, 176_400); // 4 s
+    let a = wav_24(44_100, &pcm_mono);
+    let pcm = decodificado_f64(&a, "wav");
+    for nuevo in [RUBATO_FFT, RUBATO_SINC, SOXR_ALTA] {
+        let s1 = con_plan_y(SOXR);
+        let (reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar(|| s1.compartido.listo.load(Relaxed), "empieza a sonar");
+        std::thread::sleep(Duration::from_millis(120));
+        let (ms, token) = s1.apagar_para_reabrir();
+        assert_eq!(token, 1);
+        // Después del fundido no vuelve a sonar nada en esta sesión (aunque el hilo siga)
+        let sonado = consumidos(&reg1);
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(consumidos(&reg1), sonado, "{nuevo:?}: sonó algo después de apagar");
+        detener(&s1, h1);
+        assert!(codigos(&s1).contains(&"SALIDA_APAGADA_PARA_REABRIR"));
+        // La posición que se reporta es la de lo que sonó (al ms)
+        let sonado_ms = sonado as f64 * 1000.0 / 48_000.0;
+        assert!((sonado_ms - ms as f64).abs() <= 1.0, "{nuevo:?}: sonó {sonado_ms:.2} ms, reporta {ms}");
+
+        let (s2, reg2, h2) = reabrir(nuevo, a.clone(), ms, token, false);
+        esperar_fin(&s2, h2);
+        assert!(codigos(&s2).contains(&"ENTRADA_CON_FUNDIDO"), "{nuevo:?}: sin fundido de entrada");
+        let r2 = reg2.lock().unwrap();
+        // Tras el fundido (8 ms = 384 frames) es exactamente la pista desde esa posición
+        coincide_desde(&r2[0].consumido, &pcm, nuevo, ms, 400 * 2);
+        // Sin clic: lo de antes y lo de después pegados, salto máximo del seno
+        let juntos = [reg1.lock().unwrap()[0].consumido.clone(), r2[0].consumido.clone()].concat();
+        let salto = salto_maximo(&juntos);
+        assert!(salto <= limite_seno * 1.05, "{nuevo:?}: clic al reabrir ({salto:.4} > {limite_seno:.4})");
+    }
+}
+
+/// En pausa: se aplica sin sonar nada, sigue en pausa y al reanudar suena exacto desde ahí
+#[test]
+fn reaplicar_en_pausa_sigue_en_pausa() {
+    let pcm_mono = seno(44_100, 1_000.0, 0, 132_300); // 3 s
+    let a = wav_24(44_100, &pcm_mono);
+    let pcm = decodificado_f64(&a, "wav");
+    let s1 = con_plan_y(SOXR);
+    let (reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar(|| s1.compartido.listo.load(Relaxed), "empieza a sonar");
+    std::thread::sleep(Duration::from_millis(100));
+    pausar(&s1, true);
+    std::thread::sleep(Duration::from_millis(20));
+    let sonado = consumidos(&reg1);
+    let t = Instant::now();
+    let (ms, token) = s1.apagar_para_reabrir();
+    assert!(t.elapsed() < Duration::from_millis(50), "en pausa no espera al callback");
+    detener(&s1, h1);
+    assert!((sonado as f64 * 1000.0 / 48_000.0 - ms as f64).abs() <= 1.0);
+
+    let (s2, reg2, h2) = reabrir(RUBATO_FFT, a.clone(), ms, token, true);
+    esperar(|| s2.estado() == EstadoPipeline::EnPausa, "la sesión nueva queda en pausa");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(consumidos(&reg2), 0, "no debe sonar nada en pausa");
+    pausar(&s2, false);
+    esperar_fin(&s2, h2);
+    // Como al reanudar una pausa: sin fundido, exacto desde el primer frame
+    assert!(!codigos(&s2).contains(&"ENTRADA_CON_FUNDIDO"));
+    coincide_desde(&reg2.lock().unwrap()[0].consumido, &pcm, RUBATO_FFT, ms, 0);
+}
+
+/// La canción precargada para gapless: la sesión nueva la vuelve a preparar (lo hace la app) y
+/// suena con la configuración nueva; la preparación vieja se pierde con su sesión
+#[test]
+fn reaplicar_vuelve_a_preparar_la_siguiente_con_la_configuracion_nueva() {
+    let a = wav(44_100, 132_300, 5, None); // 3 s
+    let b = wav(88_200, 44_100, 909, None);
+    let s1 = con_plan_y(SOXR);
+    s1.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (_reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar(|| s1.compartido.listo.load(Relaxed), "empieza a sonar");
+    esperar(|| s1.foto()["siguiente"]["estado"] == "LISTA", "B preparada con SoXR");
+    let (ms, token) = s1.apagar_para_reabrir();
+    detener(&s1, h1);
+    assert_eq!(s1.token_actual.load(Relaxed), 1, "B nunca sonó en la sesión vieja");
+
+    let (s2, reg2, h2) = reabrir(RUBATO_SINC, a.clone(), ms, token, false);
+    s2.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    esperar_fin(&s2, h2);
+    assert_eq!(s2.token_actual.load(Relaxed), 2);
+    assert_eq!(s2.transiciones.lock().unwrap()[0]["tipo"], "GAPLESS");
+    let rem = &s2.foto()["remuestreo"];
+    assert!(rem["motor"].as_str().unwrap_or("").contains("Sinc"), "B con el remuestreador nuevo: {}", rem["motor"]);
+    // B completa y exacta con Rubato Sinc al final de lo que sonó
+    let eb = remuestreado(&decodificado_f64(&b, "wav"), RUBATO_SINC, 88_200, 48_000);
+    let r = reg2.lock().unwrap();
+    comparar(&r[0].consumido[r[0].consumido.len() - eb.len()..], &eb, "B con Rubato Sinc");
+}
+
+/// Cambios rápidos: apagar dos veces, o antes de que suene, no espera ni falla; la última
+/// sesión es la que suena
+#[test]
+fn reaplicar_con_cambios_rapidos() {
+    let a = wav_24(44_100, &seno(44_100, 1_000.0, 0, 88_200));
+    let pcm = decodificado_f64(&a, "wav");
+    // Antes de sonar: no hay nada que fundir, posición 0
+    let s1 = con_plan_y(SOXR);
+    s1.compartido.pausa.store(false, Relaxed);
+    let (reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+    let t = Instant::now();
+    let (ms, _) = s1.apagar_para_reabrir();
+    let (ms2, _) = s1.apagar_para_reabrir();
+    assert!(t.elapsed() < Duration::from_millis(250));
+    assert_eq!(ms, ms2);
+    detener(&s1, h1);
+    // Una sesión que se cerró antes de sonar no sonó (o solo hasta donde reporta)
+    assert!((consumidos(&reg1) as f64 * 1000.0 / 48_000.0 - ms as f64).abs() <= 1.0);
+    // Tres reaperturas seguidas, cada una con otro remuestreador
+    let mut pos = ms;
+    for r in [RUBATO_FFT, RUBATO_SINC] {
+        let (s, _reg, h) = reabrir(r, a.clone(), pos, 1, false);
+        std::thread::sleep(Duration::from_millis(30));
+        pos = s.apagar_para_reabrir().0;
+        detener(&s, h);
+    }
+    let (s, reg, h) = reabrir(SOXR_ALTA, a.clone(), pos, 1, false);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    if pos > 0 {
+        coincide_desde(&reg.lock().unwrap()[0].consumido, &pcm, SOXR_ALTA, pos, 400 * 2);
     }
 }

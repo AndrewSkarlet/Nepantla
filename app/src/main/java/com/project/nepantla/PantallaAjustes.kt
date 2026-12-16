@@ -261,7 +261,7 @@ private fun AjustesSonido() {
     SeccionDeFilas("Remuestreo") {
         // TEMPORAL (0.15.0 #2): solo para probar Rubato en el reproductor; se rediseña después
         fila("remuestreador") {
-            FilaControl("Remuestreador (temporal, para pruebas)", "${r.tipo.descripcion} · aplica desde la siguiente canción que empiece") {
+            FilaControl("Remuestreador (temporal, para pruebas)", "${r.tipo.descripcion} · se aplica al instante en la canción que suena") {
                 GrupoConectado(
                     fondoSinElegir = colorSobreTarjeta(),
                     opciones = REMUESTREADORES_REPRODUCTOR.map { it.nombre },

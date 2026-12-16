@@ -271,6 +271,9 @@ pub struct Sesion {
     /// La pista que se oye ya terminó de decodificarse y se espera a que la siguiente acabe
     /// de prepararse: no avanzar no es estar atorada (esa espera tiene su propio límite)
     esperando_preparacion: AtomicBool,
+    /// 0.15.0 #3: la sesión reabre la canción que sonaba (cambio de configuración): al empezar
+    /// a sonar entra con el fundido de entrada de una búsqueda (si no está en pausa)
+    entrada_con_fundido: AtomicBool,
 }
 
 /// Una búsqueda en curso: cuándo se pidió, cuándo el decodificador quedó en la posición
@@ -339,6 +342,7 @@ impl Sesion {
             busqueda_tiempos: Mutex::new(None),
             mezclador_sesion: AtomicU32::new(0),
             esperando_preparacion: AtomicBool::new(false),
+            entrada_con_fundido: AtomicBool::new(false),
         })
     }
 
@@ -352,8 +356,13 @@ impl Sesion {
                 self.busqueda_estado.store(BUSQUEDA_NINGUNA, Relaxed);
                 let tiempos = self.busqueda_tiempos.lock().ok().and_then(|mut g| g.take());
                 // Se buscó sonando: entra con fundido. En pausa no (como al reanudar).
-                if tiempos.as_ref().is_some_and(|t| t.sonando) && !self.compartido.pausa.load(Relaxed) {
+                let reabierta = self.tomar_entrada_con_fundido();
+                if (tiempos.as_ref().is_some_and(|t| t.sonando) || reabierta) && !self.compartido.pausa.load(Relaxed) {
                     self.compartido.rampa_entrada.store(self.compartido.fundido_frames.load(Relaxed), Relaxed);
+                    if reabierta {
+                        self.evento(Modulo::Salida, Nivel::Info, codigo::ENTRADA_CON_FUNDIDO,
+                            "Reapertura: entra con fundido de entrada", Some(json!({"fundido_frames": self.compartido.fundido_frames.load(Relaxed)})));
+                    }
                 }
                 self.compartido.listo.store(true, Relaxed);
                 if let Some(TiemposBusqueda { inicio, posicionada, ms, .. }) = tiempos {
@@ -368,12 +377,55 @@ impl Sesion {
                 }
             }
             _ => {
+                self.fundido_si_reabierta();
                 self.compartido.listo.store(true, Relaxed);
                 self.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_INICIADO, "Búfer listo: empieza a sonar",
                     Some(json!({"bufer_frames": ocupado_frames})));
             }
         }
         self.pasar_a(if self.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+    }
+
+    /// 0.15.0 #3: la próxima vez que empiece a sonar, entra con el fundido de una búsqueda
+    /// (la app reabre la canción que sonaba con otra configuración)
+    pub fn entrar_con_fundido(&self) {
+        self.entrada_con_fundido.store(true, Relaxed);
+    }
+
+    fn tomar_entrada_con_fundido(&self) -> bool {
+        self.entrada_con_fundido.swap(false, Relaxed)
+    }
+
+    /// Al empezar a sonar sin búsqueda: si es una reapertura (y no está en pausa), fundido de entrada
+    fn fundido_si_reabierta(&self) {
+        if self.tomar_entrada_con_fundido() && !self.compartido.pausa.load(Relaxed) {
+            self.compartido.rampa_entrada.store(self.compartido.fundido_frames.load(Relaxed), Relaxed);
+            self.evento(Modulo::Salida, Nivel::Info, codigo::ENTRADA_CON_FUNDIDO,
+                "Reapertura: entra con fundido de entrada", Some(json!({"fundido_frames": self.compartido.fundido_frames.load(Relaxed)})));
+        }
+    }
+
+    /// 0.15.0 #3: antes de cerrar la sesión para reabrir la canción con otra configuración.
+    /// Igual que una búsqueda: si suena, el callback apaga lo que queda con un fundido corto y
+    /// tira el resto; después nada vuelve a sonar en esta sesión (queda como búsqueda pedida
+    /// que nunca se atiende). Devuelve la posición (ms, ya contado el fundido) y la pista que
+    /// se oye, para que la sesión nueva siga exactamente ahí.
+    pub fn apagar_para_reabrir(&self) -> (u64, u64) {
+        let sonando = !self.compartido.pausa.load(Relaxed) && self.compartido.listo.load(Relaxed);
+        self.busqueda_estado.store(BUSQUEDA_PEDIDA, Relaxed);
+        if sonando {
+            self.compartido.descartar.store(true, Relaxed);
+            // Un callback basta (unos ms); con límite por si la salida ya no pide audio
+            let limite = Instant::now() + Duration::from_millis(200);
+            while self.compartido.descartar.load(Relaxed) && Instant::now() < limite {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let (ms, token) = (self.posicion_ms(), self.token_actual.load(Relaxed));
+        self.evento(Modulo::Salida, Nivel::Info, codigo::SALIDA_APAGADA_PARA_REABRIR,
+            if sonando { format!("Fundido de salida para reabrir en {ms} ms") } else { format!("En pausa: se reabre en {ms} ms sin fundido") },
+            Some(json!({"posicion_ms": ms, "token": token, "sonando": sonando})));
+        (ms, token)
     }
 
     /// ¿Se está rellenando el búfer tras una búsqueda? (umbral de 0.5 s)
@@ -1935,6 +1987,7 @@ fn esperar_siguiente(s: &Sesion, pista: &mut PistaConfigurada, salida: &mut Sali
         if s.rellenando_tras_busqueda() {
             s.empezar_a_sonar(salida.productor.occupied_len() / 2);
         } else if s.busqueda_estado.load(Relaxed) == BUSQUEDA_NINGUNA {
+            s.fundido_si_reabierta();
             s.compartido.listo.store(true, Relaxed);
             s.pasar_a(if s.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
         }

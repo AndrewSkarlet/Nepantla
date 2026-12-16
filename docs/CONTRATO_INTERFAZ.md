@@ -120,3 +120,71 @@ será más lento, pero en la misma proporción):
 
 Título de la opción: **«Conversión de frecuencia»** · ayuda: *«Tu música y tu teléfono no
 siempre usan la misma frecuencia. Nepantla la convierte antes de que suene.»*
+
+---
+
+## #3 · Los cambios de remuestreo se oyen al instante
+
+Cambiar remuestreador, calidad, fase o filtro empinado de SoXR se aplica **a la canción que
+suena**, sin esperar a la siguiente.
+
+### Funciones
+
+| Qué | Dónde | Notas |
+|---|---|---|
+| Cambiar la configuración | `AjustesAudio.cambiarRemuestreo(config)` | Igual que antes: la interfaz no hace nada más. Si `config` es igual a la actual no pasa nada |
+| Aviso al reproductor | `AjustesAudio.alCambiarRemuestreo` | Lo registra `ReproductorNepantla`; la interfaz no lo toca |
+| Reaplicar (general) | `ReproductorNepantla.reaplicarConfiguracion(motivo)` | Agrupa cambios seguidos: reabre **una vez, 300 ms después del último** (`REAPLICAR_ESPERA_MS`) |
+| Motor | `MotorNepantla.cerrarParaReabrir(sesion)` y `reproducirUri(…, fundidoEntrada = true)` | Core: `Sesion::apagar_para_reabrir`, `Sesion::entrar_con_fundido` |
+
+ReplayGain, margen y limitador siguen con su reinicio de antes (`reiniciarActual`, sin fundidos
+ni agrupación); pasarlos a `reaplicarConfiguracion` es un cambio de una línea si se quiere.
+
+### Qué pasa al reaplicar
+
+1. Core apaga lo que suena con el **fundido de salida** de una búsqueda (8 ms), tira el resto
+   del búfer y ya no vuelve a sonar nada en esa sesión. Devuelve la posición exacta (contando
+   el fundido) y la pista que se oye.
+2. La sesión se cierra; su flujo de AAudio queda estacionado.
+3. La sesión nueva (configuración nueva) abre la misma canción en esa posición, **reutiliza el
+   flujo de AAudio** si la frecuencia, formato y dispositivo no cambian (con plan, cambiar de
+   remuestreador nunca cambia la frecuencia) y entra con el **fundido de entrada** (8 ms).
+4. La canción precargada para gapless se pierde con la sesión vieja y se vuelve a pedir: se
+   prepara con la configuración nueva.
+
+| Situación | Resultado |
+|---|---|
+| Sonando | Fundido de salida → fundido de entrada en la misma posición. Media3 pasa por `STATE_BUFFERING` unos ms (ver #1) |
+| En pausa | Se reabre en la misma posición y **sigue en pausa** (sin fundidos: nada suena). Al reanudar, suena exacto desde ahí |
+| Arrancando (aún no sonaba) | Se vuelve a pedir la canción con la configuración nueva |
+| Sin sesión (cola restaurada sin tocar play, fin de la cola, detenido) | Nada; la siguiente canción que empiece ya la usa |
+| Llega un salto, búsqueda o stop mientras se reabre | Manda esa orden; la reapertura se descarta |
+| Búsqueda aún sin confirmar | Se reabre en la posición pedida |
+| Ya se oía la siguiente (gapless) y el sondeo no lo notaba | El índice avanza y se reabre la que se oye |
+
+**No cambian:** la cola, el índice, `playWhenReady` ni la posición (la guardada sigue siendo la
+misma canción y posición).
+
+### Estado observable
+
+- Media3: `STATE_BUFFERING` breve; `currentMediaItemIndex` y la posición no cambian.
+- Diagnóstico de la app: `CONFIGURACION_REAPLICADA` (origen USUARIO) con `motivos`, `accion`
+  (`REABRIR`, `VOLVER_A_PEDIR` o `NADA`), `posicion_ms`, `en_pausa` y el `remuestreo` nuevo.
+- Motor: `SALIDA_APAGADA_PARA_REABRIR` (sesión vieja: posición, pista, si sonaba) y
+  `ENTRADA_CON_FUNDIDO` (sesión nueva). La salida dice `reutilizado: true` cuando se reutilizó
+  el flujo de AAudio.
+
+### Verificado (pruebas de cadena en la PC)
+
+- Sin clic en el punto de reinicio (SoXR → Rubato FFT, Rubato Sinc y SoXR alta): lo de antes y
+  lo de después pegados no saltan más que el propio seno. Sin el fundido de entrada la prueba
+  falla.
+- Posición continua: lo que sonó en la sesión vieja cuadra al ms con donde empieza la nueva, y
+  la nueva es exactamente la pista convertida desde ahí.
+- En pausa: no suena nada, queda en pausa, al reanudar es exacto y sin fundido.
+- Canción precargada: la nueva sesión la prepara con el remuestreador nuevo y el paso es gapless.
+- Cambios rápidos: apagar antes de sonar o dos veces no espera ni falla; varias reaperturas
+  seguidas terminan sonando con la última configuración.
+
+**Fuera de este bloque:** el salto de Rubato Sinc en gapless entre frecuencias (#2) se
+resuelve con el crossfade.

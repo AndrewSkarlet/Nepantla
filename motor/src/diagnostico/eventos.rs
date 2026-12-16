@@ -59,6 +59,9 @@ pub mod codigo {
     pub const BUSQUEDA_FALLIDA: &str = "BUSQUEDA_FALLIDA";
     /// Bloque 7: la búsqueda terminó y vuelve a sonar (con su tiempo)
     pub const BUSQUEDA_COMPLETADA: &str = "BUSQUEDA_COMPLETADA";
+    /// 0.15.0 #3: reabrir la canción con otra configuración (fundidos como una búsqueda)
+    pub const SALIDA_APAGADA_PARA_REABRIR: &str = "SALIDA_APAGADA_PARA_REABRIR";
+    pub const ENTRADA_CON_FUNDIDO: &str = "ENTRADA_CON_FUNDIDO";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
     /// Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (bloque 5a)
     pub const DOWNMIX_MULTICANAL: &str = "DOWNMIX_MULTICANAL";
