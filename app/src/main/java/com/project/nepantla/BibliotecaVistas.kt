@@ -58,6 +58,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -434,7 +435,9 @@ fun FilaCancionAgrupada(
     favorito: Boolean,
     onClick: () -> Unit,
     onMantener: () -> Unit,
-    seleccionado: Boolean = false
+    seleccionado: Boolean = false,
+    // Número de la canción en la lista (p. ej. 1–5 en la página del artista)
+    numero: Int? = null
 ) {
     // derivedStateOf: cuando cambia la canción, solo se recomponen la fila que deja
     // de sonar y la que empieza (no toda la lista). El progreso nunca llega aquí.
@@ -492,6 +495,13 @@ fun FilaCancionAgrupada(
             .background(fondo)
             .padding(horizontal = 14.dp, vertical = rellenoVertical.coerceAtLeast(0.dp))
     ) {
+        numero?.let {
+            Text(
+                "$it", color = textoSecundario, style = MaterialTheme.typography.titleMedium,
+                maxLines = 1, modifier = Modifier.widthIn(min = 22.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+        }
         Box {
             Caratula(cancion.titulo, tamano = tamanoPortada, esquinas = esquinaPortada, id = cancion.id, resolucionMax = 144)
             MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))

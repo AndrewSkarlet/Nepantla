@@ -45,8 +45,8 @@ import androidx.compose.ui.unit.dp
 // ---------- Inicio → Audiolibros ----------
 //
 // Debajo de «Mezcla de hoy», una tarjeta por libro (los que vienen en varios archivos salen
-// como uno). La sección no aparece si no hay audiolibros. «Ver todo» y la lupa abren la lista
-// completa, con su propia búsqueda.
+// como uno). La sección no aparece si no hay audiolibros. «Ver todo» abre la lista completa, con
+// su propia búsqueda.
 
 // Elegir un libro es elegir todos sus archivos
 private fun SeleccionBiblioteca.tieneLibro(libro: GrupoAlbum) = activa && libro.pistas.all { contiene(claveCancion(it)) }
@@ -65,25 +65,21 @@ internal fun FilaDeAudiolibros(
     audiolibros: List<Cancion>,
     acciones: AccionesReproductor,
     seleccion: SeleccionBiblioteca,
-    onVerTodo: () -> Unit,
-    onBuscar: () -> Unit
+    onVerTodo: () -> Unit
 ) {
     val libros = remember(audiolibros) { agruparAlbumes(audiolibros) }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(onClickLabel = "Ver todo", onClick = onVerTodo)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-            ) {
-                Text("Audiolibros", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Icon(painterResource(R.drawable.ic_chevron_right), null)
-            }
-            Spacer(Modifier.weight(1f))
-            BotonBurbuja(icono = R.drawable.ic_search, descripcion = "Buscar en audiolibros", onClick = onBuscar)
-            Spacer(Modifier.width(8.dp))
+        // Mismo encabezado que las demás filas de Inicio
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .padding(horizontal = 12.dp)
+                .clip(CircleShape)
+                .clickable(onClickLabel = "Ver todo", onClick = onVerTodo)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text("Audiolibros", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Icon(painterResource(R.drawable.ic_chevron_right), null)
         }
         Spacer(Modifier.height(8.dp))
         LazyRow(
@@ -134,11 +130,9 @@ internal fun ListaDeAudiolibros(
     acciones: AccionesReproductor,
     colecciones: Colecciones,
     seleccion: SeleccionBiblioteca,
-    // Se abrió con la lupa: el teclado sale de una vez
-    buscarAlAbrir: Boolean,
     onAtras: () -> Unit
 ) {
-    var buscando by rememberSaveable { mutableStateOf(buscarAlAbrir) }
+    var buscando by rememberSaveable { mutableStateOf(false) }
     var consulta by rememberSaveable { mutableStateOf("") }
     val foco = LocalFocusManager.current
     fun cancelar() {
