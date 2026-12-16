@@ -330,7 +330,6 @@ private fun ContenidoInicio(
         )
     }
     }
-    // Va después del contenido para tener prioridad sobre el «atrás» de la lista abierta
     AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
     anadiendo?.let { grupo -> AnadirALista(grupo, colecciones) { anadiendo = null } }
 }
@@ -463,7 +462,8 @@ private fun ListaCompletaInicio(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
     colecciones: Colecciones, seleccion: SeleccionBiblioteca, onAtras: () -> Unit
 ) {
-    AtrasEnPestana(onBack = onAtras)
+    // Con una selección abierta, «atrás» la cierra antes que la lista
+    AtrasEnPestana(enabled = !seleccion.activa, onBack = onAtras)
     LazyColumn(
         contentPadding = PaddingValues(
             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 24.dp,

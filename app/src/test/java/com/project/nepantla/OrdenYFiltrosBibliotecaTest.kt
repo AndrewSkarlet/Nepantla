@@ -41,6 +41,8 @@ class OrdenYFiltrosBibliotecaTest {
     @Test fun `los textos del orden concuerdan con cada seccion`() {
         val canciones = pluralDe(SeccionBiblioteca.CANCIONES)
         val albumes = pluralDe(SeccionBiblioteca.ALBUMES)
+        assertEquals("Añadidas recientemente", CriterioBiblioteca.AGREGADO.titulo(canciones))
+        assertEquals("Añadidos recientemente", CriterioBiblioteca.AGREGADO.titulo(albumes))
         assertEquals("Las últimas canciones incorporadas primero", CriterioBiblioteca.AGREGADO.detalle(false, canciones))
         assertEquals("Las canciones escuchadas recientemente", CriterioBiblioteca.ULTIMA.detalle(false, canciones))
         assertEquals("Las más largas primero", CriterioBiblioteca.DURACION.detalle(false, canciones))
@@ -48,7 +50,10 @@ class OrdenYFiltrosBibliotecaTest {
         assertEquals("Los álbumes escuchados recientemente", CriterioBiblioteca.ULTIMA.detalle(false, albumes))
         CriterioBiblioteca.entries.forEach { c ->
             listOf(true, false).forEach { asc ->
-                SeccionBiblioteca.entries.forEach { s -> assertFalse("{" in c.detalle(asc, pluralDe(s))) }
+                SeccionBiblioteca.entries.forEach { s ->
+                    assertFalse("{" in c.detalle(asc, pluralDe(s)))
+                    assertFalse("{" in c.titulo(pluralDe(s)))
+                }
             }
         }
     }

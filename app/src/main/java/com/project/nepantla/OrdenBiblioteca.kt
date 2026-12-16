@@ -6,13 +6,13 @@ import com.project.nepantla.busqueda.Normalizacion
 // ---------- Orden de Álbumes, Canciones y Artistas en Biblioteca (sin Android) ----------
 
 enum class CriterioBiblioteca(
-    val titulo: String,
+    private val nombre: String,   // admite {o}
     private val asc: String,     // qué significa «ascendente»; {x} = álbumes / canciones / artistas; {o} = o / a
     private val desc: String,
     val ascPorDefecto: Boolean,
     val necesitaExtras: Boolean = false
 ) {
-    AGREGADO("Añadidos recientemente", "Lo más antiguo primero", "L{o}s últim{o}s {x} incorporad{o}s primero", false),
+    AGREGADO("Añadid{o}s recientemente", "Lo más antiguo primero", "L{o}s últim{o}s {x} incorporad{o}s primero", false),
     TITULO("Título", "A–Z", "Z–A", true),
     ARTISTA("Artista", "Agrupad{o}s alfabéticamente por artista", "Agrupad{o}s por artista, de Z a A", true),
     ANIO("Año de lanzamiento", "Más antigu{o}s primero", "Más recientes primero", false, true),
@@ -21,11 +21,15 @@ enum class CriterioBiblioteca(
     ULTIMA("Última reproducción", "L{o}s escuchad{o}s hace más tiempo", "L{o}s {x} escuchad{o}s recientemente", false),
     REPRODUCCIONES("Reproducciones", "L{o}s menos escuchad{o}s primero", "L{o}s más escuchad{o}s primero", false);
 
-    // «Canciones» es femenino: «Las últimas canciones incorporadas»; álbumes y artistas, masculino
-    fun detalle(ascendente: Boolean, plural: String): String {
+    // «Canciones» es femenino: «Añadidas», «Las últimas canciones»; álbumes y artistas, masculino
+    fun titulo(plural: String) = concordar(nombre, plural)
+
+    fun detalle(ascendente: Boolean, plural: String) = concordar(if (ascendente) asc else desc, plural)
+
+    private fun concordar(texto: String, plural: String): String {
         val genero = if (plural == pluralDe(SeccionBiblioteca.CANCIONES)) "a" else "o"
         // «Los» es la excepción: su femenino es «Las»
-        return (if (ascendente) asc else desc)
+        return texto
             .replace("L{o}s", if (genero == "a") "Las" else "Los")
             .replace("{o}", genero)
             .replace("{x}", plural)

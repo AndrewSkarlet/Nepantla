@@ -113,7 +113,7 @@ private fun PestanaOrden(seccion: SeccionBiblioteca, orden: OrdenBiblioteca, onO
                     .padding(horizontal = 18.dp, vertical = 14.dp)
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(c.titulo, style = MaterialTheme.typography.bodyLarge, fontWeight = if (elegido) FontWeight.Bold else FontWeight.Normal)
+                    Text(c.titulo(plural), style = MaterialTheme.typography.bodyLarge, fontWeight = if (elegido) FontWeight.Bold else FontWeight.Normal)
                     Text(
                         c.detalle(if (elegido) orden.ascendente else c.ascPorDefecto, plural),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant

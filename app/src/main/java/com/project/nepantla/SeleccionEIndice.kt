@@ -50,6 +50,9 @@ class SeleccionBiblioteca {
     var activa by mutableStateOf(false)
         private set
 
+    // En la búsqueda y en la página del artista: lo que abarca «Seleccionar todo»
+    var alcance: List<String> = emptyList()
+
     fun contiene(clave: String) = elegidos.containsKey(clave)
     val cantidad: Int get() = elegidos.size
 
