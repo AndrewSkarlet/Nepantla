@@ -118,7 +118,9 @@ fun BarraBusqueda(
     onActivar: () -> Unit,
     onCancelar: () -> Unit,
     // Botón(es) a un lado de la píldora (p. ej. el filtro); se esconden al buscar
-    acciones: @Composable () -> Unit = {}
+    acciones: @Composable () -> Unit = {},
+    // Flotante: la píldora lleva sombra para despegarse del contenido que pasa detrás
+    flotante: Boolean = false
 ) {
     val colores = MaterialTheme.colorScheme
     val foco = remember { FocusRequester() }
@@ -133,6 +135,7 @@ fun BarraBusqueda(
         Surface(
             shape = CircleShape,
             color = colores.surfaceContainerHigh,
+            shadowElevation = if (flotante) 6.dp else 0.dp,
             modifier = Modifier
                 .weight(1f)
                 .height(48.dp)

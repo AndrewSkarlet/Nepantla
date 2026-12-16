@@ -108,7 +108,6 @@ fun PantallaPlaylist(
     // null = todas las listas; si no, el nombre de la lista abierta
     var abierta by rememberSaveable { mutableStateOf<String?>(null) }
     var menuCancion by remember { mutableStateOf<Cancion?>(null) }
-    var creandoListaPara by remember { mutableStateOf<Cancion?>(null) }
     var creandoListaVacia by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
@@ -152,16 +151,7 @@ fun PantallaPlaylist(
     }
 
     anadiendo?.let { grupo ->
-        DialogoAnadirALista(
-            colecciones = colecciones,
-            onElegir = { destino ->
-                colecciones.agregarALista(destino, grupo.map { it.id })
-                Toast.makeText(context, "Agregado a \"$destino\"", Toast.LENGTH_SHORT).show()
-                anadiendo = null
-            },
-            onNueva = { creandoListaVacia = true; anadiendo = null },
-            onCerrar = { anadiendo = null }
-        )
+        AnadirALista(grupo, colecciones) { anadiendo = null }
     }
 
     menuCancion?.let { cancion ->
@@ -170,30 +160,17 @@ fun PantallaPlaylist(
             colecciones = colecciones,
             listaActual = abierta?.takeUnless { it.startsWith(PREFIJO_AUTO) },
             acciones = acciones,
-            onCerrar = { menuCancion = null },
-            onNuevaLista = {
-                creandoListaPara = cancion
-                menuCancion = null
-            },
-            onAgregado = { lista ->
-                Toast.makeText(context, "Agregada a \"$lista\"", Toast.LENGTH_SHORT).show()
-            }
+            onCerrar = { menuCancion = null }
         )
     }
 
-    if (creandoListaPara != null || creandoListaVacia) {
+    if (creandoListaVacia) {
         DialogoNuevaLista(
-            onCerrar = {
-                creandoListaPara = null
-                creandoListaVacia = false
-            },
+            onCerrar = { creandoListaVacia = false },
             onCrear = { nombre ->
-                if (colecciones.crearLista(nombre)) {
-                    creandoListaPara?.let { colecciones.agregarALista(nombre.trim(), it.id) }
-                } else {
+                if (!colecciones.crearLista(nombre)) {
                     Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
                 }
-                creandoListaPara = null
                 creandoListaVacia = false
             }
         )

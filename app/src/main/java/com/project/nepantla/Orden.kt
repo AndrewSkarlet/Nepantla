@@ -176,10 +176,9 @@ fun ordenarCanciones(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HojaOrdenLista(actual: CriterioOrden, subtitulo: String?, onElegir: (CriterioOrden) -> Unit, onCerrar: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onCerrar, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        BarrasDeHoja()
+    Solapa(onCerrar, completa = true) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)
+            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)
         ) {
             TituloHoja("Ordenar canciones", subtitulo)
             GrupoOrden.entries.forEach { grupo ->
