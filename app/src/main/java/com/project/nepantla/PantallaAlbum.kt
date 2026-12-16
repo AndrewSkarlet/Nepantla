@@ -701,30 +701,6 @@ internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo
     }
 }
 
-// Lista de tus playlists para mandar ahí todo el álbum
-@Composable
-fun DialogoAnadirALista(
-    colecciones: Colecciones,
-    onElegir: (String) -> Unit,
-    onNueva: () -> Unit,
-    onCerrar: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onCerrar,
-        title = { BarrasDeHoja(ajustarBordes = false); Text("Añadir a la lista") },
-        text = {
-            Column {
-                colecciones.listas.keys.sortedBy { it.lowercase() }.forEach { nombre ->
-                    OpcionMenu(nombre, R.drawable.ic_playlist) { onElegir(nombre) }
-                }
-                OpcionMenu("Nueva lista…", R.drawable.ic_add, onClick = onNueva)
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = onCerrar) { Text("Cancelar") } }
-    )
-}
-
 // ---------- Utilidades ----------
 
 fun textoDuracion(ms: Long): String {

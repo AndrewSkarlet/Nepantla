@@ -37,6 +37,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -191,6 +192,10 @@ private fun ContenidoInicio(
     val nuevas = remember(canciones) {
         canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.identidadAlbum }.take(20)
     }
+    // Pulsación larga en una canción: el menú contextual
+    var delMenu by remember { mutableStateOf<Cancion?>(null) }
+    delMenu?.let { MenuCancion(it, colecciones, listaActual = null, acciones = acciones) { delMenu = null } }
+    val abrirMenu: (Cancion) -> Unit = { delMenu = it }
     // La lista completa entra con un acercamiento suave; al volver, al revés
     AnimatedContent(
         targetState = verTodo,
@@ -202,7 +207,7 @@ private fun ContenidoInicio(
         label = "inicioLista"
     ) { abierta ->
     if (abierta != null) {
-        ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones) { onVerTodo(null) }
+        ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, abrirMenu) { onVerTodo(null) }
     } else
     LazyColumn(
         state = estado,
@@ -249,13 +254,13 @@ private fun ContenidoInicio(
         if (vuelve.isNotEmpty()) {
             item(key = "vuelve") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                    FilaDeCanciones(ListaInicio.VUELVE.titulo, vuelve, acciones) { onVerTodo(ListaInicio.VUELVE) }
+                    FilaDeCanciones(ListaInicio.VUELVE.titulo, vuelve, acciones, abrirMenu) { onVerTodo(ListaInicio.VUELVE) }
                 }
             }
         }
         item(key = "nuevas") {
             Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones) { onVerTodo(ListaInicio.NUEVAS) }
+                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, abrirMenu) { onVerTodo(ListaInicio.NUEVAS) }
             }
         }
     }
@@ -323,7 +328,10 @@ private fun TarjetaMezcla(
 }
 
 @Composable
-private fun FilaDeCanciones(titulo: String, lista: List<Cancion>, acciones: AccionesReproductor, onVerTodo: () -> Unit) {
+private fun FilaDeCanciones(
+    titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
+    onMantener: (Cancion) -> Unit, onVerTodo: () -> Unit
+) {
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -354,7 +362,10 @@ private fun FilaDeCanciones(titulo: String, lista: List<Cancion>, acciones: Acci
                 ) {
                     // Solo el cuadrado de la portada se oprime y se ilumina; el texto no
                     Box(
-                        Modifier.presionable(onClick = { acciones.reproducir(lista, i) }, interaccion = toque, forma = RoundedCornerShape(20.dp))
+                        Modifier.presionable(
+                            onClick = { acciones.reproducir(lista, i) }, interaccion = toque,
+                            forma = RoundedCornerShape(20.dp), onLongClick = { onMantener(c) }
+                        )
                     ) {
                         Caratula(texto = c.titulo, tamano = 132.dp, esquinas = 20.dp, id = c.id, resolucionMax = 256)
                     }
@@ -372,7 +383,11 @@ private fun FilaDeCanciones(titulo: String, lista: List<Cancion>, acciones: Acci
 }
 
 @Composable
-private fun ListaCompletaInicio(titulo: String, lista: List<Cancion>, acciones: AccionesReproductor, onAtras: () -> Unit) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun ListaCompletaInicio(
+    titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
+    onMantener: (Cancion) -> Unit, onAtras: () -> Unit
+) {
     AtrasEnPestana(onBack = onAtras)
     LazyColumn(
         contentPadding = PaddingValues(
@@ -396,7 +411,7 @@ private fun ListaCompletaInicio(titulo: String, lista: List<Cancion>, acciones: 
                     .fillMaxWidth()
                     .clip(formaEnGrupo(i, lista.size))
                     .background(colorTarjeta())
-                    .clickable { acciones.reproducir(lista, i) }
+                    .combinedClickable(onClick = { acciones.reproducir(lista, i) }, onLongClick = { onMantener(c) })
                     .padding(12.dp)
             ) {
                 Caratula(texto = c.titulo, tamano = 52.dp, esquinas = 14.dp, id = c.id, resolucionMax = 144)

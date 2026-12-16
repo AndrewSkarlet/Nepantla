@@ -244,6 +244,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
+                // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
+                LocalIrAlAlbum provides remember {
+                    { album: String ->
+                        EstadoUI.albumPorAbrir = album
+                        pestana = Pestana.BIBLIOTECA
+                    }
+                },
                 // Primera lectura en curso: las pantallas vacías dicen "leyendo", no "no hay música"
                 LocalCargandoBiblioteca provides (estadoBiblioteca.cargando && !estadoBiblioteca.cargada)
             ) {

@@ -68,10 +68,9 @@ fun HojaFiltrosBiblioteca(
 ) {
     var pestana by rememberSaveable { mutableStateOf(0) }
     var eligiendoArtista by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onCerrar, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        BarrasDeHoja()
+    Solapa(onCerrar, completa = true) {
         Column(
-            Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)
+            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)
         ) {
             TituloHoja("Biblioteca", seccion.titulo)
             GrupoConectado(

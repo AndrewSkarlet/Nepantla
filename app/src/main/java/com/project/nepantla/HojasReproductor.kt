@@ -131,8 +131,7 @@ fun GrupoTarjetas(
 @Composable
 fun HojaSalidaAudio(onCerrar: () -> Unit) {
     val context = LocalContext.current
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -164,49 +163,7 @@ fun HojaSalidaAudio(onCerrar: () -> Unit) {
     }
 }
 
-// ---------- Submenú de opciones de la pista (⋮) ----------
-
-enum class OpcionPista { IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA, TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VOLUMEN }
 enum class DialogoReproductor { DETALLES, INFO_AUDIO, TEMPORIZADOR, VELOCIDAD, FILA }
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun HojaOpcionesPista(titulo: String, artista: String, onCerrar: () -> Unit, onOpcion: (OpcionPista) -> Unit) {
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
-        Column(
-            Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            TituloHoja(titulo, artista)
-            GrupoTarjetas(
-                separacion = 2.dp,
-                rellenoVertical = 14.dp,
-                opciones = listOf(
-                    TarjetaOpcion("Ir al álbum", R.drawable.ic_album) { onOpcion(OpcionPista.IR_AL_ALBUM) },
-                    TarjetaOpcion("Detalles", R.drawable.ic_info) { onOpcion(OpcionPista.DETALLES) },
-                    TarjetaOpcion("Compartir", R.drawable.ic_share) { onOpcion(OpcionPista.COMPARTIR) },
-                    TarjetaOpcion("Compartir letra", R.drawable.ic_lyrics) { onOpcion(OpcionPista.COMPARTIR_LETRA) },
-                    TarjetaOpcion("Temporizador de apagado", R.drawable.ic_timer, subtitulo = Temporizador.descripcion()) {
-                        onOpcion(OpcionPista.TEMPORIZADOR)
-                    },
-                    TarjetaOpcion("Ecualizador", R.drawable.ic_equalizer) { onOpcion(OpcionPista.ECUALIZADOR) },
-                    // Solo existía con ExoPlayer: vuelve cuando Nepantla Core ajuste velocidad y tono
-                    TarjetaOpcion("Velocidad y tono", R.drawable.ic_speed, subtitulo = "Próximamente", iconoFinal = null, habilitada = false) {
-                        onOpcion(OpcionPista.VELOCIDAD)
-                    },
-                    TarjetaOpcion(
-                        if (AjustesAudio.volumenVisible) "Ocultar volumen" else "Mostrar volumen",
-                        if (AjustesAudio.volumenVisible) R.drawable.ic_volume_off else R.drawable.ic_volume_up
-                    ) { onOpcion(OpcionPista.VOLUMEN) }
-                )
-            )
-        }
-    }
-}
 
 // ---------- Temporizador de apagado ----------
 
@@ -256,8 +213,7 @@ object Temporizador {
 fun HojaTemporizador(acciones: AccionesReproductor, estado: EstadoReproductor, onCerrar: () -> Unit) {
     val context = LocalContext.current
     val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
                 .padding(horizontal = 16.dp)
@@ -343,11 +299,9 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar
     val filas by produceState(initialValue = emptyList<Pair<String, String>>(), cancion?.id) {
         value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList()
     }
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 20.dp)
@@ -469,11 +423,9 @@ fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerra
     val secciones by produceState(initialValue = emptyList<SeccionInfo>(), cancion?.id, info) {
         value = if (cancion != null && info != null) leerInfoAudio(context, cancion, info, duracionMs) else emptyList()
     }
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 20.dp)
@@ -578,11 +530,9 @@ private fun ChipValor(texto: String) {
 fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
     val ajuste = AjusteVelocidad
     val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    Solapa(onCerrar) {
         Column(
             Modifier
-                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 12.dp)
@@ -753,8 +703,8 @@ fun HojaFila(
     var desplazamiento by remember { mutableFloatStateOf(0f) }
     val destino = arrastrada?.let { (it + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(0, cola.lastIndex) }
 
-    ModalBottomSheet(onDismissRequest = onCerrar) {
-        BarrasDeHoja()
+    // La fila trae su propia lista desplazable: ocupa lo que quede dentro del tope de la solapa
+    Solapa(onCerrar, desplazable = false) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             // Encabezado: título + acciones de la fila
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)) {
@@ -785,7 +735,7 @@ fun HojaFila(
                 state = estadoLista,
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 contentPadding = WindowInsets.navigationBars.asPaddingValues(),
-                modifier = Modifier.fillMaxHeight(0.62f)
+                modifier = Modifier.weight(1f, fill = false)
             ) {
                 itemsIndexed(cola, key = { i, _ -> claves[i] }) { i, id ->
                     val c = porId[id]

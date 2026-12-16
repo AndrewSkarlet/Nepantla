@@ -128,7 +128,6 @@ fun PantallaReproductor(
     var ecualizadorAbierto by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
-    var creandoLista by remember { mutableStateOf<List<Cancion>?>(null) }
     var verLetras by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var altoControles by remember { mutableIntStateOf(0) }
 
@@ -592,21 +591,22 @@ fun PantallaReproductor(
                         verLetras = !verLetras
                     }
                     Spacer(Modifier.weight(1f))
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        BotonCuadro(
+                    val colores = MaterialTheme.colorScheme
+                    PildoraDividida(
+                        izquierda = MitadPildora(
                             R.drawable.ic_shuffle, "Reproducción mixta",
-                            activo = estado.aleatorio,
-                            forma = RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp, topEnd = 8.dp, bottomEnd = 8.dp),
-                            onClick = acciones.alternarAleatorio
-                        )
-                        BotonCuadro(
-                            if (estado.repeticion == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
-                            "Repetir",
-                            activo = estado.repeticion != 0,
-                            forma = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 26.dp, bottomEnd = 26.dp),
-                            onClick = acciones.cambiarRepeticion
-                        )
-                    }
+                            activo = estado.aleatorio, onClick = acciones.alternarAleatorio
+                        ),
+                        derecha = MitadPildora(
+                            if (estado.repeticion == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat, "Repetir",
+                            activo = estado.repeticion != 0, onClick = acciones.cambiarRepeticion
+                        ),
+                        anchoMitad = 72.dp, alto = 60.dp, tamanoIcono = 26.dp,
+                        // Los mismos colores que los botones de letras y salida
+                        fondo = if (colores.onSurface.luminance() > 0.5f) colores.onSurface.copy(alpha = 0.10f)
+                        else colores.secondaryContainer.copy(alpha = 0.75f),
+                        tinta = colores.onSurface
+                    )
                     Spacer(Modifier.weight(1f))
                     BotonCuadro(R.drawable.ic_speaker, "Salida de audio", activo = false) {
                         salidaAbierta = true
@@ -630,6 +630,8 @@ fun PantallaReproductor(
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
             artista = estado.artista ?: "",
+            favorita = cancionActual?.let { colecciones.esFavorito(it.id) } == true,
+            enReproductor = true,
             onCerrar = { menuAbierto = false },
             onOpcion = { opcion ->
                 menuAbierto = false
@@ -643,6 +645,10 @@ fun PantallaReproductor(
                     OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
                     OpcionPista.VOLUMEN -> AjustesAudio.cambiarVolumenVisible(!AjustesAudio.volumenVisible)
+                    OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
+                    OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
+                    // No se ofrecen en el reproductor
+                    OpcionPista.REPRODUCIR_DESPUES, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA -> Unit
                 }
             }
         )
@@ -665,34 +671,9 @@ fun PantallaReproductor(
         )
         null -> {}
     }
-    // Guardar la fila (o una selección) en una lista
+    // Guardar la fila (o la canción actual) en una lista
     anadiendoALista?.let { grupo ->
-        DialogoAnadirALista(
-            colecciones = colecciones,
-            onElegir = { nombre ->
-                colecciones.agregarALista(nombre, grupo.map { it.id })
-                Toast.makeText(context, "Agregado a \"$nombre\"", Toast.LENGTH_SHORT).show()
-                anadiendoALista = null
-            },
-            onNueva = {
-                creandoLista = grupo
-                anadiendoALista = null
-            },
-            onCerrar = { anadiendoALista = null }
-        )
-    }
-    creandoLista?.let { grupo ->
-        DialogoNuevaLista(
-            onCerrar = { creandoLista = null },
-            onCrear = { nombre ->
-                if (colecciones.crearLista(nombre)) {
-                    colecciones.agregarALista(nombre.trim(), grupo.map { it.id })
-                } else {
-                    Toast.makeText(context, "Ya existe una lista con ese nombre", Toast.LENGTH_SHORT).show()
-                }
-                creandoLista = null
-            }
-        )
+        AnadirALista(grupo, colecciones) { anadiendoALista = null }
     }
     }
 }
