@@ -31,14 +31,23 @@ fun leerRemuestreo(tipo: String?, calidad: String?, fase: String?, empinado: Boo
     )
 }
 
-// Con el plan de salida (0.12.0) el motor siempre remuestrea con SoXR de calidad alta o muy
-// alta a la frecuencia de la ruta. Lo guardado de antes (Ninguno, Rubato, otra calidad) se
-// lleva a SoXR muy alta conservando fase y filtro.
-fun soxrParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemuestreo {
+// Con el plan de salida (0.12.0) el motor remuestrea a la frecuencia de la ruta. Desde 0.15.0 #2
+// respeta el remuestreador elegido: Rubato FFT y Rubato Sinc tal cual; SoXR en calidad alta o
+// muy alta (otra calidad sube a muy alta). «Ninguno» no cabe con plan: SoXR muy alta, conservando
+// fase y filtro. Igual que remuestreador_del_plan en el motor (sesion.rs).
+fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemuestreo {
     val calidades = setOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
-    return c.copy(
-        tipo = MotorNepantla.TipoRemuestreo.SOXR,
-        calidad = if (c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA
-    )
+    return when (c.tipo) {
+        MotorNepantla.TipoRemuestreo.RUBATO_FFT, MotorNepantla.TipoRemuestreo.RUBATO_SINC -> c
+        else -> c.copy(
+            tipo = MotorNepantla.TipoRemuestreo.SOXR,
+            calidad = if (c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA
+        )
+    }
 }
+
+// Remuestreadores que se pueden elegir para el reproductor (fila temporal de Ajustes, 0.15.0 #2)
+val REMUESTREADORES_REPRODUCTOR = listOf(
+    MotorNepantla.TipoRemuestreo.SOXR, MotorNepantla.TipoRemuestreo.RUBATO_FFT, MotorNepantla.TipoRemuestreo.RUBATO_SINC
+)
 

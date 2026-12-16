@@ -275,7 +275,7 @@ mod rubato_conv {
         pub fn fft(entrada: u32, salida: u32) -> Result<Self, String> {
             let r = Fft::<f64>::new(entrada as usize, salida as usize, BLOQUE, CANALES, FixedSync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
-            Ok(Self::armar(Box::new(r), "rubato 5.1 · FFT", entrada, salida))
+            Ok(Self::armar(Box::new(r), "rubato 5.1.1 · FFT", entrada, salida))
         }
 
         pub fn sinc(entrada: u32, salida: u32, longitud: usize) -> Result<Self, String> {
@@ -288,7 +288,7 @@ mod rubato_conv {
             };
             let r = Async::<f64>::new_sinc(salida as f64 / entrada as f64, 1.1, &p, BLOQUE, CANALES, FixedAsync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
-            Ok(Self::armar(Box::new(r), "rubato 5.1 · Sinc", entrada, salida))
+            Ok(Self::armar(Box::new(r), "rubato 5.1.1 · Sinc", entrada, salida))
         }
 
         fn armar(r: Box<dyn Resampler<f64> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
@@ -320,12 +320,23 @@ mod rubato_conv {
         fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String> {
             self.entrada_total += (entrada.len() / CANALES) as u64;
             self.pendiente.extend_from_slice(entrada);
+            // Cada bloque se pasa como rebanada de `pendiente` (sin copiarlo a un Vec nuevo) y lo
+            // consumido se recorta UNA vez al final (antes: un drain+collect por bloque)
+            let pendiente = std::mem::take(&mut self.pendiente);
+            let mut usado = 0;
+            let mut resultado = Ok(());
             loop {
-                let n_in = self.r.input_frames_next();
-                if self.pendiente.len() < n_in * CANALES { return Ok(()); }
-                let bloque: Vec<f64> = self.pendiente.drain(..n_in * CANALES).collect();
-                self.bloque(&bloque, None, salida)?;
+                let n = self.r.input_frames_next() * CANALES;
+                if pendiente.len() - usado < n { break; }
+                if let Err(e) = self.bloque(&pendiente[usado..usado + n], None, salida) {
+                    resultado = Err(e);
+                    break;
+                }
+                usado += n;
             }
+            self.pendiente = pendiente;
+            self.pendiente.drain(..usado);
+            resultado
         }
 
         fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String> {

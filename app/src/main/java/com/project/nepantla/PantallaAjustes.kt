@@ -253,11 +253,23 @@ private fun AjustesSonido() {
     }
     if (!MotorNepantla.disponible) return
 
-    // ----- Remuestreo: con el plan de salida siempre SoXR, calidad alta o muy alta -----
+    // ----- Remuestreo: SoXR (predeterminado, calidad alta o muy alta), Rubato FFT o Rubato Sinc -----
     val r = AjustesAudio.remuestreo
     val calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
     val fases = MotorNepantla.FaseSoxr.entries
-    SeccionDeFilas("Remuestreo (SoXR)") {
+    val esSoxr = r.tipo == MotorNepantla.TipoRemuestreo.SOXR
+    SeccionDeFilas("Remuestreo") {
+        // TEMPORAL (0.15.0 #2): solo para probar Rubato en el reproductor; se rediseña después
+        fila("remuestreador") {
+            FilaControl("Remuestreador (temporal, para pruebas)", "${r.tipo.descripcion} · aplica desde la siguiente canción que empiece") {
+                GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(),
+                    opciones = REMUESTREADORES_REPRODUCTOR.map { it.nombre },
+                    seleccion = REMUESTREADORES_REPRODUCTOR.indexOf(r.tipo),
+                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(tipo = REMUESTREADORES_REPRODUCTOR[it])) }
+                )
+            }
+        }
         fila("destino") {
             FilaAjuste(
                 "Frecuencia de salida",
@@ -265,7 +277,7 @@ private fun AjustesSonido() {
                     (RutaSalidaActual.texto?.let { "\nAhora: $it" } ?: "")
             )
         }
-        fila("calidad") {
+        if (esSoxr) fila("calidad") {
             FilaControl("Calidad") {
                 GrupoConectado(
                     fondoSinElegir = colorSobreTarjeta(),
@@ -275,7 +287,7 @@ private fun AjustesSonido() {
                 )
             }
         }
-        fila("fase") {
+        if (esSoxr) fila("fase") {
             FilaControl(
                 "Fase del filtro",
                 when (r.fase) {
@@ -292,7 +304,7 @@ private fun AjustesSonido() {
                 )
             }
         }
-        fila("empinado") {
+        if (esSoxr) fila("empinado") {
             FilaInterruptor("Filtro empinado", "Conserva más agudos cerca del límite; un poco más de CPU", r.empinado) {
                 AjustesAudio.cambiarRemuestreo(r.copy(empinado = it))
             }
@@ -310,7 +322,7 @@ private fun AjustesSonido() {
         fila("margen") {
             FilaControl(
                 "Margen antes de remuestrear",
-                "Solo cuando Core remuestrea: baja la señal antes de SoXR para que los picos entre muestras no saturen. " +
+                "Solo cuando Core remuestrea: baja la señal antes del remuestreador para que los picos entre muestras no saturen. " +
                     "Si ReplayGain ya la baja, se aplica solo lo que falte. Sin remuestreo la salida no se toca."
             ) {
                 Text(textoMargen(AjustesAudio.margenRemuestreo), style = MaterialTheme.typography.labelLarge)

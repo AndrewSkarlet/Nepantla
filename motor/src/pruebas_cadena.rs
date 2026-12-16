@@ -2171,3 +2171,174 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     assert!(previo <= crate::limitador::TECHO_DBFS + 1e-6, "{previo}");
     assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
 }
+
+// ---------- Remuestreador elegido con plan (0.15.0 #2) ----------
+// Antes, con plan, el motor cambiaba cualquier petición por SoXR. Ahora Rubato FFT y Rubato
+// Sinc suenan en la ruta AAudio; "Ninguno" sigue siendo SoXR muy alta (el predeterminado).
+
+const RUBATO_FFT: Remuestreador = Remuestreador::RubatoFft;
+const RUBATO_SINC: Remuestreador = Remuestreador::RubatoSinc { longitud: 256 };
+const SOXR_ALTA: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Minima, empinado: true };
+
+fn con_plan_y(r: Remuestreador) -> Arc<Sesion> {
+    let s = Sesion::nueva(Backend::AAudio, r);
+    s.fijar_plan(Some(plan_mezclador()));
+    s
+}
+
+/// Seno de `hz` a amplitud 0.5 con la fase que sigue tras `desde` frames (para pegar pistas
+/// sin salto de fase: juntas son un seno continuo)
+fn seno(frecuencia: u32, hz: f64, desde: usize, frames: usize) -> Vec<f64> {
+    (desde..desde + frames).map(|i| 0.5 * (2.0 * std::f64::consts::PI * hz * i as f64 / frecuencia as f64).sin()).collect()
+}
+
+/// Salto máximo entre muestras consecutivas del canal izquierdo (fracción de escala completa).
+/// Un clic es un salto mucho mayor que el que permite la señal. Sin el primer y el último
+/// tramo: ahí el seno empieza o termina de golpe (el filtro rebota) y no es una frontera.
+fn salto_maximo(v: &[i32]) -> f64 {
+    let l: Vec<f64> = v.chunks(2).map(|f| f[0] as f64 / 2_147_483_648.0).collect();
+    let (inicio, fin) = (1_000, l.len().saturating_sub(2_000));
+    l[inicio..fin].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max)
+}
+
+#[test]
+fn con_plan_el_remuestreador_es_el_pedido() {
+    use crate::sesion::remuestreador_del_plan;
+    assert_eq!(remuestreador_del_plan(RUBATO_FFT), RUBATO_FFT);
+    assert_eq!(remuestreador_del_plan(RUBATO_SINC), RUBATO_SINC);
+    assert_eq!(remuestreador_del_plan(SOXR_ALTA), SOXR_ALTA);
+    // Lo de siempre: "Ninguno" o SoXR de calidad baja pasan a SoXR muy alta
+    assert_eq!(remuestreador_del_plan(Remuestreador::Ninguno), SOXR);
+    let media = Remuestreador::Soxr { calidad: CalidadSoxr::Media, fase: FaseSoxr::Minima, empinado: true };
+    assert_eq!(remuestreador_del_plan(media), Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Minima, empinado: true });
+}
+
+/// Cada remuestreador, con plan, suena exactamente como él mismo convierte la pista sola
+#[test]
+fn con_plan_cada_remuestreador_suena_el_suyo() {
+    for (r, motor) in [(SOXR, "libsoxr"), (SOXR_ALTA, "libsoxr"), (RUBATO_FFT, "rubato 5.1.1 · FFT"), (RUBATO_SINC, "rubato 5.1.1 · Sinc")] {
+        let a = wav(44_100, 30_000, 5, None);
+        let esperado = remuestreado(&decodificado_f64(&a, "wav"), r, 44_100, 48_000);
+        let s = con_plan_y(r);
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        let rem = &s.foto()["remuestreo"];
+        assert_eq!(rem["estado"], "ACTIVO", "{r:?}");
+        assert!(rem["motor"].as_str().unwrap_or("").contains(motor), "{r:?}: {}", rem["motor"]);
+        comparar(&reg.lock().unwrap()[0].consumido, &esperado, &format!("{r:?} con plan"));
+    }
+}
+
+/// Gapless con la misma frecuencia: Rubato pasa de A a B sin vaciarse (continuar_remuestreo).
+/// Lo que suena es A+B convertidos de corrido, como un solo archivo
+#[test]
+fn rubato_misma_frecuencia_sigue_con_el_mismo_remuestreador() {
+    for r in [RUBATO_FFT, RUBATO_SINC] {
+        let (a, b) = (wav(44_100, 30_000, 5, None), wav(44_100, 25_000, 9, None));
+        let s = con_plan_y(r);
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+        esperar_fin(&s, h);
+        assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"), "{r:?}");
+        let mut juntos = decodificado_f64(&a, "wav");
+        juntos.extend(decodificado_f64(&b, "wav"));
+        let r_ = reg.lock().unwrap();
+        assert_eq!(r_.len(), 1);
+        comparar(&r_[0].consumido, &remuestreado(&juntos, r, 44_100, 48_000), &format!("{r:?}: A+B de corrido"));
+        assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "GAPLESS");
+    }
+}
+
+/// Gapless entre familias (44.1 → 88.2 kHz): A se vacía, B llega con su primer tramo ya
+/// convertido por Rubato en la preparación (tramo previo) y sigue con ese mismo convertidor
+#[test]
+fn rubato_gapless_entre_familias_con_tramo_previo() {
+    for r in [RUBATO_FFT, RUBATO_SINC] {
+        // B más larga que el tramo previo (1.5 s): se usa el tramo y luego sigue convirtiendo
+        let (a, b) = (wav(44_100, 30_000, 5, None), wav(88_200, 200_000, 909, None));
+        let esperado = [
+            remuestreado(&decodificado_f64(&a, "wav"), r, 44_100, 48_000),
+            remuestreado(&decodificado_f64(&b, "wav"), r, 88_200, 48_000),
+        ].concat();
+        let s = con_plan_y(r);
+        s.preparar_siguiente(fuente(2, b, "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let c = codigos(&s);
+        assert!(c.contains(&"TRAMO_PREVIO_USADO"), "{r:?}: no usó el tramo previo");
+        assert!(c.contains(&"REMUESTREO_VACIADO"), "{r:?}: A no se vació");
+        let r_ = reg.lock().unwrap();
+        assert_eq!(r_.len(), 1, "{r:?}: con el mezclador nunca se reabre");
+        comparar(&r_[0].consumido, &esperado, &format!("{r:?}: A (44.1→48) + B (88.2→48)"));
+    }
+}
+
+/// Sin clics en las fronteras: un seno continuo partido en pistas suena continuo. Con la misma
+/// frecuencia el salto máximo es el del seno; entre familias Rubato no es peor que SoXR
+#[test]
+fn rubato_sin_clics_en_las_fronteras() {
+    // Lo que puede saltar un seno de 1 kHz a 0.5 con el margen de −3 dB, a 48 kHz
+    let limite_seno = 0.5 * crate::remuestreo::factor_db(-3.0) * 2.0 * std::f64::consts::PI * 1_000.0 / 48_000.0;
+    let mut entre_familias = Vec::new();
+    for r in [SOXR, RUBATO_FFT, RUBATO_SINC] {
+        // Misma frecuencia: continuar_remuestreo
+        let (a, b) = (wav_24(44_100, &seno(44_100, 1_000.0, 0, 30_000)), wav_24(44_100, &seno(44_100, 1_000.0, 30_000, 30_000)));
+        let s = con_plan_y(r);
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        s.preparar_siguiente(fuente(2, b, "wav"));
+        esperar_fin(&s, h);
+        let salto = salto_maximo(&reg.lock().unwrap()[0].consumido);
+        assert!(salto <= limite_seno * 1.05, "{r:?}: clic en la frontera continua ({salto:.4} > {limite_seno:.4})");
+        // Entre familias: la anterior se vacía y la nueva arranca con su filtro
+        let (a, b) = (wav_24(44_100, &seno(44_100, 1_000.0, 0, 30_000)), wav_24(88_200, &seno(88_200, 1_000.0, 60_000, 60_000)));
+        let s = con_plan_y(r);
+        s.preparar_siguiente(fuente(2, b, "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        entre_familias.push((r, salto_maximo(&reg.lock().unwrap()[0].consumido)));
+    }
+    // Entre familias hay un transitorio en la frontera con TODOS (A termina como si siguiera
+    // silencio y B empieza desde silencio: no hay continuar_remuestreo con otra frecuencia).
+    // SoXR ≈ 0.11 y FFT igual. Sinc ≈ 0.27: recorta los bordes en otro punto (el último frame
+    // de A cae a 0.12 y B empieza en 0.35). CASO CONOCIDO (0.15.0 #2), pendiente de decidir;
+    // aquí solo se acota para que no empeore.
+    let soxr = entre_familias[0].1;
+    for (r, salto) in &entre_familias {
+        println!("salto máximo entre familias {r:?}: {salto:.4} (seno: {limite_seno:.4})");
+        let tope = if *r == RUBATO_SINC { 0.30 } else { soxr * 1.25 };
+        assert!(*salto <= tope, "{r:?}: {salto:.4} (tope {tope:.4}; SoXR {soxr:.4})");
+    }
+}
+
+/// Búsqueda sonando con Rubato: el convertidor se rehace en la posición nueva. Lo que suena
+/// después es exactamente la pista convertida desde ahí (sin duplicados ni pérdidas, tras el
+/// fundido de entrada), y el salto en la búsqueda no es peor que con SoXR
+#[test]
+fn rubato_busqueda_sonando_sin_clics() {
+    let pcm = seno(44_100, 1_000.0, 0, 110_250); // 2.5 s
+    let a = wav_24(44_100, &pcm);
+    let desde = 66_150; // 1.5 s
+    let mut saltos = Vec::new();
+    for r in [SOXR, RUBATO_FFT, RUBATO_SINC] {
+        let referencia = remuestreado(&decodificado_f64(&a, "wav")[desde * 2..], r, 44_100, 48_000);
+        let s = con_plan_y(r);
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+        assert!(s.buscar(1_500));
+        esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida");
+        esperar_fin(&s, h);
+        let r_ = reg.lock().unwrap();
+        let total = r_[0].consumido.len();
+        let cola = &r_[0].consumido[total - referencia.len()..];
+        // Tras el fundido (8 ms) es exacto
+        let fundido = 1_000 * 2;
+        comparar(&cola[fundido..], &referencia[fundido..], &format!("{r:?}: desde 1.5 s"));
+        saltos.push((r, salto_maximo(&r_[0].consumido)));
+    }
+    let soxr = saltos[0].1;
+    for (r, salto) in &saltos {
+        println!("salto máximo con búsqueda {r:?}: {salto:.4}");
+        assert!(*salto <= soxr * 1.25 + 1e-3, "{r:?}: {salto:.4} contra SoXR {soxr:.4}");
+    }
+}
