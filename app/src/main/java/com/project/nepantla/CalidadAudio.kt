@@ -259,6 +259,7 @@ object AjustesAudio {
 
 
     fun cambiarRemuestreo(config: MotorNepantla.ConfigRemuestreo) {
+        if (config == remuestreo) return
         remuestreo = config
         prefs?.edit()
             ?.putString("remuestreo_tipo", config.tipo.name)
@@ -266,7 +267,12 @@ object AjustesAudio {
             ?.putString("remuestreo_fase", config.fase.name)
             ?.putBoolean("remuestreo_empinado", config.empinado)
             ?.apply()
+        // 0.15.0 #3: se oye ya en la canción que suena (el reproductor agrupa cambios seguidos)
+        alCambiarRemuestreo?.invoke()
     }
+
+    // El reproductor se registra para reaplicar el remuestreo en la canción que suena
+    var alCambiarRemuestreo: (() -> Unit)? = null
 
     fun cambiarOpcionesDesarrollador(valor: Boolean) {
         opcionesDesarrollador = valor
