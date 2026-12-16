@@ -409,7 +409,6 @@ fun PantallaBiblioteca(
 
     // Atrás: primero sale de la selección, luego cierra la búsqueda, luego la sub-vista
     // Solo en la pestaña activa: una Biblioteca que no se ve no se queda con el Atrás
-    AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
     AtrasEnPestana(enabled = buscando) { cancelarBusqueda() }
     // Con una sub-vista abierta, "atrás" la cierra primero (aunque se haya abierto desde
     // la búsqueda: al volver, la búsqueda sigue con sus resultados)
@@ -417,6 +416,10 @@ fun PantallaBiblioteca(
         // Una lista abierta desde «Listas» regresa a «Listas»; desde la búsqueda, a los resultados
         if (subVista?.startsWith(PREFIJO_LISTA) == true && !buscando) subVista = VISTA_LISTAS else regresar()
     }
+    // Va después de los anteriores: con una selección abierta, «atrás» la cierra primero
+    AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
+    // Al seleccionar desde la búsqueda, el teclado no debe tapar el panel
+    LaunchedEffect(seleccion.activa) { if (seleccion.activa && buscando) focusManager.clearFocus() }
 
     val abrirMenu: (Cancion, String?) -> Unit = { cancion, lista ->
         menuCancion = cancion
@@ -513,7 +516,7 @@ fun PantallaBiblioteca(
                 colecciones = colecciones,
                 onAtras = { regresar() },
                 onAbrirAlbum = { abrirVista(PREFIJO_ALBUM + it) },
-                onMantener = { abrirMenu(it, null) }
+                seleccion = seleccion
             )
         }
 
@@ -613,17 +616,21 @@ fun PantallaBiblioteca(
             .align(Alignment.BottomCenter)
             .onSizeChanged { altoPanel = it.height }
     ) {
+        // En la búsqueda o en un artista se eligen canciones, aunque la sección sea Álbumes
+        val fueraDeSecciones = buscando || subVista != null
+        val sonAlbumes = seccion == SeccionBiblioteca.ALBUMES && !fueraDeSecciones
         PanelSeleccion(
             cantidad = seleccion.cantidad,
-            singular = if (seccion == SeccionBiblioteca.ALBUMES) "álbum" else "pista",
-            plural = if (seccion == SeccionBiblioteca.ALBUMES) "álbumes" else "pistas",
+            singular = if (sonAlbumes) "álbum" else "pista",
+            plural = if (sonAlbumes) "álbumes" else "pistas",
             expandido = panelExpandido,
             onCambiarExpandido = { panelExpandido = it },
             onSalir = { seleccion.salir() },
             onSeleccionarTodo = {
                 seleccion.elegirTodos(
-                    when (seccion) {
-                        SeccionBiblioteca.ALBUMES -> albumes.map { claveAlbum(it.clave) }
+                    when {
+                        fueraDeSecciones -> seleccion.alcance
+                        sonAlbumes -> albumes.map { claveAlbum(it.clave) }
                         else -> canciones.map { claveCancion(it) }
                     }
                 )
@@ -801,7 +808,7 @@ fun VistaPrincipalBiblioteca(
             when {
                 buscando -> Column(Modifier.fillMaxSize().rellenoSuperiorVariable { AltoBarraBusqueda + reservaArriba() }) {
                     ResultadosBusqueda(
-                        canciones, albumes, artistasBusqueda, consulta, acciones, onMantener = onMantener,
+                        canciones, albumes, artistasBusqueda, consulta, acciones, seleccion = seleccion,
                         bibliotecaArtistas = artistas,
                         onAbrirAlbum = onAbrirAlbum, onAbrirArtista = onAbrirArtista, colecciones = colecciones,
                         listas = listasBuscables, onAbrirLista = onAbrirLista

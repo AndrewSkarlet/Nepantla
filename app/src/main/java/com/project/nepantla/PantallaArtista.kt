@@ -61,7 +61,7 @@ fun PantallaArtista(
     colecciones: Colecciones,
     onAtras: () -> Unit,
     onAbrirAlbum: (String) -> Unit,
-    onMantener: (Cancion) -> Unit,
+    seleccion: SeleccionBiblioteca, // pulsación larga en una canción
     // Línea discreta bajo el nombre (p. ej. tipo, país y año desde MusicBrainz); null = no hay
     infoExtra: String? = null
 ) {
@@ -79,6 +79,7 @@ fun PantallaArtista(
     val discografia = remember(artista) { ClasificadorLanzamientos.clasificar(artista.albumes) }
     val apareceEn = remember(artista) { agruparApareceEn(artista.apareceEn) }
     val todas = remember(artista) { artista.canciones.sortedBy { it.titulo.lowercase() } }
+    LaunchedEffect(todas) { seleccion.alcance = todas.map { claveCancion(it) } }
     // «Reproducir»: lo más escuchado primero si hay historial; si no, la biblioteca por título
     val paraReproducir = remember(artista, veces) {
         if (populares.conReproducciones) {
@@ -242,8 +243,9 @@ fun PantallaArtista(
                             FilaCancionAgrupada(
                                 c, posicion = i, total = populares.canciones.size,
                                 favorito = colecciones.esFavorito(c.id),
-                                onClick = { acciones.reproducir(populares.canciones, i) },
-                                onMantener = { onMantener(c) }
+                                seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
+                                onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
+                                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
                             )
                         }
                     }
@@ -265,8 +267,9 @@ fun PantallaArtista(
                             FilaCancionAgrupada(
                                 c, posicion = i, total = todas.size,
                                 favorito = colecciones.esFavorito(c.id),
-                                onClick = { acciones.reproducir(todas, i) },
-                                onMantener = { onMantener(c) }
+                                seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
+                                onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
+                                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
                             )
                         }
                     }

@@ -286,7 +286,7 @@ fun ResultadosBusqueda(
     artistas: List<Pair<String, List<Cancion>>>,
     consulta: String,
     acciones: AccionesReproductor,
-    onMantener: (Cancion) -> Unit,
+    seleccion: SeleccionBiblioteca,   // pulsación larga en una canción
     onAbrirAlbum: (String) -> Unit,   // identidad del álbum
     onAbrirArtista: (String) -> Unit, // identidad del artista
     bibliotecaArtistas: BibliotecaArtistas,
@@ -317,6 +317,7 @@ fun ResultadosBusqueda(
     val rAlbumes = resultado.albumes
     val rCanciones = resultado.canciones
     val rListas = resultado.listas
+    LaunchedEffect(rCanciones) { seleccion.alcance = rCanciones.map { claveCancion(it) } }
 
     LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
         if (rArtistas.isNotEmpty()) {
@@ -369,8 +370,9 @@ fun ResultadosBusqueda(
                 FilaCancionAgrupada(
                     c, posicion = i, total = rCanciones.size,
                     favorito = colecciones.esFavorito(c.id),
-                    onClick = { acciones.reproducir(rCanciones, i) },
-                    onMantener = { onMantener(c) }
+                    seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
+                    onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(rCanciones, i) },
+                    onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
                 )
                 if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
             }
