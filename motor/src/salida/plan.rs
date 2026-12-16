@@ -33,9 +33,9 @@ pub struct PlanSalida {
 }
 
 impl PlanSalida {
-    /// Frecuencia de salida: la del mezclador. `mezclador_sesion` es el sondeo propio del
-    /// motor (por si la app no lo mandó).
-    pub fn destino(&self, _frecuencia_archivo: u32, mezclador_sesion: Option<u32>) -> u32 {
+    /// Frecuencia de salida: la del mezclador, sea cual sea la del archivo. `mezclador_sesion`
+    /// es el sondeo propio del motor (por si la app no lo mandó).
+    pub fn destino(&self, mezclador_sesion: Option<u32>) -> u32 {
         self.mezclador_hz.or(mezclador_sesion).unwrap_or(MEZCLADOR_POR_DEFECTO)
     }
 
@@ -70,10 +70,8 @@ mod pruebas {
     #[test]
     fn usa_la_frecuencia_del_mezclador_para_todo() {
         let p = mezclador(Some(48_000));
-        for f in [22_050, 44_100, 48_000, 96_000, 192_000, 352_800, 384_000] {
-            assert_eq!(p.destino(f, None), 48_000, "{f}");
-        }
-        assert_eq!(p.destino(192_000, Some(44_100)), 48_000, "manda la del plan");
+        assert_eq!(p.destino(None), 48_000);
+        assert_eq!(p.destino(Some(44_100)), 48_000, "manda la del plan");
         assert_eq!(p.rendimiento(), RENDIMIENTO_BAJA_LATENCIA);
         assert_eq!(p.formato(), FORMATO_I32);
         assert_eq!(p.volumen(), "SISTEMA_EN_EL_MEZCLADOR");
@@ -82,8 +80,8 @@ mod pruebas {
     #[test]
     fn sin_mezclador_usa_el_sondeo_o_48_khz() {
         let sin = mezclador(None);
-        assert_eq!(sin.destino(96_000, Some(44_100)), 44_100);
-        assert_eq!(sin.destino(96_000, None), MEZCLADOR_POR_DEFECTO);
+        assert_eq!(sin.destino(Some(44_100)), 44_100);
+        assert_eq!(sin.destino(None), MEZCLADOR_POR_DEFECTO);
     }
 
     #[test]
@@ -102,7 +100,7 @@ mod pruebas {
         let viejo: PlanSalida = serde_json::from_str(
             r#"{"ruta":"DIRECTA","frecuencia_directa":"POR_FAMILIA","calidad_directa":"MUY_ALTA","perfil":"EFICIENTE","directas":[352800,384000],"mezclador_hz":48000}"#,
         ).unwrap();
-        assert_eq!(viejo.destino(44_100, None), 48_000);
+        assert_eq!(viejo.destino(None), 48_000);
         assert_eq!(viejo.formato(), FORMATO_I32);
         let vacio: PlanSalida = serde_json::from_str("{}").unwrap();
         assert_eq!(vacio, PlanSalida::default());
