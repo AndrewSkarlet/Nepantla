@@ -170,8 +170,9 @@ object MotorNepantla {
     fun fijarEcualizador(perfil: String): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizador(perfil)) }.getOrNull()
 
-    // La pantalla del ecualizador se abrió (true) o se cerró (false): el motor podrá bajar el
-    // búfer mientras se ajusta (búfer adaptable, pendiente). Llamar al abrir y al cerrar.
+    // La pantalla del ecualizador se abrió (true) o se cerró (false): mientras está abierta el motor
+    // baja el búfer a 200 ms (400 con APE y DSD) para que un ajuste se oiga pronto. El aviso vale
+    // 30 s: renovarlo mientras siga abierta (cada 10 s) y llamar con false al cerrar.
     fun pantallaEcualizador(abierta: Boolean) { if (disponible) runCatching { nativePantallaEcualizador(abierta) } }
 
     fun pausar(pausa: Boolean) { if (disponible) runCatching { nativePausar(pausa) } }

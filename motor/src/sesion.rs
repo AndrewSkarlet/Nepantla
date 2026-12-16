@@ -1122,7 +1122,7 @@ fn posiciones_de(abierto: &Abierto, canales: usize) -> Vec<u64> {
 /// preparar la siguiente). None si no habrá remuestreo.
 fn ruta_prevista(s: &Sesion, frecuencia: u32, mezclador: Option<u32>) -> Option<(u32, Remuestreador)> {
     let (destino, r) = match s.plan() {
-        Some(plan) => (plan.destino(frecuencia, mezclador), remuestreador_del_plan(s.remuestreador, &plan)),
+        Some(plan) => (plan.destino(mezclador), soxr_del_plan(s.remuestreador)),
         None => match crate::remuestreo::decidir(s.remuestreador, frecuencia, mezclador) {
             (d, "ACTIVO") => (d, s.remuestreador),
             _ => return None,
@@ -2380,10 +2380,6 @@ fn esperar_plan(s: &Sesion) {
 }
 
 /// Con plan: SoXR de calidad alta o muy alta (lo que pida la app); si pidió otra cosa, muy alta
-pub fn remuestreador_del_plan(r: Remuestreador, _plan: &crate::salida::plan::PlanSalida) -> Remuestreador {
-    soxr_del_plan(r)
-}
-
 pub fn soxr_del_plan(r: Remuestreador) -> Remuestreador {
     match r {
         Remuestreador::Soxr { calidad: CalidadSoxr::Alta | CalidadSoxr::MuyAlta, .. } => r,
@@ -2400,8 +2396,8 @@ fn remuestreo_del_plan(
     mezclador: Option<u32>,
     mut info: InfoRemuestreo,
 ) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
-    let destino = plan.destino(frecuencia, mezclador);
-    let r = remuestreador_del_plan(s.remuestreador, plan);
+    let destino = plan.destino(mezclador);
+    let r = soxr_del_plan(s.remuestreador);
     info.solicitado = r;
     info.descripcion = r.descripcion();
     info.salida_hz = destino;

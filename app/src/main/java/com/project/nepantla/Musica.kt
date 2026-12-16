@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import android.util.LruCache
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import android.util.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -317,6 +319,40 @@ internal fun filtroMusica(omitirGrabaciones: Boolean): String {
 // Audiolibros marcados como tales por Android (solo existe desde Android 10)
 fun escanearAudiolibros(context: Context): List<Cancion> =
     if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") ?: emptyList() else emptyList()
+
+// Cola guardada (0.14.0 #4): las canciones de MediaStore con esos ids (en tandas de «_id IN (…)»),
+// sin filtrar música ni audiolibros: se restaura lo que estaba en la cola. null = alguna consulta
+// falló (sin permiso o almacenamiento no disponible). Bloqueante (IO).
+fun leerPorIds(context: Context, ids: List<Long>): Map<Long, Cancion>? {
+    val encontradas = HashMap<Long, Cancion>()
+    for (tanda in enTandas(ids.distinct())) {
+        val filtro = "${MediaStore.Audio.Media._ID} IN (${tanda.joinToString(",")})"
+        val leidas = escanear(context, filtro) ?: return null
+        leidas.forEach { encontradas[it.id] = it }
+    }
+    return encontradas
+}
+
+// El MediaItem de una canción: lo usan la app (al armar la cola) y el servicio (al restaurarla).
+// La duración viaja en los metadatos para mostrar la posición antes de que suene.
+fun mediaItemDe(cancion: Cancion): MediaItem =
+    MediaItem.Builder()
+        .setMediaId(cancion.id.toString())
+        .setUri(cancion.uri)
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(cancion.titulo)
+                .setArtist(cancion.artista)
+                .setAlbumTitle(cancion.album)
+                .setAlbumArtist(cancion.artistaAlbum)
+                // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
+                .setExtras(android.os.Bundle().apply { putString(EXTRA_ALBUM, cancion.identidadAlbum) })
+                // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
+                .setArtworkUri(CargadorPortadas.uriDe(cancion.id))
+                .setDurationMs(cancion.duracionMs.takeIf { it > 0 })
+                .build()
+        )
+        .build()
 
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
 private const val COLUMNA_ARTISTA_ALBUM = "album_artist"

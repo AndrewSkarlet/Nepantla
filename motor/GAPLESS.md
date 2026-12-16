@@ -90,9 +90,9 @@ notificación y la interfaz `Player`).
 
 ## Opus
 
-Symphonia 0.6.1 abre el contenedor OGG pero **no trae decodificador Opus**. Un `.opus` válido
-(`pruebas/tono.opus`, hecho con ffmpeg/libopus) falla como `CODEC_NO_SOPORTADO`; se libera, se salta y la
-cola sigue. **El soporte Opus queda pendiente para una tanda posterior.**
+Symphonia 0.6.1 abre el contenedor OGG pero no trae decodificador Opus. Desde el bloque 5a Core lo
+decodifica con libopus (`symphonia-adapter-libopus`, registrado en `decodificador::codecs()`), así que un
+`.opus` entra en la cadena gapless como cualquier otra pista. Prueba: `pruebas/formatos/opus.opus`.
 
 ## Validar en el teléfono
 
@@ -103,4 +103,5 @@ cola sigue. **El soporte Opus queda pendiente para una tanda posterior.**
    `subdesbordamientos_motor_durante: 0`, y ningún `REINICIALIZACION_BACKEND`.
 5. Mezclar frecuencias (44.1 → 96 kHz) con «Sin remuestreo»: debe aparecer `REINICIALIZACION_BACKEND`
    y `corte_medido_ms`. Con SoXr: gapless con `bit_perfecta: false`.
-6. Agregar un `.opus` a la cola: se salta (`CODEC_NO_SOPORTADO` + `SALTO_AUTOMATICO_POR_ERROR`) y sigue la siguiente.
+6. Agregar a la cola un formato que Core aún no lee (p. ej. HE-AAC): avisa «Formato aún no compatible»,
+   se salta (`CODEC_NO_SOPORTADO` + `SALTO_AUTOMATICO_POR_ERROR`) y sigue la siguiente.

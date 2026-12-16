@@ -254,6 +254,34 @@ object EscaneoPropio {
         }
     }
 
+    // Cola guardada (0.14.0 #4): la canción propia de un URI guardado, si el archivo sigue ahí y se
+    // puede leer (permiso de la carpeta incluido). Metadatos de la caché; si el archivo cambió, los
+    // lee Core. null = ya no existe. Bloqueante (IO).
+    fun cancionGuardada(context: Context, uri: String): Cancion? {
+        val a = archivoDe(context, uri) ?: return null
+        val db = runCatching { base(context).writableDatabase }.getOrNull()
+        val meta = cacheado(db, a) ?: MotorNepantla.metadatos(context, Uri.parse(uri))?.also { guardar(db, a, it) }
+        return cancionPropia(a, meta).also { UrisCanciones.registrar(it.id, it.uri) }
+    }
+
+    private fun archivoDe(context: Context, uri: String): ArchivoEncontrado? = runCatching {
+        val u = Uri.parse(uri)
+        if (u.scheme == "file") {
+            val f = File(u.path ?: return null)
+            if (f.isFile && f.canRead()) ArchivoEncontrado(uri, f.name, f.length(), f.lastModified()) else null
+        } else {
+            val columnas = arrayOf(
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_SIZE,
+                DocumentsContract.Document.COLUMN_LAST_MODIFIED
+            )
+            context.contentResolver.query(u, columnas, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return null
+                val nombre = c.getString(0) ?: return null
+                ArchivoEncontrado(uri, nombre, if (c.isNull(1)) -1L else c.getLong(1), if (c.isNull(2)) 0L else c.getLong(2))
+            }
+        }
+    }.getOrNull()
+
     private fun cacheado(db: SQLiteDatabase?, a: ArchivoEncontrado): JSONObject? = runCatching {
         db?.query("archivos", arrayOf("tamano", "modificado", "meta"), "uri = ?", arrayOf(a.uri), null, null, null)?.use { c ->
             if (c.moveToFirst() && c.getLong(0) == a.tamano && c.getLong(1) == a.modificadoMs && !c.isNull(2)) JSONObject(c.getString(2)) else null
