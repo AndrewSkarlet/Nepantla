@@ -267,6 +267,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     when (p) {
                         Pestana.INICIO -> PantallaInicio(
                             canciones = canciones,
+                            audiolibros = datosBiblioteca.audiolibros,
                             acciones = acciones,
                             colecciones = colecciones
                         )
