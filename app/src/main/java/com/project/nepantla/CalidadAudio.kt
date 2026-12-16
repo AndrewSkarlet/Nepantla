@@ -140,14 +140,19 @@ object RutaSalidaActual {
     var dispositivo by mutableStateOf<String?>(null)
         private set
 
+    // 0.15.0 #5: la cadena real de la pista que suena (pestaña Audio)
+    var cadena by mutableStateOf<CadenaCore?>(null)
+        private set
+
     // dispositivo: nombre para mostrar del detector (si cambia sin reabrir la salida, el de Core queda viejo)
-    fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null, dispositivo: String? = null) {
+    fun actualizar(ruta: org.json.JSONObject?, ganancia: org.json.JSONObject? = null, dispositivo: String? = null, cadena: org.json.JSONObject? = null) {
         this.dispositivo = dispositivo ?: ruta?.textoONulo("dispositivo")
         texto = textoRuta(ruta, this.dispositivo)
         replayGain = gananciaActiva(ganancia)
+        leerCadena(cadena)?.let { if (it != this.cadena) this.cadena = it }
     }
 
-    fun limpiar() { texto = null; replayGain = false; dispositivo = null }
+    fun limpiar() { texto = null; replayGain = false; dispositivo = null; cadena = null }
 }
 
 // «Mezclador 48 kHz · Audífonos con cable». Desde 0.13.0 Core siempre sale por el mezclador;
@@ -171,8 +176,9 @@ fun textoRuta(ruta: org.json.JSONObject?, dispositivo: String? = ruta?.textoONul
 //
 // La píldora del reproductor muestra la ruta real de Nepantla Core (RutaSalidaActual).
 object AjustesAudio {
-    // Muestra la ruta de salida (BitPerfect…) en vez del formato del archivo
-    var modoAvanzado by mutableStateOf(false)
+    // La píldora del reproductor muestra la ruta de salida en vez del formato del archivo.
+    // (0.15.0 #5: antes `modoAvanzado`; chocaba con el modo de salida Avanzado. Misma preferencia.)
+    var pildoraMuestraRuta by mutableStateOf(false)
         private set
 
     // Portada del reproductor: false = normal (con fondo desenfocado), true = ligera
@@ -192,9 +198,15 @@ object AjustesAudio {
     val motorNoDisponible: Boolean
         get() = faltaMotor(MotorNepantla.disponible)
 
-    // Remuestreo del motor Nepantla cuando reproduce para toda la app.
-    // Predeterminado: SoXr Muy alta, fase lineal. Con el plan de salida siempre es SoXR
-    // de calidad alta o muy alta (se elige en Ajustes) a la frecuencia del mezclador.
+    // ----- Modo de salida (0.15.0 #5): Automático (predeterminado), Manual o Avanzado -----
+    var modoAudio by mutableStateOf(ModoAudio.AUTOMATICO)
+        private set
+
+    // Lo que el usuario eligió en Manual o Avanzado (se conserva al pasar a Automático)
+    var remuestreoElegido by mutableStateOf(REMUESTREO_PREDETERMINADO)
+        private set
+
+    // Remuestreo que usa el motor: el del modo (remuestreoDelModo). En Automático, SoXR Muy alta.
     var remuestreo by mutableStateOf(REMUESTREO_PREDETERMINADO)
         private set
 
@@ -258,36 +270,38 @@ object AjustesAudio {
 
 
 
+    // Lo elegido en Manual o Avanzado. En Automático no cambia lo que suena.
     fun cambiarRemuestreo(pedido: MotorNepantla.ConfigRemuestreo) {
-        val config = remuestreoParaElPlan(pedido, ajustesAvanzados)
-        if (config == remuestreo) return
-        remuestreo = config
+        val elegido = remuestreoParaElPlan(pedido, avanzado = modoAudio == ModoAudio.AVANZADO)
+        if (elegido == remuestreoElegido) return
+        remuestreoElegido = elegido
         prefs?.edit()
-            ?.putString("remuestreo_tipo", config.tipo.name)
-            ?.putString("remuestreo_calidad", config.calidad.name)
-            ?.putString("remuestreo_fase", config.fase.name)
-            ?.putBoolean("remuestreo_empinado", config.empinado)
-            ?.putInt("remuestreo_longitud_sinc", config.longitudSinc)
+            ?.putString("remuestreo_tipo", elegido.tipo.name)
+            ?.putString("remuestreo_calidad", elegido.calidad.name)
+            ?.putString("remuestreo_fase", elegido.fase.name)
+            ?.putBoolean("remuestreo_empinado", elegido.empinado)
+            ?.putInt("remuestreo_longitud_sinc", elegido.longitudSinc)
             ?.apply()
-        // 0.15.0 #3: se oye ya en la canción que suena (el reproductor agrupa cambios seguidos)
+        actualizarRemuestreo()
+    }
+
+    fun cambiarModoAudio(modo: ModoAudio) {
+        if (modo == modoAudio) return
+        modoAudio = modo
+        prefs?.edit()?.putString("modo_audio", modo.name)?.apply()
+        actualizarRemuestreo()
+    }
+
+    // El remuestreo efectivo; si cambió, se oye ya (0.15.0 #3: reaplicarConfiguracion, agrupado)
+    private fun actualizarRemuestreo() {
+        val efectivo = remuestreoDelModo(modoAudio, remuestreoElegido)
+        if (efectivo == remuestreo) return
+        remuestreo = efectivo
         alCambiarRemuestreo?.invoke()
     }
 
     // El reproductor se registra para reaplicar el remuestreo en la canción que suena
     var alCambiarRemuestreo: (() -> Unit)? = null
-
-    // Vista «Avanzado» de Ajustes (0.15.0 #4.2, TEMPORAL hasta los modos de #5 y #6). Muestra lo
-    // que solo vale ahí (hoy: la longitud de Rubato Sinc). No es `modoAvanzado` (la píldora).
-    var ajustesAvanzados by mutableStateOf(false)
-        private set
-
-    fun cambiarAjustesAvanzados(valor: Boolean) {
-        if (valor == ajustesAvanzados) return
-        ajustesAvanzados = valor
-        prefs?.edit()?.putBoolean("ajustes_avanzados", valor)?.apply()
-        // Al volver a Simple, lo que solo vale en Avanzado vuelve a lo normal (Sinc a 256 puntos)
-        if (!valor) cambiarRemuestreo(remuestreo)
-    }
 
     fun cambiarOpcionesDesarrollador(valor: Boolean) {
         opcionesDesarrollador = valor
@@ -321,15 +335,18 @@ object AjustesAudio {
         if (prefs != null) return
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
-        modoAvanzado = p.getBoolean("audioAvanzado", false)
+        pildoraMuestraRuta = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
-        ajustesAvanzados = p.getBoolean("ajustes_avanzados", false)
-        remuestreo = remuestreoParaElPlan(leerRemuestreo(
+        // Sin modo guardado: Automático (quien usó la vista Avanzado temporal de #4.2, Avanzado)
+        modoAudio = ModoAudio.desdeClave(p.getString("modo_audio", null))
+            ?: if (p.getBoolean("ajustes_avanzados", false)) ModoAudio.AVANZADO else ModoAudio.AUTOMATICO
+        remuestreoElegido = remuestreoParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false),
             p.getInt("remuestreo_longitud_sinc", LONGITUD_SINC_PREDETERMINADA)
-        ), ajustesAvanzados)
+        ), avanzado = modoAudio == ModoAudio.AVANZADO)
+        remuestreo = remuestreoDelModo(modoAudio, remuestreoElegido)
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
@@ -349,14 +366,14 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean("volumenVisible", valor)?.apply()
     }
 
-    fun cambiarModoAvanzado(valor: Boolean) {
-        modoAvanzado = valor
+    fun cambiarPildoraMuestraRuta(valor: Boolean) {
+        pildoraMuestraRuta = valor
         prefs?.edit()?.putBoolean("audioAvanzado", valor)?.apply()
     }
 
     // Texto de la píldora central del reproductor
     fun textoPildora(info: InfoAudio): String {
-        val inicio = if (modoAvanzado) {
+        val inicio = if (pildoraMuestraRuta) {
             // La ruta real de Nepantla Core (antes de la primera foto del motor, el formato)
             RutaSalidaActual.texto ?: info.formato.orEmpty()
         } else listOfNotNull(info.formato, RutaSalidaActual.dispositivo).filter { it.isNotEmpty() }.joinToString(" · ")

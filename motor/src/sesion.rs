@@ -65,6 +65,21 @@ pub struct InfoRemuestreo {
     pub salida_exacta: Option<bool>,
 }
 
+/// 0.15.0 #5: precisión interna del remuestreador. libsoxr solo usa doble precisión en Muy alta
+/// (motor «cr64»); en Alta y menos calcula en float de 32 bits («cr32»). Rubato es f64.
+pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
+    match r {
+        Remuestreador::Soxr { calidad, .. } => match motor {
+            Some(m) if m.contains("cr64") => 64,
+            Some(m) if m.contains("cr32") => 32,
+            _ if *calidad == CalidadSoxr::MuyAlta => 64,
+            _ => 32,
+        },
+        Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => 64,
+        Remuestreador::Ninguno => 0,
+    }
+}
+
 /// 0.15.0 #4: ¿las muestras del archivo caben exactas en el formato de salida? Float de 32 bits:
 /// enteros hasta 24 bits y float de 32 (los códecs con pérdida entregan f32). Entero de 16: solo
 /// archivos de 16 bits o menos. Entero de 32: todo salvo float de 64.
@@ -872,7 +887,42 @@ impl Sesion {
             "ruta_salida": self.ruta_salida(),
             // Preamp adaptativo del EQ por pista (la app lo recuerda por canción y perfil)
             "eq_adaptativo": eq_adaptativo,
+            "cadena": self.cadena(),
             "ligera": true,
+        })
+    }
+
+    /// 0.15.0 #5: la cadena real de la pista que suena, para la pestaña Audio: de dónde viene,
+    /// cómo se remuestrea y con qué precisión, y en qué formato se pidió y se entrega la salida.
+    /// La interfaz arma sus textos con esto (nada se afirma sin que lo diga el motor).
+    pub fn cadena(&self) -> serde_json::Value {
+        let (origen, remuestreo, salida) = self
+            .con_datos(|d| (d.origen.clone(), d.remuestreo.clone(), d.salida.clone()))
+            .unwrap_or_default();
+        let formato_muestra = origen.as_ref().and_then(|o| o.formato_muestra.clone());
+        json!({
+            // Todo el procesado de Core es f64; la excepción (SoXR por debajo de Muy alta) va en el remuestreo
+            "proceso_bits": 64,
+            "fuente": origen.as_ref().map(|o| json!({
+                "formato_muestra": o.formato_muestra,
+                "bits": o.bits,
+                "frecuencia": o.frecuencia,
+                "codec": o.codec,
+                // Sin formato declarado: un códec con pérdida, que entrega float de 32 bits
+                "codec_float32": formato_muestra.is_none(),
+            })),
+            "remuestreo": remuestreo.as_ref().map(|r| json!({
+                "estado": r.estado,
+                "solicitado": r.solicitado,
+                "motor": r.motor,
+                "entrada_hz": r.entrada_hz,
+                "salida_hz": r.salida_hz,
+                "bits": (r.estado == "ACTIVO").then(|| bits_de_remuestreo(&r.solicitado, r.motor.as_deref())),
+            })),
+            "formato_pedido": self.plan().map(|p| crate::salida::codigos::texto_formato(p.formato())),
+            "formato_entregado": salida.as_ref().and_then(|s| s.formato_aceptado.clone()),
+            "frecuencia_entregada": salida.as_ref().and_then(|s| s.frecuencia_aceptada),
+            "salida_exacta": remuestreo.as_ref().and_then(|r| r.salida_exacta),
         })
     }
 
@@ -929,6 +979,7 @@ impl Sesion {
             "bufer_objetivo_ms": if self.ecualizador.pantalla_abierta() { self.bufer_bajo_ms.load(Relaxed) } else { 1000 },
             "salida": salida,
             "ruta_salida": self.ruta_salida(),
+            "cadena": self.cadena(),
             "metricas": self.metricas.foto(f, fs, self.capacidad()),
         })
     }
