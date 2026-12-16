@@ -571,13 +571,25 @@ fun CuadriculaAlbumes(
     conIndice: Boolean = true, // (el índice A–Z flota encima; el contenido siempre queda centrado)
     columnas: Int = 2
 ) {
+    // Al cambiar de columnas: la cuadrícula se desvanece, se reacomoda sin verse y aparece
+    var mostradas by remember { mutableIntStateOf(columnas) }
+    val alfa = remember { androidx.compose.animation.core.Animatable(1f) }
+    LaunchedEffect(columnas) {
+        if (columnas != mostradas) {
+            alfa.animateTo(0f, androidx.compose.animation.core.tween(260))
+            mostradas = columnas
+        }
+        alfa.animateTo(1f, androidx.compose.animation.core.tween(420))
+    }
+    // key: las celdas se crean de nuevo, así ninguna se desliza mientras aparece
+    androidx.compose.runtime.key(mostradas) {
     LazyVerticalGrid(
         state = estadoGrid,
-        columns = GridCells.Fixed(columnas),
+        columns = GridCells.Fixed(mostradas),
         contentPadding = rellenoDeLista(inicio = 16.dp, fin = 16.dp, abajo = EspacioFinal),
-        horizontalArrangement = Arrangement.spacedBy(espacioEntre(columnas)),
-        verticalArrangement = Arrangement.spacedBy(espacioEntre(columnas) + 4.dp),
-        modifier = Modifier.fillMaxSize()
+        horizontalArrangement = Arrangement.spacedBy(espacioEntre(mostradas)),
+        verticalArrangement = Arrangement.spacedBy(espacioEntre(mostradas) + 4.dp),
+        modifier = Modifier.fillMaxSize().graphicsLayer { alpha = alfa.value }
     ) {
         items(albumes, key = { "album_${it.clave}" }, contentType = { "album" }) { grupo ->
             val (album, pistas) = grupo
@@ -632,16 +644,17 @@ fun CuadriculaAlbumes(
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Text(album, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = estiloTitulo(columnas))
+                Text(album, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, style = estiloTitulo(mostradas))
                 Text(
                     pistas.first().artista,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = estiloDetalle(columnas),
+                    style = estiloDetalle(mostradas),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
+    }
     }
 }
 
@@ -767,6 +780,8 @@ fun CuadriculaArtistas(
 
 internal const val COLUMNAS_MIN = 2
 internal const val COLUMNAS_MAX = 5
+// Los álbumes llevan texto de dos líneas: con 5 quedaba demasiado apretado
+internal const val COLUMNAS_MAX_ALBUMES = 4
 
 internal fun espacioEntre(columnas: Int) = when {
     columnas <= 2 -> 14.dp

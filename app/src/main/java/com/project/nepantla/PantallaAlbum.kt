@@ -417,7 +417,10 @@ fun PantallaAlbum(
                     // En una lista el botón rojo quita de la lista; en un álbum borra los archivos
                     onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
                     else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
-                    etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" }
+                    etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
+                    audiolibro = accionAudiolibro(
+                        context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
+                    ) { seleccion.salir() }
                 )
             }
         }

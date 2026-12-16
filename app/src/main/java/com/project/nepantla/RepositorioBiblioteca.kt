@@ -63,7 +63,8 @@ class DatosBiblioteca private constructor(
                 albumes = albumes,
                 artistas = artistas,
                 artistasParaBusqueda = artistasParaBusqueda(artistas),
-                porId = unicas.associateBy { it.id },
+                // Con los audiolibros: se reproducen y pueden estar en tus listas
+                porId = (unicas + audiolibros).associateBy { it.id },
                 audiolibros = audiolibros
             )
         }
@@ -240,7 +241,14 @@ class FuenteMediaStore(context: Context) : FuenteBiblioteca {
         val musica = if (permitidos == null) todaLaMusica else todaLaMusica.filter { it.id in permitidos }
         // Más lo que MediaStore no indexa (APE, WavPack, DSD…) en las carpetas de música (bloque 5b)
         val canciones = unirConPropias(musica, runCatching { EscaneoPropio.escanear(app, clavesMediaStore(app)) }.getOrDefault(emptyList()))
-        return LecturaBiblioteca.Correcta(canciones, escanearAudiolibros(app))
+        // Los audiolibros salen de la música (ReglasAudiolibro.kt y lo marcado a mano)
+        val deAndroid = escanearAudiolibros(app)
+        val (soloMusica, libros) = separarAudiolibros(
+            canciones, deAndroid, datosDeArchivos(app, canciones + deAndroid),
+            MarcasAudiolibro.marcados(app), MarcasAudiolibro.quitados(app)
+        )
+        MarcasAudiolibro.ids = libros.mapTo(HashSet()) { it.id }
+        return LecturaBiblioteca.Correcta(soloMusica, libros)
     }
 }
 

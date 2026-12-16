@@ -326,7 +326,10 @@ private fun ContenidoInicio(
                 Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
-            onEliminar = { eliminar(elegidas()) }
+            onEliminar = { eliminar(elegidas()) },
+            audiolibro = accionAudiolibro(
+                context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
+            ) { seleccion.salir() }
         )
     }
     }

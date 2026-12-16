@@ -298,27 +298,35 @@ fun PantallaBiblioteca(
     val firmaMb = remember(versionMbGlobal) { EnriquecimientoArtistas.firma(context) }
     val artistas = remember(datos, firmaMb) { EnriquecimientoArtistas.resolver(context, datos) }
     val artistasBusqueda = remember(artistas) { if (artistas === datos.artistas) datos.artistasParaBusqueda else artistasParaBusqueda(artistas) }
+    // Los audiolibros van aparte: solo se ven con su filtro
+    val albumesLibros = remember(audiolibros) { agruparAlbumes(audiolibros) }
+    val artistasLibros = remember(albumesLibros) { com.project.nepantla.artistas.agruparArtistas(audiolibros, albumesLibros) }
+    val todasLasPistas = remember(canciones, audiolibros) { canciones + audiolibros }
 
     // ----- Orden y filtros de Biblioteca -----
     var filtros by remember { mutableStateOf(FiltrosAvanzados()) }
     var hojaFiltros by remember { mutableStateOf(false) }
+    // Sobre qué se ordena y se filtra
+    val cancionesBase = if (filtros.soloAudiolibros) audiolibros else canciones
+    val albumesBase = if (filtros.soloAudiolibros) albumesLibros else albumes
+    val artistasBase = if (filtros.soloAudiolibros) artistasLibros else artistas
     val veces = remember(canciones) { Historial.veces(context) }
     val recientes = remember(canciones) { Historial.recientes(context) }
     var extras by remember { mutableStateOf<Map<Long, ExtrasCancion>>(emptyMap()) }
-    LaunchedEffect(canciones) { extras = leerExtras(context, canciones.map { it.id }) }
+    LaunchedEffect(todasLasPistas) { extras = leerExtras(context, todasLasPistas.map { it.id }) }
     // Formato, frecuencia y portada se leen de los archivos solo si hay un filtro que los pide
     val versionAnalisis = AnalisisArchivos.version
-    LaunchedEffect(filtros.necesitaAnalisis, canciones) {
-        if (filtros.necesitaAnalisis) AnalisisArchivos.analizar(context, canciones.map { it.id })
+    LaunchedEffect(filtros.necesitaAnalisis, todasLasPistas) {
+        if (filtros.necesitaAnalisis) AnalisisArchivos.analizar(context, todasLasPistas.map { it.id })
     }
-    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumes, artistas, filtros.artistaId) {
+    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId) {
         ContextoFiltro(
-            extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumes),
-            filtros.artistaId?.let { id -> artistas.porId[id]?.canciones?.map { it.id }?.toSet() }
+            extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumesBase),
+            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }
         )
     }
-    val cancionesFiltradas = remember(canciones, filtros, contextoFiltro) { filtrarCanciones(canciones, filtros, contextoFiltro) }
-    val albumesFiltrados = remember(albumes, filtros, contextoFiltro) { filtrarAlbumes(albumes, filtros, contextoFiltro) }
+    val cancionesFiltradas = remember(cancionesBase, filtros, contextoFiltro) { filtrarCanciones(cancionesBase, filtros, contextoFiltro) }
+    val albumesFiltrados = remember(albumesBase, filtros, contextoFiltro) { filtrarAlbumes(albumesBase, filtros, contextoFiltro) }
     val artistasFiltrados = remember(artistas, filtros, cancionesFiltradas, albumesFiltrados) {
         if (!filtros.activo) artistas.artistas else com.project.nepantla.artistas.agruparArtistas(cancionesFiltradas, albumesFiltrados).artistas
     }
@@ -429,13 +437,16 @@ fun PantallaBiblioteca(
     // Canciones de lo seleccionado (álbumes completos o canciones sueltas), en orden
     fun cancionesSeleccionadas(): List<Cancion> {
         val resultado = mutableListOf<Cancion>()
-        albumes.forEach { a -> if (seleccion.contiene(claveAlbum(a.clave))) resultado += a.pistas }
-        canciones.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
+        albumesBase.forEach { a -> if (seleccion.contiene(claveAlbum(a.clave))) resultado += a.pistas }
+        todasLasPistas.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
         return resultado.distinctBy { it.id }
     }
     // ¿Todo lo seleccionado ya es favorito? Recorre álbumes y canciones: se recalcula solo
     // cuando cambia la selección o los favoritos, no en cada recomposición de la pantalla
-    val todosFavoritos by remember(albumes, canciones) {
+    val sonAudiolibros by remember(albumesBase, todasLasPistas) {
+        derivedStateOf { seleccion.activa && sonTodasAudiolibros(cancionesSeleccionadas()) }
+    }
+    val todosFavoritos by remember(albumesBase, todasLasPistas) {
         derivedStateOf {
             seleccion.activa && cancionesSeleccionadas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } }
         }
@@ -490,7 +501,8 @@ fun PantallaBiblioteca(
 
         vista != null && vista.startsWith(PREFIJO_ALBUM) -> {
             val clave = vista.removePrefix(PREFIJO_ALBUM)
-            val grupo = albumes.firstOrNull { it.clave == clave }
+            val grupo = albumesBase.firstOrNull { it.clave == clave }
+                ?: albumes.firstOrNull { it.clave == clave } ?: albumesLibros.firstOrNull { it.clave == clave }
             val pistas = grupo?.pistas ?: emptyList()
             PantallaAlbum(
                 album = grupo?.nombre ?: "",
@@ -504,7 +516,8 @@ fun PantallaBiblioteca(
 
         vista != null && vista.startsWith(PREFIJO_ARTISTA) -> {
             // Se abre por identidad (no por nombre): dos grafías del mismo artista son uno solo
-            val artista = artistas.porId[vista.removePrefix(PREFIJO_ARTISTA)]
+            val idArtista = vista.removePrefix(PREFIJO_ARTISTA)
+            val artista = artistasBase.porId[idArtista] ?: artistas.porId[idArtista] ?: artistasLibros.porId[idArtista]
             // Datos de MusicBrainz ya guardados (si los hay): tipo, país y año de inicio
             val almacenMb = remember { EnriquecimientoArtistas.almacen(context) }
             val versionMb by almacenMb.version.collectAsState()
@@ -603,6 +616,7 @@ fun PantallaBiblioteca(
             generos = generosDisponibles,
             artistas = artistas.artistas,
             progresoAnalisis = AnalisisArchivos.progreso,
+            audiolibros = audiolibros.size,
             onCerrar = { hojaFiltros = false }
         )
     }
@@ -630,8 +644,8 @@ fun PantallaBiblioteca(
                 seleccion.elegirTodos(
                     when {
                         fueraDeSecciones -> seleccion.alcance
-                        sonAlbumes -> albumes.map { claveAlbum(it.clave) }
-                        else -> canciones.map { claveCancion(it) }
+                        sonAlbumes -> albumesBase.map { claveAlbum(it.clave) }
+                        else -> cancionesBase.map { claveCancion(it) }
                     }
                 )
             },
@@ -657,7 +671,8 @@ fun PantallaBiblioteca(
                 Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
-            onEliminar = { eliminar(cancionesSeleccionadas()) }
+            onEliminar = { eliminar(cancionesSeleccionadas()) },
+            audiolibro = accionAudiolibro(context, sonAudiolibros, ::cancionesSeleccionadas) { seleccion.salir() }
         )
     }
     }
@@ -744,6 +759,8 @@ fun VistaPrincipalBiblioteca(
     var primeraVez by remember { mutableStateOf(true) }
     LaunchedEffect(columnas) {
         if (primeraVez) { primeraVez = false; return@LaunchedEffect }
+        // Álbumes no «rebota»: se desvanece y aparece (CuadriculaAlbumes)
+        if (seccion == SeccionBiblioteca.ALBUMES) { asentado.snapTo(1f); return@LaunchedEffect }
         asentado.snapTo(0.955f)
         asentado.animateTo(1f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow))
     }
@@ -849,7 +866,12 @@ fun VistaPrincipalBiblioteca(
                                     scaleX = asentado.value; scaleY = asentado.value
                                 }
                                 // Dos dedos: más o menos columnas (2 a 5) en las cuadrículas
-                                .then(if (enCuadricula) Modifier.zoomDeCuadricula(columnas, onColumnas) else Modifier)
+                                .then(
+                                if (enCuadricula) Modifier.zoomDeCuadricula(
+                                    columnas, onColumnas,
+                                    maximo = if (seccion == SeccionBiblioteca.ALBUMES) COLUMNAS_MAX_ALBUMES else COLUMNAS_MAX
+                                ) else Modifier
+                            )
                         ) { (s, cuadricula) ->
                             when (s) {
                                 SeccionBiblioteca.ALBUMES ->
@@ -871,13 +893,22 @@ fun VistaPrincipalBiblioteca(
                             SeccionBiblioteca.CANCIONES -> cancionesVisibles.isEmpty()
                             SeccionBiblioteca.ARTISTAS -> artistasVisibles.isEmpty()
                         }
-                        if (sinResultados) MensajeSuave("Nada coincide con los filtros. Cámbialos desde el botón de arriba.")
+                        // Debajo de la búsqueda y las píldoras, que flotan encima
+                        if (sinResultados) Box(Modifier.fillMaxSize().rellenoSuperiorVariable { espacioSuperior() }) {
+                            MensajeSuave("Nada coincide con los filtros. Cámbialos desde el botón de arriba.")
+                        }
                     }
 
                     // ----- Índice A–Z en el borde derecho -----
                     // Solo con orden por título o artista; con otro orden se desvanece
                     val primeras: Map<Char, Int>? = remember(seccion, orden, cancionesVisibles, albumesVisibles, artistasVisibles) {
-                        if (!orden.criterio.alfabetico) null
+                        // Sin nada que mostrar, el índice tampoco
+                        val vacia = when (seccion) {
+                            SeccionBiblioteca.ALBUMES -> albumesVisibles.isEmpty()
+                            SeccionBiblioteca.CANCIONES -> cancionesVisibles.isEmpty()
+                            SeccionBiblioteca.ARTISTAS -> artistasVisibles.isEmpty()
+                        }
+                        if (!orden.criterio.alfabetico || vacia) null
                         else primerasPosiciones(
                             when (seccion) {
                                 SeccionBiblioteca.ALBUMES -> albumesVisibles.map { if (orden.criterio == CriterioBiblioteca.ARTISTA) it.artista else it.nombre }
