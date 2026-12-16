@@ -198,7 +198,11 @@ fun PantallaPerfil(
                 }
                 val hayFoto = remember(PerfilUsuario.versionFoto) { PerfilUsuario.archivoFoto(context).exists() }
                 if (hayFoto) {
-                    TextButton(onClick = { PerfilUsuario.quitarFoto(context) }) { Text("Quitar") }
+                    FilledTonalButton(onClick = { PerfilUsuario.quitarFoto(context) }) {
+                        Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Quitar")
+                    }
                 }
             }
         }
@@ -217,10 +221,13 @@ fun PantallaPerfil(
             }),
             trailingIcon = {
                 if (nombre.trim() != PerfilUsuario.nombre) {
-                    TextButton(onClick = {
-                        PerfilUsuario.cambiarNombre(context, nombre)
-                        foco.clearFocus()
-                    }) { Text("Guardar") }
+                    FilledIconButton(
+                        onClick = {
+                            PerfilUsuario.cambiarNombre(context, nombre)
+                            foco.clearFocus()
+                        },
+                        modifier = Modifier.padding(end = 6.dp)
+                    ) { Icon(painterResource(R.drawable.ic_check), "Guardar nombre") }
                 }
             },
             modifier = Modifier.fillMaxWidth()
