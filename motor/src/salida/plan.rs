@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::codigos::{FORMATO_I16, FORMATO_I32, RENDIMIENTO_BAJA_LATENCIA};
+use super::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32, RENDIMIENTO_BAJA_LATENCIA};
 
 /// Si no se conoce el mezclador
 pub const MEZCLADOR_POR_DEFECTO: u32 = 48_000;
@@ -25,11 +25,15 @@ pub struct PlanSalida {
     /// estacionado solo se reutiliza si su dispositivo real es este (pruebas de la #7.20)
     #[serde(default)]
     pub dispositivo_id: Option<i32>,
-    /// Salida en entero de 16 bits con dither TPDF (el formato de un mezclador de 16 bits,
-    /// como el del LG G8). Hoy la app no lo pide: lo usará la regla de salida con el perfil
-    /// del dispositivo (docs/Propuesta-ModosSalida-0.13.0.md). false = entero de 32 bits.
+    /// Salida en entero de 16 bits con dither TPDF: el mezclador de Android es de 16 bits (el
+    /// LG G8 con LineageOS, medido con la Sonda). Gana sobre `flotante`.
     #[serde(default)]
     pub bits_16: bool,
+    /// 0.15.0 #4: salida en float de 32 bits (AAudio PCM_FLOAT), sin dither: el formato del
+    /// mezclador cuando no es de 16 bits (regla de salida, docs/Propuesta-ModosSalida-0.13.0.md).
+    /// Ausente (plan de una app anterior) = entero de 32 bits, como antes.
+    #[serde(default)]
+    pub flotante: bool,
 }
 
 impl PlanSalida {
@@ -44,9 +48,9 @@ impl PlanSalida {
         RENDIMIENTO_BAJA_LATENCIA
     }
 
-    /// Entero de 32 bits; de 16 si el plan lo pide
+    /// 16 bits si el plan lo pide; si no, float si lo pide; si no, entero de 32 bits
     pub fn formato(&self) -> i32 {
-        if self.bits_16 { FORMATO_I16 } else { FORMATO_I32 }
+        if self.bits_16 { FORMATO_I16 } else if self.flotante { FORMATO_FLOTANTE } else { FORMATO_I32 }
     }
 
     /// El volumen lo aplica Android en el mezclador; Core no aplica volumen digital
@@ -64,7 +68,7 @@ mod pruebas {
     use super::*;
 
     fn mezclador(hz: Option<u32>) -> PlanSalida {
-        PlanSalida { mezclador_hz: hz, dispositivo: None, dispositivo_id: None, bits_16: false }
+        PlanSalida { mezclador_hz: hz, dispositivo: None, dispositivo_id: None, bits_16: false, flotante: false }
     }
 
     #[test]
@@ -87,6 +91,15 @@ mod pruebas {
     #[test]
     fn dieciseis_bits_si_el_plan_lo_pide() {
         assert_eq!(PlanSalida { bits_16: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_I16);
+        // 16 bits gana sobre float
+        assert_eq!(PlanSalida { bits_16: true, flotante: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_I16);
+    }
+
+    #[test]
+    fn float_si_el_plan_lo_pide() {
+        assert_eq!(PlanSalida { flotante: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_FLOTANTE);
+        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"flotante":true}"#).unwrap();
+        assert_eq!(p.formato(), FORMATO_FLOTANTE);
     }
 
     #[test]

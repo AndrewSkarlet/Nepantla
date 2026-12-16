@@ -60,6 +60,27 @@ pub struct InfoRemuestreo {
     pub pico_dbfs: Option<f64>,
     /// Nivel RMS de la pista, medido en el mismo punto que el pico (bloque 6)
     pub rms_dbfs: Option<f64>,
+    /// 0.15.0 #4: el formato de salida guarda exactas las muestras del archivo (p. ej. float de
+    /// 32 bits no guarda un entero de 32). Sin remuestreo ni EQ, decide si es «bit-perfect».
+    pub salida_exacta: Option<bool>,
+}
+
+/// 0.15.0 #4: ¿las muestras del archivo caben exactas en el formato de salida? Float de 32 bits:
+/// enteros hasta 24 bits y float de 32 (los códecs con pérdida entregan f32). Entero de 16: solo
+/// archivos de 16 bits o menos. Entero de 32: todo salvo float de 64.
+pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, formato_salida: i32) -> bool {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16};
+    let hasta = |max: u32| match formato_muestra {
+        Some(f) if f.starts_with("FLOTANTE") => f == "FLOTANTE_32" && max >= 24,
+        Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).map_or(false, |b| b <= max),
+        // Sin formato declarado: con pérdida (llega en f32) o por los bits del archivo
+        None => bits.map_or(max >= 24, |b| b <= max),
+    };
+    match formato_salida {
+        FORMATO_FLOTANTE => hasta(24),
+        FORMATO_I16 => hasta(16),
+        _ => formato_muestra != Some("FLOTANTE_64"),
+    }
 }
 
 pub static SIGUIENTE_SESION: AtomicU64 = AtomicU64::new(1);
@@ -292,6 +313,18 @@ const BUSQUEDA_PEDIDA: u8 = 1;
 const BUSQUEDA_RELLENANDO: u8 = 2;
 /// Fundidos de una búsqueda (salida y entrada)
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
+
+/// 0.15.0 #4: formato en que se entrega a la salida. Lo decide el plan (16 bits, float o entero
+/// de 32); sin plan, entero de 32. Solo AAudio: cpal/Oboe lee el búfer como entero de 32.
+pub fn formato_salida(s: &Sesion) -> i32 {
+    match (s.backend, s.plan()) {
+        (Backend::AAudio, Some(p)) => p.formato(),
+        _ => crate::salida::codigos::FORMATO_I32,
+    }
+}
+
+/// Texto de la conversión final a float (lista de conversiones de la pista)
+pub const CONVERSION_FLOTANTE: &str = "Float64 → Float 32 (sin dither: 24 bits de mantisa, el formato del mezclador)";
 
 /// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
 pub const ESPERA_PLAN_MS: u64 = 3_000;
@@ -890,7 +923,7 @@ impl Sesion {
             None => (None, None, None, vec![], vec![], vec![], None, None, None),
         };
         // Sin remuestreo del motor y sin que el ecualizador tocara la pista que se decodifica
-        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && !self.eq_altero_pista.load(Relaxed));
+        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && r.salida_exacta != Some(false) && !self.eq_altero_pista.load(Relaxed));
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
         let fin = self.fin_ms.load(Relaxed);
@@ -1141,6 +1174,8 @@ struct PistaConfigurada {
     dither_16: bool,
     /// La salida es de 16 bits (con o sin dither): si el ecualizador altera el audio, hace falta
     salida_16: bool,
+    /// 0.15.0 #4: la salida es float de 32 bits (sin dither)
+    salida_flotante: bool,
     /// Terminó bien y su remuestreador aún guarda la cola del filtro: se vacía cuando se
     /// sepa qué sigue (si la siguiente continúa con el mismo remuestreador, no se vacía)
     vaciado_pendiente: bool,
@@ -1267,16 +1302,19 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         }
         PoliticaCanales::EstereoDirecto => {}
     }
-    // Plan con bits_16: la salida es de 16 bits
-    let salida_16 = s.plan().is_some_and(|p| p.formato() == crate::salida::codigos::FORMATO_I16);
+    // El formato de salida lo decide el plan: 16 bits (mezclador de 16), float o entero de 32
+    let formato_salida = formato_salida(s);
+    let salida_16 = formato_salida == crate::salida::codigos::FORMATO_I16;
+    let salida_flotante = formato_salida == crate::salida::codigos::FORMATO_FLOTANTE;
     s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO,
-        format!("PCM interno: FLOTANTE_64 estéreo entrelazado; salida {}", if salida_16 { "ENTERO_16" } else { "ENTERO_32" }),
+        format!("PCM interno: FLOTANTE_64 estéreo entrelazado; salida {}", crate::salida::codigos::texto_formato(formato_salida)),
         serde_json::to_value(&pcm).ok());
     if ganancia.activa() {
         conversiones.push(format!("ReplayGain {:+.2} dB en f64 ({})", ganancia.ganancia_db, ganancia.describir_origen()).replace('-', "−"));
     }
     let (destino, convertidor, mut remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
     remuestreo.ganancia = Some(ganancia.clone());
+    remuestreo.salida_exacta = Some(exacta_en_formato(info.formato_muestra.as_deref(), info.bits, formato_salida));
     let (margen_pedido_db, limitador) = crate::replaygain::etapa_de(abierto.peticion_ganancia.as_ref());
     etapa_de_remuestreo(&mut remuestreo, convertidor.is_some(), margen_pedido_db, limitador, &ganancia);
     // La desviación del remuestreo cuenta desde esta pista y con su razón (bloque 7, punto 7)
@@ -1290,12 +1328,13 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     let eq_activo = s.ecualizador.leer().1.is_some_and(|p| !p.plano());
     let exacto_16 = info.bits.is_some_and(|b| b <= 16) && convertidor.is_none() && downmix.is_none() && !ganancia.activa() && !eq_activo;
     let dither_16 = salida_16 && !exacto_16;
-    conversiones.push(match (salida_16, dither_16) {
-        (false, _) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
-        (true, true) => CONVERSION_16_DITHER.into(),
-        (true, false) => CONVERSION_16_EXACTO.into(),
+    conversiones.push(match (salida_16, dither_16, salida_flotante) {
+        (false, _, true) => CONVERSION_FLOTANTE.into(),
+        (false, _, false) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
+        (true, true, _) => CONVERSION_16_DITHER.into(),
+        (true, false, _) => CONVERSION_16_EXACTO.into(),
     });
-    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16, salida_16 }
+    PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16, salida_16, salida_flotante }
 }
 
 /// Margen y limitador (corrección 3): solo con remuestreo. Si ReplayGain ya baja la
@@ -1346,7 +1385,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
     // Si el flujo de la sesión anterior quedó estacionado y no sirve (otra frecuencia,
     // formato o dispositivo), se cierra ya: la espera de liberación cuenta desde aquí
-    let formato = plan.as_ref().map(|p| p.formato()).unwrap_or(crate::salida::codigos::FORMATO_I32);
+    let formato = formato_salida(s);
     let dispositivo = plan.as_ref().and_then(|p| p.dispositivo_id);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
         frecuencia: destino, canales: 2, rendimiento, formato, dispositivo,
@@ -1499,6 +1538,8 @@ struct Nivelador {
     dither: Option<crate::contratos::DitherTpdf>,
     /// Salida de 16 bits: si el ecualizador altera el audio se agrega el dither
     salida_16: bool,
+    /// 0.15.0 #4: salida float de 32 bits (el búfer lleva los bits del f32)
+    flotante: bool,
     /// El limitador está solo por el ecualizador (no por el remuestreo): sale si el EQ se apaga
     limitador_por_eq: bool,
     /// La lista de conversiones de la pista ya dice que pasó por el ecualizador
@@ -1526,6 +1567,7 @@ impl Nivelador {
             energia: (0.0, 0, 0),
             dither: (p.dither_16 || (con_eq && p.salida_16)).then(crate::contratos::DitherTpdf::default),
             salida_16: p.salida_16,
+            flotante: p.salida_flotante,
             limitador_por_eq: con_eq && !por_remuestreo,
             eq_en_conversiones: false,
         }
@@ -1616,6 +1658,7 @@ impl Nivelador {
         s.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
         let (sat, pico, cuadrados) = match self.dither.as_mut() {
             Some(d) => crate::contratos::cuantizar_i16_tpdf_con_nivel(datos, &mut self.enteros, d),
+            None if self.flotante => crate::contratos::cuantizar_f32_con_nivel(datos, &mut self.enteros),
             None => crate::contratos::cuantizar_i32_con_nivel(datos, &mut self.enteros),
         };
         s.metricas.registrar_nivel(sat, pico);
@@ -1648,11 +1691,13 @@ impl Nivelador {
             s.con_remuestreo_de(self.token, |x| x.rms_dbfs = r);
         }
         if self.saturadas > 0 {
-            // Pasaban de escala completa (p. ej. un MP3 con picos sobre 0 dBFS): en entero se recortan
+            // Pasaban de escala completa (p. ej. un MP3 con picos sobre 0 dBFS): en entero se
+            // recortan; en float se entregan así y Android decide
             let n = self.saturadas;
             s.evento_pista(self.token, Modulo::Pcm, Nivel::Advertencia, "MUESTRAS_SATURADAS",
-                format!("{n} muestras pasaban de escala completa y se recortaron al convertir a 32 bits"),
-                Some(json!({"muestras": n})));
+                if self.flotante { format!("{n} muestras pasaban de escala completa; en float se entregan sin recortar (Android las recorta si hace falta)") }
+                else { format!("{n} muestras pasaban de escala completa y se recortaron al convertir a entero") },
+                Some(json!({"muestras": n, "flotante": self.flotante})));
         }
     }
 }
@@ -2207,7 +2252,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             let en = escritos.saturating_sub(descartados);
             // Bit-perfect: ni remuestreo ni ecualizador (si el EQ se enciende entre que la pista
             // entra al búfer y se oye, ~1 s, no se refleja aquí)
-            let bit_perfecta = nueva.convertidor.is_none() && !salida.eq.altera();
+            let bit_perfecta = nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false);
             s.evento_pista(nueva.token, Modulo::Motor, Nivel::Info, codigo::TRANSICION_INICIADA,
                 "La pista siguiente entra al búfer sin cerrar la salida (gapless)",
                 Some(json!({
@@ -2274,7 +2319,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 *c = Some(CortePendiente {
                     desde: t_cierre, frames_al_abrir: s.compartido.posicion_frames.load(Relaxed),
                     token: nueva.token, token_anterior: anterior.0, frecuencia_anterior,
-                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera(),
+                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false),
                 });
             }
             // Arranca con menos búfer: el decodificador va muy por delante del tiempo real
@@ -2363,6 +2408,7 @@ fn preparar_remuestreo(
         pico: None,
         pico_dbfs: None,
         rms_dbfs: None,
+        salida_exacta: None,
     };
     if let Some(plan) = s.plan() {
         return remuestreo_del_plan(s, &plan, frecuencia, mezclador, info);

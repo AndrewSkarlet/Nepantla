@@ -258,7 +258,8 @@ object AjustesAudio {
 
 
 
-    fun cambiarRemuestreo(config: MotorNepantla.ConfigRemuestreo) {
+    fun cambiarRemuestreo(pedido: MotorNepantla.ConfigRemuestreo) {
+        val config = remuestreoParaElPlan(pedido)
         if (config == remuestreo) return
         remuestreo = config
         prefs?.edit()

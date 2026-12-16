@@ -194,6 +194,14 @@ fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compar
     Ok((crudo, info))
 }
 
+/// Formatos que abre el motor: entero de 16, float o entero de 32 (cualquier otro → 32)
+fn formato_aaudio(pedido: i32) -> i32 {
+    match pedido {
+        FORMATO_I16 | FORMATO_FLOTANTE => pedido,
+        _ => FORMATO_I32,
+    }
+}
+
 unsafe extern "C" fn al_pedir_datos(
     _flujo: *mut ffi::AAudioStream,
     usuario: *mut c_void,
@@ -214,6 +222,18 @@ unsafe extern "C" fn al_pedir_datos(
                 None => destino.fill(0),
             },
             Err(_) => destino.fill(0),
+        }
+        return 0;
+    }
+    if d.formato == FORMATO_FLOTANTE {
+        // El búfer lleva los bits del f32 (la sesión ya convirtió): solo se reinterpretan
+        let destino = std::slice::from_raw_parts_mut(audio as *mut super::F32Crudo, n);
+        match d.fuente.try_lock() {
+            Ok(mut f) => match f.as_mut() {
+                Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
+                None => destino.fill(super::F32Crudo(0.0)),
+            },
+            Err(_) => destino.fill(super::F32Crudo(0.0)),
         }
         return 0;
     }
@@ -255,12 +275,12 @@ pub fn abrir(
     let datos = Box::into_raw(Box::new(DatosFlujo {
         fuente: Mutex::new(Some(Fuente { consumidor, compartido })),
         canales,
-        formato: if peticion.formato == FORMATO_I16 { FORMATO_I16 } else { FORMATO_I32 },
+        formato: formato_aaudio(peticion.formato),
         fallo: AtomicBool::new(false),
     }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
-    // Entero de 32 bits; entero de 16 si el plan pide 16 bits (el formato del mezclador)
-    let formato_pedido = if peticion.formato == FORMATO_I16 { FORMATO_I16 } else { FORMATO_I32 };
+    // El formato del plan: entero de 16 (mezclador de 16 bits), float (0.15.0 #4) o entero de 32
+    let formato_pedido = formato_aaudio(peticion.formato);
     // Baja latencia (FAST, nunca deep_buffer); Ninguno si Android la rechazó
     let rendimiento_pedido = peticion.rendimiento;
 
