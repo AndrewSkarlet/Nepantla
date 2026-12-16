@@ -37,13 +37,13 @@ android {
         minSdk = 26
         targetSdk = 37
         versionCode = 2
-        versionName = "0.0.2 Alpha"
+        versionName = "1.2.0 Alpha"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"0.10.0\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"1.0.0\"")
     }
 
     signingConfigs {
