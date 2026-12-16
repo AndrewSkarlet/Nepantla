@@ -45,6 +45,17 @@
             </intent-filter>
         </service>
 
+        <!-- Botón de los audífonos (play/pausa) con la app cerrada (0.14.0 #4b): el receptor de
+             Media3 arranca PlaybackService y le pasa la tecla; con la cola vacía, la sesión pide
+             onPlaybackResumption y suena la cola guardada. -->
+        <receiver
+            android:name="androidx.media3.session.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <!-- Compartir informes de diagnóstico del motor -->
         <provider
             android:name="androidx.core.content.FileProvider"
