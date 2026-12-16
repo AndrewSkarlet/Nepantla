@@ -6,28 +6,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 
@@ -67,26 +62,65 @@ fun SeccionDeFilas(titulo: String, contenido: FilasDeSeccion.() -> Unit) {
     }
 }
 
-// Título, explicación y, a la derecha, lo que haga falta
+// Icono, título, explicación y, a la derecha, lo que haga falta. Las acciones también son
+// filas como esta: se tocan enteras.
 @Composable
 fun FilaAjuste(
     titulo: String,
     detalle: String? = null,
     onClick: (() -> Unit)? = null,
+    @DrawableRes icono: Int? = null,
+    // false: se ve atenuada y no responde
+    habilitada: Boolean = true,
     final: (@Composable () -> Unit)? = null
 ) {
-    ListItem(
-        headlineContent = { Text(titulo) },
-        supportingContent = detalle?.let { { Text(it) } },
-        trailingContent = final,
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-    )
+    // Fila propia y no ListItem: con textos de tres líneas, ListItem deja el icono y el
+    // interruptor arriba; aquí van siempre centrados
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(enabled = habilitada, onClick = onClick) else Modifier)
+            .alpha(if (habilitada) 1f else 0.38f)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+    ) {
+        if (icono != null) {
+            Icon(
+                painterResource(icono), contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(18.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(titulo, style = MaterialTheme.typography.bodyLarge)
+            detalle?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        final?.let {
+            Spacer(Modifier.width(12.dp))
+            it()
+        }
+    }
 }
 
 @Composable
-fun FilaInterruptor(titulo: String, detalle: String?, activo: Boolean, onCambio: (Boolean) -> Unit) {
-    FilaAjuste(titulo, detalle) { Switch(checked = activo, onCheckedChange = onCambio) }
+fun FilaInterruptor(
+    titulo: String,
+    detalle: String?,
+    activo: Boolean,
+    @DrawableRes icono: Int? = null,
+    onCambio: (Boolean) -> Unit
+) {
+    FilaAjuste(titulo, detalle, icono = icono) {
+        Switch(
+            checked = activo,
+            onCheckedChange = onCambio,
+            thumbContent = if (activo) {
+                { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
+            } else null
+        )
+    }
 }
 
 // Un control que ocupa todo el ancho (selector, deslizador): título, control y explicación
@@ -103,40 +137,5 @@ fun FilaControl(titulo: String, detalle: String? = null, control: @Composable Co
                 modifier = Modifier.padding(top = 8.dp)
             )
         }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-fun FilaDeBotones(modifier: Modifier = Modifier, botones: @Composable FlowRowScope.() -> Unit) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        content = botones
-    )
-}
-
-// Acción de Ajustes: píldora con icono (como «Continuar»)
-@Composable
-fun BotonAjuste(
-    texto: String,
-    @DrawableRes icono: Int,
-    onClick: () -> Unit,
-    habilitado: Boolean = true,
-    // Borra algo: en el color de error
-    peligro: Boolean = false
-) {
-    Button(
-        onClick = onClick,
-        enabled = habilitado,
-        shape = CircleShape,
-        colors = if (peligro) ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer
-        ) else ButtonDefaults.buttonColors()
-    ) {
-        Icon(painterResource(icono), contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(texto)
     }
 }
