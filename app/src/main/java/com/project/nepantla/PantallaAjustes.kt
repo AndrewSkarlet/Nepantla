@@ -122,7 +122,6 @@ fun PantallaAjustes(
     colecciones: Colecciones
 ) {
     var abierta by rememberSaveable { mutableStateOf<SeccionAjustes?>(null) }
-    var ecualizador by remember { mutableStateOf(false) }
     val scrollLista = rememberScrollState()
     BackHandler(enabled = abierta != null) { abierta = null }
     AlReseleccionar { if (abierta != null) abierta = null else scrollLista.animateScrollTo(0) }
@@ -165,7 +164,7 @@ fun PantallaAjustes(
             // Cada página: secciones de filas agrupadas (FilasAjustes.kt)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
-                    null -> ListaDeSecciones { if (it == SeccionAjustes.ECUALIZADOR) ecualizador = true else abierta = it }
+                    null -> ListaDeSecciones { abierta = it }
                     SeccionAjustes.SONIDO -> AjustesSonido()
                     SeccionAjustes.SALIDAS -> AjustesSalidas()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
@@ -174,12 +173,12 @@ fun PantallaAjustes(
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas("Complementos") {
                         fila("pronto") { FilaAjuste("Temas y complementos", "Próximamente") }
                     }
-                    SeccionAjustes.ECUALIZADOR, SeccionAjustes.PERFIL -> {}
+                    SeccionAjustes.ECUALIZADOR -> Column(Modifier.padding(horizontal = 16.dp)) { ContenidoEqPrueba() }
+                    SeccionAjustes.PERFIL -> {}
                 }
             }
         }
     }
-    if (ecualizador) PantallaEqPrueba(onCerrar = { ecualizador = false })
 }
 
 @Composable
@@ -269,6 +268,7 @@ private fun AjustesSonido() {
         fila("calidad") {
             FilaControl("Calidad") {
                 GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(),
                     opciones = calidades.map { it.nombre },
                     seleccion = calidades.indexOf(r.calidad),
                     onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(calidad = calidades[it])) }
@@ -285,6 +285,7 @@ private fun AjustesSonido() {
                 }
             ) {
                 GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(),
                     opciones = fases.map { it.nombre },
                     seleccion = fases.indexOf(r.fase),
                     onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(fase = fases[it])) }
@@ -352,6 +353,7 @@ private fun AjustesSonido() {
                 } + ". Sin etiquetas, Core mide la sonoridad (EBU R128) en segundo plano y la usa desde la siguiente reproducción; nunca se escribe en tus archivos."
             ) {
                 GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(),
                     opciones = modos.map { it.nombre },
                     seleccion = modos.indexOf(AjustesAudio.modoRg),
                     onSeleccion = { AjustesAudio.cambiarModoRg(modos[it]) }
@@ -376,6 +378,7 @@ private fun AjustesSonido() {
                     "−18 LUFS es el de ReplayGain 2.0 (el de las etiquetas). Con la protección de pico, la ganancia nunca hace pasar de 0 dBFS. El volumen del sistema no cambia."
                 ) {
                     GrupoConectado(
+                        fondoSinElegir = colorSobreTarjeta(),
                         opciones = REFERENCIAS_RG.map { String.format(java.util.Locale.US, "%.0f", it).replace('-', '−') },
                         seleccion = REFERENCIAS_RG.indexOf(AjustesAudio.referenciaRg),
                         onSeleccion = { AjustesAudio.cambiarReferenciaRg(REFERENCIAS_RG[it]) }

@@ -313,7 +313,9 @@ fun GrupoConectado(
     // Flotante: cada píldora lleva sombra para despegarse del contenido que pasa detrás
     flotante: Boolean = false,
     // Opciones visibles que todavía no se pueden elegir
-    deshabilitadas: Set<Int> = emptySet()
+    deshabilitadas: Set<Int> = emptySet(),
+    // Color de las opciones sin elegir, cuando el selector va encima de una tarjeta
+    fondoSinElegir: Color? = null
 ) {
     val colores = MaterialTheme.colorScheme
     Row(
@@ -342,7 +344,7 @@ fun GrupoConectado(
                 label = "ancho$i"
             )
             val fondo by animateColorAsState(
-                if (seleccionado) colores.primary else colores.surfaceContainerHigh,
+                if (seleccionado) colores.primary else fondoSinElegir ?: colores.surfaceContainerHigh,
                 label = "fondo$i"
             )
             val colorTexto by animateColorAsState(

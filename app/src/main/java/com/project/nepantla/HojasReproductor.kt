@@ -53,11 +53,19 @@ import kotlin.math.roundToInt
 
 // ---------- Piezas comunes de los submenús ----------
 
-// Color de las tarjetas: un poco más claro que la hoja en ambos modos
+// Color de las tarjetas, distinto del fondo en los dos modos: de noche, más claro; de día,
+// más oscuro (en blanco sobre un fondo casi blanco no se veían)
 @Composable
 fun colorTarjeta(): Color {
     val c = MaterialTheme.colorScheme
-    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHighest else c.surfaceContainerLowest
+    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHighest else c.surfaceContainerHigh
+}
+
+// Lo que va encima de una tarjeta (p. ej. las opciones sin elegir de un selector)
+@Composable
+fun colorSobreTarjeta(): Color {
+    val c = MaterialTheme.colorScheme
+    return if (c.onSurface.luminance() > 0.5f) c.surfaceContainerHigh else c.surfaceContainerLowest
 }
 
 // Forma de una tarjeta dentro de un grupo: exteriores 24 dp, interiores 4 dp
