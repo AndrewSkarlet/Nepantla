@@ -64,9 +64,18 @@ pub enum Remuestreador {
     Soxr { calidad: CalidadSoxr, fase: FaseSoxr, empinado: bool },
     #[serde(rename = "RUBATO_FFT")]
     RubatoFft,
+    /// `calidad` (0.15.0 #4): los mismos niveles que SoXR. Alta = interpolación cuadrática,
+    /// Muy alta = cúbica (la de siempre, predeterminada); las demás, lineal. Medido con 256
+    /// puntos, peor caso (15 kHz, 44.1 → 48 kHz): Alta 139.5 dB (SoXR Alta 133 dB), Muy alta
+    /// 183.6 dB (SoXR Muy alta 189 dB).
     #[serde(rename = "RUBATO_SINC")]
-    RubatoSinc { longitud: usize },
+    RubatoSinc { longitud: usize, #[serde(default = "calidad_sinc_predeterminada")] calidad: CalidadSoxr },
 }
+
+fn calidad_sinc_predeterminada() -> CalidadSoxr { CalidadSoxr::MuyAlta }
+
+/// Longitud del filtro de Rubato Sinc: 256 por defecto (Automático y Manual); 512 solo en Avanzado
+pub const LONGITUD_SINC_PREDETERMINADA: usize = 256;
 
 impl Default for Remuestreador {
     fn default() -> Self { Self::Ninguno }
@@ -89,8 +98,22 @@ impl Remuestreador {
                 if *empinado { " · filtro empinado" } else { "" }
             ),
             Self::RubatoFft => "Rubato FFT (síncrono)".into(),
-            Self::RubatoSinc { longitud } => format!("Rubato Sinc (asíncrono) · {longitud} puntos · cúbico · Blackman-Harris²"),
+            Self::RubatoSinc { longitud, calidad } => format!("Rubato Sinc (asíncrono) · {} · {longitud} puntos · {} · Blackman-Harris²",
+                match calidad { CalidadSoxr::MuyAlta => "muy alta", CalidadSoxr::Alta => "alta", _ => "baja" },
+                match interpolacion_sinc(*calidad) { SincInterpolacion::Cubica => "cúbico", SincInterpolacion::Cuadratica => "cuadrático", SincInterpolacion::Lineal => "lineal" }),
         }
+    }
+}
+
+/// Interpolación de la tabla de Rubato Sinc según el nivel
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SincInterpolacion { Lineal, Cuadratica, Cubica }
+
+pub fn interpolacion_sinc(calidad: CalidadSoxr) -> SincInterpolacion {
+    match calidad {
+        CalidadSoxr::MuyAlta => SincInterpolacion::Cubica,
+        CalidadSoxr::Alta => SincInterpolacion::Cuadratica,
+        _ => SincInterpolacion::Lineal,
     }
 }
 
@@ -126,7 +149,7 @@ pub fn crear(r: Remuestreador, entrada_hz: u32, salida_hz: u32) -> Result<Option
         Remuestreador::Ninguno => unreachable!(),
         Remuestreador::Soxr { calidad, fase, empinado } => Box::new(soxr::Soxr::nuevo(entrada_hz, salida_hz, calidad, fase, empinado)?),
         Remuestreador::RubatoFft => Box::new(rubato_conv::Rubato::fft(entrada_hz, salida_hz)?),
-        Remuestreador::RubatoSinc { longitud } => Box::new(rubato_conv::Rubato::sinc(entrada_hz, salida_hz, longitud)?),
+        Remuestreador::RubatoSinc { longitud, calidad } => Box::new(rubato_conv::Rubato::sinc(entrada_hz, salida_hz, longitud, interpolacion_sinc(calidad))?),
     }))
 }
 
@@ -275,20 +298,24 @@ mod rubato_conv {
         pub fn fft(entrada: u32, salida: u32) -> Result<Self, String> {
             let r = Fft::<f64>::new(entrada as usize, salida as usize, BLOQUE, CANALES, FixedSync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
-            Ok(Self::armar(Box::new(r), "rubato 5.1 · FFT", entrada, salida))
+            Ok(Self::armar(Box::new(r), "rubato 5.1.1 · FFT", entrada, salida))
         }
 
-        pub fn sinc(entrada: u32, salida: u32, longitud: usize) -> Result<Self, String> {
+        pub fn sinc(entrada: u32, salida: u32, longitud: usize, interpolacion: SincInterpolacion) -> Result<Self, String> {
             let p = SincInterpolationParameters {
                 sinc_len: longitud.clamp(32, 1024),
                 f_cutoff: None,
                 oversampling_factor: 128,
-                interpolation: SincInterpolationType::Cubic,
+                interpolation: match interpolacion {
+                    SincInterpolacion::Cubica => SincInterpolationType::Cubic,
+                    SincInterpolacion::Cuadratica => SincInterpolationType::Quadratic,
+                    SincInterpolacion::Lineal => SincInterpolationType::Linear,
+                },
                 window: WindowFunction::BlackmanHarris2,
             };
             let r = Async::<f64>::new_sinc(salida as f64 / entrada as f64, 1.1, &p, BLOQUE, CANALES, FixedAsync::Input)
                 .map_err(|e| format!("rubato: {e}"))?;
-            Ok(Self::armar(Box::new(r), "rubato 5.1 · Sinc", entrada, salida))
+            Ok(Self::armar(Box::new(r), "rubato 5.1.1 · Sinc", entrada, salida))
         }
 
         fn armar(r: Box<dyn Resampler<f64> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
@@ -320,12 +347,23 @@ mod rubato_conv {
         fn procesar(&mut self, entrada: &[f64], salida: &mut Vec<f64>) -> Result<(), String> {
             self.entrada_total += (entrada.len() / CANALES) as u64;
             self.pendiente.extend_from_slice(entrada);
+            // Cada bloque se pasa como rebanada de `pendiente` (sin copiarlo a un Vec nuevo) y lo
+            // consumido se recorta UNA vez al final (antes: un drain+collect por bloque)
+            let pendiente = std::mem::take(&mut self.pendiente);
+            let mut usado = 0;
+            let mut resultado = Ok(());
             loop {
-                let n_in = self.r.input_frames_next();
-                if self.pendiente.len() < n_in * CANALES { return Ok(()); }
-                let bloque: Vec<f64> = self.pendiente.drain(..n_in * CANALES).collect();
-                self.bloque(&bloque, None, salida)?;
+                let n = self.r.input_frames_next() * CANALES;
+                if pendiente.len() - usado < n { break; }
+                if let Err(e) = self.bloque(&pendiente[usado..usado + n], None, salida) {
+                    resultado = Err(e);
+                    break;
+                }
+                usado += n;
             }
+            self.pendiente = pendiente;
+            self.pendiente.drain(..usado);
+            resultado
         }
 
         fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String> {
@@ -393,7 +431,8 @@ mod pruebas {
             Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Minima, empinado: true },
             Remuestreador::Soxr { calidad: CalidadSoxr::Rapida, fase: FaseSoxr::Lineal, empinado: false },
             Remuestreador::RubatoFft,
-            Remuestreador::RubatoSinc { longitud: 256 },
+            Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::MuyAlta },
+            Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::Alta },
         ]
     }
 
@@ -438,6 +477,45 @@ mod pruebas {
         }
     }
 
+    /// SNR (dB) de un seno de `hz` convertido: ajuste por mínimos cuadrados a la frecuencia exacta
+    fn snr_seno(r: Remuestreador, hz: f64, de: u32, a: u32) -> f64 {
+        let entrada = seno(hz, de, 1.0);
+        let (salida, _) = convertir(r, de, a, &entrada);
+        let l: Vec<f64> = salida.chunks(2).map(|f| f[0]).collect();
+        let (off, m) = (l.len() / 4, &l[l.len() / 4..l.len() * 3 / 4]);
+        let w = 2.0 * std::f64::consts::PI * hz / a as f64;
+        let (mut ss, mut cc, mut sc, mut ys, mut yc) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (k, v) in m.iter().enumerate() {
+            let (s, c) = ((k + off) as f64 * w).sin_cos();
+            ss += s * s; cc += c * c; sc += s * c; ys += v * s; yc += v * c;
+        }
+        let det = ss * cc - sc * sc;
+        let (aa, bb) = ((ys * cc - yc * sc) / det, (yc * ss - ys * sc) / det);
+        let (mut err, mut sig) = (0.0, 0.0);
+        for (k, v) in m.iter().enumerate() {
+            let (s, c) = ((k + off) as f64 * w).sin_cos();
+            let e = aa * s + bb * c;
+            err += (v - e) * (v - e);
+            sig += e * e;
+        }
+        10.0 * (sig / err).log10()
+    }
+
+    /// 0.15.0 #4: Rubato Sinc usa los mismos niveles que SoXR y no queda por debajo de él:
+    /// Alta (cuadrático) ≥ SoXR Alta y Muy alta (cúbico) muy por encima de Alta, con 256 puntos
+    #[test]
+    fn niveles_de_sinc_a_la_altura_de_soxr() {
+        let soxr_alta = Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false };
+        let sinc = |calidad| Remuestreador::RubatoSinc { longitud: LONGITUD_SINC_PREDETERMINADA, calidad };
+        let (s_alta, r_alta, r_muy) = (snr_seno(soxr_alta, 15_000.0, 44_100, 48_000),
+            snr_seno(sinc(CalidadSoxr::Alta), 15_000.0, 44_100, 48_000), snr_seno(sinc(CalidadSoxr::MuyAlta), 15_000.0, 44_100, 48_000));
+        assert!(r_alta >= s_alta, "Sinc Alta {r_alta:.1} dB < SoXR Alta {s_alta:.1} dB");
+        assert!(r_muy > r_alta + 30.0, "Sinc Muy alta {r_muy:.1} dB, Alta {r_alta:.1} dB");
+        assert_eq!(interpolacion_sinc(CalidadSoxr::Alta), SincInterpolacion::Cuadratica);
+        assert_eq!(interpolacion_sinc(CalidadSoxr::MuyAlta), SincInterpolacion::Cubica);
+        assert!(sinc(CalidadSoxr::Alta).descripcion().contains("cuadrático"));
+    }
+
     #[test]
     fn muy_alta_usa_doble_precision() {
         let c = crear(Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false }, 44_100, 48_000).unwrap().unwrap();
@@ -450,8 +528,11 @@ mod pruebas {
     fn configuracion_llega_en_json() {
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"SOXR","calidad":"MUY_ALTA","fase":"MINIMA","empinado":true}"#).unwrap();
         assert_eq!(r, Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Minima, empinado: true });
+        // Sin calidad (app anterior): muy alta, como antes
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"RUBATO_SINC","longitud":128}"#).unwrap();
-        assert_eq!(r, Remuestreador::RubatoSinc { longitud: 128 });
+        assert_eq!(r, Remuestreador::RubatoSinc { longitud: 128, calidad: CalidadSoxr::MuyAlta });
+        let r: Remuestreador = serde_json::from_str(r#"{"tipo":"RUBATO_SINC","longitud":256,"calidad":"ALTA"}"#).unwrap();
+        assert_eq!(r, Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::Alta });
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"NINGUNO"}"#).unwrap();
         assert_eq!(r, Remuestreador::Ninguno);
     }

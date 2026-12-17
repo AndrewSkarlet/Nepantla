@@ -106,7 +106,8 @@ import kotlin.math.sin
 
 private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @DrawableRes val icono: Int) {
     PERFIL("Perfil", "Tu nombre, foto y biblioteca", R.drawable.ic_artist),
-    SONIDO("Sonido", "Motor, remuestreo, ReplayGain", R.drawable.ic_volume_up),
+    AUDIO("Audio", "Modo de salida, remuestreo y la cadena", R.drawable.ic_speaker),
+    SONIDO("Sonido", "Motor, margen, ReplayGain", R.drawable.ic_volume_up),
     ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
     SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
     APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
@@ -165,6 +166,7 @@ fun PantallaAjustes(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
                     null -> ListaDeSecciones { abierta = it }
+                    SeccionAjustes.AUDIO -> AjustesAudioPestana()
                     SeccionAjustes.SONIDO -> AjustesSonido()
                     SeccionAjustes.SALIDAS -> AjustesSalidas()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
@@ -184,12 +186,15 @@ fun PantallaAjustes(
 @Composable
 private fun ListaDeSecciones(onAbrir: (SeccionAjustes) -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp)) {
-        // Simple · Avanzado (deshabilitado por ahora)
+        // Simple · Avanzado: atajo del modo de salida Avanzado (0.15.0 #5; el modo completo está
+        // en la pestaña Audio). Simple desde Avanzado pasa a Manual (conserva lo elegido).
         GrupoConectado(
             opciones = listOf("Simple", "Avanzado"),
-            seleccion = 0,
-            onSeleccion = {},
-            deshabilitadas = setOf(1),
+            seleccion = if (AjustesAudio.modoAudio == ModoAudio.AVANZADO) 1 else 0,
+            onSeleccion = {
+                if (it == 1) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
+                else if (AjustesAudio.modoAudio == ModoAudio.AVANZADO) AjustesAudio.cambiarModoAudio(ModoAudio.MANUAL)
+            },
             modifier = Modifier.padding(top = 16.dp, bottom = 18.dp)
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -253,64 +258,14 @@ private fun AjustesSonido() {
     }
     if (!MotorNepantla.disponible) return
 
-    // ----- Remuestreo: con el plan de salida siempre SoXR, calidad alta o muy alta -----
-    val r = AjustesAudio.remuestreo
-    val calidades = listOf(MotorNepantla.CalidadSoxr.ALTA, MotorNepantla.CalidadSoxr.MUY_ALTA)
-    val fases = MotorNepantla.FaseSoxr.entries
-    SeccionDeFilas("Remuestreo (SoXR)") {
-        fila("destino") {
-            FilaAjuste(
-                "Frecuencia de salida",
-                "Convierte a la frecuencia exacta del mezclador de Android (nunca sube por encima de ella) · aplica al reiniciar" +
-                    (RutaSalidaActual.texto?.let { "\nAhora: $it" } ?: "")
-            )
-        }
-        fila("calidad") {
-            FilaControl("Calidad") {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = calidades.map { it.nombre },
-                    seleccion = calidades.indexOf(r.calidad),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(calidad = calidades[it])) }
-                )
-            }
-        }
-        fila("fase") {
-            FilaControl(
-                "Fase del filtro",
-                when (r.fase) {
-                    MotorNepantla.FaseSoxr.LINEAL -> "Sin distorsión de fase; un pequeño eco antes de los golpes (pre-ringing)"
-                    MotorNepantla.FaseSoxr.INTERMEDIA -> "Punto medio entre lineal y mínima"
-                    MotorNepantla.FaseSoxr.MINIMA -> "Sin eco previo a los golpes; desplaza la fase en agudos"
-                }
-            ) {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(),
-                    opciones = fases.map { it.nombre },
-                    seleccion = fases.indexOf(r.fase),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(fase = fases[it])) }
-                )
-            }
-        }
-        fila("empinado") {
-            FilaInterruptor("Filtro empinado", "Conserva más agudos cerca del límite; un poco más de CPU", r.empinado) {
-                AjustesAudio.cambiarRemuestreo(r.copy(empinado = it))
-            }
-        }
-        if (r != REMUESTREO_PREDETERMINADO) fila("restaurar") {
-            FilaAjuste(
-                "Restaurar el remuestreo", "SoXR en calidad muy alta, fase lineal", icono = R.drawable.ic_restablecer,
-                onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }
-            )
-        }
-    }
+    // El remuestreo está en la pestaña Audio (0.15.0 #5, PestanaAudio.kt)
 
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     SeccionDeFilas("Margen y limitador") {
         fila("margen") {
             FilaControl(
                 "Margen antes de remuestrear",
-                "Solo cuando Core remuestrea: baja la señal antes de SoXR para que los picos entre muestras no saturen. " +
+                "Solo cuando Core remuestrea: baja la señal antes del remuestreador para que los picos entre muestras no saturen. " +
                     "Si ReplayGain ya la baja, se aplica solo lo que falte. Sin remuestreo la salida no se toca."
             ) {
                 Text(textoMargen(AjustesAudio.margenRemuestreo), style = MaterialTheme.typography.labelLarge)
@@ -393,12 +348,12 @@ private fun AjustesSonido() {
 private fun AjustesSalidas() {
     val context = LocalContext.current
     SeccionDeFilas("Salida de audio") {
-        fila("avanzado") {
+        fila("pildora") {
             FilaInterruptor(
-                "Modo de audio avanzado",
-                "El reproductor muestra la ruta de salida (BitPerfect) en vez del formato",
-                AjustesAudio.modoAvanzado
-            ) { AjustesAudio.cambiarModoAvanzado(it) }
+                "Ruta de salida en el reproductor",
+                "La píldora del reproductor muestra la ruta de salida en vez del formato del archivo",
+                AjustesAudio.pildoraMuestraRuta
+            ) { AjustesAudio.cambiarPildoraMuestraRuta(it) }
         }
         fila("cambiar") {
             FilaAjuste(

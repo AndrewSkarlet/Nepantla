@@ -1,0 +1,493 @@
+# Contrato con la interfaz (motor 0.15.0)
+
+Qué puede observar la interfaz del motor y cómo. La interfaz **solo** habla con el
+reproductor por la API estándar de Media3 (`MediaController` / `Player`); no lee el motor de
+Rust ni `ReproductorNepantla` directamente. Cada bloque de 0.15.0 agrega aquí su sección.
+
+---
+
+## #1 · Estado de reproducción: `Player.STATE_BUFFERING`
+
+**Dónde se observa:** `Player.getPlaybackState()` y `Player.Listener.onPlaybackStateChanged()`.
+
+| Estado | Cuándo |
+|---|---|
+| `STATE_IDLE` | No hay cola, o la cola no está preparada (tras `stop()`). |
+| `STATE_BUFFERING` | No hay audio listo todavía (ver abajo). |
+| `STATE_READY` | Hay audio listo: sonando, en pausa, o cola restaurada sin sesión del motor. |
+| `STATE_ENDED` | La cola terminó. |
+
+**`STATE_BUFFERING` ocurre en estos casos:**
+
+1. **Al empezar una canción** (incluida la siguiente cuando no pudo encadenarse sin cortes):
+   desde que se pide hasta que el motor llena el búfer inicial (≈0.5 s).
+2. **Al saltar** (`seekToNext`, `seekToPrevious`, `seekTo(índice, …)`): igual que al empezar.
+3. **Al hacer seek** dentro de la canción (`seekTo(posición)`): hasta que el motor confirma la
+   posición nueva (tolerancia 400 ms, máximo 3 s) y rellena el búfer ahí.
+
+Mientras el motor está en cualquiera de `INICIALIZANDO`, `LEYENDO`, `DECODIFICANDO`,
+`PROCESANDO`, `LLENANDO_BUFER` o `INICIANDO_SALIDA` también se reporta `BUFFERING`.
+
+**Qué NO cambia el estado:** pausar/reanudar, cambio gapless automático entre canciones
+(el motor encadena sin cerrar la salida), repetición, aleatorio, errores de pista (se salta o
+se reabre como antes) y el vaciado final del búfer (`VACIANDO`), que sigue siendo `READY`.
+
+**Consecuencias para la interfaz:**
+
+- Con `BUFFERING`, `isPlaying` es `false` aunque `playWhenReady` sea `true`. Para el icono y el
+  alternar play/pausa se usa `sonandoOCargando(isPlaying, playWhenReady, playbackState)`
+  (`ReproductorNepantla.kt`): muestra «pausa» mientras carga si el usuario ya pidió reproducir.
+- La posición no avanza durante `BUFFERING` (no se extrapola); durante un seek se muestra la
+  posición pedida.
+- La carga es breve (decenas o pocos cientos de ms): conviene no mostrar un indicador de
+  carga antes de ~300 ms de `BUFFERING` continuo.
+- `DiagnosticoReproduccion` registra `CARGANDO` en cada entrada a `BUFFERING`.
+
+**Implementación:** `estadoReproduccion(...)` (función pura, probada en
+`EstadoBufferingTest`) decide el estado a partir de: sesión del motor arrancando, último estado
+del pipeline reportado por el sondeo y búsqueda pendiente. No se modificó el motor de Rust.
+
+---
+
+## #2 · Remuestreador elegido: SoXR, Rubato FFT o Rubato Sinc
+
+Hasta 0.14.0 el reproductor (ruta AAudio con plan de salida) convertía **siempre** con SoXR,
+pidiera lo que pidiera la app. Desde 0.15.0 #2 el plan respeta el remuestreador elegido.
+**Predeterminado: SoXR muy alta, fase lineal** (nada cambia mientras no se elija otro).
+
+### Funciones (Kotlin)
+
+| Qué | Dónde | Notas |
+|---|---|---|
+| Leer lo elegido | `AjustesAudio.remuestreo` (`MotorNepantla.ConfigRemuestreo`, estado de Compose) | `tipo`: `SOXR`, `RUBATO_FFT`, `RUBATO_SINC`; `calidad`, `fase`, `empinado` solo valen con SoXR |
+| Cambiarlo | `AjustesAudio.cambiarRemuestreo(config)` | Se guarda en `nepantla_ajustes`. Aplica desde la **siguiente canción que empiece una sesión** (tocar otra, saltar, seek a otra pista). La que suena y la siguiente encadenada sin cortes siguen con el de su sesión |
+| Opciones para el selector | `REMUESTREADORES_REPRODUCTOR` (`PreferenciasMotor.kt`) | Los tres, en orden. `NINGUNO` no se ofrece: con plan no cabe |
+| Normalizar lo guardado | `remuestreoParaElPlan(config)` | Rubato tal cual; SoXR sube a calidad alta o muy alta; `NINGUNO` → SoXR muy alta |
+| Volver al predeterminado | `AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO)` | |
+
+En el motor el equivalente es `remuestreador_del_plan` (`sesion.rs`), con la misma regla.
+
+**Fila temporal en Ajustes → Sonido → Remuestreo:** «Remuestreador (temporal, para pruebas)»
+con tres botones. Con Rubato se ocultan Calidad, Fase y Filtro empinado (son de SoXR). Es solo
+para probar: el diseño final lo hace la interfaz.
+
+### Estado observable
+
+No pasa por Media3. Se ve en la foto del motor (`MotorNepantla.estado()`, objeto `remuestreo`)
+y en el informe de diagnóstico:
+
+- `remuestreo.estado`: `ACTIVO` (convierte) · `NO_NECESARIO` (el archivo ya está a la
+  frecuencia de la ruta) · `ERROR`.
+- `remuestreo.solicitado.tipo` y `remuestreo.descripcion`: lo que usa la pista que suena.
+- `remuestreo.motor`: `libsoxr 0.1.3 (cr64)` / `rubato 5.1.1 · FFT` / `rubato 5.1.1 · Sinc`.
+- `remuestreo.retardo_frames`: retardo del filtro.
+- Eventos: `REMUESTREO_ACTIVO` (dice cuál), `REMUESTREO_CONTINUO` (gapless con la misma
+  frecuencia: el mismo remuestreador sigue), `REMUESTREO_VACIADO`, `TRAMO_PREVIO_USADO`.
+- `RutaSalidaActual.texto` no cambia (es la ruta de salida, no el remuestreador).
+
+### Comportamiento verificado (pruebas de cadena en la PC)
+
+| Caso | SoXR | Rubato FFT | Rubato Sinc |
+|---|---|---|---|
+| Suena exactamente lo que da el remuestreador para la pista | Sí | Sí | Sí |
+| Gapless con la misma frecuencia (`continuar_remuestreo`): continuo, sin clic | Sí | Sí | Sí |
+| Gapless entre familias (44.1 → 88.2 kHz): tramo previo, vaciado, sin pérdidas ni duplicados | Sí | Sí | Sí |
+| Seek sonando: exacto tras el fundido, sin clic | Sí | Sí | Sí |
+| Salto en la frontera **entre familias** (seno 1 kHz; el seno salta 0.046) | 0.11 | 0.11 | **0.27** ⚠ |
+
+⚠ **Caso conocido, sin arreglar (pendiente de aprobación):** entre pistas de distinta frecuencia
+(p. ej. 44.1 kHz y luego 96 kHz, en gapless) la anterior termina como si siguiera silencio y la
+nueva empieza desde silencio: hay un pequeño transitorio en la frontera con todos. Con Rubato
+Sinc es unas 2.5 veces mayor que con SoXR o FFT (recorta los bordes en otro punto: el último
+frame de la anterior cae y la nueva empieza más arriba). Puede oírse como un «tic» leve solo en
+ese caso; con la misma frecuencia no ocurre.
+
+### Nombres y descripciones propuestos (para aprobación)
+
+| Clave | Nombre | Descripción corta | Descripción larga |
+|---|---|---|---|
+| `SOXR` | **Preciso** (SoXR) | El de siempre. Máxima fidelidad. | Convierte con la referencia de calidad del audio profesional. Es el predeterminado: si no sabes cuál elegir, déjalo así. |
+| `RUBATO_FFT` | **Rápido** (Rubato FFT) | Igual de fiel, menos batería. | Hace la conversión en bloques con matemática rápida. Suena igual de limpio y usa menos procesador. |
+| `RUBATO_SINC` | **Flexible** (Rubato Sinc) | Para pruebas; gasta más batería. | Puede ajustar la velocidad sobre la marcha; es la base para cambiar velocidad y tono en el futuro. Hoy no aporta nada al oído y usa más procesador. |
+
+Tiempo de remuestreo medido en la PC (30 s de audio, `cargo test --release`; en el teléfono
+será más lento, pero en la misma proporción):
+
+| | SoXR muy alta | Rubato FFT | Rubato Sinc (256) |
+|---|---|---|---|
+| 44.1 → 48 kHz | 55 ms (546× tiempo real) | 23 ms (1317×) | 268 ms (112×) |
+| 96 → 48 kHz | 17 ms (797×) | 13 ms (1029×) | 120 ms (115×) |
+
+Título de la opción: **«Conversión de frecuencia»** · ayuda: *«Tu música y tu teléfono no
+siempre usan la misma frecuencia. Nepantla la convierte antes de que suene.»*
+
+---
+
+## #3 · Los cambios de remuestreo se oyen al instante
+
+Cambiar remuestreador, calidad, fase o filtro empinado de SoXR se aplica **a la canción que
+suena**, sin esperar a la siguiente.
+
+### Funciones
+
+| Qué | Dónde | Notas |
+|---|---|---|
+| Cambiar la configuración | `AjustesAudio.cambiarRemuestreo(config)` | Igual que antes: la interfaz no hace nada más. Si `config` es igual a la actual no pasa nada |
+| Aviso al reproductor | `AjustesAudio.alCambiarRemuestreo` | Lo registra `ReproductorNepantla`; la interfaz no lo toca |
+| Reaplicar (general) | `ReproductorNepantla.reaplicarConfiguracion(motivo)` | Agrupa cambios seguidos: reabre **una vez, 300 ms después del último** (`REAPLICAR_ESPERA_MS`) |
+| Motor | `MotorNepantla.cerrarParaReabrir(sesion)` y `reproducirUri(…, fundidoEntrada = true)` | Core: `Sesion::apagar_para_reabrir`, `Sesion::entrar_con_fundido` |
+
+ReplayGain, margen y limitador siguen con su reinicio de antes (`reiniciarActual`, sin fundidos
+ni agrupación); pasarlos a `reaplicarConfiguracion` es un cambio de una línea si se quiere.
+
+### Qué pasa al reaplicar
+
+1. Core apaga lo que suena con el **fundido de salida** de una búsqueda (8 ms), tira el resto
+   del búfer y ya no vuelve a sonar nada en esa sesión. Devuelve la posición exacta (contando
+   el fundido) y la pista que se oye.
+2. La sesión se cierra; su flujo de AAudio queda estacionado.
+3. La sesión nueva (configuración nueva) abre la misma canción en esa posición, **reutiliza el
+   flujo de AAudio** si la frecuencia, formato y dispositivo no cambian (con plan, cambiar de
+   remuestreador nunca cambia la frecuencia) y entra con el **fundido de entrada** (8 ms).
+4. La canción precargada para gapless se pierde con la sesión vieja y se vuelve a pedir: se
+   prepara con la configuración nueva.
+
+| Situación | Resultado |
+|---|---|
+| Sonando | Fundido de salida → fundido de entrada en la misma posición. Media3 pasa por `STATE_BUFFERING` unos ms (ver #1) |
+| En pausa | Se reabre en la misma posición y **sigue en pausa** (sin fundidos: nada suena). Al reanudar, suena exacto desde ahí |
+| Arrancando (aún no sonaba) | Se vuelve a pedir la canción con la configuración nueva |
+| Sin sesión (cola restaurada sin tocar play, fin de la cola, detenido) | Nada; la siguiente canción que empiece ya la usa |
+| Llega un salto, búsqueda o stop mientras se reabre | Manda esa orden; la reapertura se descarta |
+| Búsqueda aún sin confirmar | Se reabre en la posición pedida |
+| Ya se oía la siguiente (gapless) y el sondeo no lo notaba | El índice avanza y se reabre la que se oye |
+
+**No cambian:** la cola, el índice, `playWhenReady` ni la posición (la guardada sigue siendo la
+misma canción y posición).
+
+### Estado observable
+
+- Media3: `STATE_BUFFERING` breve; `currentMediaItemIndex` y la posición no cambian.
+- Diagnóstico de la app: `CONFIGURACION_REAPLICADA` (origen USUARIO) con `motivos`, `accion`
+  (`REABRIR`, `VOLVER_A_PEDIR` o `NADA`), `posicion_ms`, `en_pausa` y el `remuestreo` nuevo.
+- Motor: `SALIDA_APAGADA_PARA_REABRIR` (sesión vieja: posición, pista, si sonaba) y
+  `ENTRADA_CON_FUNDIDO` (sesión nueva). La salida dice `reutilizado: true` cuando se reutilizó
+  el flujo de AAudio.
+
+### Verificado (pruebas de cadena en la PC)
+
+- Sin clic en el punto de reinicio (SoXR → Rubato FFT, Rubato Sinc y SoXR alta): lo de antes y
+  lo de después pegados no saltan más que el propio seno. Sin el fundido de entrada la prueba
+  falla.
+- Posición continua: lo que sonó en la sesión vieja cuadra al ms con donde empieza la nueva, y
+  la nueva es exactamente la pista convertida desde ahí.
+- En pausa: no suena nada, queda en pausa, al reanudar es exacto y sin fundido.
+- Canción precargada: la nueva sesión la prepara con el remuestreador nuevo y el paso es gapless.
+- Cambios rápidos: apagar antes de sonar o dos veces no espera ni falla; varias reaperturas
+  seguidas terminan sonando con la última configuración.
+
+**Fuera de este bloque:** el salto de Rubato Sinc en gapless entre frecuencias (#2) se
+resuelve con el crossfade.
+
+---
+
+## #4 · Motor: salida float, procesado en 64 bits, niveles de Sinc
+
+Sin pantalla. Prepara lo que mostrarán los modos de salida (#5 y #6).
+
+### Formato de salida: el del mezclador de Android
+
+Regla (`docs/Propuesta-ModosSalida-0.13.0.md`): Core entrega en el formato del mezclador.
+
+| Mezclador | Core entrega | Dither |
+|---|---|---|
+| 16 bits | Entero 16 (`AAUDIO_FORMAT_PCM_I16`) | TPDF (salvo archivo de 16 bits sin procesar: exacto) |
+| Float o 32 bits, o sin perfil medido | **Float 32** (`AAUDIO_FORMAT_PCM_FLOAT`) | No |
+
+Android no publica el formato de su mezclador. Lo decide `ReglaSalida.mezcladorDe16Bits(modelo,
+rom)` con lo **medido con la Sonda**:
+
+- **LG G8 con LineageOS** (`Build.MODEL` empieza por `LM-G820` y `Build.DISPLAY` contiene
+  `lineage`): mezclador de 16 bits → **entero 16 con dither**. Es el único caso especial.
+- **Todos los demás** (Moto Edge 60 Fusion incluido, mezclador de 32 bits): **float 32**. El G8
+  con otra ROM no se midió y sigue esta regla.
+
+Antes de 0.15.0 la salida era siempre entero de 32. El plan nuevo lleva `bits_16` y `flotante`;
+un plan sin `flotante` (app anterior) sigue en entero de 32.
+
+**Para la interfaz:**
+- `ReglaSalida.Plan.formato`: «Float 32», «Entero 16 con dither TPDF» o «Entero 32» (lo pedido).
+- Lo que **AAudio aceptó**: `ruta_salida.formato` de la foto del motor (`FLOTANTE_32`,
+  `ENTERO_16`, `ENTERO_32`). Si AAudio no acepta el formato pedido, la sesión falla con
+  `FORMATO_SALIDA_NO_ACEPTADO` (no hay vuelta atrás silenciosa).
+- Lo que hace **el mezclador** con eso (16 o 32 bits) **no se puede verificar** sin Shizuku o root:
+  es «detectado» (perfil de la Sonda), nunca «medido».
+- `bit_perfecta` (informe) ahora también exige que el formato guarde exactas las muestras del
+  archivo: float 32 guarda enteros de hasta 24 bits y float 32; **un archivo de enteros de 32 bits
+  ya no es bit-perfect con salida float** (`exacta_en_formato`).
+
+### Procesado interno a 64 bits: dónde sí y dónde no
+
+Revisado en el código antes de que la interfaz lo afirme:
+
+| Etapa | Precisión |
+|---|---|
+| Decodificación → PCM interno | f64. Enteros de 8–32 bits y float 32 pasan **exactos** |
+| Códecs con pérdida (MP3, AAC, Vorbis, Opus) | ⚠ el códec entrega **float 32** (Symphonia, libopus); de ahí a f64 es exacto. La fuente tiene 24 bits de mantisa |
+| ReplayGain, margen, downmix, mono → estéreo | f64 |
+| DSD → PCM (FIR de diezmado) | f64 |
+| Ecualizador (biquads, rampas, fundidos, preamp adaptativo) | f64 |
+| Rubato FFT y Rubato Sinc | f64 (`Resampler<f64>`) |
+| **SoXR Muy alta** | f64 (motor `cr64`, doble precisión) |
+| ⚠ **SoXR Alta** (y Media, Baja, Rápida) | **f32 por dentro** (motor `cr32` de libsoxr), aunque recibe y entrega f64. Medido: 132 dB de SNR (Muy alta: 187 dB) |
+| Limitador suave | f64 |
+| Dither TPDF y cuantización final | f64 → formato de salida |
+| Búfer hacia la salida | El formato de salida (entero 32, entero 16, o los bits de float 32) |
+
+Conclusión: «Procesado interno a 64 bits» es cierto **salvo con SoXR Alta** (o inferiores). Con
+Automático (SoXR Muy alta) es cierto. Si la interfaz lo muestra, que dependa del remuestreador y
+nivel: SoXR Alta → «32 bits en el remuestreo».
+
+### ReplayGain, margen y limitador al instante
+
+Pasan por `reaplicarConfiguracion()` (#3): se oyen ya en la canción que suena, con fundidos, y
+cambios seguidos (arrastrar el control del margen) reabren una sola vez. Motivo en el
+diagnóstico: `AJUSTE_GANANCIA`.
+
+### Rubato Sinc: los mismos niveles que SoXR
+
+| Nivel | Interpolación | Puntos | Peor caso medido (15 kHz, 44.1 → 48) | Comparable a |
+|---|---|---|---|---|
+| Alta | cuadrática | 256 | 139.5 dB | SoXR Alta: 133 dB |
+| Muy alta (predeterminado) | cúbica | 256 | 183.6 dB | SoXR Muy alta: 189 dB |
+
+- 256 puntos siempre (Automático y Manual). **512 solo en Avanzado** (#6).
+- Por qué el nivel no cambia la longitud: con 128 puntos el filtro ya cae 0.9 dB a 20 kHz y el
+  alias de 25 kHz (96 → 48 kHz) queda en −64 dB; con 256 es plano hasta 20 kHz y −104 dB; con 512,
+  −172 dB. La longitud es la pendiente del filtro; la interpolación, la precisión.
+- `ConfigRemuestreo.calidad` vale para SoXR y para Sinc; `remuestreoParaElPlan` lo deja en Alta o
+  Muy alta y fija 256 puntos. El motor acepta `{"tipo":"RUBATO_SINC","longitud":256,"calidad":"ALTA"}`;
+  sin `calidad`, Muy alta (lo de antes).
+- Rubato FFT no tiene niveles (un solo ajuste, ~196 dB a 1 kHz).
+
+---
+
+## #4.1 · Respaldo de formato y la siguiente que no llega a tiempo
+
+### Si Android rechaza el formato
+
+Core ya no falla si AAudio no abre el formato del plan: prueba la cadena **float → entero 32 →
+entero 16** (cada uno en FAST y sin FAST) y **solo falla si ninguno abre** (`FLUJO_NO_ABIERTO`
+o `FORMATO_SALIDA_NO_ACEPTADO`, como antes).
+
+| Pedido | Se intenta |
+|---|---|
+| Float 32 | float → entero 32 → entero 16 |
+| Entero 32 | entero 32 → entero 16 |
+| Entero 16 (G8) | entero 16 |
+
+- Evento **`FORMATO_SALIDA_DEGRADADO`** (advertencia, módulo Salida) con `pedido`, `entregado` y
+  `rechazos` (formato, código y mensaje de cada uno que no abrió).
+- La pista se reconfigura antes de escribir nada: cuantización, dither (con 16 bits),
+  «bit-perfect» y el último paso de su lista de conversiones dicen el formato real.
+- Las pistas siguientes de la misma sesión ya usan el de respaldo (gapless intacto). Cada sesión
+  nueva vuelve a intentar el del plan; en un teléfono que rechazara float, eso cuesta un intento
+  fallido al empezar cada canción y que el flujo estacionado no se reutilice (en la práctica
+  AAudio acepta float desde Android 8; es una red de seguridad).
+- Para el panel (#5): **lo entregado** es `ruta_salida.formato` (lo que AAudio aceptó), no el
+  plan. Si difiere del plan, mostrar el aviso.
+
+### La siguiente canción que no llega a tiempo
+
+Tiempo de preparar la siguiente (abrir, decodificar y remuestrear su primer tramo de 1.5 s),
+**release en la PC** (tabla `tabla_preparacion`, también en el resumen de cada CI):
+
+| Remuestreador | 44.1 kHz | 96 kHz |
+|---|---|---|
+| SoXR Muy alta | 3 ms | 3 ms |
+| SoXR Alta | 2 ms | 2 ms |
+| Rubato FFT | 1 ms | 2 ms |
+| Rubato Sinc Alta | 13 ms | 12 ms |
+| Rubato Sinc Muy alta | 15 ms | 15 ms |
+| Rubato Sinc 512 | 28 ms | 28 ms |
+
+(WAV; FLAC o APE suman su decodificación.) **En el teléfono** el dato real está en cada
+transición: evento `PREPARACION_PISTA_COMPLETADA`, campo `ms_preparacion`.
+
+Qué pasa si no llega a tiempo (prueba `si_la_siguiente_no_llega_a_tiempo_hay_un_hueco_y_nada_se_pierde`):
+
+1. La actual suena completa.
+2. Con el búfer casi vacío (¼ de su capacidad o la mitad del objetivo), la cola de su
+   remuestreador se entrega ya (`REMUESTREO_VACIADO`): esa frontera deja de ser continua.
+3. Si el búfer se vacía antes de que llegue, hay un **hueco de silencio**, contado como corte
+   (`subdesbordamientos_motor`).
+4. Cuando llega, suena completa en la misma salida. No se pierde ni se repite ninguna muestra.
+5. Si tarda más de 10 s: `TRANSICION_FALLIDA`, la sesión termina y la app abre la siguiente
+   en una sesión nueva (sin gapless).
+
+Además del tiempo de preparación, la app pide la siguiente cuando ve la sesión viva (primer
+sondeo, ~250 ms después de empezar). Con canciones de menos de ~1 s puede haber hueco con
+cualquier remuestreador. Desde ~2 s no debería haberlo ni con Sinc de 512 puntos (estimado:
+supone el teléfono hasta ~5 veces más lento que la PC; confirmar con `ms_preparacion`).
+
+---
+
+## #4.2 · Botón «Avanzado» de Ajustes habilitado (temporal)
+
+El selector «Simple · Avanzado» de la pantalla principal de Ajustes ya funciona y se guarda
+(`AjustesAudio.ajustesAvanzados`, `cambiarAjustesAvanzados(valor)`; preferencia
+`ajustes_avanzados`). Es **temporal**: lo reemplazan los modos Automático / Manual / Avanzado
+de #5 y #6. No es `AjustesAudio.modoAvanzado` (ese decide la píldora del reproductor).
+
+Qué muestra hoy, en Sonido → Remuestreo:
+
+| | Simple | Avanzado |
+|---|---|---|
+| Remuestreador (SoXR, Rubato FFT, Rubato Sinc) | Sí | Sí |
+| Calidad Alta / Muy alta | SoXR y **Rubato Sinc** | SoXR y Rubato Sinc |
+| Fase y filtro empinado | SoXR | SoXR |
+| **Longitud del filtro de Sinc** (64, 128, 256, 512) | No (256) | **Sí** |
+
+- La longitud elegida se guarda (`remuestreo_longitud_sinc`); `remuestreoParaElPlan(config,
+  avanzado)` solo la respeta en Avanzado. Al volver a Simple, Sinc vuelve a 256 puntos y se
+  reaplica en la canción que suena.
+- Todo cambio se aplica al instante (`reaplicarConfiguracion`, #3).
+
+---
+
+## #5 · Modos de salida y pestaña «Audio»
+
+Pestaña nueva **Ajustes → Audio** (`PestanaAudio.kt`), funcional y **temporal, sin diseño**. El
+remuestreo sale de Ajustes → Sonido y la fila temporal de #2 desaparece.
+
+### Modo de salida
+
+`AjustesAudio.modoAudio` (`ModoAudio`: `AUTOMATICO`, `MANUAL`, `AVANZADO`), cambio con
+`AjustesAudio.cambiarModoAudio(modo)`; preferencia `modo_audio`. **Predeterminado: Automático.**
+(Quien había activado la vista Avanzado temporal de #4.2 entra en Avanzado.)
+
+| Modo | Remuestreo que usa el motor (`remuestreoDelModo`) | Qué se elige |
+|---|---|---|
+| Automático | SoXR Muy alta, fase lineal (`REMUESTREO_PREDETERMINADO`) | Nada |
+| Manual | El elegido: SoXR, Rubato FFT o Rubato Sinc, nivel Alto o Muy alto. Fase lineal, sin filtro empinado, Sinc a 256 puntos | Remuestreador y nivel |
+| Avanzado | Todo lo elegido (fase, filtro empinado, Sinc 64–512) | Lo de Manual + lo de #6 |
+
+- Lo elegido (`AjustesAudio.remuestreoElegido`, `cambiarRemuestreo(config)`) se conserva al
+  pasar a Automático; `AjustesAudio.remuestreo` es lo que usa el motor.
+- Todo cambio de modo o de elección que cambie lo que usa el motor se oye ya
+  (`reaplicarConfiguracion`, #3). Cambiar algo en Automático no cambia nada de lo que suena.
+- El selector **«Simple · Avanzado»** de la pantalla principal de Ajustes queda como atajo:
+  Avanzado = modo Avanzado; Simple desde Avanzado = Manual.
+- Los niveles Preciso / Natural / Ligero **no** están (esperan las pruebas de batería).
+
+### Cambio de nombre: `modoAvanzado` → `pildoraMuestraRuta`
+
+`AjustesAudio.modoAvanzado` chocaba con el modo Avanzado. Ahora es
+**`AjustesAudio.pildoraMuestraRuta`** (y `cambiarPildoraMuestraRuta(valor)`): la píldora del
+reproductor muestra la ruta de salida en vez del formato del archivo. Misma preferencia
+(`audioAvanzado`), así que no se pierde lo guardado. En Ajustes → Salidas la fila se llama «Ruta
+de salida en el reproductor».
+
+### La cadena real: `RutaSalidaActual.cadena`
+
+El motor manda en cada sondeo el objeto **`cadena`** (`Sesion::cadena`, también en la foto
+completa), y la app lo deja en `RutaSalidaActual.cadena` (`CadenaCore`, estado de Compose):
+
+| Campo | Qué es |
+|---|---|
+| `proceso_bits` | 64 (todo el procesado de Core es f64) |
+| `remuestreo.estado`, `solicitado`, `motor`, `entrada_hz`, `salida_hz` | El remuestreo de la pista que suena |
+| `remuestreo.bits` | **64, o 32 con SoXR por debajo de Muy alta** (lo que diga libsoxr: `cr64`/`cr32`); null si no remuestrea |
+| `fuente.formato_muestra`, `fuente.codec_float32` | Formato del archivo; `codec_float32` = códec con pérdida (llega en float 32) |
+| `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó AAudio** (difieren con el respaldo de #4.1) |
+
+**Resumen** (`textoResumenCadena(modo, cadena)`): cada parte sale de la cadena; si el motor no
+dice algo, esa parte no aparece.
+
+- Automático con SoXR Muy alta, float a 48 kHz: «Procesado interno a 64 bits · Ajustado al
+  dispositivo · Entregando: 32 float, 48 kHz · Remuestrado por SoXR automático Muy alto».
+- Con SoXR Alta: «Procesado interno a 64 bits, remuestreo a 32 bits · … · Remuestrado por SoXR Alto».
+- Con MP3/AAC/Opus se agrega «Fuente en float 32 (códec con pérdida)».
+- Sin remuestreo: «Sin remuestrear (ya está a 48 kHz)».
+
+### Panel «Nepantla Core» → «Salida de audio»
+
+`panelSalida(cadena, mezcladorHz, mezclador16, dispositivo)` → filas (Formato, Frecuencia, Por) y
+avisos. Izquierda: lo que entrega Core (lo aceptó AAudio: verificado). Derecha: lo que reporta
+Android.
+
+| Dato de la derecha | Fuente | Marca |
+|---|---|---|
+| Frecuencia del mezclador | Propiedad y sondeo AAudio (detector) | **detectado** |
+| Formato del mezclador | Solo con perfil medido (G8 con LineageOS: 16 bits) | **detectado**; si no: «No se puede leer sin Shizuku o root» |
+| Dispositivo | `AudioDeviceInfo` (detector) | — |
+
+Avisos: frecuencia distinta («44.1 kHz → 48 kHz: Android reconvierte la frecuencia»), float o 32
+hacia un mezclador de 16 bits («Android reduce los bits sin el dither de Core») y formato
+degradado («Android no aceptó 32 float: Core entrega 32 bits»).
+
+---
+
+## #6 · Modo Avanzado: bits, frecuencia, salida y remuestreador completo
+
+Solo se ve con el modo **Avanzado** (Ajustes → Audio). Nada de esto cambia Automático ni
+Manual (`planDelModo` devuelve el plan del detector tal cual fuera de Avanzado). Interfaz
+funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracion`, motivo
+`AJUSTE_SALIDA` o `AJUSTE_REMUESTREO`).
+
+### Bits del motor — `AjustesAudio.bitsSalida` (`BitsSalida`), `cambiarBitsSalida`
+
+| Opción | Qué entrega Core | Estado |
+|---|---|---|
+| Automático | El formato del mezclador (16 con dither en el G8 con LineageOS, float en los demás) | ✓ |
+| Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
+| 16 bits | Entero 16 con dither TPDF | ✓ |
+| 24 bits | — | **Próximamente** (el motor no entrega I24) |
+| 32 bits | Entero 32 | ✓ |
+| 32 float | Float 32, sin dither | ✓ |
+
+Con los respaldos de #4.1 si Android no abre el formato.
+
+### Frecuencia de muestreo — `AjustesAudio.frecuenciaSalida`, `cambiarFrecuenciaSalida(hz)`
+
+`FRECUENCIA_AUTOMATICA` (0: la del mezclador), `FRECUENCIA_PISTA` (−1) o fija:
+**44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384 kHz** (`FRECUENCIAS_AVANZADO`: todas las que SoXR y
+Rubato convierten).
+
+- **Fija**: Core convierte cada canción a esa frecuencia (gapless entre canciones).
+- **Seguir pista**: sin remuestreo de Core; si cambia entre canciones, la salida se reabre (sin
+  gapless). Remuestreador «Desactivado» obliga a esto.
+- **Si Android no abre la frecuencia pedida**: Core usa la del mezclador (vuelve a configurar la
+  pista y la convierte), evento **`FRECUENCIA_SALIDA_DEGRADADA`** (`pedida`, `entregada`, error),
+  y las canciones siguientes a esa frecuencia ya van ahí sin reintentar. El panel avisa: «Android
+  no abrió 384 kHz: Core entrega a 48 kHz, la del mezclador».
+- Si Android la abre pero su mezclador va a otra, el panel avisa (#5): «96 kHz → 48 kHz: Android
+  reconvierte la frecuencia (detectado)».
+
+### Salida — `BackendSalida`
+
+| Opción | Estado |
+|---|---|
+| AAudio | ✓ la del reproductor |
+| Oboe (cpal) | Existe en el motor, solo en el Laboratorio: **no se ofrece** en el reproductor sin probarlo ahí |
+| AudioTrack | **Próximamente** (no existe en el motor) |
+
+### Remuestreador
+
+`REMUESTREADORES_AVANZADO`: SoXR, Rubato FFT, Rubato Sinc y **Desactivado** (`NINGUNO`).
+
+- SoXR: **todas sus calidades** (Rápida, Baja, Media, Alta, Muy alta; solo Muy alta es de 64
+  bits por dentro, el resumen lo dice), fase (lineal, intermedia, mínima) y filtro empinado.
+- Rubato Sinc: nivel Alto o Muy alto y longitud 64, 128, 256 o 512.
+- Desactivado: la salida sigue la frecuencia de la canción.
+- El motor ya no sube las calidades bajas de SoXR a Muy alta con plan: lo limita la app en
+  Automático y Manual (`remuestreoParaElPlan`).
+
+### Motor
+
+- Plan (`PlanSalida`): `frecuencia_fija`, `frecuencia_pista`, `bits_pista` (además de `bits_16`
+  y `flotante`). `destino_para(frecuencia, mezclador)` y `formato_para(formato_muestra)`.
+- La salida se reabre entre canciones si cambia la frecuencia **o el formato**.
+- `cadena` lleva además `frecuencia_pedida` y el `formato_pedido` de cada pista.
+
+Preferencias: `bits_salida`, `frecuencia_salida`.
