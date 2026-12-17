@@ -250,3 +250,39 @@ object EditorEq {
 
 // Centros del modo gráfico (1000 · 2^k Hz), como Core
 val CENTROS_GRAFICO_EQ: List<Double> = List(BANDAS_GRAFICO_EQ) { 1000.0 * Math.pow(2.0, (it - 5).toDouble()) }
+
+// ---------- Curva de respuesta (0.16.0 #2b) ----------
+// La calcula Core (MotorNepantla.respuestaEcualizador) con los mismos coeficientes que suenan.
+data class CurvaEq(
+    val frecuenciaReferencia: Int,
+    // Frecuencias logarítmicas de 20 Hz a min(20 kHz, 0.49·fs)
+    val frecuenciasHz: List<Double>,
+    // Cada banda activa del modo, por separado (para dibujarlas)
+    val porBandaDb: List<List<Double>>,
+    // La suma de las bandas, sin preamp
+    val bandasDb: List<Double>,
+    val preampDb: Double,
+    val picoDb: Double,
+    // Lo que suena: bandas + preamp; todo 0 si el perfil está apagado o plano (se salta)
+    val totalDb: List<Double>,
+    val suena: Boolean
+) {
+    companion object {
+        private fun lista(a: JSONArray?): List<Double> = a?.let { List(it.length()) { i -> it.optDouble(i) } } ?: emptyList()
+
+        fun desdeJson(j: JSONObject): ResultadoEq<CurvaEq> {
+            j.optJSONObject("error")?.let { return ResultadoEq.error(ErrorEq(it.optString("codigo"), it.optString("mensaje"))) }
+            val por = j.optJSONArray("por_banda_db")
+            return ResultadoEq.ok(CurvaEq(
+                frecuenciaReferencia = j.optInt("frecuencia_referencia"),
+                frecuenciasHz = lista(j.optJSONArray("frecuencias_hz")),
+                porBandaDb = por?.let { List(it.length()) { i -> lista(it.optJSONArray(i)) } } ?: emptyList(),
+                bandasDb = lista(j.optJSONArray("bandas_db")),
+                preampDb = j.optDouble("preamp_db", 0.0),
+                picoDb = j.optDouble("pico_db", 0.0),
+                totalDb = lista(j.optJSONArray("total_db")),
+                suena = j.optBoolean("suena")
+            ))
+        }
+    }
+}

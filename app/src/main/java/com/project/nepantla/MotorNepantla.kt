@@ -173,6 +173,15 @@ object MotorNepantla {
     fun fijarEcualizador(perfil: String): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizador(perfil)) }.getOrNull()
 
+    // 0.16.0 #2b: curva de respuesta de un perfil a la frecuencia de salida (solo análisis: los
+    // mismos coeficientes que suenan). Llamar fuera del hilo principal si son muchos puntos.
+    fun respuestaEcualizador(perfil: String, frecuencia: Int = 48_000, puntos: Int = 256): ResultadoEq<CurvaEq> {
+        if (!disponible) return ResultadoEq.error(ErrorEq("MOTOR_NO_DISPONIBLE", "Nepantla Core no está disponible"))
+        val j = runCatching { JSONObject(nativeRespuestaEcualizador(perfil, frecuencia, puntos)) }.getOrNull()
+            ?: return ResultadoEq.error(ErrorEq("ERROR_INTERNO", "El motor no respondió"))
+        return CurvaEq.desdeJson(j)
+    }
+
     // La pantalla del ecualizador se abrió (true) o se cerró (false): mientras está abierta el motor
     // baja el búfer a 200 ms (400 con APE y DSD) para que un ajuste se oiga pronto. El aviso vale
     // 30 s: renovarlo mientras siga abierta (cada 10 s) y llamar con false al cerrar.
@@ -320,6 +329,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeFijarEcualizador(perfil: String): String
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
+    @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean

@@ -436,6 +436,19 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcuali
     a_java(&mut env, texto)
 }
 
+/// 0.16.0 #2b: curva de respuesta de un perfil (solo análisis, ecualizador::curva_respuesta):
+/// `frecuencia` = la de salida (Hz), `puntos` = 2…2048 (0 = 256). JSON o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeRespuestaEcualizador(
+    mut env: JNIEnv, _yo: JObject, perfil: JString, frecuencia: jint, puntos: jint,
+) -> jstring {
+    let perfil: String = env.get_string(&perfil).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeRespuestaEcualizador",
+        json!({"error": {"codigo": "ERROR_INTERNO", "mensaje": "El motor no pudo calcular la curva"}}).to_string(),
+        || ecualizador::curva_respuesta(&perfil, frecuencia.max(0) as u32, puntos.max(0) as usize).to_string());
+    a_java(&mut env, texto)
+}
+
 /// La pantalla del ecualizador se abrió (true) o se cerró (false): con ella abierta el búfer baja
 /// a 200 ms (400 con APE y DSD) para que un ajuste se oiga pronto. El aviso vale 30 s: la app
 /// lo renueva mientras la pantalla siga abierta; si deja de hacerlo, el búfer vuelve a 1 s.

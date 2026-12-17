@@ -634,3 +634,31 @@ desde la búsqueda a una cola de playlist lleva su propio origen).
    `Colecciones.renombrarLista` / `borrarLista`.
 5. **Migración**: el perfil global de hoy (`AjustesAudio.perfilEcualizador`, texto de la pantalla
    temporal) puede guardarse como perfil «Global» y asignarse con `fijarGlobal` la primera vez.
+
+---
+
+## 0.16.0 #2b · Curva de respuesta del ecualizador
+
+Core calcula la curva con **la misma `respuesta_db` y los mismos coeficientes que suenan** (solo
+análisis: el procesado no cambia). `ecualizador::curva_respuesta` en el motor; JNI
+`nativeRespuestaEcualizador(perfil, frecuencia, puntos)`.
+
+**App**: `MotorNepantla.respuestaEcualizador(perfil = perfilEq.aJson(), frecuencia = 48_000,
+puntos = 256)` → `ResultadoEq<CurvaEq>` (o el error del perfil, o `MOTOR_NO_DISPONIBLE`).
+
+| `CurvaEq` | Qué es |
+|---|---|
+| `frecuenciasHz` | `puntos` frecuencias logarítmicas de 20 Hz a min(20 kHz, 0.49·fs) (2…2048; 0 = 256) |
+| `porBandaDb` | Cada banda activa del modo, por separado (para dibujarlas) |
+| `bandasDb` | La suma de las bandas, sin preamp |
+| `preampDb`, `picoDb` | El preamp que se aplicaría (automático: −pico) y el pico de la suma |
+| `totalDb` | Lo que suena: bandas + preamp; **todo 0** si el perfil está apagado o plano (se salta) |
+| `suena` | false si apagado o plano |
+
+- `frecuencia`: la de salida (la que muestra el panel de Audio, `RutaSalidaActual.cadena`): las
+  bandas por encima de 0.45·fs se acotan igual que al sonar, y la curva lo refleja.
+- Rápida (256 puntos × 16 bandas: decenas de µs en la PC), pero conviene pedirla fuera del hilo
+  principal mientras se arrastra un control.
+
+**Qué falta para la interfaz**: dibujarla (eje de frecuencia logarítmico, ±15 dB) y volver a
+pedirla en cada cambio del perfil (con un pequeño retraso mientras se arrastra).

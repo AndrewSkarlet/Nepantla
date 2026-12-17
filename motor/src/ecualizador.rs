@@ -428,6 +428,50 @@ pub fn pico_db(bandas: &[Banda], fs: f64) -> f64 {
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
+// ---------- Curva de respuesta para la interfaz (0.16.0 #2b) ----------
+
+/// Puntos de la curva: 2 … 2048 (256 si se pide 0)
+pub const CURVA_PUNTOS_MAX: usize = 2048;
+
+/// Curva de respuesta de un perfil a la frecuencia de salida `fs` (solo análisis: usa la misma
+/// `respuesta_db` y los mismos coeficientes que suenan, sin tocar el procesado). `puntos`
+/// frecuencias logarítmicas de 20 Hz a min(20 kHz, 0.49·fs). Por banda (las activas del modo),
+/// la suma de las bandas, el preamp que se aplicaría y lo que suena (`total_db`: 0 si el perfil
+/// está apagado o plano, porque entonces el ecualizador se salta).
+pub fn curva_respuesta(texto: &str, fs: u32, puntos: usize) -> Value {
+    let fs = fs.max(8_000) as f64;
+    let n = if puntos == 0 { 256 } else { puntos.clamp(2, CURVA_PUNTOS_MAX) };
+    let perfil = match leer_perfil(texto) {
+        Ok(p) => p,
+        Err(e) => return e.a_json(),
+    };
+    let (lo, hi) = (FRECUENCIA_MIN_HZ.ln(), FRECUENCIA_MAX_HZ.min(fs * 0.49).ln());
+    let frecuencias: Vec<f64> = (0..n).map(|i| (lo + (hi - lo) * i as f64 / (n - 1) as f64).exp()).collect();
+    let bandas: &[Banda] = perfil.as_ref().map(|p| p.bandas.as_slice()).unwrap_or(&[]);
+    let coefs: Vec<Coef> = bandas.iter().map(|b| Coef::de(b, fs)).collect();
+    let por_banda: Vec<Vec<f64>> = coefs.iter()
+        .map(|c| frecuencias.iter().map(|&f| redondear(a_db(c.magnitud(f, fs)))).collect())
+        .collect();
+    let suma: Vec<f64> = frecuencias.iter()
+        .map(|&f| coefs.iter().map(|c| a_db(c.magnitud(f, fs))).sum::<f64>())
+        .collect();
+    let suena = perfil.as_ref().is_some_and(|p| !p.plano());
+    let preamp = perfil.as_ref().map(|p| p.preamp_db(fs)).unwrap_or(0.0);
+    json!({
+        "frecuencia_referencia": fs as u32,
+        "frecuencias_hz": frecuencias.iter().map(|f| redondear(*f)).collect::<Vec<_>>(),
+        "por_banda_db": por_banda,
+        "bandas_db": suma.iter().map(|d| redondear(*d)).collect::<Vec<_>>(),
+        "preamp_db": redondear(preamp),
+        "pico_db": redondear(pico_db(bandas, fs)),
+        "total_db": suma.iter().map(|d| if suena { redondear(d + preamp) } else { 0.0 }).collect::<Vec<_>>(),
+        "suena": suena,
+        "activo": perfil.as_ref().map(|p| p.activo).unwrap_or(false),
+        "modo": perfil.as_ref().map(|p| p.modo),
+        "bandas": bandas.len(),
+    })
+}
+
 // ---------- Fuente del perfil (lo que manda la app) ----------
 
 /// De dónde lee el ecualizador de la cadena su perfil. En el motor es una sola para todo el
@@ -1002,6 +1046,49 @@ mod pruebas {
 
     /// 0.16.0 #1: los perfiles de ejemplo que también lee la app (PerfilEqTest). Los válidos se
     /// leen; los de error, con el código de su nombre (`error_<CODIGO>_…`).
+    #[test]
+    fn curva_de_respuesta_para_la_interfaz() {
+        let perfil = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[
+            {"tipo":"PICO","frecuencia_hz":1000,"q":1.0,"ganancia_db":6.0},
+            {"tipo":"PASO_ALTO","frecuencia_hz":30,"q":0.7071}]}}"#;
+        let c = curva_respuesta(perfil, 48_000, 129);
+        let f: Vec<f64> = c["frecuencias_hz"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert_eq!(f.len(), 129);
+        assert_eq!(f[0], 20.0);
+        assert!((f[128] - 20_000.0).abs() < 0.5);
+        assert!(f.windows(2).all(|w| w[1] > w[0]));
+        let bandas: Vec<f64> = c["bandas_db"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // La misma respuesta que suena: en 1 kHz, la de respuesta_db con el perfil leído
+        let p = leer_perfil(perfil).unwrap().unwrap();
+        let i = f.iter().position(|x| (*x - 1000.0).abs() / 1000.0 < 0.03).unwrap();
+        assert!((bandas[i] - respuesta_db(&p.bandas, 48_000.0, f[i])).abs() < 0.01);
+        assert!(bandas[i] > 5.5);
+        assert!(bandas[0] < -3.0, "el paso alto corta en 20 Hz: {}", bandas[0]);
+        // Preamp automático: −pico; lo que suena nunca pasa de 0 dB
+        assert!((c["preamp_db"].as_f64().unwrap() + c["pico_db"].as_f64().unwrap()).abs() < 0.01);
+        assert!(c["total_db"].as_array().unwrap().iter().all(|v| v.as_f64().unwrap() <= 0.01));
+        assert_eq!(c["por_banda_db"].as_array().unwrap().len(), 2);
+        assert_eq!(c["suena"], true);
+        // A 44.1 kHz la curva llega a 0.49·fs (no a 20 kHz)
+        let c = curva_respuesta(perfil, 44_100, 10);
+        let ultima = c["frecuencias_hz"].as_array().unwrap().last().unwrap().as_f64().unwrap();
+        assert!((ultima - 20_000.0).abs() < 0.5);
+        let c = curva_respuesta(perfil, 32_000, 10);
+        assert!((c["frecuencias_hz"].as_array().unwrap().last().unwrap().as_f64().unwrap() - 15_680.0).abs() < 0.5);
+        // Apagado: las bandas se dibujan, pero no suena nada
+        let apagado = perfil.replacen("\"version\":1", "\"version\":1,\"activo\":false", 1);
+        let c = curva_respuesta(&apagado, 48_000, 16);
+        assert_eq!(c["suena"], false);
+        assert!(c["total_db"].as_array().unwrap().iter().all(|v| v.as_f64().unwrap() == 0.0));
+        // Sin perfil: plano; perfil inválido: el error de siempre
+        assert_eq!(curva_respuesta("", 48_000, 4)["bandas"], 0);
+        assert_eq!(curva_respuesta("{", 48_000, 4)["error"]["codigo"], "JSON_INVALIDO");
+        // Puntos acotados
+        assert_eq!(curva_respuesta(perfil, 48_000, 1)["frecuencias_hz"].as_array().unwrap().len(), 2);
+        assert_eq!(curva_respuesta(perfil, 48_000, 0)["frecuencias_hz"].as_array().unwrap().len(), 256);
+        assert_eq!(curva_respuesta(perfil, 48_000, 99_999)["frecuencias_hz"].as_array().unwrap().len(), CURVA_PUNTOS_MAX);
+    }
+
     #[test]
     fn archivos_de_ejemplo_de_perfiles() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/ecualizador/perfiles");

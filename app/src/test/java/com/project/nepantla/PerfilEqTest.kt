@@ -113,6 +113,24 @@ class PerfilEqTest {
         assertEquals("FUERA_DE_RANGO", EditorEq.cambiarGrafico(p.copy(modo = ModoEq.GRAFICO), 9, 13.0).errores.single().codigo)
     }
 
+    // 0.16.0 #2b: la curva que manda Core (formato de ecualizador::curva_respuesta)
+    @Test
+    fun lee_la_curva_del_motor() {
+        val j = JSONObject("""{"frecuencia_referencia":48000,"frecuencias_hz":[20.0,1000.0,20000.0],
+            "por_banda_db":[[0.0,6.0,0.0],[-3.0,0.0,0.0]],"bandas_db":[-3.0,6.0,0.0],"preamp_db":-6.0,"pico_db":6.0,
+            "total_db":[-9.0,0.0,-6.0],"suena":true,"activo":true,"modo":"PARAMETRICO","bandas":2}""")
+        val c = CurvaEq.desdeJson(j).valor!!
+        assertEquals(48_000, c.frecuenciaReferencia)
+        assertEquals(listOf(20.0, 1000.0, 20000.0), c.frecuenciasHz)
+        assertEquals(2, c.porBandaDb.size)
+        assertEquals(listOf(-9.0, 0.0, -6.0), c.totalDb)
+        assertEquals(-6.0, c.preampDb, 0.0)
+        assertTrue(c.suena)
+        val e = CurvaEq.desdeJson(JSONObject("""{"error":{"codigo":"FUERA_DE_RANGO","mensaje":"q"}}"""))
+        assertEquals("FUERA_DE_RANGO", e.errores.single().codigo)
+        assertNull(e.valor)
+    }
+
     @Test
     fun ocho_tipos_con_sus_codigos_apo() {
         assertEquals(listOf("PK", "LSC", "HSC", "LPQ", "HPQ", "BP", "NO", "AP"), TipoFiltroEq.entries.map { it.codigoApo })
