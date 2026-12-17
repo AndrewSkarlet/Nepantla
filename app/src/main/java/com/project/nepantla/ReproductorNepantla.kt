@@ -78,6 +78,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private val mezcla = OrdenMezcla<Elemento>()
     private val aleatorio: Boolean get() = mezcla.activa
     private var posicionMs = 0L
+    // Último estado del pipeline del motor para la sesión propia (null = sin sesión). Lo usa
+    // getState() para decidir BUFFERING (0.15.0 #1); se pone en alArrancar y en cada sondeo.
+    private var estadoMotor: String? = null
     // Tras una búsqueda, la posición pedida manda hasta que el motor la confirma
     // (un sondeo puede traer todavía la posición anterior)
     private val sincronizador = SincronizadorPosicion()
@@ -156,7 +159,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Llamar solo desde hiloPlan
     private fun calcularPlan(): ReglaSalida.Plan? =
-        runCatching { DetectorSalida.plan(context) }.getOrNull()
+        runCatching { AjustesAudio.planConAjustes(DetectorSalida.plan(context)) }.getOrNull()
 
     // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
     // Con ecualizador, también el preamp adaptativo recordado para esta canción y este perfil.
@@ -331,8 +334,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 "El hilo principal tardó ${"%.0f".format(java.util.Locale.ROOT, ms)} ms en «$nombre»", OrigenDiag.APLICACION,
                 org.json.JSONObject().put("orden", nombre).put("ms", ms))
         }
-        // Cambiar ReplayGain en Ajustes se oye ya: la canción se reabre donde va
-        AjustesAudio.alCambiarGanancia = { principal.post { if (sesionPropia >= 0 && !liberado) reiniciarActual("AJUSTE_REPLAYGAIN") } }
+        // ReplayGain, margen y limitador (0.15.0 #4): igual que el remuestreo, se oyen ya con
+        // fundidos y agrupando cambios seguidos (p. ej. arrastrar el control del margen)
+        AjustesAudio.alCambiarGanancia = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_GANANCIA") } }
+        // 0.15.0 #3: remuestreador, calidad, fase o filtro de SoXR se oyen ya (agrupados)
+        AjustesAudio.alCambiarRemuestreo = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_REMUESTREO") } }
+        // 0.15.0 #6: bits y frecuencia de salida (Avanzado) cambian el plan: se reabre con el nuevo
+        AjustesAudio.alCambiarSalida = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_SALIDA") } }
     }
 
     // En el hilo principal, con el estado que trajo el hilo de sondeo
@@ -349,12 +357,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             actualizarWakeLock()
             return
         }
+        estadoMotor = e.optString("estado").ifEmpty { null }
         // 1) ¿Lo que se oye ya es otra pista? (transición gapless hecha por el motor)
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
         val nombreSalida = DetectorSalida.nombreEnCache()
-        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida)
+        RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida, e.optJSONObject("cadena"))
         registrarDispositivo(nombreSalida)
         revisarGanancia(e.optJSONObject("ganancia"))
         revisarAdaptativo(e)
@@ -645,6 +654,78 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         principal.post { android.widget.Toast.makeText(context, texto, android.widget.Toast.LENGTH_LONG).show() }
     }
 
+    // ----- Reaplicar la configuración en la canción que suena (0.15.0 #3) -----
+    // Reabre la sesión en la posición actual como una búsqueda: Core apaga lo que suena con el
+    // fundido de salida, la sesión nueva (con la configuración nueva) entra con el de entrada y
+    // reutiliza el flujo de AAudio si la frecuencia no cambia. En pausa sigue en pausa. La cola,
+    // el índice y la posición no cambian; la siguiente precargada se vuelve a pedir (revisarSiguiente
+    // en el sondeo de la sesión nueva) y se prepara con la configuración nueva.
+    // Cambios seguidos (p. ej. tocar varias opciones) se agrupan: se reabre una vez, ~300 ms
+    // después del último.
+    private val agrupador = AgrupadorCambios(REAPLICAR_ESPERA_MS)
+    private val reaplicarAgrupado: Runnable = object : Runnable {
+        override fun run() {
+            val falta = agrupador.faltan(ahora()) ?: return
+            if (falta > 0) principal.postDelayed(this, falta) else reaplicarAhora(agrupador.tomar())
+        }
+    }
+
+    internal fun reaplicarConfiguracion(motivo: String) {
+        if (liberado) return
+        agrupador.pedir(motivo, ahora())
+        principal.removeCallbacks(reaplicarAgrupado)
+        principal.postDelayed(reaplicarAgrupado, REAPLICAR_ESPERA_MS)
+    }
+
+    private fun reaplicarAhora(motivos: List<String>) {
+        if (liberado) return
+        val accion = decidirReaplicacion(lista.isNotEmpty(), preparado, terminado, arrancando, sesionPropia >= 0)
+        val datos = org.json.JSONObject().put("motivos", org.json.JSONArray(motivos)).put("accion", accion.name)
+            .put("posicion_ms", posicionMs).put("en_pausa", !playWhenReady)
+            .put("remuestreo", configRemuestreo().aJson())
+        DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.INFO, "CONFIGURACION_REAPLICADA",
+            when (accion) {
+                Reaplicacion.NADA -> "Configuración nueva: sin sesión abierta, la usará la siguiente canción que empiece"
+                Reaplicacion.VOLVER_A_PEDIR -> "Configuración nueva: la canción aún no sonaba, se vuelve a pedir"
+                Reaplicacion.REABRIR -> "Configuración nueva aplicada a la canción que suena en ${posicionMs} ms" + if (!playWhenReady) " (en pausa)" else ""
+            }, OrigenDiag.USUARIO, datos)
+        when (accion) {
+            Reaplicacion.NADA -> return
+            Reaplicacion.VOLVER_A_PEDIR -> arrancar(posicionMs, fundidoEntrada = true)
+            Reaplicacion.REABRIR -> reabrirSesion()
+        }
+    }
+
+    // Cierra la sesión propia con fundido (en hiloMotor) y, ya con la posición exacta que dio
+    // Core, abre la nueva con fundido de entrada. Si entretanto se pidió otra cosa (saltar,
+    // buscar, detener), esa orden manda y esto no hace nada.
+    private fun reabrirSesion() {
+        val vieja = sesionPropia
+        // Con una búsqueda que Core aún no confirma, la posición buena es la pedida
+        val buscando = sincronizador.pendiente
+        val orden = ordenMotor.incrementAndGet()
+        arrancando = true
+        sesionPropia = -1
+        estadoMotor = null
+        siguientePedido = null
+        tokenSiguienteVigente = 0
+        actualizarWakeLock()
+        invalidateState()
+        enHiloMotor {
+            if (ordenMotor.get() != orden) return@enHiloMotor
+            val r = MotorNepantla.cerrarParaReabrir(vieja)
+            sesionEnMotor = -1
+            principal.post {
+                if (liberado || ordenMotor.get() != orden) return@post
+                // ¿Ya se oía la siguiente (gapless) y el sondeo aún no lo notaba?
+                val oida = r?.optLong("token", 0) ?: 0
+                if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
+                if (!buscando && r != null) posicionMs = r.optLong("posicion_ms", posicionMs)
+                arrancar(posicionMs, fundidoEntrada = true)
+            }
+        }
+    }
+
     // Reinicia la pista actual en la misma posición (sin gapless; caso raro)
     private fun reiniciarActual(motivo: String) {
         DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.INFO, "REINICIO_SESION", "Se reinicia la pista actual ($motivo)",
@@ -694,6 +775,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         ordenMotor.incrementAndGet()
         arrancando = false
         sesionPropia = -1
+        estadoMotor = null
         siguientePedido = null
         tokenSiguienteVigente = 0
         actualizarWakeLock()
@@ -728,7 +810,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // ----- Motor -----
     // Pide la sesión de Core en hiloMotor; el hilo principal solo deja el estado listo
-    private fun arrancar(desdeMs: Long) {
+    // `fundidoEntrada`: reabre la canción que sonaba (reaplicar): entra con fundido si no está en pausa
+    private fun arrancar(desdeMs: Long, fundidoEntrada: Boolean = false) {
         // Sin la librería nativa: ni un intento, ni reintentos
         // en cadena por toda la cola; el reproductor sigue siendo un Player válido, en pausa
         if (!MotorNepantla.disponible) { sinMotor(); return }
@@ -742,7 +825,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // Si la detección está en caché va ya; si no, la sesión arranca (abre el archivo) y lo
         // espera mientras un hilo aparte detecta: la interfaz nunca se bloquea.
         val generacion = PropiedadesAudio.generacion.value
-        val enCache = DetectorSalida.planEnCache()
+        val enCache = DetectorSalida.planEnCache()?.let(AjustesAudio::planConAjustes)
         planSesion = enCache
         generacionPlan = generacion
         enCache?.let { registrarPlan(it) }
@@ -762,7 +845,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             // Con saltos rápidos solo arranca la última pedida (las de en medio ni se abren)
             if (ordenMotor.get() != orden) return@enHiloMotor
             val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO,
-                remuestreo = remuestreo, token = token, plan = plan, ganancia = gan)
+                remuestreo = remuestreo, token = token, plan = plan, ganancia = gan, fundidoEntrada = fundidoEntrada && !pausada)
             val sesion = if (error == null) MotorNepantla.ultimaSesion else -1L
             sesionEnMotor = sesion
             if (error == null) {
@@ -807,6 +890,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         tokenActual = token
         sesionPropia = sesion
+        // Recién abierta: el motor inicializa y llena el búfer hasta el primer sondeo
+        estadoMotor = "INICIALIZANDO"
         actualizarWakeLock()
         // Reproducir o pausar pudo cambiar mientras arrancaba
         MotorNepantla.pausar(!playWhenReady)
@@ -899,12 +984,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 .setIsSeekable(true)
                 .build()
         }
-        val estado = when {
-            lista.isEmpty() -> Player.STATE_IDLE
-            terminado -> Player.STATE_ENDED
-            !preparado -> Player.STATE_IDLE
-            else -> Player.STATE_READY
-        }
+        val estado = estadoReproduccion(
+            hayCola = lista.isNotEmpty(), terminado = terminado, preparado = preparado,
+            arrancando = arrancando, estadoMotor = if (sesionPropia >= 0) estadoMotor else null,
+            busquedaPendiente = sesionPropia >= 0 && sincronizador.pendiente
+        )
         val sonando = playWhenReady && estado == Player.STATE_READY
         return State.Builder()
             .setAvailableCommands(comandos)
@@ -1127,6 +1211,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         liberado = true
         pausaPorFoco.cancelar()
         AjustesAudio.alCambiarGanancia = null
+        AjustesAudio.alCambiarRemuestreo = null
+        AjustesAudio.alCambiarSalida = null
+        principal.removeCallbacks(reaplicarAgrupado)
         hiloPlan.shutdown()
         Sonoridad.cancelar()
         cerrarSesion("LIBERADO")
@@ -1166,4 +1253,68 @@ internal fun intervaloSondeo(sesionPropia: Long, playWhenReady: Boolean, ahorro:
     ahorro -> SONDEO_PAUSA_MS
     playWhenReady -> SONDEO_SONANDO_MS
     else -> SONDEO_PAUSA_MS
+}
+
+// ---------- Estado de reproducción para Media3 (0.15.0 #1) ----------
+// Estados del pipeline del motor que ocurren ANTES de que suene la pista: la sesión se abre,
+// lee, prepara la salida y llena el búfer (medio segundo) antes de empezar a sonar.
+internal val ESTADOS_MOTOR_CARGANDO = setOf(
+    "INICIALIZANDO", "LEYENDO", "DECODIFICANDO", "PROCESANDO", "LLENANDO_BUFER", "INICIANDO_SALIDA"
+)
+
+// Player.STATE_* que ve la interfaz. BUFFERING mientras no hay audio listo:
+//  - la sesión del motor todavía se está abriendo (`arrancando`: empezar, saltar de canción);
+//  - el motor está en un estado de carga (ESTADOS_MOTOR_CARGANDO);
+//  - hay una búsqueda pedida que el motor aún no confirma (seek: rellena el búfer en la
+//    posición nueva sin cambiar de estado, así que se detecta por la posición pendiente).
+// Sin sesión (cola restaurada, pausada) sigue siendo READY: no se está cargando nada.
+internal fun estadoReproduccion(
+    hayCola: Boolean, terminado: Boolean, preparado: Boolean,
+    arrancando: Boolean, estadoMotor: String?, busquedaPendiente: Boolean
+): Int = when {
+    !hayCola -> Player.STATE_IDLE
+    terminado -> Player.STATE_ENDED
+    !preparado -> Player.STATE_IDLE
+    arrancando || busquedaPendiente || estadoMotor in ESTADOS_MOTOR_CARGANDO -> Player.STATE_BUFFERING
+    else -> Player.STATE_READY
+}
+
+// «Está sonando o va a sonar en cuanto cargue»: lo que el botón play/pausa debe mostrar. Con
+// BUFFERING `isPlaying` es false aunque el usuario ya pidió reproducir.
+internal fun sonandoOCargando(isPlaying: Boolean, playWhenReady: Boolean, playbackState: Int): Boolean =
+    isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)
+
+// ---------- Reaplicar la configuración (0.15.0 #3) ----------
+// Espera tras el último cambio antes de reabrir: tocar varias opciones seguidas reabre una vez
+internal const val REAPLICAR_ESPERA_MS = 300L
+
+internal enum class Reaplicacion { NADA, VOLVER_A_PEDIR, REABRIR }
+
+// Qué hacer con un cambio de configuración: sin cola, sin preparar o terminada, nada (la siguiente
+// canción que empiece ya la usa); si la sesión aún arranca, volver a pedirla; si hay sesión, reabrirla
+internal fun decidirReaplicacion(hayCola: Boolean, preparado: Boolean, terminado: Boolean, arrancando: Boolean, haySesion: Boolean): Reaplicacion = when {
+    !hayCola || !preparado || terminado -> Reaplicacion.NADA
+    arrancando -> Reaplicacion.VOLVER_A_PEDIR
+    haySesion -> Reaplicacion.REABRIR
+    else -> Reaplicacion.NADA
+}
+
+// Agrupa cambios seguidos: se aplican `esperaMs` después del último, todos juntos
+internal class AgrupadorCambios(private val esperaMs: Long) {
+    private var ultimo = -1L
+    private val motivos = linkedSetOf<String>()
+
+    fun pedir(motivo: String, ahora: Long) {
+        ultimo = ahora
+        motivos += motivo
+    }
+
+    // ms que faltan para aplicar (0 = ya); null = nada pendiente
+    fun faltan(ahora: Long): Long? = if (ultimo < 0) null else (ultimo + esperaMs - ahora).coerceAtLeast(0)
+
+    // Lo pendiente (y queda vacío)
+    fun tomar(): List<String> {
+        ultimo = -1
+        return motivos.toList().also { motivos.clear() }
+    }
 }

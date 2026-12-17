@@ -312,6 +312,29 @@ pub fn cuantizar_i32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, 
     (saturadas, pico, cuadrados)
 }
 
+/// 0.15.0 #4: conversión final a float de 32 bits (salida AAudio PCM_FLOAT, sin dither). El
+/// búfer lleva i32: aquí van los BITS del f32 (`f32::to_bits`), que el callback reinterpreta.
+/// No se recorta: el float admite pasar de escala completa y Android decide (se cuentan igual).
+pub fn cuantizar_f32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64, f64) {
+    salida.clear();
+    salida.reserve(entrada.len());
+    let mut saturadas = 0u64;
+    let mut pico = 0f64;
+    let mut cuadrados = 0f64;
+    for &v in entrada {
+        let a = v.abs();
+        if a > pico {
+            pico = a;
+        }
+        if a > 1.0 {
+            saturadas += 1;
+        }
+        cuadrados += v * v;
+        salida.push((v as f32).to_bits() as i32);
+    }
+    (saturadas, pico, cuadrados)
+}
+
 /// Dither TPDF para pasar a 16 bits (perfil eficiente): ruido triangular de ±1 LSB (dos
 /// uniformes de ±½ LSB), de modo que el error de cuantización no depende de la señal (sin
 /// distorsión en señales bajas, solo un piso de ruido plano ~−98 dBFS). Generador xorshift:

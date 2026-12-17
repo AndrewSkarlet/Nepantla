@@ -180,8 +180,8 @@ cambia el texto de la píldora (`:335-341`, `PantallaAjustes.kt:400-401`). Al cr
 | Remuestreador | Motor | Ruta AAudio (reproductor) | Laboratorio | Evidencia |
 |---|---|---|---|---|
 | SoXR (libsoxr con parches; calidad, fase, filtro empinado) | Sí | **Sí**, el único | Sí | `remuestreo.rs:5-6`, `:125-130`; `build.rs`; `docs/Parches-libsoxr.md` [V] |
-| Rubato FFT | Sí | **No** (con plan se cambia por SoXR) | Solo con cpal | `remuestreo.rs:128`; `sesion.rs:2387-2392`; `Laboratorio.kt:153-156` [V] |
-| Rubato Sinc | Sí | **No** | Solo con cpal | `remuestreo.rs:129` [V] |
+| Rubato FFT | Sí | **Sí** desde 0.15.0 #2 (antes con plan se cambiaba por SoXR) | Sí | `remuestreo.rs:128`; `sesion.rs:2387-2392`; `Laboratorio.kt:153-156` [V] |
+| Rubato Sinc | Sí | **Sí** desde 0.15.0 #2 | Sí | `remuestreo.rs:129` [V] |
 | Ninguno | Sí (`decidir`) | Solo si el plan no llega y en Ajustes no hay SoXR, y la app siempre manda SoXR | Solo con cpal | `remuestreo.rs:110-119`; `sesion.rs:2314-2333` [V] |
 
 Detalle [V]: en el Laboratorio con AAudio, lo que se elija en "Remuestreo" (`Laboratorio.kt:267-272`;

@@ -173,15 +173,24 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
         let parar = Arc::new(AtomicBool::new(false));
         let pausada = Arc::new(AtomicBool::new(false));
         let (parar_h, reg_h, pausada_h) = (parar.clone(), reg.clone(), pausada.clone());
+        // Como el callback de AAudio: con float (0.15.0 #4) el búfer lleva bits de f32 y se
+        // llena como F32Crudo (el fundido escala floats); lo consumido se guarda en esos bits
+        let flotante = p.formato == crate::salida::codigos::FORMATO_FLOTANTE;
         let hilo = std::thread::spawn(move || {
             let mut d = vec![0i32; 480 * 2];
+            let mut f = vec![crate::salida::F32Crudo(0.0); 480 * 2];
             while !parar_h.load(Relaxed) {
                 if pausada_h.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(2));
                     continue;
                 }
                 let antes = comp.posicion_frames.load(Relaxed);
-                llenar(&mut d, &mut cons, &comp);
+                if flotante {
+                    llenar(&mut f, &mut cons, &comp);
+                    for (x, y) in d.iter_mut().zip(&f) { *x = y.0.to_bits() as i32; }
+                } else {
+                    llenar(&mut d, &mut cons, &comp);
+                }
                 let leidos = (comp.posicion_frames.load(Relaxed) - antes) as usize;
                 if leidos > 0 {
                     reg_h.lock().unwrap()[indice].consumido.extend_from_slice(&d[..leidos * 2]);
@@ -194,6 +203,8 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
             backend: "SIMULADA".into(),
             frecuencia_solicitada: Some(p.frecuencia),
             frecuencia_aceptada: Some(p.frecuencia),
+            formato_solicitado: Some(crate::salida::codigos::texto_formato(p.formato)),
+            formato_aceptado: Some(crate::salida::codigos::texto_formato(p.formato)),
             modo_compartido: Some("COMPARTIDO".into()),
             ..Default::default()
         };
@@ -780,7 +791,7 @@ use crate::salida::plan::PlanSalida;
 
 /// El mezclador a 48 kHz (el de los dos teléfonos medidos)
 fn plan_mezclador() -> PlanSalida {
-    PlanSalida { mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), dispositivo_id: Some(2), bits_16: false }
+    PlanSalida { mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), dispositivo_id: Some(2), ..Default::default() }
 }
 
 /// El mezclador a otra frecuencia: p. ej. 96 kHz, un DAC USB que sigue la tasa (como el del
@@ -2170,4 +2181,807 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     let previo = s.foto()["remuestreo"]["pico_previo_dbfs"].as_f64().unwrap();
     assert!(previo <= crate::limitador::TECHO_DBFS + 1e-6, "{previo}");
     assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
+}
+
+// ---------- Remuestreador elegido con plan (0.15.0 #2) ----------
+// Antes, con plan, el motor cambiaba cualquier petición por SoXR. Ahora Rubato FFT y Rubato
+// Sinc suenan en la ruta AAudio; "Ninguno" sigue siendo SoXR muy alta (el predeterminado).
+
+const RUBATO_FFT: Remuestreador = Remuestreador::RubatoFft;
+const RUBATO_SINC: Remuestreador = Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::MuyAlta };
+const SOXR_ALTA: Remuestreador = Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Minima, empinado: true };
+
+fn con_plan_y(r: Remuestreador) -> Arc<Sesion> {
+    let s = Sesion::nueva(Backend::AAudio, r);
+    s.fijar_plan(Some(plan_mezclador()));
+    s
+}
+
+/// Seno de `hz` a amplitud 0.5 con la fase que sigue tras `desde` frames (para pegar pistas
+/// sin salto de fase: juntas son un seno continuo)
+fn seno(frecuencia: u32, hz: f64, desde: usize, frames: usize) -> Vec<f64> {
+    (desde..desde + frames).map(|i| 0.5 * (2.0 * std::f64::consts::PI * hz * i as f64 / frecuencia as f64).sin()).collect()
+}
+
+/// Salto máximo entre muestras consecutivas del canal izquierdo (fracción de escala completa).
+/// Un clic es un salto mucho mayor que el que permite la señal. Sin el primer y el último
+/// tramo: ahí el seno empieza o termina de golpe (el filtro rebota) y no es una frontera.
+fn salto_maximo(v: &[i32]) -> f64 {
+    let l: Vec<f64> = v.chunks(2).map(|f| f[0] as f64 / 2_147_483_648.0).collect();
+    let (inicio, fin) = (1_000, l.len().saturating_sub(2_000));
+    l[inicio..fin].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max)
+}
+
+#[test]
+fn con_plan_el_remuestreador_es_el_pedido() {
+    use crate::sesion::remuestreador_del_plan;
+    assert_eq!(remuestreador_del_plan(RUBATO_FFT), RUBATO_FFT);
+    assert_eq!(remuestreador_del_plan(RUBATO_SINC), RUBATO_SINC);
+    assert_eq!(remuestreador_del_plan(SOXR_ALTA), SOXR_ALTA);
+    // "Ninguno" pasa a SoXR muy alta (con plan puede hacer falta convertir)
+    assert_eq!(remuestreador_del_plan(Remuestreador::Ninguno), SOXR);
+    // Desde #6 la calidad de SoXR se respeta (Avanzado ofrece todas; la app limita los demás modos)
+    let media = Remuestreador::Soxr { calidad: CalidadSoxr::Media, fase: FaseSoxr::Minima, empinado: true };
+    assert_eq!(remuestreador_del_plan(media), media);
+}
+
+/// Cada remuestreador, con plan, suena exactamente como él mismo convierte la pista sola
+#[test]
+fn con_plan_cada_remuestreador_suena_el_suyo() {
+    for (r, motor) in [(SOXR, "libsoxr"), (SOXR_ALTA, "libsoxr"), (RUBATO_FFT, "rubato 5.1.1 · FFT"), (RUBATO_SINC, "rubato 5.1.1 · Sinc")] {
+        let a = wav(44_100, 30_000, 5, None);
+        let esperado = remuestreado(&decodificado_f64(&a, "wav"), r, 44_100, 48_000);
+        let s = con_plan_y(r);
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        let rem = &s.foto()["remuestreo"];
+        assert_eq!(rem["estado"], "ACTIVO", "{r:?}");
+        assert!(rem["motor"].as_str().unwrap_or("").contains(motor), "{r:?}: {}", rem["motor"]);
+        comparar(&reg.lock().unwrap()[0].consumido, &esperado, &format!("{r:?} con plan"));
+    }
+}
+
+/// Gapless con la misma frecuencia: Rubato pasa de A a B sin vaciarse (continuar_remuestreo).
+/// Lo que suena es A+B convertidos de corrido, como un solo archivo
+#[test]
+fn rubato_misma_frecuencia_sigue_con_el_mismo_remuestreador() {
+    for r in [RUBATO_FFT, RUBATO_SINC] {
+        // A de 3 s: tiempo para preparar B en modo debug (ver rubato_sin_clics_en_las_fronteras)
+        let (a, b) = (wav(44_100, 132_300, 5, None), wav(44_100, 25_000, 9, None));
+        let s = con_plan_y(r);
+        s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"), "{r:?}");
+        let mut juntos = decodificado_f64(&a, "wav");
+        juntos.extend(decodificado_f64(&b, "wav"));
+        let r_ = reg.lock().unwrap();
+        assert_eq!(r_.len(), 1);
+        comparar(&r_[0].consumido, &remuestreado(&juntos, r, 44_100, 48_000), &format!("{r:?}: A+B de corrido"));
+        assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "GAPLESS");
+    }
+}
+
+/// Gapless entre familias (44.1 → 88.2 kHz): A se vacía, B llega con su primer tramo ya
+/// convertido por Rubato en la preparación (tramo previo) y sigue con ese mismo convertidor
+#[test]
+fn rubato_gapless_entre_familias_con_tramo_previo() {
+    for r in [RUBATO_FFT, RUBATO_SINC] {
+        // B más larga que el tramo previo (1.5 s): se usa el tramo y luego sigue convirtiendo
+        let (a, b) = (wav(44_100, 30_000, 5, None), wav(88_200, 200_000, 909, None));
+        let esperado = [
+            remuestreado(&decodificado_f64(&a, "wav"), r, 44_100, 48_000),
+            remuestreado(&decodificado_f64(&b, "wav"), r, 88_200, 48_000),
+        ].concat();
+        let s = con_plan_y(r);
+        s.preparar_siguiente(fuente(2, b, "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let c = codigos(&s);
+        assert!(c.contains(&"TRAMO_PREVIO_USADO"), "{r:?}: no usó el tramo previo");
+        assert!(c.contains(&"REMUESTREO_VACIADO"), "{r:?}: A no se vació");
+        let r_ = reg.lock().unwrap();
+        assert_eq!(r_.len(), 1, "{r:?}: con el mezclador nunca se reabre");
+        comparar(&r_[0].consumido, &esperado, &format!("{r:?}: A (44.1→48) + B (88.2→48)"));
+    }
+}
+
+/// Sin clics en las fronteras: un seno continuo partido en pistas suena continuo. Con la misma
+/// frecuencia el salto máximo es el del seno; entre familias Rubato no es peor que SoXR
+#[test]
+fn rubato_sin_clics_en_las_fronteras() {
+    // Lo que puede saltar un seno de 1 kHz a 0.5 con el margen de −3 dB, a 48 kHz
+    let limite_seno = 0.5 * crate::remuestreo::factor_db(-3.0) * 2.0 * std::f64::consts::PI * 1_000.0 / 48_000.0;
+    let mut entre_familias = Vec::new();
+    for r in [SOXR, RUBATO_FFT, RUBATO_SINC] {
+        // Misma frecuencia: continuar_remuestreo. A dura 3 s (0.6 s en la salida simulada): en
+        // modo debug preparar el primer tramo de B con Sinc tarda; si no llega, el motor vacía A
+        // a propósito (para no cortar) y la frontera deja de ser continua
+        let (a, b) = (wav_24(44_100, &seno(44_100, 1_000.0, 0, 132_300)), wav_24(44_100, &seno(44_100, 1_000.0, 132_300, 30_000)));
+        let s = con_plan_y(r);
+        // B preparada antes de arrancar: que llegue a tiempo no depende de la carga de la PC
+        s.preparar_siguiente(fuente(2, b, "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let salto = salto_maximo(&reg.lock().unwrap()[0].consumido);
+        assert!(salto <= limite_seno * 1.05, "{r:?}: clic en la frontera continua ({salto:.4} > {limite_seno:.4})");
+        // Entre familias: la anterior se vacía y la nueva arranca con su filtro
+        let (a, b) = (wav_24(44_100, &seno(44_100, 1_000.0, 0, 30_000)), wav_24(88_200, &seno(88_200, 1_000.0, 60_000, 60_000)));
+        let s = con_plan_y(r);
+        s.preparar_siguiente(fuente(2, b, "wav"));
+        let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        entre_familias.push((r, salto_maximo(&reg.lock().unwrap()[0].consumido)));
+    }
+    // Entre familias hay un transitorio en la frontera con TODOS (A termina como si siguiera
+    // silencio y B empieza desde silencio: no hay continuar_remuestreo con otra frecuencia).
+    // SoXR ≈ 0.11 y FFT igual. Sinc ≈ 0.27: recorta los bordes en otro punto (el último frame
+    // de A cae a 0.12 y B empieza en 0.35). CASO CONOCIDO (0.15.0 #2), pendiente de decidir;
+    // aquí solo se acota para que no empeore.
+    let soxr = entre_familias[0].1;
+    for (r, salto) in &entre_familias {
+        println!("salto máximo entre familias {r:?}: {salto:.4} (seno: {limite_seno:.4})");
+        let tope = if *r == RUBATO_SINC { 0.30 } else { soxr * 1.25 };
+        assert!(*salto <= tope, "{r:?}: {salto:.4} (tope {tope:.4}; SoXR {soxr:.4})");
+    }
+}
+
+/// Búsqueda sonando con Rubato: el convertidor se rehace en la posición nueva. Lo que suena
+/// después es exactamente la pista convertida desde ahí (sin duplicados ni pérdidas, tras el
+/// fundido de entrada), y el salto en la búsqueda no es peor que con SoXR
+#[test]
+fn rubato_busqueda_sonando_sin_clics() {
+    let pcm = seno(44_100, 1_000.0, 0, 110_250); // 2.5 s
+    let a = wav_24(44_100, &pcm);
+    let desde = 66_150; // 1.5 s
+    let mut saltos = Vec::new();
+    for r in [SOXR, RUBATO_FFT, RUBATO_SINC] {
+        let referencia = remuestreado(&decodificado_f64(&a, "wav")[desde * 2..], r, 44_100, 48_000);
+        let s = con_plan_y(r);
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+        assert!(s.buscar(1_500));
+        esperar(|| s.buscar_ms.load(Relaxed) == decodificador::SIN_BUSQUEDA, "búsqueda atendida");
+        esperar_fin(&s, h);
+        let r_ = reg.lock().unwrap();
+        let total = r_[0].consumido.len();
+        let cola = &r_[0].consumido[total - referencia.len()..];
+        // Tras el fundido (8 ms) es exacto
+        let fundido = 1_000 * 2;
+        comparar(&cola[fundido..], &referencia[fundido..], &format!("{r:?}: desde 1.5 s"));
+        saltos.push((r, salto_maximo(&r_[0].consumido)));
+    }
+    let soxr = saltos[0].1;
+    for (r, salto) in &saltos {
+        println!("salto máximo con búsqueda {r:?}: {salto:.4}");
+        assert!(*salto <= soxr * 1.25 + 1e-3, "{r:?}: {salto:.4} contra SoXR {soxr:.4}");
+    }
+}
+
+// ---------- Reaplicar la configuración sobre la canción que suena (0.15.0 #3) ----------
+// La app cierra la sesión con apagar_para_reabrir (fundido de salida, como una búsqueda) y
+// abre otra con la configuración nueva en esa posición, con fundido de entrada.
+
+fn detener(s: &Arc<Sesion>, h: JoinHandle<()>) {
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+}
+
+/// Como lo hace la app al reaplicar: sesión nueva con su remuestreador, fundido de entrada y
+/// búsqueda a `ms` pedida en cuanto arranca
+fn reabrir(r: Remuestreador, archivo: Vec<u8>, ms: u64, token: u64, pausa: bool) -> (Arc<Sesion>, Registro, JoinHandle<()>) {
+    let s = con_plan_y(r);
+    s.entrar_con_fundido();
+    if pausa {
+        s.compartido.pausa.store(true, Relaxed);
+    }
+    let (reg, h) = arrancar(&s, fuente(token, archivo, "wav"), Some(48_000));
+    if ms > 0 {
+        assert!(s.buscar(ms));
+    }
+    (s, reg, h)
+}
+
+/// Lo que sonó en la sesión nueva coincide con la pista convertida desde `ms` (el decodificador
+/// redondea la posición a un frame): devuelve el frame de inicio que coincide
+fn coincide_desde(consumido: &[i32], pcm: &[f64], r: Remuestreador, ms: u64, saltar: usize) -> usize {
+    let base = (ms * 44_100 / 1000) as usize;
+    for f in base.saturating_sub(1)..=base + 1 {
+        let referencia = remuestreado(&pcm[f * 2..], r, 44_100, 48_000);
+        if consumido.len() == referencia.len() && consumido[saltar..] == referencia[saltar..] {
+            return f;
+        }
+    }
+    panic!("lo que sonó tras reabrir no es la pista desde {ms} ms ({} frames)", consumido.len() / 2);
+}
+
+/// Sonando: sin clic en el punto de reinicio (fundido de salida y de entrada) y la posición
+/// sigue donde iba (lo que sonó en la primera sesión cuadra con donde empieza la segunda)
+#[test]
+fn reaplicar_sonando_sin_clic_y_con_la_posicion_continua() {
+    let limite_seno = 0.5 * crate::remuestreo::factor_db(-3.0) * 2.0 * std::f64::consts::PI * 1_000.0 / 48_000.0;
+    let pcm_mono = seno(44_100, 1_000.0, 0, 176_400); // 4 s
+    let a = wav_24(44_100, &pcm_mono);
+    let pcm = decodificado_f64(&a, "wav");
+    for nuevo in [RUBATO_FFT, RUBATO_SINC, SOXR_ALTA] {
+        let s1 = con_plan_y(SOXR);
+        let (reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar(|| s1.compartido.listo.load(Relaxed), "empieza a sonar");
+        std::thread::sleep(Duration::from_millis(120));
+        let (ms, token) = s1.apagar_para_reabrir();
+        assert_eq!(token, 1);
+        // Después del fundido no vuelve a sonar nada en esta sesión (aunque el hilo siga)
+        let sonado = consumidos(&reg1);
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(consumidos(&reg1), sonado, "{nuevo:?}: sonó algo después de apagar");
+        detener(&s1, h1);
+        assert!(codigos(&s1).contains(&"SALIDA_APAGADA_PARA_REABRIR"));
+        // La posición que se reporta es la de lo que sonó (al ms)
+        let sonado_ms = sonado as f64 * 1000.0 / 48_000.0;
+        assert!((sonado_ms - ms as f64).abs() <= 1.0, "{nuevo:?}: sonó {sonado_ms:.2} ms, reporta {ms}");
+
+        let (s2, reg2, h2) = reabrir(nuevo, a.clone(), ms, token, false);
+        esperar_fin(&s2, h2);
+        assert!(codigos(&s2).contains(&"ENTRADA_CON_FUNDIDO"), "{nuevo:?}: sin fundido de entrada");
+        let r2 = reg2.lock().unwrap();
+        // Tras el fundido (8 ms = 384 frames) es exactamente la pista desde esa posición
+        coincide_desde(&r2[0].consumido, &pcm, nuevo, ms, 400 * 2);
+        // Sin clic: lo de antes y lo de después pegados, salto máximo del seno
+        let juntos = [reg1.lock().unwrap()[0].consumido.clone(), r2[0].consumido.clone()].concat();
+        let salto = salto_maximo(&juntos);
+        assert!(salto <= limite_seno * 1.05, "{nuevo:?}: clic al reabrir ({salto:.4} > {limite_seno:.4})");
+    }
+}
+
+/// En pausa: se aplica sin sonar nada, sigue en pausa y al reanudar suena exacto desde ahí
+#[test]
+fn reaplicar_en_pausa_sigue_en_pausa() {
+    let pcm_mono = seno(44_100, 1_000.0, 0, 132_300); // 3 s
+    let a = wav_24(44_100, &pcm_mono);
+    let pcm = decodificado_f64(&a, "wav");
+    let s1 = con_plan_y(SOXR);
+    let (reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar(|| s1.compartido.listo.load(Relaxed), "empieza a sonar");
+    std::thread::sleep(Duration::from_millis(100));
+    pausar(&s1, true);
+    std::thread::sleep(Duration::from_millis(20));
+    let sonado = consumidos(&reg1);
+    let t = Instant::now();
+    let (ms, token) = s1.apagar_para_reabrir();
+    assert!(t.elapsed() < Duration::from_millis(50), "en pausa no espera al callback");
+    detener(&s1, h1);
+    assert!((sonado as f64 * 1000.0 / 48_000.0 - ms as f64).abs() <= 1.0);
+
+    let (s2, reg2, h2) = reabrir(RUBATO_FFT, a.clone(), ms, token, true);
+    esperar(|| s2.estado() == EstadoPipeline::EnPausa, "la sesión nueva queda en pausa");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(consumidos(&reg2), 0, "no debe sonar nada en pausa");
+    pausar(&s2, false);
+    esperar_fin(&s2, h2);
+    // Como al reanudar una pausa: sin fundido, exacto desde el primer frame
+    assert!(!codigos(&s2).contains(&"ENTRADA_CON_FUNDIDO"));
+    coincide_desde(&reg2.lock().unwrap()[0].consumido, &pcm, RUBATO_FFT, ms, 0);
+}
+
+/// La canción precargada para gapless: la sesión nueva la vuelve a preparar (lo hace la app) y
+/// suena con la configuración nueva; la preparación vieja se pierde con su sesión
+#[test]
+fn reaplicar_vuelve_a_preparar_la_siguiente_con_la_configuracion_nueva() {
+    let a = wav(44_100, 132_300, 5, None); // 3 s
+    let b = wav(88_200, 44_100, 909, None);
+    let s1 = con_plan_y(SOXR);
+    s1.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (_reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar(|| s1.compartido.listo.load(Relaxed), "empieza a sonar");
+    esperar(|| s1.foto()["siguiente"]["estado"] == "LISTA", "B preparada con SoXR");
+    let (ms, token) = s1.apagar_para_reabrir();
+    detener(&s1, h1);
+    assert_eq!(s1.token_actual.load(Relaxed), 1, "B nunca sonó en la sesión vieja");
+
+    let (s2, reg2, h2) = reabrir(RUBATO_SINC, a.clone(), ms, token, false);
+    s2.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    esperar_fin(&s2, h2);
+    assert_eq!(s2.token_actual.load(Relaxed), 2);
+    assert_eq!(s2.transiciones.lock().unwrap()[0]["tipo"], "GAPLESS");
+    let rem = &s2.foto()["remuestreo"];
+    assert!(rem["motor"].as_str().unwrap_or("").contains("Sinc"), "B con el remuestreador nuevo: {}", rem["motor"]);
+    // B completa y exacta con Rubato Sinc al final de lo que sonó
+    let eb = remuestreado(&decodificado_f64(&b, "wav"), RUBATO_SINC, 88_200, 48_000);
+    let r = reg2.lock().unwrap();
+    comparar(&r[0].consumido[r[0].consumido.len() - eb.len()..], &eb, "B con Rubato Sinc");
+}
+
+/// Cambios rápidos: apagar dos veces, o antes de que suene, no espera ni falla; la última
+/// sesión es la que suena
+#[test]
+fn reaplicar_con_cambios_rapidos() {
+    let a = wav_24(44_100, &seno(44_100, 1_000.0, 0, 88_200));
+    let pcm = decodificado_f64(&a, "wav");
+    // Antes de sonar: no hay nada que fundir, posición 0
+    let s1 = con_plan_y(SOXR);
+    s1.compartido.pausa.store(false, Relaxed);
+    let (reg1, h1) = arrancar(&s1, fuente(1, a.clone(), "wav"), Some(48_000));
+    let t = Instant::now();
+    let (ms, _) = s1.apagar_para_reabrir();
+    let (ms2, _) = s1.apagar_para_reabrir();
+    assert!(t.elapsed() < Duration::from_millis(250));
+    assert_eq!(ms, ms2);
+    detener(&s1, h1);
+    // Una sesión que se cerró antes de sonar no sonó (o solo hasta donde reporta)
+    assert!((consumidos(&reg1) as f64 * 1000.0 / 48_000.0 - ms as f64).abs() <= 1.0);
+    // Tres reaperturas seguidas, cada una con otro remuestreador
+    let mut pos = ms;
+    for r in [RUBATO_FFT, RUBATO_SINC] {
+        let (s, _reg, h) = reabrir(r, a.clone(), pos, 1, false);
+        std::thread::sleep(Duration::from_millis(30));
+        pos = s.apagar_para_reabrir().0;
+        detener(&s, h);
+    }
+    let (s, reg, h) = reabrir(SOXR_ALTA, a.clone(), pos, 1, false);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    if pos > 0 {
+        coincide_desde(&reg.lock().unwrap()[0].consumido, &pcm, SOXR_ALTA, pos, 400 * 2);
+    }
+}
+
+// ---------- Salida float (0.15.0 #4) ----------
+// Regla: entregar en el formato del mezclador. Float → float sin dither; 16 bits → 16 con dither.
+
+fn plan_flotante() -> PlanSalida {
+    PlanSalida { flotante: true, ..plan_mezclador() }
+}
+
+/// Lo que consumió una salida float: el búfer lleva los bits del f32
+fn flotantes(consumido: &[i32]) -> Vec<f32> {
+    consumido.iter().map(|&v| f32::from_bits(v as u32)).collect()
+}
+
+/// Lo que produce el remuestreador con margen y limitador, en f64 (antes de cuantizar)
+fn remuestreado_f64(pcm: &[f64], r: Remuestreador, de: u32, a: u32) -> Vec<f64> {
+    let mut c = crate::remuestreo::crear(r, de, a).unwrap().unwrap();
+    let margen = crate::remuestreo::factor_db(crate::remuestreo::MARGEN_PREDETERMINADO_DB);
+    let con_margen: Vec<f64> = pcm.iter().map(|v| v * margen).collect();
+    let mut out = Vec::new();
+    for bloque in con_margen.chunks(4096) {
+        c.procesar(bloque, &mut out).unwrap();
+    }
+    c.vaciar(&mut out).unwrap();
+    let mut l = crate::limitador::Limitador::nuevo(a);
+    let (mut limitado, mut cola) = (Vec::new(), Vec::new());
+    l.procesar(&out, &mut limitado);
+    l.vaciar(&mut cola);
+    limitado.extend_from_slice(&cola);
+    limitado
+}
+
+/// Sin procesar: la salida es float y cada muestra es exactamente la del archivo (16 bits
+/// caben exactos en un float de 32), sin dither; la pista es bit-perfect
+#[test]
+fn con_float_la_salida_va_en_float_sin_dither() {
+    use crate::salida::codigos::FORMATO_FLOTANTE;
+    let a = wav(48_000, 30_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!((r[0].frecuencia, r[0].formato), (48_000, FORMATO_FLOTANTE));
+    let esperado: Vec<f32> = decodificado_f64(&a, "wav").iter().map(|&v| v as f32).collect();
+    assert_eq!(flotantes(&r[0].consumido), esperado, "float exacto, sin dither");
+    let conv = s.foto()["conversiones"].to_string();
+    assert!(conv.contains("Float 32"), "{conv}");
+    assert!(!conv.contains("dither TPDF"), "{conv}");
+    assert!(codigos(&s).contains(&"FORMATO_PCM_ELEGIDO"));
+    assert_eq!(s.informe().bit_perfecta, Some(true));
+}
+
+/// Con remuestreo: lo que sale es lo que da la cadena en f64 pasado a f32 (sin dither, sin
+/// pasar por entero), con cada remuestreador
+#[test]
+fn con_float_y_remuestreo_sale_la_cadena_f64_en_f32() {
+    let a = wav(44_100, 30_000, 5, None);
+    let pcm = decodificado_f64(&a, "wav");
+    for r in [SOXR, RUBATO_FFT, RUBATO_SINC] {
+        let s = Sesion::nueva(Backend::AAudio, r);
+        s.fijar_plan(Some(plan_flotante()));
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let esperado: Vec<f32> = remuestreado_f64(&pcm, r, 44_100, 48_000).iter().map(|&v| v as f32).collect();
+        assert_eq!(flotantes(&reg.lock().unwrap()[0].consumido), esperado, "{r:?}");
+        assert_eq!(s.informe().bit_perfecta, Some(false), "remuestreada no es bit-perfect");
+    }
+}
+
+/// Gapless y búsqueda con float: el fundido de entrada y la continuidad funcionan igual
+#[test]
+fn con_float_el_gapless_y_la_busqueda_siguen_igual() {
+    let (a, b) = (wav(44_100, 30_000, 5, None), wav(44_100, 25_000, 9, None));
+    let s = con_plan(plan_flotante());
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(codigos(&s).contains(&"REMUESTREO_CONTINUO"));
+    let mut juntos = decodificado_f64(&a, "wav");
+    juntos.extend(decodificado_f64(&b, "wav"));
+    let esperado: Vec<f32> = remuestreado_f64(&juntos, SOXR, 44_100, 48_000).iter().map(|&v| v as f32).collect();
+    assert_eq!(flotantes(&reg.lock().unwrap()[0].consumido), esperado, "A+B de corrido en float");
+    // Búsqueda sonando: sin escalones (el fundido escala floats igual que enteros)
+    let pcm = seno(44_100, 1_000.0, 0, 110_250);
+    let c = wav_24(44_100, &pcm);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar(&s, fuente(1, c, "wav"), Some(48_000));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    assert!(s.buscar(1_500));
+    esperar_fin(&s, h);
+    let v: Vec<f64> = flotantes(&reg.lock().unwrap()[0].consumido).chunks(2).map(|f| f[0] as f64).collect();
+    let salto = v[1_000..v.len() - 2_000].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f64::max);
+    let limite_seno = 0.5 * crate::remuestreo::factor_db(-3.0) * 2.0 * std::f64::consts::PI * 1_000.0 / 48_000.0;
+    assert!(salto <= limite_seno * 1.05, "escalón de {salto:.4} con float");
+}
+
+#[test]
+fn exactitud_segun_el_formato_de_salida() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    use crate::sesion::exacta_en_formato as e;
+    // Float de 32: enteros hasta 24 bits, float de 32 y lo que llega de un códec con pérdida
+    assert!(e(Some("ENTERO_16"), Some(16), FORMATO_FLOTANTE));
+    assert!(e(Some("ENTERO_24"), Some(24), FORMATO_FLOTANTE));
+    assert!(e(Some("FLOTANTE_32"), Some(32), FORMATO_FLOTANTE));
+    assert!(e(None, None, FORMATO_FLOTANTE));
+    assert!(!e(Some("ENTERO_32"), Some(32), FORMATO_FLOTANTE));
+    assert!(!e(Some("FLOTANTE_64"), Some(64), FORMATO_FLOTANTE));
+    assert!(!e(None, Some(32), FORMATO_FLOTANTE));
+    // Entero de 16: solo 16 bits o menos
+    assert!(e(Some("ENTERO_16"), Some(16), FORMATO_I16));
+    assert!(e(Some("SIN_SIGNO_8"), Some(8), FORMATO_I16));
+    assert!(!e(Some("ENTERO_24"), Some(24), FORMATO_I16));
+    assert!(!e(None, None, FORMATO_I16));
+    // Entero de 32: como antes
+    assert!(e(Some("ENTERO_32"), Some(32), FORMATO_I32));
+    assert!(!e(Some("FLOTANTE_64"), Some(64), FORMATO_I32));
+}
+
+/// Un archivo de enteros de 32 bits sin procesar ya no es bit-perfect con salida float
+#[test]
+fn entero_32_con_float_no_es_bit_perfect() {
+    let muestras: Vec<f64> = (0..20_000).map(|i| ((i * 7919) % 2001) as f64 / 1000.0 - 1.0).collect();
+    let mut v = Vec::new();
+    let frames = muestras.len() as u32;
+    v.extend_from_slice(b"RIFF");
+    v.extend_from_slice(&(36 + frames * 8).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&48_000u32.to_le_bytes());
+    v.extend_from_slice(&(48_000u32 * 8).to_le_bytes());
+    v.extend_from_slice(&8u16.to_le_bytes());
+    v.extend_from_slice(&32u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(frames * 8).to_le_bytes());
+    for x in &muestras {
+        let n = (x * 2_147_483_000.0) as i32 | 1;
+        v.extend_from_slice(&n.to_le_bytes());
+        v.extend_from_slice(&n.to_le_bytes());
+    }
+    let s = con_plan(plan_flotante());
+    let (_reg, h) = arrancar(&s, fuente(1, v.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.informe().bit_perfecta, Some(false));
+    // Con entero de 32 sí lo es
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(1, v, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.informe().bit_perfecta, Some(true));
+}
+
+// ---------- Respaldo de formato (0.15.0 #4.1) ----------
+// Si Android rechaza el formato del plan: float → entero 32 → entero 16, con un evento. Solo
+// falla si ninguno abre.
+
+/// Android rechaza float: suena en entero de 32, exacto, y lo dice el diagnóstico
+#[test]
+fn si_android_rechaza_float_se_entrega_en_entero_32() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I32};
+    let a = wav(48_000, 20_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), |p| p.formato == FORMATO_FLOTANTE);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].formato, FORMATO_I32);
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "en entero de 32, exacto");
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FORMATO_SALIDA_DEGRADADO").expect("evento de respaldo").datos.clone().unwrap();
+    assert_eq!(d["pedido"], "FLOTANTE_32");
+    assert_eq!(d["entregado"], "ENTERO_32");
+    assert_eq!(d["rechazos"].as_array().unwrap().len(), 1);
+    let conv = s.foto()["conversiones"].to_string();
+    assert!(conv.contains("Entero 32") && !conv.contains("Float 32"), "{conv}");
+    // Primero se intentó float en FAST y sin FAST; después entero de 32
+    assert!(codigos(&s).contains(&"SALIDA_REINTENTO"));
+}
+
+/// Rechaza float y entero de 32: entero de 16 con dither (la pista se remuestrea)
+#[test]
+fn si_android_rechaza_float_y_32_se_entrega_en_16_con_dither() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    let a = wav(44_100, 20_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |p| p.formato == FORMATO_FLOTANTE || p.formato == FORMATO_I32);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].formato, FORMATO_I16);
+    assert!(r[0].consumido.iter().all(|v| v & 0xFFFF == 0), "solo valores de 16 bits");
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FORMATO_SALIDA_DEGRADADO").unwrap().datos.clone().unwrap();
+    assert_eq!((d["pedido"].as_str(), d["entregado"].as_str()), (Some("FLOTANTE_32"), Some("ENTERO_16")));
+    assert_eq!(d["rechazos"].as_array().unwrap().len(), 2);
+    assert!(s.foto()["conversiones"].to_string().contains("dither TPDF"));
+}
+
+/// La segunda pista de la sesión ya se configura en el formato de respaldo (gapless intacto)
+#[test]
+fn el_respaldo_vale_para_toda_la_cadena() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I32};
+    let (a, b) = (wav(44_100, 30_000, 5, None), wav(88_200, 20_000, 9, None));
+    let esperado = [
+        remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000),
+        remuestreado(&decodificado_f64(&b, "wav"), SOXR, 88_200, 48_000),
+    ].concat();
+    let s = con_plan(plan_flotante());
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |p| p.formato == FORMATO_FLOTANTE);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "gapless");
+    assert_eq!(r[0].formato, FORMATO_I32);
+    comparar(&r[0].consumido, &esperado, "A y B en entero de 32");
+}
+
+/// Si ningún formato abre, la sesión falla (como antes) con el error de la salida
+#[test]
+fn si_ningun_formato_abre_falla() {
+    let a = wav(48_000, 20_000, 3, None);
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |_| true);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+    assert!(reg.lock().unwrap().is_empty());
+    assert!(codigos(&s).contains(&"FLUJO_NO_ABIERTO"));
+    assert!(!codigos(&s).contains(&"FORMATO_SALIDA_DEGRADADO"));
+}
+
+#[test]
+fn cadena_de_formatos() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    use crate::sesion::cadena_formatos;
+    assert_eq!(cadena_formatos(FORMATO_FLOTANTE), &[FORMATO_FLOTANTE, FORMATO_I32, FORMATO_I16]);
+    assert_eq!(cadena_formatos(FORMATO_I32), &[FORMATO_I32, FORMATO_I16]);
+    // El G8 pide 16 bits: no hay a dónde bajar
+    assert_eq!(cadena_formatos(FORMATO_I16), &[FORMATO_I16]);
+}
+
+// ---------- La siguiente no llega a tiempo (0.15.0 #4.1) ----------
+
+/// Canción muy corta (0.3 s) y la siguiente tarda en prepararse (su primer bloque tarda 0.6 s
+/// en decodificarse). Lo que pasa: A suena completa; con el búfer casi vacío la cola de su
+/// remuestreador se entrega (no se puede esperar más para continuar con el mismo); el búfer se
+/// vacía y hay un HUECO de silencio, que se cuenta como corte; cuando B llega, suena completa en
+/// la misma salida. No se pierde ni se repite ninguna muestra y la sesión no se atora.
+#[test]
+fn si_la_siguiente_no_llega_a_tiempo_hay_un_hueco_y_nada_se_pierde() {
+    let a = wav(44_100, 13_230, 5, None); // 0.3 s
+    let b = crate::propios::pruebas::archivo_lento(48_000, 48_000, 2, 600);
+    let s = con_plan(plan_mezclador());
+    s.preparar_siguiente(fuente(2, b, "prueba"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(s.token_actual.load(Relaxed), 2, "B sonó");
+    let c = codigos(&s);
+    assert!(c.contains(&"REMUESTREO_VACIADO"), "la cola de A se entregó sin esperar a B");
+    assert!(!c.contains(&"REMUESTREO_CONTINUO"));
+    assert!(!c.contains(&"TRANSICION_FALLIDA"));
+    assert!(subdesbordamientos(&s) > 0, "el hueco se cuenta como corte");
+    // Lo que sonó: A completa y B completa, sin pérdidas ni duplicados (el silencio del hueco
+    // no es audio del búfer)
+    let esperado = [
+        remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000),
+        decodificado_f64_a_i32(&pcm_lenta(48_000, 96_000)),
+    ].concat();
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "la misma salida");
+    comparar(&r[0].consumido, &esperado, "A + B");
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["tipo"], "GAPLESS");
+}
+
+fn decodificado_f64_a_i32(v: &[f64]) -> Vec<i32> {
+    let mut o = Vec::new();
+    crate::contratos::cuantizar_i32(v, &mut o);
+    o
+}
+
+/// Tabla para CI (release, PC de GitHub): cuánto tarda en prepararse la pista siguiente (abrir,
+/// decodificar y remuestrear su primer tramo de 1.5 s) con cada remuestreador. Si tarda más que
+/// lo que queda de la actual, hay un hueco (ver la prueba de arriba).
+#[test]
+#[ignore = "tabla: cargo test --release tabla_preparacion -- --ignored --nocapture"]
+fn tabla_preparacion() {
+    let casos = [(44_100u32, "44.1 kHz"), (96_000, "96 kHz")];
+    let rs = [("SoXR Muy alta", SOXR), ("SoXR Alta", Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false }),
+        ("Rubato FFT", RUBATO_FFT), ("Rubato Sinc Alta", Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::Alta }), ("Rubato Sinc Muy alta", RUBATO_SINC),
+        ("Rubato Sinc 512", Remuestreador::RubatoSinc { longitud: 512, calidad: CalidadSoxr::MuyAlta })];
+    println!("| Preparar la siguiente (1.5 s, PC, release) | {} |", casos.map(|c| c.1).join(" | "));
+    println!("|---|{}", "---|".repeat(casos.len()));
+    for (nombre, r) in rs {
+        let mut celdas = Vec::new();
+        for (hz, _) in casos {
+            let mut ms = Vec::new();
+            for _ in 0..3 {
+                let s = con_plan_y(r);
+                s.compartido.pausa.store(true, Relaxed);
+                let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 96_000, 1, None), "wav"), Some(48_000));
+                s.preparar_siguiente(fuente(2, wav(hz, hz * 4, 2, None), "wav"));
+                esperar(|| codigos(&s).contains(&"PREPARACION_PISTA_COMPLETADA"), "preparada");
+                let ev = registro().de_sesion(s.id);
+                let e = ev.iter().find(|e| e.codigo == "PREPARACION_PISTA_COMPLETADA").unwrap();
+                ms.push(e.datos.as_ref().unwrap()["ms_preparacion"].as_u64().unwrap());
+                detener(&s, h);
+            }
+            ms.sort();
+            celdas.push(format!("{} ms", ms[1]));
+        }
+        println!("| {nombre} | {} |", celdas.join(" | "));
+    }
+}
+
+// ---------- La cadena real para la pestaña Audio (0.15.0 #5) ----------
+
+/// La foto ligera dice la precisión real: 64 bits con SoXR Muy alta y Rubato; con SoXR Alta el
+/// remuestreo es de 32 bits (libsoxr cr32). Y el formato pedido y el entregado
+#[test]
+fn la_cadena_dice_la_precision_y_el_formato_reales() {
+    let a = wav(44_100, 8_820, 5, None);
+    for (r, bits) in [(SOXR, 64), (SOXR_ALTA, 32), (RUBATO_FFT, 64), (RUBATO_SINC, 64)] {
+        let s = Sesion::nueva(Backend::AAudio, r);
+        s.fijar_plan(Some(plan_flotante()));
+        let (_reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        let c = &s.foto_ligera()["cadena"];
+        assert_eq!(c["proceso_bits"], 64);
+        assert_eq!(c["remuestreo"]["estado"], "ACTIVO", "{r:?}");
+        assert_eq!(c["remuestreo"]["bits"], bits, "{r:?}: {c}");
+        assert_eq!(c["remuestreo"]["entrada_hz"], 44_100);
+        assert_eq!(c["remuestreo"]["salida_hz"], 48_000);
+        assert_eq!(c["formato_pedido"], "FLOTANTE_32");
+        assert_eq!(c["formato_entregado"], "FLOTANTE_32");
+        assert_eq!(c["frecuencia_entregada"], 48_000);
+        assert_eq!(c["fuente"]["formato_muestra"], "ENTERO_16");
+        assert_eq!(c["fuente"]["codec_float32"], false);
+    }
+    // Sin remuestreo (el archivo ya está a la frecuencia del mezclador): sin bits de remuestreo
+    let s = con_plan(plan_flotante());
+    let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 4_800, 1, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!(c["remuestreo"]["estado"], "NO_NECESARIO");
+    assert!(c["remuestreo"]["bits"].is_null());
+    assert_eq!(c["salida_exacta"], true);
+    // Con respaldo de formato: lo pedido y lo entregado difieren
+    let s = con_plan(plan_flotante());
+    let (_reg, h) = arrancar_rechazando(&s, fuente(1, wav(48_000, 4_800, 1, None), "wav"), Some(48_000),
+        |p| p.formato == crate::salida::codigos::FORMATO_FLOTANTE);
+    esperar_fin(&s, h);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["formato_pedido"].as_str(), c["formato_entregado"].as_str()), (Some("FLOTANTE_32"), Some("ENTERO_32")));
+}
+
+#[test]
+fn bits_de_cada_remuestreador() {
+    use crate::sesion::bits_de_remuestreo as b;
+    assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr64)")), 64);
+    assert_eq!(b(&SOXR_ALTA, Some("libsoxr 0.1.3 (cr32)")), 32);
+    // Lo que diga libsoxr manda sobre la calidad pedida
+    assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr32)")), 32);
+    assert_eq!(b(&SOXR_ALTA, None), 32);
+    assert_eq!(b(&RUBATO_FFT, None), 64);
+    assert_eq!(b(&RUBATO_SINC, None), 64);
+}
+
+// ---------- Modo Avanzado: frecuencia y bits (0.15.0 #6) ----------
+
+/// Frecuencia fija: la salida va a 96 kHz aunque el mezclador sea de 48; cada pista se convierte ahí
+#[test]
+fn frecuencia_fija_convierte_a_esa_frecuencia() {
+    let a = wav(44_100, 20_000, 5, None);
+    let s = con_plan(PlanSalida { frecuencia_fija: Some(96_000), ..plan_flotante() });
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].frecuencia, 96_000);
+    let esperado: Vec<f32> = remuestreado_f64(&decodificado_f64(&a, "wav"), SOXR, 44_100, 96_000).iter().map(|&v| v as f32).collect();
+    assert_eq!(flotantes(&r[0].consumido), esperado);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["frecuencia_pedida"].as_u64(), c["frecuencia_entregada"].as_u64()), (Some(96_000), Some(96_000)));
+}
+
+/// Seguir pista: sin remuestreo de Core; cambiar de frecuencia entre pistas reabre la salida
+/// (no es gapless, como antes sin plan) y cada pista sale exacta
+#[test]
+fn seguir_pista_sin_remuestreo_y_reabre_al_cambiar_de_frecuencia() {
+    let (a, b) = (wav(44_100, 20_000, 5, None), wav(96_000, 20_000, 9, None));
+    let s = con_plan(PlanSalida { frecuencia_pista: true, ..plan_mezclador() });
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.iter().map(|x| x.frecuencia).collect::<Vec<_>>(), vec![44_100, 96_000]);
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "A sin convertir");
+    comparar(&r[1].consumido, &decodificado(&b, "wav"), "B sin convertir");
+    assert!(codigos(&s).contains(&"REMUESTREO_NO_NECESARIO"));
+    assert!(!codigos(&s).contains(&"REMUESTREO_ACTIVO"));
+    assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "REINICIALIZACION_BACKEND");
+    assert_eq!(s.informe().bit_perfecta, Some(true));
+}
+
+/// Si Android no abre la frecuencia pedida, la pista va a la del mezclador (convertida) y se
+/// avisa; las pistas siguientes a esa frecuencia ya van ahí sin volver a intentar
+#[test]
+fn si_android_no_abre_la_frecuencia_va_a_la_del_mezclador() {
+    let (a, b) = (wav(44_100, 20_000, 5, None), wav(44_100, 20_000, 9, None));
+    let s = con_plan(PlanSalida { frecuencia_fija: Some(384_000), ..plan_mezclador() });
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), |p| p.frecuencia == 384_000);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "una sola salida, a 48 kHz; B ya no intenta 384");
+    assert_eq!(r[0].frecuencia, 48_000);
+    let mut juntos = decodificado_f64(&a, "wav");
+    juntos.extend(decodificado_f64(&b, "wav"));
+    comparar(&r[0].consumido, &remuestreado(&juntos, SOXR, 44_100, 48_000), "A+B a 48 kHz, gapless");
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FRECUENCIA_SALIDA_DEGRADADA").expect("aviso").datos.clone().unwrap();
+    assert_eq!((d["pedida"].as_u64(), d["entregada"].as_u64()), (Some(384_000), Some(48_000)));
+    assert_eq!(ev.iter().filter(|e| e.codigo == "FRECUENCIA_SALIDA_DEGRADADA").count(), 1);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["frecuencia_pedida"].as_u64(), c["frecuencia_entregada"].as_u64()), (Some(384_000), Some(48_000)));
+}
+
+/// Bits de la pista: una de 16 bits sale en entero 16 exacto; la siguiente de 24 bits, en entero
+/// 32: el formato cambia y la salida se reabre (misma frecuencia)
+#[test]
+fn bits_de_la_pista_cambia_el_formato_y_reabre() {
+    use crate::salida::codigos::{FORMATO_I16, FORMATO_I32};
+    let a = wav(48_000, 20_000, 3, None);
+    let pcm_b: Vec<f64> = (0..20_000).map(|i| ((i * 7) % 1000) as f64 / 2000.0 - 0.25).collect();
+    let b = wav_24(48_000, &pcm_b);
+    let s = con_plan(PlanSalida { bits_pista: true, ..plan_flotante() });
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.iter().map(|x| x.formato).collect::<Vec<_>>(), vec![FORMATO_I16, FORMATO_I32]);
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "A en 16 exacto (sin dither)");
+    comparar(&r[1].consumido, &decodificado(&b, "wav"), "B de 24 bits en entero 32, exacta");
+    assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "REINICIALIZACION_BACKEND");
+}
+
+/// Avanzado: SoXR de calidad media suena con esa calidad (antes se subía a muy alta)
+#[test]
+fn soxr_de_calidad_baja_se_respeta() {
+    let a = wav(44_100, 20_000, 5, None);
+    let media = Remuestreador::Soxr { calidad: CalidadSoxr::Media, fase: FaseSoxr::Lineal, empinado: false };
+    let s = Sesion::nueva(Backend::AAudio, media);
+    s.fijar_plan(Some(plan_mezclador()));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), media, 44_100, 48_000), "media");
+    assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 32);
 }

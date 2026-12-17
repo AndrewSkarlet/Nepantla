@@ -55,7 +55,8 @@ object MotorNepantla {
             put("tipo", tipo.clave)
             when (tipo) {
                 TipoRemuestreo.SOXR -> { put("calidad", calidad.clave); put("fase", fase.clave); put("empinado", empinado) }
-                TipoRemuestreo.RUBATO_SINC -> put("longitud", longitudSinc)
+                // 0.15.0 #4: los mismos niveles que SoXR (Alta = cuadrático, Muy alta = cúbico)
+                TipoRemuestreo.RUBATO_SINC -> { put("longitud", longitudSinc); put("calidad", calidad.clave) }
                 else -> {}
             }
         }.toString()
@@ -91,7 +92,9 @@ object MotorNepantla {
     // `ganancia`: petición de ReplayGain de la pista (Sonoridad.peticion); vacío = sin ReplayGain.
     fun reproducirUri(
         context: Context, uri: android.net.Uri, backend: Backend,
-        remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = "", ganancia: String = ""
+        remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = "", ganancia: String = "",
+        // 0.15.0 #3: reabre la canción que sonaba con otra configuración: entra con fundido
+        fundidoEntrada: Boolean = false
     ): String? {
         if (!disponible) return "El motor no está incluido en esta compilación"
         return try {
@@ -99,7 +102,7 @@ object MotorNepantla {
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, remuestreo.aJson(), plan, ganancia, token))
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, remuestreo.aJson(), plan, ganancia, token, fundidoEntrada))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -179,6 +182,13 @@ object MotorNepantla {
     fun detener() { if (disponible) runCatching { nativeDetener() } }
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
+
+    // 0.15.0 #3: cierra la sesión `sesion` (si es la actual) con el fundido de salida de una
+    // búsqueda, para reabrir la canción con otra configuración. Devuelve dónde debe seguir la
+    // sesión nueva ({"posicion_ms", "token"}) o null si ya no era la actual.
+    fun cerrarParaReabrir(sesion: Long): JSONObject? =
+        if (!disponible || sesion < 0) null
+        else runCatching { JSONObject(nativeCerrarParaReabrir(sesion)) }.getOrNull()?.takeIf { it.has("posicion_ms") }
 
     // Detiene la sesión actual solo si es la indicada (no la de otro, p. ej. el reproductor)
     fun detenerSi(sesion: Long) {
@@ -301,7 +311,8 @@ object MotorNepantla {
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, remuestreo: String, salida: String, ganancia: String, token: Long): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, remuestreo: String, salida: String, ganancia: String, token: Long, fundidoEntrada: Boolean): String
+    @Keep private external fun nativeCerrarParaReabrir(sesion: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
     @Keep private external fun nativeFormatosSoportados(): String
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean

@@ -191,7 +191,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
     mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, remuestreo: JString, salida: JString,
-    ganancia: JString, token: jlong,
+    ganancia: JString, token: jlong, fundido_entrada: jboolean,
 ) -> jstring {
     let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
     let extension: String = env.get_string(&extension).map(|s| s.into()).unwrap_or_default();
@@ -229,6 +229,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         arrancar_vigilante();
         let sesion = Sesion::nueva(Backend::desde_entero(backend), remuestreador);
         sesion.fijar_plan(plan);
+        // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
+        if fundido_entrada == JNI_TRUE {
+            sesion.entrar_con_fundido();
+        }
         if pendiente {
             sesion.marcar_plan_pendiente();
         }
@@ -353,6 +357,21 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSig
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarSiguiente(_env: JNIEnv, _yo: JObject) -> jboolean {
     let ok = protegido("nativeCancelarSiguiente", true, || sesion_actual().map(|s| s.cancelar_siguiente()).unwrap_or(true));
     if ok { JNI_TRUE } else { JNI_FALSE }
+}
+
+/// 0.15.0 #3: cierra la sesión `sesion` (si es la actual) para reabrir la canción con otra
+/// configuración: fundido de salida como una búsqueda y después se detiene (su flujo AAudio
+/// queda estacionado para la sesión nueva si la frecuencia no cambia). Devuelve
+/// {"posicion_ms", "token"} donde debe seguir la sesión nueva, o {} si no era la actual.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCerrarParaReabrir(mut env: JNIEnv, _yo: JObject, sesion: jlong) -> jstring {
+    let respuesta = protegido("nativeCerrarParaReabrir", "{}".to_string(), || {
+        let Some(s) = sesion_actual().filter(|s| s.id as i64 == sesion && !s.estado().es_final()) else { return "{}".to_string() };
+        let (ms, token) = s.apagar_para_reabrir();
+        detener_actual();
+        json!({"posicion_ms": ms, "token": token}).to_string()
+    });
+    a_java(&mut env, respuesta)
 }
 
 #[no_mangle]

@@ -76,31 +76,64 @@ object ReglaSalida {
     }
 
     // ---------- Plan para el motor (bloque 3; desde 0.13.0 solo el mezclador) ----------
-    // Core sale por el mezclador a su frecuencia y remuestrea con SoXR a esa frecuencia exacta.
+    // Core sale por el mezclador a su frecuencia y remuestrea a esa frecuencia exacta.
     // El dispositivo cuenta: Core solo reutiliza un flujo suyo si es el mismo dispositivo.
+    // Formato (0.15.0 #4): el del mezclador. 16 bits → entero de 16 con dither TPDF; si no, float.
     data class Plan(
         val mezcladorHz: Int?,
         val dispositivo: String?,
         val motivo: String,
         // Id de Android del dispositivo al que va MEDIA (Core solo reutiliza un flujo suyo)
-        val dispositivoId: Int? = null
+        val dispositivoId: Int? = null,
+        // El mezclador es de 16 bits: Core entrega entero de 16 con dither TPDF
+        val bits16: Boolean = false,
+        // Si no: float de 32 bits sin dither
+        val flotante: Boolean = !bits16,
+        // 0.15.0 #6 (modo Avanzado): frecuencia fija, seguir la de la pista y bits de la pista
+        val frecuenciaFija: Int? = null,
+        val frecuenciaPista: Boolean = false,
+        val bitsPista: Boolean = false
     ) {
         // ¿Misma salida? (el nombre y el motivo son solo informativos: no obligan a reabrir)
-        fun mismaSalidaQue(o: Plan?) = o != null && mezcladorHz == o.mezcladorHz && dispositivoId == o.dispositivoId
+        fun mismaSalidaQue(o: Plan?) = o != null && mezcladorHz == o.mezcladorHz && dispositivoId == o.dispositivoId &&
+            bits16 == o.bits16 && flotante == o.flotante && frecuenciaFija == o.frecuenciaFija &&
+            frecuenciaPista == o.frecuenciaPista && bitsPista == o.bitsPista
+
+        // Formato en que Core entrega (texto para el diagnóstico y la interfaz)
+        val formato: String get() = when {
+            bits16 -> "Entero 16 con dither TPDF"
+            flotante -> "Float 32"
+            else -> "Entero 32"
+        }
 
         // JSON de PlanSalida (motor/src/salida/plan.rs)
         fun aJson(): String = JSONObject().apply {
             put("mezclador_hz", mezcladorHz ?: JSONObject.NULL)
             put("dispositivo", dispositivo ?: JSONObject.NULL)
             put("dispositivo_id", dispositivoId ?: JSONObject.NULL)
+            put("bits_16", bits16)
+            put("flotante", flotante)
+            frecuenciaFija?.let { put("frecuencia_fija", it) }
+            if (frecuenciaPista) put("frecuencia_pista", true)
+            if (bitsPista) put("bits_pista", true)
         }.toString()
     }
 
-    fun plan(mezcladorHz: Int?, tipoDispositivo: Int?, nombreDispositivo: String? = null, dispositivoId: Int? = null): Plan =
+    fun plan(mezcladorHz: Int?, tipoDispositivo: Int?, nombreDispositivo: String? = null, dispositivoId: Int? = null, mezclador16: Boolean = false): Plan =
         Plan(mezcladorHz, nombreDispositivo,
             "Mezclador de Android " + (mezcladorHz?.let { "a ${textoKhz(it)}" } ?: "(frecuencia desconocida: la del sondeo de Core o 48 kHz)") +
-                " en ${nombreDispositivo(tipoDispositivo)}",
-            dispositivoId)
+                " en ${nombreDispositivo(tipoDispositivo)}" +
+                if (mezclador16) " · mezclador de 16 bits (perfil medido): entero 16 con dither" else " · float 32",
+            dispositivoId, bits16 = mezclador16)
+
+    // ---------- Formato del mezclador (0.15.0 #4) ----------
+    // Android no publica el formato de su mezclador. Lo medido con la Sonda: el LG G8 con
+    // LineageOS mezcla en 16 bits (48 kHz PCM_16 en todas las rutas de API pública); el Moto Edge
+    // 60 Fusion en 32 bits. Sin perfil medido: float (regla de salida aprobada). Solo el G8 CON esa
+    // ROM cambia: el mismo modelo con otra ROM no se midió y sigue la regla general.
+    fun mezcladorDe16Bits(modelo: String?, rom: String?): Boolean =
+        modelo?.trim()?.startsWith("LM-G820", ignoreCase = true) == true &&
+            rom?.contains("lineage", ignoreCase = true) == true
 }
 
 object DetectorSalida {
@@ -152,7 +185,8 @@ object DetectorSalida {
     fun planEnCache(): ReglaSalida.Plan? =
         PropiedadesAudio.enCache<Deteccion>("deteccion")?.let(::planDe)
 
-    private fun planDe(d: Deteccion) = ReglaSalida.plan(d.mezcladorHz, d.tipoDispositivo, nombreMostrado(d), idDispositivo(d))
+    private fun planDe(d: Deteccion) = ReglaSalida.plan(d.mezcladorHz, d.tipoDispositivo, nombreMostrado(d), idDispositivo(d),
+        mezclador16 = ReglaSalida.mezcladorDe16Bits(Build.MODEL, Build.DISPLAY))
 
     private fun idDispositivo(d: Deteccion): Int? = d.dispositivo?.takeIf { it.has("id") }?.optInt("id")
 
