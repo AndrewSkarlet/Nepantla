@@ -19,7 +19,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
@@ -433,25 +432,14 @@ private fun FilaDeAlbumes(
                     Caratula(g.nombre, tamano = 140.dp, esquinas = 18.dp, id = g.pistas.first().id, resolucionMax = 256)
                 }
                 Spacer(Modifier.height(6.dp))
-                val subtitulo = if (conArtista) g.artista.ifBlank { textoPistas(g.pistas.size) } else textoPistas(g.pistas.size)
-                // La fila siempre mide lo de un nombre de dos líneas (si cambiara de alto al
-                // deslizarla, lo de abajo «bailaría»), pero el subtítulo va pegado al nombre: con
-                // un nombre de una línea, el hueco queda debajo y no entre los dos
-                Box {
-                    Column(Modifier.alpha(0f)) {
-                        Text(" ", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, minLines = 2)
-                        Text(" ", style = MaterialTheme.typography.bodySmall)
-                    }
-                    Column {
-                        Text(g.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(
-                            subtitulo,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
+                // Siempre dos líneas: si la fila cambiara de alto al deslizarla, lo de abajo «bailaría»
+                Text(g.nombre, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (conArtista) g.artista.ifBlank { textoPistas(g.pistas.size) } else textoPistas(g.pistas.size),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
