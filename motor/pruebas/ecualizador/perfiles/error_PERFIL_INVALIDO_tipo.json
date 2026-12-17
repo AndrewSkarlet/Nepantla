@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "SUPER",
+    "frecuencia_hz": 1000,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   }
+  ]
+ }
+}

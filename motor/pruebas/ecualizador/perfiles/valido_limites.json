@@ -1,0 +1,24 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 20,
+    "q": 0.1,
+    "ganancia_db": -15
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 20000,
+    "q": 10,
+    "ganancia_db": 15
+   }
+  ]
+ },
+ "preamp": {
+  "modo": "MANUAL",
+  "db": 12
+ }
+}

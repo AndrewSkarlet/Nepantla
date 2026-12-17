@@ -1000,6 +1000,30 @@ impl Ecualizador {
 mod pruebas {
     use super::*;
 
+    /// 0.16.0 #1: los perfiles de ejemplo que también lee la app (PerfilEqTest). Los válidos se
+    /// leen; los de error, con el código de su nombre (`error_<CODIGO>_…`).
+    #[test]
+    fn archivos_de_ejemplo_de_perfiles() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/ecualizador/perfiles");
+        let mut vistos = 0;
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let ruta = e.unwrap().path();
+            let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();
+            if !nombre.ends_with(".json") { continue; }
+            let texto = std::fs::read_to_string(&ruta).unwrap();
+            let r = leer_perfil(&texto);
+            if nombre.starts_with("valido_") {
+                assert!(matches!(r, Ok(Some(_))), "{nombre}: {r:?}");
+            } else {
+                let codigo = nombre.trim_start_matches("error_").trim_end_matches(".json");
+                let err = r.expect_err(&nombre);
+                assert!(codigo.starts_with(err.codigo), "{nombre}: dio {} ({})", err.codigo, err.mensaje);
+            }
+            vistos += 1;
+        }
+        assert!(vistos >= 25, "solo {vistos} archivos");
+    }
+
     fn banda(tipo: TipoFiltro, f: f64, q: f64, g: f64) -> Banda {
         Banda { tipo, frecuencia_hz: f, q, pendiente: None, ganancia_db: g }
     }

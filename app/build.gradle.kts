@@ -121,6 +121,8 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.7.2")
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303") // org.json real (el de android.jar es un esqueleto)
+    // SQLite real en la PC para probar el SQL de los ecualizadores guardados (0.16.0)
+    testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)

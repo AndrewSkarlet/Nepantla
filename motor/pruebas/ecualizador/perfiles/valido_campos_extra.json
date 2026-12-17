@@ -1,0 +1,19 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 1000,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   }
+  ]
+ },
+ "nombre": "Mis audífonos",
+ "id": 7,
+ "futuro": {
+  "x": 1
+ }
+}

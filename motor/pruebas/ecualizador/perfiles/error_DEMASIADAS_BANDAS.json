@@ -1,0 +1,110 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 100,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 101,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 102,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 103,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 104,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 105,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 106,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 107,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 108,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 109,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 110,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 111,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 112,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 113,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 114,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 115,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 116,
+    "q": 1.0,
+    "ganancia_db": 3.0
+   }
+  ]
+ }
+}

@@ -491,3 +491,90 @@ Rubato convierten).
 - `cadena` lleva además `frecuencia_pedida` y el `formato_pedido` de cada pista.
 
 Preferencias: `bits_salida`, `frecuencia_salida`.
+
+---
+
+# Motor 0.16.0 — Ecualizador (lógica, sin pantalla nueva)
+
+## 0.16.0 #1 · Perfiles paramétricos y perfiles con nombre
+
+Lógica de la app (`PerfilEq.kt`, `AlmacenEq.kt`). El motor no cambia: sigue recibiendo el
+perfil v1 (`motor/ECUALIZADOR.md`) por `AjustesAudio.cambiarEcualizador(texto)`.
+
+### Modelo — `PerfilEq`
+
+| Campo | Qué es |
+|---|---|
+| `activo` | Encendido o no |
+| `modo` | `ModoEq.GRAFICO` o `ModoEq.PARAMETRICO` (solo suena la sección del modo; la otra se conserva) |
+| `preampAutomatico`, `preampDb` | Automático, o manual de −24 a +12 dB |
+| `graficoDb` | 10 ganancias, ±12 dB (centros `CENTROS_GRAFICO_EQ`) |
+| `bandas` | Hasta 16 `BandaEq` |
+
+`BandaEq`: `tipo` (`TipoFiltroEq`), `frecuenciaHz` (20–20 000), `q` (0.1–10; notch hasta 30;
+0.7071 si falta), `pendiente` (solo shelves, 0.1–1.0), `gananciaDb` (±15; solo pico y shelves),
+`activa`.
+
+`TipoFiltroEq` (8): `PICO`, `SHELF_BAJO`, `SHELF_ALTO`, `PASO_BAJO`, `PASO_ALTO`, `PASO_BANDA`,
+`NOTCH`, `PASO_TODO`, con `nombre` para mostrar, `codigoApo`, `usaGanancia`, `esShelf`, `qMax`.
+
+- `perfil.aJson(nombre?)` → texto v1 para Core (el `nombre` viaja como dato extra).
+- `PerfilEq.desdeJson(texto)` → `ResultadoEq<PerfilEq>`.
+
+### Validación — igual que el motor
+
+`validarPerfilEq(perfil)` → **todos** los errores (`ErrorEq(codigo, mensaje, banda, campo)`), con
+los mismos códigos y rangos que `ecualizador::leer_perfil` (que se detiene en el primero):
+`JSON_INVALIDO`, `SIN_VERSION`, `VERSION_DESCONOCIDA`, `PERFIL_INVALIDO`, `FALTA_SECCION`,
+`BANDAS_NO_ADMITIDAS`, `DEMASIADAS_BANDAS`, `FUERA_DE_RANGO`. `banda` y `campo` dicen dónde
+marcarlo. Como en Core: solo se revisan los rangos de la sección del modo; las bandas inactivas
+también se revisan; la ganancia de los tipos sin ganancia se ignora.
+
+Los dos lados prueban los mismos archivos: `motor/pruebas/ecualizador/perfiles/` (`valido_*`,
+`error_<CODIGO>_*`; 27 casos).
+
+### Edición — `EditorEq`
+
+Cada operación devuelve `ResultadoEq` con el perfil nuevo **o** sus errores (nunca a medias):
+
+| Función | Notas |
+|---|---|
+| `agregarBanda(p, banda = BANDA_NUEVA)` | Pico de 1 kHz, Q 1, 0 dB; `DEMASIADAS_BANDAS` con 16 |
+| `quitarBanda(p, i)`, `cambiarBanda(p, i, banda)`, `moverBanda(p, de, a)` | `BANDA_INEXISTENTE` si `i` no existe |
+| `cambiarTipo(p, i, tipo)` | Conserva lo que pueda: Q acotada al máximo del tipo nuevo; pendiente solo en shelves |
+| `ordenarPorFrecuencia(p)` | |
+| `cambiarGrafico(p, i, db)`, `cambiarModo(p, modo)` | |
+| `preampAutomatico(p)`, `preampManual(p, db)`, `activar(p, activo)` | |
+
+### Perfiles con nombre — `PerfilesEq` (SQLite)
+
+`AlmacenEq.perfiles(context)` → `PerfilesEq` sobre `nepantla_eq.db` (tabla `perfiles_eq`).
+**Síncrono: llamar fuera del hilo principal.**
+
+| Función | Devuelve | Errores |
+|---|---|---|
+| `listar()` | `List<PerfilGuardado>` por nombre (sin mayúsculas) | — |
+| `obtener(id)` | `PerfilGuardado?` | — |
+| `crear(nombre, perfil)` | `ResultadoEq<PerfilGuardado>` | `NOMBRE_VACIO`, `NOMBRE_LARGO` (> 60), `NOMBRE_REPETIDO`, los del perfil |
+| `guardar(id, perfil)` | ídem (cambia el contenido y `modificado`) | `PERFIL_INEXISTENTE`, los del perfil |
+| `renombrar(id, nombre)` | ídem | los del nombre (cambiar solo mayúsculas del propio nombre sí se puede) |
+| `duplicar(id, nombre?)` | ídem; sin nombre: «X (copia)», «X (copia 2)»… | |
+| `borrar(id)` | `true` si existía | — |
+| `nombreOcupado(nombre, salvo?)` | para validar mientras se escribe | |
+
+`PerfilGuardado(id, nombre, perfil, creado, modificado)`. Nombres: se recortan los espacios y son
+únicos sin distinguir mayúsculas.
+
+### Qué falta para conectar a la interfaz
+
+1. **Pantalla del paramétrico**: lista de bandas con tipo, frecuencia, Q / pendiente, ganancia
+   y activa; cada control llama a `EditorEq` y muestra `errores` en la banda y el campo que dicen.
+2. **Oírlo mientras se edita**: mandar `perfil.aJson()` con `AjustesAudio.cambiarEcualizador`
+   (ya existe; Core hace la rampa o el fundido) y avisar la pantalla abierta
+   (`MotorNepantla.pantallaEcualizador`, como la temporal).
+3. **Gráfico de respuesta**: hoy no hay una función de la app que calcule la curva; la tiene el
+   motor (`respuesta_db`). Falta exponerla por JNI (no cambia el DSP) o portar el cálculo.
+4. **Lista de perfiles guardados**: `listar()` en un hilo de fondo; crear / duplicar / renombrar /
+   borrar con sus errores; «guardar como» con `crear`.
+5. **Cuál suena**: lo decide el bloque #2 (precedencia); hasta entonces la pantalla temporal sigue
+   mandando su perfil global.
