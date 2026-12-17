@@ -581,59 +581,79 @@ Cada operación devuelve `ResultadoEq` con el perfil nuevo **o** sus errores (nu
 
 ---
 
-## 0.16.0 #2 · Qué ecualizador suena: global, de playlist o de canción
+## 0.16.0 #2 · Qué ecualizador suena: playlist, canción, álbum o global
 
-Lógica de la app (`PrecedenciaEq.kt`), guardada en `nepantla_eq.db` (esquema v2: `eq_global`,
-`eq_playlist`, `eq_cancion`). Tres **campos distintos**, cada uno apunta a un perfil guardado (#1).
+Lógica de la app (`PrecedenciaEq.kt`), guardada en `nepantla_eq.db` (esquema v3: `eq_global`,
+`eq_playlist`, `eq_cancion`, `eq_album`). Cuatro **campos distintos**, cada uno apunta a un perfil
+guardado (#1). Regla final de **#2c** (reemplaza la primera versión de #2).
 
 ### La regla — `perfilEfectivo(contexto, asignaciones)` (pura)
 
-`ContextoEq(origen, mediaId, playlist)`: de **cada canción de la cola** (una canción agregada
-desde la búsqueda a una cola de playlist lleva su propio origen).
+De mayor a menor prioridad; gana el primero que exista:
 
-| Origen (`OrigenEq`) | Orden |
-|---|---|
-| `BIBLIOTECA` (canciones, álbum, artista) o `BUSQUEDA` | EQ de la canción → global → ninguno |
-| `PLAYLIST` (con su clave: nombre, Favoritas, Más escuchadas) | EQ de **esa** playlist → global → ninguno. El de la canción **no** se aplica |
-| `OTRO` (sin origen conocido) | global → ninguno |
+| # | EQ | Cuándo cuenta |
+|---|---|---|
+| 1 | De la playlist | Solo si la canción se eligió **desde esa playlist** y esa playlist **tiene** EQ |
+| 2 | De la canción | Siempre que la canción tenga EQ (venga de donde venga) |
+| 3 | Del álbum | Si el álbum de la canción tiene EQ |
+| 4 | Global | Si hay EQ global |
+| 5 | Ninguno | |
 
-- El EQ de playlist **solo** anula al global mientras suena esa playlist.
-- Un perfil asignado que ya no existe se salta (sigue lo siguiente).
-- Resultado: `EqEfectivo(fuente, perfilId)`, `fuente` = `CANCION`, `PLAYLIST`, `GLOBAL` o `NINGUNO`
-  (para que la interfaz diga «EQ de la playlist “Rock”»).
+- `ContextoEq(mediaId, album, playlist)`: de **cada canción de la cola**. `playlist` = la clave
+  de la playlist desde la que se eligió (su nombre, o Favoritas / Más escuchadas), o `null`.
+  `ContextoEq.de(cancion, playlist)` lo arma desde una `Cancion`.
+- **El origen solo importa para la playlist**: biblioteca, álbum, artista y búsqueda son lo mismo.
+- Si la playlist de origen **no** tiene EQ, no se salta nada: siguen canción, álbum y global.
+- El EQ de playlist deja de aplicar en cuanto la canción ya no viene de ella (otro origen, fin de
+  la cola): se evalúa por canción, sin estado extra. Mezclar no cambia el resultado de cada canción.
+- Un perfil asignado que ya no existe se salta (sigue el siguiente nivel).
+- Resultado: `EqEfectivo(fuente, perfilId)`, `fuente` = `PLAYLIST`, `CANCION`, `ALBUM`, `GLOBAL` o
+  `NINGUNO` (para que la interfaz diga «EQ del álbum “…”»).
+
+### Clave del álbum — `claveAlbumEq`
+
+La identidad de álbum de la app es `identidadAlbum` (`IdentidadAlbum.kt`): `id:<ALBUM_ID>` si
+MediaStore da un id; si no, `nombre:<álbum>|<artista del álbum, o de la pista>` (sin mayúsculas).
+`IdentidadAlbum.kt` dice que el `ALBUM_ID` **nunca se guarda**: solo vale en este teléfono y cambia
+si Android reconstruye MediaStore. Por eso el EQ de álbum se guarda con la **identidad por
+nombre** de esa misma función: `claveAlbumEq(album, artistaAlbum, artista)` =
+`identidadAlbum(0, …)`, y `Cancion.claveAlbumEq`. Así sobrevive a las reconstrucciones; el costo:
+dos álbumes con el mismo nombre y el mismo artista de álbum comparten EQ.
 
 ### Guardado — `AlmacenEq.asignaciones(context)` → `AsignacionesEqSql` (fuera del hilo principal)
 
 | Función | Notas |
 |---|---|
-| `global()`, `fijarGlobal(perfilId?)` | `null` = sin EQ global |
+| `global()`, `fijarGlobal(perfilId?)` | `null` = quitar |
 | `dePlaylist(clave)`, `fijarPlaylist(clave, perfilId?)` | |
 | `deCancion(mediaId)`, `fijarCancion(mediaId, perfilId?)` | |
-| `efectivo(contexto)` | La regla con lo guardado (lee solo las tres filas que importan) |
+| `deAlbum(claveAlbumEq)`, `fijarAlbum(claveAlbumEq, perfilId?)` | #2c |
+| `efectivo(contexto)` | La regla con lo guardado (lee solo las filas que importan) |
 | `renombrarPlaylist(viejo, nuevo)`, `borrarPlaylist(clave)` | Para cuando la playlist cambie de nombre o se borre |
-| `usosDe(perfilId)` → `UsosEq(global, playlists, canciones)` | «Usado por…» antes de borrar |
+| `usosDe(perfilId)` → `UsosEq(global, playlists, canciones, albumes)` | «Usado por…» antes de borrar |
 
 - `fijar…` con un perfil que no existe → `PERFIL_INEXISTENTE` y no cambia nada.
-- `PerfilesEq.borrar(id)` quita también sus asignaciones (vuelve a lo siguiente de la regla).
+- `PerfilesEq.borrar(id)` quita también sus asignaciones (las cuatro tablas).
 - `AlmacenEq.efectivo(context, contexto)` → el `EqEfectivo` y el `PerfilGuardado` que suena.
+- **Migración**: `EsquemaEq.migrar(base, anterior)` (desde `onUpgrade`): 2 → 3 agrega `eq_album`
+  sin tocar lo guardado (probado con una base del esquema 2).
 
 ### Qué falta para conectar a la interfaz
 
-1. **El origen de cada canción**: hoy `AccionesReproductor.reproducir(lista, índice)` no dice desde
-   dónde se eligió. Hay que pasar el `ContextoEq` (biblioteca, búsqueda o la clave de la playlist)
-   y guardarlo en los extras del `MediaItem`, y en la cola guardada (0.14.0 #4) para que sobreviva
-   al reiniciar.
+1. **El origen de cada canción**: hoy `AccionesReproductor.reproducir(lista, índice)` no dice si
+   se eligió desde una playlist. Hay que pasar la clave de la playlist (o nada) con cada canción,
+   guardarla en los extras del `MediaItem` y en la cola guardada (0.14.0 #4).
 2. **Cambiar de EQ en la frontera de cada canción**: hoy Core tiene **un** perfil global
    (`nativeFijarEcualizador`) y el decodificador va ~1 s adelantado: cambiarlo al empezar la
    canción lo aplicaría antes de tiempo. Hace falta que el motor reciba el perfil **con cada pista**
    (como hoy recibe `ganancia`) y lo cambie en la frontera con su fundido. No es DSP nuevo (rampa
    y fundido ya existen), pero sí plomería en el motor: es un bloque propio.
-3. **Pantallas**: elegir el EQ global; en el menú de una playlist, «Ecualizador de esta playlist»;
-   en el de una canción, «Ecualizador de esta canción»; y mostrar la `fuente` del que suena.
+3. **Pantallas**: EQ global; «Ecualizador de esta playlist», «… de esta canción» y «… de este
+   álbum» en sus menús; mostrar la `fuente` del que suena.
 4. **Colecciones**: llamar a `renombrarPlaylist` / `borrarPlaylist` desde
    `Colecciones.renombrarLista` / `borrarLista`.
-5. **Migración**: el perfil global de hoy (`AjustesAudio.perfilEcualizador`, texto de la pantalla
-   temporal) puede guardarse como perfil «Global» y asignarse con `fijarGlobal` la primera vez.
+5. **Migración del global de hoy**: el texto de la pantalla temporal (`AjustesAudio.perfilEcualizador`)
+   puede guardarse como perfil «Global» y asignarse con `fijarGlobal` la primera vez.
 
 ---
 

@@ -21,9 +21,16 @@ interface BaseSql {
 }
 
 // Esquema: se crea si falta. Versión 1 = perfiles (#1); 2 = asignaciones global, de playlist y de
-// canción (#2). Todo es «IF NOT EXISTS»: subir de versión solo agrega lo que falta.
+// canción (#2); 3 = asignación por álbum (#2c). Todo es «IF NOT EXISTS»: subir de versión solo
+// agrega lo que falta y no toca lo guardado.
 object EsquemaEq {
-    const val VERSION = 2
+    const val VERSION = 3
+
+    // De una versión anterior a la actual (SQLiteOpenHelper.onUpgrade). 1 → 2 y 2 → 3 solo agregan
+    // tablas: crear() basta. Una migración que cambiara datos iría aquí, por versión.
+    fun migrar(base: BaseSql, anterior: Int) {
+        if (anterior < VERSION) crear(base)
+    }
 
     fun crear(base: BaseSql) {
         base.ejecutar(
@@ -42,6 +49,8 @@ object EsquemaEq {
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_playlist (playlist TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
         // Id de MediaStore de la canción
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_cancion (media_id INTEGER PRIMARY KEY, perfil_id INTEGER NOT NULL)")
+        // 0.16.0 #2c: clave del álbum (claveAlbumEq: identidad por nombre, estable entre reconstrucciones de MediaStore)
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_album (album TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
     }
 }
 
@@ -146,7 +155,7 @@ class PerfilesEq(private val base: BaseSql, private val reloj: () -> Long = Syst
     fun borrar(id: Long): Boolean = base.transaccion {
         val existia = obtener(id) != null
         base.ejecutar("DELETE FROM perfiles_eq WHERE id = ?", id)
-        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
+        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion", "eq_album")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
         existia
     }
 }
@@ -184,7 +193,7 @@ class BaseSqlAndroid(private val db: SQLiteDatabase) : BaseSql {
 object AlmacenEq {
     private class Ayudante(context: Context) : SQLiteOpenHelper(context, "nepantla_eq.db", null, EsquemaEq.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = EsquemaEq.crear(BaseSqlAndroid(db))
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = EsquemaEq.crear(BaseSqlAndroid(db))
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = EsquemaEq.migrar(BaseSqlAndroid(db), anterior)
     }
 
     @Volatile private var base: BaseSql? = null
