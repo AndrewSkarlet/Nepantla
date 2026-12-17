@@ -20,9 +20,10 @@ interface BaseSql {
     fun <T> transaccion(bloque: () -> T): T
 }
 
-// Esquema: se crea si falta (versión 1 = perfiles). Los bloques siguientes agregan sus tablas aquí.
+// Esquema: se crea si falta. Versión 1 = perfiles (#1); 2 = asignaciones global, de playlist y de
+// canción (#2). Todo es «IF NOT EXISTS»: subir de versión solo agrega lo que falta.
 object EsquemaEq {
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun crear(base: BaseSql) {
         base.ejecutar(
@@ -35,6 +36,12 @@ object EsquemaEq {
                 "creado INTEGER NOT NULL, " +
                 "modificado INTEGER NOT NULL)"
         )
+        // 0.16.0 #2: una sola fila (id = 1)
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_global (id INTEGER PRIMARY KEY CHECK (id = 1), perfil_id INTEGER NOT NULL)")
+        // Clave de la playlist (su nombre, o la de Favoritas / Más escuchadas)
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_playlist (playlist TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
+        // Id de MediaStore de la canción
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_cancion (media_id INTEGER PRIMARY KEY, perfil_id INTEGER NOT NULL)")
     }
 }
 
@@ -134,10 +141,12 @@ class PerfilesEq(private val base: BaseSql, private val reloj: () -> Long = Syst
         crear(nombre ?: nombreDeCopia(actual.nombre) { nombreOcupado(it) }, actual.perfil)
     }
 
-    // true si existía. (#2: quien lo use como global, de playlist o de canción vuelve a lo de antes)
+    // true si existía. Quien lo usaba como global, de playlist o de canción deja de tenerlo (#2):
+    // vuelve a lo siguiente de la precedencia
     fun borrar(id: Long): Boolean = base.transaccion {
         val existia = obtener(id) != null
         base.ejecutar("DELETE FROM perfiles_eq WHERE id = ?", id)
+        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
         existia
     }
 }
@@ -178,10 +187,27 @@ object AlmacenEq {
         override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = EsquemaEq.crear(BaseSqlAndroid(db))
     }
 
+    @Volatile private var base: BaseSql? = null
     @Volatile private var perfilesEq: PerfilesEq? = null
+    @Volatile private var asignacionesEq: AsignacionesEqSql? = null
+
+    private fun base(context: Context): BaseSql = base ?: synchronized(this) {
+        base ?: BaseSqlAndroid(Ayudante(context.applicationContext).writableDatabase).also { base = it }
+    }
 
     // Fuera del hilo principal (abre la base la primera vez)
     fun perfiles(context: Context): PerfilesEq = perfilesEq ?: synchronized(this) {
-        perfilesEq ?: PerfilesEq(BaseSqlAndroid(Ayudante(context.applicationContext).writableDatabase)).also { perfilesEq = it }
+        perfilesEq ?: PerfilesEq(base(context)).also { perfilesEq = it }
+    }
+
+    // 0.16.0 #2: EQ global, de playlist y de canción
+    fun asignaciones(context: Context): AsignacionesEqSql = asignacionesEq ?: synchronized(this) {
+        asignacionesEq ?: AsignacionesEqSql(base(context)).also { asignacionesEq = it }
+    }
+
+    // El perfil que suena en este contexto (o null: sin ecualizador) y de dónde sale
+    fun efectivo(context: Context, contexto: ContextoEq): Pair<EqEfectivo, PerfilGuardado?> {
+        val e = asignaciones(context).efectivo(contexto)
+        return e to e.perfilId?.let { perfiles(context).obtener(it) }
     }
 }
