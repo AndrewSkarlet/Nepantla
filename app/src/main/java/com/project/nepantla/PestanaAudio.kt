@@ -3,11 +3,14 @@ package com.project.nepantla
 import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +31,7 @@ import kotlinx.coroutines.delay
 // Avanzado), la cadena real de la pista que suena y el panel «Nepantla Core» → «Salida de audio».
 // Todo cambio se oye ya (reaplicarConfiguracion, agrupado). Avanzado se completa en #6.
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AjustesAudioPestana() {
     val modo = AjustesAudio.modoAudio
@@ -73,18 +77,44 @@ fun AjustesAudioPestana() {
     val esSoxr = r.tipo == MotorNepantla.TipoRemuestreo.SOXR
     val esSinc = r.tipo == MotorNepantla.TipoRemuestreo.RUBATO_SINC
     val avanzado = modo == ModoAudio.AVANZADO
+    val tipos = if (avanzado) REMUESTREADORES_AVANZADO else REMUESTREADORES_REPRODUCTOR
+    val desactivado = r.tipo == MotorNepantla.TipoRemuestreo.NINGUNO
     SeccionDeFilas("Remuestreo") {
         fila("remuestreador") {
-            FilaControl("Remuestreador", r.tipo.descripcion) {
+            FilaControl(
+                "Remuestreador",
+                if (desactivado) "Core no convierte: la salida sigue la frecuencia de cada canción y Android reconvierte si hace falta"
+                else r.tipo.descripcion
+            ) {
                 GrupoConectado(
                     fondoSinElegir = colorSobreTarjeta(),
-                    opciones = REMUESTREADORES_REPRODUCTOR.map { it.nombre },
-                    seleccion = REMUESTREADORES_REPRODUCTOR.indexOf(r.tipo),
-                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(tipo = REMUESTREADORES_REPRODUCTOR[it])) }
+                    opciones = tipos.map { if (it == MotorNepantla.TipoRemuestreo.NINGUNO) "Desactivado" else it.nombre },
+                    seleccion = tipos.indexOf(r.tipo),
+                    onSeleccion = { AjustesAudio.cambiarRemuestreo(r.copy(tipo = tipos[it])) }
                 )
             }
         }
-        if (esSoxr || esSinc) fila("nivel") {
+        // Avanzado: todas las calidades de SoXR
+        if (avanzado && esSoxr) fila("nivel_soxr") {
+            val todas = MotorNepantla.CalidadSoxr.entries
+            FilaControl(
+                "Calidad de SoXR",
+                when (r.calidad) {
+                    MotorNepantla.CalidadSoxr.MUY_ALTA -> "Muy alta: 28 bits, doble precisión (64 bits)"
+                    MotorNepantla.CalidadSoxr.ALTA -> "Alta: 20 bits; el remuestreo trabaja a 32 bits"
+                    MotorNepantla.CalidadSoxr.MEDIA -> "Media: 16 bits; el remuestreo trabaja a 32 bits"
+                    MotorNepantla.CalidadSoxr.BAJA -> "Baja: 16 bits, filtro más corto; 32 bits"
+                    MotorNepantla.CalidadSoxr.RAPIDA -> "Rápida: la de menos CPU y menos calidad; 32 bits"
+                }
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    todas.forEach { q ->
+                        FilterChip(selected = r.calidad == q, onClick = { AjustesAudio.cambiarRemuestreo(r.copy(calidad = q)) }, label = { Text(q.nombre) })
+                    }
+                }
+            }
+        }
+        if ((esSoxr && !avanzado) || esSinc) fila("nivel") {
             FilaControl(
                 "Nivel",
                 when {
@@ -149,6 +179,71 @@ fun AjustesAudioPestana() {
             FilaAjuste(
                 "Restaurar el remuestreo", "SoXR Muy alto, fase lineal", icono = R.drawable.ic_restablecer,
                 onClick = { AjustesAudio.cambiarRemuestreo(REMUESTREO_PREDETERMINADO) }
+            )
+        }
+    }
+
+    if (!avanzado) return
+    // ----- Solo Avanzado (0.15.0 #6): bits, frecuencia y salida. TEMPORAL, sin diseño -----
+    val bits = AjustesAudio.bitsSalida
+    val hz = AjustesAudio.frecuenciaSalida
+    SeccionDeFilas("Salida · Avanzado") {
+        fila("bits") {
+            FilaControl("Bits del motor", bits.detalle) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BitsSalida.entries.forEach { b ->
+                        FilterChip(
+                            selected = bits == b, enabled = b.disponible,
+                            onClick = { AjustesAudio.cambiarBitsSalida(b) },
+                            label = { Text(if (b.disponible) b.titulo else "${b.titulo} · próximamente") }
+                        )
+                    }
+                }
+            }
+        }
+        fila("frecuencia") {
+            FilaControl(
+                "Frecuencia de muestreo",
+                when {
+                    desactivado -> "Seguir pista: con el remuestreador desactivado, Core no puede convertir"
+                    hz == FRECUENCIA_AUTOMATICA -> "Automática: la del mezclador de Android (detectada)"
+                    hz == FRECUENCIA_PISTA -> "Seguir pista: sin remuestreo de Core; Android reconvierte si su mezclador va a otra. Si cambia entre canciones, la salida se reabre (sin gapless)"
+                    else -> "Core convierte a ${textoKhz(hz)}. Si el mezclador va a otra, Android vuelve a convertir; si Android no abre ${textoKhz(hz)}, se usa la del mezclador. El panel lo avisa"
+                }
+            ) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    val opciones = listOf(FRECUENCIA_AUTOMATICA to "Automática", FRECUENCIA_PISTA to "Seguir pista") +
+                        FRECUENCIAS_AVANZADO.map { it to textoKhz(it) }
+                    opciones.forEach { (valor, texto) ->
+                        FilterChip(
+                            selected = if (desactivado) valor == FRECUENCIA_PISTA else hz == valor,
+                            enabled = !desactivado,
+                            onClick = { AjustesAudio.cambiarFrecuenciaSalida(valor) },
+                            label = { Text(texto) }
+                        )
+                    }
+                }
+            }
+        }
+        fila("backend") {
+            FilaControl("Salida", "AAudio nativo. Oboe existe en el motor pero solo en el Laboratorio; AudioTrack, próximamente") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BackendSalida.entries.forEach { b ->
+                        FilterChip(
+                            selected = b == BackendSalida.AAUDIO, enabled = b.disponible, onClick = {},
+                            label = { Text(if (b.disponible) b.titulo else "${b.titulo} · próximamente") }
+                        )
+                    }
+                }
+            }
+        }
+        if (bits != BitsSalida.AUTOMATICO || hz != FRECUENCIA_AUTOMATICA) fila("restaurar_salida") {
+            FilaAjuste(
+                "Restaurar bits y frecuencia", "Automáticos: los del mezclador", icono = R.drawable.ic_restablecer,
+                onClick = {
+                    AjustesAudio.cambiarBitsSalida(BitsSalida.AUTOMATICO)
+                    AjustesAudio.cambiarFrecuenciaSalida(FRECUENCIA_AUTOMATICA)
+                }
             )
         }
     }

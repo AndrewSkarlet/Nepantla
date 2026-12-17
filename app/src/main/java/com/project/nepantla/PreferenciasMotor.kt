@@ -46,9 +46,12 @@ fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo, avanzado: Boolean = 
             calidad = if (c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA,
             longitudSinc = if (avanzado && c.longitudSinc in LONGITUDES_SINC_AVANZADO) c.longitudSinc else LONGITUD_SINC_PREDETERMINADA
         )
+        // 0.15.0 #6: Desactivado solo en Avanzado (la salida sigue la frecuencia de la pista)
+        MotorNepantla.TipoRemuestreo.NINGUNO -> if (avanzado) c else c.copy(tipo = MotorNepantla.TipoRemuestreo.SOXR, calidad = MotorNepantla.CalidadSoxr.MUY_ALTA)
+        // SoXR: Alta o Muy alta; en Avanzado, todas sus calidades
         else -> c.copy(
             tipo = MotorNepantla.TipoRemuestreo.SOXR,
-            calidad = if (c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA
+            calidad = if (avanzado || c.calidad in calidades) c.calidad else MotorNepantla.CalidadSoxr.MUY_ALTA
         )
     }
 }
@@ -59,7 +62,13 @@ const val LONGITUD_SINC_PREDETERMINADA = 256
 // Longitudes que ofrece Avanzado
 val LONGITUDES_SINC_AVANZADO = listOf(64, 128, 256, 512)
 
-// Remuestreadores que se pueden elegir para el reproductor (fila temporal de Ajustes, 0.15.0 #2)
+// Avanzado (0.15.0 #6): los tres y «Desactivado» (NINGUNO)
+val REMUESTREADORES_AVANZADO = listOf(
+    MotorNepantla.TipoRemuestreo.SOXR, MotorNepantla.TipoRemuestreo.RUBATO_FFT,
+    MotorNepantla.TipoRemuestreo.RUBATO_SINC, MotorNepantla.TipoRemuestreo.NINGUNO
+)
+
+// Remuestreadores que se pueden elegir para el reproductor (Manual; 0.15.0 #2)
 val REMUESTREADORES_REPRODUCTOR = listOf(
     MotorNepantla.TipoRemuestreo.SOXR, MotorNepantla.TipoRemuestreo.RUBATO_FFT, MotorNepantla.TipoRemuestreo.RUBATO_SINC
 )

@@ -34,6 +34,18 @@ pub struct PlanSalida {
     /// Ausente (plan de una app anterior) = entero de 32 bits, como antes.
     #[serde(default)]
     pub flotante: bool,
+    /// 0.15.0 #6 (Avanzado): frecuencia de salida fija (Hz). Ausente = la del mezclador.
+    #[serde(default)]
+    pub frecuencia_fija: Option<u32>,
+    /// 0.15.0 #6 (Avanzado): la salida sigue la frecuencia de cada pista (sin remuestreo de
+    /// Core; Android reconvierte si su mezclador va a otra). Gana sobre `frecuencia_fija`.
+    #[serde(default)]
+    pub frecuencia_pista: bool,
+    /// 0.15.0 #6 (Avanzado): el formato sigue al de cada pista: enteros de hasta 16 bits →
+    /// entero 16; de 24 y 32 → entero 32; float, DSD o códecs con pérdida → float. Gana sobre
+    /// `bits_16` y `flotante`.
+    #[serde(default)]
+    pub bits_pista: bool,
 }
 
 impl PlanSalida {
@@ -41,6 +53,41 @@ impl PlanSalida {
     /// es el sondeo propio del motor (por si la app no lo mandó).
     pub fn destino(&self, mezclador_sesion: Option<u32>) -> u32 {
         self.mezclador_hz.or(mezclador_sesion).unwrap_or(MEZCLADOR_POR_DEFECTO)
+    }
+
+    /// 0.15.0 #6: frecuencia de salida para una pista a `frecuencia` Hz: la de la pista (seguir
+    /// pista), la fija, o la del mezclador
+    pub fn destino_para(&self, frecuencia: u32, mezclador_sesion: Option<u32>) -> u32 {
+        if self.frecuencia_pista && frecuencia > 0 {
+            frecuencia
+        } else if let Some(f) = self.frecuencia_fija.filter(|f| *f > 0) {
+            f
+        } else {
+            self.destino(mezclador_sesion)
+        }
+    }
+
+    /// ¿La frecuencia de salida es la del mezclador? (Automático y Manual)
+    pub fn sigue_al_mezclador(&self) -> bool {
+        !self.frecuencia_pista && self.frecuencia_fija.filter(|f| *f > 0).is_none()
+    }
+
+    /// 0.15.0 #6: formato de salida para una pista con muestras `formato_muestra` (null = códec
+    /// con pérdida). Con `bits_pista`, el de la pista; si no, el del plan.
+    pub fn formato_para(&self, formato_muestra: Option<&str>) -> i32 {
+        if !self.bits_pista {
+            return self.formato();
+        }
+        match formato_muestra {
+            Some(f) if f.starts_with("ENTERO_") || f.starts_with("SIN_SIGNO_") => {
+                match f.rsplit('_').next().and_then(|b| b.parse::<u32>().ok()) {
+                    Some(b) if b <= 16 => FORMATO_I16,
+                    _ => FORMATO_I32,
+                }
+            }
+            // Float, DSD y lo que llega de un códec con pérdida (f32)
+            _ => FORMATO_FLOTANTE,
+        }
     }
 
     /// Baja latencia (FAST, nunca deep_buffer)
@@ -68,7 +115,7 @@ mod pruebas {
     use super::*;
 
     fn mezclador(hz: Option<u32>) -> PlanSalida {
-        PlanSalida { mezclador_hz: hz, dispositivo: None, dispositivo_id: None, bits_16: false, flotante: false }
+        PlanSalida { mezclador_hz: hz, ..Default::default() }
     }
 
     #[test]
@@ -93,6 +140,35 @@ mod pruebas {
         assert_eq!(PlanSalida { bits_16: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_I16);
         // 16 bits gana sobre float
         assert_eq!(PlanSalida { bits_16: true, flotante: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_I16);
+    }
+
+    #[test]
+    fn frecuencia_fija_o_de_la_pista() {
+        let m = mezclador(Some(48_000));
+        assert_eq!(m.destino_para(44_100, None), 48_000, "sin nada: la del mezclador");
+        assert!(m.sigue_al_mezclador());
+        let fija = PlanSalida { frecuencia_fija: Some(96_000), ..m.clone() };
+        assert_eq!(fija.destino_para(44_100, None), 96_000);
+        assert!(!fija.sigue_al_mezclador());
+        let pista = PlanSalida { frecuencia_pista: true, frecuencia_fija: Some(96_000), ..m.clone() };
+        assert_eq!(pista.destino_para(44_100, None), 44_100, "seguir pista gana");
+        assert_eq!(pista.destino_para(0, None), 96_000, "sin frecuencia de pista: la fija");
+        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"frecuencia_fija":88200}"#).unwrap();
+        assert_eq!(p.destino_para(44_100, None), 88_200);
+    }
+
+    #[test]
+    fn bits_de_la_pista() {
+        let p = PlanSalida { bits_pista: true, bits_16: true, ..mezclador(Some(48_000)) };
+        assert_eq!(p.formato_para(Some("ENTERO_16")), FORMATO_I16);
+        assert_eq!(p.formato_para(Some("SIN_SIGNO_8")), FORMATO_I16);
+        assert_eq!(p.formato_para(Some("ENTERO_24")), FORMATO_I32);
+        assert_eq!(p.formato_para(Some("ENTERO_32")), FORMATO_I32);
+        assert_eq!(p.formato_para(Some("FLOTANTE_32")), FORMATO_FLOTANTE);
+        assert_eq!(p.formato_para(Some("DSD64 (1 bit, 2.8224 MHz)")), FORMATO_FLOTANTE);
+        assert_eq!(p.formato_para(None), FORMATO_FLOTANTE, "códec con pérdida");
+        // Sin bits_pista, el del plan
+        assert_eq!(mezclador(Some(48_000)).formato_para(Some("ENTERO_16")), FORMATO_I32);
     }
 
     #[test]

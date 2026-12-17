@@ -287,10 +287,52 @@ object AjustesAudio {
 
     fun cambiarModoAudio(modo: ModoAudio) {
         if (modo == modoAudio) return
+        val antes = huellaSalida()
         modoAudio = modo
         prefs?.edit()?.putString("modo_audio", modo.name)?.apply()
+        // Lo elegido se vuelve a ajustar a lo que permite el modo nuevo
+        remuestreoElegido = remuestreoParaElPlan(remuestreoElegido, avanzado = modo == ModoAudio.AVANZADO)
         actualizarRemuestreo()
+        avisarSalida(antes)
     }
+
+    // ----- Avanzado: bits, frecuencia (0.15.0 #6). Solo cambian algo en modo Avanzado -----
+    var bitsSalida by mutableStateOf(BitsSalida.AUTOMATICO)
+        private set
+    // FRECUENCIA_AUTOMATICA, FRECUENCIA_PISTA o Hz
+    var frecuenciaSalida by mutableStateOf(FRECUENCIA_AUTOMATICA)
+        private set
+
+    fun cambiarBitsSalida(bits: BitsSalida) {
+        if (!bits.disponible || bits == bitsSalida) return
+        val antes = huellaSalida()
+        bitsSalida = bits
+        prefs?.edit()?.putString("bits_salida", bits.name)?.apply()
+        avisarSalida(antes)
+    }
+
+    fun cambiarFrecuenciaSalida(hz: Int) {
+        val valida = frecuenciaValida(hz)
+        if (valida == frecuenciaSalida) return
+        val antes = huellaSalida()
+        frecuenciaSalida = valida
+        prefs?.edit()?.putInt("frecuencia_salida", valida)?.apply()
+        avisarSalida(antes)
+    }
+
+    // El plan del detector con lo elegido en Avanzado (lo usa el reproductor)
+    fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan =
+        planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo)
+
+    // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo
+    private fun huellaSalida(): Any? = if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null
+
+    private fun avisarSalida(antes: Any?) {
+        if (huellaSalida() != antes) alCambiarSalida?.invoke()
+    }
+
+    // El reproductor se registra para reaplicar bits y frecuencia en la canción que suena
+    var alCambiarSalida: (() -> Unit)? = null
 
     // El remuestreo efectivo; si cambió, se oye ya (0.15.0 #3: reaplicarConfiguracion, agrupado)
     private fun actualizarRemuestreo() {
@@ -347,6 +389,8 @@ object AjustesAudio {
             p.getInt("remuestreo_longitud_sinc", LONGITUD_SINC_PREDETERMINADA)
         ), avanzado = modoAudio == ModoAudio.AVANZADO)
         remuestreo = remuestreoDelModo(modoAudio, remuestreoElegido)
+        bitsSalida = BitsSalida.desdeClave(p.getString("bits_salida", null))
+        frecuenciaSalida = frecuenciaValida(p.getInt("frecuencia_salida", FRECUENCIA_AUTOMATICA))
         modoRg = ModoRg.desdeClave(p.getString("rg_modo", null))
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()

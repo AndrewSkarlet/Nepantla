@@ -425,3 +425,69 @@ Android.
 Avisos: frecuencia distinta («44.1 kHz → 48 kHz: Android reconvierte la frecuencia»), float o 32
 hacia un mezclador de 16 bits («Android reduce los bits sin el dither de Core») y formato
 degradado («Android no aceptó 32 float: Core entrega 32 bits»).
+
+---
+
+## #6 · Modo Avanzado: bits, frecuencia, salida y remuestreador completo
+
+Solo se ve con el modo **Avanzado** (Ajustes → Audio). Nada de esto cambia Automático ni
+Manual (`planDelModo` devuelve el plan del detector tal cual fuera de Avanzado). Interfaz
+funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracion`, motivo
+`AJUSTE_SALIDA` o `AJUSTE_REMUESTREO`).
+
+### Bits del motor — `AjustesAudio.bitsSalida` (`BitsSalida`), `cambiarBitsSalida`
+
+| Opción | Qué entrega Core | Estado |
+|---|---|---|
+| Automático | El formato del mezclador (16 con dither en el G8 con LineageOS, float en los demás) | ✓ |
+| Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
+| 16 bits | Entero 16 con dither TPDF | ✓ |
+| 24 bits | — | **Próximamente** (el motor no entrega I24) |
+| 32 bits | Entero 32 | ✓ |
+| 32 float | Float 32, sin dither | ✓ |
+
+Con los respaldos de #4.1 si Android no abre el formato.
+
+### Frecuencia de muestreo — `AjustesAudio.frecuenciaSalida`, `cambiarFrecuenciaSalida(hz)`
+
+`FRECUENCIA_AUTOMATICA` (0: la del mezclador), `FRECUENCIA_PISTA` (−1) o fija:
+**44.1, 48, 88.2, 96, 176.4, 192, 352.8, 384 kHz** (`FRECUENCIAS_AVANZADO`: todas las que SoXR y
+Rubato convierten).
+
+- **Fija**: Core convierte cada canción a esa frecuencia (gapless entre canciones).
+- **Seguir pista**: sin remuestreo de Core; si cambia entre canciones, la salida se reabre (sin
+  gapless). Remuestreador «Desactivado» obliga a esto.
+- **Si Android no abre la frecuencia pedida**: Core usa la del mezclador (vuelve a configurar la
+  pista y la convierte), evento **`FRECUENCIA_SALIDA_DEGRADADA`** (`pedida`, `entregada`, error),
+  y las canciones siguientes a esa frecuencia ya van ahí sin reintentar. El panel avisa: «Android
+  no abrió 384 kHz: Core entrega a 48 kHz, la del mezclador».
+- Si Android la abre pero su mezclador va a otra, el panel avisa (#5): «96 kHz → 48 kHz: Android
+  reconvierte la frecuencia (detectado)».
+
+### Salida — `BackendSalida`
+
+| Opción | Estado |
+|---|---|
+| AAudio | ✓ la del reproductor |
+| Oboe (cpal) | Existe en el motor, solo en el Laboratorio: **no se ofrece** en el reproductor sin probarlo ahí |
+| AudioTrack | **Próximamente** (no existe en el motor) |
+
+### Remuestreador
+
+`REMUESTREADORES_AVANZADO`: SoXR, Rubato FFT, Rubato Sinc y **Desactivado** (`NINGUNO`).
+
+- SoXR: **todas sus calidades** (Rápida, Baja, Media, Alta, Muy alta; solo Muy alta es de 64
+  bits por dentro, el resumen lo dice), fase (lineal, intermedia, mínima) y filtro empinado.
+- Rubato Sinc: nivel Alto o Muy alto y longitud 64, 128, 256 o 512.
+- Desactivado: la salida sigue la frecuencia de la canción.
+- El motor ya no sube las calidades bajas de SoXR a Muy alta con plan: lo limita la app en
+  Automático y Manual (`remuestreoParaElPlan`).
+
+### Motor
+
+- Plan (`PlanSalida`): `frecuencia_fija`, `frecuencia_pista`, `bits_pista` (además de `bits_16`
+  y `flotante`). `destino_para(frecuencia, mezclador)` y `formato_para(formato_muestra)`.
+- La salida se reabre entre canciones si cambia la frecuencia **o el formato**.
+- `cadena` lleva además `frecuencia_pedida` y el `formato_pedido` de cada pista.
+
+Preferencias: `bits_salida`, `frecuencia_salida`.
