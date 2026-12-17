@@ -116,10 +116,11 @@ tabla en `tabla_grafico`: el perfil, la validación y el procesamiento no cambia
 | `NOTCH` | Notch | f, Q | `NO` |
 | `PASO_TODO` | All-pass (solo fase) | f, Q | `AP` |
 
-`TipoFiltro::codigo_apo()` y `TipoFiltro::desde_codigo_apo()` llevan esta tabla en el código. Pendiente
-para el importador (no implementado): convertir el `Preamp:` de APO a preamp manual, el ancho de banda
-(`BW oct`) a Q, y verificar contra APO las variantes `LS`/`HS` sin "C" (frecuencia central en vez de
-esquina) y `LS x dB` (pendiente en dB/octava), que no tienen equivalente directo aquí.
+`TipoFiltro::codigo_apo()` y `TipoFiltro::desde_codigo_apo()` llevan esta tabla en el código. El
+importador y el exportador están en la app (`ApoEq.kt`, 0.16.0 #3; ver `docs/CONTRATO_INTERFAZ.md`):
+`Preamp:` → preamp manual (sumados, como en APO), `BW Oct` → Q, `LP`/`HP` → Q 0.7071. Se rechazan
+`LS`/`HS` sin "C" (frecuencia central en vez de esquina) y `LS x dB` (pendiente en dB/octava): no
+tienen equivalente directo aquí.
 
 ### Preamp
 

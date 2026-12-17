@@ -144,7 +144,8 @@ data class PerfilEq(
 }
 
 // Un error, con la banda y el campo si aplica (para marcarlo en la interfaz)
-data class ErrorEq(val codigo: String, val mensaje: String, val banda: Int? = null, val campo: String? = null)
+// `linea`: la línea del archivo importado (0.16.0 #3), 1 = la primera
+data class ErrorEq(val codigo: String, val mensaje: String, val banda: Int? = null, val campo: String? = null, val linea: Int? = null)
 
 // Valor o errores (nunca los dos)
 data class ResultadoEq<T>(val valor: T?, val errores: List<ErrorEq>) {

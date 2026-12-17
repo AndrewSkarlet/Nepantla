@@ -682,3 +682,84 @@ puntos = 256)` → `ResultadoEq<CurvaEq>` (o el error del perfil, o `MOTOR_NO_DI
 
 **Qué falta para la interfaz**: dibujarla (eje de frecuencia logarítmico, ±15 dB) y volver a
 pedirla en cada cambio del perfil (con un pequeño retraso mientras se arrastra).
+
+---
+
+## 0.16.0 #3 · Importar y exportar Equalizer APO / AutoEq
+
+Lógica de la app (`ApoEq.kt`), pura. El DSP no cambia. Formato de texto de Equalizer APO, el
+mismo que escribe AutoEq en sus `ParametricEQ.txt`:
+
+```
+Preamp: -6.3 dB
+Filter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70
+Filter 2: ON PK Fc 125 Hz Gain -2.7 dB Q 0.55
+```
+
+### Importar — `ApoEq.importar(texto)` → `ResultadoEq<ImportacionEq>`
+
+`ImportacionEq(perfil, nombre, avisos)`: un `PerfilEq` **paramétrico** listo para `PerfilesEq.crear`
+(o gráfico si lo exportó Nepantla desde el modo gráfico), el `nombre` si el archivo lo trae
+(exportado por Nepantla; AutoEq no lo trae: proponer el nombre del archivo) y `avisos` (lo
+ignorado; no impide importar). Si hay **cualquier** error no se devuelve perfil: nada a medias.
+
+| APO | Nepantla |
+|---|---|
+| `PK`, `PEQ` | Pico (necesita `Gain` y `Q` o `BW Oct`) |
+| `LSC` / `HSC` | Shelf bajo / alto (`Gain`; sin `Q`: 0.7071) |
+| `LP`, `LPQ` / `HP`, `HPQ` | Paso bajo / alto (sin `Q`: 0.7071) |
+| `BP`, `NO`, `AP` | Paso banda, notch, paso todo (necesitan `Q` o `BW Oct`) |
+| `BW Oct n` | Q = √(2ⁿ)/(2ⁿ − 1) |
+| `OFF` | Banda inactiva (se conserva) |
+| `Preamp:` (uno o varios) | Preamp manual: la suma, como en APO. **Sin `Preamp`: automático** (aviso) |
+| `Device:`, `Channel: all` / `L R`, comentarios `#` | Se ignoran (aviso) |
+
+Mayúsculas indistintas; `Filter`, `Filter 3` o `Filter3`; `Hz`/`dB` opcionales; fin de línea de
+Windows y BOM.
+
+### Errores que la interfaz debe mostrar
+
+Cada `ErrorEq` trae `codigo`, `mensaje` (ya empieza con «Línea N:») y `linea`; se devuelven
+**todos** los del archivo, no solo el primero.
+
+| Código | Cuándo |
+|---|---|
+| `TIPO_DESCONOCIDO` | Un tipo que APO no define o Nepantla no conoce |
+| `TIPO_NO_ADMITIDO` | `LS`/`HS` sin «C» (frecuencia central) y `LS 6dB`/`HS 12dB` (pendiente en dB/oct): sin equivalente; el mensaje sugiere `LSC`/`HSC` |
+| `FALTA_PARAMETRO` | Sin `Fc`; pico o shelf sin `Gain`; pico, paso banda, notch o paso todo sin `Q`/`BW Oct` |
+| `NUMERO_INVALIDO` | Un valor que no es número (p. ej. `1,5k`) o `Preamp` mal escrito |
+| `LINEA_INVALIDA` | Línea o parámetro que no se entiende; filtro sin `ON`/`OFF` |
+| `DEMASIADAS_BANDAS` | Más de 16 filtros (los `OFF` cuentan) |
+| `FUERA_DE_RANGO` | Los rangos de Core (#1): Fc 20–20 000, ganancia ±15, Q 0.1–10 (notch 30), Preamp −24…+12, `BW Oct` ≤ 0 |
+| `CANALES_NO_ADMITIDOS` | `Channel:` de un solo canal (Nepantla ecualiza los dos igual) |
+| `GRAFICO_APO_NO_ADMITIDO` | `GraphicEQ:` (curva de puntos): usar el `ParametricEQ` de AutoEq |
+| `COMANDO_NO_ADMITIDO` | `Include`, `Convolution`, `Copy`, `Delay`, `Stage`, `If`, `Eval`… |
+| `SIN_FILTROS` | Ni `Preamp` ni `Filter` |
+
+### Exportar — `ApoEq.exportar(perfil, nombre?)` → texto
+
+Equalizer APO lo entiende y `importar` lo vuelve a leer **igual** (prueba de ida y vuelta con los 8
+tipos, bandas apagadas, preamp manual y automático, modo gráfico, perfil apagado, pendiente). Lo
+que APO no puede expresar va en comentarios `# Nepantla-…` que APO ignora:
+
+- `# Nepantla-nombre:`, `# Nepantla-modo: GRAFICO` (el gráfico sale como 10 `PK` a sus centros con
+  Q √2), `# Nepantla-activo: no` (en APO sonaría igual: no tiene «apagado»).
+- Preamp automático: sin línea `Preamp` (comentario que lo dice).
+- Shelf con pendiente: APO recibe la **Q equivalente** (el mismo filtro RBJ); la pendiente vuelve
+  por `# Nepantla-banda N: q … pendiente …`. Sin esa línea (editado en APO) vuelve como Q.
+- Solo se exporta la sección del modo activo (la otra se pierde al importar).
+
+### Pruebas
+
+Ejemplos reales de AutoEq (Sennheiser HD 600 y HD 650, Sony WH-1000XM4, Moondrop Blessing 2;
+`app/src/test/resources/autoeq`, licencia MIT de AutoEq incluida), el `GraphicEQ` del HD 600
+(rechazado), variantes aceptadas, cada error con su línea, todos los errores juntos, límites de
+rango y de 16 bandas, e ida y vuelta.
+
+### Qué falta para conectar a la interfaz
+
+1. **Importar**: elegir un archivo (`ACTION_OPEN_DOCUMENT`, `text/plain`), leerlo, `importar`; si
+   hay errores, listarlos con su línea; si no, mostrar los avisos y pedir el nombre (el del
+   archivo sin «ParametricEQ.txt») y `PerfilesEq.crear`.
+2. **Exportar**: `ACTION_CREATE_DOCUMENT` con «<nombre> ParametricEQ.txt», o compartir el texto.
+3. Ofrecerlo desde la lista de perfiles guardados (#1).
