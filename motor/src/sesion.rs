@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -63,6 +63,10 @@ pub struct InfoRemuestreo {
     /// 0.15.0 #4: el formato de salida guarda exactas las muestras del archivo (p. ej. float de
     /// 32 bits no guarda un entero de 32). Sin remuestreo ni EQ, decide si es «bit-perfect».
     pub salida_exacta: Option<bool>,
+    /// 0.15.0 #6: lo que pidió el plan para esta pista (antes de los respaldos) y lo que se usa
+    pub formato_pedido: Option<String>,
+    pub formato_salida: Option<String>,
+    pub frecuencia_pedida: Option<u32>,
 }
 
 /// 0.15.0 #5: precisión interna del remuestreador. libsoxr solo usa doble precisión en Muy alta
@@ -310,9 +314,11 @@ pub struct Sesion {
     /// 0.15.0 #3: la sesión reabre la canción que sonaba (cambio de configuración): al empezar
     /// a sonar entra con el fundido de entrada de una búsqueda (si no está en pausa)
     entrada_con_fundido: AtomicBool,
-    /// 0.15.0 #4.1: formato en que la salida quedó abierta si Android rechazó el del plan
-    /// (0 = el del plan). Las pistas siguientes de la sesión ya se configuran con este.
-    formato_efectivo: AtomicI32,
+    /// 0.15.0 #4.1: formatos que Android rechazó en esta sesión (máscara de bits por código
+    /// AAUDIO_FORMAT_*): las pistas siguientes ya se configuran con el respaldo
+    formatos_rechazados: AtomicU32,
+    /// 0.15.0 #6: frecuencias que Android no abrió en esta sesión: esas pistas van a la del mezclador
+    frecuencias_rechazadas: Mutex<Vec<u32>>,
 }
 
 /// Una búsqueda en curso: cuándo se pidió, cuándo el decodificador quedó en la posición
@@ -332,16 +338,28 @@ const BUSQUEDA_RELLENANDO: u8 = 2;
 /// Fundidos de una búsqueda (salida y entrada)
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
 
-/// 0.15.0 #4: formato en que se entrega a la salida. Lo decide el plan (16 bits, float o entero
-/// de 32); sin plan, entero de 32. Solo AAudio: cpal/Oboe lee el búfer como entero de 32.
-pub fn formato_salida(s: &Sesion) -> i32 {
+/// 0.15.0 #4/#6: formato que el plan pide para una pista (16 bits, float, entero de 32, o el de la
+/// pista en Avanzado); sin plan, entero de 32. Solo AAudio: cpal/Oboe lee el búfer como entero de 32.
+pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
     match (s.backend, s.plan()) {
-        (Backend::AAudio, Some(p)) => match s.formato_efectivo.load(Relaxed) {
-            0 => p.formato(),
-            efectivo => efectivo,
-        },
+        (Backend::AAudio, Some(p)) => p.formato_para(formato_muestra),
         _ => crate::salida::codigos::FORMATO_I32,
     }
+}
+
+/// El que se usa: el pedido o, si Android ya lo rechazó en esta sesión (#4.1), el primero de
+/// su cadena de respaldo que no haya rechazado
+pub fn formato_para_pista(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
+    let pedido = formato_pedido(s, formato_muestra);
+    let rechazados = s.formatos_rechazados.load(Relaxed);
+    cadena_formatos(pedido).iter().copied().find(|f| rechazados & (1 << *f) == 0).unwrap_or(pedido)
+}
+
+/// 0.15.0 #6: frecuencia de salida para una pista: la del plan (mezclador, fija o la de la
+/// pista); si Android ya no abrió esa frecuencia en esta sesión, la del mezclador
+fn destino_de(s: &Sesion, plan: &PlanSalida, frecuencia: u32, mezclador: Option<u32>) -> u32 {
+    let d = plan.destino_para(frecuencia, mezclador);
+    if s.frecuencias_rechazadas.lock().map(|r| r.contains(&d)).unwrap_or(false) { plan.destino(mezclador) } else { d }
 }
 
 /// 0.15.0 #4.1: formatos que se intentan, en orden, si Android rechaza el pedido: float →
@@ -408,7 +426,8 @@ impl Sesion {
             mezclador_sesion: AtomicU32::new(0),
             esperando_preparacion: AtomicBool::new(false),
             entrada_con_fundido: AtomicBool::new(false),
-            formato_efectivo: AtomicI32::new(0),
+            formatos_rechazados: AtomicU32::new(0),
+            frecuencias_rechazadas: Mutex::new(Vec::new()),
         })
     }
 
@@ -919,8 +938,11 @@ impl Sesion {
                 "salida_hz": r.salida_hz,
                 "bits": (r.estado == "ACTIVO").then(|| bits_de_remuestreo(&r.solicitado, r.motor.as_deref())),
             })),
-            "formato_pedido": self.plan().map(|p| crate::salida::codigos::texto_formato(p.formato())),
+            // Lo que pidió el plan para esta pista (antes de los respaldos de #4.1 y #6)
+            "formato_pedido": remuestreo.as_ref().and_then(|r| r.formato_pedido.clone())
+                .or_else(|| self.plan().map(|p| crate::salida::codigos::texto_formato(p.formato()))),
             "formato_entregado": salida.as_ref().and_then(|s| s.formato_aceptado.clone()),
+            "frecuencia_pedida": remuestreo.as_ref().and_then(|r| r.frecuencia_pedida),
             "frecuencia_entregada": salida.as_ref().and_then(|s| s.frecuencia_aceptada),
             "salida_exacta": remuestreo.as_ref().and_then(|r| r.salida_exacta),
         })
@@ -1282,7 +1304,7 @@ fn posiciones_de(abierto: &Abierto, canales: usize) -> Vec<u64> {
 /// preparar la siguiente). None si no habrá remuestreo.
 fn ruta_prevista(s: &Sesion, frecuencia: u32, mezclador: Option<u32>) -> Option<(u32, Remuestreador)> {
     let (destino, r) = match s.plan() {
-        Some(plan) => (plan.destino(mezclador), remuestreador_del_plan(s.remuestreador)),
+        Some(plan) => (destino_de(s, &plan, frecuencia, mezclador), remuestreador_del_plan(s.remuestreador)),
         None => match crate::remuestreo::decidir(s.remuestreador, frecuencia, mezclador) {
             (d, "ACTIVO") => (d, s.remuestreador),
             _ => return None,
@@ -1375,8 +1397,9 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         }
         PoliticaCanales::EstereoDirecto => {}
     }
-    // El formato de salida lo decide el plan: 16 bits (mezclador de 16), float o entero de 32
-    let formato_salida = formato_salida(s);
+    // El formato de salida lo decide el plan: 16 bits (mezclador de 16), float, entero de 32 o el
+    // de la pista (Avanzado); con los respaldos que Android ya pidió en esta sesión
+    let formato_salida = formato_para_pista(s, info.formato_muestra.as_deref());
     s.evento(Modulo::Pcm, Nivel::Info, codigo::FORMATO_PCM_ELEGIDO,
         format!("PCM interno: FLOTANTE_64 estéreo entrelazado; salida {}", crate::salida::codigos::texto_formato(formato_salida)),
         serde_json::to_value(&pcm).ok());
@@ -1392,6 +1415,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     if let Some(c) = &convertidor {
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
+    remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
     let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0 };
     fijar_formato(s, &mut p, formato_salida);
     p
@@ -1423,6 +1447,7 @@ fn fijar_formato(s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
         (true, false, _) => CONVERSION_16_EXACTO.into(),
     });
     p.remuestreo.salida_exacta = Some(exacta_en_formato(p.info.formato_muestra.as_deref(), p.info.bits, formato));
+    p.remuestreo.formato_salida = Some(crate::salida::codigos::texto_formato(formato));
     p.salida_16 = salida_16;
     p.salida_flotante = salida_flotante;
     p.dither_16 = dither_16;
@@ -1460,9 +1485,44 @@ fn textos_etapa(r: &InfoRemuestreo, de: u32, a: u32, motor: String) -> Vec<Strin
     v
 }
 
+/// Abre la salida para `pista` en su frecuencia y su formato (con los respaldos de formato de
+/// #4.1). 0.15.0 #6: si Android no abre una frecuencia que no es la del mezclador (fija o la de
+/// la pista, en Avanzado), la pista se vuelve a configurar para la del mezclador y se abre ahí,
+/// con el evento FRECUENCIA_SALIDA_DEGRADADA; las pistas siguientes a esa frecuencia ya van ahí.
+fn abrir_para_pista(s: &Sesion, pista: PistaConfigurada, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<(PistaConfigurada, SalidaAbierta), ErrorMotor> {
+    let mut pista = pista;
+    let error = match abrir_salida_para(s, pista.destino, pista.formato, mezclador, abrir) {
+        Ok(salida) => {
+            fijar_formato(s, &mut pista, salida.formato);
+            return Ok((pista, salida));
+        }
+        Err(e) => e,
+    };
+    let Some(plan) = s.plan() else { return Err(error) };
+    let del_mezclador = plan.destino(mezclador);
+    if pista.destino == del_mezclador {
+        return Err(error);
+    }
+    let pedida = pista.destino;
+    if let Ok(mut r) = s.frecuencias_rechazadas.lock() {
+        r.push(pedida);
+    }
+    s.evento(Modulo::Salida, Nivel::Advertencia, codigo::FRECUENCIA_SALIDA_DEGRADADA,
+        format!("Android no abrió la salida a {pedida} Hz ({}): se entrega a {del_mezclador} Hz, la del mezclador", error.mensaje),
+        Some(json!({"pedida": pedida, "entregada": del_mezclador, "error": error.codigo, "mensaje": error.mensaje})));
+    // Se vuelve a configurar la pista (remuestreo hacia la frecuencia del mezclador)
+    let PistaConfigurada { token, abierto, tramo_previo, .. } = pista;
+    let mut pista = configurar_pista(s, token, abierto, mezclador);
+    pista.tramo_previo = tramo_previo;
+    s.volver_actual(&pista);
+    let salida = abrir_salida_para(s, pista.destino, pista.formato, mezclador, abrir)?;
+    fijar_formato(s, &mut pista, salida.formato);
+    Ok((pista, salida))
+}
+
 /// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s. Con plan, el rendimiento lo
 /// decide la ruta; si Android rechaza baja latencia se reintenta sin FAST (ruta segura).
-fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
+fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
     let capacidad_frames = destino as usize;
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
     s.pasar_a(EstadoPipeline::IniciandoSalida);
@@ -1477,7 +1537,6 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
     let rendimiento = plan.as_ref().map(|p| p.rendimiento()).unwrap_or(RENDIMIENTO_BAJA_LATENCIA);
     // Si el flujo de la sesión anterior quedó estacionado y no sirve (otra frecuencia,
     // formato o dispositivo), se cierra ya: la espera de liberación cuenta desde aquí
-    let formato = formato_salida(s);
     let dispositivo = plan.as_ref().and_then(|p| p.dispositivo_id);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
         frecuencia: destino, canales: 2, rendimiento, formato, dispositivo,
@@ -1498,7 +1557,9 @@ fn abrir_salida_para(s: &Sesion, destino: u32, mezclador: Option<u32>, abrir: &m
                 Ok((flujo, info_salida)) => {
                     if i > 0 {
                         // 0.15.0 #4.1: Android rechazó el formato del plan; suena en el de respaldo
-                        s.formato_efectivo.store(fmt, Relaxed);
+                        for f in &formatos[..i] {
+                            s.formatos_rechazados.fetch_or(1 << *f, Relaxed);
+                        }
                         let (pedido, entregado) = (crate::salida::codigos::texto_formato(formato), crate::salida::codigos::texto_formato(fmt));
                         s.evento(Modulo::Salida, Nivel::Advertencia, codigo::FORMATO_SALIDA_DEGRADADO,
                             format!("Android no abrió la salida en {pedido}: se entrega en {entregado}"),
@@ -2264,9 +2325,9 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
         None => mezclador(),
     };
     s.mezclador_sesion.store(mezclador.unwrap_or(0), Relaxed);
-    let mut pista = configurar_pista(&s, token0, abierto, mezclador);
+    let pista = configurar_pista(&s, token0, abierto, mezclador);
     s.volver_actual(&pista);
-    let mut salida = match abrir_salida_para(&s, pista.destino, mezclador, abrir_salida) {
+    let (mut pista, mut salida) = match abrir_para_pista(&s, pista, mezclador, abrir_salida) {
         Ok(o) => o,
         Err(e) => {
             s.anotar_error_pista(ErrorPista::de(token0, &e, "SALIDA"));
@@ -2345,7 +2406,9 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
         }
         // Misma salida y mismo remuestreo: la nueva sigue con el filtro de la anterior; si no,
         // la cola del filtro de la anterior se entrega antes de marcar la frontera
-        if !(nueva.destino == salida.frecuencia && continuar_remuestreo(&s, &mut pista, &mut nueva)) {
+        // 0.15.0 #6: con «bits de la pista» el formato puede cambiar entre pistas: otra salida
+        let misma_salida = nueva.destino == salida.frecuencia && nueva.formato == salida.formato;
+        if !(misma_salida && continuar_remuestreo(&s, &mut pista, &mut nueva)) {
             if let Some(e) = vaciar_pendiente(&s, &mut pista, &mut salida, &mut vigia, umbral) {
                 s.evento(Modulo::Pcm, Nivel::Error, codigo::ERROR_DECODIFICADOR, e.clone(), None);
                 s.error_de_pista(pista.token, "ERROR_DECODIFICADOR", e, "DECODIFICACION", Nivel::Error);
@@ -2354,7 +2417,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             s.metricas.nueva_pista_conversion(nueva.convertidor.as_ref().map(|_| nueva.destino as f64 / nueva.frecuencia as f64));
         }
         let ocupado = (salida.productor.occupied_len() / 2) as u64;
-        if nueva.destino == salida.frecuencia {
+        if misma_salida {
             // ---- GAPLESS: misma salida, mismo búfer; la frontera se marca en frames ----
             let escritos = s.metricas.frames_escritos_bufer.load(Relaxed);
             let descartados = s.metricas.frames_descartados_busqueda.load(Relaxed);
@@ -2406,11 +2469,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             drop(salida);
             s.compartido.listo.store(false, Relaxed);
             s.compartido.sin_mas_audio.store(false, Relaxed);
-            salida = match abrir_salida_para(&s, nueva.destino, mezclador, abrir_salida) {
+            let token_nueva = nueva.token;
+            (nueva, salida) = match abrir_para_pista(&s, nueva, mezclador, abrir_salida) {
                 Ok(o) => o,
                 Err(e) => {
                     // Falla de la salida, no de la pista
-                    s.anotar_error_pista(ErrorPista::de(nueva.token, &e, "SALIDA"));
+                    s.anotar_error_pista(ErrorPista::de(token_nueva, &e, "SALIDA"));
                     return s.fallar(e);
                 }
             };
@@ -2519,6 +2583,9 @@ fn preparar_remuestreo(
         pico_dbfs: None,
         rms_dbfs: None,
         salida_exacta: None,
+        formato_pedido: None,
+        formato_salida: None,
+        frecuencia_pedida: None,
     };
     if let Some(plan) = s.plan() {
         return remuestreo_del_plan(s, &plan, frecuencia, mezclador, info);
@@ -2588,14 +2655,14 @@ fn esperar_plan(s: &Sesion) {
     }
 }
 
-/// Con plan (0.15.0 #2): se respeta el remuestreador pedido. SoXR, de calidad alta o muy alta
-/// (otra calidad sube a muy alta); Rubato FFT y Rubato Sinc tal cual. "Ninguno" no cabe con
-/// plan (la ruta fija la frecuencia): SoXR muy alta, el predeterminado.
+/// Con plan (0.15.0 #2): se respeta el remuestreador pedido, con su calidad (desde #6 también
+/// las de SoXR por debajo de Alta: las ofrece el modo Avanzado; la app limita los demás modos).
+/// "Ninguno" no cabe con plan si hay que convertir (frecuencia del mezclador o fija, o la de la
+/// pista que Android no abrió): SoXR muy alta, el predeterminado. Con «seguir pista» la
+/// frecuencia ya coincide y no se convierte.
 pub fn remuestreador_del_plan(r: Remuestreador) -> Remuestreador {
     match r {
-        Remuestreador::Soxr { calidad: CalidadSoxr::Alta | CalidadSoxr::MuyAlta, .. } => r,
-        Remuestreador::Soxr { fase, empinado, .. } => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase, empinado },
-        Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => r,
+        Remuestreador::Soxr { .. } | Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => r,
         Remuestreador::Ninguno => Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false },
     }
 }
@@ -2609,7 +2676,8 @@ fn remuestreo_del_plan(
     mezclador: Option<u32>,
     mut info: InfoRemuestreo,
 ) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
-    let destino = plan.destino(mezclador);
+    let destino = destino_de(s, plan, frecuencia, mezclador);
+    info.frecuencia_pedida = Some(plan.destino_para(frecuencia, mezclador));
     let r = remuestreador_del_plan(s.remuestreador);
     info.solicitado = r;
     info.descripcion = r.descripcion();

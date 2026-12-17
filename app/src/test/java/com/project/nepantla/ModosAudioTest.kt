@@ -112,6 +112,73 @@ class ModosAudioTest {
         assertEquals(soxr, remuestreoDelModo(ModoAudio.AVANZADO, soxr))
     }
 
+    // ---------- #6: Avanzado ----------
+
+    private val planBase = ReglaSalida.plan(48_000, ReglaSalida.ALTAVOZ)
+
+    @Test
+    fun bits_y_frecuencia_solo_cambian_el_plan_en_avanzado() {
+        val r = REMUESTREO_PREDETERMINADO
+        for (modo in listOf(ModoAudio.AUTOMATICO, ModoAudio.MANUAL)) {
+            assertEquals(planBase, planDelModo(planBase, modo, BitsSalida.B16, 96_000, r))
+        }
+        val av = { b: BitsSalida, hz: Int -> org.json.JSONObject(planDelModo(planBase, ModoAudio.AVANZADO, b, hz, r).aJson()) }
+        // Automáticos: el plan del detector (float fuera del G8)
+        assertEquals(planBase, planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, FRECUENCIA_AUTOMATICA, r))
+        assertTrue(av(BitsSalida.B16, 0).getBoolean("bits_16"))
+        av(BitsSalida.B32, 0).let { assertFalse(it.getBoolean("bits_16")); assertFalse(it.getBoolean("flotante")) }
+        assertTrue(av(BitsSalida.F32, 0).getBoolean("flotante"))
+        assertTrue(av(BitsSalida.PISTA, 0).getBoolean("bits_pista"))
+        assertEquals(96_000, av(BitsSalida.AUTOMATICO, 96_000).getInt("frecuencia_fija"))
+        assertTrue(av(BitsSalida.AUTOMATICO, FRECUENCIA_PISTA).getBoolean("frecuencia_pista"))
+        assertFalse(av(BitsSalida.AUTOMATICO, 0).has("frecuencia_fija"))
+        // Cambiar bits o frecuencia obliga a reabrir la salida
+        assertFalse(planBase.mismaSalidaQue(planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, 96_000, r)))
+    }
+
+    @Test
+    fun remuestreador_desactivado_sigue_la_frecuencia_de_la_pista() {
+        val ninguno = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.NINGUNO)
+        val p = planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, 96_000, ninguno)
+        assertTrue("Desactivado gana sobre la frecuencia fija", p.frecuenciaPista)
+        // Solo Avanzado lo permite; en Manual pasa a SoXR Muy alta
+        assertEquals(MotorNepantla.TipoRemuestreo.NINGUNO, remuestreoParaElPlan(ninguno, avanzado = true).tipo)
+        assertEquals(MotorNepantla.TipoRemuestreo.SOXR, remuestreoParaElPlan(ninguno).tipo)
+        assertEquals("""{"tipo":"NINGUNO"}""", ninguno.aJson())
+        assertEquals(4, REMUESTREADORES_AVANZADO.size)
+    }
+
+    @Test
+    fun avanzado_permite_todas_las_calidades_de_soxr() {
+        val media = REMUESTREO_PREDETERMINADO.copy(calidad = MotorNepantla.CalidadSoxr.MEDIA)
+        assertEquals(MotorNepantla.CalidadSoxr.MEDIA, remuestreoDelModo(ModoAudio.AVANZADO, media).calidad)
+        assertEquals(MotorNepantla.CalidadSoxr.MUY_ALTA, remuestreoDelModo(ModoAudio.MANUAL, media).calidad)
+        assertTrue(textoResumenCadena(ModoAudio.AVANZADO, cadena(calidad = "MEDIA", bits = 32))!!.endsWith("Remuestrado por SoXR Medio"))
+    }
+
+    @Test
+    fun solo_se_ofrece_lo_que_funciona() {
+        // 24 bits: el motor no lo entrega todavía
+        assertFalse(BitsSalida.B24.disponible)
+        assertEquals(BitsSalida.AUTOMATICO, BitsSalida.desdeClave("B24"))
+        assertEquals(BitsSalida.F32, BitsSalida.desdeClave("F32"))
+        // Solo AAudio en el reproductor
+        assertEquals(listOf(BackendSalida.AAUDIO), BackendSalida.entries.filter { it.disponible })
+        // Frecuencias: las que el motor convierte, hasta 384 kHz
+        assertEquals(listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_000, 352_800, 384_000), FRECUENCIAS_AVANZADO)
+        assertEquals(FRECUENCIA_AUTOMATICA, frecuenciaValida(12_345))
+        assertEquals(FRECUENCIA_PISTA, frecuenciaValida(FRECUENCIA_PISTA))
+        assertEquals(96_000, frecuenciaValida(96_000))
+    }
+
+    @Test
+    fun panel_avisa_si_android_no_abrio_la_frecuencia_pedida() {
+        val c = leerCadena(JSONObject("""{"proceso_bits":64,"formato_pedido":"FLOTANTE_32","formato_entregado":"FLOTANTE_32",
+            "frecuencia_pedida":384000,"frecuencia_entregada":48000}"""))
+        val p = panelSalida(c, 48_000, false, null)
+        assertEquals(listOf("Android no abrió 384 kHz: Core entrega a 48 kHz, la del mezclador"), p.avisos)
+    }
+
     @Test
     fun modo_guardado() {
         assertEquals(ModoAudio.MANUAL, ModoAudio.desdeClave("MANUAL"))

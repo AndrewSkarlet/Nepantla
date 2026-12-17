@@ -791,7 +791,7 @@ use crate::salida::plan::PlanSalida;
 
 /// El mezclador a 48 kHz (el de los dos teléfonos medidos)
 fn plan_mezclador() -> PlanSalida {
-    PlanSalida { mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), dispositivo_id: Some(2), bits_16: false, flotante: false }
+    PlanSalida { mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), dispositivo_id: Some(2), ..Default::default() }
 }
 
 /// El mezclador a otra frecuencia: p. ej. 96 kHz, un DAC USB que sigue la tasa (como el del
@@ -2218,10 +2218,11 @@ fn con_plan_el_remuestreador_es_el_pedido() {
     assert_eq!(remuestreador_del_plan(RUBATO_FFT), RUBATO_FFT);
     assert_eq!(remuestreador_del_plan(RUBATO_SINC), RUBATO_SINC);
     assert_eq!(remuestreador_del_plan(SOXR_ALTA), SOXR_ALTA);
-    // Lo de siempre: "Ninguno" o SoXR de calidad baja pasan a SoXR muy alta
+    // "Ninguno" pasa a SoXR muy alta (con plan puede hacer falta convertir)
     assert_eq!(remuestreador_del_plan(Remuestreador::Ninguno), SOXR);
+    // Desde #6 la calidad de SoXR se respeta (Avanzado ofrece todas; la app limita los demás modos)
     let media = Remuestreador::Soxr { calidad: CalidadSoxr::Media, fase: FaseSoxr::Minima, empinado: true };
-    assert_eq!(remuestreador_del_plan(media), Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Minima, empinado: true });
+    assert_eq!(remuestreador_del_plan(media), media);
 }
 
 /// Cada remuestreador, con plan, suena exactamente como él mismo convierte la pista sola
@@ -2891,4 +2892,96 @@ fn bits_de_cada_remuestreador() {
     assert_eq!(b(&SOXR_ALTA, None), 32);
     assert_eq!(b(&RUBATO_FFT, None), 64);
     assert_eq!(b(&RUBATO_SINC, None), 64);
+}
+
+// ---------- Modo Avanzado: frecuencia y bits (0.15.0 #6) ----------
+
+/// Frecuencia fija: la salida va a 96 kHz aunque el mezclador sea de 48; cada pista se convierte ahí
+#[test]
+fn frecuencia_fija_convierte_a_esa_frecuencia() {
+    let a = wav(44_100, 20_000, 5, None);
+    let s = con_plan(PlanSalida { frecuencia_fija: Some(96_000), ..plan_flotante() });
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r[0].frecuencia, 96_000);
+    let esperado: Vec<f32> = remuestreado_f64(&decodificado_f64(&a, "wav"), SOXR, 44_100, 96_000).iter().map(|&v| v as f32).collect();
+    assert_eq!(flotantes(&r[0].consumido), esperado);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["frecuencia_pedida"].as_u64(), c["frecuencia_entregada"].as_u64()), (Some(96_000), Some(96_000)));
+}
+
+/// Seguir pista: sin remuestreo de Core; cambiar de frecuencia entre pistas reabre la salida
+/// (no es gapless, como antes sin plan) y cada pista sale exacta
+#[test]
+fn seguir_pista_sin_remuestreo_y_reabre_al_cambiar_de_frecuencia() {
+    let (a, b) = (wav(44_100, 20_000, 5, None), wav(96_000, 20_000, 9, None));
+    let s = con_plan(PlanSalida { frecuencia_pista: true, ..plan_mezclador() });
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.iter().map(|x| x.frecuencia).collect::<Vec<_>>(), vec![44_100, 96_000]);
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "A sin convertir");
+    comparar(&r[1].consumido, &decodificado(&b, "wav"), "B sin convertir");
+    assert!(codigos(&s).contains(&"REMUESTREO_NO_NECESARIO"));
+    assert!(!codigos(&s).contains(&"REMUESTREO_ACTIVO"));
+    assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "REINICIALIZACION_BACKEND");
+    assert_eq!(s.informe().bit_perfecta, Some(true));
+}
+
+/// Si Android no abre la frecuencia pedida, la pista va a la del mezclador (convertida) y se
+/// avisa; las pistas siguientes a esa frecuencia ya van ahí sin volver a intentar
+#[test]
+fn si_android_no_abre_la_frecuencia_va_a_la_del_mezclador() {
+    let (a, b) = (wav(44_100, 20_000, 5, None), wav(44_100, 20_000, 9, None));
+    let s = con_plan(PlanSalida { frecuencia_fija: Some(384_000), ..plan_mezclador() });
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), |p| p.frecuencia == 384_000);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1, "una sola salida, a 48 kHz; B ya no intenta 384");
+    assert_eq!(r[0].frecuencia, 48_000);
+    let mut juntos = decodificado_f64(&a, "wav");
+    juntos.extend(decodificado_f64(&b, "wav"));
+    comparar(&r[0].consumido, &remuestreado(&juntos, SOXR, 44_100, 48_000), "A+B a 48 kHz, gapless");
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FRECUENCIA_SALIDA_DEGRADADA").expect("aviso").datos.clone().unwrap();
+    assert_eq!((d["pedida"].as_u64(), d["entregada"].as_u64()), (Some(384_000), Some(48_000)));
+    assert_eq!(ev.iter().filter(|e| e.codigo == "FRECUENCIA_SALIDA_DEGRADADA").count(), 1);
+    let c = &s.foto_ligera()["cadena"];
+    assert_eq!((c["frecuencia_pedida"].as_u64(), c["frecuencia_entregada"].as_u64()), (Some(384_000), Some(48_000)));
+}
+
+/// Bits de la pista: una de 16 bits sale en entero 16 exacto; la siguiente de 24 bits, en entero
+/// 32: el formato cambia y la salida se reabre (misma frecuencia)
+#[test]
+fn bits_de_la_pista_cambia_el_formato_y_reabre() {
+    use crate::salida::codigos::{FORMATO_I16, FORMATO_I32};
+    let a = wav(48_000, 20_000, 3, None);
+    let pcm_b: Vec<f64> = (0..20_000).map(|i| ((i * 7) % 1000) as f64 / 2000.0 - 0.25).collect();
+    let b = wav_24(48_000, &pcm_b);
+    let s = con_plan(PlanSalida { bits_pista: true, ..plan_flotante() });
+    s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.iter().map(|x| x.formato).collect::<Vec<_>>(), vec![FORMATO_I16, FORMATO_I32]);
+    comparar(&r[0].consumido, &decodificado(&a, "wav"), "A en 16 exacto (sin dither)");
+    comparar(&r[1].consumido, &decodificado(&b, "wav"), "B de 24 bits en entero 32, exacta");
+    assert_eq!(s.transiciones.lock().unwrap()[0]["tipo"], "REINICIALIZACION_BACKEND");
+}
+
+/// Avanzado: SoXR de calidad media suena con esa calidad (antes se subía a muy alta)
+#[test]
+fn soxr_de_calidad_baja_se_respeta() {
+    let a = wav(44_100, 20_000, 5, None);
+    let media = Remuestreador::Soxr { calidad: CalidadSoxr::Media, fase: FaseSoxr::Lineal, empinado: false };
+    let s = Sesion::nueva(Backend::AAudio, media);
+    s.fijar_plan(Some(plan_mezclador()));
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), media, 44_100, 48_000), "media");
+    assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 32);
 }

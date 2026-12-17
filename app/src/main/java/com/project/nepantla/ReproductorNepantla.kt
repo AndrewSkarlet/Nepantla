@@ -159,7 +159,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Llamar solo desde hiloPlan
     private fun calcularPlan(): ReglaSalida.Plan? =
-        runCatching { DetectorSalida.plan(context) }.getOrNull()
+        runCatching { AjustesAudio.planConAjustes(DetectorSalida.plan(context)) }.getOrNull()
 
     // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
     // Con ecualizador, también el preamp adaptativo recordado para esta canción y este perfil.
@@ -339,6 +339,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarGanancia = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_GANANCIA") } }
         // 0.15.0 #3: remuestreador, calidad, fase o filtro de SoXR se oyen ya (agrupados)
         AjustesAudio.alCambiarRemuestreo = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_REMUESTREO") } }
+        // 0.15.0 #6: bits y frecuencia de salida (Avanzado) cambian el plan: se reabre con el nuevo
+        AjustesAudio.alCambiarSalida = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_SALIDA") } }
     }
 
     // En el hilo principal, con el estado que trajo el hilo de sondeo
@@ -823,7 +825,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // Si la detección está en caché va ya; si no, la sesión arranca (abre el archivo) y lo
         // espera mientras un hilo aparte detecta: la interfaz nunca se bloquea.
         val generacion = PropiedadesAudio.generacion.value
-        val enCache = DetectorSalida.planEnCache()
+        val enCache = DetectorSalida.planEnCache()?.let(AjustesAudio::planConAjustes)
         planSesion = enCache
         generacionPlan = generacion
         enCache?.let { registrarPlan(it) }
@@ -1210,6 +1212,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         pausaPorFoco.cancelar()
         AjustesAudio.alCambiarGanancia = null
         AjustesAudio.alCambiarRemuestreo = null
+        AjustesAudio.alCambiarSalida = null
         principal.removeCallbacks(reaplicarAgrupado)
         hiloPlan.shutdown()
         Sonoridad.cancelar()
