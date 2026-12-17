@@ -428,6 +428,91 @@ pub fn pico_db(bandas: &[Banda], fs: f64) -> f64 {
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
+// ---------- Ecualizador por pista (0.16.0 #4B) ----------
+
+/// El ecualizador que pidió la app para una pista (ya validado). Lo guarda la sesión por token.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EqPista {
+    /// Sin campo `eq`: el perfil global (comportamiento de siempre)
+    Global,
+    /// `eq: null`: esta pista sin ecualizador
+    Ninguno,
+    /// Un perfil v1. `hash`: el de la app (`eq_perfil`) o, si no lo mandó, el del texto del perfil
+    Perfil { perfil: Arc<Perfil>, texto: String, hash: String },
+    /// El perfil no es válido: la pista suena SIN ecualizador (nunca falla la pista)
+    Invalido { codigo: &'static str, mensaje: String },
+}
+
+impl EqPista {
+    /// Del campo `eq` de la petición por pista
+    pub fn de_peticion(eq: &Option<Option<Value>>, hash_app: Option<&str>) -> EqPista {
+        match eq {
+            None => EqPista::Global,
+            Some(None) => EqPista::Ninguno,
+            Some(Some(v)) => Self::de_valor(v, hash_app),
+        }
+    }
+
+    /// Del texto de `nativeFijarEcualizadorPista`: vacío = volver al global; `null` = sin
+    /// ecualizador; un objeto = perfil v1; cualquier otra cosa, inválido
+    pub fn de_texto(texto: &str, hash_app: Option<&str>) -> EqPista {
+        let t = texto.trim();
+        if t.is_empty() {
+            return EqPista::Global;
+        }
+        match serde_json::from_str::<Value>(t) {
+            Ok(Value::Null) => EqPista::Ninguno,
+            Ok(v) => Self::de_valor(&v, hash_app),
+            Err(e) => EqPista::Invalido { codigo: "JSON_INVALIDO", mensaje: e.to_string() },
+        }
+    }
+
+    fn de_valor(v: &Value, hash_app: Option<&str>) -> EqPista {
+        if !v.is_object() {
+            return EqPista::Invalido { codigo: "PERFIL_INVALIDO", mensaje: "El ecualizador de la pista debe ser un objeto (perfil v1) o null".into() };
+        }
+        let texto = v.to_string();
+        match leer_perfil(&texto) {
+            Ok(Some(perfil)) => {
+                let hash = hash_app.filter(|h| !h.is_empty()).map(str::to_string)
+                    .unwrap_or_else(|| texto_hash(hash_perfil(&texto)));
+                EqPista::Perfil { perfil: Arc::new(perfil), texto, hash }
+            }
+            Ok(None) => EqPista::Ninguno,
+            Err(e) => EqPista::Invalido { codigo: e.codigo, mensaje: e.mensaje },
+        }
+    }
+
+    /// GLOBAL, NINGUNO, PERFIL o INVALIDO
+    pub fn estado(&self) -> &'static str {
+        match self {
+            EqPista::Global => "GLOBAL",
+            EqPista::Ninguno => "NINGUNO",
+            EqPista::Perfil { .. } => "PERFIL",
+            EqPista::Invalido { .. } => "INVALIDO",
+        }
+    }
+
+    /// El hash del perfil de la pista (para la memoria del preamp adaptativo); None sin perfil propio
+    pub fn hash(&self) -> Option<&str> {
+        match self {
+            EqPista::Perfil { hash, .. } => Some(hash),
+            _ => None,
+        }
+    }
+
+    pub fn a_json(&self) -> Value {
+        match self {
+            EqPista::Perfil { perfil, hash, .. } => json!({
+                "estado": self.estado(), "hash": hash, "activo": perfil.activo, "plano": perfil.plano(),
+                "modo": perfil.modo, "bandas": perfil.bandas.len(),
+            }),
+            EqPista::Invalido { codigo, mensaje } => json!({"estado": self.estado(), "error": {"codigo": codigo, "mensaje": mensaje}}),
+            _ => json!({"estado": self.estado()}),
+        }
+    }
+}
+
 // ---------- Curva de respuesta para la interfaz (0.16.0 #2b) ----------
 
 /// Puntos de la curva: 2 … 2048 (256 si se pide 0)

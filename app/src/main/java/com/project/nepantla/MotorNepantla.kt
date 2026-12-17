@@ -182,6 +182,13 @@ object MotorNepantla {
         return CurvaEq.desdeJson(j)
     }
 
+    // 0.16.0 #4B: cambia el ecualizador de una pista ya pedida (la actual o la siguiente) por su
+    // token. `perfil`: "" = volver al global; "null" = sin ecualizador; texto de un perfil v1.
+    // `hash`: el de la memoria del preamp adaptativo ("" = el del texto). {"ok", "token", "eq"} o
+    // {"error": {codigo, mensaje}} (TOKEN_DESCONOCIDO, SIN_SESION o el del perfil); null sin motor.
+    fun fijarEcualizadorPista(token: Long, perfil: String, hash: String = ""): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizadorPista(token, perfil, hash)) }.getOrNull()
+
     // La pantalla del ecualizador se abrió (true) o se cerró (false): mientras está abierta el motor
     // baja el búfer a 200 ms (400 con APE y DSD) para que un ajuste se oiga pronto. El aviso vale
     // 30 s: renovarlo mientras siga abierta (cada 10 s) y llamar con false al cerrar.
@@ -330,6 +337,7 @@ object MotorNepantla {
     @Keep private external fun nativeFijarEcualizador(perfil: String): String
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String
+    @Keep private external fun nativeFijarEcualizadorPista(token: Long, perfil: String, hash: String): String
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean

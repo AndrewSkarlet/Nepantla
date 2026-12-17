@@ -800,3 +800,42 @@ canción: mezclar, mover o restaurar la cola no lo pierde.
 **Qué falta** (#4D): calcular el EQ de cada canción con su `ContextoEq.de(cancion, playlistOrigen)`;
 y, si se quiere, al renombrar una playlist actualizar el origen de las canciones ya encoladas (si no,
 caen con seguridad a canción, álbum o global).
+
+### #4B · API del motor: el ecualizador de cada pista
+
+En #4B el perfil de cada pista **se recibe, se valida y se guarda** por token; el audio sigue con
+el ecualizador global de siempre (el cambio en la frontera llega con #4C).
+
+**Campo `eq` en la petición por pista** (el JSON de `ganancia` que ya viaja con `reproducirUri` y
+`prepararSiguiente`, junto a ReplayGain y la memoria del preamp adaptativo):
+
+| `eq` | Significa |
+|---|---|
+| ausente | El ecualizador **global** (`AjustesAudio.cambiarEcualizador`), como hasta hoy |
+| `null` | Esta pista **sin** ecualizador |
+| objeto | Un perfil v1 (`PerfilEq.aJson()` como objeto, no como texto) |
+
+- Con perfil, `eq_perfil` debe ser el hash de **ese** perfil (`MemoriaAdaptativo.hashPerfil(texto)`):
+  es el que identifica la memoria del preamp adaptativo de la pista. Si falta, Core usa el hash del
+  texto que recibió.
+- **Perfil inválido**: la pista suena **sin** ecualizador (nunca falla) y queda el evento
+  **`EQ_PISTA_INVALIDO`** (token, código y mensaje del error del perfil).
+
+**Cambiar el EQ de una pista ya pedida** — `MotorNepantla.fijarEcualizadorPista(token, perfil, hash)`
+(JNI `nativeFijarEcualizadorPista`):
+
+| `perfil` | Queda |
+|---|---|
+| `""` | Global |
+| `"null"` | Sin ecualizador |
+| texto de un perfil v1 | Ese perfil (`hash`: el de la memoria; `""` = el del texto) |
+
+- Respuesta: `{"ok": true, "token", "eq": {estado, hash, activo, plano, modo, bandas}}`, o
+  `{"error": {codigo, mensaje}}`: `TOKEN_DESCONOCIDO` (la pista no es de la sesión que suena),
+  `SIN_SESION`, o el error del perfil (que entonces queda **inválido**: pista sin EQ).
+- Evento **`EQ_PISTA_ACTUALIZADO`** en cada cambio.
+- Sirve para la pista que suena y para la siguiente ya preparada (por su token).
+
+**Estado observable**: la foto completa del motor (`MotorNepantla.estado()`) trae
+`"eq_pistas": {"<token>": {"estado": "GLOBAL" | "NINGUNO" | "PERFIL" | "INVALIDO", …}}` de las
+pistas recientes (se recuerdan las últimas 8).

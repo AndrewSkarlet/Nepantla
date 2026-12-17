@@ -319,7 +319,13 @@ pub struct Sesion {
     formatos_rechazados: AtomicU32,
     /// 0.15.0 #6: frecuencias que Android no abrió en esta sesión: esas pistas van a la del mezclador
     frecuencias_rechazadas: Mutex<Vec<u32>>,
+    /// 0.16.0 #4B: el ecualizador que pidió la app para cada pista (por token), ya validado. En
+    /// #4B solo se guarda (el audio sigue con el global); el cambio en la frontera es #4C.
+    eq_pistas: Mutex<std::collections::BTreeMap<u64, crate::ecualizador::EqPista>>,
 }
+
+/// Pistas cuyo ecualizador se recuerda (la que suena, la que se decodifica, la siguiente y algo de margen)
+const EQ_PISTAS_MAX: usize = 8;
 
 /// Una búsqueda en curso: cuándo se pidió, cuándo el decodificador quedó en la posición
 /// nueva, a dónde y si sonaba al pedirla (solo entonces entra con fundido)
@@ -428,6 +434,7 @@ impl Sesion {
             entrada_con_fundido: AtomicBool::new(false),
             formatos_rechazados: AtomicU32::new(0),
             frecuencias_rechazadas: Mutex::new(Vec::new()),
+            eq_pistas: Mutex::new(std::collections::BTreeMap::new()),
         })
     }
 
@@ -469,6 +476,59 @@ impl Sesion {
             }
         }
         self.pasar_a(if self.compartido.pausa.load(Relaxed) { EstadoPipeline::EnPausa } else { EstadoPipeline::Reproduciendo });
+    }
+
+    /// 0.16.0 #4B: guarda (validado) el ecualizador que la petición de la pista trae en `eq`.
+    /// Inválido: la pista sonará sin ecualizador y queda el evento EQ_PISTA_INVALIDO.
+    pub fn registrar_eq_pista(&self, token: u64, peticion: Option<&crate::replaygain::PeticionGanancia>) {
+        let eq = match peticion {
+            Some(p) => crate::ecualizador::EqPista::de_peticion(&p.eq, p.eq_perfil.as_deref()),
+            None => crate::ecualizador::EqPista::Global,
+        };
+        self.guardar_eq_pista(token, eq, false);
+    }
+
+    fn guardar_eq_pista(&self, token: u64, eq: crate::ecualizador::EqPista, actualizacion: bool) {
+        if let crate::ecualizador::EqPista::Invalido { codigo: c, mensaje } = &eq {
+            self.evento_pista(token, Modulo::Motor, Nivel::Advertencia, codigo::EQ_PISTA_INVALIDO,
+                format!("El ecualizador de la pista no es válido ({c}: {mensaje}): suena sin ecualizador"),
+                Some(json!({"token": token, "codigo": c, "mensaje": mensaje})));
+        } else if actualizacion {
+            self.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::EQ_PISTA_ACTUALIZADO,
+                format!("Ecualizador de la pista: {}", eq.estado()), Some(json!({"token": token, "eq": eq.a_json()})));
+        }
+        if let Ok(mut m) = self.eq_pistas.lock() {
+            m.insert(token, eq);
+            // Solo las más recientes (los tokens crecen): las viejas ya no suenan
+            while m.len() > EQ_PISTAS_MAX {
+                let viejo = *m.keys().next().unwrap();
+                m.remove(&viejo);
+            }
+        }
+    }
+
+    /// 0.16.0 #4B: la app cambia el ecualizador de una pista ya pedida (la actual o la siguiente).
+    /// `texto`: vacío = volver al global; `null` = sin ecualizador; objeto = perfil v1. Devuelve el
+    /// estado guardado, o un error si el token no es de esta sesión. Un perfil inválido se guarda
+    /// como inválido (la pista sin ecualizador) y se informa en el resultado.
+    pub fn fijar_eq_pista(&self, token: u64, texto: &str, hash_app: Option<&str>) -> serde_json::Value {
+        let conocido = self.eq_pistas.lock().map(|m| m.contains_key(&token)).unwrap_or(false)
+            || token == self.token_actual.load(Relaxed) || token == self.token_decodificando.load(Relaxed);
+        if token == 0 || !conocido {
+            return json!({"error": {"codigo": "TOKEN_DESCONOCIDO", "mensaje": format!("La pista {token} no es de esta sesión")}});
+        }
+        let eq = crate::ecualizador::EqPista::de_texto(texto, hash_app);
+        let respuesta = match &eq {
+            crate::ecualizador::EqPista::Invalido { codigo: c, mensaje } => json!({"error": {"codigo": c, "mensaje": mensaje}, "token": token, "eq": eq.a_json()}),
+            _ => json!({"ok": true, "token": token, "eq": eq.a_json()}),
+        };
+        self.guardar_eq_pista(token, eq, true);
+        respuesta
+    }
+
+    /// El ecualizador pedido para una pista (Global si no se pidió nada)
+    pub fn eq_de_pista(&self, token: u64) -> crate::ecualizador::EqPista {
+        self.eq_pistas.lock().ok().and_then(|m| m.get(&token).cloned()).unwrap_or(crate::ecualizador::EqPista::Global)
     }
 
     /// 0.15.0 #3: la próxima vez que empiece a sonar, entra con el fundido de una búsqueda
@@ -607,6 +667,7 @@ impl Sesion {
     /// la pista actual. Una preparación nueva reemplaza (y cancela) la anterior.
     pub fn preparar_siguiente(self: &Arc<Self>, fuente: Fuente) {
         let token = fuente.token;
+        self.registrar_eq_pista(token, fuente.ganancia.as_ref());
         let generacion = self.generacion_siguiente.fetch_add(1, Relaxed) + 1;
         if let Ok(mut sig) = self.siguiente.lock() {
             *sig = Siguiente::Preparando { token };
@@ -1002,6 +1063,8 @@ impl Sesion {
             "salida": salida,
             "ruta_salida": self.ruta_salida(),
             "cadena": self.cadena(),
+            // 0.16.0 #4B: el ecualizador pedido para cada pista reciente (por token)
+            "eq_pistas": self.eq_pistas.lock().map(|m| m.iter().map(|(t, e)| (t.to_string(), e.a_json())).collect::<serde_json::Map<_, _>>()).unwrap_or_default(),
             "metricas": self.metricas.foto(f, fs, self.capacidad()),
         })
     }
@@ -2303,6 +2366,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
         Some(json!({"backend": s.backend})));
 
     // ---- Primera pista ----
+    s.registrar_eq_pista(primera.token, primera.ganancia.as_ref());
     s.pasar_a(EstadoPipeline::Leyendo);
     let token0 = primera.token;
     s.token_actual.store(token0, Relaxed);

@@ -449,6 +449,25 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeRespuestaEc
     a_java(&mut env, texto)
 }
 
+/// 0.16.0 #4B: cambia el ecualizador de una pista ya pedida (la actual o la siguiente) por su
+/// token. `perfil`: vacío = volver al global; `null` = sin ecualizador; objeto = perfil v1.
+/// `hash`: el que la app usa para la memoria del preamp adaptativo (vacío = el del texto).
+/// {"ok": true, "token", "eq": {…}} o {"error": {…}} (TOKEN_DESCONOCIDO, SIN_SESION o el del perfil).
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcualizadorPista(
+    mut env: JNIEnv, _yo: JObject, token: jlong, perfil: JString, hash: JString,
+) -> jstring {
+    let perfil: String = env.get_string(&perfil).map(|s| s.into()).unwrap_or_default();
+    let hash: String = env.get_string(&hash).map(|s| s.into()).unwrap_or_default();
+    let texto = protegido("nativeFijarEcualizadorPista",
+        json!({"error": {"codigo": "ERROR_INTERNO", "mensaje": "El motor no pudo cambiar el ecualizador de la pista"}}).to_string(),
+        || match sesion_actual() {
+            Some(s) => s.fijar_eq_pista(token.max(0) as u64, &perfil, Some(hash.as_str())).to_string(),
+            None => error_json("SIN_SESION", "No hay una sesión sonando"),
+        });
+    a_java(&mut env, texto)
+}
+
 /// La pantalla del ecualizador se abrió (true) o se cerró (false): con ella abierta el búfer baja
 /// a 200 ms (400 con APE y DSD) para que un ajuste se oiga pronto. El aviso vale 30 s: la app
 /// lo renueva mientras la pantalla siga abierta; si deja de hacerlo, el búfer vuelve a 1 s.

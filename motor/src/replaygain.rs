@@ -394,6 +394,16 @@ pub struct PeticionGanancia {
     pub eq_adaptativo_db: Option<f64>,
     #[serde(default)]
     pub eq_perfil: Option<String>,
+    /// 0.16.0 #4B: el ecualizador de ESTA pista. Ausente (None) = el global de siempre; `null`
+    /// (Some(None)) = sin ecualizador; objeto (Some(Some(v))) = un perfil v1. Lo valida
+    /// `ecualizador::EqPista`. Con perfil, `eq_perfil` debe ser el hash de ese perfil.
+    #[serde(default, deserialize_with = "tres_estados", skip_serializing_if = "Option::is_none")]
+    pub eq: Option<Option<serde_json::Value>>,
+}
+
+/// Distingue «el campo no vino» (None, por `default`) de «vino `null`» (Some(None))
+fn tres_estados<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<serde_json::Value>>, D::Error> {
+    Ok(Some(Option::<serde_json::Value>::deserialize(d)?))
 }
 
 fn referencia_por_defecto() -> f64 {
@@ -717,7 +727,7 @@ mod pruebas {
     }
 
     fn pedir(modo: ModoRg) -> PeticionGanancia {
-        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None }
+        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None }
     }
 
     fn rg(pista: f64, pico_p: f64, album: Option<f64>, pico_a: Option<f64>) -> EtiquetasRg {
@@ -869,7 +879,7 @@ mod pruebas {
         // Con ese análisis, la ganancia lleva el archivo a −18 LUFS
         let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0,
             analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }), margen_db: -3.0, limitador: true,
-            eq_adaptativo_db: None, eq_perfil: None };
+            eq_adaptativo_db: None, eq_perfil: None, eq: None };
         let g = decidir(&EtiquetasRg::vacias(), Some(&p));
         assert_eq!(g.origen, Origen::AnalisisPista);
         let esperado = (-18.0 - r.lufs).min(-20.0 * r.pico_real.log10());

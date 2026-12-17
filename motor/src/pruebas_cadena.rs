@@ -1077,7 +1077,7 @@ fn archivo_rg(nombre: &str) -> Vec<u8> {
 }
 
 fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
-    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None })
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None })
 }
 
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
@@ -2169,7 +2169,7 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     let mut f = fuente(1, a, "wav");
     f.ganancia = Some(crate::replaygain::PeticionGanancia {
         modo: crate::replaygain::ModoRg::Apagado, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None,
-        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()),
+        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()), eq: None,
     });
     let (_reg, h) = arrancar(&s, f, Some(48_000));
     esperar_fin(&s, h);
@@ -2984,4 +2984,134 @@ fn soxr_de_calidad_baja_se_respeta() {
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), media, 44_100, 48_000), "media");
     assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 32);
+}
+
+// ---------- Ecualizador por pista: API (0.16.0 #4B) ----------
+// En #4B el perfil de cada pista se recibe, se valida y se guarda por token; el audio sigue con
+// el ecualizador global (el cambio en la frontera es #4C).
+
+const EQ_PISTA: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":1.0,"ganancia_db":4.0}]}}"#;
+
+fn peticion_con_eq(json: &str) -> PeticionGanancia {
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn el_campo_eq_tiene_tres_estados() {
+    use crate::ecualizador::EqPista;
+    let ausente = peticion_con_eq(r#"{"modo":"APAGADO"}"#);
+    assert_eq!(ausente.eq, None);
+    assert_eq!(EqPista::de_peticion(&ausente.eq, None), EqPista::Global);
+    let nulo = peticion_con_eq(r#"{"modo":"APAGADO","eq":null}"#);
+    assert_eq!(nulo.eq, Some(None));
+    assert_eq!(EqPista::de_peticion(&nulo.eq, None), EqPista::Ninguno);
+    let objeto = peticion_con_eq(&format!(r#"{{"modo":"APAGADO","eq":{EQ_PISTA},"eq_perfil":"00000000000000ab"}}"#));
+    let e = EqPista::de_peticion(&objeto.eq, objeto.eq_perfil.as_deref());
+    assert_eq!(e.estado(), "PERFIL");
+    assert_eq!(e.hash(), Some("00000000000000ab"), "el hash de la app (el mismo que usa su memoria)");
+    // Sin hash de la app: el del texto del perfil
+    let sin_hash = EqPista::de_peticion(&objeto.eq, None);
+    assert_eq!(sin_hash.hash().unwrap().len(), 16);
+    // Ida y vuelta: ausente no se escribe; null y objeto sí
+    assert!(!serde_json::to_string(&ausente).unwrap().contains("\"eq\""));
+    let vuelta: PeticionGanancia = serde_json::from_str(&serde_json::to_string(&nulo).unwrap()).unwrap();
+    assert_eq!(vuelta.eq, Some(None));
+    let vuelta: PeticionGanancia = serde_json::from_str(&serde_json::to_string(&objeto).unwrap()).unwrap();
+    assert_eq!(vuelta, objeto);
+}
+
+#[test]
+fn eq_invalido_o_que_no_es_objeto() {
+    use crate::ecualizador::EqPista;
+    let fuera = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":5,"q":1}]}}"#;
+    assert!(matches!(EqPista::de_texto(fuera, None), EqPista::Invalido { codigo: "FUERA_DE_RANGO", .. }));
+    assert!(matches!(EqPista::de_texto("[1,2]", None), EqPista::Invalido { codigo: "PERFIL_INVALIDO", .. }));
+    assert!(matches!(EqPista::de_texto("{", None), EqPista::Invalido { codigo: "JSON_INVALIDO", .. }));
+    assert_eq!(EqPista::de_texto("", None), EqPista::Global);
+    assert_eq!(EqPista::de_texto("null", None), EqPista::Ninguno);
+    assert_eq!(EqPista::de_texto(EQ_PISTA, None).estado(), "PERFIL");
+}
+
+/// Ausente, null, objeto e inválido en la sesión: se guardan por token; la pista inválida suena
+/// (sin fallar) y queda EQ_PISTA_INVALIDO; el audio de #4B es el de siempre (igual para las cuatro)
+#[test]
+fn la_sesion_guarda_el_eq_de_cada_pista_y_no_cambia_el_audio() {
+    let a = wav(48_000, 9_600, 3, None);
+    let referencia = decodificado(&a, "wav");
+    let casos = [
+        ("ausente", r#"{"modo":"APAGADO"}"#.to_string(), "GLOBAL"),
+        ("null", r#"{"modo":"APAGADO","eq":null}"#.to_string(), "NINGUNO"),
+        ("objeto", format!(r#"{{"modo":"APAGADO","eq":{EQ_PISTA}}}"#), "PERFIL"),
+        ("inválido", r#"{"modo":"APAGADO","eq":{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[1]}}}"#.to_string(), "INVALIDO"),
+    ];
+    for (nombre, peticion, estado) in casos {
+        let s = con_plan(plan_mezclador());
+        let mut f = fuente(7, a.clone(), "wav");
+        f.ganancia = Some(peticion_con_eq(&peticion));
+        let (reg, h) = arrancar(&s, f, Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado, "{nombre}: la pista nunca falla");
+        assert_eq!(s.eq_de_pista(7).estado(), estado, "{nombre}");
+        assert_eq!(s.foto()["eq_pistas"]["7"]["estado"], estado, "{nombre}");
+        // #4B no toca el audio: sin EQ global, sale igual que siempre
+        comparar(&reg.lock().unwrap()[0].consumido, &referencia, nombre);
+        assert_eq!(codigos(&s).contains(&"EQ_PISTA_INVALIDO"), estado == "INVALIDO", "{nombre}");
+    }
+    // Sin petición de ganancia (como el Laboratorio): global
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(9, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.eq_de_pista(9), crate::ecualizador::EqPista::Global);
+}
+
+/// La app cambia el EQ de la actual y de la siguiente por su token; un token ajeno se rechaza
+#[test]
+fn se_actualiza_el_eq_de_la_actual_y_de_la_siguiente_por_token() {
+    use crate::ecualizador::EqPista;
+    let (a, b) = (wav(48_000, 144_000, 3, None), wav(48_000, 9_600, 4, None));
+    let s = con_plan(plan_mezclador());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_con_eq(r#"{"modo":"APAGADO"}"#));
+    let mut fb = fuente(2, b, "wav");
+    fb.ganancia = Some(peticion_con_eq(r#"{"modo":"APAGADO","eq":null}"#));
+    let (_reg, h) = arrancar(&s, fa, Some(48_000));
+    s.preparar_siguiente(fb);
+    esperar(|| s.token_actual.load(Relaxed) == 1, "suena A");
+    assert_eq!(s.eq_de_pista(1), EqPista::Global);
+    assert_eq!(s.eq_de_pista(2), EqPista::Ninguno);
+    // La actual: perfil, con el hash de la app
+    let r = s.fijar_eq_pista(1, EQ_PISTA, Some("00000000000000cd"));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["eq"]["estado"], "PERFIL");
+    assert_eq!(s.eq_de_pista(1).hash(), Some("00000000000000cd"));
+    // La siguiente: perfil, luego volver al global, luego sin EQ
+    assert_eq!(s.fijar_eq_pista(2, EQ_PISTA, None)["eq"]["estado"], "PERFIL");
+    assert_eq!(s.fijar_eq_pista(2, "", None)["eq"]["estado"], "GLOBAL");
+    assert_eq!(s.fijar_eq_pista(2, "null", None)["eq"]["estado"], "NINGUNO");
+    // Inválido: se guarda como inválido (sin EQ) y se informa
+    let r = s.fijar_eq_pista(2, r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":50}]}}"#, None);
+    assert_eq!(r["error"]["codigo"], "FUERA_DE_RANGO");
+    assert_eq!(s.eq_de_pista(2).estado(), "INVALIDO");
+    // Un token que no es de esta sesión: error y nada guardado
+    assert_eq!(s.fijar_eq_pista(99, EQ_PISTA, None)["error"]["codigo"], "TOKEN_DESCONOCIDO");
+    assert_eq!(s.eq_de_pista(99), EqPista::Global);
+    assert_eq!(s.fijar_eq_pista(0, EQ_PISTA, None)["error"]["codigo"], "TOKEN_DESCONOCIDO");
+    let c = codigos(&s);
+    assert_eq!(c.iter().filter(|x| **x == "EQ_PISTA_ACTUALIZADO").count(), 4);
+    assert_eq!(c.iter().filter(|x| **x == "EQ_PISTA_INVALIDO").count(), 1);
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+}
+
+/// Se recuerdan solo las pistas recientes
+#[test]
+fn el_eq_de_las_pistas_viejas_se_olvida() {
+    let s = Sesion::nueva(Backend::AAudio, SOXR);
+    let p = peticion_con_eq(r#"{"modo":"APAGADO","eq":null}"#);
+    for t in 1..=20 { s.registrar_eq_pista(t, Some(&p)); }
+    assert_eq!(s.eq_de_pista(20).estado(), "NINGUNO");
+    assert_eq!(s.eq_de_pista(13).estado(), "NINGUNO");
+    assert_eq!(s.eq_de_pista(12).estado(), "GLOBAL", "olvidada: como si no se hubiera pedido");
 }
