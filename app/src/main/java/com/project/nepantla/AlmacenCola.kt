@@ -1,6 +1,5 @@
 package com.project.nepantla
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.sqlite.SQLiteDatabase
@@ -33,24 +32,75 @@ class ColaRestaurada(
     val ordenOriginal: List<Int>?
 )
 
-object AlmacenCola {
-    private const val TAG = "NepantlaCola"
+// El SQL de la cola sobre BaseSql (0.16.0 #4A): lo usa AlmacenCola en el teléfono y las pruebas
+// con SQLite real (migración incluida). Versión 2 = columna `playlist` (origen de cada canción).
+class TablasCola(private val base: BaseSql) {
+    companion object {
+        const val VERSION = 2
 
-    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_cola.db", null, 1) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE cola (pos INTEGER PRIMARY KEY, media_id INTEGER NOT NULL, uri TEXT, pos_original INTEGER)")
-            db.execSQL(
-                "CREATE TABLE estado (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, " +
+        fun crear(base: BaseSql) {
+            base.ejecutar("CREATE TABLE IF NOT EXISTS cola (pos INTEGER PRIMARY KEY, media_id INTEGER NOT NULL, uri TEXT, pos_original INTEGER, playlist TEXT)")
+            base.ejecutar(
+                "CREATE TABLE IF NOT EXISTS estado (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, " +
                     "indice INTEGER NOT NULL, media_id INTEGER, posicion_ms INTEGER NOT NULL, repeticion INTEGER NOT NULL, " +
                     "aleatorio INTEGER NOT NULL, firma INTEGER, guardado_ms INTEGER NOT NULL)"
             )
         }
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {}
+
+        // 1 → 2: agrega `playlist` (NULL = sin playlist: las colas guardadas antes siguen igual)
+        fun migrar(base: BaseSql, anterior: Int) {
+            if (anterior < 2 && base.consultar("PRAGMA table_info(cola)").none { it[1] == "playlist" }) {
+                base.ejecutar("ALTER TABLE cola ADD COLUMN playlist TEXT")
+            }
+        }
+    }
+
+    // Filas en orden, estado (o null) y la firma guardada
+    fun leer(): Triple<List<FilaCola>, EstadoCola?, Long?> {
+        val filas = base.consultar("SELECT media_id, uri, pos_original, playlist FROM cola ORDER BY pos ASC").map { r ->
+            FilaCola((r[0] as Number).toLong(), r[1] as String?, (r[2] as Number?)?.toInt(), r[3] as String?)
+        }
+        val e = base.consultar("SELECT version, indice, media_id, posicion_ms, repeticion, aleatorio, firma FROM estado WHERE id = 1").firstOrNull()
+        val estado = e?.let {
+            EstadoCola(
+                version = (it[0] as Number).toInt(), indice = (it[1] as Number).toInt(), mediaIdActual = (it[2] as Number?)?.toLong(),
+                posicionMs = (it[3] as Number).toLong(), repeticion = (it[4] as Number).toInt(), aleatorio = (it[5] as Number).toInt() != 0
+            )
+        }
+        return Triple(filas, estado, (e?.get(6) as Number?)?.toLong())
+    }
+
+    // Reescribe la cola (si `filas` no es null) y el estado, en una transacción
+    fun escribir(filas: List<FilaCola>?, estado: EstadoCola, firma: Long?, ahora: Long) = base.transaccion {
+        if (filas != null) {
+            base.ejecutar("DELETE FROM cola")
+            filas.forEachIndexed { i, f ->
+                base.ejecutar("INSERT INTO cola (pos, media_id, uri, pos_original, playlist) VALUES (?, ?, ?, ?, ?)", i, f.mediaId, f.uri, f.posOriginal, f.playlist)
+            }
+        }
+        base.ejecutar(
+            "INSERT OR REPLACE INTO estado (id, version, indice, media_id, posicion_ms, repeticion, aleatorio, firma, guardado_ms) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
+            estado.version, estado.indice, estado.mediaIdActual, estado.posicionMs, estado.repeticion, if (estado.aleatorio) 1 else 0, firma, ahora
+        )
+    }
+
+    fun escribirPosicion(posicionMs: Long, ahora: Long) =
+        base.ejecutar("UPDATE estado SET posicion_ms = ?, guardado_ms = ? WHERE id = 1", posicionMs, ahora)
+}
+
+object AlmacenCola {
+    private const val TAG = "NepantlaCola"
+
+    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_cola.db", null, TablasCola.VERSION) {
+        override fun onCreate(db: SQLiteDatabase) = TablasCola.crear(BaseSqlAndroid(db))
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasCola.migrar(BaseSqlAndroid(db), anterior)
     }
 
     @Volatile private var base: Base? = null
-    private fun base(context: Context): Base =
-        base ?: synchronized(this) { base ?: Base(context.applicationContext).also { base = it } }
+    private fun tablas(context: Context): TablasCola {
+        val b = base ?: synchronized(this) { base ?: Base(context.applicationContext).also { base = it } }
+        return TablasCola(BaseSqlAndroid(b.writableDatabase))
+    }
 
     // Un solo hilo para leer y escribir: las escrituras quedan en orden
     val hilo: ExecutorService = Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-cola") }
@@ -60,75 +110,25 @@ object AlmacenCola {
 
     // Lo guardado. null = el almacén no está disponible. Llamar en `hilo`.
     fun leer(context: Context): Pair<List<FilaCola>, EstadoCola?>? = runCatching {
-        val db = base(context).readableDatabase
-        val filas = ArrayList<FilaCola>()
-        db.query("cola", arrayOf("media_id", "uri", "pos_original"), null, null, null, null, "pos ASC").use { c ->
-            while (c.moveToNext()) {
-                filas += FilaCola(c.getLong(0), if (c.isNull(1)) null else c.getString(1), if (c.isNull(2)) null else c.getInt(2))
-            }
-        }
-        val estado = db.query(
-            "estado", arrayOf("version", "indice", "media_id", "posicion_ms", "repeticion", "aleatorio", "firma"),
-            "id = 1", null, null, null, null
-        ).use { c ->
-            if (!c.moveToFirst()) null else {
-                ultimaFirma = if (c.isNull(6)) null else c.getLong(6)
-                EstadoCola(
-                    version = c.getInt(0), indice = c.getInt(1), mediaIdActual = if (c.isNull(2)) null else c.getLong(2),
-                    posicionMs = c.getLong(3), repeticion = c.getInt(4), aleatorio = c.getInt(5) != 0
-                )
-            }
-        }
+        val (filas, estado, firma) = tablas(context).leer()
+        if (estado != null) ultimaFirma = firma
         filas to estado
     }.onFailure { Log.w(TAG, "No se pudo leer la cola guardada", it) }.getOrNull()
 
     // Escribe la cola (si cambió) y el estado. Llamar en `hilo`.
     fun escribir(context: Context, filas: List<FilaCola>?, estado: EstadoCola) {
         runCatching {
-            val db = base(context).writableDatabase
             val firma = filas?.let(::firmaCola)
-            db.beginTransaction()
-            try {
-                if (filas != null && firma != ultimaFirma) {
-                    db.delete("cola", null, null)
-                    val v = ContentValues()
-                    filas.forEachIndexed { i, f ->
-                        v.clear()
-                        v.put("pos", i)
-                        v.put("media_id", f.mediaId)
-                        if (f.uri != null) v.put("uri", f.uri) else v.putNull("uri")
-                        if (f.posOriginal != null) v.put("pos_original", f.posOriginal) else v.putNull("pos_original")
-                        db.insert("cola", null, v)
-                    }
-                }
-                db.insertWithOnConflict("estado", null, ContentValues().apply {
-                    put("id", 1)
-                    put("version", estado.version)
-                    put("indice", estado.indice)
-                    if (estado.mediaIdActual != null) put("media_id", estado.mediaIdActual) else putNull("media_id")
-                    put("posicion_ms", estado.posicionMs)
-                    put("repeticion", estado.repeticion)
-                    put("aleatorio", if (estado.aleatorio) 1 else 0)
-                    val f = firma ?: ultimaFirma
-                    if (f != null) put("firma", f) else putNull("firma")
-                    put("guardado_ms", System.currentTimeMillis())
-                }, SQLiteDatabase.CONFLICT_REPLACE)
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
-            }
+            val cambio = filas != null && firma != ultimaFirma
+            tablas(context).escribir(if (cambio) filas else null, estado, firma ?: ultimaFirma, System.currentTimeMillis())
             if (firma != null) ultimaFirma = firma
         }.onFailure { Log.w(TAG, "No se pudo guardar la cola", it) }
     }
 
     // Solo la posición (cada INTERVALO_GUARDAR_POSICION_MS mientras suena). Llamar en `hilo`.
     fun escribirPosicion(context: Context, posicionMs: Long) {
-        runCatching {
-            base(context).writableDatabase.update("estado", ContentValues().apply {
-                put("posicion_ms", posicionMs)
-                put("guardado_ms", System.currentTimeMillis())
-            }, "id = 1", null)
-        }.onFailure { Log.w(TAG, "No se pudo guardar la posición", it) }
+        runCatching { tablas(context).escribirPosicion(posicionMs, System.currentTimeMillis()) }
+            .onFailure { Log.w(TAG, "No se pudo guardar la posición", it) }
     }
 
     // Lee lo guardado y comprueba qué canciones siguen existiendo. null = nada que restaurar
@@ -151,7 +151,8 @@ object AlmacenCola {
             }
         }
         val plan = planRestauracion(filas, estado, existe = { canciones[it] != null }) ?: return null
-        val items = plan.conservadas.map { mediaItemDe(canciones[it]!!) }
+        // Con su playlist de origen (0.16.0 #4A; null en las colas guardadas antes)
+        val items = plan.conservadas.map { mediaItemDe(canciones[it]!!, filas[it].playlist) }
         Log.i(TAG, "Cola guardada: ${items.size} de ${filas.size} canciones, índice ${plan.indice}, ${plan.posicionMs} ms" +
             if (plan.ordenOriginal != null) ", aleatorio" else "")
         return ColaRestaurada(items, plan.indice, plan.posicionMs, plan.repeticion, plan.ordenOriginal)

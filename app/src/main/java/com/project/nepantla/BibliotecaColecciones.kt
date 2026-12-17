@@ -323,14 +323,14 @@ fun VistaListas(
                 cantidad = elegidas.size,
                 onSalir = { elegidas = emptySet() },
                 onSeleccionarTodo = { elegidas = todas.toSet() },
-                onReproducir = { cancionesElegidas().let { if (it.isNotEmpty()) acciones.reproducir(it, 0) }; elegidas = emptySet() },
+                onReproducir = { cancionesElegidas().let { if (it.isNotEmpty()) acciones.desdePlaylist(elegidas.singleOrNull()).reproducir(it, 0) }; elegidas = emptySet() },
                 onReproducirSiguiente = {
-                    acciones.reproducirSiguiente(cancionesElegidas())
+                    acciones.desdePlaylist(elegidas.singleOrNull()).reproducirSiguiente(cancionesElegidas())
                     Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
                     elegidas = emptySet()
                 },
                 onAgregarAFila = {
-                    acciones.agregarAFila(cancionesElegidas())
+                    acciones.desdePlaylist(elegidas.singleOrNull()).agregarAFila(cancionesElegidas())
                     Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
                     elegidas = emptySet()
                 },
@@ -451,6 +451,8 @@ fun VistaDeLista(
     onRenombrada: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    // 0.16.0 #4A: lo que se reproduzca o encole desde aquí viene de esta playlist
+    val acciones = remember(acciones, clave) { acciones.desdePlaylist(clave) }
     val automatica = clave.startsWith(PREFIJO_AUTO)
     var editando by remember { mutableStateOf(false) }
     val propia = if (automatica) null else rememberPortadaLista(clave)

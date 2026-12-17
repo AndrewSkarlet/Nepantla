@@ -763,3 +763,40 @@ rango y de 16 bandas, e ida y vuelta.
    archivo sin «ParametricEQ.txt») y `PerfilesEq.crear`.
 2. **Exportar**: `ACTION_CREATE_DOCUMENT` con «<nombre> ParametricEQ.txt», o compartir el texto.
 3. Ofrecerlo desde la lista de perfiles guardados (#1).
+
+---
+
+## 0.16.0 #4 · El motor recibe el EQ de cada pista y lo cambia en la frontera
+
+Diseño aprobado; cuatro sub-bloques: A (origen en la cola), B (API del motor), C (frontera),
+D (conexión en la app).
+
+### #4A · La playlist de origen de cada canción de la cola
+
+**Acciones** — `AccionesReproductor` (las llamadas no cambian):
+
+- `reproducir`, `mezclar`, `reproducirSiguiente` y `agregarAFila` llevan la playlist de origen de
+  la vista (`acciones.playlist`; null = no es una playlist).
+- `acciones.desdePlaylist(clave)` → las mismas acciones con lo que se reproduzca **o encole**
+  marcado como venido de esa playlist (agregar a la fila desde una playlist cuenta).
+- Ya lo usan: la vista de una playlist (`VistaDeLista`, en Biblioteca y en la pestaña Playlist),
+  el menú de una canción abierto desde ella, y reproducir / encolar **una** lista seleccionada en
+  la cuadrícula de listas (con varias seleccionadas: sin origen).
+- La clave es la de la playlist: su nombre, o la de Favoritas / Más escuchadas.
+
+**En cada canción de la cola**: extra `EXTRA_PLAYLIST` (`"nepantla.playlist"`) en los metadatos del
+`MediaItem` (`mediaItemDe(cancion, playlist)`), leído con `MediaItem.playlistOrigen`. Viaja con la
+canción: mezclar, mover o restaurar la cola no lo pierde.
+
+**Cola guardada** — `nepantla_cola.db` versión 2: columna `playlist` en `cola` (`FilaCola.playlist`).
+
+- Migración 1 → 2: `ALTER TABLE … ADD COLUMN`; las colas guardadas antes se conservan y quedan
+  **sin playlist**. `VERSION_COLA_GUARDADA` (el formato de la fila de estado) no cambia: una cola
+  vieja se sigue restaurando.
+- La firma de una cola sin origen es la misma que antes (no se reescribe por la migración).
+- El SQL de la cola pasó a `TablasCola` (sobre `BaseSql`): mismo comportamiento, ahora probado con
+  SQLite real.
+
+**Qué falta** (#4D): calcular el EQ de cada canción con su `ContextoEq.de(cancion, playlistOrigen)`;
+y, si se quiere, al renombrar una playlist actualizar el origen de las canciones ya encoladas (si no,
+caen con seguridad a canción, álbum o global).

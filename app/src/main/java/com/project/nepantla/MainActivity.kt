@@ -22,6 +22,8 @@ import kotlinx.coroutines.launch
 
 // Clave de los extras del MediaItem con la identidad del álbum
 const val EXTRA_ALBUM = "nepantla.album"
+// 0.16.0 #4A: clave de la playlist de origen de la canción (para su EQ)
+const val EXTRA_PLAYLIST = "nepantla.playlist"
 
 class MainActivity : ComponentActivity() {
 
@@ -47,8 +49,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val acciones = AccionesReproductor(
-        reproducir = { lista, indice -> reproducir(lista, indice) },
-        mezclar = { lista -> mezclar(lista) },
+        reproducirDesde = { lista, indice, playlist -> reproducir(lista, indice, playlist) },
+        mezclarDesde = { lista, playlist -> mezclar(lista, playlist) },
         alternar = {
             controller?.let { if (sonandoOCargando(it.isPlaying, it.playWhenReady, it.playbackState)) it.pause() else if (motorListo()) it.play() }
         },
@@ -66,8 +68,8 @@ class MainActivity : ComponentActivity() {
                 }
             }
         },
-        reproducirSiguiente = { lista -> encolar(lista, despuesDeLaActual = true) },
-        agregarAFila = { lista -> encolar(lista, despuesDeLaActual = false) },
+        reproducirSiguienteDesde = { lista, playlist -> encolar(lista, despuesDeLaActual = true, playlist) },
+        agregarAFilaDesde = { lista, playlist -> encolar(lista, despuesDeLaActual = false, playlist) },
         cerrar = {
             controller?.let {
                 it.stop()
@@ -225,15 +227,15 @@ class MainActivity : ComponentActivity() {
     }
 
     // El mismo MediaItem que arma el servicio al restaurar la cola (Musica.kt)
-    private fun aMediaItems(lista: List<Cancion>): List<MediaItem> = lista.map(::mediaItemDe)
+    private fun aMediaItems(lista: List<Cancion>, playlist: String? = null): List<MediaItem> = lista.map { mediaItemDe(it, playlist) }
 
     // Manda toda la lista como cola, empezando por la canción tocada.
     // Así funcionan "siguiente" y "anterior" en la notificación.
-    private fun reproducir(lista: List<Cancion>, indice: Int) {
+    private fun reproducir(lista: List<Cancion>, indice: Int, playlist: String? = null) {
         val c = controller ?: return
         if (!motorListo()) return
         c.shuffleModeEnabled = false
-        c.setMediaItems(aMediaItems(lista), indice, 0L)
+        c.setMediaItems(aMediaItems(lista, playlist), indice, 0L)
         c.prepare()
         c.play()
     }
@@ -248,14 +250,14 @@ class MainActivity : ComponentActivity() {
 
     // Agrega canciones a la cola sin cortar lo que suena.
     // Si no hay nada en la cola, simplemente empieza a reproducirlas.
-    private fun encolar(lista: List<Cancion>, despuesDeLaActual: Boolean) {
+    private fun encolar(lista: List<Cancion>, despuesDeLaActual: Boolean, playlist: String? = null) {
         val c = controller ?: return
         if (lista.isEmpty()) return
         if (c.mediaItemCount == 0) {
-            reproducir(lista, 0)
+            reproducir(lista, 0, playlist)
             return
         }
-        val items = aMediaItems(lista)
+        val items = aMediaItems(lista, playlist)
         if (despuesDeLaActual) {
             c.addMediaItems(c.currentMediaItemIndex + 1, items)
         } else {
@@ -263,10 +265,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun mezclar(lista: List<Cancion>) {
+    private fun mezclar(lista: List<Cancion>, playlist: String? = null) {
         val c = controller ?: return
         if (lista.isEmpty() || !motorListo()) return
-        c.setMediaItems(aMediaItems(lista), lista.indices.random(), 0L)
+        c.setMediaItems(aMediaItems(lista, playlist), lista.indices.random(), 0L)
         c.shuffleModeEnabled = true
         c.prepare()
         c.play()

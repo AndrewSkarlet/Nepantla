@@ -280,24 +280,40 @@ object Caratulas {
     }
 }
 
-// Las órdenes que la interfaz le puede dar al reproductor
+// Las órdenes que la interfaz le puede dar al reproductor.
+// 0.16.0 #4A: reproducir, mezclar, reproducir siguiente y agregar a la fila llevan la playlist de
+// origen (`playlist`, su clave; null = no viene de una playlist). Las vistas de una playlist usan
+// `desdePlaylist(clave)`: cada canción que encolan dice que vino de esa playlist (para su EQ).
 class AccionesReproductor(
-    val reproducir: (lista: List<Cancion>, indice: Int) -> Unit,
-    val mezclar: (lista: List<Cancion>) -> Unit,
+    private val reproducirDesde: (lista: List<Cancion>, indice: Int, playlist: String?) -> Unit,
+    private val mezclarDesde: (lista: List<Cancion>, playlist: String?) -> Unit,
     val alternar: () -> Unit,   // Play / pausa
     val siguiente: () -> Unit,
     val anterior: () -> Unit,
     val buscar: (fraccion: Float) -> Unit,   // Mover a un punto de la canción (0..1)
-    val reproducirSiguiente: (lista: List<Cancion>) -> Unit, // Justo después de la actual
-    val agregarAFila: (lista: List<Cancion>) -> Unit,        // Al final de la cola
+    private val reproducirSiguienteDesde: (lista: List<Cancion>, playlist: String?) -> Unit, // Justo después de la actual
+    private val agregarAFilaDesde: (lista: List<Cancion>, playlist: String?) -> Unit,        // Al final de la cola
     val cerrar: () -> Unit,                                  // Detiene y vacía la cola
     val alternarAleatorio: () -> Unit,
     val cambiarRepeticion: () -> Unit,                       // no → toda la cola → una → no
     val pausar: () -> Unit,
     val saltarA: (indice: Int) -> Unit,                      // Reproducir un elemento de la fila
     val moverEnCola: (desde: Int, hasta: Int) -> Unit,
-    val fijarVelocidadTono: (velocidad: Float, tono: Float) -> Unit
-)
+    val fijarVelocidadTono: (velocidad: Float, tono: Float) -> Unit,
+    // La playlist desde la que actúa esta vista (null = no es una playlist)
+    val playlist: String? = null
+) {
+    fun reproducir(lista: List<Cancion>, indice: Int) = reproducirDesde(lista, indice, playlist)
+    fun mezclar(lista: List<Cancion>) = mezclarDesde(lista, playlist)
+    fun reproducirSiguiente(lista: List<Cancion>) = reproducirSiguienteDesde(lista, playlist)
+    fun agregarAFila(lista: List<Cancion>) = agregarAFilaDesde(lista, playlist)
+
+    // Las mismas acciones, con lo que encolen marcado como venido de la playlist `clave`
+    fun desdePlaylist(clave: String?): AccionesReproductor = if (clave == playlist) this else AccionesReproductor(
+        reproducirDesde, mezclarDesde, alternar, siguiente, anterior, buscar, reproducirSiguienteDesde, agregarAFilaDesde,
+        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, fijarVelocidadTono, clave
+    )
+}
 
 private fun limpiar(texto: String?, porDefecto: String): String =
     texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
@@ -335,7 +351,8 @@ fun leerPorIds(context: Context, ids: List<Long>): Map<Long, Cancion>? {
 
 // El MediaItem de una canción: lo usan la app (al armar la cola) y el servicio (al restaurarla).
 // La duración viaja en los metadatos para mostrar la posición antes de que suene.
-fun mediaItemDe(cancion: Cancion): MediaItem =
+// `playlist` (0.16.0 #4A): la clave de la playlist desde la que se eligió (para su EQ), o null.
+fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
     MediaItem.Builder()
         .setMediaId(cancion.id.toString())
         .setUri(cancion.uri)
@@ -346,13 +363,20 @@ fun mediaItemDe(cancion: Cancion): MediaItem =
                 .setAlbumTitle(cancion.album)
                 .setAlbumArtist(cancion.artistaAlbum)
                 // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
-                .setExtras(android.os.Bundle().apply { putString(EXTRA_ALBUM, cancion.identidadAlbum) })
+                .setExtras(android.os.Bundle().apply {
+                    putString(EXTRA_ALBUM, cancion.identidadAlbum)
+                    playlist?.let { putString(EXTRA_PLAYLIST, it) }
+                })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
                 .setArtworkUri(CargadorPortadas.uriDe(cancion.id))
                 .setDurationMs(cancion.duracionMs.takeIf { it > 0 })
                 .build()
         )
         .build()
+
+// La playlist de origen de un elemento de la cola (0.16.0 #4A); null = no viene de una playlist
+val MediaItem.playlistOrigen: String?
+    get() = mediaMetadata.extras?.getString(EXTRA_PLAYLIST)
 
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
 private const val COLUMNA_ARTISTA_ALBUM = "album_artist"

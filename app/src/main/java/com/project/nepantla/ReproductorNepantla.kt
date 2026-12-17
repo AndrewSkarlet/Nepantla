@@ -1018,7 +1018,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val posOriginal = posicionesOriginales(lista.size, ordenOriginal)
         return lista.mapIndexed { i, e ->
             val id = e.item.mediaId.toLongOrNull() ?: 0L
-            FilaCola(id, if (id < 0) e.item.localConfiguration?.uri?.toString() else null, posOriginal[i])
+            FilaCola(id, if (id < 0) e.item.localConfiguration?.uri?.toString() else null, posOriginal[i], e.item.playlistOrigen)
         }
     }
 

@@ -159,7 +159,8 @@ fun PantallaPlaylist(
             cancion = cancion,
             colecciones = colecciones,
             listaActual = abierta?.takeUnless { it.startsWith(PREFIJO_AUTO) },
-            acciones = acciones,
+            // 0.16.0 #4A: lo que se encole desde el menú viene de la playlist abierta
+            acciones = acciones.desdePlaylist(abierta),
             onCerrar = { menuCancion = null }
         )
     }
