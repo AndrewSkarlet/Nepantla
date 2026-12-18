@@ -3,6 +3,9 @@
 Reproductor de música para Android: la app (Kotlin / Jetpack Compose) en `app/` y el
 motor de audio Nepantla Core (Rust) en `motor/`.
 
+Nepantla Sonda, la herramienta que mide el audio de cada teléfono, vive en su propio
+repositorio (`AndrewSkarlet/Nepantla-Sonda`).
+
 ## Compilar en la PC
 
 Android Studio compila el motor antes de cada compilación de la app **si encuentra
