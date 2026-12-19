@@ -67,3 +67,4 @@ tablas de velocidad en el resumen.
 
 - `docs/SalidaDirecta-0.12.0.md`: salida de audio, ReplayGain, formatos y estabilidad (0.12.0).
 - `motor/ESQUEMA_DIAGNOSTICO.md`: campos y eventos del diagnóstico.
+- `docs/Historial-reescrito-2026-12-19.md`: el historial se reescribió el 19/12/2026; ahí está a qué commit nuevo corresponde cada SHA viejo.
