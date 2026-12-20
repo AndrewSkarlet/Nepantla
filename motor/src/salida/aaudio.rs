@@ -1,8 +1,8 @@
 //! AAudio nativo con ndk-sys (sin el crate `ndk`). Pide y CONSULTA lo que Android
 //! aceptó: frecuencia, formato, modo compartido, uso y contenido.
 //!
-//! Regla 1: todo flujo sale con USAGE_MEDIA + CONTENT_TYPE_MUSIC (sin fijarlo, el G8
-//! dejaba las pistas de baja latencia como USAGE_GAME).
+//! Regla 1: todo flujo sale con USAGE_MEDIA + CONTENT_TYPE_MUSIC (sin fijarlo, hay teléfonos
+//! que dejan las pistas de baja latencia como USAGE_GAME).
 //! Formato: entero de 32 bits (0.12.0), el mismo del búfer del motor.
 
 use std::ffi::c_void;
@@ -385,8 +385,8 @@ pub fn sondear_mezclador() -> Option<super::Sondeo> {
         ffi::AAudioStreamBuilder_setFormat(constructor, FORMATO_FLOTANTE);
         ffi::AAudioStreamBuilder_setChannelCount(constructor, 2);
         ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
-        // Sin baja latencia: en el G8 toda pista FAST queda como USAGE_GAME aunque se pida
-        // MEDIA (dumps del bloque 3: «Usg e»); sin FAST queda MEDIA. Solo se lee la frecuencia.
+        // Sin baja latencia: hay teléfonos en los que toda pista FAST queda como USAGE_GAME aunque
+        // se pida MEDIA (dumps del bloque 3: «Usg e»); sin FAST queda MEDIA. Solo se lee la frecuencia.
         ffi::AAudioStreamBuilder_setPerformanceMode(constructor, RENDIMIENTO_NINGUNO);
         af::fijar_media_musica(constructor);
         let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();

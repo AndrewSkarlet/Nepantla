@@ -345,7 +345,7 @@ impl Dsd {
             cola_a: vec![silencio; ba - 1], cola_b: vec![0.0; nb - 1], cola_c: vec![0.0; nc - 1],
             ..Default::default()
         };
-        // Un hilo más si el teléfono tiene núcleos de sobra (el G8 tiene 8)
+        // Un hilo más (uno por canal) si hay más de un canal y al menos 2 núcleos
         let hilos = if canales > 1 && std::thread::available_parallelism().map(|n| n.get() >= 2).unwrap_or(false) { 2 } else { 1 };
         let mut d = Self {
             fuente, datos, disposicion, canales, bytes_canal, paso: (p.razon / 8) as usize, paso_a: (p.razon_a / 8) as usize,

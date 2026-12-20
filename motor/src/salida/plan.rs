@@ -25,8 +25,9 @@ pub struct PlanSalida {
     /// estacionado solo se reutiliza si su dispositivo real es este (pruebas de la #7.20)
     #[serde(default)]
     pub dispositivo_id: Option<i32>,
-    /// Salida en entero de 16 bits con dither TPDF: el mezclador de Android es de 16 bits (el
-    /// LG G8 con LineageOS, medido con la Sonda). Gana sobre `flotante`.
+    /// Salida en entero de 16 bits con dither TPDF: el mezclador de Android es de 16 bits. Android
+    /// no lo publica: la app lo sabe por el perfil medido del teléfono (perfiles_audio.json).
+    /// Gana sobre `flotante`.
     #[serde(default)]
     pub bits_16: bool,
     /// 0.15.0 #4: salida en float de 32 bits (AAudio PCM_FLOAT), sin dither: el formato del
