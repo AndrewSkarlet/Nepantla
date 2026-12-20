@@ -264,12 +264,6 @@ object AjustesAudio {
         alCambiarGanancia?.invoke()
     }
 
-    // Opciones de desarrollador (dan acceso al Laboratorio)
-    var opcionesDesarrollador by mutableStateOf(false)
-        private set
-
-
-
     // Lo elegido en Manual o Avanzado. En Automático no cambia lo que suena.
     fun cambiarRemuestreo(pedido: MotorNepantla.ConfigRemuestreo) {
         val elegido = remuestreoParaElPlan(pedido, avanzado = modoAudio == ModoAudio.AVANZADO)
@@ -345,15 +339,10 @@ object AjustesAudio {
     // El reproductor se registra para reaplicar el remuestreo en la canción que suena
     var alCambiarRemuestreo: (() -> Unit)? = null
 
-    fun cambiarOpcionesDesarrollador(valor: Boolean) {
-        opcionesDesarrollador = valor
-        prefs?.edit()?.putBoolean("opcionesDesarrollador", valor)?.apply()
-    }
-
     // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
     // Perfil guardado (JSON v1, motor/ECUALIZADOR.md); "" = sin ecualizador. Solo lo aplica Core.
     // Desde 0.16.0 #4D es el texto del perfil GLOBAL (el asignado en nepantla_eq.db): lo que edita
-    // la pantalla temporal y lo que Core usa en lo que no trae su propio EQ (el Laboratorio). Las
+    // la pantalla temporal y lo que Core usa en lo que no trae su propio EQ. Las
     // canciones del reproductor llevan cada una el suyo (EqPorPista.kt).
     var perfilEcualizador by mutableStateOf("")
         private set
@@ -426,7 +415,6 @@ object AjustesAudio {
         // Clave nueva: si alguien tenía guardado el margen anterior (−1 dB fijo), pasa a −3 dB
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
-        opcionesDesarrollador = p.getBoolean("opcionesDesarrollador", false)
         perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
         aplicarEcualizador()
     }
