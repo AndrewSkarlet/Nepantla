@@ -80,23 +80,23 @@ sesión, notificación y `Player` (no ExoPlayer). **ExoPlayer no cumple nada:** 
 
 | Responsabilidad | Quién la cumple hoy | Estado | Evidencia |
 |---|---|---|---|
-| **Cola** (siguiente, anterior, repetir, mover, quitar) | Core sobre el `Timeline` de `SimpleBasePlayer` (Media3 common) | Hecho | `ReproductorNepantla.kt:470-481` (`getNextWindowIndex` con repetición), `:920-968` (set/add/move/remove), `:1023-1038` [V]. Candado e ∞ no existen (decisión de 0.13.0, `docs/InventarioExoPlayer.md` §6) [V] |
+| **Cola** (siguiente, anterior, repetir, mover, quitar) | Core sobre el `Timeline` de `SimpleBasePlayer` (Media3 common) | Hecho | `ReproductorNepantla.kt:470-481` (`getNextWindowIndex` con repetición), `:920-968` (set/add/move/remove), `:1023-1038` [V]. Candado e ∞ no existen (decisión de 0.13.0, `docs/historial/InventarioExoPlayer.md` §6) [V] |
 | **Aleatorio** (corregido el 16-12-2026; antes decía «Hecho» dentro de Cola) | Nadie en `7c6f08a` | **No funcionaba** | El `Timeline` de `SimpleBasePlayer` de Media3 1.11.1 no tiene orden aleatorio (`// TODO: Support shuffle order.`, `SimpleBasePlayer.java:1307-1309`) y el de base avanza de uno en uno (`Timeline.java:1081-1097`). Core solo guardaba la bandera (`ReproductorNepantla.kt:1029-1033`). «Reproducción mixta» empezaba en una canción al azar y seguía en orden [V]. **Arreglado en 0.14.0 #4a**: Core baraja la cola misma y recuerda el orden original (`OrdenMezcla.kt`) |
 | **MediaSession y notificación** | Media3 session | Hecho | `PlaybackService.kt:16`, `:37-46`, `:73-74` [V]. Comandos que declara Core: `ReproductorNepantla.kt:881-889`. **No** declara volumen ni velocidad [V] |
 | **Foco de audio** | Core | Hecho | Pide, pierde y reanuda tras una pérdida transitoria: `ReproductorNepantla.kt:204-237`, `:848-865`, `PausaPorFoco.kt`. Ducking: no se toca; lo baja Android (`:224-226`) [V]. Que el sistema baje de verdad el volumen de un flujo AAudio [PC en teléfono] |
 | **Audífonos desconectados** | Core | Hecho | `ACTION_AUDIO_BECOMING_NOISY` → pausa (`ReproductorNepantla.kt:252-264`). Reconexión del mismo dispositivo (`:369-389`, `ReconexionSalida.kt`) [V] |
 | **Gapless** | Core (motor + Kotlin) | Hecho | Kotlin pide la siguiente: `ReproductorNepantla.kt:432-468`, `:414-430`. Motor: `MotorNepantla.kt:118-130`, `sesion.rs:1886` (`continuar_remuestreo`), `motor/GAPLESS.md` [V]. Si cambia la frecuencia de salida se reabre (sin gapless). Con el mezclador como única ruta casi no pasa (`plan.rs:36-40`) [S] |
-| **Crossfade** (fundido entre canciones) | Nadie | **Falta** | Ni el motor ni la app lo tienen (grep de crossfade y fundido cruzado: solo el EQ y animaciones de Compose) [V]. **No figura** en `docs/Pendientes-0.14.0.md` [V] |
+| **Crossfade** (fundido entre canciones) | Nadie | **Falta** | Ni el motor ni la app lo tienen (grep de crossfade y fundido cruzado: solo el EQ y animaciones de Compose) [V]. **No figura** en `docs/historial/Pendientes-0.14.0.md` [V] |
 | **ReplayGain** | Core | Hecho | Motor: `replaygain.rs`, se aplica en f64 antes del margen (`sesion.rs:54-55`). Petición por pista: `ReproductorNepantla.kt:156-167`. Análisis EBU R128 de pistas sin etiquetas: `:176-183`, `MotorNepantla.kt:135-141`. Al cambiar el ajuste se aplica ya: `:330` [V] |
 | **Seek** | Core | Hecho | `ReproductorNepantla.kt:1001-1021`. Fundidos de 8 ms: `salida/mod.rs:159-212`, `sesion.rs:291`. `SincronizadorPosicion` (`PosicionReproduccion.kt:13-40`) [V] |
 | **Estados** (`Player.STATE_*`) | Core → Media3 | **Parcial** | Solo `IDLE`, `READY` y `ENDED` (`ReproductorNepantla.kt:897-902`). **Nunca `BUFFERING`**: `LLENANDO_BUFER` del motor se muestra como `READY` [V]. La posición se extrapola siempre a 1× (`:913-915`) [V] |
-| **Retomar reproducción** (cola y posición tras matar el proceso) | Nadie | **Falta** | No se guarda cola, índice ni posición: no hay escrituras de eso en `SharedPreferences` y no existe `onPlaybackResumption` [V: grep]. Es la prioridad 1 de `docs/Pendientes-0.14.0.md:5-6` [V] |
+| **Retomar reproducción** (cola y posición tras matar el proceso) | Nadie | **Falta** | No se guarda cola, índice ni posición: no hay escrituras de eso en `SharedPreferences` y no existe `onPlaybackResumption` [V: grep]. Es la prioridad 1 de `docs/historial/Pendientes-0.14.0.md:5-6` [V] |
 | **Ecualizador** | Core | **Parcial** | Motor completo (gráfico de 10 bandas y paramétrico de 16, preamp automático, manual y adaptativo): `motor/src/ecualizador.rs:1-51`. Interfaz temporal: `EcualizadorPrueba.kt:6-11`, `Laboratorio.kt:612-705` (§5) [V] |
 | **Velocidad y tono** | Nadie | **Falta** | Motor: nada. Kotlin: hoja bloqueada (`HojasReproductor.kt:552`), opción "Próximamente" (`MenuContextual.kt:75`). `getState` no declara `COMMAND_SET_SPEED_AND_PITCH` (`ReproductorNepantla.kt:881-889`) [V] |
 | Wake lock (extra) | Core | Hecho | `ReproductorNepantla.kt:86-112`, `:1077-1083` [V] |
 | Errores y recuperación (extra) | Core | Hecho | `ReproductorNepantla.kt:537-591`, `:651-678` [V] |
 | Sin librería nativa (extra) | Core | Hecho | `ReproductorNepantla.kt:727-729`, `:771-786`; aviso en Ajustes en `PantallaAjustes.kt:243-254` [V] |
-| Latencia de la salida (extra) | Core | **Parcial** | Siempre pide baja latencia (`plan.rs:42-45`); solo baja a `NONE` si Android la rechaza (`sesion.rs:1294-1305`). Pendiente 2 (`docs/Pendientes-0.14.0.md:7-11`) [V] |
+| Latencia de la salida (extra) | Core | **Parcial** | Siempre pide baja latencia (`plan.rs:42-45`); solo baja a `NONE` si Android la rechaza (`sesion.rs:1294-1305`). Pendiente 2 (`docs/historial/Pendientes-0.14.0.md:7-11`) [V] |
 
 ---
 
@@ -215,7 +215,7 @@ avisa.
 
 **Qué falta**
 
-- La **pantalla final** del EQ, que diseña el dueño (`docs/Pendientes-0.14.0.md:20-21`) [V].
+- La **pantalla final** del EQ, que diseña el dueño (`docs/historial/Pendientes-0.14.0.md:20-21`) [V].
 - **El modo paramétrico no tiene interfaz**: la pantalla temporal solo arma perfiles `GRAFICO`
   (`EcualizadorPrueba.kt:26-33`). El paramétrico solo se usa en los 3 perfiles fijos del Laboratorio
   (`Laboratorio.kt:533-539`) [V].
@@ -225,7 +225,7 @@ avisa.
 - Gráficos de 15 o 31 bandas: no existen; agregarlos sería añadir su tabla (`ECUALIZADOR.md:102-104`) [V].
 - El costo en el teléfono no se ha medido; solo hay la cifra de la PC (`ECUALIZADOR.md:169-170`) [V].
 - El EQ del sistema (`AudioEffect`) no actúa sobre AAudio de Core y ya no se ofrece
-  (`docs/InventarioExoPlayer.md` §7 y §9) [V en el documento; que el sistema no actúe: S].
+  (`docs/historial/InventarioExoPlayer.md` §7 y §9) [V en el documento; que el sistema no actúe: S].
 
 ---
 
@@ -294,7 +294,7 @@ documentos.
 ### 7.3 Deuda técnica del motor
 
 1. **Latencia fija en FAST** (`plan.rs:42-45`). Gasta más batería y en el Moto se queda en 48 kHz
-   (`docs/Pendientes-0.14.0.md:7-11`) [V el código; el efecto en el Moto viene de la Sonda: S].
+   (`docs/historial/Pendientes-0.14.0.md:7-11`) [V el código; el efecto en el Moto viene de la Sonda: S].
    Además `ClaveFlujo` incluye el rendimiento (`salida/mod.rs:231-253`): cambiar a FAST al abrir el EQ
    obligaría a **reabrir el flujo** [V], con un posible corte [PC].
 2. **Sin estado `BUFFERING`** hacia Media3 (§2) [V].
@@ -317,7 +317,7 @@ documentos.
 
 | Figuraba como pendiente en… | Qué | Evidencia de que está hecho |
 |---|---|---|
-| `InventarioExoPlayer.md` §4–§5 | Foco que reanuda tras una pérdida transitoria | `ReproductorNepantla.kt:217-223`, `:848-860`; `PausaPorFoco.kt` [V] |
+| `historial/InventarioExoPlayer.md` §4–§5 | Foco que reanuda tras una pérdida transitoria | `ReproductorNepantla.kt:217-223`, `:848-860`; `PausaPorFoco.kt` [V] |
 | idem | Wake lock en Core | `ReproductorNepantla.kt:86-112` [V] |
 | idem | Mensaje claro sin `.so` | `ReproductorNepantla.kt:771-786`; `PantallaAjustes.kt:248-249` [V] |
 | idem §8 (R1–R6) | Retirar `media3-exoplayer`, el selector de motor, `RecuperacionExo` y `OyenteExo` | `app/build.gradle.kts:107-109`; `PlaybackService.kt:62`; sin imports de exoplayer [V] |
@@ -326,10 +326,10 @@ documentos.
 | idem §7 | Opción "Ecualizador" con Core (antes abría el panel del sistema, sin efecto) | `PantallaReproductor.kt:645` → `PantallaEqPrueba` [V] |
 | `motor/GAPLESS.md:91-95` | Opus | `Cargo.toml:23-25`; `decodificador.rs:266-274`; `pruebas/formatos/opus.opus` [V] |
 | `MotorNepantla.kt:173-174` | Búfer adaptable con la pantalla del EQ | `lib.rs:420-425`; `sesion.rs:191-192`, `:782`, `:826`, `:1641-1645`; prueba `pruebas_cadena.rs:1851` [V] |
-| `InventarioExoPlayer.md` §8 riesgo 1 | HE-AAC rechazado en lugar de sonar a medias | `decodificador.rs:191-206`; `pruebas_formatos.rs:509-514` [V] |
+| `historial/InventarioExoPlayer.md` §8 riesgo 1 | HE-AAC rechazado en lugar de sonar a medias | `decodificador.rs:191-206`; `pruebas_formatos.rs:509-514` [V] |
 | Propuesta de modos, punto 4 | `bits_16` con dither TPDF en Core | `plan.rs:28-33`; `contratos.rs:315-365`. **La parte de la app sigue pendiente** [V] |
 
-De `docs/Pendientes-0.14.0.md` **no hay ninguno terminado** [V]. Resumen de cada uno:
+De `docs/historial/Pendientes-0.14.0.md` **no hay ninguno terminado** [V]. Resumen de cada uno:
 
 1. Cola: falta.
 2. Latencia: sigue en FAST.
@@ -366,7 +366,7 @@ que nunca existió).
 ### 9.3 Orden de pasos propuesto (un bloque y un commit por paso)
 
 Formato de commit: el de las ramas de motor, `Nepantla 0.14.0 #N: …`. Los primeros pasos son de bajo
-riesgo; después siguen las prioridades de `docs/Pendientes-0.14.0.md`. **Nada se empieza sin tu OK.**
+riesgo; después siguen las prioridades de `docs/historial/Pendientes-0.14.0.md`. **Nada se empieza sin tu OK.**
 
 | # | Bloque | Archivos | Cómo se verifica | Riesgo |
 |---|---|---|---|---|

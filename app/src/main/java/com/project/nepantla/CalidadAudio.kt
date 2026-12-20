@@ -404,6 +404,7 @@ object AjustesAudio {
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
         contexto = context.applicationContext
+        borrarPreferenciaMotorVieja(p)
         pildoraMuestraRuta = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
