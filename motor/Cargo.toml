@@ -36,7 +36,7 @@ cc = "1"
 
 # Solo en Android: salida de audio y registro del sistema
 [target.'cfg(target_os = "android")'.dependencies]
-android_logger = "0.14"
+android_logger = "0.15"
 ndk-context = "0.1"
 # cpal usa Oboe (C++) por dentro: se empaqueta libc++_shared.so
 cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
