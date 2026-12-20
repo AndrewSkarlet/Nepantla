@@ -378,6 +378,15 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
 val MediaItem.playlistOrigen: String?
     get() = mediaMetadata.extras?.getString(EXTRA_PLAYLIST)
 
+// El mismo elemento con otra playlist de origen (null = ya no viene de una playlist): al renombrar
+// o borrar la playlist (0.16.0 #4D)
+fun conPlaylistOrigen(item: MediaItem, playlist: String?): MediaItem {
+    val extras = android.os.Bundle(item.mediaMetadata.extras ?: android.os.Bundle()).apply {
+        if (playlist == null) remove(EXTRA_PLAYLIST) else putString(EXTRA_PLAYLIST, playlist)
+    }
+    return item.buildUpon().setMediaMetadata(item.mediaMetadata.buildUpon().setExtras(extras).build()).build()
+}
+
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
 private const val COLUMNA_ARTISTA_ALBUM = "album_artist"
 

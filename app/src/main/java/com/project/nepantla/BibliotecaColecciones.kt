@@ -351,7 +351,7 @@ fun VistaListas(
             text = { Text("Las canciones no se borran del teléfono, solo la lista.") },
             confirmButton = {
                 TextButton(onClick = {
-                    aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it) }
+                    aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it); PlaylistsEnCola.borrada(context, it) }
                     borrando = null
                     elegidas = emptySet()
                 }) { Text("Borrar") }

@@ -52,10 +52,13 @@ fun perfilEfectivo(contexto: ContextoEq, a: AsignacionesEq, existe: (Long) -> Bo
 // Las asignaciones guardadas en SQLite (nepantla_eq.db: eq_global, eq_playlist, eq_cancion,
 // eq_album).
 // Síncrono: fuera del hilo principal.
-class AsignacionesEqSql(private val base: BaseSql) {
+class AsignacionesEqSql(private val base: BaseSql, private val alCambiar: () -> Unit = {}) {
     init {
         EsquemaEq.crear(base)
     }
+
+    // Una transacción que cambia algo: avisa al terminar (#4D)
+    private fun <T> cambio(bloque: () -> T): T = base.transaccion(bloque).also { alCambiar() }
 
     private fun existe(perfilId: Long) = base.consultar("SELECT 1 FROM perfiles_eq WHERE id = ?", perfilId).isNotEmpty()
 
@@ -66,8 +69,8 @@ class AsignacionesEqSql(private val base: BaseSql) {
     fun global(): Long? = unId("SELECT perfil_id FROM eq_global WHERE id = 1")
 
     // null = sin EQ global
-    fun fijarGlobal(perfilId: Long?): ResultadoEq<Unit> = base.transaccion {
-        if (perfilId != null && !existe(perfilId)) return@transaccion inexistente(perfilId)
+    fun fijarGlobal(perfilId: Long?): ResultadoEq<Unit> = cambio {
+        if (perfilId != null && !existe(perfilId)) return@cambio inexistente(perfilId)
         base.ejecutar("DELETE FROM eq_global")
         perfilId?.let { base.ejecutar("INSERT INTO eq_global (id, perfil_id) VALUES (1, ?)", it) }
         ResultadoEq.ok(Unit)
@@ -75,8 +78,8 @@ class AsignacionesEqSql(private val base: BaseSql) {
 
     fun dePlaylist(playlist: String): Long? = unId("SELECT perfil_id FROM eq_playlist WHERE playlist = ?", playlist)
 
-    fun fijarPlaylist(playlist: String, perfilId: Long?): ResultadoEq<Unit> = base.transaccion {
-        if (perfilId != null && !existe(perfilId)) return@transaccion inexistente(perfilId)
+    fun fijarPlaylist(playlist: String, perfilId: Long?): ResultadoEq<Unit> = cambio {
+        if (perfilId != null && !existe(perfilId)) return@cambio inexistente(perfilId)
         base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist)
         perfilId?.let { base.ejecutar("INSERT INTO eq_playlist (playlist, perfil_id) VALUES (?, ?)", playlist, it) }
         ResultadoEq.ok(Unit)
@@ -84,8 +87,8 @@ class AsignacionesEqSql(private val base: BaseSql) {
 
     fun deCancion(mediaId: Long): Long? = unId("SELECT perfil_id FROM eq_cancion WHERE media_id = ?", mediaId)
 
-    fun fijarCancion(mediaId: Long, perfilId: Long?): ResultadoEq<Unit> = base.transaccion {
-        if (perfilId != null && !existe(perfilId)) return@transaccion inexistente(perfilId)
+    fun fijarCancion(mediaId: Long, perfilId: Long?): ResultadoEq<Unit> = cambio {
+        if (perfilId != null && !existe(perfilId)) return@cambio inexistente(perfilId)
         base.ejecutar("DELETE FROM eq_cancion WHERE media_id = ?", mediaId)
         perfilId?.let { base.ejecutar("INSERT INTO eq_cancion (media_id, perfil_id) VALUES (?, ?)", mediaId, it) }
         ResultadoEq.ok(Unit)
@@ -94,8 +97,8 @@ class AsignacionesEqSql(private val base: BaseSql) {
     // 0.16.0 #2c: clave del álbum = claveAlbumEq (identidad por nombre)
     fun deAlbum(album: String): Long? = unId("SELECT perfil_id FROM eq_album WHERE album = ?", album)
 
-    fun fijarAlbum(album: String, perfilId: Long?): ResultadoEq<Unit> = base.transaccion {
-        if (perfilId != null && !existe(perfilId)) return@transaccion inexistente(perfilId)
+    fun fijarAlbum(album: String, perfilId: Long?): ResultadoEq<Unit> = cambio {
+        if (perfilId != null && !existe(perfilId)) return@cambio inexistente(perfilId)
         base.ejecutar("DELETE FROM eq_album WHERE album = ?", album)
         perfilId?.let { base.ejecutar("INSERT INTO eq_album (album, perfil_id) VALUES (?, ?)", album, it) }
         ResultadoEq.ok(Unit)
@@ -112,14 +115,14 @@ class AsignacionesEqSql(private val base: BaseSql) {
     fun efectivo(c: ContextoEq): EqEfectivo = perfilEfectivo(c, asignaciones(c), ::existe)
 
     // La playlist cambió de nombre o se borró (Colecciones): su EQ la sigue o se va
-    fun renombrarPlaylist(viejo: String, nuevo: String) = base.transaccion {
+    fun renombrarPlaylist(viejo: String, nuevo: String) = cambio {
         if (viejo != nuevo) {
             base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", nuevo)
             base.ejecutar("UPDATE eq_playlist SET playlist = ? WHERE playlist = ?", nuevo, viejo)
         }
     }
 
-    fun borrarPlaylist(playlist: String) = base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist)
+    fun borrarPlaylist(playlist: String) = cambio { base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist) }
 
     // Para la interfaz: dónde se usa un perfil (antes de borrarlo, «usado por…»)
     fun usosDe(perfilId: Long): UsosEq = UsosEq(

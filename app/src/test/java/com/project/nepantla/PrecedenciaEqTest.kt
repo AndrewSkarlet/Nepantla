@@ -248,7 +248,7 @@ class PrecedenciaEqTest {
             // Migrar otra vez no rompe nada
             EsquemaEq.migrar(vieja, anterior = 2)
             assertEquals(1L, a.deAlbum("nombre:álbum|artista"))
-            assertEquals(3, EsquemaEq.VERSION)
+            assertEquals(4, EsquemaEq.VERSION) // #4D: 4 agrega eq_migraciones (EqPorPistaTest)
         }
     }
 }

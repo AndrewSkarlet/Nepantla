@@ -86,6 +86,14 @@ class TablasCola(private val base: BaseSql) {
 
     fun escribirPosicion(posicionMs: Long, ahora: Long) =
         base.ejecutar("UPDATE estado SET posicion_ms = ?, guardado_ms = ? WHERE id = 1", posicionMs, ahora)
+
+    // 0.16.0 #4D: la playlist `viejo` se renombró (`nuevo`) o se borró (null): las filas que venían
+    // de ella. Devuelve cuántas cambiaron.
+    fun renombrarPlaylist(viejo: String, nuevo: String?): Int = base.transaccion {
+        val n = (base.consultar("SELECT COUNT(*) FROM cola WHERE playlist = ?", viejo)[0][0] as Number).toInt()
+        if (n > 0 && viejo != nuevo) base.ejecutar("UPDATE cola SET playlist = ? WHERE playlist = ?", nuevo, viejo)
+        n
+    }
 }
 
 object AlmacenCola {
@@ -129,6 +137,12 @@ object AlmacenCola {
     fun escribirPosicion(context: Context, posicionMs: Long) {
         runCatching { tablas(context).escribirPosicion(posicionMs, System.currentTimeMillis()) }
             .onFailure { Log.w(TAG, "No se pudo guardar la posición", it) }
+    }
+
+    // 0.16.0 #4D: renombra (o quita, con null) la playlist de origen en la cola guardada. En `hilo`.
+    fun renombrarPlaylist(context: Context, viejo: String, nuevo: String?) {
+        runCatching { tablas(context).renombrarPlaylist(viejo, nuevo) }
+            .onFailure { Log.w(TAG, "No se pudo renombrar la playlist en la cola guardada", it) }
     }
 
     // Lee lo guardado y comprueba qué canciones siguen existiendo. null = nada que restaurar

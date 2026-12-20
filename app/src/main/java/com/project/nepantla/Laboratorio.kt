@@ -628,7 +628,8 @@ internal fun PantallaEqPrueba(onCerrar: () -> Unit) {
 // Los controles (sin encabezado ni desplazamiento propios)
 @Composable
 internal fun ColumnScope.ContenidoEqPrueba() {
-    var estado by remember { mutableStateOf(EstadoEqPrueba.desdePerfil(AjustesAudio.perfilEcualizador)) }
+    // #4D: edita el perfil global; si otro lo cambia (fila temporal de Ajustes), se vuelve a leer
+    var estado by remember(AjustesAudio.revisionGlobalEq) { mutableStateOf(EstadoEqPrueba.desdePerfil(AjustesAudio.perfilEcualizador)) }
     var respuesta by remember { mutableStateOf<JSONObject?>(null) }
     // Al abrir: aviso renovado cada 10 s (en el motor vale 30 s); al cerrar se retira
     LaunchedEffect(Unit) {
@@ -645,7 +646,7 @@ internal fun ColumnScope.ContenidoEqPrueba() {
         respuesta = AjustesAudio.cambiarEcualizador(nuevo.aPerfil())
     }
     Text(
-        "Pantalla temporal para probar Core, no el diseño final. Mientras está abierta el búfer del motor baja a 200 ms.",
+        "Pantalla temporal para probar Core, no el diseño final. Edita el perfil global (el de la fila de arriba). Mientras está abierta el búfer del motor baja a 200 ms.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 10.dp)

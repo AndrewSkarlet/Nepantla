@@ -21,12 +21,12 @@ interface BaseSql {
 }
 
 // Esquema: se crea si falta. Versión 1 = perfiles (#1); 2 = asignaciones global, de playlist y de
-// canción (#2); 3 = asignación por álbum (#2c). Todo es «IF NOT EXISTS»: subir de versión solo
-// agrega lo que falta y no toca lo guardado.
+// canción (#2); 3 = asignación por álbum (#2c); 4 = migraciones hechas (#4D). Todo es «IF NOT
+// EXISTS»: subir de versión solo agrega lo que falta y no toca lo guardado.
 object EsquemaEq {
-    const val VERSION = 3
+    const val VERSION = 4
 
-    // De una versión anterior a la actual (SQLiteOpenHelper.onUpgrade). 1 → 2 y 2 → 3 solo agregan
+    // De una versión anterior a la actual (SQLiteOpenHelper.onUpgrade). 1 → 2, 2 → 3 y 3 → 4 solo agregan
     // tablas: crear() basta. Una migración que cambiara datos iría aquí, por versión.
     fun migrar(base: BaseSql, anterior: Int) {
         if (anterior < VERSION) crear(base)
@@ -51,6 +51,8 @@ object EsquemaEq {
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_cancion (media_id INTEGER PRIMARY KEY, perfil_id INTEGER NOT NULL)")
         // 0.16.0 #2c: clave del álbum (claveAlbumEq: identidad por nombre, estable entre reconstrucciones de MediaStore)
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_album (album TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
+        // 0.16.0 #4D: migraciones de datos ya hechas (para no repetirlas en cada arranque)
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_migraciones (clave TEXT PRIMARY KEY, hecha INTEGER NOT NULL)")
     }
 }
 
@@ -85,11 +87,19 @@ fun nombreDeCopia(original: String, ocupado: (String) -> Boolean): String {
     }
 }
 
-// Perfiles con nombre: listar, crear, duplicar, renombrar, guardar, borrar
-class PerfilesEq(private val base: BaseSql, private val reloj: () -> Long = System::currentTimeMillis) {
+// Perfiles con nombre: listar, crear, duplicar, renombrar, guardar, borrar. `alCambiar` (#4D): se
+// llama después de cada cambio (AlmacenEq sube su generación y el reproductor recalcula)
+class PerfilesEq(
+    private val base: BaseSql,
+    private val alCambiar: () -> Unit = {},
+    private val reloj: () -> Long = System::currentTimeMillis
+) {
     init {
         EsquemaEq.crear(base)
     }
+
+    // Una transacción que cambia algo: avisa al terminar (ya confirmada si es la más externa)
+    private fun <T> cambio(bloque: () -> T): T = base.transaccion(bloque).also { alCambiar() }
 
     private fun fila(r: List<Any?>): PerfilGuardado? {
         val perfil = PerfilEq.desdeJson(r[2] as String).valor ?: return null
@@ -114,8 +124,8 @@ class PerfilesEq(private val base: BaseSql, private val reloj: () -> Long = Syst
         return e
     }
 
-    fun crear(nombre: String, perfil: PerfilEq): ResultadoEq<PerfilGuardado> = base.transaccion {
-        erroresAlGuardar(nombre, perfil, null).takeIf { it.isNotEmpty() }?.let { return@transaccion ResultadoEq(null, it) }
+    fun crear(nombre: String, perfil: PerfilEq): ResultadoEq<PerfilGuardado> = cambio {
+        erroresAlGuardar(nombre, perfil, null).takeIf { it.isNotEmpty() }?.let { return@cambio ResultadoEq(null, it) }
         val ahora = reloj()
         val limpio = limpiarNombreEq(nombre)
         base.ejecutar(
@@ -127,17 +137,17 @@ class PerfilesEq(private val base: BaseSql, private val reloj: () -> Long = Syst
     }
 
     // Cambia el contenido (el nombre no)
-    fun guardar(id: Long, perfil: PerfilEq): ResultadoEq<PerfilGuardado> = base.transaccion {
-        val actual = obtener(id) ?: return@transaccion ResultadoEq.error(ErrorEq("PERFIL_INEXISTENTE", "No hay perfil $id"))
-        validarPerfilEq(perfil).takeIf { it.isNotEmpty() }?.let { return@transaccion ResultadoEq(null, it) }
+    fun guardar(id: Long, perfil: PerfilEq): ResultadoEq<PerfilGuardado> = cambio {
+        val actual = obtener(id) ?: return@cambio ResultadoEq.error(ErrorEq("PERFIL_INEXISTENTE", "No hay perfil $id"))
+        validarPerfilEq(perfil).takeIf { it.isNotEmpty() }?.let { return@cambio ResultadoEq(null, it) }
         val ahora = reloj()
         base.ejecutar("UPDATE perfiles_eq SET perfil = ?, modificado = ? WHERE id = ?", perfil.aJson(), ahora, id)
         ResultadoEq.ok(actual.copy(perfil = perfil, modificado = ahora))
     }
 
-    fun renombrar(id: Long, nombre: String): ResultadoEq<PerfilGuardado> = base.transaccion {
-        val actual = obtener(id) ?: return@transaccion ResultadoEq.error(ErrorEq("PERFIL_INEXISTENTE", "No hay perfil $id"))
-        erroresAlGuardar(nombre, null, salvo = id).takeIf { it.isNotEmpty() }?.let { return@transaccion ResultadoEq(null, it) }
+    fun renombrar(id: Long, nombre: String): ResultadoEq<PerfilGuardado> = cambio {
+        val actual = obtener(id) ?: return@cambio ResultadoEq.error(ErrorEq("PERFIL_INEXISTENTE", "No hay perfil $id"))
+        erroresAlGuardar(nombre, null, salvo = id).takeIf { it.isNotEmpty() }?.let { return@cambio ResultadoEq(null, it) }
         val ahora = reloj()
         val limpio = limpiarNombreEq(nombre)
         base.ejecutar("UPDATE perfiles_eq SET nombre = ?, nombre_clave = ?, modificado = ? WHERE id = ?", limpio, claveNombreEq(limpio), ahora, id)
@@ -145,14 +155,14 @@ class PerfilesEq(private val base: BaseSql, private val reloj: () -> Long = Syst
     }
 
     // Copia con «(copia)» o con el nombre pedido
-    fun duplicar(id: Long, nombre: String? = null): ResultadoEq<PerfilGuardado> = base.transaccion {
-        val actual = obtener(id) ?: return@transaccion ResultadoEq.error(ErrorEq("PERFIL_INEXISTENTE", "No hay perfil $id"))
+    fun duplicar(id: Long, nombre: String? = null): ResultadoEq<PerfilGuardado> = cambio {
+        val actual = obtener(id) ?: return@cambio ResultadoEq.error(ErrorEq("PERFIL_INEXISTENTE", "No hay perfil $id"))
         crear(nombre ?: nombreDeCopia(actual.nombre) { nombreOcupado(it) }, actual.perfil)
     }
 
     // true si existía. Quien lo usaba como global, de playlist o de canción deja de tenerlo (#2):
     // vuelve a lo siguiente de la precedencia
-    fun borrar(id: Long): Boolean = base.transaccion {
+    fun borrar(id: Long): Boolean = cambio {
         val existia = obtener(id) != null
         base.ejecutar("DELETE FROM perfiles_eq WHERE id = ?", id)
         for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion", "eq_album")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
@@ -200,18 +210,43 @@ object AlmacenEq {
     @Volatile private var perfilesEq: PerfilesEq? = null
     @Volatile private var asignacionesEq: AsignacionesEqSql? = null
 
+    // 0.16.0 #4D: sube con cada cambio de perfiles o asignaciones (invalida las cachés) y avisa a
+    // los oyentes (el reproductor recalcula la actual y la siguiente). Los oyentes corren en el
+    // hilo que hizo el cambio: deben ser rápidos (pasar el trabajo a su hilo).
+    private val generacion = java.util.concurrent.atomic.AtomicLong(0)
+    private val oyentes = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun generacion(): Long = generacion.get()
+
+    fun alCambiar(oyente: () -> Unit) { oyentes += oyente }
+    fun quitarOyente(oyente: () -> Unit) { oyentes -= oyente }
+
+    private fun cambio() {
+        generacion.incrementAndGet()
+        oyentes.forEach { runCatching { it() } }
+    }
+
+    // Abre la base la primera vez y hace la migración del EQ global temporal (una sola vez en la
+    // vida de la base: queda marcada). Va antes que cualquier lectura: la primera canción ya
+    // suena con el «Global» migrado.
     private fun base(context: Context): BaseSql = base ?: synchronized(this) {
-        base ?: BaseSqlAndroid(Ayudante(context.applicationContext).writableDatabase).also { base = it }
+        base ?: BaseSqlAndroid(Ayudante(context.applicationContext).writableDatabase).also { b ->
+            val texto = runCatching { AjustesAudio.ecualizadorGuardado(context) }.getOrDefault("")
+            runCatching { migrarGlobalTemporal(b, PerfilesEq(b), AsignacionesEqSql(b), texto) }
+                .onSuccess { if (it != ResultadoMigracionEq.YA_HECHA) android.util.Log.i("NepantlaEq", "Migración del EQ global temporal: $it") }
+                .onFailure { android.util.Log.w("NepantlaEq", "No se pudo migrar el EQ global temporal", it) }
+            base = b
+        }
     }
 
     // Fuera del hilo principal (abre la base la primera vez)
     fun perfiles(context: Context): PerfilesEq = perfilesEq ?: synchronized(this) {
-        perfilesEq ?: PerfilesEq(base(context)).also { perfilesEq = it }
+        perfilesEq ?: PerfilesEq(base(context), alCambiar = ::cambio).also { perfilesEq = it }
     }
 
     // 0.16.0 #2: EQ global, de playlist y de canción
     fun asignaciones(context: Context): AsignacionesEqSql = asignacionesEq ?: synchronized(this) {
-        asignacionesEq ?: AsignacionesEqSql(base(context)).also { asignacionesEq = it }
+        asignacionesEq ?: AsignacionesEqSql(base(context), alCambiar = ::cambio).also { asignacionesEq = it }
     }
 
     // El perfil que suena en este contexto (o null: sin ecualizador) y de dónde sale
@@ -219,4 +254,30 @@ object AlmacenEq {
         val e = asignaciones(context).efectivo(contexto)
         return e to e.perfilId?.let { perfiles(context).obtener(it) }
     }
+
+    // 0.16.0 #4D: lo que suena en una canción (el reproductor lo pide en su hilo del motor)
+    fun eqDePista(context: Context, contexto: ContextoEq): EqDePista {
+        val (e, guardado) = efectivo(context, contexto)
+        return EqDePista.de(e, guardado)
+    }
+
+    // ----- La pantalla temporal del EQ edita el perfil global (#4D) -----
+    // Los deslizadores mandan muchos cambios seguidos: se guarda solo el último, en un hilo propio
+    private val hilo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-eq").apply { priority = Thread.MIN_PRIORITY } }
+    private val globalPendiente = java.util.concurrent.atomic.AtomicReference<String?>(null)
+
+    fun guardarGlobalTemporal(context: Context, texto: String) {
+        val app = context.applicationContext
+        if (globalPendiente.getAndSet(texto) != null) return // ya hay una escritura en camino: tomará este
+        runCatching {
+            hilo.execute {
+                val t = globalPendiente.getAndSet(null) ?: return@execute
+                runCatching { guardarComoGlobal(base(app), perfiles(app), asignaciones(app), t) }
+                    .onFailure { android.util.Log.w("NepantlaEq", "No se pudo guardar el EQ global", it) }
+            }
+        }
+    }
+
+    // Trabajo de la interfaz temporal (fila de Ajustes) fuera del hilo principal
+    fun enSegundoPlano(tarea: () -> Unit) { runCatching { hilo.execute { runCatching(tarea) } } }
 }

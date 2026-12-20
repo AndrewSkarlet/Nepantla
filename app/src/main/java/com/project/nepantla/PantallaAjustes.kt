@@ -175,7 +175,10 @@ fun PantallaAjustes(
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas("Complementos") {
                         fila("pronto") { FilaAjuste("Temas y complementos", "Próximamente") }
                     }
-                    SeccionAjustes.ECUALIZADOR -> Column(Modifier.padding(horizontal = 16.dp)) { ContenidoEqPrueba() }
+                    SeccionAjustes.ECUALIZADOR -> Column(Modifier.padding(horizontal = 16.dp)) {
+                        FilaEqPorCancionTemporal() // 0.16.0 #4D: temporal, desechable
+                        ContenidoEqPrueba()
+                    }
                     SeccionAjustes.PERFIL -> {}
                 }
             }

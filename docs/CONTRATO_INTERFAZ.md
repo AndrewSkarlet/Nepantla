@@ -893,3 +893,82 @@ Rubato FFT y Rubato Sinc 256 siguiendo de A a B; SoXR vaciado de 44.1 a 48 kHz):
 - Unitarias del ecualizador: partir el trozo en cualquier punto (también en su borde) da lo mismo
   bit a bit que cambiar a mano; búsqueda con el cambio pendiente; el global no toca una pista con
   perfil propio; cambio en vivo antes de la frontera.
+
+### #4D · La app manda el EQ de cada canción
+
+Desde #4D el reproductor manda **siempre** el campo `eq` en la petición de cada canción
+(`reproducirUri` y `prepararSiguiente`): el perfil que gana por la precedencia de #2c, o `null`
+(sin EQ). El global de Core (`fijarEcualizador`) queda para lo que no trae `eq` (el Laboratorio).
+
+**Cálculo** (`EqPorPista.kt`, `ReproductorNepantla`):
+
+- `AlmacenEq.eqDePista(context, contexto)` → `EqDePista(fuente, perfilId, nombre, texto)`; `hash` =
+  `MemoriaAdaptativo.hashPerfil(texto)` (el mismo que calcula Core). El contexto sale del
+  `MediaItem`: `contextoEqDe(mediaId, álbum, artista del álbum, artista, playlistOrigen)`; el álbum
+  con la misma clave que `Cancion.claveAlbumEq`.
+- Se calcula en el hilo del motor al arrancar una canción y al preparar la siguiente, con una caché
+  por contexto (`CacheEqPistas`) que se vacía cuando cambia `AlmacenEq.generacion()`.
+- `peticionConEq(peticion, eq, memoria)`: `eq` (objeto o `null`), `eq_perfil` = hash del perfil de
+  esa canción y, si hay, `eq_adaptativo_db` recordado para esa canción **con ese perfil**.
+- Si la base de los EQ no se puede leer, la canción va sin `eq` (el global de Core, como antes).
+
+**Generación y avisos** (`AlmacenEq`):
+
+- `generacion()` sube con cada cambio de `PerfilesEq` (crear, guardar, renombrar, duplicar, borrar)
+  y de `AsignacionesEqSql` (global, playlist, canción, álbum, renombrar y borrar playlist), ya
+  confirmado en la base.
+- `alCambiar(oyente)` / `quitarOyente(oyente)`: el oyente corre en el hilo que hizo el cambio (debe
+  ser rápido).
+
+**Edición en vivo**: con cada cambio el reproductor recalcula la canción que suena y la siguiente
+(junta los cambios seguidos: una vez, 60 ms después del último) y llama a `fijarEcualizadorPista`
+**solo si cambió el hash**. Un cambio de nivel o de nombre con el mismo contenido no toca el audio.
+Core cambia la actual con rampa o fundido y la siguiente empieza con lo nuevo (#4C).
+
+**Migración del EQ global temporal** (`migrarGlobalTemporal`, al abrir `nepantla_eq.db` por primera
+vez, antes de cualquier lectura). El texto de la pantalla temporal (`ecualizador_perfil_v1`) se
+guarda como perfil «Global» y se asigna como global:
+
+| Situación | Resultado |
+|---|---|
+| Ya hecha (marcada en `eq_migraciones`) | `YA_HECHA`: nada |
+| Sin texto guardado | `SIN_PERFIL` |
+| Ya hay un global asignado | `GLOBAL_YA_ASIGNADO`: no se toca |
+| Texto inválido | `INVALIDO` |
+| No existe «Global» | `CREADO` y asignado |
+| Existe «Global» con lo mismo | `EXISTENTE_IGUAL`: se asigna |
+| Existe «Global» distinto | `CREADO_COPIA`: «Global (copia)», asignado; el existente **no** se sobrescribe |
+
+Se marca en la misma transacción (en todos los casos): no se repite en cada arranque. Esquema de
+`nepantla_eq.db`: **v4** (`eq_migraciones`).
+
+**La pantalla temporal del EQ** (deslizadores y perfiles fijos del Laboratorio) edita el perfil
+**asignado como global** (si no hay, usa o crea «Global» y lo asigna; «Sin EQ» = sin global). Guarda
+solo el último de una serie de cambios seguidos. `AjustesAudio.reflejarEcualizadorGlobal(texto)`:
+el global cambió desde fuera (fila temporal); Core y la pantalla lo siguen sin reescribir la base.
+
+**Playlist renombrada o borrada** — `PlaylistsEnCola.renombrada(context, viejo, nuevo)` y
+`PlaylistsEnCola.borrada(context, nombre)` (hilo principal; los llaman Editar lista y Borrar
+listas):
+
+- Cola en memoria: `ReproductorNepantla.renombrarPlaylistEnCola(viejo, nuevo | null)`.
+- Cola guardada: `UPDATE cola SET playlist = …` (borrada: `NULL`, deja de venir de una playlist).
+- EQ de la playlist: `renombrarPlaylist` (se mueve con ella) o `borrarPlaylist` (se va).
+- Renombrar con EQ asignado no cambia lo que suena (mismo hash); borrar la playlist hace que la
+  canción caiga a canción, álbum o global, y se aplica en vivo.
+
+**Evento de la app `EQ_PISTA_APLICADO`** (diagnóstico, categoría `ECUALIZADOR`): por canción, al
+empezar a sonar (`motivo`: `INICIO` al arrancar, `FRONTERA` en el gapless) y al cambiar por una
+edición (`EDICION`). Datos: `nivel` (`PLAYLIST` | `CANCION` | `ALBUM` | `GLOBAL` | `NINGUNO`),
+`perfil` (nombre), `perfil_id`, `hash`, `token`, `playlist_origen`.
+
+**Fila temporal en Ajustes → Ecualizador** («EQ por canción (temporal)», desechable): muestra la
+canción que suena y qué EQ ganó; asigna o quita un perfil a la canción, a su álbum y a su playlist
+de origen (si viene de una) y elige el global. Botones para crear perfiles de prueba y para guardar
+el EQ de la pantalla temporal como un perfil nuevo. Se va con la interfaz definitiva.
+
+**Pruebas** (`EqPorPistaTest`): petición con `eq` y memoria del perfil de la canción, contexto desde
+el `MediaItem`, solo se manda a Core si cambia el hash, caché invalidada por la generación, avisos de
+cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist,
+migración idempotente (todos los casos de la tabla), esquema v3 → v4 y la pantalla temporal que
+edita el global.
