@@ -497,7 +497,6 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
     var viendoError by remember { mutableStateOf(false) }
     var toquesVersion by remember { mutableIntStateOf(0) }
     var avisoToques by remember { mutableStateOf<Toast?>(null) }
-    var enLaboratorio by remember { mutableStateOf(false) }
 
     SeccionDeFilas("Diagnóstico") {
         fila("informes") {
@@ -574,22 +573,13 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
         fila("interfaz") { FilaAjuste("Versión de la interfaz", BuildConfig.VERSION_INTERFAZ) }
     }
     CreadorYCreditos()
-    // Laboratorio: herramienta interna, oculta tras «Opciones de desarrollador»
-    // (como en Android: tocar 7 veces la versión de la app)
+    // Opciones de desarrollador: ocultas (como en Android: tocar 7 veces la versión de la app)
     if (AjustesAudio.opcionesDesarrollador) {
         SeccionDeFilas("Opciones de desarrollador") {
-            fila("laboratorio") {
-                FilaAjuste(
-                    "Laboratorio del motor",
-                    "Consola de diagnóstico del motor Nepantla, informes e historial de pruebas",
-                    onClick = { enLaboratorio = true }
-                )
-            }
             fila("ocultar") {
                 FilaAjuste("Ocultar opciones de desarrollador", onClick = { AjustesAudio.cambiarOpcionesDesarrollador(false) })
             }
         }
-        if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
     }
 }
 

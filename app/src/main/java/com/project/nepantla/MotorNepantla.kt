@@ -19,7 +19,7 @@ import org.json.JSONObject
 object MotorNepantla {
     var disponible = false
         private set
-    // Si no se pudo cargar, por qué (se muestra en el Laboratorio)
+    // Si no se pudo cargar, por qué
     var errorCarga: String? = null
         private set
 
@@ -227,53 +227,6 @@ object MotorNepantla {
     fun informe(): JSONObject? =
         if (!disponible) null else runCatching { nativeInforme().takeIf { it != "null" }?.let(::JSONObject) }.getOrNull()
 
-    // Nivel mínimo que el motor guarda: 0 rastreo, 1 depuración, 2 info, 3 advertencia, 4 error
-    fun nivelMinimo(nivel: Int) { if (disponible) runCatching { nativeNivelMinimo(nivel) } }
-
-    // ---------- Archivos de prueba (PCM16 / PCM24 / Float32, 44.1 kHz, 30 s) ----------
-    // Se escriben en Música/Nepantla/Pruebas para que aparezcan en la biblioteca.
-    fun generarPruebas(context: Context): String {
-        return generarArchivos(context, listOf(0 to "test_pcm16.wav", 1 to "test_pcm24.wav", 2 to "test_float32.wav"))
-    }
-
-    // Segunda batería: PCM 24 bits a 44.1 / 48 / 96 / 192 kHz (misma señal completa)
-    fun generarPruebasFrecuencia(context: Context): String =
-        generarArchivos(context, listOf(10 to "test_44100.wav", 11 to "test_48000.wav", 12 to "test_96000.wav", 13 to "test_192000.wav"))
-
-    private fun generarArchivos(context: Context, lista: List<Pair<Int, String>>): String {
-        if (!disponible) return "El motor no está incluido en esta compilación"
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return "Requiere Android 10 o superior"
-        val resolver = context.contentResolver
-        val coleccion = android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val ruta = "Music/Nepantla/Pruebas/"
-        val resultados = mutableListOf<String>()
-        lista.forEach { (formato, nombre) ->
-            try {
-                // Si ya existe (de una vez anterior), se reemplaza
-                resolver.delete(coleccion,
-                    "${android.provider.MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${android.provider.MediaStore.MediaColumns.RELATIVE_PATH}=?",
-                    arrayOf(nombre, ruta))
-                val valores = android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, nombre)
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, ruta)
-                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
-                }
-                val uri = resolver.insert(coleccion, valores) ?: error("Android no creó el archivo")
-                val fd = resolver.openFileDescriptor(uri, "w")?.detachFd() ?: error("No se pudo abrir para escribir")
-                val r = JSONObject(nativeGenerarPrueba(fd, formato))
-                r.optJSONObject("error")?.let { error(it.optString("mensaje")) }
-                resolver.update(uri, android.content.ContentValues().apply {
-                    put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
-                }, null, null)
-                resultados += "$nombre ✓"
-            } catch (e: Throwable) {
-                resultados += "$nombre: ${e.message}"
-            }
-        }
-        return resultados.joinToString("\n") + "\nEn Música/Nepantla/Pruebas. Si no aparecen en la biblioteca, vuelve a abrir la app."
-    }
-
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
     // Detector de salida (bloque 2): frecuencia del mezclador de la ruta actual (sondeo AAudio). null = desconocida
@@ -348,9 +301,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarAnalisis()
     @Keep private external fun nativeEventos(desde: Long): String
     @Keep private external fun nativeInforme(): String
-    @Keep private external fun nativeNivelMinimo(nivel: Int)
     @Keep private external fun nativeVersion(): String
-    @Keep private external fun nativeGenerarPrueba(fd: Int, formato: Int): String
     @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
     @Keep private external fun nativeSondearMezclador(): Int
 }

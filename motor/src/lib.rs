@@ -16,6 +16,8 @@ pub mod dsd;
 pub mod ecualizador;
 pub mod propios;
 pub mod etiquetas;
+// Archivos WAV de prueba: solo para las pruebas del motor
+#[cfg(test)]
 pub mod generador;
 pub mod diagnostico;
 pub mod remuestreo;
@@ -411,12 +413,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeInforme(mut
     a_java(&mut env, texto)
 }
 
-/// Nivel mínimo de los eventos que se guardan (0 rastreo … 4 error)
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo(_env: JNIEnv, _yo: JObject, nivel: jint) {
-    protegido("nativeNivelMinimo", (), || registro().fijar_nivel_minimo(Nivel::desde_u8(nivel.clamp(0, 4) as u8)))
-}
-
 /// Un String de Java: None si es null o no se pudo leer
 fn texto_de_java(env: &mut JNIEnv, s: &JString) -> Option<String> {
     if s.is_null() {
@@ -482,31 +478,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcuali
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePantallaEcualizador(_env: JNIEnv, _yo: JObject, abierta: jboolean) {
     protegido("nativePantallaEcualizador", (), || ecualizador::fijar_pantalla_abierta(abierta != JNI_FALSE))
-}
-
-/// Escribe un WAV de prueba (0 = PCM16, 1 = PCM24, 2 = Float32) en el descriptor `fd`
-/// (el motor lo cierra). Devuelve {"bytes": n, "archivo": nombre} o {"error": …}.
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeGenerarPrueba(mut env: JNIEnv, _yo: JObject, fd: jint, formato: jint) -> jstring {
-    #[cfg(unix)]
-    let archivo = tomar_descriptor(fd);
-    let texto = protegido("nativeGenerarPrueba", error_json("PANICO_ATRAPADO", "Error interno"), move || {
-        let Some(f) = generador::ArchivoPrueba::desde_codigo(formato) else {
-            return error_json("FORMATO_INVALIDO", "Archivo de prueba desconocido");
-        };
-        if fd < 0 { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido"); }
-        let datos = f.generar();
-        #[cfg(unix)]
-        {
-            use std::io::Write;
-            let Some(mut archivo) = archivo else { return error_json("DESCRIPTOR_INVALIDO", "Descriptor inválido") };
-            if let Err(e) = archivo.write_all(&datos).and_then(|_| archivo.flush()) {
-                return error_json("ESCRITURA_FALLIDA", &e.to_string());
-            }
-        }
-        json!({"bytes": datos.len(), "archivo": f.nombre()}).to_string()
-    });
-    a_java(&mut env, texto)
 }
 
 /// Lee la advertencia de contenido (explícito) de un archivo sin decodificar audio ni
