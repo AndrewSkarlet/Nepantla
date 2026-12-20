@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "NOTCH",
+    "frecuencia_hz": 60,
+    "q": 30,
+    "ganancia_db": 3.0
+   }
+  ]
+ }
+}

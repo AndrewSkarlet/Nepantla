@@ -1077,7 +1077,7 @@ fn archivo_rg(nombre: &str) -> Vec<u8> {
 }
 
 fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
-    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None })
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None })
 }
 
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
@@ -1964,6 +1964,31 @@ fn apagar_el_eq_a_mitad_de_pista_saca_su_limitador() {
     comparar(&r[0].consumido[n - 100_000..], &esperado[n - 100_000..], "después de apagar el EQ");
 }
 
+/// 0.16.0 #4D: con salida de 16 bits el EQ agrega dither; al apagarlo sale también el dither (no
+/// solo el limitador): el resto de la canción vuelve a ser 16 bits exacto, sin ruido agregado
+#[test]
+fn apagar_el_eq_a_mitad_de_pista_saca_su_dither_en_16_bits() {
+    let a = wav_fuerte(48_000, 480_000);
+    let esperado = decodificado(&a, "wav");
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
+    s.fijar_plan(Some(plan_16()));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 60_000, "decodificación a medias");
+    fuente_eq.fijar(None);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    let c = &r[0].consumido;
+    assert_eq!(c.len(), esperado.len(), "la anticipación del limitador se entregó completa");
+    assert!(c.iter().all(|v| v % 65_536 == 0), "en la rejilla de 16 bits");
+    // Al principio con EQ (y dither): distinto
+    assert_ne!(&c[..20_000], &esperado[..20_000]);
+    // Después de apagarlo: exacto, ni limitador ni dither
+    let n = esperado.len();
+    comparar(&c[n - 100_000..], &esperado[n - 100_000..], "16 bits después de apagar el EQ");
+}
+
 
 // ---------- Cierre: el adelanto del decodificador que se tira cuenta (0.13.0, #2.9) ----------
 
@@ -2169,7 +2194,7 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     let mut f = fuente(1, a, "wav");
     f.ganancia = Some(crate::replaygain::PeticionGanancia {
         modo: crate::replaygain::ModoRg::Apagado, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None,
-        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()),
+        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()), eq: None,
     });
     let (_reg, h) = arrancar(&s, f, Some(48_000));
     esperar_fin(&s, h);
@@ -2984,4 +3009,509 @@ fn soxr_de_calidad_baja_se_respeta() {
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), media, 44_100, 48_000), "media");
     assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 32);
+}
+
+// ---------- Ecualizador por pista: API (0.16.0 #4B) ----------
+// En #4B el perfil de cada pista se recibe, se valida y se guarda por token. Desde #4C además
+// suena (ver «el EQ de cada pista en la frontera», más abajo).
+
+const EQ_PISTA: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":1.0,"ganancia_db":4.0}]}}"#;
+
+fn peticion_con_eq(json: &str) -> PeticionGanancia {
+    serde_json::from_str(json).unwrap()
+}
+
+#[test]
+fn el_campo_eq_tiene_tres_estados() {
+    use crate::ecualizador::EqPista;
+    let ausente = peticion_con_eq(r#"{"modo":"APAGADO"}"#);
+    assert_eq!(ausente.eq, None);
+    assert_eq!(EqPista::de_peticion(&ausente.eq, None), EqPista::Global);
+    let nulo = peticion_con_eq(r#"{"modo":"APAGADO","eq":null}"#);
+    assert_eq!(nulo.eq, Some(None));
+    assert_eq!(EqPista::de_peticion(&nulo.eq, None), EqPista::Ninguno);
+    let objeto = peticion_con_eq(&format!(r#"{{"modo":"APAGADO","eq":{EQ_PISTA},"eq_perfil":"00000000000000ab"}}"#));
+    let e = EqPista::de_peticion(&objeto.eq, objeto.eq_perfil.as_deref());
+    assert_eq!(e.estado(), "PERFIL");
+    assert_eq!(e.hash(), Some("00000000000000ab"), "el hash de la app (el mismo que usa su memoria)");
+    // Sin hash de la app: el del texto del perfil
+    let sin_hash = EqPista::de_peticion(&objeto.eq, None);
+    assert_eq!(sin_hash.hash().unwrap().len(), 16);
+    // Ida y vuelta: ausente no se escribe; null y objeto sí
+    assert!(!serde_json::to_string(&ausente).unwrap().contains("\"eq\""));
+    let vuelta: PeticionGanancia = serde_json::from_str(&serde_json::to_string(&nulo).unwrap()).unwrap();
+    assert_eq!(vuelta.eq, Some(None));
+    let vuelta: PeticionGanancia = serde_json::from_str(&serde_json::to_string(&objeto).unwrap()).unwrap();
+    assert_eq!(vuelta, objeto);
+}
+
+#[test]
+fn eq_invalido_o_que_no_es_objeto() {
+    use crate::ecualizador::EqPista;
+    let fuera = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":5,"q":1}]}}"#;
+    assert!(matches!(EqPista::de_texto(fuera, None), EqPista::Invalido { codigo: "FUERA_DE_RANGO", .. }));
+    assert!(matches!(EqPista::de_texto("[1,2]", None), EqPista::Invalido { codigo: "PERFIL_INVALIDO", .. }));
+    assert!(matches!(EqPista::de_texto("{", None), EqPista::Invalido { codigo: "JSON_INVALIDO", .. }));
+    assert_eq!(EqPista::de_texto("", None), EqPista::Global);
+    assert_eq!(EqPista::de_texto("null", None), EqPista::Ninguno);
+    assert_eq!(EqPista::de_texto(EQ_PISTA, None).estado(), "PERFIL");
+}
+
+/// Ausente, null, objeto e inválido en la sesión: se guardan por token; la pista inválida suena
+/// (sin fallar) y queda EQ_PISTA_INVALIDO. Sin EQ global, ausente, null e inválido salen tal
+/// cual; desde #4C el perfil suena
+#[test]
+fn la_sesion_guarda_el_eq_de_cada_pista() {
+    let a = wav(48_000, 9_600, 3, None);
+    let referencia = decodificado(&a, "wav");
+    let casos = [
+        ("ausente", r#"{"modo":"APAGADO"}"#.to_string(), "GLOBAL"),
+        ("null", r#"{"modo":"APAGADO","eq":null}"#.to_string(), "NINGUNO"),
+        ("objeto", format!(r#"{{"modo":"APAGADO","eq":{EQ_PISTA}}}"#), "PERFIL"),
+        ("inválido", r#"{"modo":"APAGADO","eq":{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[1]}}}"#.to_string(), "INVALIDO"),
+    ];
+    for (nombre, peticion, estado) in casos {
+        let s = con_plan(plan_mezclador());
+        let mut f = fuente(7, a.clone(), "wav");
+        f.ganancia = Some(peticion_con_eq(&peticion));
+        let (reg, h) = arrancar(&s, f, Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado, "{nombre}: la pista nunca falla");
+        assert_eq!(s.eq_de_pista(7).estado(), estado, "{nombre}");
+        assert_eq!(s.foto()["eq_pistas"]["7"]["estado"], estado, "{nombre}");
+        if estado == "PERFIL" {
+            // #4C: con su perfil (+4 dB a 1 kHz) ya no sale tal cual
+            assert_ne!(reg.lock().unwrap()[0].consumido, referencia, "{nombre}: el perfil de la pista suena");
+            assert_eq!(s.foto()["ecualizador"]["origen"], "PISTA");
+        } else {
+            comparar(&reg.lock().unwrap()[0].consumido, &referencia, nombre);
+        }
+        assert_eq!(codigos(&s).contains(&"EQ_PISTA_INVALIDO"), estado == "INVALIDO", "{nombre}");
+    }
+    // Sin petición de ganancia (como el Laboratorio): global
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(9, a, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.eq_de_pista(9), crate::ecualizador::EqPista::Global);
+}
+
+/// La app cambia el EQ de la actual y de la siguiente por su token; un token ajeno se rechaza
+#[test]
+fn se_actualiza_el_eq_de_la_actual_y_de_la_siguiente_por_token() {
+    use crate::ecualizador::EqPista;
+    let (a, b) = (wav(48_000, 144_000, 3, None), wav(48_000, 9_600, 4, None));
+    let s = con_plan(plan_mezclador());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_con_eq(r#"{"modo":"APAGADO"}"#));
+    let mut fb = fuente(2, b, "wav");
+    fb.ganancia = Some(peticion_con_eq(r#"{"modo":"APAGADO","eq":null}"#));
+    let (_reg, h) = arrancar(&s, fa, Some(48_000));
+    s.preparar_siguiente(fb);
+    esperar(|| s.token_actual.load(Relaxed) == 1, "suena A");
+    assert_eq!(s.eq_de_pista(1), EqPista::Global);
+    assert_eq!(s.eq_de_pista(2), EqPista::Ninguno);
+    // La actual: perfil, con el hash de la app
+    let r = s.fijar_eq_pista(1, EQ_PISTA, Some("00000000000000cd"));
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["eq"]["estado"], "PERFIL");
+    assert_eq!(s.eq_de_pista(1).hash(), Some("00000000000000cd"));
+    // La siguiente: perfil, luego volver al global, luego sin EQ
+    assert_eq!(s.fijar_eq_pista(2, EQ_PISTA, None)["eq"]["estado"], "PERFIL");
+    assert_eq!(s.fijar_eq_pista(2, "", None)["eq"]["estado"], "GLOBAL");
+    assert_eq!(s.fijar_eq_pista(2, "null", None)["eq"]["estado"], "NINGUNO");
+    // Inválido: se guarda como inválido (sin EQ) y se informa
+    let r = s.fijar_eq_pista(2, r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":50}]}}"#, None);
+    assert_eq!(r["error"]["codigo"], "FUERA_DE_RANGO");
+    assert_eq!(s.eq_de_pista(2).estado(), "INVALIDO");
+    // Un token que no es de esta sesión: error y nada guardado
+    assert_eq!(s.fijar_eq_pista(99, EQ_PISTA, None)["error"]["codigo"], "TOKEN_DESCONOCIDO");
+    assert_eq!(s.eq_de_pista(99), EqPista::Global);
+    assert_eq!(s.fijar_eq_pista(0, EQ_PISTA, None)["error"]["codigo"], "TOKEN_DESCONOCIDO");
+    let c = codigos(&s);
+    assert_eq!(c.iter().filter(|x| **x == "EQ_PISTA_ACTUALIZADO").count(), 4);
+    assert_eq!(c.iter().filter(|x| **x == "EQ_PISTA_INVALIDO").count(), 1);
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+}
+
+/// Se recuerdan solo las pistas recientes
+#[test]
+fn el_eq_de_las_pistas_viejas_se_olvida() {
+    let s = Sesion::nueva(Backend::AAudio, SOXR);
+    let p = peticion_con_eq(r#"{"modo":"APAGADO","eq":null}"#);
+    for t in 1..=20 { s.registrar_eq_pista(t, Some(&p)); }
+    assert_eq!(s.eq_de_pista(20).estado(), "NINGUNO");
+    assert_eq!(s.eq_de_pista(13).estado(), "NINGUNO");
+    assert_eq!(s.eq_de_pista(12).estado(), "GLOBAL", "olvidada: como si no se hubiera pedido");
+}
+
+// ---------- 0.16.0 #4C: el EQ de cada pista en la frontera ----------
+// El perfil de B empieza exactamente en su primera muestra de salida: si el remuestreador sigue
+// de A a B, después de lo que aún debía de A. Mismo perfil: nada se toca (idéntico bit a bit).
+
+/// Otra estructura que EQ_CORTE (dos bandas): cambia con fundido cruzado de 30 ms
+const EQ_DOS: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":3000,"q":2,"ganancia_db":-4},{"tipo":"PICO","frecuencia_hz":200,"q":1,"ganancia_db":-3}]}}"#;
+/// La misma estructura que EQ_CORTE (un pico): cambia con rampa de parámetros de 30 ms
+const EQ_OTRO_PICO: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":2500,"q":1.5,"ganancia_db":-5}]}}"#;
+
+/// Cómo pasa la cadena de A a B
+#[derive(Clone, Copy, Debug)]
+enum Ruta {
+    /// 48 kHz → 48 kHz sin plan: ni remuestreo ni limitador por remuestreo
+    SinRemuestreo,
+    /// 44.1 → 48 kHz las dos: el remuestreador sigue de A a B (continuar_remuestreo)
+    Sigue(Remuestreador),
+    /// A a 44.1 (SoXR, se vacía al final) y B a 48 kHz (sin remuestreo)
+    Vaciado,
+}
+
+const RUTAS: [Ruta; 6] = [Ruta::SinRemuestreo, Ruta::Sigue(SOXR), Ruta::Sigue(SOXR_ALTA), Ruta::Sigue(RUBATO_FFT), Ruta::Sigue(RUBATO_SINC), Ruta::Vaciado];
+
+fn nombre_ruta(r: Ruta) -> &'static str {
+    match r {
+        Ruta::SinRemuestreo => "sin remuestreo",
+        Ruta::Sigue(SOXR) => "SoXR muy alta (sigue)",
+        Ruta::Sigue(SOXR_ALTA) => "SoXR alta (sigue)",
+        Ruta::Sigue(RUBATO_FFT) => "Rubato FFT (sigue)",
+        Ruta::Sigue(RUBATO_SINC) => "Rubato Sinc 256 (sigue)",
+        Ruta::Sigue(_) => "otro (sigue)",
+        Ruta::Vaciado => "SoXR vaciado (A 44.1 → B 48)",
+    }
+}
+
+/// Frames de entrada de A y B para cada ruta (A de 3 s con remuestreo: tiempo para preparar B en
+/// debug) y la frecuencia de cada una. Largos impares para que la frontera no caiga redonda.
+fn largos(r: Ruta) -> ((u32, usize), (u32, usize)) {
+    match r {
+        Ruta::SinRemuestreo => ((48_000, 60_017), (48_000, 40_000)),
+        Ruta::Sigue(_) => ((44_100, 132_337), (44_100, 30_000)),
+        Ruta::Vaciado => ((44_100, 132_337), (48_000, 40_000)),
+    }
+}
+
+/// Primer frame de salida de B, calculado aparte (no con lo que usa el motor)
+fn frontera_esperada(r: Ruta, a: &[u8]) -> usize {
+    let ((fa, na), _) = largos(r);
+    match r {
+        Ruta::SinRemuestreo => na,
+        // A+B convertidas de corrido: B empieza en el instante na/fa, en la salida round(na·48/44.1)
+        Ruta::Sigue(_) => (na as f64 * 48_000.0 / fa as f64).round() as usize,
+        // A sola, convertida y vaciada
+        Ruta::Vaciado => remuestreado(&decodificado_f64(a, "wav"), SOXR, 44_100, 48_000).len() / 2,
+    }
+}
+
+fn pistas_patron(r: Ruta) -> (Vec<u8>, Vec<u8>) {
+    let ((fa, na), (fb, nb)) = largos(r);
+    (wav(fa, na as u32, 1, None), wav(fb, nb as u32, 777, None))
+}
+
+/// Seno de 1 kHz continuo partido en A y B (la fase sigue en B)
+fn pistas_seno(r: Ruta) -> (Vec<u8>, Vec<u8>) {
+    let ((fa, na), (fb, nb)) = largos(r);
+    let desde_b = (na as f64 * fb as f64 / fa as f64).round() as usize;
+    (wav_24(fa, &seno(fa, 1_000.0, 0, na)), wav_24(fb, &seno(fb, 1_000.0, desde_b, nb)))
+}
+
+fn peticion_eq(eq: Option<&str>) -> PeticionGanancia {
+    peticion_con_eq(&match eq {
+        None => r#"{"modo":"APAGADO"}"#.to_string(),
+        Some(t) => format!(r#"{{"modo":"APAGADO","eq":{t}}}"#),
+    })
+}
+
+/// A y B (B preparada antes de arrancar) con el EQ global `global` y el de cada pista
+/// (None = no se manda el campo; Some("null") = sin EQ; Some(perfil))
+fn correr_con_eq(ruta: Ruta, global: Option<&str>, a: &[u8], eq_a: Option<&str>, b: &[u8], eq_b: Option<&str>) -> (Arc<Sesion>, Vec<i32>) {
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    if let Some(g) = global {
+        fuente_eq.fijar(crate::ecualizador::leer_perfil(g).unwrap());
+    }
+    let r = match ruta { Ruta::Sigue(r) => r, Ruta::Vaciado => SOXR, Ruta::SinRemuestreo => Remuestreador::Ninguno };
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, r, fuente_eq);
+    if !matches!(ruta, Ruta::SinRemuestreo) {
+        s.fijar_plan(Some(plan_mezclador()));
+    }
+    let mut fa = fuente(1, a.to_vec(), "wav");
+    fa.ganancia = Some(peticion_eq(eq_a));
+    let mut fb = fuente(2, b.to_vec(), "wav");
+    fb.ganancia = Some(peticion_eq(eq_b));
+    s.preparar_siguiente(fb);
+    let (reg, h) = arrancar(&s, fa, Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let c = codigos(&s);
+    match ruta {
+        Ruta::Sigue(r) => assert!(c.contains(&"REMUESTREO_CONTINUO"), "{r:?}: B no siguió con el remuestreador de A"),
+        Ruta::Vaciado => assert!(c.contains(&"REMUESTREO_VACIADO"), "A no se vació"),
+        Ruta::SinRemuestreo => {}
+    }
+    let r_ = reg.lock().unwrap();
+    assert_eq!(r_.len(), 1, "{}: la salida no se reabre", nombre_ruta(ruta));
+    (s.clone(), r_[0].consumido.clone())
+}
+
+/// Primer frame en que difieren (None si son iguales)
+fn primera_diferencia(x: &[i32], y: &[i32]) -> Option<usize> {
+    x.iter().zip(y).position(|(a, b)| a != b).map(|i| i / 2).or((x.len() != y.len()).then(|| x.len().min(y.len()) / 2))
+}
+
+/// Lo que dijo el motor en la frontera de B
+fn frontera_de_b(s: &Sesion) -> serde_json::Value {
+    registro().de_sesion(s.id).iter().rev()
+        .find(|e| e.codigo == "EQ_PISTA_FRONTERA" && e.datos.as_ref().is_some_and(|d| d["token"] == 2))
+        .and_then(|e| e.datos.clone())
+        .unwrap_or(serde_json::Value::Null)
+}
+
+/// Mismo perfil (global o de la pista, aunque llegue por otro camino): idéntico bit a bit al
+/// EQ global de siempre, por cada ruta. Sin rampa, sin fundido, sin reiniciar filtros.
+#[test]
+fn eq_de_pista_igual_al_que_suena_es_identico_bit_a_bit() {
+    for ruta in RUTAS {
+        let n = nombre_ruta(ruta);
+        let (a, b) = pistas_patron(ruta);
+        let referencia = correr_con_eq(ruta, Some(EQ_CORTE), &a, None, &b, None).1;
+        let casos: [(&str, Option<&str>, Option<&str>, Option<&str>); 4] = [
+            ("las dos con su perfil (= global)", Some(EQ_CORTE), Some(EQ_CORTE), Some(EQ_CORTE)),
+            ("sin global, las dos con el perfil", None, Some(EQ_CORTE), Some(EQ_CORTE)),
+            ("A con el global, B con el mismo como suyo", Some(EQ_CORTE), None, Some(EQ_CORTE)),
+            // La primera pista toma el suyo de una, sin fundido desde el global (nada sonó aún)
+            ("global distinto, las dos con el perfil", Some(EQ_DOS), Some(EQ_CORTE), Some(EQ_CORTE)),
+        ];
+        for (caso, global, eq_a, eq_b) in casos {
+            let (s, x) = correr_con_eq(ruta, global, &a, eq_a, &b, eq_b);
+            comparar(&x, &referencia, &format!("{n}: {caso}"));
+            if eq_b.is_some() {
+                let f = frontera_de_b(&s);
+                assert_eq!(f["cambia"], false, "{n}: {caso}: {f}");
+            }
+        }
+        // Sin EQ por pista (null) = sin EQ: bit-perfect como sin ecualizador
+        let sin_eq = correr_con_eq(ruta, None, &a, None, &b, None).1;
+        let (_, x) = correr_con_eq(ruta, Some(EQ_CORTE), &a, Some("null"), &b, Some("null"));
+        comparar(&x, &sin_eq, &format!("{n}: las dos sin EQ (null) con un global puesto"));
+        println!("{n}: idéntico bit a bit en los 5 casos ({} frames)", x.len() / 2);
+    }
+}
+
+/// Perfil distinto en B: lo de antes de la frontera es exactamente lo de A con su perfil, y el
+/// primer frame distinto es justo el primero de B (calculado aparte), con cada remuestreador
+#[test]
+fn eq_de_pista_cambia_exactamente_en_la_primera_muestra_de_b() {
+    for ruta in RUTAS {
+        let n = nombre_ruta(ruta);
+        let (a, b) = pistas_patron(ruta);
+        let frontera = frontera_esperada(ruta, &a);
+        let con_a = correr_con_eq(ruta, Some(EQ_CORTE), &a, None, &b, None).1;
+        let sin_eq = correr_con_eq(ruta, None, &a, None, &b, None).1;
+        for (caso, eq_b) in [("fundido (otra estructura)", EQ_DOS), ("rampa (misma estructura)", EQ_OTRO_PICO), ("sin EQ (null)", "null")] {
+            let (s, x) = correr_con_eq(ruta, Some(EQ_CORTE), &a, None, &b, Some(eq_b));
+            assert_eq!(x.len(), con_a.len(), "{n}: {caso}: ni hueco ni frames de más");
+            let primera = primera_diferencia(&x, &con_a);
+            let f = frontera_de_b(&s);
+            println!("{n} · {caso}: frontera {frontera}, primer frame distinto {primera:?}, diferido {} frames", f["frames_diferido"]);
+            assert_eq!(primera, Some(frontera), "{n}: {caso}: el cambio no empieza en la primera muestra de B");
+            assert_eq!(f["cambia"], true, "{n}: {caso}");
+            let diferido = f["frames_diferido"].as_u64().unwrap();
+            assert_eq!(diferido > 0, matches!(ruta, Ruta::Sigue(_)), "{n}: {caso}: solo se difiere si el remuestreador sigue");
+            if eq_b == "null" {
+                // Tras el fundido B sale tal cual, igual que sin ecualizador
+                let desde = (frontera + 1_440 + 16_384) * 2;
+                comparar(&x[desde..], &sin_eq[desde..], &format!("{n}: B sin EQ tras el fundido"));
+            }
+        }
+    }
+}
+
+/// Sin chasquido: un seno continuo partido en A y B; el cambio de perfil en la frontera no salta
+/// más que las propias señales (con un 5 % de tolerancia). Un cambio de golpe saltaría mucho más.
+#[test]
+fn eq_de_pista_sin_chasquido_en_la_frontera() {
+    for ruta in RUTAS {
+        let n = nombre_ruta(ruta);
+        let (a, b) = pistas_seno(ruta);
+        let frontera = frontera_esperada(ruta, &a);
+        let con_a = correr_con_eq(ruta, Some(EQ_CORTE), &a, None, &b, None).1;
+        for (caso, eq_b) in [("fundido", EQ_DOS), ("rampa", EQ_OTRO_PICO), ("sin EQ", "null")] {
+            let global_b = (eq_b != "null").then_some(eq_b);
+            let con_b = correr_con_eq(ruta, global_b, &a, None, &b, None).1;
+            let (_, x) = correr_con_eq(ruta, Some(EQ_CORTE), &a, None, &b, Some(eq_b));
+            let tope = salto_maximo(&con_a).max(salto_maximo(&con_b));
+            let salto = salto_maximo(&x);
+            // Lo que saltaría si se cambiara de golpe en la frontera (de una señal a la otra)
+            let de_golpe = (frontera..frontera + 48).map(|k| (con_a[k * 2] as f64 - con_b[k * 2] as f64).abs() / 2_147_483_648.0).fold(0.0, f64::max);
+            println!("{n} · {caso}: salto máximo {salto:.5} (referencias {tope:.5}; de golpe sería ≈ {:.5})", tope + de_golpe);
+            assert!(salto <= tope * 1.05, "{n}: {caso}: chasquido en la frontera ({salto:.5} > {tope:.5})");
+        }
+    }
+}
+
+/// Búsqueda dentro de B: sigue con el perfil de B (se rehace con el suyo, no con el global)
+#[test]
+fn busqueda_en_b_sigue_con_su_eq() {
+    let (a, b) = (wav(44_100, 132_300, 1, None), wav(44_100, 441_000, 777, None));
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, SOXR, fuente_eq);
+    s.fijar_plan(Some(plan_mezclador()));
+    let mut fb = fuente(2, b, "wav");
+    fb.ganancia = Some(peticion_eq(Some(EQ_DOS)));
+    s.preparar_siguiente(fb);
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.token_actual.load(Relaxed) == 2, "suena B");
+    assert!(s.buscar(5_000));
+    esperar_fin(&s, h);
+    assert!(codigos(&s).contains(&"BUSQUEDA"));
+    let eq = &s.foto()["ecualizador"];
+    assert_eq!(eq["bandas"], 2, "{eq}");
+    assert_eq!(eq["origen"], "PISTA", "{eq}");
+}
+
+/// Cambios en vivo por token: la actual cambia ya (con fundido), la siguiente empieza con el
+/// nuevo; el global no toca a una pista con EQ propio
+#[test]
+fn eq_de_pista_en_vivo_para_la_actual_y_la_siguiente() {
+    // A de 10 s: el búfer no alcanza a tenerla entera mientras está en pausa
+    let (a, b) = (wav(48_000, 480_000, 3, None), wav(48_000, 48_000, 4, None));
+    let decodificada_a = decodificado(&a, "wav");
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_eq(Some("null")));
+    let mut fb = fuente(2, b, "wav");
+    fb.ganancia = Some(peticion_eq(Some("null")));
+    let (reg, h) = arrancar(&s, fa, Some(48_000));
+    s.preparar_siguiente(fb);
+    esperar(|| s.token_actual.load(Relaxed) == 1, "suena A");
+    // Que ya haya audio de A en el búfer (si no, A tomaría el cambio desde su primera muestra)
+    esperar(|| s.metricas.conversion_salida.load(Relaxed) >= 48_000, "A en el búfer");
+    assert_eq!(s.fijar_eq_pista(1, EQ_DOS, None)["ok"], true);
+    assert_eq!(s.fijar_eq_pista(2, EQ_OTRO_PICO, Some("00000000000000ef"))["ok"], true);
+    // El global cambia: ninguna de las dos lo sigue (tienen el suyo)
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    let consumido = reg.lock().unwrap()[0].consumido.clone();
+    // A: empezó tal cual (null) y desde el cambio en vivo va ecualizada; nunca vuelve a ser tal cual
+    let primera = primera_diferencia(&consumido[..decodificada_a.len()], &decodificada_a).expect("A nunca se ecualizó");
+    assert!(primera > 0 && primera < 480_000, "{primera}");
+    assert_ne!(&consumido[decodificada_a.len() - 2_000..decodificada_a.len()], &decodificada_a[decodificada_a.len() - 2_000..]);
+    // B: su perfil actualizado (una banda a 2.5 kHz), con el hash de la app
+    let eq = &s.foto()["ecualizador"];
+    assert_eq!(eq["origen"], "PISTA", "{eq}");
+    assert_eq!(eq["detalle"][0]["frecuencia_hz"], 2500.0, "{eq}");
+    assert_eq!(eq["perfil_hash"], "00000000000000ef", "{eq}");
+}
+
+/// La memoria del preamp adaptativo se compara con el hash del perfil de la pista
+#[test]
+fn memoria_del_preamp_con_el_perfil_de_la_pista() {
+    let a = wav_ladrillo(48_000, 240_000);
+    // El global es otro: la memoria vale por el de la pista
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar_con_texto(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap(), EQ_CORTE);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq);
+    let hash = crate::ecualizador::texto_hash(crate::ecualizador::hash_perfil(EQ_CORTE_MEDIOS));
+    let mut f = fuente(1, a, "wav");
+    let mut p = peticion_eq(Some(EQ_CORTE_MEDIOS));
+    p.eq_adaptativo_db = Some(-2.5);
+    p.eq_perfil = Some(hash.clone());
+    f.ganancia = Some(p);
+    let (_reg, h) = arrancar(&s, f, Some(48_000));
+    esperar_fin(&s, h);
+    let ligera = s.foto_ligera();
+    assert_eq!(ligera["eq_adaptativo"]["origen"], "MEMORIA", "{}", ligera["eq_adaptativo"]);
+    assert_eq!(ligera["eq_adaptativo"]["perfil_hash"], hash.as_str());
+    assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
+}
+
+/// Sin el campo eq en ninguna pista: el global sigue mandando en vivo, como antes del #4
+#[test]
+fn sin_eq_por_pista_el_global_sigue_en_vivo() {
+    let (a, b) = (wav(48_000, 96_000, 3, None), wav(48_000, 48_000, 4, None));
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.token_actual.load(Relaxed) == 1, "suena A");
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_DOS).unwrap());
+    esperar_fin(&s, h);
+    let eq = &s.foto()["ecualizador"];
+    assert_eq!(eq["bandas"], 2, "{eq}");
+    assert_eq!(eq["origen"], "GLOBAL", "{eq}");
+    assert!(!codigos(&s).contains(&"EQ_PISTA_FRONTERA"), "sin EQ por pista no hay nada que decir");
+}
+
+// ---------- 0.16.0 #4D: correcciones ----------
+
+/// Preparar la siguiente 10 veces (más que EQ_PISTAS_MAX) no olvida el EQ de la que suena ni el
+/// de la siguiente vigente; y fijar el EQ de la actual sigue funcionando
+#[test]
+fn diez_preparaciones_no_olvidan_el_eq_de_la_que_suena() {
+    use crate::ecualizador::EqPista;
+    let a = wav(48_000, 480_000, 3, None);
+    let s = con_plan(plan_mezclador());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_eq(Some(EQ_CORTE)));
+    let (_reg, h) = arrancar(&s, fa, Some(48_000));
+    esperar(|| s.token_actual.load(Relaxed) == 1, "suena A");
+    for t in 2..=11 {
+        let mut f = fuente(t, wav(48_000, 4_800, t as i32, None), "wav");
+        f.ganancia = Some(peticion_eq(Some("null")));
+        s.preparar_siguiente(f);
+    }
+    assert_eq!(s.eq_de_pista(1).estado(), "PERFIL", "la que suena conserva su EQ");
+    assert_eq!(s.eq_de_pista(11), EqPista::Ninguno, "la siguiente vigente también");
+    // Las preparaciones viejas (reemplazadas) sí se olvidan: el mapa no crece sin límite
+    assert_eq!(s.eq_de_pista(2), EqPista::Global);
+    assert_eq!(s.foto()["eq_pistas"].as_object().unwrap().len(), 8);
+    // La actual se sigue pudiendo cambiar por su token
+    assert_eq!(s.fijar_eq_pista(1, EQ_DOS, None)["ok"], true);
+    assert_eq!(s.eq_de_pista(1).estado(), "PERFIL");
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+}
+
+/// La consola dice qué perfil (nombre y nivel que manda la app) entra en la frontera, cuándo la
+/// app lo cambia en vivo y cuándo el cambio ya se aplicó
+#[test]
+fn la_consola_dice_el_nombre_y_cuando_se_aplica_el_cambio_en_vivo() {
+    let con_nombre = |perfil: &str, nombre: &str, nivel: &str| {
+        let mut v: serde_json::Value = serde_json::from_str(perfil).unwrap();
+        v["nombre"] = nombre.into();
+        v["nivel"] = nivel.into();
+        v.to_string()
+    };
+    let a = wav(48_000, 480_000, 3, None);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_eq(Some(&con_nombre(EQ_CORTE, "Rock", "PLAYLIST"))));
+    let (_reg, h) = arrancar(&s, fa, Some(48_000));
+    esperar(|| s.metricas.conversion_salida.load(Relaxed) >= 48_000, "A en el búfer");
+    let r = s.fijar_eq_pista(1, &con_nombre(EQ_DOS, "Jazz", "CANCION"), Some("00000000000000aa"));
+    assert_eq!(r["eq"]["nombre"], "Jazz");
+    assert_eq!(r["eq"]["nivel"], "CANCION");
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    let ev = registro().de_sesion(s.id);
+    let texto = |c: &str| ev.iter().filter(|e| e.codigo == c).map(|e| e.descripcion.clone()).collect::<Vec<_>>();
+    let frontera = texto("EQ_PISTA_FRONTERA");
+    assert!(frontera.iter().any(|m| m.contains("«Rock» (playlist)")), "{frontera:?}");
+    let actualizado = texto("EQ_PISTA_ACTUALIZADO");
+    assert!(actualizado.iter().any(|m| m.contains("«Jazz» (canción)") && m.contains("la que suena")), "{actualizado:?}");
+    let en_vivo = texto("EQ_PISTA_EN_VIVO");
+    assert!(en_vivo.iter().any(|m| m.contains("«Jazz» (canción)") && m.contains("aplicado ya")), "{en_vivo:?}");
+    // El nombre no cambia el sonido: lo que se aplicó es el perfil de dos bandas
+    assert_eq!(s.foto()["ecualizador"]["bandas"], 2);
 }

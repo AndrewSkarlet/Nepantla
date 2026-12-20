@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 1000,
+    "q": 30,
+    "ganancia_db": 3.0
+   }
+  ]
+ }
+}

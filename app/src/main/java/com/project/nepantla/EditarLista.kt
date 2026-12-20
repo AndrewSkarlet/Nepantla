@@ -180,6 +180,7 @@ fun EditarLista(
             if (nuevo != nombre) {
                 colecciones.renombrarLista(nombre, nuevo)
                 PortadasListas.renombrar(context, nombre, nuevo)
+                PlaylistsEnCola.renombrada(context, nombre, nuevo) // 0.16.0 #4D: cola y EQ de la playlist
             }
             colecciones.fijarLista(nuevo, ids.toList())
             colecciones.fijarOrden(nuevo, orden)

@@ -22,8 +22,9 @@ const val TANDA_CONSULTA_COLA = 500
 
 // Una fila de la cola, en el orden en que suena. `uri` solo en las canciones propias (id < 0):
 // su id es un hash del URI y no se puede deshacer. `posOriginal`: su lugar en el orden original
-// (solo con el aleatorio encendido).
-data class FilaCola(val mediaId: Long, val uri: String?, val posOriginal: Int?)
+// (solo con el aleatorio encendido). `playlist` (0.16.0 #4A): la clave de la playlist desde la que se
+// eligió (para su EQ); null = no viene de una playlist (y todas las colas guardadas antes).
+data class FilaCola(val mediaId: Long, val uri: String?, val posOriginal: Int?, val playlist: String? = null)
 
 // La fila única de estado
 data class EstadoCola(
@@ -104,6 +105,8 @@ fun firmaCola(filas: List<FilaCola>): Long {
     for (f in filas) {
         mezclar(f.mediaId)
         mezclar((f.posOriginal ?: -1).toLong())
+        // Solo si hay playlist: una cola sin origen da la misma firma que antes de 0.16.0
+        f.playlist?.let { p -> mezclar(p.length.toLong()); p.forEach { mezclar(it.code.toLong()) } }
     }
     return h
 }

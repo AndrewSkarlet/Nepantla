@@ -428,6 +428,169 @@ pub fn pico_db(bandas: &[Banda], fs: f64) -> f64 {
         .fold(f64::NEG_INFINITY, f64::max)
 }
 
+// ---------- Ecualizador por pista (0.16.0 #4B) ----------
+
+/// El ecualizador que pidió la app para una pista (ya validado). Lo guarda la sesión por token.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EqPista {
+    /// Sin campo `eq`: el perfil global (comportamiento de siempre)
+    Global,
+    /// `eq: null`: esta pista sin ecualizador
+    Ninguno,
+    /// Un perfil v1. `hash`: el de la app (`eq_perfil`) o, si no lo mandó, el del texto del perfil.
+    /// `nombre` y `nivel` (#4D): datos extra del objeto (`"nombre"`, `"nivel"`) para los eventos;
+    /// no cambian el sonido.
+    Perfil { perfil: Arc<Perfil>, texto: String, hash: String, nombre: Option<String>, nivel: Option<String> },
+    /// El perfil no es válido: la pista suena SIN ecualizador (nunca falla la pista)
+    Invalido { codigo: &'static str, mensaje: String },
+}
+
+impl EqPista {
+    /// Del campo `eq` de la petición por pista
+    pub fn de_peticion(eq: &Option<Option<Value>>, hash_app: Option<&str>) -> EqPista {
+        match eq {
+            None => EqPista::Global,
+            Some(None) => EqPista::Ninguno,
+            Some(Some(v)) => Self::de_valor(v, hash_app),
+        }
+    }
+
+    /// Del texto de `nativeFijarEcualizadorPista`: vacío = volver al global; `null` = sin
+    /// ecualizador; un objeto = perfil v1; cualquier otra cosa, inválido
+    pub fn de_texto(texto: &str, hash_app: Option<&str>) -> EqPista {
+        let t = texto.trim();
+        if t.is_empty() {
+            return EqPista::Global;
+        }
+        match serde_json::from_str::<Value>(t) {
+            Ok(Value::Null) => EqPista::Ninguno,
+            Ok(v) => Self::de_valor(&v, hash_app),
+            Err(e) => EqPista::Invalido { codigo: "JSON_INVALIDO", mensaje: e.to_string() },
+        }
+    }
+
+    fn de_valor(v: &Value, hash_app: Option<&str>) -> EqPista {
+        if !v.is_object() {
+            return EqPista::Invalido { codigo: "PERFIL_INVALIDO", mensaje: "El ecualizador de la pista debe ser un objeto (perfil v1) o null".into() };
+        }
+        let texto = v.to_string();
+        match leer_perfil(&texto) {
+            Ok(Some(perfil)) => {
+                let hash = hash_app.filter(|h| !h.is_empty()).map(str::to_string)
+                    .unwrap_or_else(|| texto_hash(hash_perfil(&texto)));
+                let extra = |k: &str| v.get(k).and_then(Value::as_str).map(|t| t.chars().take(80).collect::<String>());
+                EqPista::Perfil { perfil: Arc::new(perfil), texto, hash, nombre: extra("nombre"), nivel: extra("nivel") }
+            }
+            Ok(None) => EqPista::Ninguno,
+            Err(e) => EqPista::Invalido { codigo: e.codigo, mensaje: e.mensaje },
+        }
+    }
+
+    /// GLOBAL, NINGUNO, PERFIL o INVALIDO
+    pub fn estado(&self) -> &'static str {
+        match self {
+            EqPista::Global => "GLOBAL",
+            EqPista::Ninguno => "NINGUNO",
+            EqPista::Perfil { .. } => "PERFIL",
+            EqPista::Invalido { .. } => "INVALIDO",
+        }
+    }
+
+    /// El hash del perfil de la pista (para la memoria del preamp adaptativo); None sin perfil propio
+    pub fn hash(&self) -> Option<&str> {
+        match self {
+            EqPista::Perfil { hash, .. } => Some(hash),
+            _ => None,
+        }
+    }
+
+    /// Para los mensajes de los eventos: «Rock» (playlist), sin ecualizador, el global…
+    pub fn descripcion(&self) -> String {
+        match self {
+            EqPista::Global => "el global".into(),
+            EqPista::Ninguno => "sin ecualizador".into(),
+            EqPista::Invalido { codigo, .. } => format!("inválido ({codigo}): sin ecualizador"),
+            EqPista::Perfil { nombre, nivel, hash, .. } => {
+                let n = nombre.as_ref().map(|n| format!("«{n}»")).unwrap_or_else(|| format!("perfil {hash}"));
+                match nivel.as_deref().map(nombre_nivel) {
+                    Some(nv) => format!("{n} ({nv})"),
+                    None => n,
+                }
+            }
+        }
+    }
+
+    pub fn a_json(&self) -> Value {
+        match self {
+            EqPista::Perfil { perfil, hash, nombre, nivel, .. } => json!({
+                "estado": self.estado(), "hash": hash, "activo": perfil.activo, "plano": perfil.plano(),
+                "modo": perfil.modo, "bandas": perfil.bandas.len(), "nombre": nombre, "nivel": nivel,
+            }),
+            EqPista::Invalido { codigo, mensaje } => json!({"estado": self.estado(), "error": {"codigo": codigo, "mensaje": mensaje}}),
+            _ => json!({"estado": self.estado()}),
+        }
+    }
+}
+
+/// El nivel de la precedencia que manda la app, en palabras
+fn nombre_nivel(nivel: &str) -> &str {
+    match nivel {
+        "PLAYLIST" => "playlist",
+        "CANCION" => "canción",
+        "ALBUM" => "álbum",
+        "GLOBAL" => "global",
+        "NINGUNO" => "ninguno",
+        otro => otro,
+    }
+}
+
+// ---------- Curva de respuesta para la interfaz (0.16.0 #2b) ----------
+
+/// Puntos de la curva: 2 … 2048 (256 si se pide 0)
+pub const CURVA_PUNTOS_MAX: usize = 2048;
+
+/// Curva de respuesta de un perfil a la frecuencia de salida `fs` (solo análisis: usa la misma
+/// `respuesta_db` y los mismos coeficientes que suenan, sin tocar el procesado). `puntos`
+/// frecuencias logarítmicas de 20 Hz a min(20 kHz, 0.49·fs). Por banda (las activas del modo),
+/// la suma de las bandas, el preamp que se aplicaría y lo que suena (`total_db`: 0 si el perfil
+/// está apagado o plano, porque entonces el ecualizador se salta).
+pub fn curva_respuesta(texto: &str, fs: u32, puntos: usize) -> Value {
+    let fs = fs.max(8_000) as f64;
+    let n = if puntos == 0 { 256 } else { puntos.clamp(2, CURVA_PUNTOS_MAX) };
+    let perfil = match leer_perfil(texto) {
+        Ok(p) => p,
+        Err(e) => return e.a_json(),
+    };
+    let (lo, hi) = (FRECUENCIA_MIN_HZ.ln(), FRECUENCIA_MAX_HZ.min(fs * 0.49).ln());
+    let frecuencias: Vec<f64> = (0..n).map(|i| (lo + (hi - lo) * i as f64 / (n - 1) as f64).exp()).collect();
+    let bandas: &[Banda] = perfil.as_ref().map(|p| p.bandas.as_slice()).unwrap_or(&[]);
+    let coefs: Vec<Coef> = bandas.iter().map(|b| Coef::de(b, fs)).collect();
+    // Cada punto de cada banda una sola vez; la suma sale de ahí (en el mismo orden que antes:
+    // el resultado es el mismo bit a bit) y por banda va redondeado
+    let crudo: Vec<Vec<f64>> = coefs.iter()
+        .map(|c| frecuencias.iter().map(|&f| a_db(c.magnitud(f, fs))).collect())
+        .collect();
+    let suma: Vec<f64> = (0..frecuencias.len())
+        .map(|i| crudo.iter().map(|b| b[i]).sum::<f64>())
+        .collect();
+    let por_banda: Vec<Vec<f64>> = crudo.iter().map(|b| b.iter().map(|d| redondear(*d)).collect()).collect();
+    let suena = perfil.as_ref().is_some_and(|p| !p.plano());
+    let preamp = perfil.as_ref().map(|p| p.preamp_db(fs)).unwrap_or(0.0);
+    json!({
+        "frecuencia_referencia": fs as u32,
+        "frecuencias_hz": frecuencias.iter().map(|f| redondear(*f)).collect::<Vec<_>>(),
+        "por_banda_db": por_banda,
+        "bandas_db": suma.iter().map(|d| redondear(*d)).collect::<Vec<_>>(),
+        "preamp_db": redondear(preamp),
+        "pico_db": redondear(pico_db(bandas, fs)),
+        "total_db": suma.iter().map(|d| if suena { redondear(d + preamp) } else { 0.0 }).collect::<Vec<_>>(),
+        "suena": suena,
+        "activo": perfil.as_ref().map(|p| p.activo).unwrap_or(false),
+        "modo": perfil.as_ref().map(|p| p.modo),
+        "bandas": bandas.len(),
+    })
+}
+
 // ---------- Fuente del perfil (lo que manda la app) ----------
 
 /// De dónde lee el ecualizador de la cadena su perfil. En el motor es una sola para todo el
@@ -736,6 +899,49 @@ pub struct Ecualizador {
     /// otra pista o al cambiar de perfil (y se mide de nuevo).
     adaptativo: Rampa,
     adaptativo_origen: &'static str,
+    // ---- 0.16.0 #4C: ecualizador por pista ----
+    /// Lo que pide la pista que suena: None = el global (`fuente`); Some(None) = sin EQ;
+    /// Some(Some(p)) = su perfil. Mientras una pista tiene el suyo, el global no la toca.
+    pista: Option<Option<Arc<Perfil>>>,
+    /// Hash del perfil propio de la pista (memoria del preamp adaptativo); None = el del global
+    hash_pista: Option<String>,
+    /// Cambio de pista programado: se aplica dentro de `frames` frames (lo que el remuestreador
+    /// aún debe de la pista anterior). Con su memoria del preamp adaptativo.
+    diferido: Option<CambioPista>,
+    /// Ya pasó audio por aquí (antes, un perfil se aplica de una, como al crear el ecualizador)
+    procesado: bool,
+}
+
+/// Qué hizo un cambio en vivo (actualizar_pista)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Actualizacion {
+    /// Lo mismo que suena: nada que hacer
+    Igual,
+    /// Se aplicó ya (rampa o fundido)
+    Aplicada,
+    /// La frontera de la pista aún no llega: reemplaza lo que va a empezar en ella
+    Programada,
+}
+
+/// Lo que pide una pista: el objetivo (None = global), su hash y la memoria del preamp adaptativo
+#[derive(Clone, Debug)]
+pub struct CambioPista {
+    pub objetivo: Option<Option<Arc<Perfil>>>,
+    pub hash: Option<String>,
+    pub memoria: Option<(f64, String)>,
+    pub frames: usize,
+}
+
+impl CambioPista {
+    /// Del EqPista que la sesión guardó para la pista
+    pub fn de(eq: &EqPista, memoria: Option<(f64, String)>, frames: usize) -> Self {
+        let (objetivo, hash) = match eq {
+            EqPista::Global => (None, None),
+            EqPista::Ninguno | EqPista::Invalido { .. } => (Some(None), None),
+            EqPista::Perfil { perfil, hash, .. } => (Some(Some(perfil.clone())), Some(hash.clone())),
+        };
+        Self { objetivo, hash, memoria, frames }
+    }
 }
 
 /// Ganancia lineal: `desde` hasta el frame `inicio`, y de ahí a `hacia` en `largo` frames
@@ -788,6 +994,7 @@ impl Ecualizador {
         ULTIMA_FRECUENCIA.store(fs as u64, Relaxed);
         let (generacion, perfil) = fuente.leer();
         let mut e = Self { fs: fs as f64, canales, fuente, generacion, actual: None, perfil: None, pedido: perfil.clone(), fundido: None, pendiente: None, salida: Vec::new(), otra: Vec::new(), cambio: true,
+            pista: None, hash_pista: None, diferido: None, procesado: false,
             adaptativo: Rampa::UNO, adaptativo_origen: "NINGUNO" };
         let objetivo = perfil.filter(|p| !p.plano());
         e.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, e.fs, canales));
@@ -826,7 +1033,8 @@ impl Ecualizador {
     /// hash es el del perfil vigente; si luego se mide algo más bajo, baja como siempre.
     pub fn nueva_pista(&mut self, memoria: Option<(f64, &str)>) {
         let automatico = self.perfil.as_ref().is_some_and(|p| p.preamp == Preamp::Automatico);
-        let vigente = texto_hash(self.fuente.hash());
+        // 0.16.0 #4C: con perfil propio, su hash; si no, el del global
+        let vigente = self.hash_pista.clone().unwrap_or_else(|| texto_hash(self.fuente.hash()));
         match memoria {
             Some((db, hash)) if automatico && db < 0.0 && db.is_finite() && hash == vigente => {
                 // De golpe en la frontera (como ReplayGain por pista): sin rampa, para que ni los
@@ -849,7 +1057,9 @@ impl Ecualizador {
                 let adaptativo = redondear(self.preamp_adaptativo_db());
                 r["preamp_adaptativo_db"] = json!(adaptativo);
                 r["preamp_adaptativo_origen"] = json!(self.adaptativo_origen);
-                r["perfil_hash"] = json!(texto_hash(self.fuente.hash()));
+                // 0.16.0 #4C: con perfil propio de la pista, su hash (el de la memoria del preamp)
+                r["perfil_hash"] = json!(self.hash_pista.clone().unwrap_or_else(|| texto_hash(self.fuente.hash())));
+                r["origen"] = json!(match &self.pista { None => "GLOBAL", Some(_) => "PISTA" });
                 r["preamp_total_db"] = json!(redondear(r["preamp_db"].as_f64().unwrap_or(0.0) + adaptativo));
                 r
             }
@@ -861,6 +1071,11 @@ impl Ecualizador {
     /// true si se aplicó un perfil nuevo.
     pub fn revisar(&mut self) -> bool {
         if self.fuente.generacion() == self.generacion {
+            return false;
+        }
+        // 0.16.0 #4C: una pista con su propio EQ (o sin EQ) no sigue al global
+        if self.pista.is_some() {
+            self.generacion = self.fuente.generacion();
             return false;
         }
         let (g, p) = self.fuente.leer();
@@ -907,8 +1122,114 @@ impl Ecualizador {
         self.perfil = objetivo;
     }
 
+    // ---------- 0.16.0 #4C: ecualizador por pista y la frontera ----------
+
+    /// El perfil que le toca a una objetivo (None = el global vigente)
+    fn perfil_de(&mut self, objetivo: &Option<Option<Arc<Perfil>>>) -> Option<Arc<Perfil>> {
+        match objetivo {
+            Some(p) => p.clone(),
+            None => {
+                let (g, p) = self.fuente.leer();
+                self.generacion = g;
+                p
+            }
+        }
+    }
+
+    /// ¿Lo que pide la pista es lo que ya suena? (mismo perfil, o los dos sin EQ)
+    fn mismo(&mut self, objetivo: &Option<Option<Arc<Perfil>>>) -> bool {
+        let p = self.perfil_de(objetivo);
+        match (&p, &self.pedido) {
+            (None, None) => true,
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || **a == **b,
+            _ => false,
+        }
+    }
+
+    /// Empieza una pista (al decodificar su primera muestra). Si pide lo mismo que suena, NO se
+    /// toca nada (ni rampa ni reinicio de filtros) y solo se reinicia el preamp adaptativo, como
+    /// siempre. Si pide otra cosa, el cambio se programa a `frames` frames (lo que el remuestreador
+    /// todavía debe de la anterior: así empieza justo en la primera muestra de la pista) y usa la
+    /// rampa o el fundido de siempre. true si el perfil cambia.
+    pub fn empezar_pista(&mut self, cambio: CambioPista) -> bool {
+        self.diferido = None;
+        if self.mismo(&cambio.objetivo) {
+            self.pista = cambio.objetivo;
+            self.hash_pista = cambio.hash;
+            self.nueva_pista(cambio.memoria.as_ref().map(|(db, h)| (*db, h.as_str())));
+            return false;
+        }
+        if cambio.frames == 0 || !self.procesado {
+            self.aplicar(cambio);
+        } else {
+            self.diferido = Some(cambio);
+        }
+        true
+    }
+
+    fn aplicar(&mut self, cambio: CambioPista) {
+        let perfil = self.perfil_de(&cambio.objetivo);
+        self.pista = cambio.objetivo;
+        self.hash_pista = cambio.hash;
+        if self.procesado {
+            self.fijar(perfil);
+        } else {
+            // Nada sonó todavía: de una, sin fundido (como al crear el ecualizador)
+            self.pedido = perfil.clone();
+            let objetivo = perfil.filter(|p| !p.plano());
+            self.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, self.fs, self.canales));
+            self.perfil = objetivo;
+            self.fundido = None;
+            self.pendiente = None;
+        }
+        self.cambio = true;
+        self.nueva_pista(cambio.memoria.as_ref().map(|(db, h)| (*db, h.as_str())));
+    }
+
+    /// La app cambió el EQ de la pista que se decodifica (nativeFijarEcualizadorPista): si hay un
+    /// cambio programado (la frontera aún no llega) se reemplaza; si no, se aplica ya con rampa o
+    /// fundido. No toca la memoria del preamp adaptativo (es la misma pista).
+    pub fn actualizar_pista(&mut self, objetivo: Option<Option<Arc<Perfil>>>, hash: Option<String>) -> Actualizacion {
+        if let Some(d) = self.diferido.as_mut() {
+            d.objetivo = objetivo;
+            d.hash = hash;
+            return Actualizacion::Programada;
+        }
+        if self.mismo(&objetivo) {
+            self.pista = objetivo;
+            self.hash_pista = hash;
+            return Actualizacion::Igual;
+        }
+        let perfil = self.perfil_de(&objetivo);
+        self.pista = objetivo;
+        self.hash_pista = hash;
+        self.fijar(perfil);
+        self.cambio = true;
+        Actualizacion::Aplicada
+    }
+
+    /// Recién creado: todavía no pasó audio por él
+    pub fn fresco(&self) -> bool {
+        !self.procesado
+    }
+
+    /// Frames que faltan para el cambio programado (None si no hay)
+    pub fn frames_para_cambio(&self) -> Option<usize> {
+        self.diferido.as_ref().map(|d| d.frames)
+    }
+
     /// Búsqueda: el audio de antes ya no sigue. Estado a cero y sin fundido pendiente.
     pub fn reiniciar(&mut self) {
+        // Un cambio de pista programado ya no tiene audio anterior que terminar: va ya
+        if let Some(d) = self.diferido.take() {
+            let perfil = self.perfil_de(&d.objetivo);
+            self.pista = d.objetivo.clone();
+            self.hash_pista = d.hash.clone();
+            self.pedido = perfil.clone();
+            self.pendiente = Some(perfil);
+            self.cambio = true;
+            self.nueva_pista(d.memoria.as_ref().map(|(db, h)| (*db, h.as_str())));
+        }
         self.fundido = None;
         if let Some(p) = self.pendiente.take() {
             let objetivo = p.filter(|p| !p.plano());
@@ -925,25 +1246,61 @@ impl Ecualizador {
         self.procesar_con_marca(datos).0
     }
 
-    /// Como `procesar`, y además si este trozo se alteró (false = salió tal cual)
+    /// Como `procesar`, y además si este trozo se alteró (false = salió tal cual). Copia el trozo
+    /// (para quien solo tiene una referencia); la cadena usa `procesar_en`, sin copiar.
     pub fn procesar_con_marca<'a>(&'a mut self, datos: &'a [f64]) -> (&'a [f64], bool) {
+        let mut salida = std::mem::take(&mut self.salida);
+        salida.clear();
+        salida.extend_from_slice(datos);
+        let alterado = self.procesar_en(&mut salida);
+        self.salida = salida;
+        if alterado { (&self.salida, true) } else { (datos, false) }
+    }
+
+    /// Filtra en el lugar (0.16.0 #4D: sin copiar el trozo; solo un fundido necesita la señal de
+    /// antes). true si se alteró. Con un cambio de pista programado dentro de este trozo, se parte
+    /// justo ahí: lo de antes con el perfil de la pista anterior y lo de después con el nuevo
+    /// (rampa o fundido desde esa muestra).
+    pub fn procesar_en(&mut self, datos: &mut [f64]) -> bool {
+        let frames = datos.len() / self.canales.max(1);
+        let Some(faltan) = self.diferido.as_ref().map(|d| d.frames) else {
+            return self.procesar_trozo(datos);
+        };
+        if faltan > frames {
+            // La frontera está más adelante: todo este trozo es de la pista anterior
+            if let Some(d) = self.diferido.as_mut() { d.frames -= frames; }
+            return self.procesar_trozo(datos);
+        }
+        // La frontera cae en este trozo (o justo al final): se parte ahí
+        let (antes, despues) = datos.split_at_mut(faltan * self.canales);
+        let m1 = self.procesar_trozo(antes);
+        if let Some(d) = self.diferido.take() { self.aplicar(d); }
+        let m2 = !despues.is_empty() && self.procesar_trozo(despues);
+        m1 || m2
+    }
+
+    fn procesar_trozo(&mut self, datos: &mut [f64]) -> bool {
+        if !datos.is_empty() {
+            self.procesado = true;
+        }
         self.revisar();
         if !self.altera() {
-            return (datos, false);
+            return false;
         }
-        self.salida.clear();
-        self.salida.extend_from_slice(datos);
-        if let Some(c) = self.actual.as_mut() {
-            c.procesar(&mut self.salida);
-        }
-        if let Some(f) = self.fundido.as_mut() {
+        // Un fundido mezcla con la cadena anterior: necesita la señal sin filtrar
+        if self.fundido.is_some() {
             self.otra.clear();
             self.otra.extend_from_slice(datos);
+        }
+        if let Some(c) = self.actual.as_mut() {
+            c.procesar(datos);
+        }
+        if let Some(f) = self.fundido.as_mut() {
             if let Origen::Cadena(c) = &mut f.desde {
                 c.procesar(&mut self.otra);
             }
             // Cruce lineal (las dos ramas vienen de la misma señal: sin bache de nivel)
-            for (k, (nuevo, viejo)) in self.salida.chunks_mut(self.canales).zip(self.otra.chunks(self.canales)).enumerate() {
+            for (k, (nuevo, viejo)) in datos.chunks_mut(self.canales).zip(self.otra.chunks(self.canales)).enumerate() {
                 let t = ((f.pos + k + 1) as f64 / f.largo as f64).min(1.0);
                 for (n, v) in nuevo.iter_mut().zip(viejo) {
                     *n = v + (*n - v) * t;
@@ -957,24 +1314,24 @@ impl Ecualizador {
                 }
             }
         }
-        self.adaptar();
-        (&self.salida, true)
+        self.adaptar(datos);
+        true
     }
 
     /// Preamp adaptativo: mide el pico de lo que salió del EQ (antes de esta ganancia) y, si
     /// pasa del techo del limitador, baja el objetivo lo justo; luego aplica la rampa
-    fn adaptar(&mut self) {
+    fn adaptar(&mut self, datos: &mut [f64]) {
         let automatico = self.perfil.as_ref().is_some_and(|p| p.preamp == Preamp::Automatico);
         if automatico {
-            let techo = 10f64.powf(crate::limitador::TECHO_DBFS / 20.0);
-            let tope = 10f64.powf(ADAPTATIVO_TOPE_DB / 20.0);
-            let pico = self.salida.iter().fold(0f64, |m, x| m.max(x.abs()));
+            // Constantes (antes: dos powf por trozo)
+            let (techo, tope) = (*TECHO_LINEAL, *TOPE_ADAPTATIVO_LINEAL);
+            let pico = datos.iter().fold(0f64, |m, x| m.max(x.abs()));
             let necesario = if pico > 0.0 { (techo / pico).max(tope) } else { 1.0 };
             if necesario < self.adaptativo.hacia - 1e-12 {
                 // La rampa termina ANTES de la primera muestra que pasaría con la ganancia de
                 // ahora (el trozo entero está a la vista): nada de él llega al limitador sobre el techo
                 let ahora = self.adaptativo.actual().max(self.adaptativo.hacia);
-                let primero = self.salida.chunks(self.canales)
+                let primero = datos.chunks(self.canales)
                     .position(|f| f.iter().any(|x| x.abs() * ahora > techo))
                     .unwrap_or(0);
                 let largo = self.largo_rampa();
@@ -987,18 +1344,96 @@ impl Ecualizador {
             return;
         }
         let r = self.adaptativo;
-        for (k, frame) in self.salida.chunks_mut(self.canales).enumerate() {
+        for (k, frame) in datos.chunks_mut(self.canales).enumerate() {
             let g = r.en(r.pos + k);
             frame.iter_mut().for_each(|x| *x *= g);
         }
-        let frames = self.salida.len() / self.canales;
+        let frames = datos.len() / self.canales;
         self.adaptativo.pos = (r.pos + frames).min(r.inicio + r.largo);
     }
 }
 
+/// Techo del limitador y tope del preamp adaptativo, lineales (se calculan una vez)
+static TECHO_LINEAL: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 10f64.powf(crate::limitador::TECHO_DBFS / 20.0));
+static TOPE_ADAPTATIVO_LINEAL: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 10f64.powf(ADAPTATIVO_TOPE_DB / 20.0));
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// 0.16.0 #1: los perfiles de ejemplo que también lee la app (PerfilEqTest). Los válidos se
+    /// leen; los de error, con el código de su nombre (`error_<CODIGO>_…`).
+    #[test]
+    fn curva_de_respuesta_para_la_interfaz() {
+        let perfil = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[
+            {"tipo":"PICO","frecuencia_hz":1000,"q":1.0,"ganancia_db":6.0},
+            {"tipo":"PASO_ALTO","frecuencia_hz":30,"q":0.7071}]}}"#;
+        let c = curva_respuesta(perfil, 48_000, 129);
+        let f: Vec<f64> = c["frecuencias_hz"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        assert_eq!(f.len(), 129);
+        assert_eq!(f[0], 20.0);
+        assert!((f[128] - 20_000.0).abs() < 0.5);
+        assert!(f.windows(2).all(|w| w[1] > w[0]));
+        let bandas: Vec<f64> = c["bandas_db"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+        // La misma respuesta que suena: en 1 kHz, la de respuesta_db con el perfil leído
+        let p = leer_perfil(perfil).unwrap().unwrap();
+        let i = f.iter().position(|x| (*x - 1000.0).abs() / 1000.0 < 0.03).unwrap();
+        assert!((bandas[i] - respuesta_db(&p.bandas, 48_000.0, f[i])).abs() < 0.01);
+        assert!(bandas[i] > 5.5);
+        // Cada punto, exactamente la respuesta que suena (calculada una sola vez por banda), en las
+        // frecuencias sin redondear
+        let (lo, hi) = (FRECUENCIA_MIN_HZ.ln(), FRECUENCIA_MAX_HZ.min(48_000.0 * 0.49).ln());
+        for k in 0..129 {
+            let fk = (lo + (hi - lo) * k as f64 / 128.0).exp();
+            assert_eq!(bandas[k], redondear(respuesta_db(&p.bandas, 48_000.0, fk)), "punto {k}");
+        }
+        assert!(bandas[0] < -3.0, "el paso alto corta en 20 Hz: {}", bandas[0]);
+        // Preamp automático: −pico; lo que suena nunca pasa de 0 dB
+        assert!((c["preamp_db"].as_f64().unwrap() + c["pico_db"].as_f64().unwrap()).abs() < 0.01);
+        assert!(c["total_db"].as_array().unwrap().iter().all(|v| v.as_f64().unwrap() <= 0.01));
+        assert_eq!(c["por_banda_db"].as_array().unwrap().len(), 2);
+        assert_eq!(c["suena"], true);
+        // A 44.1 kHz la curva llega a 0.49·fs (no a 20 kHz)
+        let c = curva_respuesta(perfil, 44_100, 10);
+        let ultima = c["frecuencias_hz"].as_array().unwrap().last().unwrap().as_f64().unwrap();
+        assert!((ultima - 20_000.0).abs() < 0.5);
+        let c = curva_respuesta(perfil, 32_000, 10);
+        assert!((c["frecuencias_hz"].as_array().unwrap().last().unwrap().as_f64().unwrap() - 15_680.0).abs() < 0.5);
+        // Apagado: las bandas se dibujan, pero no suena nada
+        let apagado = perfil.replacen("\"version\":1", "\"version\":1,\"activo\":false", 1);
+        let c = curva_respuesta(&apagado, 48_000, 16);
+        assert_eq!(c["suena"], false);
+        assert!(c["total_db"].as_array().unwrap().iter().all(|v| v.as_f64().unwrap() == 0.0));
+        // Sin perfil: plano; perfil inválido: el error de siempre
+        assert_eq!(curva_respuesta("", 48_000, 4)["bandas"], 0);
+        assert_eq!(curva_respuesta("{", 48_000, 4)["error"]["codigo"], "JSON_INVALIDO");
+        // Puntos acotados
+        assert_eq!(curva_respuesta(perfil, 48_000, 1)["frecuencias_hz"].as_array().unwrap().len(), 2);
+        assert_eq!(curva_respuesta(perfil, 48_000, 0)["frecuencias_hz"].as_array().unwrap().len(), 256);
+        assert_eq!(curva_respuesta(perfil, 48_000, 99_999)["frecuencias_hz"].as_array().unwrap().len(), CURVA_PUNTOS_MAX);
+    }
+
+    #[test]
+    fn archivos_de_ejemplo_de_perfiles() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/ecualizador/perfiles");
+        let mut vistos = 0;
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let ruta = e.unwrap().path();
+            let nombre = ruta.file_name().unwrap().to_string_lossy().to_string();
+            if !nombre.ends_with(".json") { continue; }
+            let texto = std::fs::read_to_string(&ruta).unwrap();
+            let r = leer_perfil(&texto);
+            if nombre.starts_with("valido_") {
+                assert!(matches!(r, Ok(Some(_))), "{nombre}: {r:?}");
+            } else {
+                let codigo = nombre.trim_start_matches("error_").trim_end_matches(".json");
+                let err = r.expect_err(&nombre);
+                assert!(codigo.starts_with(err.codigo), "{nombre}: dio {} ({})", err.codigo, err.mensaje);
+            }
+            vistos += 1;
+        }
+        assert!(vistos >= 25, "solo {vistos} archivos");
+    }
 
     fn banda(tipo: TipoFiltro, f: f64, q: f64, g: f64) -> Banda {
         Banda { tipo, frecuencia_hz: f, q, pendiente: None, ganancia_db: g }
@@ -1570,5 +2005,154 @@ mod pruebas {
         let (mut eq, _) = con_texto(manual);
         eq.nueva_pista(Some((-3.0, &texto_hash(hash_perfil(manual)))));
         assert_eq!(eq.preamp_adaptativo_db(), 0.0);
+    }
+
+    // ---- 0.16.0 #4C: el EQ de cada pista y la frontera ----
+
+    fn cambio(perfil: Option<Option<Perfil>>, frames: usize) -> CambioPista {
+        CambioPista { objetivo: perfil.map(|p| p.map(Arc::new)), hash: None, memoria: None, frames }
+    }
+
+    fn corte() -> Perfil {
+        perfil(vec![banda(TipoFiltro::Pico, 1000.0, 1.0, -6.0)], Preamp::Automatico)
+    }
+
+    fn dos_bandas() -> Perfil {
+        perfil(vec![banda(TipoFiltro::Pico, 3000.0, 2.0, -4.0), banda(TipoFiltro::Pico, 200.0, 1.0, -3.0)], Preamp::Automatico)
+    }
+
+    /// Partir el trozo en la frontera da exactamente lo mismo que procesar hasta ahí y cambiar a
+    /// mano: con cualquier tamaño de trozo, la frontera en cualquier punto (también en el borde)
+    #[test]
+    fn el_cambio_diferido_parte_el_trozo_justo_en_la_frontera() {
+        let x = seno(997.0, 48_000.0, 20_000, 0.5);
+        for (nombre, otro) in [("fundido", Some(dos_bandas())), ("rampa", Some(perfil(vec![banda(TipoFiltro::Pico, 2500.0, 1.5, -5.0)], Preamp::Automatico))), ("sin EQ", None)] {
+            for &(inicio, diferido) in &[(4_096usize, 1usize), (4_096, 777), (4_096, 4_096), (4_000, 96), (3_000, 5_000), (4_096, 8_192)] {
+                // Referencia: hasta la frontera con el perfil de A, luego el de B sin diferir
+                let (mut r, _) = con_perfil(48_000, Some(corte()));
+                let frontera = inicio + diferido;
+                let mut esperado = procesar_todo(&mut r, &x[..frontera * 2], 512);
+                assert!(r.empezar_pista(cambio(Some(otro.clone()), 0)));
+                esperado.extend(procesar_todo(&mut r, &x[frontera * 2..], 512));
+                for trozo in [1usize, 37, 512, 4_096] {
+                    let (mut e, _) = con_perfil(48_000, Some(corte()));
+                    // La pista B empieza a decodificarse en `inicio`; su audio sale `diferido` después
+                    let mut obtenido = procesar_todo(&mut e, &x[..inicio * 2], 512);
+                    assert!(e.empezar_pista(cambio(Some(otro.clone()), diferido)));
+                    assert_eq!(e.frames_para_cambio(), Some(diferido));
+                    // Trozos de `trozo` mientras no pasen la frontera; luego uno que la cruza (o que
+                    // empieza justo en ella) y termina 512 después, como el primero de la referencia
+                    let mut k = inicio;
+                    while k + trozo <= frontera {
+                        obtenido.extend_from_slice(e.procesar(&x[k * 2..(k + trozo) * 2]));
+                        k += trozo;
+                    }
+                    obtenido.extend_from_slice(e.procesar(&x[k * 2..(frontera + 512) * 2]));
+                    assert_eq!(e.frames_para_cambio(), None, "{nombre}: el cambio se aplicó en la frontera");
+                    obtenido.extend(procesar_todo(&mut e, &x[(frontera + 512) * 2..], 512));
+                    assert_eq!(obtenido.len(), esperado.len());
+                    let distinta = obtenido.iter().zip(&esperado).position(|(a, b)| a.to_bits() != b.to_bits());
+                    assert_eq!(distinta, None, "{nombre}: frontera {frontera} (inicio {inicio} + {diferido}), trozos de {trozo}");
+                }
+            }
+        }
+    }
+
+    /// Un trozo que cruza la frontera se parte en ella: lo de antes con A, lo de después con B
+    #[test]
+    fn un_trozo_que_cruza_la_frontera_se_parte_en_ella() {
+        let x = seno(997.0, 48_000.0, 8_192, 0.5);
+        let (mut r, _) = con_perfil(48_000, Some(corte()));
+        let mut esperado = r.procesar(&x[..1_000 * 2]).to_vec();
+        r.empezar_pista(cambio(Some(Some(dos_bandas())), 0));
+        esperado.extend_from_slice(r.procesar(&x[1_000 * 2..]));
+        let (mut e, _) = con_perfil(48_000, Some(corte()));
+        let mut obtenido = e.procesar(&x[..600 * 2]).to_vec();
+        e.empezar_pista(cambio(Some(Some(dos_bandas())), 400));
+        // Un solo trozo de 600 a 8192: se parte en el frame 1000
+        obtenido.extend_from_slice(e.procesar(&x[600 * 2..]));
+        assert!(obtenido.iter().zip(&esperado).all(|(a, b)| a.to_bits() == b.to_bits()));
+    }
+
+    /// Mismo perfil (aunque sea otra copia): nada se toca, ni con frames diferidos
+    #[test]
+    fn el_mismo_perfil_no_cambia_nada() {
+        let x = seno(997.0, 48_000.0, 6_000, 0.5);
+        let (mut r, _) = con_perfil(48_000, Some(corte()));
+        let esperado = procesar_todo(&mut r, &x, 333);
+        let (mut e, _) = con_perfil(48_000, Some(corte()));
+        let mut obtenido = procesar_todo(&mut e, &x[..2_000 * 2], 333);
+        assert!(!e.empezar_pista(cambio(Some(Some(corte())), 123)));
+        assert_eq!(e.frames_para_cambio(), None);
+        // Y volver al global (que es el mismo) tampoco
+        assert!(!e.empezar_pista(cambio(None, 50)));
+        obtenido.extend(procesar_todo(&mut e, &x[2_000 * 2..], 333));
+        assert!(obtenido.iter().zip(&esperado).all(|(a, b)| a.to_bits() == b.to_bits()));
+    }
+
+    /// La primera pista toma su perfil de una (sin fundido: nada sonó todavía)
+    #[test]
+    fn la_primera_pista_toma_su_perfil_sin_fundido() {
+        let x = seno(997.0, 48_000.0, 6_000, 0.5);
+        let (mut r, _) = con_perfil(48_000, Some(dos_bandas()));
+        let esperado = procesar_todo(&mut r, &x, 512);
+        let (mut e, _) = con_perfil(48_000, Some(corte()));
+        assert!(e.fresco());
+        assert!(e.empezar_pista(cambio(Some(Some(dos_bandas())), 0)));
+        let obtenido = procesar_todo(&mut e, &x, 512);
+        assert!(!e.fresco());
+        assert!(obtenido.iter().zip(&esperado).all(|(a, b)| a.to_bits() == b.to_bits()));
+    }
+
+    /// Búsqueda con el cambio aún pendiente: el audio de A ya no sigue, B va con el suyo ya
+    #[test]
+    fn busqueda_con_el_cambio_pendiente_aplica_el_de_b() {
+        let x = seno(997.0, 48_000.0, 4_000, 0.5);
+        let (mut e, _) = con_perfil(48_000, Some(corte()));
+        procesar_todo(&mut e, &x, 512);
+        e.empezar_pista(cambio(Some(Some(dos_bandas())), 10_000));
+        e.reiniciar();
+        assert_eq!(e.frames_para_cambio(), None);
+        assert_eq!(e.resumen()["bandas"], 2);
+        assert_eq!(e.resumen()["origen"], "PISTA");
+        // Sale como B desde cero, sin fundido
+        let (mut r, _) = con_perfil(48_000, Some(dos_bandas()));
+        let esperado = procesar_todo(&mut r, &x, 512);
+        let obtenido = procesar_todo(&mut e, &x, 512);
+        assert!(obtenido.iter().zip(&esperado).all(|(a, b)| a.to_bits() == b.to_bits()));
+    }
+
+    /// Con perfil propio el global no la toca; al volver al global, lo sigue otra vez
+    #[test]
+    fn con_perfil_propio_el_global_no_toca_la_pista() {
+        let (mut e, fuente) = con_perfil(48_000, Some(corte()));
+        let x = seno(997.0, 48_000.0, 2_000, 0.5);
+        procesar_todo(&mut e, &x, 512);
+        e.empezar_pista(cambio(Some(Some(dos_bandas())), 0));
+        fuente.fijar(None);
+        procesar_todo(&mut e, &x, 512);
+        assert_eq!(e.resumen()["bandas"], 2);
+        // Cambio en vivo de la pista: a lo global (que ahora es nada)
+        e.actualizar_pista(None, None);
+        procesar_todo(&mut e, &x, 512);
+        assert_eq!(e.resumen()["activo"], false);
+        fuente.fijar(Some(corte()));
+        procesar_todo(&mut e, &x, 512);
+        assert_eq!(e.resumen()["bandas"], 1);
+        assert_eq!(e.resumen()["origen"], "GLOBAL");
+    }
+
+    /// Cambio en vivo con la frontera aún pendiente: reemplaza lo que va a empezar
+    #[test]
+    fn cambio_en_vivo_antes_de_la_frontera_reemplaza_el_pendiente() {
+        let (mut e, _) = con_perfil(48_000, Some(corte()));
+        let x = seno(997.0, 48_000.0, 2_000, 0.5);
+        procesar_todo(&mut e, &x, 512);
+        e.empezar_pista(cambio(Some(Some(dos_bandas())), 500));
+        e.actualizar_pista(Some(None), None);
+        assert_eq!(e.frames_para_cambio(), Some(500));
+        procesar_todo(&mut e, &x, 512);
+        procesar_todo(&mut e, &x, 512);
+        assert_eq!(e.resumen()["activo"], false, "B quedó sin EQ (lo último que pidió la app)");
     }
 }

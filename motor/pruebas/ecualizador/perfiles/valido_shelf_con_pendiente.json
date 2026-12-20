@@ -1,0 +1,22 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "SHELF_BAJO",
+    "frecuencia_hz": 105,
+    "q": 0.7,
+    "ganancia_db": 4,
+    "pendiente": 1.0
+   },
+   {
+    "tipo": "SHELF_ALTO",
+    "frecuencia_hz": 10000,
+    "q": 0.7,
+    "ganancia_db": -3,
+    "pendiente": 0.1
+   }
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PASO_ALTO",
+    "frecuencia_hz": 30,
+    "q": 0.7071,
+    "ganancia_db": 40
+   }
+  ]
+ }
+}

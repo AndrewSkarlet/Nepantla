@@ -491,3 +491,511 @@ Rubato convierten).
 - `cadena` lleva además `frecuencia_pedida` y el `formato_pedido` de cada pista.
 
 Preferencias: `bits_salida`, `frecuencia_salida`.
+
+---
+
+# Motor 0.16.0 — Ecualizador (lógica, sin pantalla nueva)
+
+## 0.16.0 #1 · Perfiles paramétricos y perfiles con nombre
+
+Lógica de la app (`PerfilEq.kt`, `AlmacenEq.kt`). El motor no cambia: sigue recibiendo el
+perfil v1 (`motor/ECUALIZADOR.md`) por `AjustesAudio.cambiarEcualizador(texto)`.
+
+### Modelo — `PerfilEq`
+
+| Campo | Qué es |
+|---|---|
+| `activo` | Encendido o no |
+| `modo` | `ModoEq.GRAFICO` o `ModoEq.PARAMETRICO` (solo suena la sección del modo; la otra se conserva) |
+| `preampAutomatico`, `preampDb` | Automático, o manual de −24 a +12 dB |
+| `graficoDb` | 10 ganancias, ±12 dB (centros `CENTROS_GRAFICO_EQ`) |
+| `bandas` | Hasta 16 `BandaEq` |
+
+`BandaEq`: `tipo` (`TipoFiltroEq`), `frecuenciaHz` (20–20 000), `q` (0.1–10; notch hasta 30;
+0.7071 si falta), `pendiente` (solo shelves, 0.1–1.0), `gananciaDb` (±15; solo pico y shelves),
+`activa`.
+
+`TipoFiltroEq` (8): `PICO`, `SHELF_BAJO`, `SHELF_ALTO`, `PASO_BAJO`, `PASO_ALTO`, `PASO_BANDA`,
+`NOTCH`, `PASO_TODO`, con `nombre` para mostrar, `codigoApo`, `usaGanancia`, `esShelf`, `qMax`.
+
+- `perfil.aJson(nombre?)` → texto v1 para Core (el `nombre` viaja como dato extra).
+- `PerfilEq.desdeJson(texto)` → `ResultadoEq<PerfilEq>`.
+
+### Validación — igual que el motor
+
+`validarPerfilEq(perfil)` → **todos** los errores (`ErrorEq(codigo, mensaje, banda, campo)`), con
+los mismos códigos y rangos que `ecualizador::leer_perfil` (que se detiene en el primero):
+`JSON_INVALIDO`, `SIN_VERSION`, `VERSION_DESCONOCIDA`, `PERFIL_INVALIDO`, `FALTA_SECCION`,
+`BANDAS_NO_ADMITIDAS`, `DEMASIADAS_BANDAS`, `FUERA_DE_RANGO`. `banda` y `campo` dicen dónde
+marcarlo. Como en Core: solo se revisan los rangos de la sección del modo; las bandas inactivas
+también se revisan; la ganancia de los tipos sin ganancia se ignora.
+
+Los dos lados prueban los mismos archivos: `motor/pruebas/ecualizador/perfiles/` (`valido_*`,
+`error_<CODIGO>_*`; 27 casos).
+
+### Edición — `EditorEq`
+
+Cada operación devuelve `ResultadoEq` con el perfil nuevo **o** sus errores (nunca a medias):
+
+| Función | Notas |
+|---|---|
+| `agregarBanda(p, banda = BANDA_NUEVA)` | Pico de 1 kHz, Q 1, 0 dB; `DEMASIADAS_BANDAS` con 16 |
+| `quitarBanda(p, i)`, `cambiarBanda(p, i, banda)`, `moverBanda(p, de, a)` | `BANDA_INEXISTENTE` si `i` no existe |
+| `cambiarTipo(p, i, tipo)` | Conserva lo que pueda: Q acotada al máximo del tipo nuevo; pendiente solo en shelves |
+| `ordenarPorFrecuencia(p)` | |
+| `cambiarGrafico(p, i, db)`, `cambiarModo(p, modo)` | |
+| `preampAutomatico(p)`, `preampManual(p, db)`, `activar(p, activo)` | |
+
+### Perfiles con nombre — `PerfilesEq` (SQLite)
+
+`AlmacenEq.perfiles(context)` → `PerfilesEq` sobre `nepantla_eq.db` (tabla `perfiles_eq`).
+**Síncrono: llamar fuera del hilo principal.**
+
+| Función | Devuelve | Errores |
+|---|---|---|
+| `listar()` | `List<PerfilGuardado>` por nombre (sin mayúsculas) | — |
+| `obtener(id)` | `PerfilGuardado?` | — |
+| `crear(nombre, perfil)` | `ResultadoEq<PerfilGuardado>` | `NOMBRE_VACIO`, `NOMBRE_LARGO` (> 60), `NOMBRE_REPETIDO`, los del perfil |
+| `guardar(id, perfil)` | ídem (cambia el contenido y `modificado`) | `PERFIL_INEXISTENTE`, los del perfil |
+| `renombrar(id, nombre)` | ídem | los del nombre (cambiar solo mayúsculas del propio nombre sí se puede) |
+| `duplicar(id, nombre?)` | ídem; sin nombre: «X (copia)», «X (copia 2)»… | |
+| `borrar(id)` | `true` si existía | — |
+| `nombreOcupado(nombre, salvo?)` | para validar mientras se escribe | |
+
+`PerfilGuardado(id, nombre, perfil, creado, modificado)`. Nombres: se recortan los espacios y son
+únicos sin distinguir mayúsculas.
+
+### Qué falta para conectar a la interfaz
+
+1. **Pantalla del paramétrico**: lista de bandas con tipo, frecuencia, Q / pendiente, ganancia
+   y activa; cada control llama a `EditorEq` y muestra `errores` en la banda y el campo que dicen.
+2. **Oírlo mientras se edita**: mandar `perfil.aJson()` con `AjustesAudio.cambiarEcualizador`
+   (ya existe; Core hace la rampa o el fundido) y avisar la pantalla abierta
+   (`MotorNepantla.pantallaEcualizador`, como la temporal).
+3. **Gráfico de respuesta**: hoy no hay una función de la app que calcule la curva; la tiene el
+   motor (`respuesta_db`). Falta exponerla por JNI (no cambia el DSP) o portar el cálculo.
+4. **Lista de perfiles guardados**: `listar()` en un hilo de fondo; crear / duplicar / renombrar /
+   borrar con sus errores; «guardar como» con `crear`.
+5. **Cuál suena**: lo decide el bloque #2 (precedencia); hasta entonces la pantalla temporal sigue
+   mandando su perfil global.
+
+---
+
+## 0.16.0 #2 · Qué ecualizador suena: playlist, canción, álbum o global
+
+Lógica de la app (`PrecedenciaEq.kt`), guardada en `nepantla_eq.db` (esquema v3: `eq_global`,
+`eq_playlist`, `eq_cancion`, `eq_album`). Cuatro **campos distintos**, cada uno apunta a un perfil
+guardado (#1). Regla final de **#2c** (reemplaza la primera versión de #2).
+
+### La regla — `perfilEfectivo(contexto, asignaciones)` (pura)
+
+De mayor a menor prioridad; gana el primero que exista:
+
+| # | EQ | Cuándo cuenta |
+|---|---|---|
+| 1 | De la playlist | Solo si la canción se eligió **desde esa playlist** y esa playlist **tiene** EQ |
+| 2 | De la canción | Siempre que la canción tenga EQ (venga de donde venga) |
+| 3 | Del álbum | Si el álbum de la canción tiene EQ |
+| 4 | Global | Si hay EQ global |
+| 5 | Ninguno | |
+
+- `ContextoEq(mediaId, album, playlist)`: de **cada canción de la cola**. `playlist` = la clave
+  de la playlist desde la que se eligió (su nombre, o Favoritas / Más escuchadas), o `null`.
+  `ContextoEq.de(cancion, playlist)` lo arma desde una `Cancion`.
+- **El origen solo importa para la playlist**: biblioteca, álbum, artista y búsqueda son lo mismo.
+- Si la playlist de origen **no** tiene EQ, no se salta nada: siguen canción, álbum y global.
+- El EQ de playlist deja de aplicar en cuanto la canción ya no viene de ella (otro origen, fin de
+  la cola): se evalúa por canción, sin estado extra. Mezclar no cambia el resultado de cada canción.
+- Un perfil asignado que ya no existe se salta (sigue el siguiente nivel).
+- Resultado: `EqEfectivo(fuente, perfilId)`, `fuente` = `PLAYLIST`, `CANCION`, `ALBUM`, `GLOBAL` o
+  `NINGUNO` (para que la interfaz diga «EQ del álbum “…”»).
+
+### Clave del álbum — `claveAlbumEq`
+
+La identidad de álbum de la app es `identidadAlbum` (`IdentidadAlbum.kt`): `id:<ALBUM_ID>` si
+MediaStore da un id; si no, `nombre:<álbum>|<artista del álbum, o de la pista>` (sin mayúsculas).
+`IdentidadAlbum.kt` dice que el `ALBUM_ID` **nunca se guarda**: solo vale en este teléfono y cambia
+si Android reconstruye MediaStore. Por eso el EQ de álbum se guarda con la **identidad por
+nombre** de esa misma función: `claveAlbumEq(album, artistaAlbum, artista)` =
+`identidadAlbum(0, …)`, y `Cancion.claveAlbumEq`. Así sobrevive a las reconstrucciones; el costo:
+dos álbumes con el mismo nombre y el mismo artista de álbum comparten EQ.
+
+### Guardado — `AlmacenEq.asignaciones(context)` → `AsignacionesEqSql` (fuera del hilo principal)
+
+| Función | Notas |
+|---|---|
+| `global()`, `fijarGlobal(perfilId?)` | `null` = quitar |
+| `dePlaylist(clave)`, `fijarPlaylist(clave, perfilId?)` | |
+| `deCancion(mediaId)`, `fijarCancion(mediaId, perfilId?)` | |
+| `deAlbum(claveAlbumEq)`, `fijarAlbum(claveAlbumEq, perfilId?)` | #2c |
+| `efectivo(contexto)` | La regla con lo guardado (lee solo las filas que importan) |
+| `renombrarPlaylist(viejo, nuevo)`, `borrarPlaylist(clave)` | Para cuando la playlist cambie de nombre o se borre |
+| `usosDe(perfilId)` → `UsosEq(global, playlists, canciones, albumes)` | «Usado por…» antes de borrar |
+
+- `fijar…` con un perfil que no existe → `PERFIL_INEXISTENTE` y no cambia nada.
+- `PerfilesEq.borrar(id)` quita también sus asignaciones (las cuatro tablas).
+- `AlmacenEq.efectivo(context, contexto)` → el `EqEfectivo` y el `PerfilGuardado` que suena.
+- **Migración**: `EsquemaEq.migrar(base, anterior)` (desde `onUpgrade`): 2 → 3 agrega `eq_album`
+  sin tocar lo guardado (probado con una base del esquema 2).
+
+### Qué falta para conectar a la interfaz
+
+1. **El origen de cada canción**: hoy `AccionesReproductor.reproducir(lista, índice)` no dice si
+   se eligió desde una playlist. Hay que pasar la clave de la playlist (o nada) con cada canción,
+   guardarla en los extras del `MediaItem` y en la cola guardada (0.14.0 #4).
+2. **Cambiar de EQ en la frontera de cada canción**: hoy Core tiene **un** perfil global
+   (`nativeFijarEcualizador`) y el decodificador va ~1 s adelantado: cambiarlo al empezar la
+   canción lo aplicaría antes de tiempo. Hace falta que el motor reciba el perfil **con cada pista**
+   (como hoy recibe `ganancia`) y lo cambie en la frontera con su fundido. No es DSP nuevo (rampa
+   y fundido ya existen), pero sí plomería en el motor: es un bloque propio.
+3. **Pantallas**: EQ global; «Ecualizador de esta playlist», «… de esta canción» y «… de este
+   álbum» en sus menús; mostrar la `fuente` del que suena.
+4. **Colecciones**: llamar a `renombrarPlaylist` / `borrarPlaylist` desde
+   `Colecciones.renombrarLista` / `borrarLista`.
+5. **Migración del global de hoy**: el texto de la pantalla temporal (`AjustesAudio.perfilEcualizador`)
+   puede guardarse como perfil «Global» y asignarse con `fijarGlobal` la primera vez.
+
+---
+
+## 0.16.0 #2b · Curva de respuesta del ecualizador
+
+Core calcula la curva con **la misma `respuesta_db` y los mismos coeficientes que suenan** (solo
+análisis: el procesado no cambia). `ecualizador::curva_respuesta` en el motor; JNI
+`nativeRespuestaEcualizador(perfil, frecuencia, puntos)`.
+
+**App**: `MotorNepantla.respuestaEcualizador(perfil = perfilEq.aJson(), frecuencia = 48_000,
+puntos = 256)` → `ResultadoEq<CurvaEq>` (o el error del perfil, o `MOTOR_NO_DISPONIBLE`).
+
+| `CurvaEq` | Qué es |
+|---|---|
+| `frecuenciasHz` | `puntos` frecuencias logarítmicas de 20 Hz a min(20 kHz, 0.49·fs) (2…2048; 0 = 256) |
+| `porBandaDb` | Cada banda activa del modo, por separado (para dibujarlas) |
+| `bandasDb` | La suma de las bandas, sin preamp |
+| `preampDb`, `picoDb` | El preamp que se aplicaría (automático: −pico) y el pico de la suma |
+| `totalDb` | Lo que suena: bandas + preamp; **todo 0** si el perfil está apagado o plano (se salta) |
+| `suena` | false si apagado o plano |
+
+- `frecuencia`: la de salida (la que muestra el panel de Audio, `RutaSalidaActual.cadena`): las
+  bandas por encima de 0.45·fs se acotan igual que al sonar, y la curva lo refleja.
+- Rápida (256 puntos × 16 bandas: decenas de µs en la PC), pero conviene pedirla fuera del hilo
+  principal mientras se arrastra un control.
+
+**Qué falta para la interfaz**: dibujarla (eje de frecuencia logarítmico, ±15 dB) y volver a
+pedirla en cada cambio del perfil (con un pequeño retraso mientras se arrastra).
+
+---
+
+## 0.16.0 #3 · Importar y exportar Equalizer APO / AutoEq
+
+Lógica de la app (`ApoEq.kt`), pura. El DSP no cambia. Formato de texto de Equalizer APO, el
+mismo que escribe AutoEq en sus `ParametricEQ.txt`:
+
+```
+Preamp: -6.3 dB
+Filter 1: ON LSC Fc 105 Hz Gain 6.5 dB Q 0.70
+Filter 2: ON PK Fc 125 Hz Gain -2.7 dB Q 0.55
+```
+
+### Importar — `ApoEq.importar(texto)` → `ResultadoEq<ImportacionEq>`
+
+`ImportacionEq(perfil, nombre, avisos)`: un `PerfilEq` **paramétrico** listo para `PerfilesEq.crear`
+(o gráfico si lo exportó Nepantla desde el modo gráfico), el `nombre` si el archivo lo trae
+(exportado por Nepantla; AutoEq no lo trae: proponer el nombre del archivo) y `avisos` (lo
+ignorado; no impide importar). Si hay **cualquier** error no se devuelve perfil: nada a medias.
+
+| APO | Nepantla |
+|---|---|
+| `PK`, `PEQ` | Pico (necesita `Gain` y `Q` o `BW Oct`) |
+| `LSC` / `HSC` | Shelf bajo / alto (`Gain`; sin `Q`: 0.7071) |
+| `LP`, `LPQ` / `HP`, `HPQ` | Paso bajo / alto (sin `Q`: 0.7071) |
+| `BP`, `NO`, `AP` | Paso banda, notch, paso todo (necesitan `Q` o `BW Oct`) |
+| `BW Oct n` | Q = √(2ⁿ)/(2ⁿ − 1) |
+| `OFF` | Banda inactiva (se conserva) |
+| `Preamp:` (uno o varios) | Preamp manual: la suma, como en APO. **Sin `Preamp`: automático** (aviso) |
+| `Device:`, `Channel: all` / `L R`, comentarios `#` | Se ignoran (aviso) |
+
+Mayúsculas indistintas; `Filter`, `Filter 3` o `Filter3`; `Hz`/`dB` opcionales; fin de línea de
+Windows y BOM.
+
+### Errores que la interfaz debe mostrar
+
+Cada `ErrorEq` trae `codigo`, `mensaje` (ya empieza con «Línea N:») y `linea`; se devuelven
+**todos** los del archivo, no solo el primero.
+
+| Código | Cuándo |
+|---|---|
+| `TIPO_DESCONOCIDO` | Un tipo que APO no define o Nepantla no conoce |
+| `TIPO_NO_ADMITIDO` | `LS`/`HS` sin «C» (frecuencia central) y `LS 6dB`/`HS 12dB` (pendiente en dB/oct): sin equivalente; el mensaje sugiere `LSC`/`HSC` |
+| `FALTA_PARAMETRO` | Sin `Fc`; pico o shelf sin `Gain`; pico, paso banda, notch o paso todo sin `Q`/`BW Oct` |
+| `NUMERO_INVALIDO` | Un valor que no es número (p. ej. `1,5k`) o `Preamp` mal escrito |
+| `LINEA_INVALIDA` | Línea o parámetro que no se entiende; filtro sin `ON`/`OFF` |
+| `DEMASIADAS_BANDAS` | Más de 16 filtros (los `OFF` cuentan) |
+| `FUERA_DE_RANGO` | Los rangos de Core (#1): Fc 20–20 000, ganancia ±15, Q 0.1–10 (notch 30), Preamp −24…+12, `BW Oct` ≤ 0 |
+| `CANALES_NO_ADMITIDOS` | `Channel:` de un solo canal (Nepantla ecualiza los dos igual) |
+| `GRAFICO_APO_NO_ADMITIDO` | `GraphicEQ:` (curva de puntos): usar el `ParametricEQ` de AutoEq |
+| `COMANDO_NO_ADMITIDO` | `Include`, `Convolution`, `Copy`, `Delay`, `Stage`, `If`, `Eval`… |
+| `SIN_FILTROS` | Ni `Preamp` ni `Filter` |
+
+### Exportar — `ApoEq.exportar(perfil, nombre?)` → texto
+
+Equalizer APO lo entiende y `importar` lo vuelve a leer **igual** (prueba de ida y vuelta con los 8
+tipos, bandas apagadas, preamp manual y automático, modo gráfico, perfil apagado, pendiente). Lo
+que APO no puede expresar va en comentarios `# Nepantla-…` que APO ignora:
+
+- `# Nepantla-nombre:`, `# Nepantla-modo: GRAFICO` (el gráfico sale como 10 `PK` a sus centros con
+  Q √2), `# Nepantla-activo: no` (en APO sonaría igual: no tiene «apagado»).
+- Preamp automático: sin línea `Preamp` (comentario que lo dice).
+- Shelf con pendiente: APO recibe la **Q equivalente** (el mismo filtro RBJ); la pendiente vuelve
+  por `# Nepantla-banda N: q … pendiente …`. Sin esa línea (editado en APO) vuelve como Q.
+- Solo se exporta la sección del modo activo (la otra se pierde al importar).
+
+### Pruebas
+
+Ejemplos reales de AutoEq (Sennheiser HD 600 y HD 650, Sony WH-1000XM4, Moondrop Blessing 2;
+`app/src/test/resources/autoeq`, licencia MIT de AutoEq incluida), el `GraphicEQ` del HD 600
+(rechazado), variantes aceptadas, cada error con su línea, todos los errores juntos, límites de
+rango y de 16 bandas, e ida y vuelta.
+
+### Qué falta para conectar a la interfaz
+
+1. **Importar**: elegir un archivo (`ACTION_OPEN_DOCUMENT`, `text/plain`), leerlo, `importar`; si
+   hay errores, listarlos con su línea; si no, mostrar los avisos y pedir el nombre (el del
+   archivo sin «ParametricEQ.txt») y `PerfilesEq.crear`.
+2. **Exportar**: `ACTION_CREATE_DOCUMENT` con «<nombre> ParametricEQ.txt», o compartir el texto.
+3. Ofrecerlo desde la lista de perfiles guardados (#1).
+
+---
+
+## 0.16.0 #4 · El motor recibe el EQ de cada pista y lo cambia en la frontera
+
+Diseño aprobado; cuatro sub-bloques: A (origen en la cola), B (API del motor), C (frontera),
+D (conexión en la app).
+
+### #4A · La playlist de origen de cada canción de la cola
+
+**Acciones** — `AccionesReproductor` (las llamadas no cambian):
+
+- `reproducir`, `mezclar`, `reproducirSiguiente` y `agregarAFila` llevan la playlist de origen de
+  la vista (`acciones.playlist`; null = no es una playlist).
+- `acciones.desdePlaylist(clave)` → las mismas acciones con lo que se reproduzca **o encole**
+  marcado como venido de esa playlist (agregar a la fila desde una playlist cuenta).
+- Ya lo usan: la vista de una playlist (`VistaDeLista`, en Biblioteca y en la pestaña Playlist),
+  el menú de una canción abierto desde ella, y reproducir / encolar **una** lista seleccionada en
+  la cuadrícula de listas (con varias seleccionadas: sin origen).
+- La clave es la de la playlist: su nombre, o la de Favoritas / Más escuchadas.
+
+**En cada canción de la cola**: extra `EXTRA_PLAYLIST` (`"nepantla.playlist"`) en los metadatos del
+`MediaItem` (`mediaItemDe(cancion, playlist)`), leído con `MediaItem.playlistOrigen`. Viaja con la
+canción: mezclar, mover o restaurar la cola no lo pierde.
+
+**Cola guardada** — `nepantla_cola.db` versión 2: columna `playlist` en `cola` (`FilaCola.playlist`).
+
+- Migración 1 → 2: `ALTER TABLE … ADD COLUMN`; las colas guardadas antes se conservan y quedan
+  **sin playlist**. `VERSION_COLA_GUARDADA` (el formato de la fila de estado) no cambia: una cola
+  vieja se sigue restaurando.
+- La firma de una cola sin origen es la misma que antes (no se reescribe por la migración).
+- El SQL de la cola pasó a `TablasCola` (sobre `BaseSql`): mismo comportamiento, ahora probado con
+  SQLite real.
+
+**Qué falta** (#4D): calcular el EQ de cada canción con su `ContextoEq.de(cancion, playlistOrigen)`;
+y, si se quiere, al renombrar una playlist actualizar el origen de las canciones ya encoladas (si no,
+caen con seguridad a canción, álbum o global).
+
+### #4B · API del motor: el ecualizador de cada pista
+
+En #4B el perfil de cada pista **se recibe, se valida y se guarda** por token; el audio sigue con
+el ecualizador global de siempre (el cambio en la frontera llega con #4C).
+
+**Campo `eq` en la petición por pista** (el JSON de `ganancia` que ya viaja con `reproducirUri` y
+`prepararSiguiente`, junto a ReplayGain y la memoria del preamp adaptativo):
+
+| `eq` | Significa |
+|---|---|
+| ausente | El ecualizador **global** (`AjustesAudio.cambiarEcualizador`), como hasta hoy |
+| `null` | Esta pista **sin** ecualizador |
+| objeto | Un perfil v1 (`PerfilEq.aJson()` como objeto, no como texto) |
+
+- Con perfil, `eq_perfil` debe ser el hash de **ese** perfil (`MemoriaAdaptativo.hashPerfil(texto)`):
+  es el que identifica la memoria del preamp adaptativo de la pista. Si falta, Core usa el hash del
+  texto que recibió.
+- **Perfil inválido**: la pista suena **sin** ecualizador (nunca falla) y queda el evento
+  **`EQ_PISTA_INVALIDO`** (token, código y mensaje del error del perfil).
+
+**Cambiar el EQ de una pista ya pedida** — `MotorNepantla.fijarEcualizadorPista(token, perfil, hash)`
+(JNI `nativeFijarEcualizadorPista`):
+
+| `perfil` | Queda |
+|---|---|
+| `""` | Global |
+| `"null"` | Sin ecualizador |
+| texto de un perfil v1 | Ese perfil (`hash`: el de la memoria; `""` = el del texto) |
+
+- Respuesta: `{"ok": true, "token", "eq": {estado, hash, activo, plano, modo, bandas}}`, o
+  `{"error": {codigo, mensaje}}`: `TOKEN_DESCONOCIDO` (la pista no es de la sesión que suena),
+  `SIN_SESION`, o el error del perfil (que entonces queda **inválido**: pista sin EQ).
+- Evento **`EQ_PISTA_ACTUALIZADO`** en cada cambio.
+- Sirve para la pista que suena y para la siguiente ya preparada (por su token).
+
+**Estado observable**: la foto completa del motor (`MotorNepantla.estado()`) trae
+`"eq_pistas": {"<token>": {"estado": "GLOBAL" | "NINGUNO" | "PERFIL" | "INVALIDO", …}}` de las
+pistas recientes (se recuerdan las últimas 8).
+
+### #4C · El cambio en la frontera
+
+Desde #4C el campo `eq` **suena**: cada pista lleva su ecualizador y Core lo cambia en la frontera.
+La app no cambia nada de lo que manda (#4B); si no manda `eq`, todo es como antes del #4 (el global
+manda en vivo).
+
+**Dónde cambia**: en la **primera muestra de salida** de la pista nueva, en el orden del búfer (es
+justo cuando empieza a sonar).
+
+- Si el remuestreador sigue de A a B (gapless con la misma frecuencia), todavía debe unos frames de
+  A (su retardo); el cambio se difiere exactamente esos frames y el trozo se parte ahí.
+- Si A se vacía (otra frecuencia) o no hay remuestreo, B empieza en su primera muestra.
+- **Mismo perfil** (el global o el propio, aunque llegue por otro camino): **no se toca nada** (sin
+  rampa, sin fundido, sin reiniciar filtros): idéntico bit a bit a lo de siempre.
+- **Perfil distinto**: la transición de siempre del ecualizador, desde esa muestra: rampa de
+  parámetros de 30 ms con la misma estructura (mismos tipos en el mismo orden), fundido cruzado de
+  30 ms si cambia la estructura o si una de las dos va sin EQ.
+- **Primera pista**: toma su perfil de una, sin fundido desde el global (nada sonó todavía). Igual si
+  la salida se reabre a mitad de una pista (reaplicar).
+- **Búsqueda**: se rehace con el perfil de la pista que suena (si el cambio de la frontera aún
+  estaba pendiente, se aplica ya).
+- **Mientras una pista tiene su propio EQ (perfil o `null`), el global no la toca**; una pista sin
+  `eq` sigue al global en vivo, como siempre.
+- **En vivo** (`fijarEcualizadorPista`): si es la pista que se decodifica se aplica en el siguiente
+  trozo (con rampa o fundido); si su frontera aún no llega, reemplaza lo que va a empezar; si es la
+  siguiente, empieza con lo nuevo.
+
+**Preamp adaptativo**: se reinicia en cada pista como antes. La memoria (`eq_adaptativo_db` +
+`eq_perfil`) vale si el hash es el del perfil **de la pista** (con perfil propio, el `eq_perfil` que
+mandó la app; si no, el del global).
+
+**Observable**:
+
+- Evento **`EQ_PISTA_FRONTERA`** (pista, nivel informativo) cuando la pista trae su propio EQ o
+  cuando el EQ cambia en la frontera: `{"token", "eq": {estado, hash, …}, "cambia": bool,
+  "frames_diferido": n}`. Sin `eq` y sin cambio no hay evento.
+- `foto.ecualizador` agrega `"origen": "GLOBAL" | "PISTA"`; `perfil_hash` es el del perfil de la
+  pista cuando tiene el suyo.
+
+**Pruebas** (`motor/src/pruebas_cadena.rs`, con 6 rutas: sin remuestreo; SoXR muy alta, SoXR alta,
+Rubato FFT y Rubato Sinc 256 siguiendo de A a B; SoXR vaciado de 44.1 a 48 kHz):
+
+- Idéntico bit a bit: mismo perfil por cualquier camino (global, propio, global distinto con las dos
+  con el suyo) = el EQ global de siempre; `null` en las dos = sin ecualizador.
+- Frontera exacta: con otro perfil en B (fundido, rampa, sin EQ), todo lo de antes es exactamente
+  lo de A con su perfil y el primer frame distinto es el primero de B, calculado aparte
+  (`round(frames_A · 48/44.1)` o lo que da A sola): 144 040 en las rutas con remuestreo, 60 017 sin él.
+  Frames diferidos: SoXR muy alta 755, SoXR alta 261, Rubato FFT 520, Rubato Sinc 404.
+- Sin chasquido: seno continuo partido en A y B; el salto máximo no pasa del de las referencias
+  (+5 %); de golpe sería unas 3.5–5 veces mayor.
+- Unitarias del ecualizador: partir el trozo en cualquier punto (también en su borde) da lo mismo
+  bit a bit que cambiar a mano; búsqueda con el cambio pendiente; el global no toca una pista con
+  perfil propio; cambio en vivo antes de la frontera.
+
+### #4D · La app manda el EQ de cada canción
+
+Desde #4D el reproductor manda **siempre** el campo `eq` en la petición de cada canción
+(`reproducirUri` y `prepararSiguiente`): el perfil que gana por la precedencia de #2c, o `null`
+(sin EQ). El global de Core (`fijarEcualizador`) queda para lo que no trae `eq` (el Laboratorio).
+
+**Cálculo** (`EqPorPista.kt`, `ReproductorNepantla`):
+
+- `AlmacenEq.eqDePista(context, contexto)` → `EqDePista(fuente, perfilId, nombre, texto)`; `hash` =
+  `MemoriaAdaptativo.hashPerfil(texto)` (el mismo que calcula Core). El contexto sale del
+  `MediaItem`: `contextoEqDe(mediaId, álbum, artista del álbum, artista, playlistOrigen)`; el álbum
+  con la misma clave que `Cancion.claveAlbumEq`.
+- Se calcula en el hilo del motor al arrancar una canción y al preparar la siguiente, con una caché
+  por contexto (`CacheEqPistas`) que se vacía cuando cambia `AlmacenEq.generacion()`.
+- `peticionConEq(peticion, eq, memoria)`: `eq` (objeto o `null`), `eq_perfil` = hash del perfil de
+  esa canción y, si hay, `eq_adaptativo_db` recordado para esa canción **con ese perfil**.
+- Si la base de los EQ no se puede leer, la canción va sin `eq` (el global de Core, como antes).
+
+**Generación y avisos** (`AlmacenEq`):
+
+- `generacion()` sube con cada cambio de `PerfilesEq` (crear, guardar, renombrar, duplicar, borrar)
+  y de `AsignacionesEqSql` (global, playlist, canción, álbum, renombrar y borrar playlist), ya
+  confirmado en la base.
+- `alCambiar(oyente)` / `quitarOyente(oyente)`: el oyente corre en el hilo que hizo el cambio (debe
+  ser rápido).
+
+**Edición en vivo**: con cada cambio el reproductor recalcula la canción que suena y la siguiente
+(junta los cambios seguidos: una vez, 60 ms después del último) y llama a `fijarEcualizadorPista`
+**solo si cambió el hash**. Un cambio de nivel o de nombre con el mismo contenido no toca el audio.
+Core cambia la actual con rampa o fundido y la siguiente empieza con lo nuevo (#4C).
+
+**Migración del EQ global temporal** (`migrarGlobalTemporal`, al abrir `nepantla_eq.db` por primera
+vez, antes de cualquier lectura). El texto de la pantalla temporal (`ecualizador_perfil_v1`) se
+guarda como perfil «Global» y se asigna como global:
+
+| Situación | Resultado |
+|---|---|
+| Ya hecha (marcada en `eq_migraciones`) | `YA_HECHA`: nada |
+| Sin texto guardado | `SIN_PERFIL` |
+| Ya hay un global asignado | `GLOBAL_YA_ASIGNADO`: no se toca |
+| Texto inválido | `INVALIDO` |
+| No existe «Global» | `CREADO` y asignado |
+| Existe «Global» con lo mismo | `EXISTENTE_IGUAL`: se asigna |
+| Existe «Global» distinto | `CREADO_COPIA`: «Global (copia)», asignado; el existente **no** se sobrescribe |
+
+Se marca en la misma transacción (en todos los casos): no se repite en cada arranque. Esquema de
+`nepantla_eq.db`: **v4** (`eq_migraciones`).
+
+**La pantalla temporal del EQ** (deslizadores y perfiles fijos del Laboratorio) edita el perfil
+**asignado como global** (si no hay, usa o crea «Global» y lo asigna; «Sin EQ» = sin global). Guarda
+solo el último de una serie de cambios seguidos. `AjustesAudio.reflejarEcualizadorGlobal(texto)`:
+el global cambió desde fuera (fila temporal); Core y la pantalla lo siguen sin reescribir la base.
+
+**Playlist renombrada o borrada** — `PlaylistsEnCola.renombrada(context, viejo, nuevo)` y
+`PlaylistsEnCola.borrada(context, nombre)` (hilo principal; los llaman Editar lista y Borrar
+listas):
+
+- Cola en memoria: `ReproductorNepantla.renombrarPlaylistEnCola(viejo, nuevo | null)`.
+- Cola guardada: `UPDATE cola SET playlist = …` (borrada: `NULL`, deja de venir de una playlist).
+- EQ de la playlist: `renombrarPlaylist` (se mueve con ella) o `borrarPlaylist` (se va).
+- Renombrar con EQ asignado no cambia lo que suena (mismo hash); borrar la playlist hace que la
+  canción caiga a canción, álbum o global, y se aplica en vivo.
+
+**Evento de la app `EQ_PISTA_APLICADO`** (diagnóstico, categoría `ECUALIZADOR`): por canción, al
+empezar a sonar (`motivo`: `INICIO` al arrancar, `FRONTERA` en el gapless) y al cambiar por una
+edición (`EDICION`). Datos: `nivel` (`PLAYLIST` | `CANCION` | `ALBUM` | `GLOBAL` | `NINGUNO`),
+`perfil` (nombre), `perfil_id`, `hash`, `token`, `playlist_origen`.
+
+**Fila temporal en Ajustes → Ecualizador** («EQ por canción (temporal)», desechable): muestra la
+canción que suena y qué EQ ganó; asigna o quita un perfil a la canción, a su álbum y a su playlist
+de origen (si viene de una) y elige el global. Botones para crear perfiles de prueba y para guardar
+el EQ de la pantalla temporal como un perfil nuevo. Se va con la interfaz definitiva.
+
+**Pruebas** (`EqPorPistaTest`): petición con `eq` y memoria del perfil de la canción, contexto desde
+el `MediaItem`, solo se manda a Core si cambia el hash, caché invalidada por la generación, avisos de
+cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist,
+migración idempotente (todos los casos de la tabla), esquema v3 → v4 y la pantalla temporal que
+edita el global.
+
+### #4D · Correcciones tras la prueba en el teléfono
+
+- **La consola dice el cambio**: el objeto `eq` (y el texto de `fijarEcualizadorPista`) lleva
+  `"nombre"` y `"nivel"` (`PLAYLIST` | `CANCION` | `ALBUM` | `GLOBAL`) como datos extra: Core los
+  muestra en sus eventos y no cambian el sonido ni el hash (`eq_perfil` es el del perfil sin ellos).
+  - `EQ_PISTA_FRONTERA`: «Ecualizador de la pista: «Rock» (playlist); cambia desde su primera
+    muestra | dentro de N frames | el mismo que sonaba».
+  - `EQ_PISTA_ACTUALIZADO`: «… cambiado en vivo: «Jazz» (canción) (la que suena: cambia ya… | la
+    siguiente: empieza con este)».
+  - **Nuevo `EQ_PISTA_EN_VIVO`**: cuando el hilo de decodificación ya aplicó el cambio («aplicado
+    ya, con rampa o fundido de 30 ms»), o lo dejó para la frontera de la pista.
+  - `EQ_PISTA_APLICADO` es de la app: va al diagnóstico de reproducción (solo con una captura
+    activa), no a la consola del motor.
+- **`fijarEcualizadorPista` con `perfil` null** (Java): `ARGUMENTO_INVALIDO`, sin cambiar nada.
+  «Sin EQ» es el texto `"null"` (`MotorNepantla.EQ_PISTA_SIN_EQ`); `""` es volver al global
+  (`EQ_PISTA_GLOBAL`). `respuestaEcualizador` con null: `ARGUMENTO_INVALIDO` (antes, curva plana).
+- **El EQ de una pista ya no se olvida**: se recuerdan 8 pistas, pero nunca se olvida la que suena,
+  la que se decodifica, las que están en el búfer ni la siguiente (aunque se prepare 10 veces).
+- **`fijarEcualizadorPista`** comprueba el token y guarda con el mismo candado.
+- **16 bits**: al apagar el EQ a mitad de una pista de 16 bits sale su dither (como su limitador):
+  el resto vuelve a ser 16 bits exacto. El EQ ya no cuenta al decidir si una pista de 16 bits es
+  exacta al configurarla (antes miraba el global y no el de la pista): el dither lo pone el
+  Nivelador en cuanto el EQ altera el audio.
+- **Eficiencia**: el EQ filtra en el mismo búfer de la cadena (sin copiar cada trozo; solo un
+  fundido guarda la señal de antes); el techo y el tope del preamp adaptativo son constantes; la
+  curva de respuesta calcula cada punto de cada banda una sola vez (mismo resultado bit a bit).

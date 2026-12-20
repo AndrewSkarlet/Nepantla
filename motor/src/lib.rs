@@ -424,6 +424,14 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeNivelMinimo
     protegido("nativeNivelMinimo", (), || registro().fijar_nivel_minimo(Nivel::desde_u8(nivel.clamp(0, 4) as u8)))
 }
 
+/// Un String de Java: None si es null o no se pudo leer
+fn texto_de_java(env: &mut JNIEnv, s: &JString) -> Option<String> {
+    if s.is_null() {
+        return None;
+    }
+    env.get_string(s).ok().map(|t| t.into())
+}
+
 /// Ecualizador v1: aplica el perfil (JSON v1, ver motor/ECUALIZADOR.md; vacío = sin ecualizador)
 /// a la cadena que suena y a las que vengan. Devuelve {"ok": true, "ecualizador": {…resumen}}
 /// o {"error": {"codigo", "mensaje"}} (con error no cambia nada).
@@ -433,6 +441,45 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcuali
     let texto = protegido("nativeFijarEcualizador",
         json!({"error": {"codigo": "ERROR_INTERNO", "mensaje": "El motor no pudo aplicar el perfil"}}).to_string(),
         || ecualizador::fijar_global(&perfil).to_string());
+    a_java(&mut env, texto)
+}
+
+/// 0.16.0 #2b: curva de respuesta de un perfil (solo análisis, ecualizador::curva_respuesta):
+/// `frecuencia` = la de salida (Hz), `puntos` = 2…2048 (0 = 256). JSON o {"error": …}.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeRespuestaEcualizador(
+    mut env: JNIEnv, _yo: JObject, perfil: JString, frecuencia: jint, puntos: jint,
+) -> jstring {
+    // #4D: un texto nulo (o ilegible) no es «sin perfil»: con error no se dibuja una curva plana
+    let Some(perfil) = texto_de_java(&mut env, &perfil) else {
+        return a_java(&mut env, error_json("ARGUMENTO_INVALIDO", "perfil: se esperaba un texto (\"\" = sin perfil), llegó null"));
+    };
+    let texto = protegido("nativeRespuestaEcualizador",
+        json!({"error": {"codigo": "ERROR_INTERNO", "mensaje": "El motor no pudo calcular la curva"}}).to_string(),
+        || ecualizador::curva_respuesta(&perfil, frecuencia.max(0) as u32, puntos.max(0) as usize).to_string());
+    a_java(&mut env, texto)
+}
+
+/// 0.16.0 #4B: cambia el ecualizador de una pista ya pedida (la actual o la siguiente) por su
+/// token. `perfil`: vacío = volver al global; `null` = sin ecualizador; objeto = perfil v1.
+/// `hash`: el que la app usa para la memoria del preamp adaptativo (vacío = el del texto).
+/// {"ok": true, "token", "eq": {…}} o {"error": {…}} (TOKEN_DESCONOCIDO, SIN_SESION o el del perfil).
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFijarEcualizadorPista(
+    mut env: JNIEnv, _yo: JObject, token: jlong, perfil: JString, hash: JString,
+) -> jstring {
+    // #4D: null NO es «volver al global» ni «sin EQ» (esos son "" y "null"): se rechaza sin cambiar nada
+    let Some(perfil) = texto_de_java(&mut env, &perfil) else {
+        return a_java(&mut env, error_json("ARGUMENTO_INVALIDO", "perfil: se esperaba un texto (\"\" = global, \"null\" = sin EQ, o un perfil v1), llegó null"));
+    };
+    // El hash es opcional: null = el del texto
+    let hash: String = texto_de_java(&mut env, &hash).unwrap_or_default();
+    let texto = protegido("nativeFijarEcualizadorPista",
+        json!({"error": {"codigo": "ERROR_INTERNO", "mensaje": "El motor no pudo cambiar el ecualizador de la pista"}}).to_string(),
+        || match sesion_actual() {
+            Some(s) => s.fijar_eq_pista(token.max(0) as u64, &perfil, Some(hash.as_str())).to_string(),
+            None => error_json("SIN_SESION", "No hay una sesión sonando"),
+        });
     a_java(&mut env, texto)
 }
 

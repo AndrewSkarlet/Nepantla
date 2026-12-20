@@ -437,6 +437,8 @@ fun PantallaBiblioteca(
         menuCancion = cancion
         listaDelMenu = lista
     }
+    // 0.16.0 #4A: la playlist (también las automáticas) desde la que se abrió el menú
+    var playlistDelMenu by remember { mutableStateOf<String?>(null) }
 
     // Canciones de lo seleccionado (álbumes completos o canciones sueltas), en orden
     fun cancionesSeleccionadas(): List<Cancion> {
@@ -568,7 +570,7 @@ fun PantallaBiblioteca(
                 acciones = acciones,
                 onAtras = { if (buscando) regresar() else subVista = VISTA_LISTAS },
                 onAnadirALista = { anadiendoALista = it },
-                onMantener = { abrirMenu(it, nombre.takeUnless { n -> n.startsWith(PREFIJO_AUTO) }) },
+                onMantener = { playlistDelMenu = nombre; abrirMenu(it, nombre.takeUnless { n -> n.startsWith(PREFIJO_AUTO) }) },
                 onRenombrada = { subVista = PREFIJO_LISTA + it }
             )
         }
@@ -702,8 +704,8 @@ fun PantallaBiblioteca(
                 cancion = cancion,
                 colecciones = colecciones,
                 listaActual = listaDelMenu,
-                acciones = acciones,
-                onCerrar = { menuCancion = null }
+                acciones = acciones.desdePlaylist(playlistDelMenu),
+                onCerrar = { menuCancion = null; playlistDelMenu = null }
             )
         }
     }

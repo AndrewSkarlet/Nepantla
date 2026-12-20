@@ -40,7 +40,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Duración inicial: la de los metadatos (MediaStore), para mostrar la posición antes de que
     // suene (cola restaurada, 0.14.0 #4). El motor la corrige en cuanto la lee.
-    private class Elemento(val item: MediaItem, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
+    // `item` cambia solo si se renombra o se borra su playlist de origen (#4D)
+    private class Elemento(var item: MediaItem, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
     }
 
@@ -162,16 +163,107 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         runCatching { AjustesAudio.planConAjustes(DetectorSalida.plan(context)) }.getOrNull()
 
     // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
-    // Con ecualizador, también el preamp adaptativo recordado para esta canción y este perfil.
-    private fun ganancia(el: Elemento): String {
-        val id = el.item.mediaId.toLongOrNull()
-        val peticion = Sonoridad.peticion(id, el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
-        val perfil = AjustesAudio.perfilEcualizador
-        if (id == null || perfil.isEmpty()) return peticion
-        val hash = MemoriaAdaptativo.hashPerfil(perfil)
-        val db = MemoriaAdaptativo.recordado(id, hash) ?: return peticion
-        MemoriaAdaptativo.usado(id, hash)
-        return MemoriaAdaptativo.conMemoria(peticion, db, hash)
+    // El ecualizador se agrega en hiloMotor (conEqDePista): lee la base de los EQ.
+    private fun ganancia(el: Elemento): String =
+        Sonoridad.peticion(el.item.mediaId.toLongOrNull(), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+
+    // ----- EQ por canción (0.16.0 #4D) -----
+    // El perfil efectivo de cada canción (playlist de origen > canción > álbum > global > ninguno)
+    // se calcula en hiloMotor al arrancar y al preparar la siguiente, con caché por contexto que
+    // se vacía al cambiar perfiles o asignaciones (generación de AlmacenEq).
+    private val cacheEq = CacheEqPistas(AlmacenEq::generacion) { AlmacenEq.eqDePista(context, it) }
+    // Lo que se mandó a Core por token (lo escribe hiloMotor; el hilo principal lo lee)
+    private val eqEnviado = java.util.concurrent.ConcurrentHashMap<Long, EqDePista>()
+    // Recalcular la actual y la siguiente tras un cambio. Los cambios seguidos (deslizadores de la
+    // pantalla temporal) se juntan: corre una vez, 60 ms después del último.
+    private val recalculoEq = Runnable { if (!liberado) recalcularEqAhora() }
+    private val oyenteEq: () -> Unit = { principal.post { recalcularEqEnVivo() } }
+
+    private fun recalcularEqEnVivo() {
+        principal.removeCallbacks(recalculoEq)
+        principal.postDelayed(recalculoEq, 60)
+    }
+
+    private fun contextoEq(item: MediaItem): ContextoEq {
+        val m = item.mediaMetadata
+        return contextoEqDe(item.mediaId, m.albumTitle?.toString(), m.albumArtist?.toString(), m.artist?.toString(), item.playlistOrigen)
+    }
+
+    // En hiloMotor. null si la base de los EQ no se pudo leer (entonces la pista va sin el campo
+    // `eq`: Core usa su global, como antes del #4)
+    private fun eqDe(item: MediaItem): EqDePista? =
+        runCatching { cacheEq.de(contextoEq(item)) }
+            .onFailure { android.util.Log.w("NepantlaEq", "No se pudo calcular el EQ de la pista", it) }
+            .getOrNull()
+
+    // En hiloMotor: la petición de la pista con su EQ y lo que se recuerda del preamp adaptativo
+    private fun conEqDePista(peticion: String, item: MediaItem, token: Long): String {
+        val eq = eqDe(item) ?: return peticion
+        eqEnviado[token] = eq
+        while (eqEnviado.size > 64) eqEnviado.keys.minOrNull()?.let { eqEnviado.remove(it) }
+        val id = item.mediaId.toLongOrNull()
+        val memoria = if (id != null && eq.hash != null) MemoriaAdaptativo.recordado(id, eq.hash) else null
+        if (memoria != null) MemoriaAdaptativo.usado(id!!, eq.hash!!)
+        return peticionConEq(peticion, eq, memoria)
+    }
+
+    // Diagnóstico: qué EQ suena en la pista y por qué nivel (al empezar, en la frontera o al editar)
+    private fun registrarEqAplicado(token: Long, motivo: String) {
+        val eq = eqEnviado[token] ?: return
+        val el = tokens[token] ?: return
+        DiagnosticoReproduccion.registrar("ECUALIZADOR", NivelDiag.INFO, "EQ_PISTA_APLICADO",
+            "«${el.item.mediaMetadata.title ?: el.item.mediaId}»: ${eq.descripcion()}",
+            if (motivo == "EDICION") OrigenDiag.USUARIO else OrigenDiag.AUTOMATICO,
+            eq.aJson().put("token", token).put("motivo", motivo).put("playlist_origen", el.item.playlistOrigen ?: org.json.JSONObject.NULL),
+            pista = el.item.mediaId)
+    }
+
+    // Cambiaron perfiles o asignaciones: la actual y la siguiente se recalculan; a Core solo va
+    // lo que cambia el sonido (otro hash). La actual cambia ya (rampa o fundido de Core); la
+    // siguiente empieza con lo nuevo.
+    private fun recalcularEqAhora() {
+        if (sesionPropia < 0) return
+        val sesion = sesionPropia
+        val actual = tokenActual
+        // Los elementos se leen aquí, en el hilo principal (con el origen ya renombrado)
+        val pistas = listOfNotNull(actual.takeIf { it > 0 }, siguientePedido?.first)
+            .distinct().mapNotNull { t -> tokens[t]?.let { t to it.item } }
+        if (pistas.isEmpty()) return
+        enHiloMotor {
+            if (sesionEnMotor != sesion) return@enHiloMotor
+            for ((token, item) in pistas) {
+                val nuevo = eqDe(item) ?: continue
+                if (!cambiaElSonido(eqEnviado[token], nuevo)) { eqEnviado[token] = nuevo; continue }
+                val r = MotorNepantla.fijarEcualizadorPista(token, nuevo.textoMotor, nuevo.hash ?: "")
+                if (r?.optBoolean("ok") == true) {
+                    eqEnviado[token] = nuevo
+                    if (token == actual) principal.post { if (!liberado) registrarEqAplicado(token, "EDICION") }
+                }
+            }
+        }
+    }
+
+    // 0.16.0 #4D: la playlist `viejo` se renombró (`nuevo`) o se borró (null): las canciones de la
+    // cola que venían de ella la siguen (o dejan de venir de una playlist). Hilo principal.
+    internal fun renombrarPlaylistEnCola(viejo: String, nuevo: String?) {
+        var cambio = false
+        for (el in lista) {
+            if (el.item.playlistOrigen != viejo) continue
+            el.item = conPlaylistOrigen(el.item, nuevo)
+            cambio = true
+        }
+        if (cambio) {
+            invalidateState()
+            // La actual y la siguiente con su origen nuevo (si el EQ de la playlist se movió con
+            // ella, el hash es el mismo y Core no cambia nada)
+            recalcularEqEnVivo()
+        }
+    }
+
+    // La canción que suena y su EQ (para la fila temporal de Ajustes). Hilo principal.
+    internal fun eqDeLaActual(): Pair<MediaItem, EqDePista?>? {
+        val el = lista.getOrNull(indice) ?: return null
+        return el.item to eqEnviado[tokenActual]?.takeIf { tokens[tokenActual] === el }
     }
 
     // Core bajó el preamp de una pista porque pasaba del techo: se recuerda para la próxima vez
@@ -341,6 +433,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarRemuestreo = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_REMUESTREO") } }
         // 0.15.0 #6: bits y frecuencia de salida (Avanzado) cambian el plan: se reabre con el nuevo
         AjustesAudio.alCambiarSalida = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_SALIDA") } }
+        // 0.16.0 #4D: perfiles o asignaciones de EQ cambiaron: la actual y la siguiente se recalculan
+        AlmacenEq.alCambiar(oyenteEq)
+        activo = java.lang.ref.WeakReference(this)
+    }
+
+    companion object {
+        // El reproductor vivo (el del servicio), para renombrar playlists en la cola y la fila
+        // temporal del EQ en Ajustes. Solo hilo principal.
+        @Volatile internal var activo: java.lang.ref.WeakReference<ReproductorNepantla>? = null
     }
 
     // En el hilo principal, con el estado que trajo el hilo de sondeo
@@ -441,6 +542,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         )
         indice = i
         terminado = false
+        registrarEqAplicado(token, "FRONTERA")
     }
 
     // Pide al motor la pista que sigue (o cancela la pedida si la cola cambió)
@@ -466,10 +568,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         tokenSiguienteVigente = token
         val sesion = sesionPropia
         val gan = ganancia(esperado)
-        // Abrir el archivo (ContentResolver) y pasárselo a Core, en hiloMotor
+        val item = esperado.item
+        // Abrir el archivo (ContentResolver) y pasárselo a Core, en hiloMotor (con su EQ, #4D)
         enHiloMotor {
             if (tokenSiguienteVigente != token || sesionEnMotor != sesion) return@enHiloMotor
-            val error = MotorNepantla.prepararSiguiente(context, uri, token, gan) ?: return@enHiloMotor
+            val error = MotorNepantla.prepararSiguiente(context, uri, token, conEqDePista(gan, item, token)) ?: return@enHiloMotor
             principal.post {
                 if (liberado || siguientePedido?.first != token) return@post
                 siguientePedido = null
@@ -839,13 +942,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         actualizarWakeLock()
         val remuestreo = configRemuestreo()
         val gan = ganancia(el)
+        val item = el.item
         val pausada = !playWhenReady
         val plan = enCache?.aJson() ?: MotorNepantla.PLAN_PENDIENTE
         enHiloMotor {
             // Con saltos rápidos solo arranca la última pedida (las de en medio ni se abren)
             if (ordenMotor.get() != orden) return@enHiloMotor
             val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO,
-                remuestreo = remuestreo, token = token, plan = plan, ganancia = gan, fundidoEntrada = fundidoEntrada && !pausada)
+                remuestreo = remuestreo, token = token, plan = plan, ganancia = conEqDePista(gan, item, token),
+                fundidoEntrada = fundidoEntrada && !pausada)
             val sesion = if (error == null) MotorNepantla.ultimaSesion else -1L
             sesionEnMotor = sesion
             if (error == null) {
@@ -890,6 +995,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         tokenActual = token
         sesionPropia = sesion
+        registrarEqAplicado(token, "INICIO")
+        // Un cambio de EQ mientras arrancaba no se recalculó (sin sesión): se revisa ahora (si
+        // nada cambió, la caché responde y no se manda nada)
+        recalcularEqEnVivo()
         // Recién abierta: el motor inicializa y llena el búfer hasta el primer sondeo
         estadoMotor = "INICIALIZANDO"
         actualizarWakeLock()
@@ -1018,7 +1127,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val posOriginal = posicionesOriginales(lista.size, ordenOriginal)
         return lista.mapIndexed { i, e ->
             val id = e.item.mediaId.toLongOrNull() ?: 0L
-            FilaCola(id, if (id < 0) e.item.localConfiguration?.uri?.toString() else null, posOriginal[i])
+            FilaCola(id, if (id < 0) e.item.localConfiguration?.uri?.toString() else null, posOriginal[i], e.item.playlistOrigen)
         }
     }
 
@@ -1213,6 +1322,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarGanancia = null
         AjustesAudio.alCambiarRemuestreo = null
         AjustesAudio.alCambiarSalida = null
+        AlmacenEq.quitarOyente(oyenteEq)
+        principal.removeCallbacks(recalculoEq)
+        if (activo?.get() === this) activo = null
         principal.removeCallbacks(reaplicarAgrupado)
         hiloPlan.shutdown()
         Sonoridad.cancelar()

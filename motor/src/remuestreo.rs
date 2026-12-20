@@ -125,6 +125,10 @@ pub trait Convertidor: Send {
     fn vaciar(&mut self, salida: &mut Vec<f64>) -> Result<(), String>;
     /// Retardo del filtro, en frames de salida (si se conoce)
     fn retardo_frames(&self) -> Option<f64>;
+    /// 0.16.0 #4C: frames de salida que todavía corresponden a la entrada ya recibida (lo que
+    /// sigue dentro del filtro y del búfer de entrada): round(entrada · razón) − salida entregada.
+    /// Al seguir con el mismo remuestreador en la pista siguiente, es dónde empieza esa pista.
+    fn pendientes_salida(&self) -> u64;
     fn motor(&self) -> String;
 }
 
@@ -199,6 +203,8 @@ mod soxr {
         razon: f64,
         motor: String,
         temporal: Vec<f64>,
+        entrada_total: u64,
+        salida_total: u64,
     }
 
     // El puntero solo lo usa el hilo de la sesión
@@ -229,7 +235,7 @@ mod soxr {
             if let Some(e) = texto(error) { return Err(format!("libsoxr: {e}")); }
             if s.is_null() { return Err("libsoxr no creó el convertidor".into()); }
             let motor = texto(unsafe { soxr_engine(s) }).unwrap_or_default();
-            Ok(Self { s, razon: salida as f64 / entrada as f64, motor, temporal: Vec::new() })
+            Ok(Self { s, razon: salida as f64 / entrada as f64, motor, temporal: Vec::new(), entrada_total: 0, salida_total: 0 })
         }
 
         fn correr(&mut self, entrada: Option<&[f64]>, salida: &mut Vec<f64>) -> Result<(), String> {
@@ -249,6 +255,8 @@ mod soxr {
                 };
                 if let Some(e) = texto(err) { return Err(format!("libsoxr: {e}")); }
                 salida.extend_from_slice(&self.temporal[..odone * CANALES]);
+                self.salida_total += odone as u64;
+                self.entrada_total += idone as u64;
                 pos += idone;
                 let termino = match entrada { Some(_) => pos >= frames_in && odone < cap, None => odone == 0 };
                 if termino { return Ok(()); }
@@ -264,6 +272,9 @@ mod soxr {
             self.correr(None, salida)
         }
         fn retardo_frames(&self) -> Option<f64> { Some(unsafe { soxr_delay(self.s) }) }
+        fn pendientes_salida(&self) -> u64 {
+            ((self.entrada_total as f64 * self.razon).round() as u64).saturating_sub(self.salida_total)
+        }
         fn motor(&self) -> String { format!("libsoxr 0.1.3 ({})", self.motor) }
     }
 
@@ -391,6 +402,9 @@ mod rubato_conv {
         }
 
         fn retardo_frames(&self) -> Option<f64> { Some(self.r.output_delay() as f64) }
+        fn pendientes_salida(&self) -> u64 {
+            ((self.entrada_total as f64 * self.razon).round() as u64).saturating_sub(self.salida_total)
+        }
         fn motor(&self) -> String { self.nombre.into() }
     }
 }

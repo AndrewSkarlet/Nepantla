@@ -1,0 +1,12 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PICO",
+    "q": 1
+   }
+  ]
+ }
+}

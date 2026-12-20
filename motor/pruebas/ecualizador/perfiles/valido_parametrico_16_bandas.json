@@ -1,0 +1,104 @@
+{
+ "version": 1,
+ "modo": "PARAMETRICO",
+ "parametrico": {
+  "bandas": [
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 20.0,
+    "q": 0.7,
+    "ganancia_db": -2
+   },
+   {
+    "tipo": "SHELF_BAJO",
+    "frecuencia_hz": 30.0,
+    "q": 0.7,
+    "ganancia_db": -1
+   },
+   {
+    "tipo": "SHELF_ALTO",
+    "frecuencia_hz": 45.0,
+    "q": 0.7,
+    "ganancia_db": 0
+   },
+   {
+    "tipo": "PASO_BAJO",
+    "frecuencia_hz": 67.5,
+    "q": 0.7,
+    "ganancia_db": 1
+   },
+   {
+    "tipo": "PASO_ALTO",
+    "frecuencia_hz": 101.25,
+    "q": 0.7,
+    "ganancia_db": 2
+   },
+   {
+    "tipo": "PASO_BANDA",
+    "frecuencia_hz": 151.875,
+    "q": 0.7,
+    "ganancia_db": -2
+   },
+   {
+    "tipo": "NOTCH",
+    "frecuencia_hz": 227.8125,
+    "q": 0.7,
+    "ganancia_db": -1
+   },
+   {
+    "tipo": "PASO_TODO",
+    "frecuencia_hz": 341.71875,
+    "q": 0.7,
+    "ganancia_db": 0
+   },
+   {
+    "tipo": "PICO",
+    "frecuencia_hz": 512.578125,
+    "q": 0.7,
+    "ganancia_db": 1
+   },
+   {
+    "tipo": "SHELF_BAJO",
+    "frecuencia_hz": 768.8671875,
+    "q": 0.7,
+    "ganancia_db": 2
+   },
+   {
+    "tipo": "SHELF_ALTO",
+    "frecuencia_hz": 1153.30078125,
+    "q": 0.7,
+    "ganancia_db": -2
+   },
+   {
+    "tipo": "PASO_BAJO",
+    "frecuencia_hz": 1729.951171875,
+    "q": 0.7,
+    "ganancia_db": -1
+   },
+   {
+    "tipo": "PASO_ALTO",
+    "frecuencia_hz": 2594.9267578125,
+    "q": 0.7,
+    "ganancia_db": 0
+   },
+   {
+    "tipo": "PASO_BANDA",
+    "frecuencia_hz": 3892.39013671875,
+    "q": 0.7,
+    "ganancia_db": 1
+   },
+   {
+    "tipo": "NOTCH",
+    "frecuencia_hz": 5838.585205078125,
+    "q": 0.7,
+    "ganancia_db": 2
+   },
+   {
+    "tipo": "PASO_TODO",
+    "frecuencia_hz": 8757.877807617188,
+    "q": 0.7,
+    "ganancia_db": -2
+   }
+  ]
+ }
+}
