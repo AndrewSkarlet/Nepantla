@@ -972,3 +972,30 @@ el `MediaItem`, solo se manda a Core si cambia el hash, caché invalidada por la
 cada cambio, playlist renombrada (mismo hash) y borrada, cola guardada que sigue a la playlist,
 migración idempotente (todos los casos de la tabla), esquema v3 → v4 y la pantalla temporal que
 edita el global.
+
+### #4D · Correcciones tras la prueba en el teléfono
+
+- **La consola dice el cambio**: el objeto `eq` (y el texto de `fijarEcualizadorPista`) lleva
+  `"nombre"` y `"nivel"` (`PLAYLIST` | `CANCION` | `ALBUM` | `GLOBAL`) como datos extra: Core los
+  muestra en sus eventos y no cambian el sonido ni el hash (`eq_perfil` es el del perfil sin ellos).
+  - `EQ_PISTA_FRONTERA`: «Ecualizador de la pista: «Rock» (playlist); cambia desde su primera
+    muestra | dentro de N frames | el mismo que sonaba».
+  - `EQ_PISTA_ACTUALIZADO`: «… cambiado en vivo: «Jazz» (canción) (la que suena: cambia ya… | la
+    siguiente: empieza con este)».
+  - **Nuevo `EQ_PISTA_EN_VIVO`**: cuando el hilo de decodificación ya aplicó el cambio («aplicado
+    ya, con rampa o fundido de 30 ms»), o lo dejó para la frontera de la pista.
+  - `EQ_PISTA_APLICADO` es de la app: va al diagnóstico de reproducción (solo con una captura
+    activa), no a la consola del motor.
+- **`fijarEcualizadorPista` con `perfil` null** (Java): `ARGUMENTO_INVALIDO`, sin cambiar nada.
+  «Sin EQ» es el texto `"null"` (`MotorNepantla.EQ_PISTA_SIN_EQ`); `""` es volver al global
+  (`EQ_PISTA_GLOBAL`). `respuestaEcualizador` con null: `ARGUMENTO_INVALIDO` (antes, curva plana).
+- **El EQ de una pista ya no se olvida**: se recuerdan 8 pistas, pero nunca se olvida la que suena,
+  la que se decodifica, las que están en el búfer ni la siguiente (aunque se prepare 10 veces).
+- **`fijarEcualizadorPista`** comprueba el token y guarda con el mismo candado.
+- **16 bits**: al apagar el EQ a mitad de una pista de 16 bits sale su dither (como su limitador):
+  el resto vuelve a ser 16 bits exacto. El EQ ya no cuenta al decidir si una pista de 16 bits es
+  exacta al configurarla (antes miraba el global y no el de la pista): el dither lo pone el
+  Nivelador en cuanto el EQ altera el audio.
+- **Eficiencia**: el EQ filtra en el mismo búfer de la cadena (sin copiar cada trozo; solo un
+  fundido guarda la señal de antes); el techo y el tope del preamp adaptativo son constantes; la
+  curva de respuesta calcula cada punto de cada banda una sola vez (mismo resultado bit a bit).

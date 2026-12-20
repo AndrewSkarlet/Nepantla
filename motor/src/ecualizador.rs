@@ -437,8 +437,10 @@ pub enum EqPista {
     Global,
     /// `eq: null`: esta pista sin ecualizador
     Ninguno,
-    /// Un perfil v1. `hash`: el de la app (`eq_perfil`) o, si no lo mandó, el del texto del perfil
-    Perfil { perfil: Arc<Perfil>, texto: String, hash: String },
+    /// Un perfil v1. `hash`: el de la app (`eq_perfil`) o, si no lo mandó, el del texto del perfil.
+    /// `nombre` y `nivel` (#4D): datos extra del objeto (`"nombre"`, `"nivel"`) para los eventos;
+    /// no cambian el sonido.
+    Perfil { perfil: Arc<Perfil>, texto: String, hash: String, nombre: Option<String>, nivel: Option<String> },
     /// El perfil no es válido: la pista suena SIN ecualizador (nunca falla la pista)
     Invalido { codigo: &'static str, mensaje: String },
 }
@@ -476,7 +478,8 @@ impl EqPista {
             Ok(Some(perfil)) => {
                 let hash = hash_app.filter(|h| !h.is_empty()).map(str::to_string)
                     .unwrap_or_else(|| texto_hash(hash_perfil(&texto)));
-                EqPista::Perfil { perfil: Arc::new(perfil), texto, hash }
+                let extra = |k: &str| v.get(k).and_then(Value::as_str).map(|t| t.chars().take(80).collect::<String>());
+                EqPista::Perfil { perfil: Arc::new(perfil), texto, hash, nombre: extra("nombre"), nivel: extra("nivel") }
             }
             Ok(None) => EqPista::Ninguno,
             Err(e) => EqPista::Invalido { codigo: e.codigo, mensaje: e.mensaje },
@@ -501,15 +504,43 @@ impl EqPista {
         }
     }
 
+    /// Para los mensajes de los eventos: «Rock» (playlist), sin ecualizador, el global…
+    pub fn descripcion(&self) -> String {
+        match self {
+            EqPista::Global => "el global".into(),
+            EqPista::Ninguno => "sin ecualizador".into(),
+            EqPista::Invalido { codigo, .. } => format!("inválido ({codigo}): sin ecualizador"),
+            EqPista::Perfil { nombre, nivel, hash, .. } => {
+                let n = nombre.as_ref().map(|n| format!("«{n}»")).unwrap_or_else(|| format!("perfil {hash}"));
+                match nivel.as_deref().map(nombre_nivel) {
+                    Some(nv) => format!("{n} ({nv})"),
+                    None => n,
+                }
+            }
+        }
+    }
+
     pub fn a_json(&self) -> Value {
         match self {
-            EqPista::Perfil { perfil, hash, .. } => json!({
+            EqPista::Perfil { perfil, hash, nombre, nivel, .. } => json!({
                 "estado": self.estado(), "hash": hash, "activo": perfil.activo, "plano": perfil.plano(),
-                "modo": perfil.modo, "bandas": perfil.bandas.len(),
+                "modo": perfil.modo, "bandas": perfil.bandas.len(), "nombre": nombre, "nivel": nivel,
             }),
             EqPista::Invalido { codigo, mensaje } => json!({"estado": self.estado(), "error": {"codigo": codigo, "mensaje": mensaje}}),
             _ => json!({"estado": self.estado()}),
         }
+    }
+}
+
+/// El nivel de la precedencia que manda la app, en palabras
+fn nombre_nivel(nivel: &str) -> &str {
+    match nivel {
+        "PLAYLIST" => "playlist",
+        "CANCION" => "canción",
+        "ALBUM" => "álbum",
+        "GLOBAL" => "global",
+        "NINGUNO" => "ninguno",
+        otro => otro,
     }
 }
 
@@ -534,12 +565,15 @@ pub fn curva_respuesta(texto: &str, fs: u32, puntos: usize) -> Value {
     let frecuencias: Vec<f64> = (0..n).map(|i| (lo + (hi - lo) * i as f64 / (n - 1) as f64).exp()).collect();
     let bandas: &[Banda] = perfil.as_ref().map(|p| p.bandas.as_slice()).unwrap_or(&[]);
     let coefs: Vec<Coef> = bandas.iter().map(|b| Coef::de(b, fs)).collect();
-    let por_banda: Vec<Vec<f64>> = coefs.iter()
-        .map(|c| frecuencias.iter().map(|&f| redondear(a_db(c.magnitud(f, fs)))).collect())
+    // Cada punto de cada banda una sola vez; la suma sale de ahí (en el mismo orden que antes:
+    // el resultado es el mismo bit a bit) y por banda va redondeado
+    let crudo: Vec<Vec<f64>> = coefs.iter()
+        .map(|c| frecuencias.iter().map(|&f| a_db(c.magnitud(f, fs))).collect())
         .collect();
-    let suma: Vec<f64> = frecuencias.iter()
-        .map(|&f| coefs.iter().map(|c| a_db(c.magnitud(f, fs))).sum::<f64>())
+    let suma: Vec<f64> = (0..frecuencias.len())
+        .map(|i| crudo.iter().map(|b| b[i]).sum::<f64>())
         .collect();
+    let por_banda: Vec<Vec<f64>> = crudo.iter().map(|b| b.iter().map(|d| redondear(*d)).collect()).collect();
     let suena = perfil.as_ref().is_some_and(|p| !p.plano());
     let preamp = perfil.as_ref().map(|p| p.preamp_db(fs)).unwrap_or(0.0);
     json!({
@@ -876,7 +910,17 @@ pub struct Ecualizador {
     diferido: Option<CambioPista>,
     /// Ya pasó audio por aquí (antes, un perfil se aplica de una, como al crear el ecualizador)
     procesado: bool,
-    combinado: Vec<f64>,
+}
+
+/// Qué hizo un cambio en vivo (actualizar_pista)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Actualizacion {
+    /// Lo mismo que suena: nada que hacer
+    Igual,
+    /// Se aplicó ya (rampa o fundido)
+    Aplicada,
+    /// La frontera de la pista aún no llega: reemplaza lo que va a empezar en ella
+    Programada,
 }
 
 /// Lo que pide una pista: el objetivo (None = global), su hash y la memoria del preamp adaptativo
@@ -950,7 +994,7 @@ impl Ecualizador {
         ULTIMA_FRECUENCIA.store(fs as u64, Relaxed);
         let (generacion, perfil) = fuente.leer();
         let mut e = Self { fs: fs as f64, canales, fuente, generacion, actual: None, perfil: None, pedido: perfil.clone(), fundido: None, pendiente: None, salida: Vec::new(), otra: Vec::new(), cambio: true,
-            pista: None, hash_pista: None, diferido: None, procesado: false, combinado: Vec::new(),
+            pista: None, hash_pista: None, diferido: None, procesado: false,
             adaptativo: Rampa::UNO, adaptativo_origen: "NINGUNO" };
         let objetivo = perfil.filter(|p| !p.plano());
         e.actual = objetivo.as_ref().map(|p| Cadena::nueva(p, e.fs, canales));
@@ -1145,22 +1189,23 @@ impl Ecualizador {
     /// La app cambió el EQ de la pista que se decodifica (nativeFijarEcualizadorPista): si hay un
     /// cambio programado (la frontera aún no llega) se reemplaza; si no, se aplica ya con rampa o
     /// fundido. No toca la memoria del preamp adaptativo (es la misma pista).
-    pub fn actualizar_pista(&mut self, objetivo: Option<Option<Arc<Perfil>>>, hash: Option<String>) {
+    pub fn actualizar_pista(&mut self, objetivo: Option<Option<Arc<Perfil>>>, hash: Option<String>) -> Actualizacion {
         if let Some(d) = self.diferido.as_mut() {
             d.objetivo = objetivo;
             d.hash = hash;
-            return;
+            return Actualizacion::Programada;
         }
         if self.mismo(&objetivo) {
             self.pista = objetivo;
             self.hash_pista = hash;
-            return;
+            return Actualizacion::Igual;
         }
         let perfil = self.perfil_de(&objetivo);
         self.pista = objetivo;
         self.hash_pista = hash;
         self.fijar(perfil);
         self.cambio = true;
+        Actualizacion::Aplicada
     }
 
     /// Recién creado: todavía no pasó audio por él
@@ -1201,10 +1246,22 @@ impl Ecualizador {
         self.procesar_con_marca(datos).0
     }
 
-    /// Como `procesar`, y además si este trozo se alteró (false = salió tal cual). Con un cambio
-    /// de pista programado dentro de este trozo, se parte justo ahí: lo de antes con el perfil
-    /// de la pista anterior y lo de después con el nuevo (rampa o fundido desde esa muestra).
+    /// Como `procesar`, y además si este trozo se alteró (false = salió tal cual). Copia el trozo
+    /// (para quien solo tiene una referencia); la cadena usa `procesar_en`, sin copiar.
     pub fn procesar_con_marca<'a>(&'a mut self, datos: &'a [f64]) -> (&'a [f64], bool) {
+        let mut salida = std::mem::take(&mut self.salida);
+        salida.clear();
+        salida.extend_from_slice(datos);
+        let alterado = self.procesar_en(&mut salida);
+        self.salida = salida;
+        if alterado { (&self.salida, true) } else { (datos, false) }
+    }
+
+    /// Filtra en el lugar (0.16.0 #4D: sin copiar el trozo; solo un fundido necesita la señal de
+    /// antes). true si se alteró. Con un cambio de pista programado dentro de este trozo, se parte
+    /// justo ahí: lo de antes con el perfil de la pista anterior y lo de después con el nuevo
+    /// (rampa o fundido desde esa muestra).
+    pub fn procesar_en(&mut self, datos: &mut [f64]) -> bool {
         let frames = datos.len() / self.canales.max(1);
         let Some(faltan) = self.diferido.as_ref().map(|d| d.frames) else {
             return self.procesar_trozo(datos);
@@ -1215,43 +1272,35 @@ impl Ecualizador {
             return self.procesar_trozo(datos);
         }
         // La frontera cae en este trozo (o justo al final): se parte ahí
-        let corte = faltan * self.canales;
-        let mut combinado = std::mem::take(&mut self.combinado);
-        combinado.clear();
-        let (antes, m1) = self.procesar_trozo(&datos[..corte]);
-        combinado.extend_from_slice(antes);
+        let (antes, despues) = datos.split_at_mut(faltan * self.canales);
+        let m1 = self.procesar_trozo(antes);
         if let Some(d) = self.diferido.take() { self.aplicar(d); }
-        let mut m2 = false;
-        if corte < datos.len() {
-            let (despues, m) = self.procesar_trozo(&datos[corte..]);
-            combinado.extend_from_slice(despues);
-            m2 = m;
-        }
-        self.combinado = combinado;
-        (&self.combinado, m1 || m2)
+        let m2 = !despues.is_empty() && self.procesar_trozo(despues);
+        m1 || m2
     }
 
-    fn procesar_trozo<'a>(&'a mut self, datos: &'a [f64]) -> (&'a [f64], bool) {
+    fn procesar_trozo(&mut self, datos: &mut [f64]) -> bool {
         if !datos.is_empty() {
             self.procesado = true;
         }
         self.revisar();
         if !self.altera() {
-            return (datos, false);
+            return false;
         }
-        self.salida.clear();
-        self.salida.extend_from_slice(datos);
-        if let Some(c) = self.actual.as_mut() {
-            c.procesar(&mut self.salida);
-        }
-        if let Some(f) = self.fundido.as_mut() {
+        // Un fundido mezcla con la cadena anterior: necesita la señal sin filtrar
+        if self.fundido.is_some() {
             self.otra.clear();
             self.otra.extend_from_slice(datos);
+        }
+        if let Some(c) = self.actual.as_mut() {
+            c.procesar(datos);
+        }
+        if let Some(f) = self.fundido.as_mut() {
             if let Origen::Cadena(c) = &mut f.desde {
                 c.procesar(&mut self.otra);
             }
             // Cruce lineal (las dos ramas vienen de la misma señal: sin bache de nivel)
-            for (k, (nuevo, viejo)) in self.salida.chunks_mut(self.canales).zip(self.otra.chunks(self.canales)).enumerate() {
+            for (k, (nuevo, viejo)) in datos.chunks_mut(self.canales).zip(self.otra.chunks(self.canales)).enumerate() {
                 let t = ((f.pos + k + 1) as f64 / f.largo as f64).min(1.0);
                 for (n, v) in nuevo.iter_mut().zip(viejo) {
                     *n = v + (*n - v) * t;
@@ -1265,24 +1314,24 @@ impl Ecualizador {
                 }
             }
         }
-        self.adaptar();
-        (&self.salida, true)
+        self.adaptar(datos);
+        true
     }
 
     /// Preamp adaptativo: mide el pico de lo que salió del EQ (antes de esta ganancia) y, si
     /// pasa del techo del limitador, baja el objetivo lo justo; luego aplica la rampa
-    fn adaptar(&mut self) {
+    fn adaptar(&mut self, datos: &mut [f64]) {
         let automatico = self.perfil.as_ref().is_some_and(|p| p.preamp == Preamp::Automatico);
         if automatico {
-            let techo = 10f64.powf(crate::limitador::TECHO_DBFS / 20.0);
-            let tope = 10f64.powf(ADAPTATIVO_TOPE_DB / 20.0);
-            let pico = self.salida.iter().fold(0f64, |m, x| m.max(x.abs()));
+            // Constantes (antes: dos powf por trozo)
+            let (techo, tope) = (*TECHO_LINEAL, *TOPE_ADAPTATIVO_LINEAL);
+            let pico = datos.iter().fold(0f64, |m, x| m.max(x.abs()));
             let necesario = if pico > 0.0 { (techo / pico).max(tope) } else { 1.0 };
             if necesario < self.adaptativo.hacia - 1e-12 {
                 // La rampa termina ANTES de la primera muestra que pasaría con la ganancia de
                 // ahora (el trozo entero está a la vista): nada de él llega al limitador sobre el techo
                 let ahora = self.adaptativo.actual().max(self.adaptativo.hacia);
-                let primero = self.salida.chunks(self.canales)
+                let primero = datos.chunks(self.canales)
                     .position(|f| f.iter().any(|x| x.abs() * ahora > techo))
                     .unwrap_or(0);
                 let largo = self.largo_rampa();
@@ -1295,14 +1344,18 @@ impl Ecualizador {
             return;
         }
         let r = self.adaptativo;
-        for (k, frame) in self.salida.chunks_mut(self.canales).enumerate() {
+        for (k, frame) in datos.chunks_mut(self.canales).enumerate() {
             let g = r.en(r.pos + k);
             frame.iter_mut().for_each(|x| *x *= g);
         }
-        let frames = self.salida.len() / self.canales;
+        let frames = datos.len() / self.canales;
         self.adaptativo.pos = (r.pos + frames).min(r.inicio + r.largo);
     }
 }
+
+/// Techo del limitador y tope del preamp adaptativo, lineales (se calculan una vez)
+static TECHO_LINEAL: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 10f64.powf(crate::limitador::TECHO_DBFS / 20.0));
+static TOPE_ADAPTATIVO_LINEAL: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 10f64.powf(ADAPTATIVO_TOPE_DB / 20.0));
 
 #[cfg(test)]
 mod pruebas {
@@ -1327,6 +1380,13 @@ mod pruebas {
         let i = f.iter().position(|x| (*x - 1000.0).abs() / 1000.0 < 0.03).unwrap();
         assert!((bandas[i] - respuesta_db(&p.bandas, 48_000.0, f[i])).abs() < 0.01);
         assert!(bandas[i] > 5.5);
+        // Cada punto, exactamente la respuesta que suena (calculada una sola vez por banda), en las
+        // frecuencias sin redondear
+        let (lo, hi) = (FRECUENCIA_MIN_HZ.ln(), FRECUENCIA_MAX_HZ.min(48_000.0 * 0.49).ln());
+        for k in 0..129 {
+            let fk = (lo + (hi - lo) * k as f64 / 128.0).exp();
+            assert_eq!(bandas[k], redondear(respuesta_db(&p.bandas, 48_000.0, fk)), "punto {k}");
+        }
         assert!(bandas[0] < -3.0, "el paso alto corta en 20 Hz: {}", bandas[0]);
         // Preamp automático: −pico; lo que suena nunca pasa de 0 dB
         assert!((c["preamp_db"].as_f64().unwrap() + c["pico_db"].as_f64().unwrap()).abs() < 0.01);

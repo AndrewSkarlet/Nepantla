@@ -72,6 +72,9 @@ pub mod codigo {
     pub const EQ_PISTA_ACTUALIZADO: &str = "EQ_PISTA_ACTUALIZADO";
     /// 0.16.0 #4C: el ecualizador de una pista en su frontera (si cambia y dónde)
     pub const EQ_PISTA_FRONTERA: &str = "EQ_PISTA_FRONTERA";
+    /// 0.16.0 #4D: un cambio en vivo del EQ de la pista que se decodifica ya se aplicó (o quedó
+    /// para su frontera)
+    pub const EQ_PISTA_EN_VIVO: &str = "EQ_PISTA_EN_VIVO";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
     /// Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (bloque 5a)
     pub const DOWNMIX_MULTICANAL: &str = "DOWNMIX_MULTICANAL";

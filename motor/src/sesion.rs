@@ -328,6 +328,17 @@ pub struct Sesion {
     eq_pistas_vista: AtomicU64,
 }
 
+/// 0.16.0 #4D: guarda el EQ de una pista y olvida los más viejos pasando de EQ_PISTAS_MAX, pero
+/// nunca los de `vivos` (la que suena, la que se decodifica, el búfer y la siguiente) ni el que
+/// se acaba de guardar
+fn insertar_eq_pista(m: &mut std::collections::BTreeMap<u64, crate::ecualizador::EqPista>, token: u64, eq: crate::ecualizador::EqPista, vivos: &[u64]) {
+    m.insert(token, eq);
+    while m.len() > EQ_PISTAS_MAX {
+        let Some(viejo) = m.keys().copied().find(|t| *t != token && !vivos.contains(t)) else { break };
+        m.remove(&viejo);
+    }
+}
+
 /// Pistas cuyo ecualizador se recuerda (la que suena, la que se decodifica, la siguiente y algo de margen)
 const EQ_PISTAS_MAX: usize = 8;
 
@@ -495,21 +506,42 @@ impl Sesion {
     }
 
     fn guardar_eq_pista(&self, token: u64, eq: crate::ecualizador::EqPista, actualizacion: bool) {
-        if let crate::ecualizador::EqPista::Invalido { codigo: c, mensaje } = &eq {
+        let vivos = self.tokens_vivos();
+        if let Ok(mut m) = self.eq_pistas.lock() {
+            insertar_eq_pista(&mut m, token, eq.clone(), &vivos);
+        }
+        self.avisar_eq_pista(token, &eq, actualizacion);
+    }
+
+    /// 0.16.0 #4D: las pistas cuyo ecualizador no se puede olvidar: la que suena, la que se
+    /// decodifica, las que ya están en el búfer sin oírse y la siguiente (preparando o lista)
+    fn tokens_vivos(&self) -> Vec<u64> {
+        let mut v = vec![self.token_actual.load(Relaxed), self.token_decodificando.load(Relaxed)];
+        if let Ok(sig) = self.siguiente.lock() {
+            match &*sig {
+                Siguiente::Preparando { token } => v.push(*token),
+                Siguiente::Lista(p) => v.push(p.token),
+                _ => {}
+            }
+        }
+        if let Ok(f) = self.fronteras.lock() {
+            v.extend(f.iter().map(|x| x.token));
+        }
+        v
+    }
+
+    fn avisar_eq_pista(&self, token: u64, eq: &crate::ecualizador::EqPista, actualizacion: bool) {
+        if let crate::ecualizador::EqPista::Invalido { codigo: c, mensaje } = eq {
             self.evento_pista(token, Modulo::Motor, Nivel::Advertencia, codigo::EQ_PISTA_INVALIDO,
                 format!("El ecualizador de la pista no es válido ({c}: {mensaje}): suena sin ecualizador"),
                 Some(json!({"token": token, "codigo": c, "mensaje": mensaje})));
         } else if actualizacion {
+            // Qué pista es: la que se decodifica cambia ya; la siguiente empieza con esto
+            let cual = if token == self.token_decodificando.load(Relaxed) { "la que suena: cambia ya, con rampa o fundido" }
+                else { "la siguiente: empieza con este" };
             self.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::EQ_PISTA_ACTUALIZADO,
-                format!("Ecualizador de la pista: {}", eq.estado()), Some(json!({"token": token, "eq": eq.a_json()})));
-        }
-        if let Ok(mut m) = self.eq_pistas.lock() {
-            m.insert(token, eq);
-            // Solo las más recientes (los tokens crecen): las viejas ya no suenan
-            while m.len() > EQ_PISTAS_MAX {
-                let viejo = *m.keys().next().unwrap();
-                m.remove(&viejo);
-            }
+                format!("Ecualizador de la pista cambiado en vivo: {} ({cual})", eq.descripcion()),
+                Some(json!({"token": token, "eq": eq.a_json()})));
         }
     }
 
@@ -518,17 +550,26 @@ impl Sesion {
     /// estado guardado, o un error si el token no es de esta sesión. Un perfil inválido se guarda
     /// como inválido (la pista sin ecualizador) y se informa en el resultado.
     pub fn fijar_eq_pista(&self, token: u64, texto: &str, hash_app: Option<&str>) -> serde_json::Value {
-        let conocido = self.eq_pistas.lock().map(|m| m.contains_key(&token)).unwrap_or(false)
-            || token == self.token_actual.load(Relaxed) || token == self.token_decodificando.load(Relaxed);
-        if token == 0 || !conocido {
-            return json!({"error": {"codigo": "TOKEN_DESCONOCIDO", "mensaje": format!("La pista {token} no es de esta sesión")}});
+        let desconocido = || json!({"error": {"codigo": "TOKEN_DESCONOCIDO", "mensaje": format!("La pista {token} no es de esta sesión")}});
+        if token == 0 {
+            return desconocido();
         }
         let eq = crate::ecualizador::EqPista::de_texto(texto, hash_app);
+        let vivos = self.tokens_vivos();
+        // #4D: comprobar el token y guardar con el MISMO candado (entre las dos cosas no puede
+        // pasar nada: ni olvidarse la pista ni cambiar lo guardado)
+        {
+            let Ok(mut m) = self.eq_pistas.lock() else { return desconocido() };
+            if !m.contains_key(&token) && !vivos.contains(&token) {
+                return desconocido();
+            }
+            insertar_eq_pista(&mut m, token, eq.clone(), &vivos);
+        }
         let respuesta = match &eq {
             crate::ecualizador::EqPista::Invalido { codigo: c, mensaje } => json!({"error": {"codigo": c, "mensaje": mensaje}, "token": token, "eq": eq.a_json()}),
             _ => json!({"ok": true, "token": token, "eq": eq.a_json()}),
         };
-        self.guardar_eq_pista(token, eq, true);
+        self.avisar_eq_pista(token, &eq, true);
         // El hilo de decodificación lo aplica en el siguiente trozo (si es la pista que decodifica)
         self.eq_pistas_gen.fetch_add(1, Relaxed);
         respuesta
@@ -1498,7 +1539,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
 /// Formato de salida de una pista: cuantización (float, 32 o 16 bits), dither, si las muestras
 /// llegan exactas y el último paso de su lista de conversiones. Al configurarla, con el del plan;
 /// si la salida abrió en otro (0.15.0 #4.1, respaldo), se vuelve a fijar antes de escribir nada.
-fn fijar_formato(s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
+fn fijar_formato(_s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     if p.formato == formato {
         return;
     }
@@ -1506,9 +1547,9 @@ fn fijar_formato(s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     let salida_flotante = formato == crate::salida::codigos::FORMATO_FLOTANTE;
     // A 16 bits hace falta dither salvo que el audio ya sea de 16 bits y nada lo cambie
     // (entonces el paso es exacto y el dither solo agregaría ruido)
-    // (con el ecualizador activo el audio sí se procesa: no es exacto)
-    let eq_activo = s.ecualizador.leer().1.is_some_and(|e| !e.plano());
-    let exacto_16 = p.info.bits.is_some_and(|b| b <= 16) && p.convertidor.is_none() && p.downmix.is_none() && !p.ganancia.activa() && !eq_activo;
+    // El ecualizador NO cuenta aquí (0.16.0 #4D): el Nivelador agrega el dither en cuanto el EQ
+    // altera el audio (el global o el de la pista) y lo quita si se apaga
+    let exacto_16 = p.info.bits.is_some_and(|b| b <= 16) && p.convertidor.is_none() && p.downmix.is_none() && !p.ganancia.activa();
     let dither_16 = salida_16 && !exacto_16;
     // El último paso de la lista es el de la salida: se reemplaza si ya estaba
     if p.formato != 0 {
@@ -1780,6 +1821,9 @@ struct Nivelador {
     dither: Option<crate::contratos::DitherTpdf>,
     /// Salida de 16 bits: si el ecualizador altera el audio se agrega el dither
     salida_16: bool,
+    /// 0.16.0 #4D: el dither está solo por el ecualizador (la pista sin él sería 16 bits exacto):
+    /// sale cuando el EQ se apaga, como su limitador
+    dither_por_eq: bool,
     /// 0.15.0 #4: salida float de 32 bits (el búfer lleva los bits del f32)
     flotante: bool,
     /// El limitador está solo por el ecualizador (no por el remuestreo): sale si el EQ se apaga
@@ -1809,6 +1853,7 @@ impl Nivelador {
             energia: (0.0, 0, 0),
             dither: (p.dither_16 || (con_eq && p.salida_16)).then(crate::contratos::DitherTpdf::default),
             salida_16: p.salida_16,
+            dither_por_eq: !p.dither_16 && con_eq && p.salida_16,
             flotante: p.salida_flotante,
             limitador_por_eq: con_eq && !por_remuestreo,
             eq_en_conversiones: false,
@@ -1843,6 +1888,7 @@ impl Nivelador {
     fn procesar(&mut self, s: &Sesion, datos: &[f64], ultimo: bool, ecualizado: bool) -> &[i32] {
         if ecualizado && self.salida_16 && self.dither.is_none() {
             self.dither = Some(crate::contratos::DitherTpdf::default());
+            self.dither_por_eq = true;
         }
         // La primera vez que el EQ toca esta pista, su lista de conversiones lo dice (y deja de
         // decir «16 bits exacto»: desde aquí va con dither)
@@ -1903,6 +1949,13 @@ impl Nivelador {
             None if self.flotante => crate::contratos::cuantizar_f32_con_nivel(datos, &mut self.enteros),
             None => crate::contratos::cuantizar_i32_con_nivel(datos, &mut self.enteros),
         };
+        // 0.16.0 #4D: el EQ se apagó y el dither era solo suyo: sale DESPUÉS de este trozo (que
+        // aún lleva lo último que pasó por el EQ dentro de la anticipación del limitador). Desde el
+        // siguiente, la pista de 16 bits vuelve a salir exacta, sin ruido agregado.
+        if self.dither_por_eq && !ecualizado && !self.limitador_por_eq && self.limitador.is_none() {
+            self.dither = None;
+            self.dither_por_eq = false;
+        }
         s.metricas.registrar_nivel(sat, pico);
         s.metricas.registrar_energia(cuadrados, datos.len() as u64);
         self.energia.0 += cuadrados;
@@ -1986,13 +2039,24 @@ fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
 
 /// Ecualizador v1 antes del nivelador: devuelve lo que sigue y si se alteró. Cuando aplica un
 /// perfil nuevo, su resumen queda en la foto.
-fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos: &'a [f64]) -> (&'a [f64], bool) {
+fn ecualizar(s: &Sesion, eq: &mut crate::ecualizador::Ecualizador, datos: &mut [f64]) -> bool {
     // 0.16.0 #4C: la app cambió el EQ de una pista: si es la que se decodifica, se aplica aquí
     let g = s.eq_pistas_gen.load(Relaxed);
     if g != s.eq_pistas_vista.load(Relaxed) {
         s.eq_pistas_vista.store(g, Relaxed);
-        let c = crate::ecualizador::CambioPista::de(&s.eq_de_pista(s.token_decodificando.load(Relaxed)), None, 0);
-        eq.actualizar_pista(c.objetivo, c.hash);
+        let token = s.token_decodificando.load(Relaxed);
+        let pedido = s.eq_de_pista(token);
+        let c = crate::ecualizador::CambioPista::de(&pedido, None, 0);
+        // #4D: que la consola diga cuándo se aplicó de verdad (y cómo)
+        match eq.actualizar_pista(c.objetivo, c.hash) {
+            crate::ecualizador::Actualizacion::Igual => {}
+            a => s.evento_pista(token, Modulo::Pcm, Nivel::Info, codigo::EQ_PISTA_EN_VIVO,
+                match a {
+                    crate::ecualizador::Actualizacion::Programada => format!("Ecualizador en vivo: {}; empieza en la primera muestra de la pista (su frontera aún no llega)", pedido.descripcion()),
+                    _ => format!("Ecualizador en vivo: {}; aplicado ya, con rampa o fundido de 30 ms", pedido.descripcion()),
+                },
+                Some(json!({"token": token, "eq": pedido.a_json(), "programado": a == crate::ecualizador::Actualizacion::Programada}))),
+        }
     }
     // Un perfil nuevo o un cambio del preamp adaptativo (el del trozo anterior) va a la foto
     eq.revisar();
@@ -2001,11 +2065,12 @@ fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos:
         r["pista_token"] = json!(s.eq_pista.load(Relaxed));
         s.con_datos(|d| d.ecualizador = Some(r));
     }
-    let (datos, ecualizado) = eq.procesar_con_marca(datos);
+    // En el lugar: sin copiar el trozo (0.16.0 #4D)
+    let ecualizado = eq.procesar_en(datos);
     if ecualizado {
         s.eq_altero_pista.store(true, Relaxed);
     }
-    (datos, ecualizado)
+    ecualizado
 }
 
 /// Decodifica UNA pista hacia el búfer (con su remuestreador) y vacía su filtro al final
@@ -2032,8 +2097,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
         let cambia = salida.eq.empezar_pista(crate::ecualizador::CambioPista::de(&eq, memoria, frames));
         if cambia || eq != crate::ecualizador::EqPista::Global {
             s.evento_pista(p.token, Modulo::Pcm, Nivel::Info, codigo::EQ_PISTA_FRONTERA,
-                if cambia { format!("Ecualizador de la pista ({}): cambia {}", eq.estado(), if frames > 0 { format!("dentro de {frames} frames (lo que el remuestreador aún debe de la anterior)") } else { "desde su primera muestra".into() }) }
-                else { format!("Ecualizador de la pista ({}): el mismo que sonaba, sin cambios", eq.estado()) },
+                if cambia { format!("Ecualizador de la pista: {}; cambia {}", eq.descripcion(), if frames > 0 { format!("dentro de {frames} frames (lo que el remuestreador aún debe de la anterior)") } else { "desde su primera muestra".into() }) }
+                else { format!("Ecualizador de la pista: {}; el mismo que sonaba, sin cambios", eq.descripcion()) },
                 Some(json!({"token": p.token, "eq": eq.a_json(), "cambia": cambia, "frames_diferido": frames})));
         }
     } else if salida.eq.fresco() {
@@ -2106,8 +2171,11 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                 Entrega::Audio(m, c) => (m, c),
                 // Primer tramo ya convertido al preparar la pista: solo falta lo de después
                 Entrega::Convertido(datos) => {
-                    let (datos, ecualizado) = ecualizar(&sesion, eq, datos);
-                    let enteros = nivelador.procesar(&sesion, datos, false, ecualizado);
+                    // Viene prestado del preludio: se filtra en una copia (solo el primer tramo)
+                    estereo.clear();
+                    estereo.extend_from_slice(datos);
+                    let ecualizado = ecualizar(&sesion, eq, &mut estereo);
+                    let enteros = nivelador.procesar(&sesion, &estereo, false, ecualizado);
                     return empujar(enteros, productor, &sesion, vigia, flujo, umbral);
                 }
                 Entrega::Busqueda { ms } => {
@@ -2147,7 +2215,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             let m = if convertidor.is_some() { margen } else { 1.0 };
             a_estereo_con_ganancia(muestras, canales, downmix, rg, m, &mut estereo);
             sesion.metricas.conversion_entrada.fetch_add((estereo.len() / 2) as u64, Relaxed);
-            let datos: &[f64] = match convertidor.as_mut() {
+            let datos: &mut Vec<f64> = match convertidor.as_mut() {
                 Some(c) => {
                     convertido.clear();
                     let t = Instant::now();
@@ -2162,11 +2230,11 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                         sesion.con_remuestreo_de(token, |x| x.retardo_frames = r);
                     }
                     sesion.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
-                    &convertido
+                    &mut convertido
                 }
-                None => &estereo,
+                None => &mut estereo,
             };
-            let (datos, ecualizado) = ecualizar(&sesion, eq, datos);
+            let ecualizado = ecualizar(&sesion, eq, datos);
             let enteros = nivelador.procesar(&sesion, datos, false, ecualizado);
             empujar(enteros, productor, &sesion, vigia, flujo, umbral)
         },
@@ -2222,8 +2290,8 @@ fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbi
             Ok(()) => {
                 s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
                 // El limitador guarda su anticipación (1.5 ms): se entrega también
-                let (datos, ecualizado) = ecualizar(s, &mut salida.eq, &convertido);
-                let enteros = nivelador.procesar(s, datos, true, ecualizado);
+                let ecualizado = ecualizar(s, &mut salida.eq, &mut convertido);
+                let enteros = nivelador.procesar(s, &convertido, true, ecualizado);
                 let frames = (enteros.len() / 2) as u64;
                 s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
                 s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);

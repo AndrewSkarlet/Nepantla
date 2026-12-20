@@ -37,7 +37,13 @@ class EqPorPistaTest {
         val eq = EqDePista.de(EqEfectivo(FuenteEq.ALBUM, g.id), g)
         assertEquals(graves.aJson(), eq.texto)
         assertEquals(MemoriaAdaptativo.hashPerfil(graves.aJson()), eq.hash)
-        assertEquals(eq.texto, eq.textoMotor)
+        // A Core va con su nombre y nivel (para sus eventos); el hash es el del perfil sin ellos
+        val motor = JSONObject(eq.textoMotor)
+        assertEquals("Graves", motor.getString("nombre"))
+        assertEquals("ALBUM", motor.getString("nivel"))
+        assertEquals(graves, PerfilEq.desdeJson(eq.textoMotor).valor)
+        assertEquals(MotorNepantla.EQ_PISTA_SIN_EQ, "null")
+        assertEquals(MotorNepantla.EQ_PISTA_GLOBAL, "")
         assertEquals("«Graves» (álbum)", eq.descripcion())
         val j = eq.aJson()
         assertEquals("ALBUM", j.getString("nivel"))
@@ -58,6 +64,8 @@ class EqPorPistaTest {
         assertEquals("PISTA", con.getString("modo"))
         assertEquals("SHELF_BAJO", con.getJSONObject("eq").getJSONObject("parametrico").getJSONArray("bandas").getJSONObject(0).getString("tipo"))
         assertEquals(eq.hash, con.getString("eq_perfil"))
+        assertEquals("Graves", con.getJSONObject("eq").getString("nombre"))
+        assertEquals("GLOBAL", con.getJSONObject("eq").getString("nivel"))
         assertEquals(-2.5, con.getDouble("eq_adaptativo_db"), 0.0)
         // Sin memoria: ni la del perfil anterior
         val sin = JSONObject(peticionConEq(rg, eq, null))

@@ -14,8 +14,14 @@ data class EqDePista(val fuente: FuenteEq, val perfilId: Long?, val nombre: Stri
     // El hash del texto (el mismo que calcula Core): identifica la memoria del preamp adaptativo
     val hash: String? = texto?.let(MemoriaAdaptativo::hashPerfil)
 
-    // Para fijarEcualizadorPista: el texto, o "null" (sin EQ)
-    val textoMotor: String get() = texto ?: "null"
+    // El objeto que viaja a Core: el perfil con su nombre y nivel (datos extra que Core muestra en
+    // sus eventos; no cambian el sonido ni el hash, que es el del texto sin ellos)
+    fun objetoMotor(): JSONObject? = texto?.let {
+        JSONObject(it).put("nombre", nombre ?: JSONObject.NULL).put("nivel", fuente.name)
+    }
+
+    // Para fijarEcualizadorPista: el perfil con nombre, o el TEXTO "null" (sin EQ)
+    val textoMotor: String get() = objetoMotor()?.toString() ?: MotorNepantla.EQ_PISTA_SIN_EQ
 
     // Para el diagnóstico (EQ_PISTA_APLICADO)
     fun aJson(): JSONObject = JSONObject()
@@ -62,7 +68,7 @@ fun peticionConEq(peticion: String, eq: EqDePista, memoriaDb: Double?): String {
     if (eq.texto == null) {
         j.put("eq", JSONObject.NULL)
     } else {
-        j.put("eq", JSONObject(eq.texto))
+        j.put("eq", eq.objetoMotor())
         j.put("eq_perfil", eq.hash)
         memoriaDb?.let { j.put("eq_adaptativo_db", it) }
     }

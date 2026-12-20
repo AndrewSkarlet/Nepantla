@@ -1964,6 +1964,31 @@ fn apagar_el_eq_a_mitad_de_pista_saca_su_limitador() {
     comparar(&r[0].consumido[n - 100_000..], &esperado[n - 100_000..], "después de apagar el EQ");
 }
 
+/// 0.16.0 #4D: con salida de 16 bits el EQ agrega dither; al apagarlo sale también el dither (no
+/// solo el limitador): el resto de la canción vuelve a ser 16 bits exacto, sin ruido agregado
+#[test]
+fn apagar_el_eq_a_mitad_de_pista_saca_su_dither_en_16_bits() {
+    let a = wav_fuerte(48_000, 480_000);
+    let esperado = decodificado(&a, "wav");
+    let fuente_eq = crate::ecualizador::FuentePerfil::nueva();
+    fuente_eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone());
+    s.fijar_plan(Some(plan_16()));
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
+    esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 60_000, "decodificación a medias");
+    fuente_eq.fijar(None);
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    let c = &r[0].consumido;
+    assert_eq!(c.len(), esperado.len(), "la anticipación del limitador se entregó completa");
+    assert!(c.iter().all(|v| v % 65_536 == 0), "en la rejilla de 16 bits");
+    // Al principio con EQ (y dither): distinto
+    assert_ne!(&c[..20_000], &esperado[..20_000]);
+    // Después de apagarlo: exacto, ni limitador ni dither
+    let n = esperado.len();
+    comparar(&c[n - 100_000..], &esperado[n - 100_000..], "16 bits después de apagar el EQ");
+}
+
 
 // ---------- Cierre: el adelanto del decodificador que se tira cuenta (0.13.0, #2.9) ----------
 
@@ -3420,4 +3445,73 @@ fn sin_eq_por_pista_el_global_sigue_en_vivo() {
     assert_eq!(eq["bandas"], 2, "{eq}");
     assert_eq!(eq["origen"], "GLOBAL", "{eq}");
     assert!(!codigos(&s).contains(&"EQ_PISTA_FRONTERA"), "sin EQ por pista no hay nada que decir");
+}
+
+// ---------- 0.16.0 #4D: correcciones ----------
+
+/// Preparar la siguiente 10 veces (más que EQ_PISTAS_MAX) no olvida el EQ de la que suena ni el
+/// de la siguiente vigente; y fijar el EQ de la actual sigue funcionando
+#[test]
+fn diez_preparaciones_no_olvidan_el_eq_de_la_que_suena() {
+    use crate::ecualizador::EqPista;
+    let a = wav(48_000, 480_000, 3, None);
+    let s = con_plan(plan_mezclador());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_eq(Some(EQ_CORTE)));
+    let (_reg, h) = arrancar(&s, fa, Some(48_000));
+    esperar(|| s.token_actual.load(Relaxed) == 1, "suena A");
+    for t in 2..=11 {
+        let mut f = fuente(t, wav(48_000, 4_800, t as i32, None), "wav");
+        f.ganancia = Some(peticion_eq(Some("null")));
+        s.preparar_siguiente(f);
+    }
+    assert_eq!(s.eq_de_pista(1).estado(), "PERFIL", "la que suena conserva su EQ");
+    assert_eq!(s.eq_de_pista(11), EqPista::Ninguno, "la siguiente vigente también");
+    // Las preparaciones viejas (reemplazadas) sí se olvidan: el mapa no crece sin límite
+    assert_eq!(s.eq_de_pista(2), EqPista::Global);
+    assert_eq!(s.foto()["eq_pistas"].as_object().unwrap().len(), 8);
+    // La actual se sigue pudiendo cambiar por su token
+    assert_eq!(s.fijar_eq_pista(1, EQ_DOS, None)["ok"], true);
+    assert_eq!(s.eq_de_pista(1).estado(), "PERFIL");
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+}
+
+/// La consola dice qué perfil (nombre y nivel que manda la app) entra en la frontera, cuándo la
+/// app lo cambia en vivo y cuándo el cambio ya se aplicó
+#[test]
+fn la_consola_dice_el_nombre_y_cuando_se_aplica_el_cambio_en_vivo() {
+    let con_nombre = |perfil: &str, nombre: &str, nivel: &str| {
+        let mut v: serde_json::Value = serde_json::from_str(perfil).unwrap();
+        v["nombre"] = nombre.into();
+        v["nivel"] = nivel.into();
+        v.to_string()
+    };
+    let a = wav(48_000, 480_000, 3, None);
+    let s = Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, crate::ecualizador::FuentePerfil::nueva());
+    s.compartido.pausa.store(true, Relaxed);
+    let mut fa = fuente(1, a, "wav");
+    fa.ganancia = Some(peticion_eq(Some(&con_nombre(EQ_CORTE, "Rock", "PLAYLIST"))));
+    let (_reg, h) = arrancar(&s, fa, Some(48_000));
+    esperar(|| s.metricas.conversion_salida.load(Relaxed) >= 48_000, "A en el búfer");
+    let r = s.fijar_eq_pista(1, &con_nombre(EQ_DOS, "Jazz", "CANCION"), Some("00000000000000aa"));
+    assert_eq!(r["eq"]["nombre"], "Jazz");
+    assert_eq!(r["eq"]["nivel"], "CANCION");
+    s.compartido.pausa.store(false, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    let ev = registro().de_sesion(s.id);
+    let texto = |c: &str| ev.iter().filter(|e| e.codigo == c).map(|e| e.descripcion.clone()).collect::<Vec<_>>();
+    let frontera = texto("EQ_PISTA_FRONTERA");
+    assert!(frontera.iter().any(|m| m.contains("«Rock» (playlist)")), "{frontera:?}");
+    let actualizado = texto("EQ_PISTA_ACTUALIZADO");
+    assert!(actualizado.iter().any(|m| m.contains("«Jazz» (canción)") && m.contains("la que suena")), "{actualizado:?}");
+    let en_vivo = texto("EQ_PISTA_EN_VIVO");
+    assert!(en_vivo.iter().any(|m| m.contains("«Jazz» (canción)") && m.contains("aplicado ya")), "{en_vivo:?}");
+    // El nombre no cambia el sonido: lo que se aplicó es el perfil de dos bandas
+    assert_eq!(s.foto()["ecualizador"]["bandas"], 2);
 }

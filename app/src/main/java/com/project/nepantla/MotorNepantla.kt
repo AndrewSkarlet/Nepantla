@@ -182,8 +182,14 @@ object MotorNepantla {
         return CurvaEq.desdeJson(j)
     }
 
+    // Valores especiales de `perfil` en fijarEcualizadorPista (0.16.0 #4D): «sin EQ» es el TEXTO
+    // "null" (no un null de Java, que Core rechaza con ARGUMENTO_INVALIDO); "" = volver al global
+    const val EQ_PISTA_GLOBAL = ""
+    const val EQ_PISTA_SIN_EQ = "null"
+
     // 0.16.0 #4B: cambia el ecualizador de una pista ya pedida (la actual o la siguiente) por su
-    // token. `perfil`: "" = volver al global; "null" = sin ecualizador; texto de un perfil v1.
+    // token. `perfil`: EQ_PISTA_GLOBAL (""); EQ_PISTA_SIN_EQ (el texto "null"); o el texto de un
+    // perfil v1 (puede traer "nombre" y "nivel": Core los muestra en sus eventos, no suenan).
     // `hash`: el de la memoria del preamp adaptativo ("" = el del texto). {"ok", "token", "eq"} o
     // {"error": {codigo, mensaje}} (TOKEN_DESCONOCIDO, SIN_SESION o el del perfil); null sin motor.
     // Desde #4C se aplica: la pista que se decodifica cambia ya (rampa o fundido); la siguiente
