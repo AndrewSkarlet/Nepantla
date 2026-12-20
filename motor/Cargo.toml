@@ -9,7 +9,7 @@ description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestr
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-jni = "0.21"
+jni = "0.22"
 symphonia = { version = "0.6.1", features = ["all"] }
 # Remuestreo: rubato (Rust puro) y libsoxr (C, se compila en build.rs)
 rubato = "5.1.1"
