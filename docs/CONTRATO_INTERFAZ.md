@@ -839,3 +839,57 @@ el ecualizador global de siempre (el cambio en la frontera llega con #4C).
 **Estado observable**: la foto completa del motor (`MotorNepantla.estado()`) trae
 `"eq_pistas": {"<token>": {"estado": "GLOBAL" | "NINGUNO" | "PERFIL" | "INVALIDO", …}}` de las
 pistas recientes (se recuerdan las últimas 8).
+
+### #4C · El cambio en la frontera
+
+Desde #4C el campo `eq` **suena**: cada pista lleva su ecualizador y Core lo cambia en la frontera.
+La app no cambia nada de lo que manda (#4B); si no manda `eq`, todo es como antes del #4 (el global
+manda en vivo).
+
+**Dónde cambia**: en la **primera muestra de salida** de la pista nueva, en el orden del búfer (es
+justo cuando empieza a sonar).
+
+- Si el remuestreador sigue de A a B (gapless con la misma frecuencia), todavía debe unos frames de
+  A (su retardo); el cambio se difiere exactamente esos frames y el trozo se parte ahí.
+- Si A se vacía (otra frecuencia) o no hay remuestreo, B empieza en su primera muestra.
+- **Mismo perfil** (el global o el propio, aunque llegue por otro camino): **no se toca nada** (sin
+  rampa, sin fundido, sin reiniciar filtros): idéntico bit a bit a lo de siempre.
+- **Perfil distinto**: la transición de siempre del ecualizador, desde esa muestra: rampa de
+  parámetros de 30 ms con la misma estructura (mismos tipos en el mismo orden), fundido cruzado de
+  30 ms si cambia la estructura o si una de las dos va sin EQ.
+- **Primera pista**: toma su perfil de una, sin fundido desde el global (nada sonó todavía). Igual si
+  la salida se reabre a mitad de una pista (reaplicar).
+- **Búsqueda**: se rehace con el perfil de la pista que suena (si el cambio de la frontera aún
+  estaba pendiente, se aplica ya).
+- **Mientras una pista tiene su propio EQ (perfil o `null`), el global no la toca**; una pista sin
+  `eq` sigue al global en vivo, como siempre.
+- **En vivo** (`fijarEcualizadorPista`): si es la pista que se decodifica se aplica en el siguiente
+  trozo (con rampa o fundido); si su frontera aún no llega, reemplaza lo que va a empezar; si es la
+  siguiente, empieza con lo nuevo.
+
+**Preamp adaptativo**: se reinicia en cada pista como antes. La memoria (`eq_adaptativo_db` +
+`eq_perfil`) vale si el hash es el del perfil **de la pista** (con perfil propio, el `eq_perfil` que
+mandó la app; si no, el del global).
+
+**Observable**:
+
+- Evento **`EQ_PISTA_FRONTERA`** (pista, nivel informativo) cuando la pista trae su propio EQ o
+  cuando el EQ cambia en la frontera: `{"token", "eq": {estado, hash, …}, "cambia": bool,
+  "frames_diferido": n}`. Sin `eq` y sin cambio no hay evento.
+- `foto.ecualizador` agrega `"origen": "GLOBAL" | "PISTA"`; `perfil_hash` es el del perfil de la
+  pista cuando tiene el suyo.
+
+**Pruebas** (`motor/src/pruebas_cadena.rs`, con 6 rutas: sin remuestreo; SoXR muy alta, SoXR alta,
+Rubato FFT y Rubato Sinc 256 siguiendo de A a B; SoXR vaciado de 44.1 a 48 kHz):
+
+- Idéntico bit a bit: mismo perfil por cualquier camino (global, propio, global distinto con las dos
+  con el suyo) = el EQ global de siempre; `null` en las dos = sin ecualizador.
+- Frontera exacta: con otro perfil en B (fundido, rampa, sin EQ), todo lo de antes es exactamente
+  lo de A con su perfil y el primer frame distinto es el primero de B, calculado aparte
+  (`round(frames_A · 48/44.1)` o lo que da A sola): 144 040 en las rutas con remuestreo, 60 017 sin él.
+  Frames diferidos: SoXR muy alta 755, SoXR alta 261, Rubato FFT 520, Rubato Sinc 404.
+- Sin chasquido: seno continuo partido en A y B; el salto máximo no pasa del de las referencias
+  (+5 %); de golpe sería unas 3.5–5 veces mayor.
+- Unitarias del ecualizador: partir el trozo en cualquier punto (también en su borde) da lo mismo
+  bit a bit que cambiar a mano; búsqueda con el cambio pendiente; el global no toca una pista con
+  perfil propio; cambio en vivo antes de la frontera.

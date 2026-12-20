@@ -186,6 +186,8 @@ object MotorNepantla {
     // token. `perfil`: "" = volver al global; "null" = sin ecualizador; texto de un perfil v1.
     // `hash`: el de la memoria del preamp adaptativo ("" = el del texto). {"ok", "token", "eq"} o
     // {"error": {codigo, mensaje}} (TOKEN_DESCONOCIDO, SIN_SESION o el del perfil); null sin motor.
+    // Desde #4C se aplica: la pista que se decodifica cambia ya (rampa o fundido); la siguiente
+    // empieza con lo nuevo en su primera muestra.
     fun fijarEcualizadorPista(token: Long, perfil: String, hash: String = ""): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeFijarEcualizadorPista(token, perfil, hash)) }.getOrNull()
 

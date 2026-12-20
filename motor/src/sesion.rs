@@ -319,9 +319,13 @@ pub struct Sesion {
     formatos_rechazados: AtomicU32,
     /// 0.15.0 #6: frecuencias que Android no abrió en esta sesión: esas pistas van a la del mezclador
     frecuencias_rechazadas: Mutex<Vec<u32>>,
-    /// 0.16.0 #4B: el ecualizador que pidió la app para cada pista (por token), ya validado. En
-    /// #4B solo se guarda (el audio sigue con el global); el cambio en la frontera es #4C.
+    /// 0.16.0 #4B: el ecualizador que pidió la app para cada pista (por token), ya validado. Desde
+    /// #4C se aplica en la frontera (decodificar_pista) y en vivo (ecualizar).
     eq_pistas: Mutex<std::collections::BTreeMap<u64, crate::ecualizador::EqPista>>,
+    /// 0.16.0 #4C: sube con cada cambio en vivo (fijar_eq_pista); el hilo de decodificación lo
+    /// compara con lo que ya aplicó (`eq_pistas_vista`)
+    eq_pistas_gen: AtomicU64,
+    eq_pistas_vista: AtomicU64,
 }
 
 /// Pistas cuyo ecualizador se recuerda (la que suena, la que se decodifica, la siguiente y algo de margen)
@@ -435,6 +439,8 @@ impl Sesion {
             formatos_rechazados: AtomicU32::new(0),
             frecuencias_rechazadas: Mutex::new(Vec::new()),
             eq_pistas: Mutex::new(std::collections::BTreeMap::new()),
+            eq_pistas_gen: AtomicU64::new(0),
+            eq_pistas_vista: AtomicU64::new(0),
         })
     }
 
@@ -523,6 +529,8 @@ impl Sesion {
             _ => json!({"ok": true, "token": token, "eq": eq.a_json()}),
         };
         self.guardar_eq_pista(token, eq, true);
+        // El hilo de decodificación lo aplica en el siguiente trozo (si es la pista que decodifica)
+        self.eq_pistas_gen.fetch_add(1, Relaxed);
         respuesta
     }
 
@@ -1334,6 +1342,9 @@ struct PistaConfigurada {
     salida_flotante: bool,
     /// Formato de salida fijado (AAUDIO_FORMAT_*; 0 = aún no)
     formato: i32,
+    /// 0.16.0 #4C: al seguir con el remuestreador de la anterior, frames de salida que aún son de
+    /// ella: el ecualizador de esta pista empieza después de esos (la frontera exacta)
+    eq_diferido: usize,
     /// Terminó bien y su remuestreador aún guarda la cola del filtro: se vacía cuando se
     /// sepa qué sigue (si la siguiente continúa con el mismo remuestreador, no se vacía)
     vaciado_pendiente: bool,
@@ -1479,7 +1490,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
     remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
-    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0 };
+    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0, eq_diferido: 0 };
     fijar_formato(s, &mut p, formato_salida);
     p
 }
@@ -1976,6 +1987,13 @@ fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
 /// Ecualizador v1 antes del nivelador: devuelve lo que sigue y si se alteró. Cuando aplica un
 /// perfil nuevo, su resumen queda en la foto.
 fn ecualizar<'a>(s: &Sesion, eq: &'a mut crate::ecualizador::Ecualizador, datos: &'a [f64]) -> (&'a [f64], bool) {
+    // 0.16.0 #4C: la app cambió el EQ de una pista: si es la que se decodifica, se aplica aquí
+    let g = s.eq_pistas_gen.load(Relaxed);
+    if g != s.eq_pistas_vista.load(Relaxed) {
+        s.eq_pistas_vista.store(g, Relaxed);
+        let c = crate::ecualizador::CambioPista::de(&s.eq_de_pista(s.token_decodificando.load(Relaxed)), None, 0);
+        eq.actualizar_pista(c.objetivo, c.hash);
+    }
     // Un perfil nuevo o un cambio del preamp adaptativo (el del trozo anterior) va a la foto
     eq.revisar();
     if let Some(mut r) = eq.tomar_cambio() {
@@ -2004,8 +2022,28 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
         s.eq_pista.store(p.token, Relaxed);
         s.eq_altero_pista.store(false, Relaxed);
         let memoria = p.abierto.peticion_ganancia.as_ref()
-            .and_then(|g| Some((g.eq_adaptativo_db?, g.eq_perfil.as_deref()?)));
-        salida.eq.nueva_pista(memoria);
+            .and_then(|g| Some((g.eq_adaptativo_db?, g.eq_perfil.clone()?)));
+        // 0.16.0 #4C: el EQ de esta pista (el que pidió la app, o el global). Si es el mismo que
+        // suena no se toca nada; si cambia, empieza en su primera muestra: después de lo que el
+        // remuestreador aún debe de la anterior (`eq_diferido`), con la rampa o el fundido de siempre
+        let eq = s.eq_de_pista(p.token);
+        let frames = std::mem::take(&mut p.eq_diferido);
+        s.eq_pistas_vista.store(s.eq_pistas_gen.load(Relaxed), Relaxed);
+        let cambia = salida.eq.empezar_pista(crate::ecualizador::CambioPista::de(&eq, memoria, frames));
+        if cambia || eq != crate::ecualizador::EqPista::Global {
+            s.evento_pista(p.token, Modulo::Pcm, Nivel::Info, codigo::EQ_PISTA_FRONTERA,
+                if cambia { format!("Ecualizador de la pista ({}): cambia {}", eq.estado(), if frames > 0 { format!("dentro de {frames} frames (lo que el remuestreador aún debe de la anterior)") } else { "desde su primera muestra".into() }) }
+                else { format!("Ecualizador de la pista ({}): el mismo que sonaba, sin cambios", eq.estado()) },
+                Some(json!({"token": p.token, "eq": eq.a_json(), "cambia": cambia, "frames_diferido": frames})));
+        }
+    } else if salida.eq.fresco() {
+        // La salida se reabrió a mitad de esta pista (p. ej. reaplicar): su ecualizador es nuevo y
+        // empezó con el global; si la pista tiene el suyo, va de una (aún no sonó nada por él)
+        let eq = s.eq_de_pista(p.token);
+        if eq != crate::ecualizador::EqPista::Global {
+            s.eq_pistas_vista.store(s.eq_pistas_gen.load(Relaxed), Relaxed);
+            salida.eq.empezar_pista(crate::ecualizador::CambioPista::de(&eq, None, 0));
+        }
     }
     let mut estereo: Vec<f64> = Vec::with_capacity(8192);
     let mut convertido: Vec<f64> = Vec::with_capacity(16384);
@@ -2221,6 +2259,8 @@ fn continuar_remuestreo(s: &Sesion, vieja: &mut PistaConfigurada, nueva: &mut Pi
     }
     vieja.vaciado_pendiente = false;
     nueva.convertidor = vieja.convertidor.take();
+    // 0.16.0 #4C: lo que aún sale de la anterior por este remuestreador (dónde empieza la nueva)
+    nueva.eq_diferido = nueva.convertidor.as_ref().map_or(0, |c| c.pendientes_salida() as usize);
     // Su primer tramo se remuestreó con un filtro nuevo: se usa lo decodificado
     nueva.tramo_previo = None;
     if let Some(mut n) = vieja.nivelador.take() {
