@@ -78,7 +78,8 @@ object ReglaSalida {
     // ---------- Plan para el motor (bloque 3; desde 0.13.0 solo el mezclador) ----------
     // Core sale por el mezclador a su frecuencia y remuestrea a esa frecuencia exacta.
     // El dispositivo cuenta: Core solo reutiliza un flujo suyo si es el mismo dispositivo.
-    // Formato (0.15.0 #4): el del mezclador. 16 bits → entero de 16 con dither TPDF; si no, float.
+    // Formato (0.15.0 #4): el del mezclador. Android no lo publica: solo se sabe por un perfil
+    // medido (PerfilesAudio). 16 bits → entero de 16 con dither TPDF; sin perfil, float.
     data class Plan(
         val mezcladorHz: Int?,
         val dispositivo: String?,
@@ -125,15 +126,6 @@ object ReglaSalida {
                 " en ${nombreDispositivo(tipoDispositivo)}" +
                 if (mezclador16) " · mezclador de 16 bits (perfil medido): entero 16 con dither" else " · float 32",
             dispositivoId, bits16 = mezclador16)
-
-    // ---------- Formato del mezclador (0.15.0 #4) ----------
-    // Android no publica el formato de su mezclador. Lo medido con la Sonda: el LG G8 con
-    // LineageOS mezcla en 16 bits (48 kHz PCM_16 en todas las rutas de API pública); el Moto Edge
-    // 60 Fusion en 32 bits. Sin perfil medido: float (regla de salida aprobada). Solo el G8 CON esa
-    // ROM cambia: el mismo modelo con otra ROM no se midió y sigue la regla general.
-    fun mezcladorDe16Bits(modelo: String?, rom: String?): Boolean =
-        modelo?.trim()?.startsWith("LM-G820", ignoreCase = true) == true &&
-            rom?.contains("lineage", ignoreCase = true) == true
 }
 
 object DetectorSalida {
@@ -144,7 +136,9 @@ object DetectorSalida {
         val tipoDispositivo: Int?,
         val mezcladorPropiedadHz: Int?,
         val mezcladorSondeoHz: Int?,
-        val framesPorBufer: Int?
+        val framesPorBufer: Int?,
+        // Perfil medido de este teléfono (assets/perfiles_audio.json); null: regla general
+        val perfil: PerfilAudio? = null
     ) {
         val mezcladorHz: Int? get() = mezcladorSondeoHz ?: mezcladorPropiedadHz
     }
@@ -177,7 +171,8 @@ object DetectorSalida {
             tipoDispositivo = dispositivo?.type,
             mezcladorPropiedadHz = mezclador.hz,
             mezcladorSondeoHz = MotorNepantla.sondearMezclador(),
-            framesPorBufer = mezclador.framesPorBufer
+            framesPorBufer = mezclador.framesPorBufer,
+            perfil = PerfilesAudio.delDispositivo(context)
         )
     }
 
@@ -186,7 +181,7 @@ object DetectorSalida {
         PropiedadesAudio.enCache<Deteccion>("deteccion")?.let(::planDe)
 
     private fun planDe(d: Deteccion) = ReglaSalida.plan(d.mezcladorHz, d.tipoDispositivo, nombreMostrado(d), idDispositivo(d),
-        mezclador16 = ReglaSalida.mezcladorDe16Bits(Build.MODEL, Build.DISPLAY))
+        mezclador16 = d.perfil?.mezcladorDe16Bits == true)
 
     private fun idDispositivo(d: Deteccion): Int? = d.dispositivo?.takeIf { it.has("id") }?.optInt("id")
 

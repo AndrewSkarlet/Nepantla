@@ -1,6 +1,5 @@
 package com.project.nepantla
 
-import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -21,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -43,7 +43,9 @@ fun AjustesAudioPestana() {
             delay(1_000)
         }
     }
-    val mezclador16 = remember { ReglaSalida.mezcladorDe16Bits(Build.MODEL, Build.DISPLAY) }
+    val contexto = LocalContext.current
+    val perfil = remember { PerfilesAudio.delDispositivo(contexto) }
+    val mezclador16 = perfil?.mezcladorDe16Bits == true
     val cadena = RutaSalidaActual.cadena
 
     SeccionDeFilas("Modo de salida") {
@@ -189,7 +191,7 @@ fun AjustesAudioPestana() {
     val hz = AjustesAudio.frecuenciaSalida
     SeccionDeFilas("Salida · Avanzado") {
         fila("bits") {
-            FilaControl("Bits del motor", bits.detalle) {
+            FilaControl("Bits del motor", detalleBits(bits, perfil)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BitsSalida.entries.forEach { b ->
                         FilterChip(
