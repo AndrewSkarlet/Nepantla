@@ -32,8 +32,7 @@ pub struct PlanSalida {
     pub bits_16: bool,
     /// 0.15.0 #4: salida en float de 32 bits (AAudio PCM_FLOAT), sin dither: el formato del
     /// mezclador cuando no es de 16 bits (regla de salida, docs/Propuesta-ModosSalida-0.13.0.md).
-    /// Ausente (plan de una app anterior) = entero de 32 bits, como antes.
-    #[serde(default)]
+    /// La app lo manda siempre: sin él, el plan no es válido.
     pub flotante: bool,
     /// 0.15.0 #6 (Avanzado): frecuencia de salida fija (Hz). Ausente = la del mezclador.
     #[serde(default)]
@@ -69,6 +68,7 @@ impl PlanSalida {
     }
 
     /// ¿La frecuencia de salida es la del mezclador? (Automático y Manual)
+    #[cfg(test)]
     pub fn sigue_al_mezclador(&self) -> bool {
         !self.frecuencia_pista && self.frecuencia_fija.filter(|f| *f > 0).is_none()
     }
@@ -154,7 +154,7 @@ mod pruebas {
         let pista = PlanSalida { frecuencia_pista: true, frecuencia_fija: Some(96_000), ..m.clone() };
         assert_eq!(pista.destino_para(44_100, None), 44_100, "seguir pista gana");
         assert_eq!(pista.destino_para(0, None), 96_000, "sin frecuencia de pista: la fija");
-        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"frecuencia_fija":88200}"#).unwrap();
+        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"flotante":true,"frecuencia_fija":88200}"#).unwrap();
         assert_eq!(p.destino_para(44_100, None), 88_200);
     }
 
@@ -179,20 +179,16 @@ mod pruebas {
         assert_eq!(p.formato(), FORMATO_FLOTANTE);
     }
 
+    /// El plan como lo manda la app (ReglaSalida.Plan.aJson). Sin `flotante`, no es un plan válido.
     #[test]
-    fn llega_en_json_y_tolera_un_plan_viejo() {
-        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"dispositivo":"Audífonos con cable","dispositivo_id":4}"#).unwrap();
+    fn llega_en_json_como_lo_manda_la_app() {
+        let p: PlanSalida = serde_json::from_str(
+            r#"{"mezclador_hz":48000,"dispositivo":"Audífonos con cable","dispositivo_id":4,"bits_16":false,"flotante":true}"#,
+        ).unwrap();
         assert_eq!(p.mezclador_hz, Some(48_000));
         assert_eq!(p.dispositivo_id, Some(4));
         assert!(!p.bits_16);
-        // Un plan de una app anterior (ruta directa, frecuencia por familia…): lo que ya no existe
-        // se ignora y sale por el mezclador
-        let viejo: PlanSalida = serde_json::from_str(
-            r#"{"ruta":"DIRECTA","frecuencia_directa":"POR_FAMILIA","calidad_directa":"MUY_ALTA","perfil":"EFICIENTE","directas":[352800,384000],"mezclador_hz":48000}"#,
-        ).unwrap();
-        assert_eq!(viejo.destino(None), 48_000);
-        assert_eq!(viejo.formato(), FORMATO_I32);
-        let vacio: PlanSalida = serde_json::from_str("{}").unwrap();
-        assert_eq!(vacio, PlanSalida::default());
+        assert_eq!(p.formato(), FORMATO_FLOTANTE);
+        assert!(serde_json::from_str::<PlanSalida>(r#"{"mezclador_hz":48000}"#).is_err());
     }
 }

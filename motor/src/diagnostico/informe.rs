@@ -54,10 +54,6 @@ pub struct SeccionDsp {
 }
 
 impl SeccionDsp {
-    pub fn no_implementado() -> Self {
-        Self { activo: false, estado: "NO_IMPLEMENTADO", modulos: vec![], formato_procesamiento: None }
-    }
-
     /// Según el resumen del ecualizador (el único módulo de DSP por ahora)
     pub fn de_ecualizador(resumen: Option<&serde_json::Value>) -> Self {
         let activo = resumen.is_some_and(|r| r["activo"] == true && r["plano"] == false);

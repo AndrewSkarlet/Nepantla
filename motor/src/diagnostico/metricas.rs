@@ -247,6 +247,7 @@ impl Metricas {
     }
 
     /// Marca que hay remuestreador activo con esta razón (salida/entrada)
+    #[cfg(test)]
     pub fn fijar_razon_conversion(&self, razon: f64) { guardar_f64(&self.razon_conversion, razon) }
 
     /// Empieza la conversión de otra pista (con su razón, o sin remuestreo): la desviación

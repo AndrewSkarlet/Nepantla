@@ -10,6 +10,7 @@ use ringbuf::traits::{Consumer, Observer};
 use ringbuf::HeapCons;
 use serde::Serialize;
 
+#[cfg(target_os = "android")]
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
 

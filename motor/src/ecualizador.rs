@@ -354,8 +354,6 @@ pub struct Coef {
 }
 
 impl Coef {
-    pub const IDENTIDAD: Coef = Coef { b0: 1.0, b1: 0.0, b2: 0.0, a1: 0.0, a2: 0.0 };
-
     /// RBJ Audio EQ Cookbook a la frecuencia de muestreo `fs`
     pub fn de(b: &Banda, fs: f64) -> Coef {
         let f = b.frecuencia_hz.clamp(1.0, fs * LIMITE_NYQUIST);

@@ -1365,9 +1365,6 @@ struct PistaConfigurada {
     remuestreo: InfoRemuestreo,
     gapless: serde_json::Value,
     ganancia: crate::replaygain::InfoGanancia,
-    /// Margen pedido (dB) y limitador: solo actúan con remuestreo
-    margen_pedido_db: f64,
-    limitador: bool,
     /// Más de 2 canales: downmix ITU a estéreo (bloque 5a)
     downmix: Option<crate::contratos::Downmix>,
     /// Primer tramo ya remuestreado al prepararla (solo la pista siguiente)
@@ -1530,7 +1527,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
     }
     remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
-    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, margen_pedido_db, limitador, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0, eq_diferido: 0 };
+    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0, eq_diferido: 0 };
     fijar_formato(s, &mut p, formato_salida);
     p
 }
