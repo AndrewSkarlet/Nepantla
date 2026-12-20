@@ -397,9 +397,8 @@ object AjustesAudio {
         pildoraMuestraRuta = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)
         portadaLigera = p.getBoolean("portadaLigera", false)
-        // Sin modo guardado: Automático (quien usó la vista Avanzado temporal de #4.2, Avanzado)
-        modoAudio = ModoAudio.desdeClave(p.getString("modo_audio", null))
-            ?: if (p.getBoolean("ajustes_avanzados", false)) ModoAudio.AVANZADO else ModoAudio.AUTOMATICO
+        // Sin modo guardado: Automático
+        modoAudio = ModoAudio.desdeClave(p.getString("modo_audio", null)) ?: ModoAudio.AUTOMATICO
         remuestreoElegido = remuestreoParaElPlan(leerRemuestreo(
             p.getString("remuestreo_tipo", null), p.getString("remuestreo_calidad", null),
             p.getString("remuestreo_fase", null), p.getBoolean("remuestreo_empinado", false),
@@ -412,14 +411,13 @@ object AjustesAudio {
         preampRg = p.getFloat("rg_preamp", 0f).toDouble().coerceIn(PREAMP_RG_MIN, PREAMP_RG_MAX)
         referenciaRg = p.getFloat("rg_referencia", REFERENCIA_RG_PREDETERMINADA.toFloat()).toDouble()
             .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
-        // Clave nueva: si alguien tenía guardado el margen anterior (−1 dB fijo), pasa a −3 dB
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
         perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
         aplicarEcualizador()
     }
 
-    private const val CLAVE_MARGEN = "margen_remuestreo_v2"
+    private const val CLAVE_MARGEN = "margen_remuestreo"
 
     fun cambiarVolumenVisible(valor: Boolean) {
         volumenVisible = valor
