@@ -2026,7 +2026,7 @@ fn buscar_a_media_pista_cuadra_con_el_adelanto_descartado() {
 
 // ---------- Cambios de perfil seguidos con señal fuerte (0.13.0, #2.10) ----------
 
-/// Señal casi a escala completa por SoXR (44.1 → 48 kHz), cambiando de perfil del Laboratorio
+/// Señal casi a escala completa por SoXR (44.1 → 48 kHz), cambiando de perfil de prueba
 /// varias veces a media pista: el preamp automático acompaña cada cambio y nada pasa de 0 dBFS
 /// antes del limitador (con una señal no recortada; ver ECUALIZADOR.md sobre los masters recortados)
 #[test]
@@ -3088,7 +3088,7 @@ fn la_sesion_guarda_el_eq_de_cada_pista() {
         }
         assert_eq!(codigos(&s).contains(&"EQ_PISTA_INVALIDO"), estado == "INVALIDO", "{nombre}");
     }
-    // Sin petición de ganancia (como el Laboratorio): global
+    // Sin petición de ganancia: global
     let s = con_plan(plan_mezclador());
     let (_reg, h) = arrancar(&s, fuente(9, a, "wav"), Some(48_000));
     esperar_fin(&s, h);

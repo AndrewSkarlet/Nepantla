@@ -90,7 +90,7 @@ internal fun ColumnScope.FilaEqPorCancionTemporal() {
                     }
                 }.exceptionOrNull()
             }
-            // El global también es lo que edita la pantalla temporal y lo que oye el Laboratorio
+            // El global también es lo que edita la pantalla temporal
             if (r == null && nivel == NivelEqTemporal.GLOBAL) AjustesAudio.reflejarEcualizadorGlobal(perfil?.perfil?.aJson() ?: "")
             aviso = if (r != null) "Error: ${r.message}" else "${nivel.titulo}: ${perfil?.nombre ?: "quitado"}"
             pulso++

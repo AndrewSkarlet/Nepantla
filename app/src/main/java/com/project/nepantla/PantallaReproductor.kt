@@ -124,7 +124,7 @@ fun PantallaReproductor(
     var menuAbierto by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
-    // Por ahora el ecualizador del reproductor es la pantalla temporal del Laboratorio
+    // Por ahora el ecualizador del reproductor es la pantalla temporal (PantallaEqPrueba.kt)
     var ecualizadorAbierto by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }

@@ -1835,7 +1835,7 @@ mod pruebas {
         assert!(!f.pantalla_abierta());
     }
 
-    /// Los perfiles del Laboratorio, en todas las parejas y en cuatro momentos: el resultado en
+    /// Los perfiles de prueba, en todas las parejas y en cuatro momentos: el resultado en
     /// régimen es el de una cadena nueva con el perfil final (nunca queda un preamp viejo)
     #[test]
     fn cambiar_entre_perfiles_nunca_deja_un_preamp_viejo() {

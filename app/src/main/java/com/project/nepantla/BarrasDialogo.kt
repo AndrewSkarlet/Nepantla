@@ -23,7 +23,7 @@ fun BarrasDeHoja(ajustarBordes: Boolean = true, iconosOscuros: Boolean? = null) 
             .firstOrNull()?.window ?: return@SideEffect
         if (ajustarBordes) WindowCompat.setDecorFitsSystemWindows(ventana, false)
         WindowCompat.getInsetsController(ventana, vista).apply {
-            // iconosOscuros: la pantalla decide (p. ej. el Laboratorio con su propio tema)
+            // iconosOscuros: la pantalla decide (p. ej. una con su propio tema)
             isAppearanceLightStatusBars = iconosOscuros ?: !iconosClaros
             isAppearanceLightNavigationBars = !oscuro // Barra de gestos legible sobre la hoja
         }

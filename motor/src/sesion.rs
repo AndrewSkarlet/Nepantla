@@ -643,7 +643,7 @@ impl Sesion {
         self.plan.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Ruta activa para la app y el Laboratorio («Mezclador 48 kHz»)
+    /// Ruta activa para la app («Mezclador 48 kHz»)
     pub fn ruta_salida(&self) -> serde_json::Value {
         let plan = self.plan();
         let frecuencia = self.frecuencia_salida.load(Relaxed);

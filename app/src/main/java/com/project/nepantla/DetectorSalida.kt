@@ -63,7 +63,7 @@ object ReglaSalida {
     )
 
     /**
-     * Nombre para la píldora, Ajustes y el Laboratorio.
+     * Nombre para la píldora y Ajustes.
      * @param crudo AudioDeviceInfo.getProductName()
      * @param modelo Build.MODEL (Android pone el modelo del teléfono en el altavoz y el auricular)
      */

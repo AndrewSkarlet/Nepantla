@@ -449,7 +449,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (sesionPropia < 0) return
         val sesion = e.optLong("sesion", -1)
         if (sesion != sesionPropia) {
-            // Otra parte de la app (p. ej. el Laboratorio) tomó el motor
+            // Otra sesión (no la del reproductor) tomó el motor
             sesionPropia = -1
             siguientePedido = null
             pausaPorFoco.cancelar()
