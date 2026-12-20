@@ -2,7 +2,7 @@
 name = "nepantla_motor"
 version = "0.13.0"
 edition = "2021"
-description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo o cpal/Oboe) y diagnóstico"
+description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
 [lib]
 # cdylib: la librería para Android; rlib: para correr las pruebas en la PC/CI
@@ -37,9 +37,6 @@ cc = "1"
 # Solo en Android: salida de audio y registro del sistema
 [target.'cfg(target_os = "android")'.dependencies]
 android_logger = "0.15"
-ndk-context = "0.1"
-# cpal usa Oboe (C++) por dentro: se empaqueta libc++_shared.so
-cpal = { version = "0.15", features = ["oboe-shared-stdcxx"] }
 # Salida AAudio del motor (salida/aaudio.rs): AAudio en crudo, porque `ndk` 0.9 no
 # conoce PCM_I32; dlsym (libc) para las funciones de API 28 sin exigir Android 9
 ndk-sys = { version = "0.6", features = ["audio"] }

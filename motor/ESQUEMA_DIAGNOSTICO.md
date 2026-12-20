@@ -12,7 +12,7 @@ significado en la 0.3.1. Lo desconocido siempre es `null` (nunca 0).
 | `motor.origen.bits` | entero o null | Bits del archivo. Si el contenedor no los declara, se toman del nombre del códec PCM (`pcm_f32le` → 32). |
 | `motor.remuestreo.vaciado` | texto o null | Vaciado final del filtro: `COMPLETO`, `NO_EJECUTADO` (sesión detenida o con error) o `ERROR`. |
 | `motor.remuestreo.frames_vaciado` | entero (frames de salida) o null | Frames que entregó ese vaciado. |
-| `motor.salida.dispositivo_id` | entero o null | Id del dispositivo según AAudio (0 = sin especificar). null con cpal. |
+| `motor.salida.dispositivo_id` | entero o null | Id del dispositivo según AAudio (0 = sin especificar). |
 | `motor.salida.mmap_en_uso` | booleano o null | Siempre null: la API pública no lo expone. Un modo `EXCLUSIVO` concedido implica MMAP. |
 | `motor.dac.verificado` | booleano | Siempre `false`: Android no da evidencia de lo que recibe físicamente el DAC. |
 | `motor.dac.nota` | texto | Explicación de lo anterior. |
@@ -53,7 +53,7 @@ detener y la pista siguiente lista).
 | Campo / evento | Qué es |
 |---|---|
 | `ruta_salida` (foto) | Ruta activa: `ruta` (`DIRECTA`, `MEZCLADOR` o `SIN_PLAN`), `frecuencia` de salida, `formato` aceptado (`ENTERO_32`), `rendimiento`, `volumen` (`HARDWARE` en la directa, `SISTEMA_EN_EL_MEZCLADOR` en el mezclador), `frecuencia_directa` (`FIJA_384` / `POR_FAMILIA`), `alterna` (true si Android rechazó la directa), `dispositivo`, `dispositivo_id`. |
-| `salida.uso`, `salida.contenido` | Uso y tipo de contenido con que quedó el flujo AAudio (se pide siempre `MEDIA` / `MUSICA`). null en Android < 9 o con cpal. |
+| `salida.uso`, `salida.contenido` | Uso y tipo de contenido con que quedó el flujo AAudio (se pide siempre `MEDIA` / `MUSICA`). null en Android < 9. |
 | `pcm.precision_procesamiento` | `FLOTANTE_64`. La conversión final a `ENTERO_32` aparece en `conversiones`. |
 | `RUTA_ALTERNA` | Android rechazó la ruta directa: la pista se reconfiguró al mezclador. |
 | `SALIDA_REINTENTO` | Android rechazó baja latencia: se reintentó sin FAST. |

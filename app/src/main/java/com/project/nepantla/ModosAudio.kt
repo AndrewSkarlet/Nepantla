@@ -207,11 +207,9 @@ val FRECUENCIAS_AVANZADO = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_0
 
 fun frecuenciaValida(hz: Int): Int = if (hz == FRECUENCIA_PISTA || hz in FRECUENCIAS_AVANZADO) hz else FRECUENCIA_AUTOMATICA
 
-// Salida de audio: solo AAudio está en el reproductor. Oboe (cpal) existe en el motor pero solo
-// lo usa el Laboratorio; no se ofrece aquí hasta probarlo en el reproductor.
+// Salida de audio: el motor solo sale por AAudio.
 enum class BackendSalida(val titulo: String, val disponible: Boolean, val detalle: String) {
     AAUDIO("AAudio", true, "AAudio nativo: la salida del reproductor"),
-    OBOE("Oboe (cpal)", false, "Existe en el motor pero solo se usa en el Laboratorio: aún no en el reproductor"),
     AUDIOTRACK("AudioTrack", false, "Próximamente")
 }
 

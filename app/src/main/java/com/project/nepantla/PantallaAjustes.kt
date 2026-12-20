@@ -792,8 +792,8 @@ private val CREDITOS = listOf(
     "libsoxr" to "Remuestreo · LGPL 2.1",
     "Rubato y audioadapter" to "Remuestreo · MIT / Apache 2.0",
     "ebur128" to "Sonoridad para ReplayGain · MIT",
-    "AAudio, cpal y Oboe" to "Salida de audio · Apache 2.0",
-    "jni, ndk, serde, ringbuf, log, android_logger, libc, cc" to "Piezas del motor · MIT / Apache 2.0"
+    "AAudio" to "Salida de audio · Apache 2.0",
+    "jni, ndk-sys, serde, ringbuf, log, android_logger, libc, cc" to "Piezas del motor · MIT / Apache 2.0"
 )
 
 @Composable

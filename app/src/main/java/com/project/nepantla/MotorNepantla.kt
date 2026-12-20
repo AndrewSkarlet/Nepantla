@@ -23,12 +23,6 @@ object MotorNepantla {
     var errorCarga: String? = null
         private set
 
-    // Backends de salida (deben coincidir con Backend::desde_entero en Rust)
-    enum class Backend(val valor: Int, val nombre: String, val descripcion: String) {
-        AAUDIO(0, "AAudio nativo", "Consulta lo que Android aceptó de verdad"),
-        CPAL(1, "cpal / Oboe", "Más simple; no expone lo que aceptó Android")
-    }
-
     // ---------- Remuestreo (debe coincidir con remuestreo::Remuestreador en Rust) ----------
     enum class TipoRemuestreo(val clave: String, val nombre: String, val descripcion: String) {
         NINGUNO("NINGUNO", "Ninguno", "El motor no convierte; Android lo hace si hace falta"),
@@ -84,14 +78,14 @@ object MotorNepantla {
     @Volatile var ultimaSesion: Long = -1
         private set
 
-    fun reproducir(context: Context, cancion: Cancion, backend: Backend, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
-        reproducirUri(context, cancion.uri, backend, remuestreo, plan = plan, ganancia = ganancia)
+    fun reproducir(context: Context, cancion: Cancion, remuestreo: ConfigRemuestreo = ConfigRemuestreo(), plan: String = "", ganancia: String = ""): String? =
+        reproducirUri(context, cancion.uri, remuestreo, plan = plan, ganancia = ganancia)
 
     // `token`: número con el que la app reconoce esta pista en la foto del motor (0 = sin token).
     // `plan`: JSON del plan de salida del detector (ReglaSalida.Plan.aJson); vacío = sin plan.
     // `ganancia`: petición de ReplayGain de la pista (Sonoridad.peticion); vacío = sin ReplayGain.
     fun reproducirUri(
-        context: Context, uri: android.net.Uri, backend: Backend,
+        context: Context, uri: android.net.Uri,
         remuestreo: ConfigRemuestreo = ConfigRemuestreo(), token: Long = 0, plan: String = "", ganancia: String = "",
         // 0.15.0 #3: reabre la canción que sonaba con otra configuración: entra con fundido
         fundidoEntrada: Boolean = false
@@ -102,7 +96,7 @@ object MotorNepantla {
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
-            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, backend.valor, remuestreo.aJson(), plan, ganancia, token, fundidoEntrada))
+            val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, remuestreo.aJson(), plan, ganancia, token, fundidoEntrada))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -335,7 +329,7 @@ object MotorNepantla {
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?
     @Keep private external fun nativeIniciar(contexto: Context)
-    @Keep private external fun nativeReproducir(fd: Int, extension: String, backend: Int, remuestreo: String, salida: String, ganancia: String, token: Long, fundidoEntrada: Boolean): String
+    @Keep private external fun nativeReproducir(fd: Int, extension: String, remuestreo: String, salida: String, ganancia: String, token: Long, fundidoEntrada: Boolean): String
     @Keep private external fun nativeCerrarParaReabrir(sesion: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
     @Keep private external fun nativeFormatosSoportados(): String

@@ -82,7 +82,6 @@ pub fn limitaciones_base() -> Vec<String> {
         "Ecualizador: el preamp automático se calcula con la respuesta en frecuencia; en masters muy recortados el pico real puede pasar de 0 dBFS y lo atrapa el limitador".into(),
         "Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito".into(),
         "Opus multicanal (más de 2 canales), DSD comprimido (DST) y WavPack DSD no se soportan todavía; DoP no está en los planes de Core".into(),
-        "Con cpal/Oboe no se puede consultar la configuración realmente aceptada por Android".into(),
         "La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento".into(),
         "No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API".into(),
     ]

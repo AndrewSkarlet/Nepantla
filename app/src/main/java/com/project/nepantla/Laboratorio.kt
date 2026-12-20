@@ -108,7 +108,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
     var archivoAbierto by remember { mutableStateOf<Cancion?>(null) }
     val cancion = archivoAbierto ?: cancionReproductor
 
-    var backend by rememberSaveable { mutableStateOf(MotorNepantla.Backend.AAUDIO) }
     var tipoRem by rememberSaveable { mutableStateOf(MotorNepantla.TipoRemuestreo.NINGUNO) }
     var calidadRem by rememberSaveable { mutableStateOf(MotorNepantla.CalidadSoxr.MUY_ALTA) }
     var faseRem by rememberSaveable { mutableStateOf(MotorNepantla.FaseSoxr.LINEAL) }
@@ -149,11 +148,9 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                 // Si había una prueba a medias, su informe se guarda antes de reiniciar
                 MotorNepantla.detener()
                 if (HistorialMotor.guardarSiFalta(context, anterior)) versionHistorial++
-                // Con AAudio, el mismo plan de salida que el reproductor (cpal no lo usa)
-                val plan = if (backend == MotorNepantla.Backend.AAUDIO)
-                    runCatching { DetectorSalida.plan(context).aJson() }.getOrDefault("")
-                else ""
-                MotorNepantla.reproducir(context, c, backend, configRem, plan,
+                // El mismo plan de salida que el reproductor
+                val plan = runCatching { DetectorSalida.plan(context).aJson() }.getOrDefault("")
+                MotorNepantla.reproducir(context, c, configRem, plan,
                     ganancia = Sonoridad.peticion(c.id, c.identidadAlbum))
                     .also { if (it == null) sesionLab = MotorNepantla.ultimaSesion }
             }
@@ -242,11 +239,6 @@ fun PantallaLaboratorio(acciones: AccionesReproductor?, canciones: List<Cancion>
                     when (pestana) {
                         0 -> Desplazable {
                             Resumen(foto, cancion, errorInicio)
-                            Spacer(Modifier.height(14.dp))
-                            Controles(
-                                backend = backend, onBackend = { backend = it },
-                                activo = activo
-                            )
                             Spacer(Modifier.height(14.dp))
                             AbrirArchivo(
                                 abierto = archivoAbierto,
@@ -396,7 +388,7 @@ private fun Resumen(foto: JSONObject?, cancion: Cancion?, errorInicio: String?) 
         MotorNepantla.errorCarga?.let { add("Motivo de carga" to it) }
         add("Canción" to (cancion?.titulo ?: "Pon a sonar algo primero"))
         if (foto?.has("sesion") == true) {
-            add("Sesión" to "#${foto.optLong("sesion")} · ${if (foto.optString("backend") == "CPAL_OBOE") "cpal / Oboe" else "AAudio nativo"}")
+            add("Sesión" to "#${foto.optLong("sesion")} · AAudio nativo")
             add("Estado" to (NOMBRE_ESTADO[estado] ?: estado))
             foto.textoONulo("motivo")?.let { add("Motivo de cierre" to it) }
             add("Avance" to "${textoDuracion(foto.optLong("posicion_ms"))} / ${duracion?.let(::textoDuracion) ?: DESCONOCIDO}")
@@ -435,32 +427,6 @@ private fun BotonCopiar(texto: String, contenido: String, anonimizar: Boolean = 
         alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Nepantla", copia))) }
         Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
     }) { Text(texto) }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun Controles(
-    backend: MotorNepantla.Backend,
-    onBackend: (MotorNepantla.Backend) -> Unit,
-    activo: Boolean
-) {
-    Text("Salida de audio", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp, bottom = 8.dp))
-    val opciones = MotorNepantla.Backend.entries
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        opciones.forEachIndexed { i, b ->
-            SegmentedButton(
-                selected = backend == b,
-                onClick = { onBackend(b) },
-                shape = SegmentedButtonDefaults.itemShape(i, opciones.size)
-            ) { Text(b.nombre) }
-        }
-    }
-    Text(
-        backend.descripcion + if (activo) " · aplica al reiniciar" else "",
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 6.dp, top = 6.dp)
-    )
 }
 
 // Laboratorio › Abrir archivo (bloque 5b): cualquier archivo con el selector de Android,
@@ -1097,7 +1063,7 @@ private fun Historial(version: Int, onAbrir: (InformeDiagnostico.Informe) -> Uni
                     Column(Modifier.weight(1f)) {
                         Text(cancion?.optString("titulo") ?: "Canción sin nombre", style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                         Text(
-                            "${if (motor?.optString("backend_salida") == "CPAL_OBOE") "cpal / Oboe" else "AAudio nativo"} · " +
+                            "AAudio nativo · " +
                                 "${hz(origen, "frecuencia")} · ${NOMBRE_ESTADO[motor?.optString("estado_final")] ?: DESCONOCIDO}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

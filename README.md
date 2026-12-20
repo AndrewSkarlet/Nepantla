@@ -43,7 +43,7 @@ Nepantla (Rust) falta: …»).
 
 ```bash
 cd motor
-cargo ndk -t arm64-v8a -P 26 --link-libcxx-shared -o ../app/src/main/jniLibs build --release
+cargo ndk -t arm64-v8a -P 26 -o ../app/src/main/jniLibs build --release
 ```
 
 ### Pruebas del motor en la PC

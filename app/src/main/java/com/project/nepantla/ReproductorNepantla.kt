@@ -948,7 +948,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         enHiloMotor {
             // Con saltos rápidos solo arranca la última pedida (las de en medio ni se abren)
             if (ordenMotor.get() != orden) return@enHiloMotor
-            val error = MotorNepantla.reproducirUri(context, uri, MotorNepantla.Backend.AAUDIO,
+            val error = MotorNepantla.reproducirUri(context, uri,
                 remuestreo = remuestreo, token = token, plan = plan, ganancia = conEqDePista(gan, item, token),
                 fundidoEntrada = fundidoEntrada && !pausada)
             val sesion = if (error == null) MotorNepantla.ultimaSesion else -1L

@@ -2,7 +2,7 @@
 //!
 //! Pipeline: archivo → lector (Symphonia, libopus, APE, WavPack, DSD) → PCM f64 → estéreo con ReplayGain
 //! y margen → remuestreo SoXR (f64) → ecualizador → limitador → entero 32 bits (o 16 con dither TPDF)
-//! → búfer SPSC → salida AAudio (la del reproductor; cpal/Oboe solo desde el Laboratorio) → Android.
+//! → búfer SPSC → salida AAudio → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
 //! función JNI atrapa los pánicos: un error del motor nunca cierra la app.
@@ -166,15 +166,8 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
         #[cfg(target_os = "android")]
         {
             android_logger::init_once(android_logger::Config::default().with_tag("NepantlaMotor").with_max_level(log::LevelFilter::Info));
-            // cpal y AAudio necesitan el contexto de Android
-            if let Ok(vm) = env.get_java_vm() {
-                if let Ok(global) = env.new_global_ref(contexto) {
-                    unsafe { ndk_context::initialize_android_context(vm.get_java_vm_pointer() as *mut _, global.as_obj().as_raw() as *mut _) };
-                    std::mem::forget(global); // Debe vivir mientras viva la app
-                }
-            }
         }
-        #[cfg(not(target_os = "android"))]
+        // AAudio (ndk-sys) no necesita el contexto de Android
         let _ = (env, contexto);
         registro().emitir(0, Modulo::Motor, Nivel::Info, codigo::MOTOR_INICIADO,
             format!("Motor Nepantla {} listo", env!("CARGO_PKG_VERSION")), None);
@@ -182,7 +175,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 }
 
 /// Empieza una sesión con el descriptor `fd` (el motor se queda con él).
-/// `backend`: 0 = AAudio nativo, 1 = cpal/Oboe. `remuestreo`: JSON de `Remuestreador`
+/// La salida es AAudio. `remuestreo`: JSON de `Remuestreador`
 /// (vacío = ninguno). `salida`: JSON de `PlanSalida` del detector (vacío = sin plan: frecuencia
 /// del archivo o del mezclador, como antes; "PENDIENTE" = la app lo manda después con
 /// nativeFijarPlan y la sesión lo espera antes de abrir la salida). `token`: con qué número
@@ -190,7 +183,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeIniciar(env
 /// Devuelve {"sesion": id} o {"error": …}.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
-    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, backend: jint, remuestreo: JString, salida: JString,
+    mut env: JNIEnv, _yo: JObject, fd: jint, extension: JString, remuestreo: JString, salida: JString,
     ganancia: JString, token: jlong, fundido_entrada: jboolean,
 ) -> jstring {
     let ganancia: String = env.get_string(&ganancia).map(|s| s.into()).unwrap_or_default();
@@ -227,7 +220,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
             }
         };
         arrancar_vigilante();
-        let sesion = Sesion::nueva(Backend::desde_entero(backend), remuestreador);
+        let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
         sesion.fijar_plan(plan);
         // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
         if fundido_entrada == JNI_TRUE {

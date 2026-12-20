@@ -228,7 +228,7 @@ fun AjustesAudioPestana() {
             }
         }
         fila("backend") {
-            FilaControl("Salida", "AAudio nativo. Oboe existe en el motor pero solo en el Laboratorio; AudioTrack, próximamente") {
+            FilaControl("Salida", "AAudio nativo; AudioTrack, próximamente") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BackendSalida.entries.forEach { b ->
                         FilterChip(

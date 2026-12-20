@@ -360,7 +360,7 @@ const BUSQUEDA_RELLENANDO: u8 = 2;
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
 
 /// 0.15.0 #4/#6: formato que el plan pide para una pista (16 bits, float, entero de 32, o el de la
-/// pista en Avanzado); sin plan, entero de 32. Solo AAudio: cpal/Oboe lee el búfer como entero de 32.
+/// pista en Avanzado); sin plan, entero de 32.
 pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
     match (s.backend, s.plan()) {
         (Backend::AAudio, Some(p)) => p.formato_para(formato_muestra),
@@ -982,7 +982,6 @@ impl Sesion {
         match (abierta, self.backend) {
             (false, _) => CapacidadBackend::Ninguno,
             (true, Backend::AAudio) => CapacidadBackend::AAudio,
-            (true, Backend::Cpal) => CapacidadBackend::Cpal,
         }
     }
 
@@ -1310,7 +1309,7 @@ impl Vigia {
 }
 
 /// Abre la salida: (petición, consumidor del búfer, estado compartido) → flujo + lo que aceptó.
-/// En Android es AAudio/cpal; en las pruebas, una salida simulada.
+/// En Android es AAudio; en las pruebas, una salida simulada.
 pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
@@ -1655,13 +1654,12 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let dispositivo = plan.as_ref().and_then(|p| p.dispositivo_id);
     crate::salida::preparar_apertura(&crate::salida::ClaveFlujo::de(&Peticion {
         frecuencia: destino, canales: 2, rendimiento, formato, dispositivo,
-    }), s.backend);
+    }));
     let intentos: &[i32] = match rendimiento {
         RENDIMIENTO_BAJA_LATENCIA => &[RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO],
         _ => &[RENDIMIENTO_NINGUNO],
     };
-    // Con cpal/Oboe el formato no se elige (lee el búfer como entero de 32): un solo formato
-    let formatos: &[i32] = if s.backend == Backend::AAudio { cadena_formatos(formato) } else { &[crate::salida::codigos::FORMATO_I32] };
+    let formatos: &[i32] = cadena_formatos(formato);
     let mut ultimo_error = None;
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
@@ -1718,12 +1716,6 @@ fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mu
                 format!("La salida va a {destino} Hz y el mezclador de Android trabaja a {m} Hz: Android probablemente remuestrea"),
                 Some(json!({"salida_hz": destino, "mezclador_hz": m})));
         }
-    }
-    if s.backend == Backend::Cpal {
-        s.con_datos(|d| {
-            let nota = "cpal/Oboe no expone subdesbordamientos ni desbordamientos del sistema: solo se cuentan los del motor".to_string();
-            if !d.limitaciones_extra.contains(&nota) { d.limitaciones_extra.push(nota); }
-        });
     }
     s.con_datos(|d| d.salida = Some(info_salida));
     s.frecuencia_salida.store(destino as u64, Relaxed);
@@ -2717,12 +2709,11 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     }
 }
 
-/// Corre la sesión en Android (AAudio o cpal)
+/// Corre la sesión en Android (salida AAudio)
 #[cfg(target_os = "android")]
 pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>) {
     let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia);
-    let backend = s.backend;
-    let mut abrir = move |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(backend, p, c, comp);
+    let mut abrir = |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
     correr_cadena(s, fuente, &crate::salida::mezclador_conocido, &mut abrir);
 }
 
@@ -2986,9 +2977,9 @@ mod pruebas {
 
     #[test]
     fn foto_e_informe_son_json() {
-        let s = Sesion::nueva(Backend::Cpal, Remuestreador::RubatoFft);
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::RubatoFft);
         let f = s.foto();
-        assert_eq!(f["backend"], "CPAL_OBOE");
+        assert_eq!(f["backend"], "AAUDIO_NATIVO");
         assert_eq!(f["estado"], "INACTIVO");
         assert!(f["origen"].is_null());
         assert_eq!(f["salida_desconectada"], false);

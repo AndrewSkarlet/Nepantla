@@ -63,7 +63,7 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cd motor
-          cargo ndk -t arm64-v8a -P 26 --link-libcxx-shared -o ../app/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a -P 26 -o ../app/src/main/jniLibs build --release
           ls -la ../app/src/main/jniLibs/arm64-v8a/
 
       - name: Preparar firma AndrewDev

@@ -1,9 +1,7 @@
-//! Salida de audio. Dos backends intercambiables para compararlos:
-//! - AAudio nativo (crate `ndk`): pide y CONSULTA la configuración aceptada.
-//! - cpal (Oboe por dentro): más simple, pero no expone lo que aceptó Android.
+//! Salida de audio: AAudio nativo (ndk-sys), que pide y CONSULTA la configuración aceptada.
 //!
-//! Ambos usan el mismo `llenar()` en su callback de tiempo real: sin bloqueos,
-//! sin asignar memoria, sin registrar, sin JNI. Solo atómicos y el búfer SPSC.
+//! Su callback de tiempo real usa `llenar()`: sin bloqueos, sin asignar memoria, sin
+//! registrar, sin JNI. Solo atómicos y el búfer SPSC.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
@@ -21,23 +19,16 @@ pub mod plan;
 pub mod aaudio_ffi;
 #[cfg(target_os = "android")]
 pub mod aaudio;
-#[cfg(target_os = "android")]
-pub mod cpal_oboe;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum Backend {
     #[serde(rename = "AAUDIO_NATIVO")] AAudio,
-    #[serde(rename = "CPAL_OBOE")] Cpal,
 }
 
 impl Backend {
-    pub fn desde_entero(v: i32) -> Self {
-        if v == 1 { Self::Cpal } else { Self::AAudio }
-    }
     pub fn nombre(self) -> &'static str {
         match self {
             Self::AAudio => "AAudio nativo",
-            Self::Cpal => "cpal / Oboe",
         }
     }
 }
@@ -81,8 +72,8 @@ impl Compartido {
     }
 }
 
-/// Tipo de muestra que pide un backend. El búfer del motor siempre lleva entero de 32
-/// bits (0.12.0): AAudio lo recibe tal cual; cpal/Oboe (float) lo convierte aquí.
+/// Tipo de muestra que pide la salida. El búfer del motor lleva entero de 32 bits (0.12.0) o,
+/// con salida float, los bits del f32: AAudio recibe i32, i16 o F32Crudo.
 pub trait MuestraSalida: Copy {
     const SILENCIO: Self;
     fn desde_i32(v: i32) -> Self;
@@ -115,14 +106,6 @@ impl MuestraSalida for i16 {
     fn desde_i32(v: i32) -> Self { ((v as i64 + 0x8000) >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16 }
     #[inline]
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as i16 }
-}
-
-impl MuestraSalida for f32 {
-    const SILENCIO: Self = 0.0;
-    #[inline]
-    fn desde_i32(v: i32) -> Self { v as f32 / 2_147_483_648.0 }
-    #[inline]
-    fn escalar(self, g: f64) -> Self { (self as f64 * g) as f32 }
 }
 
 /// 0.15.0 #4: muestra float de la salida AAudio PCM_FLOAT cuando el búfer lleva los bits del
@@ -273,11 +256,11 @@ pub const ESPERA_ESTACIONADO_MS: u64 = 2_500;
 
 /// Antes de esperar la liberación de Android: si hay un flujo estacionado que no sirve
 /// para `clave`, se cierra ya (así la espera cuenta desde su cierre). Sin efecto fuera de Android.
-pub fn preparar_apertura(clave: &ClaveFlujo, backend: Backend) {
+pub fn preparar_apertura(clave: &ClaveFlujo) {
     #[cfg(target_os = "android")]
-    aaudio::descartar_estacionado_si(|c| backend != Backend::AAudio || c != clave);
+    aaudio::descartar_estacionado_si(|c| c != clave);
     #[cfg(not(target_os = "android"))]
-    let _ = (clave, backend);
+    let _ = clave;
 }
 
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
@@ -293,15 +276,11 @@ pub trait FlujoActivo {
 
 #[cfg(target_os = "android")]
 pub fn abrir(
-    backend: Backend,
     peticion: Peticion,
     consumidor: HeapCons<i32>,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
-    match backend {
-        Backend::AAudio => aaudio::abrir(peticion, consumidor, compartido),
-        Backend::Cpal => cpal_oboe::abrir(peticion, consumidor, compartido),
-    }
+    aaudio::abrir(peticion, consumidor, compartido)
 }
 
 /// Último sondeo del mezclador (0.12.0): se sondea al cambiar de dispositivo (la app lo
@@ -380,7 +359,7 @@ mod pruebas {
         assert!(ClaveFlujo::de(&e).sirve_para(&ClaveFlujo::de(&e), Some(239)));
         assert!(!ClaveFlujo::de(&e).sirve_para(&ClaveFlujo::de(&Peticion { formato: codigos::FORMATO_I32, ..e }), Some(239)));
         // Fuera de Android no hay flujo estacionado: no hace nada
-        preparar_apertura(&ClaveFlujo::de(&p), Backend::AAudio);
+        preparar_apertura(&ClaveFlujo::de(&p));
     }
 
     fn preparar(cap: usize) -> (ringbuf::HeapProd<i32>, HeapCons<i32>, Compartido) {
@@ -457,7 +436,7 @@ mod pruebas {
             let mut d = vec![0i32; frames * 2];
             llenar(&mut d, &mut c, &comp);
         }
-        let f = comp.metricas.foto(Some(48_000), None, crate::diagnostico::metricas::CapacidadBackend::Cpal).salida;
+        let f = comp.metricas.foto(Some(48_000), None, crate::diagnostico::metricas::CapacidadBackend::AAudio).salida;
         assert_eq!(f.callbacks, 3);
         assert_eq!(f.frames_solicitados, 3156);
         assert_eq!(f.frames_consumidos, 2000); // solo había 2000 frames
@@ -560,16 +539,6 @@ mod pruebas {
         let mut d = [9i16; 6];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d, [2, -1, i16::MAX, i16::MIN, i16::MAX, 0]);
-    }
-
-    #[test]
-    fn cpal_recibe_float_escalado() {
-        let (mut p, mut c, comp) = preparar(64);
-        comp.listo.store(true, Relaxed);
-        p.push_slice(&[1 << 30, -(1 << 30), i32::MAX, i32::MIN]);
-        let mut d = [9.0f32; 4];
-        llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [0.5, -0.5, 1.0, -1.0]);
     }
 
     /// 0.15.0 #4: con salida float el búfer lleva los bits del f32: se reinterpretan tal cual
