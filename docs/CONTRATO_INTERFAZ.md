@@ -998,3 +998,60 @@ edita el global.
 - **Eficiencia**: el EQ filtra en el mismo búfer de la cadena (sin copiar cada trozo; solo un
   fundido guarda la señal de antes); el techo y el tope del preamp adaptativo son constantes; la
   curva de respuesta calcula cada punto de cada banda una sola vez (mismo resultado bit a bit).
+
+# Motor 0.18.0 — DSD: archivos dañados, cortados y diagnóstico
+
+Desde 0.18.0 un DSD (DSF o DFF) dañado o hostil nunca cierra la app, no se cuelga ni reserva
+memoria absurda: da un error limpio. Uno cortado suena hasta donde hay datos y avisa.
+
+## Códigos
+
+| Código | Qué pasó | Cómo llega | Categoría (`categoria_error`) |
+|---|---|---|---|
+| `ARCHIVO_CORRUPTO` | La cabecera del DSD miente o está rota: cortada a la mitad, tamaños que se desbordan, bloque de 0 bytes, 0 o más de 8 canales, bloque DSF de más de 1 MiB (o grupo de más de 8 MiB), bloque data más corto que lo declarado, datos DFF más allá de FRM8, más de 256 bloques en DFF o en PROP, sub-bloque FS/CHNL más corto que su valor, cero muestras. | Error de pista con `fase` `APERTURA` (la que suena) o `PREPARACION` (la siguiente), en `errores_pistas` de la foto y en los eventos `PISTA_CON_ERROR` / `PREPARACION_FALLIDA`. La pista no suena. | `ARCHIVO_CORRUPTO` |
+| `ARCHIVO_INCOMPLETO` | El archivo está cortado: hay menos datos de los que declara la cabecera. | Lo legible suena completo y la cadena sigue. Evento de advertencia `ARCHIVO_INCOMPLETO` (módulo `LECTOR`) y error de pista con `fase` `DECODIFICACION`. | `ARCHIVO_CORRUPTO` |
+| `DSD_ABIERTO` | Un DSD se abrió bien (informativo). | Evento `INFO` (módulo `DECODIFICADOR`), por pista. | — |
+
+### Datos de los eventos
+
+- **`ARCHIVO_INCOMPLETO`**:
+  - Texto: «`<archivo>`: declara N frames pero solo se pudieron leer M (faltaron K): parece cortado».
+  - Datos: `archivo` (nombre del archivo; «pista N» si Android no da la ruta del descriptor), `esperados`, `obtenidos`, `faltan` (frames del origen decodificado; en DSD, a 352.8 o 384 kHz) y `ms_faltan`.
+  - Avisa aunque falte poco, porque el lector DSD sabe que el archivo se cortó. Un archivo completo nunca lo da (tampoco si solo le falta el relleno del último bloque DSF).
+- **`DSD_ABIERTO`**:
+  - Texto: «DSD64 · 2 canales · N frames declarados a 352.8 kHz · retardo R frames (exacto) · abierto en X ms».
+  - Datos: `tasa` (DSD64…DSD512, o «… (familia de 48 kHz)»), `frecuencia_dsd`, `contenedor`, `canales`, `frames_total` (declarados), `frecuencia_salida`, `retardo_frames`, `retardo_exacto`, `ms_apertura` (toda la apertura), `ms_cabecera_y_filtros` y `archivo`.
+
+Los tres llegan a la grabación de «Diagnóstico de reproducción» (sección «Eventos») mientras hay
+una grabación activa.
+
+## Qué hace la app hoy
+
+- **`ARCHIVO_CORRUPTO` al abrir o preparar**: salta la pista sin reintentos (`PoliticaErrores`) y
+  la cola sigue. Solo queda en el diagnóstico: no hay aviso visible.
+- **`ARCHIVO_INCOMPLETO`**: la pista suena hasta donde hay datos y la cola sigue sola (no cuenta
+  como «fallida»). En el diagnóstico queda como advertencia.
+
+## Qué debe mostrar la interfaz
+
+- **`ARCHIVO_CORRUPTO`**:
+  - Un aviso breve, no modal, una vez por canción: «No se puede reproducir «Título»: el archivo
+    está dañado».
+  - Sin diálogo y sin detener la cola, que sigue con la siguiente. No ofrecer «reintentar»: el
+    archivo no va a cambiar.
+  - Opcional: marcar la canción en la lista (por ejemplo, un ícono de archivo dañado) hasta que
+    el archivo cambie (otro tamaño o fecha).
+- **`ARCHIVO_INCOMPLETO`**:
+  - Al terminar esa canción, un aviso discreto: «“Título” está incompleto: faltan m:ss», con
+    `ms_faltan`.
+  - No interrumpir mientras suena: lo legible es audio bueno.
+  - Puede marcarse igual que el dañado, con otro texto («incompleto»).
+- **El nombre del archivo** de los eventos es para el diagnóstico. La interfaz muestra el título
+  de la canción (del token de la pista).
+- **`DSD_ABIERTO`** no se muestra al usuario: es para la consola de diagnóstico.
+
+## Probarlo
+
+- `tools/dsd-archivos-prueba/`: genera, a partir de un DSD pequeño, los archivos válidos,
+  cortados al 50 % y hostiles, con una tabla de qué debe pasar con cada uno.
+- En la PC, `revisar_carpeta_dsd` los abre como la app.
