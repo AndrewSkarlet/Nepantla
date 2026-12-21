@@ -688,17 +688,24 @@ pub struct CabeceraDsd {
     pub posiciones: Vec<u64>,
 }
 
+/// Bloque DSF por canal: el estándar usa 4096 bytes; más de 1 MiB no es un DSF real
+pub const MAX_BLOQUE_DSF: u64 = 1 << 20;
+/// Un grupo de bloques (todos los canales) se lee de una vez: como máximo 8 MiB
+pub const MAX_GRUPO_DSF: u64 = 8 << 20;
+
+/// DSF: «DSD » / «fmt » / «data». Tamaños sumados con comprobación y el bloque validado ANTES
+/// de reservar nada para leerlo (Dsd::leer reserva bloque × canales).
 pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), ErrorMotor> {
     f.seek(SeekFrom::Start(0)).map_err(error_lectura)?;
     if &etiqueta(f)? != b"DSD " {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta la cabecera DSD de DSF"));
+        return Err(corrupto("Falta la cabecera DSD de DSF"));
     }
     let tam_dsd = u64_le(f)?;
     let _total = u64_le(f)?;
     let metadatos = u64_le(f)?;
     f.seek(SeekFrom::Start(tam_dsd)).map_err(error_lectura)?;
     if &etiqueta(f)? != b"fmt " {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta el bloque fmt de DSF"));
+        return Err(corrupto("Falta el bloque fmt de DSF"));
     }
     let tam_fmt = u64_le(f)?;
     let _version = u32_le(f)?;
@@ -715,12 +722,27 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
     if bits_muestra != 1 {
         return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSF con bits MSB primero (8 bits por muestra) no soportado"));
     }
-    f.seek(SeekFrom::Start(tam_dsd + tam_fmt)).map_err(error_lectura)?;
-    if &etiqueta(f)? != b"data" {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta el bloque data de DSF"));
+    if canales == 0 || canales > 8 {
+        return Err(corrupto(format!("DSD con {canales} canales")));
     }
-    let _tam_datos = u64_le(f)?;
-    let datos = tam_dsd + tam_fmt + 12;
+    // Antes de cualquier reserva: Dsd::leer pide bloque × canales bytes de una vez
+    if bloque == 0 || bloque > MAX_BLOQUE_DSF || bloque * canales as u64 > MAX_GRUPO_DSF {
+        return Err(corrupto(format!("DSF con un bloque de {bloque} bytes por canal ({canales} canales)")));
+    }
+    let inicio_data = sumar(tam_dsd, tam_fmt)?;
+    f.seek(SeekFrom::Start(inicio_data)).map_err(error_lectura)?;
+    if &etiqueta(f)? != b"data" {
+        return Err(corrupto("Falta el bloque data de DSF"));
+    }
+    // El tamaño de «data» incluye su cabecera de 12 bytes
+    let tam_datos = u64_le(f)?;
+    let datos = sumar(inicio_data, 12)?;
+    // Las muestras declaradas tienen que caber en el bloque data
+    let necesarios = (muestras / 8).checked_mul(canales as u64);
+    if necesarios.is_none_or(|n| n > tam_datos.saturating_sub(12)) {
+        return Err(corrupto(format!(
+            "DSF con {muestras} muestras por canal declaradas, pero su bloque data solo tiene {} bytes", tam_datos.saturating_sub(12))));
+    }
     use crate::contratos::{BL, BR, FC, FL, FR, LFE};
     // Tipos de canal de DSF (especificación de Sony)
     let posiciones = match tipo_canales {
@@ -732,7 +754,7 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
         _ => Vec::new(),
     };
     let posiciones = if posiciones.len() == canales { posiciones } else { Vec::new() };
-    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque.max(1)))
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque))
 }
 
 fn u32_be(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
@@ -1193,13 +1215,23 @@ mod perfil {
 pub mod pruebas_hostiles {
     use std::time::{Duration, Instant};
 
-    /// Abre como lo hace la sesión (ReplayGain + lector propio) y como la biblioteca
-    /// (metadatos). Devuelve el código de error de la apertura y lo que tardó todo.
+    /// Abre como lo hace la sesión (ReplayGain + lector propio) y, si abre, lee el primer tramo
+    /// (ahí se reserva el búfer de lectura); también como la biblioteca (metadatos).
+    /// Devuelve el código de error de la apertura y lo que tardó todo.
     pub fn abrir_hostil(bytes: &[u8], ext: &str) -> (Option<&'static str>, Duration) {
         let t = Instant::now();
         let r = crate::decodificador::abrir(crate::pruebas_formatos::lector(bytes.to_vec()), ext);
+        let codigo = match r {
+            Ok(mut a) => {
+                if let crate::decodificador::Lector::Propio(f) = &mut a.lector {
+                    let _ = f.siguiente(&mut Vec::new());
+                }
+                None
+            }
+            Err(e) => Some(e.codigo),
+        };
         let _ = crate::metadatos::leer(crate::pruebas_formatos::lector(bytes.to_vec()), ext);
-        (r.err().map(|e| e.codigo), t.elapsed())
+        (codigo, t.elapsed())
     }
 
     /// Bloque DSDIFF: id, tamaño declarado y contenido
@@ -1230,5 +1262,69 @@ pub mod pruebas_hostiles {
         let (codigo, t) = abrir_hostil(&archivo, "dff");
         assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
         assert!(t < Duration::from_secs(1), "tardó {t:?}");
+    }
+}
+
+#[cfg(test)]
+mod pruebas_dsf {
+    use super::pruebas_hostiles::abrir_hostil;
+
+    /// DSF corto (DSD64, 2 canales, 1/64 s, bloques de 4096) con lo que se quiera cambiar en la
+    /// cabecera: (desplazamiento, bytes)
+    pub fn dsf_con(cambios: &[(usize, Vec<u8>)]) -> Vec<u8> {
+        let bits = [vec![false; 2_822_400 / 64], vec![true; 2_822_400 / 64]];
+        let mut v = super::pruebas::dsf(2_822_400, &bits);
+        for (pos, b) in cambios {
+            v[*pos..pos + b.len()].copy_from_slice(b);
+        }
+        v
+    }
+
+    // Desplazamientos en la cabecera DSF de las pruebas (28 «DSD » + 52 «fmt » + «data»)
+    pub const CANALES: usize = 28 + 24;
+    pub const MUESTRAS: usize = 28 + 36;
+    pub const BLOQUE: usize = 28 + 44;
+    pub const TAM_DATA: usize = 80 + 4;
+
+    #[test]
+    fn bloque_de_512_mb_con_8_canales_da_error_sin_reservar_memoria() {
+        let archivo = dsf_con(&[(CANALES, 8u32.to_le_bytes().to_vec()), (BLOQUE, (512u32 << 20).to_le_bytes().to_vec())]);
+        let ((codigo, _), mayor) = crate::memoria_pruebas::mayor_reserva(|| abrir_hostil(&archivo, "dsf"));
+        assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
+        // Antes se reservaban 4 GiB (512 MB × 8) para leer el primer grupo de bloques
+        assert!(mayor < 16 << 20, "reservó {mayor} bytes");
+    }
+
+    #[test]
+    fn bloque_cero_mayor_de_1_mib_o_grupo_mayor_de_8_mib() {
+        for (bloque, canales) in [(0u32, 2u32), ((1 << 20) + 1, 2), (1 << 20, 8)] {
+            let archivo = dsf_con(&[(CANALES, canales.to_le_bytes().to_vec()), (BLOQUE, bloque.to_le_bytes().to_vec())]);
+            assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"), "bloque {bloque}, {canales} canales");
+        }
+        // 1 MiB × 8 canales = 8 MiB: el límite justo
+        let justo = dsf_con(&[(BLOQUE, (1u32 << 20).to_le_bytes().to_vec())]);
+        assert_ne!(abrir_hostil(&justo, "dsf").0, Some("ARCHIVO_CORRUPTO"), "1 MiB por canal, 2 canales");
+    }
+
+    #[test]
+    fn muestras_que_no_caben_en_el_bloque_data() {
+        // El doble de muestras de las que hay en «data»
+        let archivo = dsf_con(&[(MUESTRAS, (2 * 2_822_400u64 / 64 * 2).to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+        // Muestras que se desbordan al multiplicar por los canales
+        let archivo = dsf_con(&[(MUESTRAS, u64::MAX.to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+        // Bloque data más corto que lo declarado (100 bytes de datos)
+        let archivo = dsf_con(&[(TAM_DATA, 112u64.to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+        // El archivo bien hecho abre
+        assert_eq!(abrir_hostil(&dsf_con(&[]), "dsf").0, None);
+    }
+
+    #[test]
+    fn tam_dsd_mas_tam_fmt_que_se_desborda() {
+        // tam_fmt (desplazamiento 32): 28 + (u64::MAX − 10) no cabe en u64
+        let archivo = dsf_con(&[(32, (u64::MAX - 10).to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
     }
 }

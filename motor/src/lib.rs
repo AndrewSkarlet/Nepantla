@@ -27,6 +27,8 @@ pub mod sesion;
 mod pruebas_cadena;
 #[cfg(test)]
 mod pruebas_formatos;
+#[cfg(test)]
+pub mod memoria_pruebas;
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::Ordering::Relaxed;
