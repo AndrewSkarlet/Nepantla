@@ -23,3 +23,5 @@
   FLAC 16 bits a 48 kHz (2 s, paquetes de 96 ms); PCM 16 bits a 44,1 kHz (1,5 s) en paquetes de
   441 frames (`asetnsamples=n=441`, 10 ms: marcas de tiempo exactas) y con los de 1024 frames que
   pone ffmpeg (23,22 ms: Matroska guarda su inicio redondeado al milisegundo).
+- `corto.mp3` (0.19.0): MP3 de 0,2 s (440 Hz, 44,1 kHz, 64 kb/s, sin ID3 ni Xing) hecho con ffmpeg
+  (`libmp3lame`). La prueba de portadas le pone delante un ID3v2 con un APIC del tamaño que necesita.
