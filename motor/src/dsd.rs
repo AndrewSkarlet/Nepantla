@@ -1,6 +1,6 @@
 //! DSD (DSF / DFF) → PCM en Core (bloque 5a, paso 3).
 //!
-//! El flujo de 1 bit se convierte a PCM f64 con un FIR de diezmado de fase lineal:
+//! El flujo de 1 bit se convierte a PCM con un FIR de diezmado de fase lineal:
 //! - Salida a 352.8 kHz (DSD64/128/256/512 de la familia de 44.1 kHz) o 384 kHz (familia
 //!   de 48 kHz). Después, la cadena de siempre la lleva con SoXR a la frecuencia del
 //!   mezclador.
@@ -9,6 +9,10 @@
 //!   que queda se pliegue al diezmar. Ganancia 1: 0 dB SACD (modulación del 50 %) = −6 dBFS.
 //! - Rápido: el filtro se aplica por bytes con tablas de 256 entradas (8 coeficientes por
 //!   consulta), sin multiplicar bit a bit.
+//! - Precisión: todo en f64 por defecto. Con el ajuste «DSD en f32» (0.20.0), las etapas B y C
+//!   (coeficientes, colas y productos) van en f32 y se pasa a f64 al entregar; la etapa A (las
+//!   tablas por byte) sigue en f64. La diferencia contra f64 queda bajo −130 dBFS (tono de 1 kHz
+//!   a −6 y a −60 dBFS, DSD64 a DSD256) y el silencio sigue siendo 0.0 exacto.
 //! - DST (DSD comprimido) no se soporta; DoP queda para después.
 
 use std::io::{Seek, SeekFrom};
@@ -26,6 +30,34 @@ pub struct OpcionesDsd {
     /// 192 kHz (familia de 48). El filtro es el mismo: rechazo desde 100 kHz, así que lo que se
     /// pliega sobre 0–30 kHz (146.4–176.4 kHz, o 162–192) ya viene atenuado ≥ 110 dB.
     pub ligero: bool,
+    /// DSD en f32: las etapas B y C en f32 (la A sigue en f64); se pasa a f64 al entregar
+    pub en_f32: bool,
+}
+
+/// Muestra de las etapas B y C: f64 (siempre) o f32 (DSD en f32). Con f64 el código es el
+/// mismo de antes: la conversión es la identidad y `punto` es el de f64.
+trait Muestra: Copy + Default + Send + Sync + std::ops::Add<Output = Self> + std::ops::Mul<Output = Self> + 'static {
+    fn de_f64(x: f64) -> Self;
+    fn a_f64(self) -> f64;
+    fn punto(h: &[Self], x: &[Self]) -> Self;
+}
+
+impl Muestra for f64 {
+    #[inline]
+    fn de_f64(x: f64) -> Self { x }
+    #[inline]
+    fn a_f64(self) -> f64 { self }
+    #[inline]
+    fn punto(h: &[f64], x: &[f64]) -> f64 { punto(h, x) }
+}
+
+impl Muestra for f32 {
+    #[inline]
+    fn de_f64(x: f64) -> Self { x as f32 }
+    #[inline]
+    fn a_f64(self) -> f64 { self as f64 }
+    #[inline]
+    fn punto(h: &[f32], x: &[f32]) -> f32 { punto_f32(h, x) }
 }
 
 /// Byte de silencio DSD (01101001: media cero)
@@ -218,6 +250,57 @@ fn punto(h: &[f64], x: &[f64]) -> f64 {
     ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7])) + r
 }
 
+/// `punto` en f32 (DSD en f32). En ARM, NEON con FMLA de 4 × f32: bloques de 8 (dos registros,
+/// dos acumuladores), luego de 4 y lo que sobre (en C, 41 coeficientes: 5 bloques y 1 suelto)
+#[cfg(target_arch = "aarch64")]
+#[inline]
+fn punto_f32(h: &[f32], x: &[f32]) -> f32 {
+    use std::arch::aarch64::*;
+    let n = h.len();
+    let x = &x[..n];
+    // SAFETY: NEON es parte de aarch64; toda lectura cae dentro de h y x (i + 4 ≤ n)
+    unsafe {
+        let (ph, px) = (h.as_ptr(), x.as_ptr());
+        let mut a0 = vdupq_n_f32(0.0);
+        let mut a1 = a0;
+        let mut i = 0;
+        while i + 8 <= n {
+            a0 = vfmaq_f32(a0, vld1q_f32(ph.add(i)), vld1q_f32(px.add(i)));
+            a1 = vfmaq_f32(a1, vld1q_f32(ph.add(i + 4)), vld1q_f32(px.add(i + 4)));
+            i += 8;
+        }
+        if i + 4 <= n {
+            a0 = vfmaq_f32(a0, vld1q_f32(ph.add(i)), vld1q_f32(px.add(i)));
+            i += 4;
+        }
+        let mut r = vaddvq_f32(vaddq_f32(a0, a1));
+        while i < n {
+            r = h[i].mul_add(x[i], r);
+            i += 1;
+        }
+        r
+    }
+}
+
+/// `punto` en f32 fuera de ARM: ocho acumuladores (el compilador lo vectoriza)
+#[cfg(not(target_arch = "aarch64"))]
+#[inline]
+fn punto_f32(h: &[f32], x: &[f32]) -> f32 {
+    let mut acc = [0.0f32; 8];
+    let (hc, xc) = (h.chunks_exact(8), x[..h.len()].chunks_exact(8));
+    let (hr, xr) = (hc.remainder(), xc.remainder());
+    for (a, b) in hc.zip(xc) {
+        for l in 0..8 {
+            acc[l] += a[l] * b[l];
+        }
+    }
+    let mut r = 0.0;
+    for (a, b) in hr.iter().zip(xr) {
+        r += a * b;
+    }
+    ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7])) + r
+}
+
 /// Etapa A: una salida cada `paso` bytes con las tablas por byte. `trabajo` = cola (largo
 /// de las tablas − 1) + bloque de `n` bytes. `cuenta`: bytes desde la última salida.
 fn etapa_a(tablas: &[[f64; 256]], trabajo: &[u8], n: usize, paso: usize, cuenta: &mut usize, salida: &mut Vec<f64>) {
@@ -250,12 +333,12 @@ fn etapa_a(tablas: &[[f64; 256]], trabajo: &[u8], n: usize, paso: usize, cuenta:
 
 /// Etapas B y C: FIR sobre `trabajo` = cola (largo − 1) + entrada. Con `diezmar`, una
 /// salida de cada dos según la paridad de `indice` (muestras desde el inicio del archivo).
-fn etapa_fir(h: &[f64], trabajo: &[f64], entradas: usize, diezmar: bool, indice: &mut u64, salida: &mut Vec<f64>) {
+fn etapa_fir<T: Muestra>(h: &[T], trabajo: &[T], entradas: usize, diezmar: bool, indice: &mut u64, salida: &mut Vec<T>) {
     let n = h.len();
     salida.clear();
     if !diezmar {
         for q in 0..entradas {
-            salida.push(punto(h, &trabajo[q..q + n]));
+            salida.push(T::punto(h, &trabajo[q..q + n]));
         }
         return;
     }
@@ -265,7 +348,7 @@ fn etapa_fir(h: &[f64], trabajo: &[f64], entradas: usize, diezmar: bool, indice:
         if i % 2 == 1 {
             continue;
         }
-        salida.push(punto(h, &trabajo[q..q + n]));
+        salida.push(T::punto(h, &trabajo[q..q + n]));
     }
     *indice = i;
 }
@@ -273,12 +356,12 @@ fn etapa_fir(h: &[f64], trabajo: &[f64], entradas: usize, diezmar: bool, indice:
 /// Etapa C del modo ligero: diezmado ×2. Solo calcula las salidas j (contadas desde el inicio
 /// del archivo: `indice` es la j de la primera entrada) con j ≡ `fase` (mod 2); el bucle avanza de
 /// 2 en 2, sin comprobar la paridad en cada vuelta.
-fn etapa_fir_x2(h: &[f64], trabajo: &[f64], entradas: usize, fase: u64, indice: &mut u64, salida: &mut Vec<f64>) {
+fn etapa_fir_x2<T: Muestra>(h: &[T], trabajo: &[T], entradas: usize, fase: u64, indice: &mut u64, salida: &mut Vec<T>) {
     let n = h.len();
     salida.clear();
     let mut q = ((*indice + fase) & 1) as usize;
     while q < entradas {
-        salida.push(punto(h, &trabajo[q..q + n]));
+        salida.push(T::punto(h, &trabajo[q..q + n]));
         q += 2;
     }
     *indice += entradas as u64;
@@ -289,8 +372,8 @@ fn etapa_fir_x2(h: &[f64], trabajo: &[f64], entradas: usize, fase: u64, indice: 
 /// en muestras de una misma paridad: se separan las dos fases y el producto queda continuo.
 /// `impares` = h[1], h[3], …; `centro` = h[(n−1)/2], con (n−1)/2 par.
 #[allow(clippy::too_many_arguments)]
-fn etapa_media_banda(impares: &[f64], centro: f64, n: usize, trabajo: &[f64], entradas: usize, indice: &mut u64,
-    fases: &mut [Vec<f64>; 2], salida: &mut Vec<f64>) {
+fn etapa_media_banda<T: Muestra>(impares: &[T], centro: T, n: usize, trabajo: &[T], entradas: usize, indice: &mut u64,
+    fases: &mut [Vec<T>; 2], salida: &mut Vec<T>) {
     salida.clear();
     for f in fases.iter_mut() {
         f.clear();
@@ -309,7 +392,7 @@ fn etapa_media_banda(impares: &[f64], centro: f64, n: usize, trabajo: &[f64], en
         let inicio = q + 1;
         let fase = &fases[inicio % 2];
         let desde = inicio / 2;
-        let y = punto(impares, &fase[desde..desde + impares.len()]) + centro * trabajo[q + medio];
+        let y = T::punto(impares, &fase[desde..desde + impares.len()]) + centro * trabajo[q + medio];
         salida.push(y);
     }
     *indice = i;
@@ -363,7 +446,9 @@ enum Disposicion {
     Entrelazada,
 }
 
-pub struct Dsd {
+/// El conversor; `T` es la muestra de las etapas B y C (f64, o f32 con «DSD en f32»)
+#[allow(private_bounds)]
+pub struct Dsd<T: Muestra = f64> {
     fuente: Box<dyn MediaSource>,
     datos: u64,
     disposicion: Disposicion,
@@ -375,9 +460,9 @@ pub struct Dsd {
     /// Bytes de entrada por salida de la etapa A
     paso_a: usize,
     /// Los filtros de las tres etapas (de solo lectura: los comparten los hilos)
-    filtros: Filtros,
+    filtros: Filtros<T>,
     /// Estado de cada canal (colas y memoria de trabajo): cada uno puede ir en su hilo
-    estados: Vec<Canal>,
+    estados: Vec<Canal<T>>,
     /// Hilos para los canales (bloque 7, punto 4): 1 = todo en el hilo del decodificador
     pub hilos: usize,
     /// Salidas de la etapa A desde el inicio del archivo (fase del diezmado ×2 de B)
@@ -407,7 +492,8 @@ pub struct Dsd {
     pub razon_a: u32,
 }
 
-impl Dsd {
+#[allow(private_bounds)]
+impl<T: Muestra> Dsd<T> {
     #[allow(clippy::too_many_arguments)]
     fn nuevo(fuente: Box<dyn MediaSource>, datos: u64, disposicion: Disposicion, canales: usize, frecuencia_dsd: u32, bits_canal: u64,
         opciones: OpcionesDsd) -> Result<(Self, u32, u32), ErrorMotor> {
@@ -427,13 +513,13 @@ impl Dsd {
         let b = p.b.as_ref().map(|h| {
             let medio = (h.len() - 1) / 2;
             debug_assert!(medio % 2 == 0, "media banda con el centro en posición par");
-            ((1..h.len()).step_by(2).map(|k| h[k]).collect::<Vec<_>>(), h[medio], h.len())
+            ((1..h.len()).step_by(2).map(|k| T::de_f64(h[k])).collect::<Vec<_>>(), T::de_f64(h[medio]), h.len())
         });
-        let c = p.c.clone();
+        let c: Vec<T> = p.c.iter().map(|&x| T::de_f64(x)).collect();
         let nb = p.b.as_ref().map(|h| h.len()).unwrap_or(1);
         let nc = p.c.len();
         let canal = Canal {
-            cola_a: vec![silencio; ba - 1], cola_b: vec![0.0; nb - 1], cola_c: vec![0.0; nc - 1],
+            cola_a: vec![silencio; ba - 1], cola_b: vec![T::default(); nb - 1], cola_c: vec![T::default(); nc - 1],
             fase_c: p.ligero.then_some(retardo % 2),
             ..Default::default()
         };
@@ -539,7 +625,7 @@ impl Dsd {
     fn procesar(&mut self, n: usize, bytes: impl Fn(usize) -> std::ops::Range<usize> + Sync, origen: &[Vec<u8>], salida: &mut Vec<f64>) {
         let (cuenta0, indice0, paso_a, silencio) = (self.cuenta, self.indice_a, self.paso_a, self.silencio);
         let filtros = &self.filtros;
-        let uno = |c: usize, e: &mut Canal| {
+        let uno = |c: usize, e: &mut Canal<T>| {
             let entrada = origen.get(c).map(|o| &o[bytes(c)]);
             e.procesar(filtros, entrada, n, paso_a, silencio, cuenta0, indice0)
         };
@@ -591,12 +677,12 @@ impl Dsd {
     }
 }
 
-/// Filtros de las tres etapas
-struct Filtros {
+/// Filtros de las tres etapas (A siempre en f64; B y C en `T`)
+struct Filtros<T: Muestra = f64> {
     tablas: Vec<[f64; 256]>,
     /// Etapa B (media banda: coeficientes impares, central y largo) y C (completa, impar)
-    b: Option<(Vec<f64>, f64, usize)>,
-    c: Vec<f64>,
+    b: Option<(Vec<T>, T, usize)>,
+    c: Vec<T>,
 }
 
 /// Estado de un canal: lo último de cada etapa (largo de su filtro − 1) para la ventana
@@ -605,18 +691,18 @@ struct Filtros {
 /// con el otro (sin esto, dos hilos iban más lento que uno)
 #[derive(Clone, Default)]
 #[repr(align(128))]
-struct Canal {
+struct Canal<T: Muestra = f64> {
     cola_a: Vec<u8>,
-    cola_b: Vec<f64>,
-    cola_c: Vec<f64>,
+    cola_b: Vec<T>,
+    cola_c: Vec<T>,
     trabajo_a: Vec<u8>,
-    trabajo_b: Vec<f64>,
-    trabajo_c: Vec<f64>,
+    trabajo_b: Vec<T>,
+    trabajo_c: Vec<T>,
     salida_a: Vec<f64>,
-    salida_b: Vec<f64>,
-    fases: [Vec<f64>; 2],
-    salida_c: Vec<f64>,
-    /// Lo que sale de la etapa C en esta vuelta
+    salida_b: Vec<T>,
+    fases: [Vec<T>; 2],
+    salida_c: Vec<T>,
+    /// Lo que sale de la etapa C en esta vuelta (en f64)
     salida: Vec<f64>,
     /// DSD ligero: C entrega solo las salidas j ≡ fase (mod 2). None = todas (modo normal)
     fase_c: Option<u64>,
@@ -624,12 +710,12 @@ struct Canal {
     indice_c: u64,
 }
 
-impl Canal {
+impl<T: Muestra> Canal<T> {
     /// `n` bytes de este canal (None = silencio) por las tres etapas, en sub-bloques que
     /// caben en la caché. Devuelve la cuenta de la etapa A y el índice de B al terminar
     /// (iguales en todos los canales).
     #[allow(clippy::too_many_arguments)]
-    fn procesar(&mut self, f: &Filtros, entrada: Option<&[u8]>, n: usize, paso_a: usize, silencio: u8, cuenta0: usize, indice0: u64) -> (usize, u64) {
+    fn procesar(&mut self, f: &Filtros<T>, entrada: Option<&[u8]>, n: usize, paso_a: usize, silencio: u8, cuenta0: usize, indice0: u64) -> (usize, u64) {
         self.salida.clear();
         let (mut cuenta, mut indice) = (cuenta0, indice0);
         let mut hecho = 0;
@@ -643,7 +729,7 @@ impl Canal {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn sub_bloque(&mut self, f: &Filtros, entrada: Option<&[u8]>, n: usize, paso_a: usize, silencio: u8, cuenta: &mut usize, indice: &mut u64) {
+    fn sub_bloque(&mut self, f: &Filtros<T>, entrada: Option<&[u8]>, n: usize, paso_a: usize, silencio: u8, cuenta: &mut usize, indice: &mut u64) {
         let ba = f.tablas.len();
         // Etapa A: cola + bloque; una muestra cada `paso_a` bytes
         self.trabajo_a.clear();
@@ -661,7 +747,7 @@ impl Canal {
             let nb = *nb;
             self.trabajo_b.clear();
             self.trabajo_b.extend_from_slice(&self.cola_b);
-            self.trabajo_b.extend_from_slice(&self.salida_a);
+            self.trabajo_b.extend(self.salida_a.iter().map(|&x| T::de_f64(x)));
             etapa_media_banda(impares, *centro, nb, &self.trabajo_b, self.salida_a.len(), indice, &mut self.fases, &mut self.salida_b);
             let largo = self.trabajo_b.len();
             self.cola_b.clear();
@@ -669,11 +755,15 @@ impl Canal {
         }
         // Etapa C: el filtro fino a la frecuencia de salida
         let nc = f.c.len();
-        let entrada_c: &[f64] = if f.b.is_some() { &self.salida_b } else { &self.salida_a };
         self.trabajo_c.clear();
         self.trabajo_c.extend_from_slice(&self.cola_c);
-        self.trabajo_c.extend_from_slice(entrada_c);
-        let entradas = entrada_c.len();
+        let entradas = if f.b.is_some() {
+            self.trabajo_c.extend_from_slice(&self.salida_b);
+            self.salida_b.len()
+        } else {
+            self.trabajo_c.extend(self.salida_a.iter().map(|&x| T::de_f64(x)));
+            self.salida_a.len()
+        };
         match self.fase_c {
             None => {
                 let mut sin_uso = 0;
@@ -681,7 +771,7 @@ impl Canal {
             }
             Some(fase) => etapa_fir_x2(&f.c, &self.trabajo_c, entradas, fase, &mut self.indice_c, &mut self.salida_c),
         }
-        self.salida.extend_from_slice(&self.salida_c);
+        self.salida.extend(self.salida_c.iter().map(|&x| x.a_f64()));
         let largo = self.trabajo_c.len();
         self.cola_c.clear();
         self.cola_c.extend_from_slice(&self.trabajo_c[largo - (nc - 1)..]);
@@ -725,7 +815,8 @@ pub fn nombre_dsd(frecuencia_dsd: u32) -> String {
     }
 }
 
-impl FuentePropia for Dsd {
+#[allow(private_bounds)]
+impl<T: Muestra> FuentePropia for Dsd<T> {
     fn fijar_hilos(&mut self, hilos: usize) {
         self.hilos = hilos.max(1);
     }
@@ -782,8 +873,8 @@ impl FuentePropia for Dsd {
         let s = self.silencio;
         for e in &mut self.estados {
             e.cola_a.fill(s);
-            e.cola_b.fill(0.0);
-            e.cola_c.fill(0.0);
+            e.cola_b.fill(T::default());
+            e.cola_c.fill(T::default());
             // La primera entrada de C tras la lectura desde `byte` es la del frame desde_frame
             e.indice_c = desde_frame;
         }
@@ -1037,7 +1128,20 @@ pub fn abrir_con(tipo: Tipo, mut fuente: Box<dyn MediaSource>, opciones: Opcione
             (c, Disposicion::Entrelazada, "DFF")
         }
     };
-    let (d, salida, razon) = Dsd::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal, opciones)?;
+    if opciones.en_f32 {
+        let d = Dsd::<f32>::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal, opciones)?;
+        describir(d, &cab, contenedor, opciones, t)
+    } else {
+        let d = Dsd::<f64>::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal, opciones)?;
+        describir(d, &cab, contenedor, opciones, t)
+    }
+}
+
+/// La descripción y el diagnóstico de la apertura (DSD_ABIERTO)
+#[allow(private_bounds)]
+fn describir<T: Muestra>((d, salida, razon): (Dsd<T>, u32, u32), cab: &CabeceraDsd, contenedor: &'static str, opciones: OpcionesDsd,
+    t: std::time::Instant) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    let precision = if opciones.en_f32 { "f32 (etapas B y C; A en f64)" } else { "f64" };
     let ligero = if d.ligero { " ×2 (DSD ligero)" } else { "" };
     let etapas = match d.largo_b {
         Some(nb) => format!("A ×{} ({} coef. por tablas de bytes) · B ×2 media banda ({nb}) · C 30/100 kHz ({}){ligero}", d.razon_a, d.largo_a, d.largo_c),
@@ -1069,7 +1173,7 @@ pub fn abrir_con(tipo: Tipo, mut fuente: Box<dyn MediaSource>, opciones: Opcione
         canales: cab.canales as u16,
         bits: Some(1),
         formato_muestra: format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6),
-        conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en f64 (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz{})",
+        conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en {precision} (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz{})",
             cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0,
             if d.ligero { "; DSD ligero: la etapa C diezma ×2" } else { "" }),
         duracion_frames: Some(frames),
@@ -1305,7 +1409,8 @@ mod medicion {
     #[test]
     #[ignore]
     fn tabla_dsd_modos() {
-        let modos = [("normal", OpcionesDsd::default()), ("ligero", OpcionesDsd { ligero: true })];
+        let modos = [("normal", OpcionesDsd::default()), ("ligero", OpcionesDsd { ligero: true, en_f32: false }),
+            ("f32", OpcionesDsd { ligero: false, en_f32: true }), ("ligero + f32", OpcionesDsd { ligero: true, en_f32: true })];
         println!("| DSD (modo) | 1 hilo | 2 hilos |");
         println!("|---|---|---|");
         for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD128", 5_644_800), ("DSD256", 11_289_600)] {
@@ -1704,7 +1809,7 @@ mod pruebas_dsf {
 mod pruebas_ligero {
     use super::*;
 
-    const LIGERO: OpcionesDsd = OpcionesDsd { ligero: true };
+    const LIGERO: OpcionesDsd = OpcionesDsd { ligero: true, en_f32: false };
 
     /// Respuesta en dB de un FIR a `hz` (a `fs`)
     fn db(h: &[f64], fs: f64, hz: f64) -> f64 {
@@ -1864,5 +1969,99 @@ mod pruebas_ligero {
             assert!(peor_fuente <= -ATENUACION_DB, "{}: se pliega a {peor_fuente:.1} dB", nombre_dsd(f));
             assert!(peor_ligero <= -ATENUACION_DB, "{}: en la ligera {peor_ligero:.1} dB", nombre_dsd(f));
         }
+    }
+}
+
+/// DSD en f32 (0.20.0 #2): etapas B y C en f32
+#[cfg(test)]
+mod pruebas_f32 {
+    use super::*;
+
+    const F32: OpcionesDsd = OpcionesDsd { ligero: false, en_f32: true };
+
+    /// El producto en f32 (NEON en ARM, ocho acumuladores en la PC) coincide con la suma directa
+    /// en f64 para todos los largos (41, el de C, incluido)
+    #[test]
+    fn punto_f32_coincide_con_la_suma_directa() {
+        let mut x = 0x9e37_79b9u32;
+        let mut azar = || { x ^= x << 13; x ^= x >> 17; x ^= x << 5; (x as f64 / u32::MAX as f64 - 0.5) as f32 };
+        for n in 1..=64 {
+            let h: Vec<f32> = (0..n).map(|_| azar()).collect();
+            let v: Vec<f32> = (0..n + 5).map(|_| azar()).collect();
+            let directo: f64 = h.iter().zip(&v).map(|(a, b)| *a as f64 * *b as f64).sum();
+            let p = punto_f32(&h, &v[..n]) as f64;
+            assert!((p - directo).abs() < 1e-5, "n={n}: {p} ≠ {directo}");
+        }
+    }
+
+    fn decodificar(bytes: &[u8], opciones: OpcionesDsd, hilos: usize, buscar: Option<u64>) -> Vec<f64> {
+        let (mut f, _) = abrir_con(Tipo::Dsf, Box::new(std::io::Cursor::new(bytes.to_vec())), opciones).unwrap();
+        f.fijar_hilos(hilos);
+        if let Some(k) = buscar {
+            f.buscar(k).unwrap();
+        }
+        let (mut todo, mut v) = (Vec::new(), Vec::new());
+        while f.siguiente(&mut v).unwrap() {
+            todo.extend_from_slice(&v);
+        }
+        todo
+    }
+
+    /// Diferencia (pico y RMS, en dBFS) entre f32 y f64 con un tono de 1 kHz a −6 y a −60 dBFS:
+    /// bajo −130 dBFS en DSD64, DSD128 y DSD256 (también con DSD ligero)
+    #[test]
+    fn f32_difiere_de_f64_menos_de_130_dbfs() {
+        let db = |x: f64| 20.0 * x.max(1e-300).log10();
+        for f in [2_822_400u32, 5_644_800, 11_289_600] {
+            for nivel in [-6.0f64, -60.0] {
+                let amp = 10f64.powf(nivel / 20.0);
+                let bits = super::pruebas::senal(f, 0.25, [1_000.0, 1_000.0], amp);
+                let bytes = super::pruebas::dsf(f, &bits);
+                for ligero in [false, true] {
+                    let a = decodificar(&bytes, OpcionesDsd { ligero, en_f32: false }, 1, None);
+                    let b = decodificar(&bytes, OpcionesDsd { ligero, en_f32: true }, 1, None);
+                    assert_eq!(a.len(), b.len());
+                    let pico = a.iter().zip(&b).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+                    let rms = (a.iter().zip(&b).map(|(x, y)| (x - y) * (x - y)).sum::<f64>() / a.len() as f64).sqrt();
+                    println!("{} a {nivel} dBFS{}: diferencia pico {:.1} dBFS, RMS {:.1} dBFS",
+                        nombre_dsd(f), if ligero { " (ligero)" } else { "" }, db(pico), db(rms));
+                    assert!(db(pico) < -130.0, "{} a {nivel} dBFS: pico {:.1} dBFS", nombre_dsd(f), db(pico));
+                }
+            }
+        }
+    }
+
+    /// El silencio (0x69) sigue saliendo 0.0 exacto en f32 (también ligero y tras buscar)
+    #[test]
+    fn f32_silencio_es_cero_exacto() {
+        for f in [2_822_400u32, 5_644_800, 11_289_600] {
+            let n = (f as f64 * 0.1) as usize;
+            // El modulador no da silencio digital: bits del byte 0x69 repetido (MSB primero)
+            let bits: Vec<bool> = (0..n).map(|i| (SILENCIO_DSD >> (7 - i % 8)) & 1 == 1).collect();
+            let bytes = super::pruebas::dsf(f, &[bits.clone(), bits]);
+            for o in [F32, OpcionesDsd { ligero: true, en_f32: true }] {
+                for buscar in [None, Some(1_000)] {
+                    let y = decodificar(&bytes, o, 1, buscar);
+                    assert!(!y.is_empty());
+                    assert!(y.iter().all(|&x| x == 0.0 && x.is_sign_positive()), "{} {o:?}: no es 0.0", nombre_dsd(f));
+                }
+            }
+        }
+    }
+
+    /// En f32, dos hilos dan lo mismo que uno y buscar da lo mismo que decodificar todo
+    #[test]
+    fn f32_hilos_y_buscar() {
+        let f = 5_644_800u32;
+        let bytes = super::pruebas::dsf(f, &super::pruebas::senal(f, 0.15, [1_000.0, 700.0], 0.4));
+        let todo = decodificar(&bytes, F32, 1, None);
+        assert!(decodificar(&bytes, F32, 2, None) == todo);
+        let k = 20_000u64;
+        let desde = decodificar(&bytes, F32, 2, Some(k));
+        let resto = &todo[k as usize * 2..];
+        let pico = desde.iter().zip(resto).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+        assert_eq!(desde.len(), resto.len());
+        // Tras buscar las colas arrancan de cero: la diferencia es la del redondeo de f32
+        assert!(pico < 1e-6, "buscar en f32: {pico:e}");
     }
 }
