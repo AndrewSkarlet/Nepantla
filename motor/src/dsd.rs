@@ -1051,8 +1051,17 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
             return Err(corrupto(format!("DSDIFF con más de {MAX_BLOQUES_DFF} bloques")));
         }
         f.seek(SeekFrom::Start(pos)).map_err(error_lectura)?;
-        let id = etiqueta(f)?;
-        let tam = u64_be(f)?;
+        let mut cabecera = [0u8; 12];
+        match f.read_exact(&mut cabecera) {
+            Ok(()) => {}
+            // Archivo cortado: FRM8 cuenta bloques que van después del audio (un ID3, comentarios)
+            // y ya no están. Con el audio localizado se abre igual: suena hasta donde hay datos
+            // y avisa ARCHIVO_INCOMPLETO
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof && datos != 0 => break,
+            Err(e) => return Err(error_lectura(e)),
+        }
+        let id: [u8; 4] = std::array::from_fn(|i| cabecera[i]);
+        let tam = u64::from_be_bytes(std::array::from_fn(|i| cabecera[4 + i]));
         let contenido = sumar(pos, 12)?;
         match &id {
             b"PROP" => {

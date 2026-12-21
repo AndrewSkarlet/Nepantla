@@ -155,6 +155,9 @@ def generar(frecuencia, canales, carpeta):
     corto = [c[:4096] for c in canales]  # lo justo para los hostiles
     dsf = escribir_dsf(frecuencia, canales)
     dff = escribir_dff(frecuencia, canales)
+    # Con un ID3 después del audio, como lo dejan los etiquetadores (vacío: solo importa que esté)
+    id3 = bloque_dff(b"ID3 ", 64, bytes(64))
+    dff_etiquetas = b"FRM8" + struct.pack(">Q", len(dff) - 12 + len(id3)) + dff[12:] + id3
     muchos = b"".join(bloque_dff(b"XTRA", 0) for _ in range(300))
     archivos = {
         # Válidos y cortados (con tu audio)
@@ -162,6 +165,7 @@ def generar(frecuencia, canales, carpeta):
         "valido.dff": dff,
         "cortado_50.dsf": dsf[:len(dsf) // 2],
         "cortado_50.dff": dff[:len(dff) // 2],
+        "cortado_50_con_etiquetas.dff": dff_etiquetas[:len(dff_etiquetas) // 2],
         # DSF hostiles
         "hostil_dsf_01_cabecera_truncada.dsf": dsf[:60],
         "hostil_dsf_02_tam_fmt_desborda.dsf": escribir_dsf(frecuencia, corto, cambios={"tam_fmt": M - 10}),
