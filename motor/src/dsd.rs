@@ -18,6 +18,16 @@ use symphonia::core::io::MediaSource;
 use crate::contratos::ErrorMotor;
 use crate::propios::{Descripcion, FuentePropia, Tipo};
 
+/// Ajustes de la conversión (0.20.0), los dos apagados por defecto: así la salida es la de
+/// siempre, bit a bit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OpcionesDsd {
+    /// DSD ligero: la etapa C diezma ×2 y la salida queda a 176.4 kHz (familia de 44.1) o
+    /// 192 kHz (familia de 48). El filtro es el mismo: rechazo desde 100 kHz, así que lo que se
+    /// pliega sobre 0–30 kHz (146.4–176.4 kHz, o 162–192) ya viene atenuado ≥ 110 dB.
+    pub ligero: bool,
+}
+
 /// Byte de silencio DSD (01101001: media cero)
 pub const SILENCIO_DSD: u8 = 0x69;
 /// Bytes por canal que se convierten por vuelta (DSD128: ~93 ms): así el hilo aparte compensa
@@ -61,8 +71,12 @@ pub fn disenar(fs: f64, paso: f64, rechazo: f64, multiplo_8: bool) -> Vec<f64> {
 /// - B (DSD128 y más): media banda ×2 hacia la salida (la mitad de sus coeficientes son 0).
 /// - C: a la frecuencia de salida, el filtro fino: plano hasta 30 kHz, rechazo desde 100 kHz.
 pub struct PlanDsd {
+    /// Frecuencia de salida (la mitad de la de C en el modo ligero)
     pub salida: u32,
+    /// Bits DSD por frame de salida
     pub razon: u32,
+    /// DSD ligero: la etapa C diezma ×2 (sus filtros son los mismos que en el modo normal)
+    pub ligero: bool,
     pub razon_a: u32,
     pub a: Vec<f64>,
     pub b: Option<Vec<f64>>,
@@ -70,6 +84,12 @@ pub struct PlanDsd {
 }
 
 pub fn plan(frecuencia_dsd: u32) -> Option<PlanDsd> {
+    plan_con(frecuencia_dsd, OpcionesDsd::default())
+}
+
+/// El plan con los ajustes: los filtros son siempre los del modo normal (C trabaja a 352.8 o
+/// 384 kHz); en el modo ligero solo cambia que C entrega una salida de cada dos
+pub fn plan_con(frecuencia_dsd: u32, opciones: OpcionesDsd) -> Option<PlanDsd> {
     let (salida, razon) = salida_de(frecuencia_dsd)?;
     let fs = frecuencia_dsd as f64;
     let f = salida as f64;
@@ -77,7 +97,8 @@ pub fn plan(frecuencia_dsd: u32) -> Option<PlanDsd> {
     let a = disenar(fs, RECHAZO_HZ, intermedia - RECHAZO_HZ, true);
     let b = (intermedia > f).then(|| disenar(intermedia, RECHAZO_HZ, f - RECHAZO_HZ, false));
     let c = disenar(f, PASO_HZ, RECHAZO_HZ, false);
-    Some(PlanDsd { salida, razon, razon_a: (fs / intermedia) as u32, a, b, c })
+    let (salida, razon) = if opciones.ligero { (salida / 2, razon * 2) } else { (salida, razon) };
+    Some(PlanDsd { salida, razon, ligero: opciones.ligero, razon_a: (fs / intermedia) as u32, a, b, c })
 }
 
 impl PlanDsd {
@@ -91,17 +112,36 @@ impl PlanDsd {
     ///
     /// Medido contra la cadena real (un tono de 1 kHz): el residual es exactamente lo que
     /// quita el redondeo (DSD64 −0.44, DSD128/256/512 ≈ −0.23 frames).
+    ///
+    /// En el modo ligero, la mitad (los frames de salida duran el doble).
     pub fn retardo_exacto(&self) -> f64 {
-        let paso_a = (self.razon_a / 8) as f64;
-        let a = ((self.a.len() - 1) as f64 / 2.0 - (8.0 * paso_a - 1.0)) / self.razon as f64;
-        let b = self.b.as_ref().map(|b| ((b.len() - 1) as f64 / 2.0 - 1.0) / 2.0).unwrap_or(0.0);
-        let c = (self.c.len() - 1) as f64 / 2.0;
-        a + b + c
+        if self.ligero { self.retardo_exacto_c() / 2.0 } else { self.retardo_exacto_c() }
     }
 
     /// Frames de salida que se descartan al principio: el retardo exacto, redondeado
     pub fn retardo(&self) -> u64 {
         self.retardo_exacto().round() as u64
+    }
+
+    /// Frecuencia a la que trabaja la etapa C (en el modo ligero, el doble de la salida)
+    pub fn frecuencia_c(&self) -> u32 {
+        if self.ligero { self.salida * 2 } else { self.salida }
+    }
+
+    /// Retardo exacto en frames de la etapa C (los de salida del modo normal)
+    fn retardo_exacto_c(&self) -> f64 {
+        let razon_c = if self.ligero { self.razon / 2 } else { self.razon };
+        let paso_a = (self.razon_a / 8) as f64;
+        let a = ((self.a.len() - 1) as f64 / 2.0 - (8.0 * paso_a - 1.0)) / razon_c as f64;
+        let b = self.b.as_ref().map(|b| ((b.len() - 1) as f64 / 2.0 - 1.0) / 2.0).unwrap_or(0.0);
+        let c = (self.c.len() - 1) as f64 / 2.0;
+        a + b + c
+    }
+
+    /// Frames de la etapa C que se descartan (el del modo normal). En el modo ligero se
+    /// conservan las salidas de C con su misma paridad: el frame ligero k es el normal 2k.
+    pub fn retardo_c(&self) -> u64 {
+        self.retardo_exacto_c().round() as u64
     }
 
     /// Respuesta en dB de toda la cadena a `hz` (sin contar el plegado)
@@ -116,8 +156,9 @@ impl PlanDsd {
         if let Some(b) = &self.b {
             m *= g(b, fs / self.razon_a as f64);
         }
-        if hz < self.salida as f64 / 2.0 {
-            m *= g(&self.c, self.salida as f64);
+        let fc = self.frecuencia_c() as f64;
+        if hz < fc / 2.0 {
+            m *= g(&self.c, fc);
         }
         20.0 * m.max(1e-300).log10()
     }
@@ -227,6 +268,20 @@ fn etapa_fir(h: &[f64], trabajo: &[f64], entradas: usize, diezmar: bool, indice:
         salida.push(punto(h, &trabajo[q..q + n]));
     }
     *indice = i;
+}
+
+/// Etapa C del modo ligero: diezmado ×2. Solo calcula las salidas j (contadas desde el inicio
+/// del archivo: `indice` es la j de la primera entrada) con j ≡ `fase` (mod 2); el bucle avanza de
+/// 2 en 2, sin comprobar la paridad en cada vuelta.
+fn etapa_fir_x2(h: &[f64], trabajo: &[f64], entradas: usize, fase: u64, indice: &mut u64, salida: &mut Vec<f64>) {
+    let n = h.len();
+    salida.clear();
+    let mut q = ((*indice + fase) & 1) as usize;
+    while q < entradas {
+        salida.push(punto(h, &trabajo[q..q + n]));
+        q += 2;
+    }
+    *indice += entradas as u64;
 }
 
 /// Media banda ×2 (polifásica): de los coeficientes solo cuentan el central y los de
@@ -342,6 +397,9 @@ pub struct Dsd {
     silencio: u8,
     /// Los datos se acabaron antes de lo declarado (archivo cortado): frames_total ya se ajustó
     truncada: bool,
+    /// DSD ligero: frames_total, descartar y la posición de buscar van en frames ligeros (uno de
+    /// cada dos de C); `retardo` y `paso` siguen en frames de C
+    ligero: bool,
     /// Para la descripción
     pub largo_a: usize,
     pub largo_b: Option<usize>,
@@ -350,8 +408,10 @@ pub struct Dsd {
 }
 
 impl Dsd {
-    fn nuevo(fuente: Box<dyn MediaSource>, datos: u64, disposicion: Disposicion, canales: usize, frecuencia_dsd: u32, bits_canal: u64) -> Result<(Self, u32, u32), ErrorMotor> {
-        let p = plan(frecuencia_dsd)
+    #[allow(clippy::too_many_arguments)]
+    fn nuevo(fuente: Box<dyn MediaSource>, datos: u64, disposicion: Disposicion, canales: usize, frecuencia_dsd: u32, bits_canal: u64,
+        opciones: OpcionesDsd) -> Result<(Self, u32, u32), ErrorMotor> {
+        let p = plan_con(frecuencia_dsd, opciones)
             .ok_or_else(|| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("Frecuencia DSD no soportada: {frecuencia_dsd} Hz")))?;
         if canales == 0 || canales > 8 {
             return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("DSD con {canales} canales")));
@@ -359,7 +419,8 @@ impl Dsd {
         let lsb = matches!(disposicion, Disposicion::Bloques { .. });
         let tablas = tablas(&p.a, lsb);
         let ba = tablas.len();
-        let retardo = p.retardo();
+        // En frames de C (los del modo normal)
+        let retardo = p.retardo_c();
         let bytes_canal = bits_canal / 8;
         // 0x69 con MSB primero (DFF) es 0x96 con LSB primero (DSF)
         let silencio = if lsb { SILENCIO_DSD.reverse_bits() } else { SILENCIO_DSD };
@@ -373,21 +434,28 @@ impl Dsd {
         let nc = p.c.len();
         let canal = Canal {
             cola_a: vec![silencio; ba - 1], cola_b: vec![0.0; nb - 1], cola_c: vec![0.0; nc - 1],
+            fase_c: p.ligero.then_some(retardo % 2),
             ..Default::default()
         };
         // Un hilo más (uno por canal) si hay más de un canal y al menos 2 núcleos
         let hilos = if canales > 1 && std::thread::available_parallelism().map(|n| n.get() >= 2).unwrap_or(false) { 2 } else { 1 };
-        if bits_canal / p.razon as u64 == 0 {
+        // Frames de C: bits entre los bits por frame del modo normal
+        let razon_c = if p.ligero { p.razon / 2 } else { p.razon };
+        let frames_c = bits_canal / razon_c as u64;
+        if frames_c == 0 {
             return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSD sin audio (cero muestras)"));
         }
+        // Lo que se entrega: en el modo ligero, los frames de C de la misma paridad que el retardo
+        let (descartar, frames_total) = if p.ligero { (retardo / 2, frames_c.div_ceil(2)) } else { (retardo, frames_c) };
         let mut d = Self {
-            fuente, datos, disposicion, canales, bytes_canal, paso: (p.razon / 8) as usize, paso_a: (p.razon_a / 8) as usize,
+            fuente, datos, disposicion, canales, bytes_canal, paso: (razon_c / 8) as usize, paso_a: (p.razon_a / 8) as usize,
             filtros: Filtros { tablas, b, c },
             estados: vec![canal; canales],
             hilos,
             indice_a: 0,
-            siguiente_byte: 0, descartar: retardo, frames_total: bits_canal / p.razon as u64, frames_entregados: 0,
+            siguiente_byte: 0, descartar, frames_total, frames_entregados: 0,
             retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio, truncada: false,
+            ligero: p.ligero,
             largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
         };
         d.ir_a_byte(0)?;
@@ -459,7 +527,8 @@ impl Dsd {
     fn cortar_en(&mut self, byte: u64) {
         if byte < self.bytes_canal {
             self.bytes_canal = byte;
-            self.frames_total = self.frames_total.min(byte / self.paso as u64);
+            let frames_c = byte / self.paso as u64;
+            self.frames_total = self.frames_total.min(if self.ligero { frames_c.div_ceil(2) } else { frames_c });
             self.truncada = true;
         }
     }
@@ -549,6 +618,10 @@ struct Canal {
     salida_c: Vec<f64>,
     /// Lo que sale de la etapa C en esta vuelta
     salida: Vec<f64>,
+    /// DSD ligero: C entrega solo las salidas j ≡ fase (mod 2). None = todas (modo normal)
+    fase_c: Option<u64>,
+    /// Índice j (desde el inicio del archivo) de la siguiente entrada de C
+    indice_c: u64,
 }
 
 impl Canal {
@@ -601,8 +674,13 @@ impl Canal {
         self.trabajo_c.extend_from_slice(&self.cola_c);
         self.trabajo_c.extend_from_slice(entrada_c);
         let entradas = entrada_c.len();
-        let mut sin_uso = 0;
-        etapa_fir(&f.c, &self.trabajo_c, entradas, false, &mut sin_uso, &mut self.salida_c);
+        match self.fase_c {
+            None => {
+                let mut sin_uso = 0;
+                etapa_fir(&f.c, &self.trabajo_c, entradas, false, &mut sin_uso, &mut self.salida_c);
+            }
+            Some(fase) => etapa_fir_x2(&f.c, &self.trabajo_c, entradas, fase, &mut self.indice_c, &mut self.salida_c),
+        }
         self.salida.extend_from_slice(&self.salida_c);
         let largo = self.trabajo_c.len();
         self.cola_c.clear();
@@ -693,24 +771,30 @@ impl FuentePropia for Dsd {
 
     fn buscar(&mut self, frame: u64) -> Result<u64, String> {
         let frame = frame.min(self.frames_total);
+        // En frames de C (el frame ligero k es el 2k de C)
+        let destino = if self.ligero { frame * 2 } else { frame };
         // Se arranca antes del destino para llenar las tres etapas con audio real
         let ventanas = (self.filtros.tablas.len() as u64 * 8).div_ceil(self.paso as u64 * 8)
             + self.largo_b.map(|n| n as u64).unwrap_or(0).div_ceil(2) + self.largo_c as u64;
         let previo = ventanas + self.retardo + 2;
-        let desde_frame = frame.saturating_sub(previo);
+        let desde_frame = destino.saturating_sub(previo);
         let byte = desde_frame * self.paso as u64;
         let s = self.silencio;
         for e in &mut self.estados {
             e.cola_a.fill(s);
             e.cola_b.fill(0.0);
             e.cola_c.fill(0.0);
+            // La primera entrada de C tras la lectura desde `byte` es la del frame desde_frame
+            e.indice_c = desde_frame;
         }
         self.cuenta = 0;
         // Misma fase del diezmado ×2 que leyendo desde el principio
         self.indice_a = byte / self.paso_a as u64;
         self.ir_a_byte(byte).map_err(|e| e.mensaje)?;
-        // Con la lectura desde `byte`, el frame k que sale es desde_frame + k − retardo
-        self.descartar = (frame - desde_frame) + self.retardo;
+        // Con la lectura desde `byte`, el frame k que sale de C es desde_frame + k − retardo. En
+        // el modo ligero, de esos se calculan los de la misma paridad que destino + retardo
+        let antes = (destino - desde_frame) + self.retardo;
+        self.descartar = if self.ligero { antes / 2 } else { antes };
         self.frames_entregados = frame;
         Ok(frame)
     }
@@ -936,7 +1020,12 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
     Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new() }, id3))
 }
 
-pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+pub fn abrir(tipo: Tipo, fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    abrir_con(tipo, fuente, OpcionesDsd::default())
+}
+
+/// Abre con los ajustes de la conversión (DSD ligero)
+pub fn abrir_con(tipo: Tipo, mut fuente: Box<dyn MediaSource>, opciones: OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
     let t = std::time::Instant::now();
     let (cab, disposicion, contenedor) = match tipo {
         Tipo::Dsf => {
@@ -948,13 +1037,17 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
             (c, Disposicion::Entrelazada, "DFF")
         }
     };
-    let (d, salida, razon) = Dsd::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal)?;
+    let (d, salida, razon) = Dsd::nuevo(fuente, cab.datos, disposicion, cab.canales, cab.frecuencia, cab.bits_canal, opciones)?;
+    let ligero = if d.ligero { " ×2 (DSD ligero)" } else { "" };
     let etapas = match d.largo_b {
-        Some(nb) => format!("A ×{} ({} coef. por tablas de bytes) · B ×2 media banda ({nb}) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
-        None => format!("A ×{} ({} coef. por tablas de bytes) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
+        Some(nb) => format!("A ×{} ({} coef. por tablas de bytes) · B ×2 media banda ({nb}) · C 30/100 kHz ({}){ligero}", d.razon_a, d.largo_a, d.largo_c),
+        None => format!("A ×{} ({} coef. por tablas de bytes) · C 30/100 kHz ({}){ligero}", d.razon_a, d.largo_a, d.largo_c),
     };
     let frames = d.frames_total;
-    let retardo_exacto = plan(cab.frecuencia).map(|p| p.retardo_exacto()).unwrap_or(0.0);
+    let p = plan_con(cab.frecuencia, opciones);
+    let retardo_exacto = p.as_ref().map(|p| p.retardo_exacto()).unwrap_or(0.0);
+    // Frames que se descartan al principio, en frames de salida
+    let retardo_frames = if d.ligero { d.retardo / 2 } else { d.retardo };
     // Para la consola de eventos (DSD_ABIERTO): la sesión agrega el nombre y los ms totales
     let diagnostico = serde_json::json!({
         "tasa": nombre_dsd(cab.frecuencia),
@@ -963,7 +1056,7 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
         "canales": cab.canales,
         "frames_total": frames,
         "frecuencia_salida": salida,
-        "retardo_frames": d.retardo,
+        "retardo_frames": retardo_frames,
         "retardo_exacto": (retardo_exacto * 10_000.0).round() / 10_000.0,
         "ms_cabecera_y_filtros": t.elapsed().as_secs_f64() * 1000.0,
     });
@@ -976,8 +1069,9 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
         canales: cab.canales as u16,
         bits: Some(1),
         formato_muestra: format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6),
-        conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en f64 (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz)",
-            cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0),
+        conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en f64 (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz{})",
+            cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0,
+            if d.ligero { "; DSD ligero: la etapa C diezma ×2" } else { "" }),
         duracion_frames: Some(frames),
         posiciones: cab.posiciones.clone(),
         diagnostico: Some(diagnostico),
@@ -1191,6 +1285,36 @@ mod medicion {
             let s = if cfg!(debug_assertions) { 0.2 } else { 8.0 };
             let (x1, x2) = (veces_con_hilos(f, s, Some(1)), veces_con_hilos(f, s, Some(2)));
             println!("| {nombre} | {x1:.1}× | {x2:.1}× |");
+        }
+    }
+
+    /// Veces tiempo real de la conversión con los ajustes (0.20.0) sobre un DSF ya armado
+    fn veces_con_opciones(bytes: &[u8], segundos: f64, opciones: OpcionesDsd, hilos: usize) -> f64 {
+        let (mut f, _) = abrir_con(Tipo::Dsf, Box::new(std::io::Cursor::new(bytes.to_vec())), opciones).unwrap();
+        f.fijar_hilos(hilos);
+        let mut v = Vec::new();
+        let t = std::time::Instant::now();
+        while f.siguiente(&mut v).unwrap() {}
+        segundos / t.elapsed().as_secs_f64()
+    }
+
+    /// Lo mismo que tabla_dsd con cada ajuste (0.20.0). En el teléfono es donde importa: aquí
+    /// solo compara los modos en la misma máquina. Ignorada para que no se mezcle con las filas
+    /// de tabla_dsd en el resumen del CI (que filtra por «tabla_dsd»):
+    /// cargo test --release tabla_dsd_modos -- --nocapture --ignored --test-threads=1
+    #[test]
+    #[ignore]
+    fn tabla_dsd_modos() {
+        let modos = [("normal", OpcionesDsd::default()), ("ligero", OpcionesDsd { ligero: true })];
+        println!("| DSD (modo) | 1 hilo | 2 hilos |");
+        println!("|---|---|---|");
+        for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD128", 5_644_800), ("DSD256", 11_289_600)] {
+            let s = if cfg!(debug_assertions) { 0.2 } else { 8.0 };
+            let bytes = dsf_aleatorio(f, s);
+            for (modo, o) in modos {
+                let (x1, x2) = (veces_con_opciones(&bytes, s, o, 1), veces_con_opciones(&bytes, s, o, 2));
+                println!("| {nombre} ({modo}) | {x1:.1}× | {x2:.1}× |");
+            }
         }
     }
 }
@@ -1572,5 +1696,173 @@ mod pruebas_dsf {
         // tam_fmt (desplazamiento 32): 28 + (u64::MAX − 10) no cabe en u64
         let archivo = dsf_con(&[(32, (u64::MAX - 10).to_le_bytes().to_vec())]);
         assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+    }
+}
+
+/// DSD ligero (0.20.0 #1): la etapa C diezma ×2
+#[cfg(test)]
+mod pruebas_ligero {
+    use super::*;
+
+    const LIGERO: OpcionesDsd = OpcionesDsd { ligero: true };
+
+    /// Respuesta en dB de un FIR a `hz` (a `fs`)
+    fn db(h: &[f64], fs: f64, hz: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * hz / fs;
+        let (re, im) = h.iter().enumerate().fold((0.0, 0.0), |(x, y), (k, c)| (x + c * (w * k as f64).cos(), y - c * (w * k as f64).sin()));
+        20.0 * (re * re + im * im).sqrt().max(1e-300).log10()
+    }
+
+    /// La banda de la etapa C que el diezmado ×2 pliega sobre 0–30 kHz (de fo − 30 kHz a fo,
+    /// con fo la salida ligera): su atenuación es la del diseño (Kaiser, ≥ 110 dB)
+    #[test]
+    fn ligero_la_banda_que_se_pliega_esta_atenuada_110_db() {
+        for f in [2_822_400u32, 5_644_800, 11_289_600, 22_579_200, 3_072_000, 6_144_000] {
+            let p = plan_con(f, LIGERO).unwrap();
+            let (fc, fo) = (p.frecuencia_c() as f64, p.salida as f64);
+            assert_eq!(fo * 2.0, fc);
+            let peor = (0..=3_000).map(|k| fo - 30_000.0 + 30_000.0 * k as f64 / 3_000.0)
+                .map(|hz| (hz, db(&p.c, fc, hz))).fold((0.0, f64::MIN), |a, b| if b.1 > a.1 { b } else { a });
+            println!("{}: C a {:.1} kHz; peor en la banda {:.1}–{:.1} kHz: {:.1} dB a {:.2} kHz",
+                nombre_dsd(f), fc / 1000.0, (fo - 30_000.0) / 1000.0, fo / 1000.0, peor.1, peor.0 / 1000.0);
+            assert!(peor.1 <= -ATENUACION_DB, "{}: {:.1} dB a {:.0} Hz", nombre_dsd(f), peor.1, peor.0);
+        }
+    }
+
+    /// Decodifica todo (desde `buscar` si se pide); devuelve el PCM entrelazado y la descripción
+    fn decodificar(bytes: &[u8], tipo: Tipo, opciones: OpcionesDsd, hilos: usize, buscar: Option<u64>) -> (Vec<f64>, Descripcion) {
+        let (mut f, d) = abrir_con(tipo, Box::new(std::io::Cursor::new(bytes.to_vec())), opciones).unwrap();
+        f.fijar_hilos(hilos);
+        if let Some(k) = buscar {
+            f.buscar(k).unwrap();
+        }
+        let (mut todo, mut v) = (Vec::new(), Vec::new());
+        while f.siguiente(&mut v).unwrap() {
+            todo.extend_from_slice(&v);
+        }
+        (todo, d)
+    }
+
+    /// Una de cada dos: el frame ligero k es exactamente el frame normal 2k (bit a bit), con 1 y
+    /// 2 hilos, en DSF y DFF, en las dos familias
+    #[test]
+    fn ligero_es_una_de_cada_dos_muestras_de_la_normal() {
+        for (f, tipo) in [(2_822_400u32, Tipo::Dsf), (5_644_800, Tipo::Dff), (11_289_600, Tipo::Dsf), (6_144_000, Tipo::Dsf), (3_072_000, Tipo::Dff)] {
+            let bits = super::pruebas::senal(f, 0.12, [1_000.0, 3_000.0], 0.4);
+            let bytes = if tipo == Tipo::Dsf { super::pruebas::dsf(f, &bits) } else { super::pruebas::dff(f, &bits) };
+            let (normal, dn) = decodificar(&bytes, tipo, OpcionesDsd::default(), 1, None);
+            let (ligero, dl) = decodificar(&bytes, tipo, LIGERO, 1, None);
+            let (ligero2, _) = decodificar(&bytes, tipo, LIGERO, 2, None);
+            let nombre = nombre_dsd(f);
+            assert_eq!(dl.frecuencia * 2, dn.frecuencia, "{nombre}");
+            assert!([176_400, 192_000].contains(&dl.frecuencia), "{nombre}: {}", dl.frecuencia);
+            let (tn, tl) = (dn.duracion_frames.unwrap(), dl.duracion_frames.unwrap());
+            assert_eq!(tl, tn.div_ceil(2), "{nombre}: frames declarados");
+            assert_eq!(normal.len() as u64, tn * 2, "{nombre}");
+            assert_eq!(ligero.len() as u64, tl * 2, "{nombre}");
+            let esperado: Vec<f64> = normal.chunks_exact(2).step_by(2).flatten().copied().collect();
+            assert!(ligero == esperado, "{nombre}: la salida ligera no es una de cada dos de la normal");
+            assert!(ligero2 == ligero, "{nombre}: 2 hilos ≠ 1 hilo");
+            assert!(dl.conversion.contains("DSD ligero") && !dn.conversion.contains("ligero"), "{}", dl.conversion);
+        }
+    }
+
+    /// buscar(k) en el modo ligero da lo mismo que buscar(2k) en el normal tomando una de cada
+    /// dos; el retardo exacto es la mitad (en frames de salida: el mismo tiempo) y se descartan
+    /// los mismos frames de C
+    #[test]
+    fn ligero_buscar_y_retardo_coinciden_con_el_normal() {
+        for f in [2_822_400u32, 5_644_800, 11_289_600, 3_072_000] {
+            let (pn, pl) = (plan(f).unwrap(), plan_con(f, LIGERO).unwrap());
+            assert!((pl.retardo_exacto() * 2.0 - pn.retardo_exacto()).abs() < 1e-12, "{}", nombre_dsd(f));
+            assert_eq!(pl.retardo_c(), pn.retardo(), "{}", nombre_dsd(f));
+            // En segundos, el residual del redondeo no cambia (en frames ligeros es la mitad)
+            let residual_n = (pn.retardo() as f64 - pn.retardo_exacto()) / pn.salida as f64;
+            let residual_l = (pl.retardo_c() as f64 / 2.0 - pl.retardo_exacto()) / pl.salida as f64;
+            assert!((residual_n - residual_l).abs() < 1e-15, "{}", nombre_dsd(f));
+
+            let bits = super::pruebas::senal(f, 0.15, [1_000.0, 700.0], 0.4);
+            let bytes = super::pruebas::dsf(f, &bits);
+            let (_, dl) = decodificar(&bytes, Tipo::Dsf, LIGERO, 1, None);
+            let tl = dl.duracion_frames.unwrap();
+            for k in [0u64, 1, 2, 777, 5_001, tl - 3, tl - 1, tl] {
+                let (n, _) = decodificar(&bytes, Tipo::Dsf, OpcionesDsd::default(), 1, Some(2 * k));
+                let (l, _) = decodificar(&bytes, Tipo::Dsf, LIGERO, 1, Some(k));
+                let (l2, _) = decodificar(&bytes, Tipo::Dsf, LIGERO, 2, Some(k));
+                let esperado: Vec<f64> = n.chunks_exact(2).step_by(2).flatten().copied().collect();
+                assert_eq!(l.len() as u64, (tl - k) * 2, "{} k={k}", nombre_dsd(f));
+                assert!(l == esperado, "{} buscar {k}: distinto del normal en {}", nombre_dsd(f), 2 * k);
+                assert!(l2 == l, "{} buscar {k}: 2 hilos ≠ 1 hilo", nombre_dsd(f));
+            }
+        }
+    }
+
+    /// Amplitud del componente `hz` (a `fs`) en `y`
+    fn componente(y: &[f64], fs: f64, hz: f64) -> f64 {
+        let w = 2.0 * std::f64::consts::PI * hz / fs;
+        let (mut s, mut c) = (0.0, 0.0);
+        for (j, v) in y.iter().enumerate() {
+            s += v * (w * j as f64).sin();
+            c += v * (w * j as f64).cos();
+        }
+        2.0 * (s * s + c * c).sqrt() / y.len() as f64
+    }
+
+    /// Ruido ultrasónico de 100 a 170 kHz (un tono cada kHz, fases al azar, −22 dBFS en total)
+    /// pasado por el modulador. Lo que el modo ligero pliega sobre 0–30 kHz es lo que la salida
+    /// normal tiene de fo − 30 kHz a fo: se mide ahí, tono por tono (en la salida normal, sin el
+    /// piso del modulador que hay debajo de 30 kHz), y también en la ligera, en la frecuencia a la
+    /// que cae cada tono, contra la normal en esa misma frecuencia. Tiene que quedar ≥ 110 dB
+    /// bajo el ruido que entra (la atenuación del diseño)
+    #[test]
+    fn ligero_ruido_ultrasonico_de_100_a_170_khz_no_se_pliega() {
+        for f in [2_822_400u32, 5_644_800, 3_072_000] {
+            let segundos = 0.25;
+            let n = (f as f64 * segundos) as usize;
+            let tonos: Vec<f64> = (100..=170).map(|k| k as f64 * 1_000.0).collect();
+            let amp = 0.01;
+            let mut azar = 0x2545_f491u32;
+            let mut fases: Vec<(f64, f64, f64, f64)> = tonos.iter().map(|&hz| {
+                azar ^= azar << 13; azar ^= azar >> 17; azar ^= azar << 5;
+                let fase = azar as f64 / u32::MAX as f64 * 2.0 * std::f64::consts::PI;
+                let w = 2.0 * std::f64::consts::PI * hz / f as f64;
+                (fase.cos(), fase.sin(), w.cos(), w.sin())
+            }).collect();
+            let x: Vec<f64> = (0..n).map(|_| {
+                let mut v = 0.0;
+                for (c, s, cw, sw) in fases.iter_mut() {
+                    v += amp * *s;
+                    let (c2, s2) = (*c * *cw - *s * *sw, *s * *cw + *c * *sw);
+                    *c = c2;
+                    *s = s2;
+                }
+                v
+            }).collect();
+            let (bits, estado) = super::pruebas::modular_con_estado(&x);
+            assert_eq!(estado.reinicios, 0, "el modulador se sobrecargó");
+            let bytes = super::pruebas::dsf(f, &[bits.clone(), bits]);
+            let izquierdo = |o: OpcionesDsd| -> (Vec<f64>, f64) {
+                let (y, d) = decodificar(&bytes, Tipo::Dsf, o, 1, None);
+                // Sin el arranque ni el final (los filtros llenándose)
+                let y: Vec<f64> = y.chunks_exact(2).map(|fr| fr[0]).collect();
+                let quitar = y.len() / 10;
+                (y[quitar..y.len() - quitar].to_vec(), d.frecuencia as f64)
+            };
+            let ((normal, fc), (ligero, fo)) = (izquierdo(OpcionesDsd::default()), izquierdo(LIGERO));
+            let (mut peor_fuente, mut peor_ligero) = (f64::MIN, f64::MIN);
+            for &g in tonos.iter().filter(|&&g| g >= fo - 30_000.0 && g < fo) {
+                let fuente = 20.0 * (componente(&normal, fc, g) / amp).log10();
+                // En la ligera el tono g cae en fo − g; se descuenta lo que la normal ya tiene ahí
+                let cae = fo - g;
+                let (l, base) = (componente(&ligero, fo, cae), componente(&normal, fc, cae));
+                let pliegue = 20.0 * ((l - base).abs().max(1e-30) / amp).log10();
+                peor_fuente = peor_fuente.max(fuente);
+                peor_ligero = peor_ligero.max(pliegue);
+            }
+            println!("{}: de 100–170 kHz a {amp} por tono: lo que se pliega {peor_fuente:.1} dB (salida normal en {:.1}–{:.1} kHz); \
+                medido en la ligera {peor_ligero:.1} dB", nombre_dsd(f), (fo - 30_000.0) / 1000.0, fo / 1000.0);
+            assert!(peor_fuente <= -ATENUACION_DB, "{}: se pliega a {peor_fuente:.1} dB", nombre_dsd(f));
+            assert!(peor_ligero <= -ATENUACION_DB, "{}: en la ligera {peor_ligero:.1} dB", nombre_dsd(f));
+        }
     }
 }

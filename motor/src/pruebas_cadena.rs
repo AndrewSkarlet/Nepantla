@@ -54,7 +54,7 @@ fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32
 
 fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
     let tam = bytes.len() as u64;
-    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None, nombre: None }
+    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None, nombre: None, dsd: Default::default() }
 }
 
 /// Lo que entrega el decodificador para un archivo (f64 estéreo, antes de cuantizar)

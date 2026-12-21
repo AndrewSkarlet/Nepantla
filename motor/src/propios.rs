@@ -101,10 +101,15 @@ fn leer_lo_que_haya(r: &mut dyn MediaSource, b: &mut [u8]) -> usize {
 }
 
 pub fn abrir(tipo: Tipo, fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    abrir_con(tipo, fuente, crate::dsd::OpcionesDsd::default())
+}
+
+/// Con los ajustes de la conversión DSD (los demás formatos no los usan)
+pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
     match tipo {
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente),
-        Tipo::Dsf | Tipo::Dff => crate::dsd::abrir(tipo, fuente),
+        Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }

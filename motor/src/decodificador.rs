@@ -153,12 +153,17 @@ pub enum Entrega<'a> {
 pub const SIN_BUSQUEDA: u64 = u64::MAX;
 
 /// Abre el archivo, detecta el formato y crea el decodificador
-pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+    abrir_con(fuente, extension, crate::dsd::OpcionesDsd::default())
+}
+
+/// `abrir` con los ajustes de la conversión DSD (0.20.0; solo cuentan si el archivo es DSF o DFF)
+pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd) -> Result<Abierto, ErrorMotor> {
     // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
     let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
     if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
-        return abrir_propio(tipo, fuente, extension, rg_extra);
+        return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
     }
     let flujo = MediaSourceStream::new(fuente, Default::default());
     let mut pista = Hint::new();
@@ -291,8 +296,9 @@ fn texto_posiciones(p: &[u64]) -> Option<String> {
     if p.is_empty() { None } else { Some(p.iter().map(|&x| crate::contratos::nombre_posicion(x)).collect::<Vec<_>>().join(" ")) }
 }
 
-fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str, replaygain: crate::replaygain::EtiquetasRg) -> Result<Abierto, ErrorMotor> {
-    let (propio, d) = crate::propios::abrir(tipo, fuente)?;
+fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str, replaygain: crate::replaygain::EtiquetasRg,
+    dsd: crate::dsd::OpcionesDsd) -> Result<Abierto, ErrorMotor> {
+    let (propio, d) = crate::propios::abrir_con(tipo, fuente, dsd)?;
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { d.contenedor.to_string() } else { extension.to_uppercase() }),
         codec: Some(d.codec.to_string()),

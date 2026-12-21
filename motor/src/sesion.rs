@@ -143,9 +143,16 @@ pub struct Fuente {
     pub ganancia: Option<crate::replaygain::PeticionGanancia>,
     /// Nombre del archivo para los avisos (None = no se sabe)
     pub nombre: Option<String>,
+    /// Ajustes de la conversión DSD (0.20.0): los que la app tenía al pedir la pista
+    pub dsd: crate::dsd::OpcionesDsd,
 }
 
 impl Fuente {
+    pub fn con_dsd(mut self, dsd: crate::dsd::OpcionesDsd) -> Self {
+        self.dsd = dsd;
+        self
+    }
+
     pub fn con_ganancia(mut self, ganancia: Option<crate::replaygain::PeticionGanancia>) -> Self {
         self.ganancia = ganancia;
         self
@@ -1353,7 +1360,7 @@ pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
-    let mut a = decodificador::abrir(fuente.lector, &fuente.extension)?;
+    let mut a = decodificador::abrir_con(fuente.lector, &fuente.extension, fuente.dsd)?;
     a.peticion_ganancia = fuente.ganancia;
     a.nombre = fuente.nombre;
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
@@ -1371,7 +1378,7 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
 pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, token: u64) -> Fuente {
     let tamano = archivo.metadata().ok().map(|m| m.len());
     let nombre = nombre_de_archivo(&archivo);
-    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre }
+    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre, dsd: Default::default() }
 }
 
 /// DSD_ABIERTO: lo que el lector DSD dejó al abrir (tasa, canales, frames declarados, retardo)
