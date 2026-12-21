@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "perfiles": [
+    {
+      "id": "lg-g8-lineageos",
+      "nombre": "LG G8 con LineageOS",
+      "modelo_empieza_con": "LM-G820",
+      "rom_contiene": "lineage",
+      "mezclador_bits": 16,
+      "medicion": "Sonda: el mezclador abre 48 kHz PCM_16 en todas las rutas de la API pública",
+      "rendimiento": null,
+      "hilos_dsd": null
+    }
+  ]
+}

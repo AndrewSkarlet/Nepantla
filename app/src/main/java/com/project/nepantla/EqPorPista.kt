@@ -154,7 +154,7 @@ fun migrarGlobalTemporal(base: BaseSql, perfiles: PerfilesEq, asignaciones: Asig
 
 // ---------- La pantalla temporal del EQ edita el perfil global ----------
 //
-// Desde #4D la pantalla temporal (deslizadores, perfiles fijos del Laboratorio) cambia el perfil
+// Desde #4D la pantalla temporal (deslizadores) cambia el perfil
 // asignado como global; si no hay, usa o crea «Global» y lo asigna. "" (Sin EQ) = sin global.
 // Devuelve el id del global que quedó (null = sin global).
 fun guardarComoGlobal(base: BaseSql, perfiles: PerfilesEq, asignaciones: AsignacionesEqSql, texto: String): Long? = base.transaccion {

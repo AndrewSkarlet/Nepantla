@@ -1,8 +1,8 @@
 //! Base de AAudio en crudo (ndk-sys) para el motor.
 //!
 //! El crate `ndk` 0.9 no conoce AAUDIO_FORMAT_PCM_I32 ni deja fijar el uso con
-//! `api-level-26`, y sin uso explícito el G8 dejaba las pistas de baja latencia como
-//! USAGE_GAME. Las funciones de API 28 (uso, tipo de contenido, sesión) se buscan en
+//! `api-level-26`, y sin uso explícito hay teléfonos que dejan las pistas de baja latencia
+//! como USAGE_GAME. Las funciones de API 28 (uso, tipo de contenido, sesión) se buscan en
 //! tiempo de ejecución: enlazarlas directo impediría cargar el motor en Android 8.
 
 use std::ffi::{c_void, CStr};

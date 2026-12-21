@@ -1,0 +1,12 @@
+# Prueba opcional de la frontera JNI del motor con una JVM real (ver README.md).
+# No es parte de `cargo test` del motor ni del CI.
+[package]
+name = "jni_arnes"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+jni = { version = "0.22", features = ["invocation"] }
+nepantla_motor = { path = "../../motor" }
+serde_json = "1"

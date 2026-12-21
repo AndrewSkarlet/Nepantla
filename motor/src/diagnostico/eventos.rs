@@ -167,6 +167,7 @@ impl Registro {
         self.inicio.elapsed().as_millis() as u64
     }
 
+    #[cfg(test)]
     pub fn fijar_nivel_minimo(&self, nivel: Nivel) {
         self.nivel_minimo.store(nivel as u8, Ordering::Relaxed);
     }

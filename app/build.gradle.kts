@@ -143,7 +143,7 @@ val compilarMotor = tasks.register<Exec>("compilarMotor") {
     description = "Compila el motor de audio en Rust para el teléfono (arm64)"
     workingDir = rootProject.file("motor")
     commandLine(
-        "cargo", "ndk", "-t", "arm64-v8a", "-P", "26", "--link-libcxx-shared",
+        "cargo", "ndk", "-t", "arm64-v8a", "-P", "26",
         "-o", file("src/main/jniLibs").absolutePath, "build", "--release"
     )
     enabled = cargoNdk && !enGitHub
@@ -164,7 +164,11 @@ val compilarMotor = tasks.register<Exec>("compilarMotor") {
         environment("CMAKE_GENERATOR", "Ninja")
     }
     // Un error claro antes de que falle «opusic-sys» sin explicar qué falta (ver README)
+    // Sin cpal/Oboe ya no hace falta libc++_shared.so; cargo ndk no borra la que dejó una
+    // compilación anterior en jniLibs (fuera de git), y entraría al APK
+    val libcxxVieja = file("src/main/jniLibs/arm64-v8a/libc++_shared.so")
     doFirst {
+        libcxxVieja.delete()
         val faltan = buildList {
             if (ndk == null) add("el NDK de Android (SDK Manager › SDK Tools › NDK (Side by side), o ANDROID_NDK_HOME)")
             if (cmakeSdk == null && !cmakeEnRuta) add("CMake 3.22 o más nuevo (SDK Manager › SDK Tools › CMake, o en el PATH)")

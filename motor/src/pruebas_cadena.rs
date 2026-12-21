@@ -789,18 +789,18 @@ fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
 use crate::salida::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
 use crate::salida::plan::PlanSalida;
 
-/// El mezclador a 48 kHz (el de los dos teléfonos medidos)
+/// El mezclador a 48 kHz (lo más común en Android)
 fn plan_mezclador() -> PlanSalida {
     PlanSalida { mezclador_hz: Some(48_000), dispositivo: Some("ALTAVOZ".into()), dispositivo_id: Some(2), ..Default::default() }
 }
 
-/// El mezclador a otra frecuencia: p. ej. 96 kHz, un DAC USB que sigue la tasa (como el del
-/// Motorola). Lo usan las pruebas que necesitan más trabajo de SoXR que 44.1 → 48 kHz.
+/// El mezclador a otra frecuencia: p. ej. 96 kHz, un DAC USB que sigue la tasa de lo que
+/// recibe. Lo usan las pruebas que necesitan más trabajo de SoXR que 44.1 → 48 kHz.
 fn plan_mezclador_a(hz: u32) -> PlanSalida {
     PlanSalida { mezclador_hz: Some(hz), dispositivo: Some("USB".into()), dispositivo_id: Some(22), ..plan_mezclador() }
 }
 
-/// Mezclador de 16 bits (como el del LG G8): salida en entero de 16 con dither TPDF
+/// Mezclador de 16 bits (teléfono con perfil medido de 16 bits): salida en entero de 16 con dither TPDF
 fn plan_16() -> PlanSalida {
     PlanSalida { bits_16: true, ..plan_mezclador() }
 }
@@ -2026,7 +2026,7 @@ fn buscar_a_media_pista_cuadra_con_el_adelanto_descartado() {
 
 // ---------- Cambios de perfil seguidos con señal fuerte (0.13.0, #2.10) ----------
 
-/// Señal casi a escala completa por SoXR (44.1 → 48 kHz), cambiando de perfil del Laboratorio
+/// Señal casi a escala completa por SoXR (44.1 → 48 kHz), cambiando de perfil de prueba
 /// varias veces a media pista: el preamp automático acompaña cada cambio y nada pasa de 0 dBFS
 /// antes del limitador (con una señal no recortada; ver ECUALIZADOR.md sobre los masters recortados)
 #[test]
@@ -2110,8 +2110,8 @@ fn wav_ladrillo(frecuencia: u32, frames: u32) -> Vec<u8> {
 
 const EQ_CORTE_MEDIOS: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#;
 
-/// Como «Supersonic» en el Motorola: sin remuestreo (sin margen) y un corte de medios con
-/// headroom automático sobre un master recortado. El adaptativo baja el preamp tras el primer
+/// Sin remuestreo (sin margen) y un corte de medios con headroom automático sobre un master
+/// recortado (como el ajuste «Supersonic»). El adaptativo baja el preamp tras el primer
 /// exceso: el limitador casi no trabaja (antes: decenas de % de las muestras)
 #[test]
 fn el_preamp_adaptativo_le_quita_el_trabajo_al_limitador() {
@@ -2133,7 +2133,7 @@ fn el_preamp_adaptativo_le_quita_el_trabajo_al_limitador() {
 
 // ---------- Dither a 16 bits con el ecualizador (0.13.0, #2.15) ----------
 
-/// Como el LG G8: mezclador de 16 bits (salida de 16 bits), FLAC de 16 bits sin remuestreo y el
+/// Mezclador de 16 bits (salida de 16 bits), FLAC de 16 bits sin remuestreo y el
 /// EQ activo. El audio se procesa, así que no es «16 bits exacto»: va con dither TPDF y la
 /// lista de conversiones lo dice (y dice el ecualizador)
 #[test]
@@ -2787,7 +2787,7 @@ fn cadena_de_formatos() {
     use crate::sesion::cadena_formatos;
     assert_eq!(cadena_formatos(FORMATO_FLOTANTE), &[FORMATO_FLOTANTE, FORMATO_I32, FORMATO_I16]);
     assert_eq!(cadena_formatos(FORMATO_I32), &[FORMATO_I32, FORMATO_I16]);
-    // El G8 pide 16 bits: no hay a dónde bajar
+    // Con un mezclador de 16 bits se piden 16: no hay a dónde bajar
     assert_eq!(cadena_formatos(FORMATO_I16), &[FORMATO_I16]);
 }
 
@@ -3088,7 +3088,7 @@ fn la_sesion_guarda_el_eq_de_cada_pista() {
         }
         assert_eq!(codigos(&s).contains(&"EQ_PISTA_INVALIDO"), estado == "INVALIDO", "{nombre}");
     }
-    // Sin petición de ganancia (como el Laboratorio): global
+    // Sin petición de ganancia: global
     let s = con_plan(plan_mezclador());
     let (_reg, h) = arrancar(&s, fuente(9, a, "wav"), Some(48_000));
     esperar_fin(&s, h);

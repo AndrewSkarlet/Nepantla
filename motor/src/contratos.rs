@@ -281,6 +281,7 @@ pub fn a_i32(v: f64) -> i32 {
 
 /// Conversión final del motor (f64 → entero de 32 bits). Reemplaza `salida`.
 /// Devuelve cuántas muestras pasaban de escala completa (se saturaron).
+#[cfg(test)]
 pub fn cuantizar_i32(entrada: &[f64], salida: &mut Vec<i32>) -> u64 {
     cuantizar_i32_con_pico(entrada, salida).0
 }

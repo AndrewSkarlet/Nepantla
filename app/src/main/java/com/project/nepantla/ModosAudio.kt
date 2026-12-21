@@ -143,8 +143,8 @@ data class PanelSalida(val filas: List<FilaPanel>, val avisos: List<String>)
  * Izquierda: lo que entrega Nepantla Core (lo aceptó AAudio: verificado). Derecha: lo que reporta
  * Android de su salida. La frecuencia del mezclador la reporta Android (propiedad y sondeo de
  * AAudio), pero el hilo real no se puede leer sin Shizuku o root: «detectado». El formato del
- * mezclador solo se conoce por un perfil medido con la Sonda (hoy el G8 con LineageOS); si no,
- * no se inventa.
+ * mezclador solo se conoce si el teléfono tiene un perfil medido con la Sonda
+ * (assets/perfiles_audio.json, ver PerfilesAudio); si no, no se inventa.
  */
 fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, dispositivo: String?): PanelSalida {
     val formatoCore = textoFormatoCorto(c?.formatoEntregado)?.let { ValorPanel(it) }
@@ -179,7 +179,7 @@ fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, disposi
 // Solo cambian algo en Avanzado. Lo que el motor no hace todavía se ve como «Próximamente».
 
 enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val detalle: String) {
-    AUTOMATICO("Automático", detalle = "El formato del mezclador: 16 bits con dither en el G8 con LineageOS, float en los demás"),
+    AUTOMATICO("Automático", detalle = "El formato del mezclador: el del perfil medido del teléfono; sin perfil, float"),
     PISTA("Seguir pista", detalle = "16 bits para archivos de 16; 32 bits para 24 y 32; float para float, DSD y MP3/AAC/Opus. Si cambia entre canciones, la salida se reabre (sin gapless)"),
     B16("16 bits", detalle = "Entero de 16 bits con dither TPDF (exacto, sin dither, para archivos de 16 bits sin procesar)"),
     B24("24 bits", disponible = false, detalle = "Próximamente: el motor aún no entrega entero de 24 bits"),
@@ -191,6 +191,14 @@ enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val de
     }
 }
 
+// El detalle de los bits elegidos. «Automático» depende del perfil que aplique a este teléfono.
+fun detalleBits(bits: BitsSalida, perfil: PerfilAudio?): String = when {
+    bits != BitsSalida.AUTOMATICO -> bits.detalle
+    perfil?.mezcladorDe16Bits == true -> "El formato del mezclador: 16 bits con dither (perfil medido: ${perfil.nombre})"
+    perfil?.mezcladorBits != null -> "El formato del mezclador: ${perfil.mezcladorBits} bits (perfil medido: ${perfil.nombre}); Core entrega float"
+    else -> "El formato del mezclador: float (sin perfil medido para este teléfono)"
+}
+
 // Frecuencia en Avanzado: automática (la del mezclador), seguir la pista o una fija (Hz)
 const val FRECUENCIA_AUTOMATICA = 0
 const val FRECUENCIA_PISTA = -1
@@ -199,11 +207,9 @@ val FRECUENCIAS_AVANZADO = listOf(44_100, 48_000, 88_200, 96_000, 176_400, 192_0
 
 fun frecuenciaValida(hz: Int): Int = if (hz == FRECUENCIA_PISTA || hz in FRECUENCIAS_AVANZADO) hz else FRECUENCIA_AUTOMATICA
 
-// Salida de audio: solo AAudio está en el reproductor. Oboe (cpal) existe en el motor pero solo
-// lo usa el Laboratorio; no se ofrece aquí hasta probarlo en el reproductor.
+// Salida de audio: el motor solo sale por AAudio.
 enum class BackendSalida(val titulo: String, val disponible: Boolean, val detalle: String) {
     AAUDIO("AAudio", true, "AAudio nativo: la salida del reproductor"),
-    OBOE("Oboe (cpal)", false, "Existe en el motor pero solo se usa en el Laboratorio: aún no en el reproductor"),
     AUDIOTRACK("AudioTrack", false, "Próximamente")
 }
 

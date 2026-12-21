@@ -6,7 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Bloque 0.13.0 #2.13: el perfil que arma la pantalla temporal del EQ del Laboratorio
+// Bloque 0.13.0 #2.13: el perfil que arma la pantalla temporal del EQ (PantallaEqPrueba.kt)
 class EcualizadorPruebaTest {
     @Test
     fun perfil_con_headroom_automatico() {

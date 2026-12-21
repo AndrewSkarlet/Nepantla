@@ -495,9 +495,6 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
     var historialDiagnostico by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
     var viendoError by remember { mutableStateOf(false) }
-    var toquesVersion by remember { mutableIntStateOf(0) }
-    var avisoToques by remember { mutableStateOf<Toast?>(null) }
-    var enLaboratorio by remember { mutableStateOf(false) }
 
     SeccionDeFilas("Diagnóstico") {
         fila("informes") {
@@ -551,46 +548,12 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
     val versionMotor = remember { MotorNepantla.version() }
     SeccionDeFilas("Versiones") {
         fila("app") {
-            FilaAjuste("Versión de la app", BuildConfig.VERSION_NAME, onClick = {
-                if (AjustesAudio.opcionesDesarrollador) {
-                    avisoToques?.cancel()
-                    avisoToques = Toast.makeText(context, "Las opciones de desarrollador ya están activas", Toast.LENGTH_SHORT).also { it.show() }
-                } else {
-                    toquesVersion++
-                    val faltan = 7 - toquesVersion
-                    avisoToques?.cancel()
-                    avisoToques = if (faltan <= 0) {
-                        toquesVersion = 0
-                        AjustesAudio.cambiarOpcionesDesarrollador(true)
-                        Toast.makeText(context, "Opciones de desarrollador activadas", Toast.LENGTH_SHORT)
-                    } else if (faltan <= 3) {
-                        Toast.makeText(context, "Estás a $faltan ${if (faltan == 1) "paso" else "pasos"} de activar las opciones de desarrollador", Toast.LENGTH_SHORT)
-                    } else null
-                    avisoToques?.show()
-                }
-            })
+            FilaAjuste("Versión de la app", BuildConfig.VERSION_NAME)
         }
         fila("motor") { FilaAjuste("Versión del motor", versionMotor ?: "No incluido en esta compilación") }
         fila("interfaz") { FilaAjuste("Versión de la interfaz", BuildConfig.VERSION_INTERFAZ) }
     }
     CreadorYCreditos()
-    // Laboratorio: herramienta interna, oculta tras «Opciones de desarrollador»
-    // (como en Android: tocar 7 veces la versión de la app)
-    if (AjustesAudio.opcionesDesarrollador) {
-        SeccionDeFilas("Opciones de desarrollador") {
-            fila("laboratorio") {
-                FilaAjuste(
-                    "Laboratorio del motor",
-                    "Consola de diagnóstico del motor Nepantla, informes e historial de pruebas",
-                    onClick = { enLaboratorio = true }
-                )
-            }
-            fila("ocultar") {
-                FilaAjuste("Ocultar opciones de desarrollador", onClick = { AjustesAudio.cambiarOpcionesDesarrollador(false) })
-            }
-        }
-        if (enLaboratorio) PantallaLaboratorio(acciones, canciones) { enLaboratorio = false }
-    }
 }
 
 // ---------- Biblioteca → Artistas ----------
@@ -792,8 +755,8 @@ private val CREDITOS = listOf(
     "libsoxr" to "Remuestreo · LGPL 2.1",
     "Rubato y audioadapter" to "Remuestreo · MIT / Apache 2.0",
     "ebur128" to "Sonoridad para ReplayGain · MIT",
-    "AAudio, cpal y Oboe" to "Salida de audio · Apache 2.0",
-    "jni, ndk, serde, ringbuf, log, android_logger, libc, cc" to "Piezas del motor · MIT / Apache 2.0"
+    "AAudio" to "Salida de audio · Apache 2.0",
+    "jni, ndk-sys, serde, ringbuf, log, android_logger, libc, cc" to "Piezas del motor · MIT / Apache 2.0"
 )
 
 @Composable

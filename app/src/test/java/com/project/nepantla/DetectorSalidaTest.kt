@@ -109,18 +109,10 @@ class DetectorSalidaTest {
         assertEquals(listOf(64, 128, 256, 512), LONGITUDES_SINC_AVANZADO)
     }
 
-    // 0.15.0 #4: formato de salida. Solo el G8 con LineageOS mezcla en 16 bits (medido con la Sonda)
+    // 0.15.0 #4: formato de salida. Un perfil medido de 16 bits (PerfilesAudioTest) lo lleva
+    // al motor como entero de 16; sin perfil, float
     @Test
     fun formatoDelMezclador() {
-        assertTrue(ReglaSalida.mezcladorDe16Bits("LM-G820", "lineage_alphaplus-userdebug 14 AP2A.240905.003 e06c967f7b"))
-        assertTrue(ReglaSalida.mezcladorDe16Bits("LM-G820N", "lineage_alphaplus-userdebug 14"))
-        // El G8 con otra ROM no se midió: regla general (float)
-        assertFalse(ReglaSalida.mezcladorDe16Bits("LM-G820", "QKQ1.200216.002"))
-        // Los demás teléfonos, nunca
-        assertFalse(ReglaSalida.mezcladorDe16Bits("motorola edge 60 fusion", "A171VCH.41-15"))
-        assertFalse(ReglaSalida.mezcladorDe16Bits("Pixel 8", "lineage_shiba-userdebug 15"))
-        assertFalse(ReglaSalida.mezcladorDe16Bits(null, null))
-        // El plan lo lleva al motor: 16 bits en el G8, float en los demás
         val g8 = org.json.JSONObject(ReglaSalida.plan(48_000, ReglaSalida.AUDIFONOS_CABLE, mezclador16 = true).aJson())
         assertTrue(g8.getBoolean("bits_16"))
         assertFalse(g8.getBoolean("flotante"))

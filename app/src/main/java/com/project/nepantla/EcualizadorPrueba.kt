@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 // ---------- Pantalla temporal del ecualizador (0.13.0, bloque 2; solo pruebas) ----------
 //
-// Lógica pura de la pantalla de pruebas del Laboratorio: el estado de los controles y el
+// Lógica pura de la pantalla temporal del EQ (PantallaEqPrueba.kt): el estado de los controles y el
 // perfil v1 que se manda a Core (modo gráfico, 10 bandas). No es el diseño final.
 
 const val BANDAS_EQ_PRUEBA = 10

@@ -469,7 +469,6 @@ Rubato convierten).
 | Opción | Estado |
 |---|---|
 | AAudio | ✓ la del reproductor |
-| Oboe (cpal) | Existe en el motor, solo en el Laboratorio: **no se ofrece** en el reproductor sin probarlo ahí |
 | AudioTrack | **Próximamente** (no existe en el motor) |
 
 ### Remuestreador

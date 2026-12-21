@@ -56,7 +56,6 @@ pub struct Medicion {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CapacidadBackend {
     AAudio,
-    Cpal,
     Ninguno,
 }
 
@@ -248,6 +247,7 @@ impl Metricas {
     }
 
     /// Marca que hay remuestreador activo con esta razón (salida/entrada)
+    #[cfg(test)]
     pub fn fijar_razon_conversion(&self, razon: f64) { guardar_f64(&self.razon_conversion, razon) }
 
     /// Empieza la conversión de otra pista (con su razón, o sin remuestreo): la desviación
@@ -325,10 +325,6 @@ impl Metricas {
                     fuente: "AAudioStream_getXRunCount (AAudio nativo)",
                 },
                 Medicion { valor: None, tipo: "NO_APLICA", fuente: "Un flujo de SALIDA de AAudio solo reporta subdesbordamientos" },
-            ),
-            CapacidadBackend::Cpal => (
-                Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "cpal/Oboe no expone el conteo de subdesbordamientos" },
-                Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "cpal/Oboe no expone el conteo de desbordamientos" },
             ),
             CapacidadBackend::Ninguno => (
                 Medicion { valor: None, tipo: "NO_DISPONIBLE", fuente: "Sin salida abierta" },
@@ -627,7 +623,7 @@ mod pruebas {
 
     #[test]
     fn callbacks_de_tamano_variable_y_promedio_real() {
-        // Caso como el informe de cpal: el tamaño cambia de una llamada a otra
+        // El tamaño del callback cambia de una llamada a otra
         let m = Metricas::nuevas();
         for s in [192u64, 2004, 960, 192, 1152] {
             m.registrar_callback(s, s);
@@ -659,7 +655,7 @@ mod pruebas {
     #[test]
     fn datos_no_disponibles_son_null() {
         let m = Metricas::nuevas();
-        let f = m.foto(None, None, CapacidadBackend::Cpal);
+        let f = m.foto(None, None, CapacidadBackend::Ninguno);
         assert!(f.decodificacion.frames_por_segundo.is_none());
         assert!(f.decodificacion.factor_tiempo_real_min.is_none());
         assert!(f.salida.frames_por_callback_promedio.is_none());

@@ -69,7 +69,7 @@ class ExportarInformeTest {
     @Test
     fun porDefectoIncluyeElTituloYQuitaElBluetooth() {
         PrivacidadDispositivos.recordar("Galaxy Buds2 Pro", 8)
-        // Como al exportar desde el Laboratorio o el panel: incluir nombre = true (predeterminado)
+        // Como al exportar un informe: incluir nombre = true (predeterminado)
         val exportado = InformeDiagnostico.paraCompartir(informe(true), incluirNombre = true)
         org.junit.Assert.assertTrue(exportado.texto, exportado.texto.contains("Canción: Pretty Savage — BLACKPINK"))
         org.junit.Assert.assertFalse(exportado.texto.contains("no incluida"))

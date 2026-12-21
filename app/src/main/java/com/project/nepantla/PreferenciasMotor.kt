@@ -1,9 +1,19 @@
 package com.project.nepantla
 
+import android.content.SharedPreferences
+
 // ---------- Preferencias del motor (lógica pura, probada con pruebas unitarias) ----------
 
 // Nepantla Core es el único motor (0.13.0: ExoPlayer se retiró). La preferencia vieja
-// «motor_reproduccion» (Core o ExoPlayer) se ignora si quedó guardada.
+// «motor_reproduccion» (Core o ExoPlayer) se borra la primera vez que se cargan los ajustes;
+// después ya no existe y no se vuelve a escribir. Devuelve true si la borró.
+internal const val CLAVE_MOTOR_VIEJA = "motor_reproduccion"
+
+internal fun borrarPreferenciaMotorVieja(p: SharedPreferences): Boolean {
+    if (!p.contains(CLAVE_MOTOR_VIEJA)) return false
+    p.edit().remove(CLAVE_MOTOR_VIEJA).apply()
+    return true
+}
 
 // Perfil del ecualizador v1 (JSON); la versión va también dentro del perfil
 internal const val CLAVE_ECUALIZADOR = "ecualizador_perfil_v1"

@@ -1,0 +1,75 @@
+package com.project.nepantla
+
+import android.content.Context
+import android.os.Build
+import org.json.JSONObject
+
+// ---------- Perfiles de audio por dispositivo ----------
+//
+// Android no publica el formato de su mezclador ni otras cosas que solo se saben midiendo con
+// la Sonda. Lo medido va en assets/perfiles_audio.json, un perfil por teléfono (y ROM, si
+// cambia algo). Sin perfil, la regla general: el mezclador se trata como float.
+//
+// Un perfil aplica si Build.MODEL empieza con `modelo_empieza_con` y, si lo pide,
+// Build.DISPLAY contiene `rom_contiene` (sin distinguir mayúsculas). Gana el primero que aplique.
+// `rendimiento` e `hilos_dsd` tienen su lugar en el archivo pero todavía no se usan.
+
+data class PerfilAudio(
+    val id: String,
+    val nombre: String,
+    val modeloEmpiezaCon: String,
+    // null: cualquier ROM
+    val romContiene: String? = null,
+    // Bits del mezclador medidos (null: no se midió, regla general)
+    val mezcladorBits: Int? = null,
+    // Reservados: aún no se usan
+    val rendimiento: String? = null,
+    val hilosDsd: Int? = null
+) {
+    val mezcladorDe16Bits: Boolean get() = mezcladorBits == 16
+
+    fun aplicaA(modelo: String?, rom: String?): Boolean {
+        val m = modelo?.trim() ?: return false
+        if (modeloEmpiezaCon.isBlank() || !m.startsWith(modeloEmpiezaCon, ignoreCase = true)) return false
+        val r = romContiene?.takeIf { it.isNotBlank() } ?: return true
+        return rom?.contains(r, ignoreCase = true) == true
+    }
+}
+
+object PerfilesAudio {
+    const val ARCHIVO = "perfiles_audio.json"
+
+    // Lectura pura del JSON (la usan las pruebas unitarias). Un perfil mal escrito se ignora.
+    fun leer(json: String): List<PerfilAudio> {
+        val lista = runCatching { JSONObject(json).optJSONArray("perfiles") }.getOrNull() ?: return emptyList()
+        return (0 until lista.length()).mapNotNull { i ->
+            val o = lista.optJSONObject(i) ?: return@mapNotNull null
+            val modelo = o.textoONulo("modelo_empieza_con") ?: return@mapNotNull null
+            PerfilAudio(
+                id = o.textoONulo("id") ?: modelo,
+                nombre = o.textoONulo("nombre") ?: modelo,
+                modeloEmpiezaCon = modelo,
+                romContiene = o.textoONulo("rom_contiene"),
+                mezcladorBits = o.enteroONulo("mezclador_bits"),
+                rendimiento = o.textoONulo("rendimiento"),
+                hilosDsd = o.enteroONulo("hilos_dsd")
+            )
+        }
+    }
+
+    // El primer perfil que aplica a este modelo y ROM (null: sin perfil, regla general)
+    fun buscar(perfiles: List<PerfilAudio>, modelo: String?, rom: String?): PerfilAudio? =
+        perfiles.firstOrNull { it.aplicaA(modelo, rom) }
+
+    @Volatile private var cargados: List<PerfilAudio>? = null
+
+    private fun cargar(context: Context): List<PerfilAudio> = cargados ?: runCatching {
+        context.applicationContext.assets.open(ARCHIVO).bufferedReader().use { it.readText() }
+    }.map(::leer).getOrDefault(emptyList()).also { cargados = it }
+
+    // El perfil de este teléfono (el archivo se lee una vez)
+    fun delDispositivo(context: Context): PerfilAudio? = buscar(cargar(context), Build.MODEL, Build.DISPLAY)
+
+    private fun JSONObject.enteroONulo(clave: String): Int? =
+        if (isNull(clave)) null else (opt(clave) as? Number)?.toInt()
+}

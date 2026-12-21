@@ -5,9 +5,10 @@
 //!
 //! - Detección: pico de muestra a la frecuencia de salida, que es lo que se recorta al
 //!   pasar a 32 bits. Techo duro de −0.3 dBFS, sin rodilla: por debajo no toca nada.
-//!   (Hasta el bloque 6 estimaba además picos entre muestras bajo 176.4 kHz: con un pico de
-//!   −0.62 dBFS limitaba 178 056 muestras en el Motorola. Esa detección queda disponible
-//!   con `con_picos_entre_muestras`, pero no se usa.)
+//!   (Hasta el bloque 6 estimaba además picos entre muestras bajo 176.4 kHz: con picos de
+//!   muestra bajo el techo, como −0.62 dBFS, llegaba a limitar más de cien mil muestras
+//!   de una canción. Esa detección queda disponible con `con_picos_entre_muestras`, pero no
+//!   se usa.)
 //! - Ganancia: mínimo deslizante de la ganancia necesaria en una ventana de anticipación
 //!   (1.5 ms) seguido de un promedio de la misma longitud: la ganancia ya bajó cuando el
 //!   pico sale de la línea de retardo y nunca supera la necesaria. Recuperación exponencial.
@@ -296,7 +297,7 @@ mod pruebas {
 
     #[test]
     fn baja_los_picos_al_techo_sin_recortar() {
-        // +2.7 dBFS como el pico real medido en el G8
+        // +2.7 dBFS: un pico sobre la escala completa, como los que deja el remuestreo
         let x = senal(384_000, 997.0, 10f64.powf(2.7 / 20.0), 38_400, 0.0);
         let mut l = Limitador::nuevo(384_000);
         let y = correr(&mut l, &x);
@@ -322,9 +323,10 @@ mod pruebas {
         assert!(l.muestras_limitadas > 0);
     }
 
-    /// El caso medido en el Motorola: pico de −0.62 dBFS antes del limitador → 0 muestras
+    /// Ráfagas agudas con picos de muestra bajo el techo (−0.62 dBFS) → 0 muestras limitadas:
+    /// la detección es por muestra, no entre muestras
     #[test]
-    fn pico_de_menos_0_62_dbfs_no_limita_nada() {
+    fn rafagas_agudas_bajo_el_techo_no_limitan_nada() {
         let a = 10f64.powf(-0.62 / 20.0);
         let mut x = senal(48_000, 997.0, a * 0.5, 48_000, 0.0);
         // Ráfagas que llegan justo a −0.62 dBFS, con mucho contenido agudo

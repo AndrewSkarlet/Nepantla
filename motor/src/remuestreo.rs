@@ -69,12 +69,11 @@ pub enum Remuestreador {
     /// puntos, peor caso (15 kHz, 44.1 → 48 kHz): Alta 139.5 dB (SoXR Alta 133 dB), Muy alta
     /// 183.6 dB (SoXR Muy alta 189 dB).
     #[serde(rename = "RUBATO_SINC")]
-    RubatoSinc { longitud: usize, #[serde(default = "calidad_sinc_predeterminada")] calidad: CalidadSoxr },
+    RubatoSinc { longitud: usize, calidad: CalidadSoxr },
 }
 
-fn calidad_sinc_predeterminada() -> CalidadSoxr { CalidadSoxr::MuyAlta }
-
 /// Longitud del filtro de Rubato Sinc: 256 por defecto (Automático y Manual); 512 solo en Avanzado
+#[cfg(test)]
 pub const LONGITUD_SINC_PREDETERMINADA: usize = 256;
 
 impl Default for Remuestreador {
@@ -542,9 +541,6 @@ mod pruebas {
     fn configuracion_llega_en_json() {
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"SOXR","calidad":"MUY_ALTA","fase":"MINIMA","empinado":true}"#).unwrap();
         assert_eq!(r, Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Minima, empinado: true });
-        // Sin calidad (app anterior): muy alta, como antes
-        let r: Remuestreador = serde_json::from_str(r#"{"tipo":"RUBATO_SINC","longitud":128}"#).unwrap();
-        assert_eq!(r, Remuestreador::RubatoSinc { longitud: 128, calidad: CalidadSoxr::MuyAlta });
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"RUBATO_SINC","longitud":256,"calidad":"ALTA"}"#).unwrap();
         assert_eq!(r, Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::Alta });
         let r: Remuestreador = serde_json::from_str(r#"{"tipo":"NINGUNO"}"#).unwrap();
