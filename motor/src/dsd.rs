@@ -469,6 +469,8 @@ pub struct Dsd<T: Muestra = f64> {
     indice_a: u64,
     /// Siguiente byte por canal que se leerá
     siguiente_byte: u64,
+    /// Una lectura falló a medias: el archivo ya no está en `siguiente_byte`
+    fuera_de_lugar: bool,
     /// Frames de salida que se tiran (retardo del filtro, o hasta el destino de una búsqueda)
     descartar: u64,
     frames_total: u64,
@@ -539,7 +541,7 @@ impl<T: Muestra> Dsd<T> {
             estados: vec![canal; canales],
             hilos,
             indice_a: 0,
-            siguiente_byte: 0, descartar, frames_total, frames_entregados: 0,
+            siguiente_byte: 0, fuera_de_lugar: false, descartar, frames_total, frames_entregados: 0,
             retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio, truncada: false,
             ligero: p.ligero,
             largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
@@ -554,8 +556,33 @@ impl<T: Muestra> Dsd<T> {
             Disposicion::Bloques { bloque } => self.datos + (byte / bloque) * bloque * self.canales as u64,
             Disposicion::Entrelazada => self.datos + byte * self.canales as u64,
         };
-        self.fuente.seek(SeekFrom::Start(pos)).map(|_| ())
-            .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el DSD: {e}")))
+        self.fuera_de_lugar = true;
+        self.fuente.seek(SeekFrom::Start(pos)).map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el DSD: {e}")))?;
+        self.fuera_de_lugar = false;
+        Ok(())
+    }
+
+    /// `leer`, con un reintento si falla el almacenamiento. Una lectura que falla puede haber
+    /// avanzado el archivo: siempre se vuelve antes al byte que toca (si no, lo que sigue sale
+    /// corrido: canales cambiados y ruido hasta el final de la pista).
+    fn leer_o_reintentar(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
+        let mut error = String::new();
+        for _ in 0..2 {
+            if self.fuera_de_lugar {
+                if let Err(e) = self.ir_a_byte(self.siguiente_byte) {
+                    error = e.mensaje;
+                    continue;
+                }
+            }
+            match self.leer(por_canal) {
+                Ok(n) => return Ok(n),
+                Err(e) => {
+                    self.fuera_de_lugar = true;
+                    error = e;
+                }
+            }
+        }
+        Err(error)
     }
 
     /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal.
@@ -837,10 +864,14 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         // Varios bloques por vez (~32 KB por canal): así el hilo por canal compensa
         let mut n = 0;
         while n < BYTES_POR_VUELTA {
-            match self.leer(&mut por_canal) {
+            match self.leer_o_reintentar(&mut por_canal) {
                 Ok(0) => break,
                 Ok(k) => n += k,
-                Err(e) if n == 0 => return Err(e),
+                Err(e) if n == 0 => {
+                    self.por_canal = por_canal;
+                    return Err(e);
+                }
+                // Lo que ya se leyó se entrega; la vuelta siguiente vuelve a intentarlo
                 Err(_) => break,
             }
         }
@@ -1818,6 +1849,48 @@ mod pruebas_lectura {
             }
         }
         assert_eq!(crate::contratos::categoria_error("ERROR_LECTURA"), "ERROR_LECTURA", "la categoría con la que la app reintenta");
+    }
+
+    fn todo(f: &mut dyn FuentePropia) -> (Vec<f64>, Result<(), String>) {
+        let (mut todo, mut v) = (Vec::new(), Vec::new());
+        loop {
+            match f.siguiente(&mut v) {
+                Ok(true) => todo.extend_from_slice(&v),
+                Ok(false) => return (todo, Ok(())),
+                Err(e) => return (todo, Err(e)),
+            }
+        }
+    }
+
+    /// Una lectura que falla a medias (en cualquier punto) no cambia ni una muestra: se vuelve al
+    /// byte que tocaba y se reintenta. Antes el resto de la pista salía corrido
+    #[test]
+    fn un_error_de_lectura_pasajero_no_desordena_lo_que_sigue() {
+        for (bytes, tipo) in archivos() {
+            let bien = todo(&mut *abrir(tipo, Box::new(Cursor::new(bytes.clone()))).unwrap().0).0;
+            // Primera del audio, primera de una vuelta y una cualquiera. 1 y 4097 dejan el archivo a
+            // medio frame; 4096 (una página) cambiaba los canales del DSF
+            for en in [30, 31, 40, 47, 60] {
+                for parcial in [None, Some(1), Some(4096), Some(4097)] {
+                    let l = Tropieza { datos: Cursor::new(bytes.clone()), lecturas: 0, en, parcial, siempre: false, tipo: ErrorKind::Other };
+                    let (x, fin) = todo(&mut *abrir(tipo, Box::new(l)).unwrap().0);
+                    assert_eq!(fin, Ok(()), "{tipo:?} lectura {en} {parcial:?}");
+                    assert!(x == bien, "{tipo:?} lectura {en} {parcial:?}: cambió el audio");
+                }
+            }
+        }
+    }
+
+    /// Si el almacenamiento se pierde, lo ya leído suena bien y termina con error (sin ciclos)
+    #[test]
+    fn un_error_de_lectura_permanente_entrega_lo_leido_y_termina() {
+        for (bytes, tipo) in archivos() {
+            let bien = todo(&mut *abrir(tipo, Box::new(Cursor::new(bytes.clone()))).unwrap().0).0;
+            let l = Tropieza { datos: Cursor::new(bytes), lecturas: 0, en: 45, parcial: Some(4096), siempre: true, tipo: ErrorKind::Other };
+            let (x, fin) = todo(&mut *abrir(tipo, Box::new(l)).unwrap().0);
+            assert!(fin.is_err(), "{tipo:?}");
+            assert!(!x.is_empty() && x.len() < bien.len() && x == bien[..x.len()], "{tipo:?}: {} de {}", x.len(), bien.len());
+        }
     }
 }
 
