@@ -377,6 +377,9 @@ impl Dsd {
         };
         // Un hilo más (uno por canal) si hay más de un canal y al menos 2 núcleos
         let hilos = if canales > 1 && std::thread::available_parallelism().map(|n| n.get() >= 2).unwrap_or(false) { 2 } else { 1 };
+        if bits_canal / p.razon as u64 == 0 {
+            return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSD sin audio (cero muestras)"));
+        }
         let mut d = Self {
             fuente, datos, disposicion, canales, bytes_canal, paso: (p.razon / 8) as usize, paso_a: (p.razon_a / 8) as usize,
             filtros: Filtros { tablas, b, c },
@@ -891,6 +894,9 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                     let sid = etiqueta(f)?;
                     let stam = u64_be(f)?;
                     match &sid {
+                        // Un sub-bloque más corto que su valor leería el bloque siguiente
+                        b"FS  " if stam < 4 => return Err(corrupto("DSDIFF con el bloque FS más corto que su valor")),
+                        b"CHNL" if stam < 2 => return Err(corrupto("DSDIFF con el bloque CHNL más corto que su valor")),
                         b"FS  " => frecuencia = u32_be(f)?,
                         b"CHNL" => {
                             let mut b = [0u8; 2];
@@ -919,7 +925,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
         }
         pos = bloque_siguiente(pos, tam)?;
     }
-    if frecuencia == 0 || canales == 0 || datos == 0 {
+    if frecuencia == 0 || canales == 0 || datos == 0 || tam_datos == 0 {
         return Err(corrupto("DSDIFF sin frecuencia, canales o datos"));
     }
     if canales > 8 {
@@ -1373,6 +1379,122 @@ pub mod pruebas_hostiles {
         v.extend_from_slice(b"DSD ");
         v.extend_from_slice(cuerpo);
         v
+    }
+
+    /// PROP con FS (tamaño `tam_fs`), CHNL con `canales` y CMPR «DSD »; `extra` = sub-bloques de más
+    pub fn prop(frecuencia: u32, canales: u16, tam_fs: u64, extra: &[u8]) -> Vec<u8> {
+        let mut p = b"SND ".to_vec();
+        p.extend(bloque_dff(b"FS  ", tam_fs, &frecuencia.to_be_bytes()));
+        let mut chnl = canales.to_be_bytes().to_vec();
+        chnl.extend((0..canales).flat_map(|_| *b"C   "));
+        p.extend(bloque_dff(b"CHNL", chnl.len() as u64, &chnl));
+        let mut cmpr = b"DSD ".to_vec();
+        cmpr.push(14);
+        cmpr.extend_from_slice(b"not compressed");
+        cmpr.push(0);
+        p.extend(bloque_dff(b"CMPR", cmpr.len() as u64, &cmpr));
+        p.extend_from_slice(extra);
+        p
+    }
+
+    /// DFF con PROP `prop_`, bloques `antes` de los datos y `datos` (tamaño declarado `tam_datos`,
+    /// None = el real); `tam_frm` = el tamaño FRM8 declarado (None = el real)
+    pub fn dff_con(prop_: Vec<u8>, antes: &[u8], datos: &[u8], tam_datos: Option<u64>, tam_frm: Option<u64>) -> Vec<u8> {
+        let mut cuerpo = bloque_dff(b"FVER", 4, &0x0105_0000u32.to_be_bytes());
+        cuerpo.extend(bloque_dff(b"PROP", prop_.len() as u64, &prop_));
+        cuerpo.extend_from_slice(antes);
+        cuerpo.extend(bloque_dff(b"DSD ", tam_datos.unwrap_or(datos.len() as u64), datos));
+        frm8(&cuerpo, tam_frm)
+    }
+
+    /// Todos los archivos hostiles de la lista: error limpio (el código esperado), sin pánico, en
+    /// menos de un segundo y sin reservar más de 16 MiB. Por el camino de la sesión (y leyendo el
+    /// primer tramo si abre) y por el de la biblioteca (metadatos).
+    #[test]
+    fn archivos_hostiles_dsf_y_dff_dan_error_limpio() {
+        use super::pruebas_dsf::{dsf_con, BLOQUE, CANALES, MUESTRAS, TAM_DATA};
+        const C: &str = "ARCHIVO_CORRUPTO";
+        let le32 = |v: u32| v.to_le_bytes().to_vec();
+        let le64 = |v: u64| v.to_le_bytes().to_vec();
+        let dsf_valido = dsf_con(&[]);
+        let datos = vec![0x69u8; 2 * 4096];
+        let f = 2_822_400;
+        let dff_valido = dff_con(prop(f, 2, 4, &[]), &[], &datos, None, None);
+        let muchos: Vec<u8> = (0..300).flat_map(|_| bloque_dff(b"XTRA", 0, &[])).collect();
+        let sub_muchos: Vec<u8> = (0..300).flat_map(|_| bloque_dff(b"XTRA", 0, &[])).collect();
+        let casos: Vec<(&str, Vec<u8>, &str, &str)> = vec![
+            // DSF
+            ("DSF cabecera truncada a la mitad", dsf_valido[..60].to_vec(), "dsf", C),
+            ("DSF tam_dsd + tam_fmt se desborda", dsf_con(&[(32, le64(u64::MAX - 10))]), "dsf", C),
+            ("DSF muestras × canales se desborda", dsf_con(&[(MUESTRAS, le64(u64::MAX))]), "dsf", C),
+            ("DSF bloque de longitud cero", dsf_con(&[(BLOQUE, le32(0))]), "dsf", C),
+            ("DSF sin muestras", dsf_con(&[(MUESTRAS, le64(0))]), "dsf", C),
+            ("DSF 0 canales", dsf_con(&[(CANALES, le32(0))]), "dsf", C),
+            ("DSF 9 canales", dsf_con(&[(CANALES, le32(9))]), "dsf", C),
+            ("DSF bloque de 512 MB con 8 canales", dsf_con(&[(CANALES, le32(8)), (BLOQUE, le32(512 << 20))]), "dsf", C),
+            ("DSF data más corto que lo declarado", dsf_con(&[(TAM_DATA, le64(112))]), "dsf", C),
+            // DFF
+            ("DFF cabecera truncada a la mitad", dff_valido[..40].to_vec(), "dff", C),
+            ("DFF FRM8 de tamaño u64::MAX (12 + tamaño se desborda)", dff_con(prop(f, 2, 4, &[]), &[], &datos, None, Some(u64::MAX)), "dff", C),
+            ("DFF bloque de u64::MAX − 11", dff_con(prop(f, 2, 4, &[]), &bloque_dff(b"XTRA", u64::MAX - 11, &[]), &datos, None, None), "dff", C),
+            ("DFF bloque de datos de longitud cero", dff_con(prop(f, 2, 4, &[]), &[], &[], None, None), "dff", C),
+            ("DFF FS de longitud cero", dff_con(prop(f, 2, 0, &[]), &[], &datos, None, None), "dff", C),
+            ("DFF 0 canales", dff_con(prop(f, 0, 4, &[]), &[], &datos, None, None), "dff", C),
+            ("DFF 9 canales", dff_con(prop(f, 9, 4, &[]), &[], &vec![0x69; 9 * 4096], None, None), "dff", C),
+            ("DFF datos más largos que el FRM8 declarado", dff_con(prop(f, 2, 4, &[]), &[], &datos, Some(1 << 40), None), "dff", C),
+            ("DFF más de 256 bloques", dff_con(prop(f, 2, 4, &[]), &muchos, &datos, None, None), "dff", C),
+            ("DFF más de 256 bloques en PROP", dff_con(prop(f, 2, 4, &sub_muchos), &[], &datos, None, None), "dff", C),
+            ("DFF ciclo de PROP que no avanza (u64::MAX − 11)", dff_con(prop(f, 2, 4, &bloque_dff(b"XTRA", u64::MAX - 11, &[])), &[], &datos, None, None), "dff", C),
+        ];
+        // Los archivos de referencia abren bien
+        assert_eq!(abrir_hostil(&dsf_valido, "dsf").0, None, "DSF válido");
+        assert_eq!(abrir_hostil(&dff_valido, "dff").0, None, "DFF válido");
+        for (nombre, bytes, ext, esperado) in casos {
+            let r = std::panic::catch_unwind(|| crate::memoria_pruebas::mayor_reserva(|| abrir_hostil(&bytes, ext)));
+            let ((codigo, t), mayor) = r.unwrap_or_else(|_| panic!("{nombre}: PÁNICO (tiene que ser un error limpio)"));
+            assert_eq!(codigo, Some(esperado), "{nombre}");
+            assert!(t < Duration::from_secs(1), "{nombre}: tardó {t:?}");
+            assert!(mayor < 16 << 20, "{nombre}: reservó {mayor} bytes");
+        }
+    }
+
+    /// Revisa los DSF/DFF de una carpeta como los abre la app (para los archivos que genera
+    /// tools/dsd-archivos-prueba): NEPANTLA_DSD_DIR=carpeta cargo test --release revisar_carpeta_dsd -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn revisar_carpeta_dsd() {
+        let Ok(dir) = std::env::var("NEPANTLA_DSD_DIR") else {
+            println!("Falta NEPANTLA_DSD_DIR=carpeta con los .dsf/.dff");
+            return;
+        };
+        let mut rutas: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dsf") || e.eq_ignore_ascii_case("dff")))
+            .collect();
+        rutas.sort();
+        for ruta in rutas {
+            let ext = ruta.extension().unwrap().to_string_lossy().to_lowercase();
+            let bytes = std::fs::read(&ruta).unwrap();
+            let t = Instant::now();
+            let r = std::panic::catch_unwind(|| {
+                match crate::decodificador::abrir(crate::pruebas_formatos::lector(bytes.clone()), &ext) {
+                    Err(e) => format!("ERROR {}: {}", e.codigo, e.mensaje),
+                    Ok(mut a) => {
+                        let declarados = a.info.duracion_frames;
+                        let (m, parar, buscar) = (crate::diagnostico::metricas::Metricas::nuevas(),
+                            std::sync::atomic::AtomicBool::new(false), std::sync::atomic::AtomicU64::new(crate::decodificador::SIN_BUSQUEDA));
+                        let mut frames = 0u64;
+                        let fin = crate::decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+                            if let crate::decodificador::Entrega::Audio(x, c) = e { frames += (x.len() / c) as u64; }
+                            true
+                        }, |_, _, _| {});
+                        format!("abre ({}) · {frames} de {declarados:?} frames · fin {} · {}", a.info.formato_muestra.unwrap_or_default(), fin.codigo(),
+                            a.diagnostico_apertura.map(|d| d.to_string()).unwrap_or_default())
+                    }
+                }
+            });
+            let texto = r.unwrap_or_else(|_| "PÁNICO".into());
+            println!("{:<55} {:>7.1} ms  {texto}", ruta.file_name().unwrap().to_string_lossy(), t.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     #[test]
