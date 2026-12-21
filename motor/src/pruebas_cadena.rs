@@ -2695,9 +2695,54 @@ fn exactitud_segun_el_formato_de_salida() {
     assert!(e(Some("SIN_SIGNO_8"), Some(8), FORMATO_I16));
     assert!(!e(Some("ENTERO_24"), Some(24), FORMATO_I16));
     assert!(!e(None, None, FORMATO_I16));
-    // Entero de 32: como antes
+    // Entero de 32: solo enteros (0.19.0: float de 32 y lo que entrega un códec con pérdida se
+    // redondean al pasar a entero)
     assert!(e(Some("ENTERO_32"), Some(32), FORMATO_I32));
+    assert!(e(Some("ENTERO_24"), Some(24), FORMATO_I32));
+    assert!(e(None, Some(24), FORMATO_I32));
+    assert!(!e(Some("FLOTANTE_32"), Some(32), FORMATO_I32));
     assert!(!e(Some("FLOTANTE_64"), Some(64), FORMATO_I32));
+    assert!(!e(None, None, FORMATO_I32));
+}
+
+/// 0.19.0 #7: ReplayGain y el downmix cambian la señal: no es bit-perfect y «dsp» los dice
+/// (antes solo miraba el EQ); el limitador también va en «dsp»
+#[test]
+fn replaygain_y_downmix_no_son_bit_perfect_y_van_en_dsp() {
+    let flac = archivo_rg("rg.flac");
+    // Con ReplayGain de pista (−6.2 dB), sin remuestreo
+    let (s, _) = sonar(flac.clone(), "flac", pedir_rg(ModoRg::Pista, None));
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], false, "ReplayGain cambia la señal");
+    assert_eq!(i["dsp"]["activo"], true);
+    assert!(i["dsp"]["modulos"].to_string().contains("ReplayGain"), "{}", i["dsp"]);
+    assert_eq!(s.foto()["dsp"]["activo"], true);
+    // Sin ReplayGain el mismo archivo sí es bit-perfect y sin DSP
+    let (s, _) = sonar(flac.clone(), "flac", None);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], true);
+    assert_eq!(i["dsp"]["activo"], false);
+    // 5.1 → estéreo
+    let cinco1 = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos/cinco1.flac")).unwrap();
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, cinco1, "flac"), Some(48_000));
+    esperar_fin(&s, h);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], false, "el downmix cambia la señal");
+    assert!(i["dsp"]["modulos"].to_string().contains("Downmix"), "{}", i["dsp"]);
+    // El limitador (ReplayGain que sube sin pico conocido)
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(1, archivo_rg("r128_positivo.opus"), "opus").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(48_000));
+    esperar_fin(&s, h);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert!(i["dsp"]["modulos"].to_string().contains("Limitador"), "{}", i["dsp"]);
+    // En la transición gapless a una pista con ReplayGain tampoco es bit-perfect
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, flac.clone(), "flac").con_ganancia(pedir_rg(ModoRg::Pista, None)));
+    let (_reg, h) = arrancar(&s, fuente(1, flac, "flac").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(44_100));
+    esperar_fin(&s, h);
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["bit_perfecta"], false, "{}", t[0]);
 }
 
 /// Un archivo de enteros de 32 bits sin procesar ya no es bit-perfect con salida float

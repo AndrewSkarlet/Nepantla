@@ -27,6 +27,8 @@ use crate::salida::{Backend, Compartido, FlujoActivo, Peticion};
 /// Qué pasó con la conversión de frecuencia en esta sesión
 #[derive(Clone, Debug, Serialize)]
 pub struct InfoRemuestreo {
+    /// Más de 2 canales llevados a estéreo (downmix ITU): la señal ya no es la del archivo
+    pub downmix: bool,
     pub solicitado: Remuestreador,
     pub descripcion: String,
     /// ACTIVO | NO_NECESARIO | NO_SOLICITADO | SIN_DESTINO | ERROR
@@ -69,6 +71,28 @@ pub struct InfoRemuestreo {
     pub frecuencia_pedida: Option<u32>,
 }
 
+impl InfoRemuestreo {
+    /// ReplayGain cambia la señal: ganancia activa distinta de 0 dB
+    pub fn rg_altera(&self) -> bool {
+        self.ganancia.as_ref().is_some_and(|g| g.activa() && g.ganancia_db.abs() > 1e-9)
+    }
+
+    /// Lo que Core le hace a la señal además del ecualizador (para «dsp» del informe)
+    pub fn modulos_dsp(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        if let Some(g) = self.ganancia.as_ref().filter(|_| self.rg_altera()) {
+            v.push(format!("ReplayGain {:+.2} dB", g.ganancia_db).replace('-', "−"));
+        }
+        if self.downmix {
+            v.push("Downmix ITU-R BS.775 a estéreo".into());
+        }
+        if self.limitador == Some(true) {
+            v.push("Limitador suave con anticipación".into());
+        }
+        v
+    }
+}
+
 /// 0.15.0 #5: precisión interna del remuestreador. libsoxr solo usa doble precisión en Muy alta
 /// (motor «cr64»); en Alta y menos calcula en float de 32 bits («cr32»). Rubato es f64.
 pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
@@ -86,7 +110,8 @@ pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
 
 /// 0.15.0 #4: ¿las muestras del archivo caben exactas en el formato de salida? Float de 32 bits:
 /// enteros hasta 24 bits y float de 32 (los códecs con pérdida entregan f32). Entero de 16: solo
-/// archivos de 16 bits o menos. Entero de 32: todo salvo float de 64.
+/// archivos de 16 bits o menos. Entero de 32: solo enteros (0.19.0: un float de 32 o lo que
+/// entrega un códec con pérdida se redondea al pasar a entero, no es exacto).
 pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, formato_salida: i32) -> bool {
     use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16};
     let hasta = |max: u32| match formato_muestra {
@@ -98,7 +123,11 @@ pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, forma
     match formato_salida {
         FORMATO_FLOTANTE => hasta(24),
         FORMATO_I16 => hasta(16),
-        _ => formato_muestra != Some("FLOTANTE_64"),
+        _ => match formato_muestra {
+            Some(f) => !f.starts_with("FLOTANTE"),
+            // Sin formato declarado: con los bits del archivo es entero; sin ellos, con pérdida
+            None => bits.is_some_and(|b| b <= 32),
+        },
     }
 }
 
@@ -1107,7 +1136,7 @@ impl Sesion {
             "conversiones": conversiones,
             "ganancia": remuestreo.as_ref().and_then(|r| r.ganancia.clone()),
             "remuestreo": remuestreo,
-            "dsp": SeccionDsp::de_ecualizador(ecualizador.as_ref()),
+            "dsp": SeccionDsp::de(ecualizador.as_ref(), remuestreo.as_ref().map(|r| r.modulos_dsp()).unwrap_or_default()),
             "ecualizador": ecualizador,
             // Búfer que deja el decodificador (1 s, o el bajo con la pantalla del EQ abierta)
             "bufer_objetivo_ms": if self.ecualizador.pantalla_abierta() { self.bufer_bajo_ms.load(Relaxed) } else { 1000 },
@@ -1128,7 +1157,10 @@ impl Sesion {
             None => (None, None, None, vec![], vec![], vec![], None, None, None),
         };
         // Sin remuestreo del motor y sin que el ecualizador tocara la pista que se decodifica
-        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && r.salida_exacta != Some(false) && !self.eq_altero_pista.load(Relaxed));
+        // Ni ReplayGain ni el downmix pueden haber cambiado la señal (0.19.0)
+        let bit_perfecta = remuestreo.as_ref().map(|r| r.estado != "ACTIVO" && r.salida_exacta != Some(false) && !self.eq_altero_pista.load(Relaxed)
+            && !r.rg_altera() && !r.downmix);
+        let dsp = SeccionDsp::de(ecualizador.as_ref(), remuestreo.as_ref().map(|r| r.modulos_dsp()).unwrap_or_default());
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
         let fin = self.fin_ms.load(Relaxed);
@@ -1145,7 +1177,7 @@ impl Sesion {
             pcm,
             conversiones_aplicadas: conversiones,
             remuestreo,
-            dsp: SeccionDsp::de_ecualizador(ecualizador.as_ref()),
+            dsp,
             ecualizador,
             bit_perfecta,
             salida,
@@ -1561,6 +1593,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     }
     let (destino, convertidor, mut remuestreo) = preparar_remuestreo(s, frecuencia, mezclador);
     remuestreo.ganancia = Some(ganancia.clone());
+    remuestreo.downmix = downmix.is_some();
     let (margen_pedido_db, limitador) = crate::replaygain::etapa_de(abierto.peticion_ganancia.as_ref());
     etapa_de_remuestreo(&mut remuestreo, convertidor.is_some(), margen_pedido_db, limitador, &ganancia);
     // La desviación del remuestreo cuenta desde esta pista y con su razón (bloque 7, punto 7)
@@ -2652,7 +2685,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             let en = escritos.saturating_sub(descartados);
             // Bit-perfect: ni remuestreo ni ecualizador (si el EQ se enciende entre que la pista
             // entra al búfer y se oye, ~1 s, no se refleja aquí)
-            let bit_perfecta = nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false);
+            let bit_perfecta = nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false)
+                && !nueva.remuestreo.rg_altera() && nueva.downmix.is_none();
             s.evento_pista(nueva.token, Modulo::Motor, Nivel::Info, codigo::TRANSICION_INICIADA,
                 "La pista siguiente entra al búfer sin cerrar la salida (gapless)",
                 Some(json!({
@@ -2721,7 +2755,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 *c = Some(CortePendiente {
                     desde: t_cierre, frames_al_abrir: s.compartido.posicion_frames.load(Relaxed),
                     token: nueva.token, token_anterior: anterior.0, frecuencia_anterior,
-                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false),
+                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false)
+                        && !nueva.remuestreo.rg_altera() && nueva.downmix.is_none(),
                 });
             }
             // Arranca con menos búfer: el decodificador va muy por delante del tiempo real
@@ -2789,6 +2824,7 @@ fn preparar_remuestreo(
 ) -> (u32, Option<Box<dyn crate::remuestreo::Convertidor>>, InfoRemuestreo) {
     let r = s.remuestreador;
     let mut info = InfoRemuestreo {
+        downmix: false,
         solicitado: r,
         descripcion: r.descripcion(),
         estado: "NO_SOLICITADO",
