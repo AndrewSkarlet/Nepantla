@@ -107,7 +107,15 @@ pub fn de_etiquetas<'a>(tags: impl Iterator<Item = &'a Tag>) -> EtiquetasRg {
         rg.fuente = Some("Etiquetas REPLAYGAIN (Vorbis / ID3v2 / APEv2 / MP4)".into());
         rg
     } else if r128.hay() {
-        r128.fuente = Some("Opus R128_TRACK_GAIN / R128_ALBUM_GAIN".into());
+        // R128 no trae picos: si el archivo tiene REPLAYGAIN_*_PEAK (sin sus ganancias), se usan
+        // para que la ganancia no pase de 0 dBFS
+        r128.pista_pico = rg.pista_pico;
+        r128.album_pico = rg.album_pico;
+        r128.fuente = Some(if r128.pista_pico.is_some() || r128.album_pico.is_some() {
+            "Opus R128_TRACK_GAIN / R128_ALBUM_GAIN (picos de REPLAYGAIN_*_PEAK)"
+        } else {
+            "Opus R128_TRACK_GAIN / R128_ALBUM_GAIN"
+        }.into());
         r128
     } else {
         EtiquetasRg::vacias()
@@ -698,6 +706,24 @@ mod pruebas {
         assert_eq!(e.album_db, None);
         // Symphonia lee el APEv2 del final del MP3
         assert!(e.fuente.as_deref().unwrap().contains("APEv2"));
+    }
+
+    /// R128 no trae picos: si el archivo también tiene REPLAYGAIN_TRACK_PEAK se usa, y la
+    /// ganancia queda limitada para no pasar de 0 dBFS
+    #[test]
+    fn r128_toma_los_picos_de_replaygain() {
+        let e = etiquetas_de("r128_positivo_con_pico.opus");
+        assert_eq!(e.pista_db, Some(6.0));
+        assert_eq!(e.referencia_lufs, -23.0);
+        assert_eq!(e.pista_pico, Some(0.944061));
+        assert!(e.fuente.as_deref().unwrap().contains("REPLAYGAIN_*_PEAK"), "{:?}", e.fuente);
+        let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0,
+            limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None };
+        let g = decidir(&e, Some(&p));
+        assert!(g.limitada_por_pico);
+        assert!((g.ganancia_db - (-20.0 * 0.944061f64.log10())).abs() < 1e-9, "{}", g.ganancia_db);
+        // Sin esa etiqueta no hay pico
+        assert_eq!(etiquetas_de("r128_positivo.opus").pista_pico, None);
     }
 
     #[test]

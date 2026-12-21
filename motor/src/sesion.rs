@@ -1562,6 +1562,9 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
     s.metricas.nueva_pista_conversion(convertidor.as_ref().map(|_| destino as f64 / frecuencia as f64));
     if let Some(c) = &convertidor {
         conversiones.extend(textos_etapa(&remuestreo, frecuencia, destino, c.motor()));
+    } else if remuestreo.limitador == Some(true) {
+        conversiones.push(format!("Limitador suave con anticipación (techo {:.1} dBFS de pico de muestra, sin rodilla): ReplayGain sube la señal y no se conoce su pico",
+            crate::limitador::TECHO_DBFS).replace('-', "−"));
     }
     remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
     let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0, eq_diferido: 0 };
@@ -1602,8 +1605,9 @@ fn fijar_formato(_s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     p.formato = formato;
 }
 
-/// Margen y limitador (corrección 3): solo con remuestreo. Si ReplayGain ya baja la
-/// señal, el margen es lo que falte del pedido (no se suman).
+/// Margen y limitador (corrección 3): con remuestreo. Si ReplayGain ya baja la señal, el margen
+/// es lo que falte del pedido (no se suman). Sin remuestreo, el limitador también entra si
+/// ReplayGain sube la señal sin pico conocido: puede pasar de 0 dBFS sin que nada lo frene.
 fn etapa_de_remuestreo(r: &mut InfoRemuestreo, remuestrea: bool, pedido_db: f64, limitador: bool, g: &crate::replaygain::InfoGanancia) {
     r.margen_pedido_db = Some(pedido_db);
     if remuestrea {
@@ -1612,8 +1616,13 @@ fn etapa_de_remuestreo(r: &mut InfoRemuestreo, remuestrea: bool, pedido_db: f64,
         r.limitador = Some(limitador);
     } else {
         r.margen_db = None;
-        r.limitador = None;
+        r.limitador = sube_sin_pico(g).then_some(limitador);
     }
+}
+
+/// ReplayGain sube la señal y no se sabe su pico: el limitador tiene que cuidar los 0 dBFS
+fn sube_sin_pico(g: &crate::replaygain::InfoGanancia) -> bool {
+    g.activa() && g.ganancia_db > 0.0 && g.pico.is_none()
 }
 
 /// Las líneas de conversión del remuestreo: margen, SoXR y limitador
@@ -1863,7 +1872,8 @@ impl Nivelador {
     /// (sus picos pueden pasar de 0 dBFS aunque el preamp automático los cuide). Si el EQ se
     /// enciende o se apaga a mitad de la pista, `procesar` lo agrega o lo quita en ese momento.
     fn nuevo(p: &PistaConfigurada, con_eq: bool) -> Self {
-        let por_remuestreo = p.convertidor.is_some() && p.remuestreo.limitador == Some(true);
+        // Por el remuestreo o porque ReplayGain sube la señal sin pico conocido (sin remuestreo)
+        let por_remuestreo = p.remuestreo.limitador == Some(true) && (p.convertidor.is_some() || sube_sin_pico(&p.ganancia));
         let con_limitador = por_remuestreo || con_eq;
         Self {
             limitador: con_limitador.then(|| crate::limitador::Limitador::nuevo(p.destino)),

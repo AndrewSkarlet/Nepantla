@@ -1096,6 +1096,38 @@ fn sonar(bytes: Vec<u8>, ext: &str, ganancia: Option<PeticionGanancia>) -> (Arc<
     (s, consumido)
 }
 
+/// ReplayGain sube la señal y no se conoce su pico (R128 de Opus, +6 dB y +5 dB más por pasar
+/// de −23 a −18 LUFS, sobre un tono a −0.5 dBFS): sin remuestreo ni EQ el limitador entra, la
+/// lista de conversiones lo dice y ninguna muestra satura, en entero 16, entero 32 y float
+#[test]
+fn rg_positivo_sin_pico_no_satura_en_16_32_ni_float() {
+    let bytes = archivo_rg("r128_positivo.opus");
+    let techo = 10f64.powf(crate::limitador::TECHO_DBFS / 20.0);
+    for (plan, salida) in [(plan_16(), "entero 16"), (plan_mezclador(), "entero 32"), (plan_flotante(), "float")] {
+        let flotante = plan.flotante;
+        let s = con_plan(plan);
+        let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "opus").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(48_000));
+        esperar_fin(&s, h);
+        let consumido = reg.lock().unwrap()[0].consumido.clone();
+        assert!(consumido.len() > 48_000, "{salida}");
+        let pico = if flotante {
+            flotantes(&consumido).iter().fold(0f64, |m, v| m.max(v.abs() as f64))
+        } else {
+            consumido.iter().fold(0f64, |m, v| m.max((*v as f64).abs() / 2_147_483_648.0))
+        };
+        // Bajo la escala completa (en 16 bits el dither suma algún LSB)
+        assert!(pico < techo + 1e-4, "{salida}: pico {pico:.6} ({:.2} dBFS)", 20.0 * pico.log10());
+        let foto = s.foto();
+        let g = &foto["ganancia"];
+        assert!(g["ganancia_db"].as_f64().unwrap() > 10.0, "{salida}: {g}");
+        assert!(g["pico"].is_null(), "{salida}");
+        assert_eq!(foto["remuestreo"]["muestras_saturadas"], 0, "{salida}");
+        assert!(foto["remuestreo"]["muestras_limitadas"].as_u64().unwrap() > 0, "{salida}: el limitador trabajó");
+        let conversiones = foto["origen"]["conversiones"].to_string() + &foto["conversiones"].to_string();
+        assert!(conversiones.contains("Limitador suave") && conversiones.contains("no se conoce su pico"), "{salida}: {conversiones}");
+    }
+}
+
 #[test]
 fn rg_etiquetas_de_album_y_de_pista() {
     let flac = archivo_rg("rg.flac");
