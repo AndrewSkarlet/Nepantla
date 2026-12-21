@@ -3683,3 +3683,65 @@ fn rango_de_frecuencias_de_salida() {
     assert!(frecuencia_soportada(8_000) && frecuencia_soportada(768_000) && frecuencia_soportada(44_100));
     assert!(!frecuencia_soportada(7_999) && !frecuencia_soportada(768_001) && !frecuencia_soportada(4_000_000_000));
 }
+
+// ---------- NaN e infinito (0.19.0, punto 4) ----------
+
+/// WAV float32 estéreo a 48 kHz: tono a 0.5 con 10 NaN, 5 +∞ y 5 −∞ repartidos
+fn wav_float_no_finito() -> (Vec<u8>, u64) {
+    let frames = 24_000usize;
+    let mut m: Vec<f32> = (0..frames * 2).map(|i| 0.5 * (2.0 * std::f32::consts::PI * 997.0 * (i / 2) as f32 / 48_000.0).sin()).collect();
+    for k in 0..10 { m[1_000 + k * 997] = f32::NAN; }
+    for k in 0..5 { m[20_000 + k * 101] = f32::INFINITY; m[30_000 + k * 103] = f32::NEG_INFINITY; }
+    let datos: Vec<u8> = m.iter().flat_map(|x| x.to_le_bytes()).collect();
+    let mut v = b"RIFF".to_vec();
+    v.extend_from_slice(&(36 + datos.len() as u32).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&48_000u32.to_le_bytes());
+    v.extend_from_slice(&(48_000u32 * 8).to_le_bytes());
+    v.extend_from_slice(&8u16.to_le_bytes());
+    v.extend_from_slice(&32u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(datos.len() as u32).to_le_bytes());
+    v.extend_from_slice(&datos);
+    (v, 20)
+}
+
+/// Al pasar a f64: NaN → 0, ±∞ → ±1; se cuentan y hay un solo MUESTRAS_NO_FINITAS por pista
+#[test]
+fn no_finitas_se_limpian_y_se_cuentan_al_decodificar() {
+    let (bytes, esperadas) = wav_float_no_finito();
+    let mut a = decodificador::abrir(fuente(0, bytes, "wav").lector, "wav").unwrap();
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA));
+    let mut todas = Vec::new();
+    let mut avisos = Vec::new();
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, _) = e { todas.extend_from_slice(x); }
+        true
+    }, |c, _, t| avisos.push((c, t)));
+    assert!(todas.iter().all(|x| x.is_finite()));
+    assert_eq!(todas.iter().filter(|x| **x == 1.0).count(), 5, "+∞ → 1");
+    assert_eq!(todas.iter().filter(|x| **x == -1.0).count(), 5, "−∞ → −1");
+    assert_eq!(m.muestras_no_finitas.load(Relaxed), esperadas);
+    assert_eq!(a.no_finitas, esperadas);
+    assert_eq!(avisos.iter().filter(|(c, _)| *c == "MUESTRAS_NO_FINITAS").count(), 1, "una vez por pista");
+}
+
+/// Por la cadena completa con salida float: ninguna muestra NaN y el RMS de la pista finito
+#[test]
+fn no_finitas_no_llegan_a_la_salida_float_y_el_rms_es_finito() {
+    let (bytes, esperadas) = wav_float_no_finito();
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let consumido = reg.lock().unwrap()[0].consumido.clone();
+    assert!(!consumido.is_empty());
+    assert!(flotantes(&consumido).iter().all(|x| x.is_finite()), "la salida float no lleva NaN ni infinito");
+    let foto = s.foto();
+    let rms = foto["remuestreo"]["rms_dbfs"].as_f64().expect("RMS");
+    assert!(rms.is_finite(), "RMS {rms}");
+    assert_eq!(foto["metricas"]["decodificacion"]["muestras_no_finitas"], esperadas);
+    assert_eq!(codigos(&s).iter().filter(|c| **c == "MUESTRAS_NO_FINITAS").count(), 1);
+}
