@@ -258,6 +258,26 @@ private fun AjustesSonido() {
                 else "Nepantla Core: Symphonia + AAudio"
             )
         }
+        // TEMPORAL (0.20.0): ajustes DSD para medirlos en el teléfono (Andrew los rediseña). Se
+        // aplican al abrir la siguiente canción; lo medido va solo al informe de diagnóstico.
+        if (MotorNepantla.disponible) {
+            fila("dsd_ligero") {
+                FilaInterruptor(
+                    "DSD ligero",
+                    "Convierte DSD a 176.4 / 192 kHz en vez de 352.8 / 384 kHz: menos trabajo para el procesador. " +
+                        "Se aplica a la siguiente canción que abras",
+                    AjustesAudio.dsdLigero
+                ) { AjustesAudio.cambiarDsdLigero(it) }
+            }
+            fila("dsd_f32") {
+                FilaInterruptor(
+                    "DSD en f32",
+                    "Las dos últimas etapas de la conversión DSD en precisión simple (diferencia bajo −130 dBFS). " +
+                        "Se aplica a la siguiente canción que abras",
+                    AjustesAudio.dsdF32
+                ) { AjustesAudio.cambiarDsdF32(it) }
+            }
+        }
     }
     if (!MotorNepantla.disponible) return
 

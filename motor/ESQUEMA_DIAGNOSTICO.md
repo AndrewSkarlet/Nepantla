@@ -107,3 +107,20 @@ llegan, se ignoran). Lleva `mezclador_hz`, `dispositivo`, `dispositivo_id` y `bi
 Dejan de aparecer los eventos `RUTA_ALTERNA` y `ESPERA_LIBERACION_SALIDA`, y las notas de la salida sobre la
 espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de arriba sobre la ruta directa y
 `calidad_directa` queda como historia.
+
+## Motor 0.20.0: ajustes DSD en el diagnóstico
+
+- **`DSD_ABIERTO`** agrega `modo` (`normal` o `ligero`: la etapa C diezma ×2 y la salida queda a
+  176.4 o 192 kHz) y `precision` (`f64`, o `f32` en las etapas B y C). El texto termina en
+  «· modo M · P». En el modo ligero, `frecuencia_salida`, `frames_total`, `retardo_frames` y
+  `retardo_exacto` van en frames de 176.4 / 192 kHz.
+- **Foto (`nativeEstado`) e informe (`nativeInforme`)**: sección `dsd` de la pista que se oye, en
+  cualquier momento de la sesión. En los demás formatos es `null` en la foto y no aparece en el
+  informe (el esquema sigue en 5 porque es un campo opcional nuevo):
+  `tasa`, `frecuencia_dsd`, `frecuencia_salida`, `modo`, `precision`,
+  `factor_tiempo_real_promedio` y `factor_tiempo_real_min` (veces tiempo real del decodificador,
+  conversión DSD → PCM incluida), `subdesbordamientos_motor` y `subdesbordamientos_backend`
+  (null si AAudio no los da). El ritmo y los subdesbordamientos son solo de esa pista, también con
+  gapless: el ritmo cuenta lo decodificado de ella (el mínimo, por ventanas de 1 s de audio: null
+  hasta el primer segundo) y los subdesbordamientos, desde que empieza a oírse. Los campos son
+  contrato con la app: `pruebas/diagnostico/foto_dsd.json`.

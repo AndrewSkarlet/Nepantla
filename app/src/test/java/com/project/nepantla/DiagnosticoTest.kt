@@ -346,6 +346,20 @@ class PoliticaErroresTest {
         assertEquals(AccionRecuperacion.REABRIR_SALIDA, PoliticaErrores.decidir(CausasError.ERROR_SALIDA_AUDIO, 0))
     }
 
+    // 0.20.0: el motor agrupa el archivo cortado en la categoría ARCHIVO_CORRUPTO; la app lo muestra
+    // como incompleto. Uno dañado de verdad sigue siendo corrupto
+    @Test
+    fun un_archivo_cortado_se_muestra_como_incompleto() {
+        fun error(codigo: String) = JSONObject().put("codigo", codigo).put("categoria", "ARCHIVO_CORRUPTO").put("fase", "DECODIFICACION")
+        assertEquals("ARCHIVO_INCOMPLETO", CausasError.de(error("ARCHIVO_INCOMPLETO")))
+        assertEquals("ARCHIVO_CORRUPTO", CausasError.de(error("ARCHIVO_CORRUPTO")))
+        assertEquals("ARCHIVO_CORRUPTO", CausasError.de(error("SIN_PISTA_DE_AUDIO")))
+        assertEquals("DESCONOCIDO", CausasError.de(JSONObject()))
+        // Como antes: ninguno de los dos cuenta como pista fallida si ya sonó lo legible
+        assertTrue(CausasError.sonoLoLegible("ARCHIVO_INCOMPLETO") && CausasError.sonoLoLegible("ARCHIVO_CORRUPTO"))
+        assertFalse(CausasError.sonoLoLegible("ERROR_DECODIFICACION"))
+    }
+
     private fun lineal(total: Int) = { i: Int -> (i + 1).takeIf { it < total } }
     private fun circular(total: Int) = { i: Int -> (i + 1) % total }
 

@@ -662,6 +662,28 @@ fn nombre_del_aac_segun_su_configuracion() {
     assert!(decodificador::nombre_aac(None).starts_with("variante de AAC"));
 }
 
+/// Un DFF cortado que llevaba un ID3 después del audio (como lo dejan los etiquetadores): FRM8
+/// cuenta un bloque que ya no está. Suena la mitad que hay y avisa; antes daba ARCHIVO_CORRUPTO
+#[test]
+fn dff_cortado_con_etiquetas_al_final_entrega_lo_que_hay_y_avisa() {
+    let f = 2_822_400;
+    let mut dff = crate::dsd::pruebas::dff(f, &crate::dsd::pruebas::senal(f, 0.5, [1_000.0, 2_000.0], 0.4));
+    dff.extend(crate::dsd::pruebas_hostiles::bloque_dff(b"ID3 ", 64, &[0; 64]));
+    let tam = (dff.len() - 12) as u64;
+    dff[4..12].copy_from_slice(&tam.to_be_bytes());
+    assert_eq!(frames_y_fin(dff.clone(), "dff"), (176_400, decodificador::FinDecodificacion::FinNormal), "completo");
+    // En el audio, justo al final del audio y a la mitad de la cabecera del ID3
+    let (frames, fin) = frames_y_fin(dff[..dff.len() / 2].to_vec(), "dff");
+    assert!((87_000..88_300).contains(&frames), "a la mitad: {frames} frames");
+    assert_eq!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { esperados: 176_400, obtenidos: frames });
+    for quitar in [76, 70] {
+        assert_eq!(frames_y_fin(dff[..dff.len() - quitar].to_vec(), "dff"), (176_400, decodificador::FinDecodificacion::FinNormal),
+            "sin el ID3 el audio está completo");
+    }
+    // Sin nada de audio sigue siendo un archivo dañado
+    assert_eq!(decodificador::abrir(lector(dff[..60].to_vec()), "dff").err().map(|e| e.codigo), Some("ARCHIVO_CORRUPTO"));
+}
+
 // ---------- Retardo de la cadena DSD (0.18.0, punto 5) ----------
 
 /// Retardo que queda en la salida (frames, + = sale tarde) de un tono de 1 kHz por la cadena

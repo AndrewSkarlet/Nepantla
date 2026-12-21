@@ -1019,8 +1019,8 @@ memoria absurda: da un error limpio. Uno cortado suena hasta donde hay datos y a
   - Datos: `archivo` (nombre del archivo; «pista N» si Android no da la ruta del descriptor), `esperados`, `obtenidos`, `faltan` (frames del origen decodificado; en DSD, a 352.8 o 384 kHz) y `ms_faltan`.
   - Avisa aunque falte poco, porque el lector DSD sabe que el archivo se cortó. Un archivo completo nunca lo da (tampoco si solo le falta el relleno del último bloque DSF).
 - **`DSD_ABIERTO`**:
-  - Texto: «DSD64 · 2 canales · N frames declarados a 352.8 kHz · retardo R frames (exacto) · abierto en X ms».
-  - Datos: `tasa` (DSD64…DSD512, o «… (familia de 48 kHz)»), `frecuencia_dsd`, `contenedor`, `canales`, `frames_total` (declarados), `frecuencia_salida`, `retardo_frames`, `retardo_exacto`, `ms_apertura` (toda la apertura), `ms_cabecera_y_filtros` y `archivo`.
+  - Texto: «DSD64 · 2 canales · N frames declarados a 352.8 kHz · retardo R frames (exacto) · abierto en X ms · modo normal · f64».
+  - Datos: `tasa` (DSD64…DSD512, o «… (familia de 48 kHz)»), `frecuencia_dsd`, `contenedor`, `canales`, `frames_total` (declarados), `frecuencia_salida`, `retardo_frames`, `retardo_exacto`, `ms_apertura` (toda la apertura), `ms_cabecera_y_filtros`, `archivo`, `modo` (`normal` / `ligero`) y `precision` (`f64` / `f32`) (0.20.0).
 
 Los tres llegan a la grabación de «Diagnóstico de reproducción» (sección «Eventos») mientras hay
 una grabación activa.
@@ -1030,7 +1030,9 @@ una grabación activa.
 - **`ARCHIVO_CORRUPTO` al abrir o preparar**: salta la pista sin reintentos (`PoliticaErrores`) y
   la cola sigue. Solo queda en el diagnóstico: no hay aviso visible.
 - **`ARCHIVO_INCOMPLETO`**: la pista suena hasta donde hay datos y la cola sigue sola (no cuenta
-  como «fallida»). En el diagnóstico queda como advertencia.
+  como «fallida»). En el diagnóstico queda como advertencia `ARCHIVO_INCOMPLETO`, también en el
+  error de pista (0.20.0: antes ese segundo aviso decía `ARCHIVO_CORRUPTO`, la categoría del motor;
+  la app mira primero `codigo`, con `CausasError.de`).
 
 ## Qué debe mostrar la interfaz
 
@@ -1055,3 +1057,70 @@ una grabación activa.
 - `tools/dsd-archivos-prueba/`: genera, a partir de un DSD pequeño, los archivos válidos,
   cortados al 50 % y hostiles, con una tabla de qué debe pasar con cada uno.
 - En la PC, `revisar_carpeta_dsd` los abre como la app.
+
+# Motor 0.20.0 — Ajustes de la conversión DSD (temporales)
+
+Dos ajustes para medir en el teléfono cuánto cuesta convertir DSD. Los dos van **apagados por
+defecto**: así la salida es la de siempre, bit a bit. Son **temporales**: las filas de Ajustes
+están marcadas `TEMPORAL` y se rediseñan después.
+
+## Los ajustes
+
+| Ajuste (fila) | Clave (`nepantla_ajustes`) | Por defecto | Qué cambia |
+|---|---|---|---|
+| «DSD ligero» | `dsd_ligero` | `false` | La etapa C diezma ×2: la salida queda a 176.4 kHz (familia de 44.1) o 192 kHz (familia de 48) en vez de 352.8 / 384 kHz. El filtro es el mismo; lo que se pliega sobre 0–30 kHz queda ≥ 110 dB abajo (medido: −116.6 dB y −121.1 dB). |
+| «DSD en f32» | `dsd_f32` | `false` | Las etapas B y C (coeficientes, colas y productos) en f32; la A sigue en f64 y se entrega en f64. Diferencia contra f64 bajo −130 dBFS; el silencio sigue siendo 0.0 exacto. |
+
+- **Dónde están**: Ajustes → Sonido → sección «Motor», debajo de «Motor de reproducción». Solo se
+  ven si el motor cargó.
+- **Cuándo se aplican**: la app los manda al motor (`MotorNepantla.nativeOpcionesDsd(ligero, f32)`)
+  antes de cada `nativeReproducir` y `nativePrepararSiguiente`. Cada pista se queda con los que
+  había cuando se pidió: cambiar el interruptor no toca la canción que suena; se nota en la
+  siguiente que se abra (o al volver a abrir la actual).
+- **Solo DSF y DFF**: los demás formatos no los usan.
+- **Con DSD ligero**, todo lo que el motor dice de la pista va a 176.4 / 192 kHz: la frecuencia del
+  origen, `frames_total`, la duración en frames, las posiciones de búsqueda y el retardo. La
+  duración en ms y la posición en ms son las mismas.
+
+## Diagnóstico
+
+- **Evento `DSD_ABIERTO`** (por pista): agrega `modo` (`normal` / `ligero`) y `precision`
+  (`f64` / `f32`); el texto termina en «· modo M · P».
+- **Foto e informe del motor** (`nativeEstado`, `nativeInforme`): sección `dsd` de la pista que se
+  oye, solo si es DSD. No hace falta que la sesión termine:
+
+  | Campo | Qué es |
+  |---|---|
+  | `tasa`, `frecuencia_dsd` | DSD64…DSD512 y su frecuencia en Hz |
+  | `frecuencia_salida` | 352 800 / 384 000, o 176 400 / 192 000 con DSD ligero |
+  | `modo`, `precision` | Los ajustes con los que se abrió la pista |
+  | `factor_tiempo_real_promedio`, `factor_tiempo_real_min` | Veces tiempo real del decodificador (incluye la conversión DSD → PCM) |
+  | `subdesbordamientos_motor` | Huecos que la salida llenó con silencio porque el búfer estaba vacío |
+  | `subdesbordamientos_backend` | Los que reporta AAudio (`null` si no se pueden consultar) |
+
+  El ritmo y los subdesbordamientos son solo de esa pista, también con gapless. El mínimo es `null`
+  hasta que se decodifica el primer segundo.
+- **Informe exportado** (grabación de «Diagnóstico de reproducción»): en el `.nadreport`,
+  `instantanea_inicial.dsd` e `instantanea_final.dsd` (lo que sonaba al empezar y al detener), y en
+  cada evento `INSTANTANEA_CANCION`; en el `.txt`, una línea «dsd: …» en «Al empezar» y «Al
+  terminar». No se muestra nada en pantalla.
+
+## Qué debe mostrar la interfaz
+
+Nada nuevo por ahora, aparte de las dos filas temporales. Al rediseñarlas: decir que se aplican a la
+siguiente canción, y que «DSD ligero» cambia la frecuencia que muestra la píldora en las pistas
+DSD (176.4 / 192 kHz).
+
+## Correcciones DSD (0.20.0)
+
+Sin códigos ni pantallas nuevas:
+
+- **DFF cortado que llevaba etiquetas después del audio**: suena hasta donde hay datos y avisa
+  `ARCHIVO_INCOMPLETO`. Antes daba `ARCHIVO_CORRUPTO` y se saltaba entero.
+- **Fallo del almacenamiento al abrir un DSD**: `ERROR_LECTURA` (la app reintenta una vez). Antes,
+  `ARCHIVO_CORRUPTO`.
+- **Fallo pasajero al leer mientras suena**: se reintenta y no se nota. Si el almacenamiento se
+  perdió, la pista termina como antes (`ARCHIVO_INCOMPLETO`).
+- **Gapless entre dos DSD de la misma tasa y canales**: continuo también en los filtros de la
+  conversión (discos en vivo). Vale entre DSF y DFF. Si la siguiente se prepara cuando la actual ya
+  se decodificó entera, la actual termina en silencio, como antes.

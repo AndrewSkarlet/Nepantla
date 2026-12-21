@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::contratos::{DescriptorFlujo, ErrorMotor, InfoOrigen, InfoSalida};
 use crate::diagnostico::eventos::Evento;
-use crate::diagnostico::metricas::FotoMetricas;
+use crate::diagnostico::metricas::{FotoMetricas, RitmoPista};
 
 /// 4 (0.13.0): bloque «ecualizador», «bit_perfecta», «dsp» ACTIVO/INACTIVO (ya no
 /// NO_IMPLEMENTADO) y frames_adelanto_descartados en el cierre.
@@ -37,6 +37,53 @@ pub struct InformeMotor {
     pub eventos: Vec<Evento>,
     pub errores: Vec<ErrorMotor>,
     pub limitaciones: Vec<String>,
+    /// La pista que se oye es DSD (0.20.0): tasa, ajustes de la conversión y cómo va. No sale
+    /// en los demás formatos
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dsd: Option<SeccionDsd>,
+}
+
+/// DSD de la pista que se oye: lo que dejó DSD_ABIERTO más el ritmo del decodificador y los
+/// subdesbordamientos, los dos solo de esta pista. Va en el informe y en la foto del motor (de
+/// ahí la toma el diagnóstico de reproducción de la app, con la sesión todavía sonando).
+/// Sus campos son contrato con la app: pruebas/diagnostico/foto_dsd.json
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct SeccionDsd {
+    pub tasa: String,
+    pub frecuencia_dsd: u64,
+    pub frecuencia_salida: u64,
+    /// «normal» o «ligero» (la etapa C diezma ×2)
+    pub modo: String,
+    /// «f64» o «f32» (etapas B y C)
+    pub precision: String,
+    /// Veces tiempo real del decodificador (incluye la conversión DSD → PCM)
+    pub factor_tiempo_real_promedio: Option<f64>,
+    pub factor_tiempo_real_min: Option<f64>,
+    /// Huecos que el callback llenó con silencio porque el búfer estaba vacío, desde que se oye
+    /// esta pista
+    pub subdesbordamientos_motor: u64,
+    /// Los que reporta AAudio (None si no se pueden consultar)
+    pub subdesbordamientos_backend: Option<u64>,
+}
+
+impl SeccionDsd {
+    /// De los datos de DSD_ABIERTO, el ritmo de la pista y sus subdesbordamientos
+    pub fn de(abierto: &serde_json::Value, ritmo: &RitmoPista, sub_motor: u64, sub_backend: Option<u64>) -> Self {
+        let dos = |x: f64| (x * 100.0).round() / 100.0;
+        let frecuencia_salida = abierto["frecuencia_salida"].as_u64().unwrap_or(0);
+        let texto = |k: &str, defecto: &str| abierto[k].as_str().unwrap_or(defecto).to_string();
+        Self {
+            tasa: texto("tasa", "DSD"),
+            frecuencia_dsd: abierto["frecuencia_dsd"].as_u64().unwrap_or(0),
+            frecuencia_salida,
+            modo: texto("modo", "normal"),
+            precision: texto("precision", "f64"),
+            factor_tiempo_real_promedio: ritmo.promedio(frecuencia_salida).map(dos),
+            factor_tiempo_real_min: ritmo.minimo().map(dos),
+            subdesbordamientos_motor: sub_motor,
+            subdesbordamientos_backend: sub_backend,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -124,6 +171,7 @@ mod pruebas {
             eventos: vec![],
             errores: vec![],
             limitaciones: limitaciones_base(),
+            dsd: None,
         };
         let texto = serde_json::to_string(&informe).unwrap();
         let v: serde_json::Value = serde_json::from_str(&texto).unwrap();

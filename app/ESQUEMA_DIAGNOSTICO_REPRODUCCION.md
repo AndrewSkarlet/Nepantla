@@ -65,7 +65,7 @@ Quién originó algo y qué motor lo informó son campos distintos: un subdesbor
 | `PREPARACION_PISTA_SIGUIENTE` / `PREPARACION_PISTA_COMPLETADA` / `PREPARACION_CANCELADA` | AUTOMATICO | del motor; `ms_preparacion` medido |
 | `TRANSICION_INICIADA` / `TRANSICION_COMPLETADA` / `TRANSICION_FALLIDA` | AUTOMATICO | `tipo`, `continuidad`, `bit_perfecta`, `corte_medido_ms` |
 | `CAMBIO_DECODIFICADOR` / `RECONFIGURACION_FORMATO` / `REINICIALIZACION_BACKEND` | AUTOMATICO | |
-| `CODEC_NO_SOPORTADO` / `ARCHIVO_CORRUPTO` / `ERROR_LECTURA` / `ERROR_INICIALIZACION_DECODIFICADOR` / `ERROR_DECODIFICACION` / `ERROR_SALIDA_AUDIO` | MOTOR | causa del error de una pista; `datos.fase`, `datos.intentos_previos` |
+| `CODEC_NO_SOPORTADO` / `ARCHIVO_CORRUPTO` / `ARCHIVO_INCOMPLETO` (cortado: sonó lo legible) / `ERROR_LECTURA` / `ERROR_INICIALIZACION_DECODIFICADOR` / `ERROR_DECODIFICACION` / `ERROR_SALIDA_AUDIO` | MOTOR | causa del error de una pista; `datos.fase`, `datos.intentos_previos` |
 | `REINTENTO` / `SALTO_AUTOMATICO_POR_ERROR` / `CONTINUACION_COLA` / `COLA_DETENIDA` / `REAPERTURA_SALIDA` | AUTOMATICO | qué se hizo después |
 | `ERROR_FATAL_MOTOR` | MOTOR | el motor falló sin una pista culpable |
 | `CAMBIO_MOTOR_USUARIO` / `CAMBIO_MOTOR_AUTOMATICO` / `COLA_TRANSFERIDA` | USUARIO / AUTOMATICO / APLICACION | |
@@ -125,3 +125,10 @@ no pide modo exclusivo ni lo informa; `salida.modo` y `exclusivo_real` siguen di
 AAudio). El informe de diagnóstico ya no agrega `audio_android.dispositivos_salida` (la lista de
 AudioDeviceInfo; la mide la Sonda) y el texto ya no dice «MMAP no consultable» ni «DAC físico NO
 verificado»; los informes viejos que los traen se siguen leyendo.
+
+Desde 0.20.0, sin cambiar el número de esquema: las instantáneas (`instantanea_inicial`,
+`instantanea_final` y los eventos `INSTANTANEA_CANCION`) llevan `dsd` si la pista que suena es DSD:
+`tasa`, `frecuencia_dsd`, `frecuencia_salida`, `modo` (`normal` / `ligero`), `precision` (`f64` /
+`f32`), `factor_tiempo_real_promedio`, `factor_tiempo_real_min`, `subdesbordamientos_motor` y
+`subdesbordamientos_backend`. Las cifras son de esa pista, no de la sesión. En los demás formatos el
+campo no está.

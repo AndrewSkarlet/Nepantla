@@ -25,6 +25,13 @@ pub trait FuentePropia: Send {
     fn truncada(&self) -> bool {
         false
     }
+    /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
+    /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
+    fn empalme(&mut self) -> Option<crate::dsd::Empalme> {
+        None
+    }
+    /// DSD, antes de decodificar nada: esta pista sigue a `anterior` sin corte
+    fn seguir_a(&mut self, _anterior: &crate::dsd::Empalme) {}
 }
 
 /// Lo que se sabe del archivo al abrirlo
@@ -101,10 +108,15 @@ fn leer_lo_que_haya(r: &mut dyn MediaSource, b: &mut [u8]) -> usize {
 }
 
 pub fn abrir(tipo: Tipo, fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    abrir_con(tipo, fuente, crate::dsd::OpcionesDsd::default())
+}
+
+/// Con los ajustes de la conversión DSD (los demás formatos no los usan)
+pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
     match tipo {
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente),
-        Tipo::Dsf | Tipo::Dff => crate::dsd::abrir(tipo, fuente),
+        Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }

@@ -99,12 +99,23 @@ object AtribucionEventos {
 object CausasError {
     const val CODEC_NO_SOPORTADO = "CODEC_NO_SOPORTADO"
     const val ARCHIVO_CORRUPTO = "ARCHIVO_CORRUPTO"
+    // Cortado: lo legible sonó completo. El motor lo agrupa en la categoría ARCHIVO_CORRUPTO
+    const val ARCHIVO_INCOMPLETO = "ARCHIVO_INCOMPLETO"
     const val ERROR_LECTURA = "ERROR_LECTURA"
     const val ERROR_INICIALIZACION_DECODIFICADOR = "ERROR_INICIALIZACION_DECODIFICADOR"
     const val ERROR_DECODIFICACION = "ERROR_DECODIFICACION"
     const val ERROR_SALIDA_AUDIO = "ERROR_SALIDA_AUDIO"
     const val DESCONOCIDO = "DESCONOCIDO"
 
+    // Causa de un error de pista del motor: su categoría, salvo el archivo cortado, que se
+    // muestra como incompleto y no como corrupto
+    fun de(error: JSONObject): String =
+        if (error.optString("codigo") == ARCHIVO_INCOMPLETO) ARCHIVO_INCOMPLETO
+        else error.optString("categoria", DESCONOCIDO)
+
+    // El archivo se acabó o se dañó a la mitad, pero lo legible ya sonó: es una advertencia y la
+    // pista no cuenta como fallida
+    fun sonoLoLegible(causa: String): Boolean = causa == ARCHIVO_CORRUPTO || causa == ARCHIVO_INCOMPLETO
 }
 
 // Qué hacer con una pista que falló (reglas acordadas):
@@ -288,6 +299,8 @@ object InstantaneaAudio {
                 put("latencia_estimada_ms", n(sal?.decimalONulo("latencia_estimada_ms")))
                 put("modo_rendimiento", n(sal?.textoONulo("modo_rendimiento")))
             })
+            // 0.20.0: solo si la pista que suena es DSD. Tal cual la da el motor (cifras de la pista)
+            foto?.optJSONObject("dsd")?.let { put("dsd", it) }
         }
     }
 }
@@ -407,6 +420,14 @@ object InformeReproduccion {
         }
     }
 
+    // «dsd: DSD128 · 5644800 Hz → 176400 Hz · modo ligero · f32 · 21.57× tiempo real (mín 14.2×) · …»
+    private fun textoDsd(d: JSONObject): String {
+        fun v(clave: String, unidad: String = "") = if (d.isNull(clave)) "No disponible" else "${d.opt(clave)}$unidad"
+        return "dsd: ${v("tasa")} · ${v("frecuencia_dsd", " Hz")} → ${v("frecuencia_salida", " Hz")} · modo ${v("modo")} · ${v("precision")} · " +
+            "tiempo real ${v("factor_tiempo_real_promedio", "×")} (mín ${v("factor_tiempo_real_min", "×")}) · " +
+            "subdesbordamientos: motor ${v("subdesbordamientos_motor")}, AAudio ${v("subdesbordamientos_backend")}"
+    }
+
     // Texto legible del informe
     fun aTexto(j: JSONObject): String = buildString {
         appendLine("NEPANTLA · DIAGNÓSTICO DE REPRODUCCIÓN")
@@ -434,6 +455,7 @@ object InformeReproduccion {
                     appendLine(o.keys().asSequence().joinToString(" · ") { k -> "$k=${if (o.isNull(k)) "No disponible" else o.opt(k)}" })
                 }
             }
+            i.optJSONObject("dsd")?.let { appendLine(textoDsd(it)) }
             appendLine()
         }
         j.optJSONArray("eventos")?.let { e ->

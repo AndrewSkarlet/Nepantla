@@ -54,7 +54,7 @@ fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32
 
 fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
     let tam = bytes.len() as u64;
-    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None, nombre: None }
+    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None, nombre: None, dsd: Default::default() }
 }
 
 /// Lo que entrega el decodificador para un archivo (f64 estéreo, antes de cuantizar)
@@ -3656,6 +3656,128 @@ fn dsd_abierto_deja_su_diagnostico_en_los_eventos() {
         assert!(e.descripcion.starts_with(&format!("{tasa} · 2 canales · {frames} frames declarados")), "{}", e.descripcion);
         assert!(e.descripcion.contains("abierto en"), "{}", e.descripcion);
     }
+}
+
+/// 0.20.0 #3: DSD_ABIERTO dice el modo y la precisión, y el informe trae la sección «dsd» de la
+/// pista que se oye (frecuencia DSD, modo, precisión, ritmo del decodificador, subdesbordamientos).
+/// Un archivo que no es DSD no la tiene.
+#[test]
+fn dsd_modo_y_precision_en_el_evento_y_en_el_informe() {
+    let f = 5_644_800u32;
+    let bytes = crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 0.2, [1_000.0, 1_000.0], 0.4));
+    for (ligero, en_f32, salida, modo, precision) in [(false, false, 352_800u64, "normal", "f64"), (true, true, 176_400, "ligero", "f32"),
+        (true, false, 176_400, "ligero", "f64"), (false, true, 352_800, "normal", "f32")] {
+        let s = sin_remuestreo();
+        let o = crate::dsd::OpcionesDsd { ligero, en_f32 };
+        let (_reg, h) = arrancar(&s, fuente(7, bytes.clone(), "dsf").con_dsd(o), Some(48_000));
+        esperar_fin(&s, h);
+        let eventos = registro().de_sesion(s.id);
+        let e = eventos.iter().find(|e| e.codigo == "DSD_ABIERTO").expect("falta DSD_ABIERTO");
+        let d = e.datos.as_ref().unwrap();
+        assert_eq!(d["modo"], modo);
+        assert_eq!(d["precision"], precision);
+        assert_eq!(d["frecuencia_salida"], salida);
+        assert!(e.descripcion.contains(&format!("modo {modo} · {precision}")), "{}", e.descripcion);
+        let informe = serde_json::to_value(s.informe()).unwrap();
+        let x = &informe["dsd"];
+        assert_eq!(x["tasa"], "DSD128", "{o:?}: {x}");
+        assert_eq!(x["frecuencia_dsd"], f);
+        assert_eq!(x["frecuencia_salida"], salida);
+        assert_eq!(x["modo"], modo);
+        assert_eq!(x["precision"], precision);
+        assert!(x["factor_tiempo_real_promedio"].as_f64().is_some_and(|v| v > 0.0), "{x}");
+        assert!(x["subdesbordamientos_motor"].is_u64(), "{x}");
+        assert!(informe["origen"]["conversion_pcm"].as_str().unwrap().contains(&format!("en {precision}")), "{}", informe["origen"]["conversion_pcm"]);
+    }
+    // Sin DSD no hay sección
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(8, wav(44_100, 4_410, 2, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(serde_json::to_value(s.informe()).unwrap().get("dsd").is_none());
+}
+
+/// La foto (nativeEstado: de ahí arma la app el informe que se exporta) trae la sección «dsd» con
+/// la sesión todavía sonando, y sus cifras son de la pista que se oye, no de la sesión. Los campos
+/// son los de pruebas/diagnostico/foto_dsd.json, que también usa la prueba de la app.
+#[test]
+fn dsd_en_la_foto_mientras_suena_y_por_pista() {
+    let contrato: serde_json::Value = serde_json::from_str(include_str!("../pruebas/diagnostico/foto_dsd.json")).unwrap();
+    let claves = |v: &serde_json::Value| { let mut k: Vec<String> = v["dsd"].as_object().expect("falta la sección dsd").keys().cloned().collect(); k.sort(); k };
+    let (a, b) = (5_644_800u32, 2_822_400u32);
+    let dsf = |f: u32| crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 1.5, [1_000.0, 1_000.0], 0.4));
+    let s = sin_remuestreo();
+    // Lo que la sesión ya contaba antes de la pista no es suyo
+    s.metricas.subdesbordamientos_motor.store(5, Relaxed);
+    s.preparar_siguiente(fuente(2, dsf(b), "dsf"));
+    let (_reg, h) = arrancar(&s, fuente(1, dsf(a), "dsf").con_dsd(crate::dsd::OpcionesDsd { ligero: false, en_f32: true }), Some(48_000));
+    esperar(|| s.estado() == EstadoPipeline::Reproduciendo && s.compartido.posicion_frames.load(Relaxed) > 0, "la primera suena");
+    // El mínimo es por ventanas de 1 s de audio: sale con el primer segundo decodificado
+    esperar(|| !s.foto()["dsd"]["factor_tiempo_real_min"].is_null(), "el primer segundo decodificado");
+    assert_eq!(s.token_actual.load(Relaxed), 1);
+    s.compartido.pausa.store(true, Relaxed);
+    let foto = s.foto();
+    assert!(!s.estado().es_final(), "la sesión sigue viva");
+    assert_eq!(claves(&foto), claves(&contrato));
+    let x = &foto["dsd"];
+    assert_eq!((x["tasa"].as_str(), x["modo"].as_str(), x["precision"].as_str()), (Some("DSD128"), Some("normal"), Some("f32")), "{x}");
+    assert!(x["factor_tiempo_real_promedio"].as_f64().is_some_and(|v| v > 0.0), "{x}");
+    assert!(x["factor_tiempo_real_min"].as_f64().is_some_and(|v| v > 0.0), "{x}");
+    let antes = x["subdesbordamientos_motor"].as_u64().unwrap();
+    assert!(antes < 5, "los 5 de antes no son de esta pista: {x}");
+    // Los que haya mientras suena sí
+    s.metricas.subdesbordamientos_motor.fetch_add(3, Relaxed);
+    assert_eq!(s.foto()["dsd"]["subdesbordamientos_motor"].as_u64(), Some(antes + 3));
+    assert_eq!(serde_json::to_value(s.informe()).unwrap()["dsd"], s.foto()["dsd"], "el informe y la foto dicen lo mismo");
+    s.compartido.pausa.store(false, Relaxed);
+    // La siguiente (gapless) trae lo suyo: sus ajustes y su cuenta desde cero
+    esperar(|| s.token_actual.load(Relaxed) == 2, "la segunda pista");
+    let x = s.foto()["dsd"].clone();
+    assert_eq!((x["tasa"].as_str(), x["precision"].as_str()), (Some("DSD64"), Some("f64")), "{x}");
+    assert!(x["subdesbordamientos_motor"].as_u64().unwrap() < 3, "los de la pista anterior no cuentan: {x}");
+    esperar_fin(&s, h);
+    assert!(s.foto()["dsd"].is_object(), "al terminar sigue la última pista");
+
+    // Una pista que no es DSD: null
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(3, wav(44_100, 4_410, 2, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(s.foto()["dsd"].is_null());
+}
+
+/// Gapless entre dos DSD que son un mismo flujo (un disco en vivo): lo que sale por la salida es
+/// idéntico al flujo entero, muestra por muestra. Si la siguiente se cancela, la pista termina
+/// como si no la hubiera habido.
+#[test]
+fn dsd_gapless_es_continuo_muestra_por_muestra() {
+    let f = 2_822_400u32;
+    let bits = crate::dsd::pruebas::senal(f, 3.0, [1_000.0, 997.0], 0.4);
+    // A 2.70025 s: en el pico del seno, donde el corte se notaba más. La primera es más larga
+    // que el búfer: se sigue decodificando mientras se prepara la siguiente
+    let corte = (f as f64 * 2.70025) as usize / 64 * 64;
+    let parte = |r: std::ops::Range<usize>| crate::dsd::pruebas::dsf(f, &[bits[0][r.clone()].to_vec(), bits[1][r].to_vec()]);
+    let (a, b) = (parte(0..corte), parte(corte..bits[0].len()));
+    let correr = |cancelar: bool| {
+        let s = sin_remuestreo();
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "dsf"), Some(48_000));
+        // Como la app: se prepara con la primera ya sonando
+        esperar(|| s.estado() == EstadoPipeline::Reproduciendo, "la primera suena");
+        s.preparar_siguiente(fuente(2, b.clone(), "dsf"));
+        esperar(|| s.foto()["siguiente"]["estado"] == "LISTA", "la siguiente lista");
+        assert_eq!(s.token_decodificando.load(Relaxed), 1, "la primera se sigue decodificando");
+        if cancelar {
+            assert!(s.cancelar_siguiente());
+        }
+        esperar_fin(&s, h);
+        let mut r = reg.lock().unwrap();
+        assert_eq!(r.len(), 1, "una sola salida");
+        std::mem::take(&mut r[0].consumido)
+    };
+    let (junto, cancelada) = std::thread::scope(|x| {
+        let c = x.spawn(|| correr(true));
+        (correr(false), c.join().unwrap())
+    });
+    comparar(&junto, &decodificado(&parte(0..bits[0].len()), "dsf"), "A+B contra el flujo entero");
+    comparar(&cancelada, &decodificado(&a, "dsf"), "A con la siguiente cancelada");
 }
 
 // ---------- Frecuencia de salida 8 000–768 000 Hz (0.19.0, punto 3) ----------

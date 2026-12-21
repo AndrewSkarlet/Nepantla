@@ -43,7 +43,7 @@ Con ninguno de ellos se debe cerrar la app, colgar ni quedar en silencio sin ava
 | Archivo | Qué debe pasar |
 |---|---|
 | `valido.dsf`, `valido.dff` | Suena completo. Evento `DSD_ABIERTO`: tasa (DSD64…DSD512), canales, frames declarados, retardo en frames (y el exacto) y ms de apertura. |
-| `cortado_50.dsf`, `cortado_50.dff` | Suena más o menos la mitad y la cola sigue. Advertencia `ARCHIVO_INCOMPLETO` con el nombre del archivo y cuántos frames faltaron. |
+| `cortado_50.dsf`, `cortado_50.dff`, `cortado_50_con_etiquetas.dff` (0.20.0: llevaba un ID3 después del audio) | Suena más o menos la mitad y la cola sigue. Advertencia `ARCHIVO_INCOMPLETO` con el nombre del archivo y cuántos frames faltaron. |
 | `hostil_dsf_01_cabecera_truncada.dsf` | No suena; la app salta a la siguiente. Error de pista `ARCHIVO_CORRUPTO`. |
 | `hostil_dsf_02_tam_fmt_desborda.dsf` | Igual: `ARCHIVO_CORRUPTO` («la posición se desborda»). |
 | `hostil_dsf_03_muestras_desbordan.dsf` | Igual: las muestras no caben en el bloque data. |

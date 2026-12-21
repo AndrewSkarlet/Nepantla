@@ -143,9 +143,16 @@ pub struct Fuente {
     pub ganancia: Option<crate::replaygain::PeticionGanancia>,
     /// Nombre del archivo para los avisos (None = no se sabe)
     pub nombre: Option<String>,
+    /// Ajustes de la conversión DSD (0.20.0): los que la app tenía al pedir la pista
+    pub dsd: crate::dsd::OpcionesDsd,
 }
 
 impl Fuente {
+    pub fn con_dsd(mut self, dsd: crate::dsd::OpcionesDsd) -> Self {
+        self.dsd = dsd;
+        self
+    }
+
     pub fn con_ganancia(mut self, ganancia: Option<crate::replaygain::PeticionGanancia>) -> Self {
         self.ganancia = ganancia;
         self
@@ -279,6 +286,18 @@ pub struct Datos {
     pub gapless: Option<serde_json::Value>,
     /// Ecualizador v1 que aplica la cadena (resumen; None antes de abrir la salida)
     pub ecualizador: Option<serde_json::Value>,
+    /// Las últimas pistas DSD abiertas, para la sección «dsd» de la foto y del informe
+    pub dsd_pistas: Vec<PistaDsd>,
+    /// Pista que se oye y los subdesbordamientos (motor, AAudio) que la sesión ya tenía cuando
+    /// empezó a oírse: con eso se cuentan los de la pista
+    pub sub_al_empezar: Option<(u64, u64, u64)>,
+}
+
+/// Una pista DSD: lo que dejó DSD_ABIERTO y el ritmo de su decodificador
+pub struct PistaDsd {
+    pub token: u64,
+    pub abierto: serde_json::Value,
+    pub ritmo: Arc<crate::diagnostico::metricas::RitmoPista>,
 }
 
 pub struct Sesion {
@@ -313,6 +332,8 @@ pub struct Sesion {
     pub token_decodificando: AtomicU64,
     pub siguiente: Mutex<Siguiente>,
     generacion_siguiente: AtomicU64,
+    /// Extremos de la pista que se decodifica, si es DSD (gapless continuo; ver dsd::Empalme)
+    empalme: Mutex<Option<Arc<crate::dsd::Empalme>>>,
     /// `posicion_frames` donde empieza la pista que se oye (las búsquedas lo ajustan)
     pub base_pista: AtomicI64,
     fronteras: Mutex<VecDeque<Frontera>>,
@@ -460,6 +481,7 @@ impl Sesion {
             token_actual: AtomicU64::new(0),
             token_decodificando: AtomicU64::new(0),
             siguiente: Mutex::new(Siguiente::Ninguna),
+            empalme: Mutex::new(None),
             generacion_siguiente: AtomicU64::new(0),
             base_pista: AtomicI64::new(0),
             fronteras: Mutex::new(VecDeque::new()),
@@ -751,6 +773,8 @@ impl Sesion {
         let generacion = self.generacion_siguiente.fetch_add(1, Relaxed) + 1;
         if let Ok(mut sig) = self.siguiente.lock() {
             *sig = Siguiente::Preparando { token };
+            // Hasta que se abra esta, la que se decodifica no cuenta con ninguna siguiente
+            if let Some(e) = self.empalme_actual() { e.sin_siguiente(); }
         }
         self.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::PREPARACION_PISTA_SIGUIENTE,
             "Preparando la pista siguiente en segundo plano", Some(json!({"token": token, "extension": fuente.extension})));
@@ -760,9 +784,20 @@ impl Sesion {
             bajar_prioridad();
             let t = Instant::now();
             let vigente = || s.generacion_siguiente.load(Relaxed) == generacion && !s.parar.load(Relaxed);
+            // DSD tras DSD: sus filtros siguen con el final de la que se decodifica
+            let anterior = s.empalme_actual();
             // Abre y deja decodificado y remuestreado su primer tramo (bloque 7, punto 2)
             let resultado = catch_unwind(AssertUnwindSafe(|| abrir_fuente(fuente).map(|mut a| {
                 evento_apertura(&s, token, &a, t.elapsed().as_secs_f64() * 1000.0);
+                if let (Some(e), decodificador::Lector::Propio(f)) = (&anterior, &mut a.lector) {
+                    f.seguir_a(e);
+                }
+                // ...y la que se decodifica terminará con el principio de esta. Se avisa ya, sin
+                // esperar al primer tramo: puede estar por terminar. Con el candado, para no
+                // pisar una cancelación
+                if let (Some(e), Some(esta), Ok(_sig)) = (&anterior, &a.empalme, s.siguiente.lock()) {
+                    if vigente() { e.sigue(esta); }
+                }
                 let (previo, m) = preparar_tramo(&s, &mut a, &vigente);
                 (a, previo, m)
             })))
@@ -809,6 +844,7 @@ impl Sesion {
                         format!("No se pudo preparar la pista siguiente: {}", e.mensaje),
                         serde_json::to_value(&ep).ok());
                     s.anotar_error_pista(ep.clone());
+                    if let Some(e) = &anterior { e.sin_siguiente(); }
                     *sig = Siguiente::Fallida(ep);
                     drop(sig);
                     s.despertar();
@@ -822,11 +858,23 @@ impl Sesion {
         }
     }
 
+    fn empalme_actual(&self) -> Option<Arc<crate::dsd::Empalme>> {
+        self.empalme.lock().ok().and_then(|e| e.clone())
+    }
+
+    /// El decodificador empieza con esta pista
+    fn decodifica_a(&self, a: &Abierto) {
+        if let Ok(mut e) = self.empalme.lock() { *e = a.empalme.clone(); }
+    }
+
     /// Cancela la pista siguiente. Devuelve false si el decodificador ya entró en
     /// ella (la app debe reiniciar la sesión para cambiarla).
     pub fn cancelar_siguiente(&self) -> bool {
         self.generacion_siguiente.fetch_add(1, Relaxed);
-        let previa = self.siguiente.lock().map(|mut s| std::mem::replace(&mut *s, Siguiente::Ninguna)).ok();
+        let previa = self.siguiente.lock().map(|mut s| {
+            if let Some(e) = self.empalme_actual() { e.sin_siguiente(); }
+            std::mem::replace(&mut *s, Siguiente::Ninguna)
+        }).ok();
         let token = match previa {
             Some(Siguiente::Preparando { token }) => Some(token),
             Some(Siguiente::Lista(p)) => Some(p.token),
@@ -905,6 +953,7 @@ impl Sesion {
             d.conversiones = f.conversiones;
             d.remuestreo = Some(f.remuestreo);
             d.gapless = Some(f.gapless);
+            self.empieza_a_oirse(d, f.token);
         });
         self.evento_pista(f.token, Modulo::Motor, Nivel::Info, codigo::TRANSICION_COMPLETADA,
             if sub == 0 { "Transición gapless: la salida no se interrumpió".to_string() }
@@ -1111,6 +1160,7 @@ impl Sesion {
         }).unwrap_or(serde_json::Value::Null);
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let transiciones: Vec<serde_json::Value> = self.transiciones.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
+        let metricas = self.metricas.foto(f, fs, self.capacidad());
         json!({
             "sesion": self.id,
             "backend": self.backend,
@@ -1145,7 +1195,10 @@ impl Sesion {
             "cadena": self.cadena(),
             // 0.16.0 #4B: el ecualizador pedido para cada pista reciente (por token)
             "eq_pistas": self.eq_pistas.lock().map(|m| m.iter().map(|(t, e)| (t.to_string(), e.a_json())).collect::<serde_json::Map<_, _>>()).unwrap_or_default(),
-            "metricas": self.metricas.foto(f, fs, self.capacidad()),
+            // 0.20.0: la pista que se oye es DSD (null si no). El diagnóstico de reproducción de la
+            // app se arma con esta foto, no con `informe`
+            "dsd": self.seccion_dsd(&metricas),
+            "metricas": metricas,
         })
     }
 
@@ -1164,6 +1217,8 @@ impl Sesion {
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
         let fin = self.fin_ms.load(Relaxed);
+        let metricas = self.metricas.foto(f, fs, self.capacidad());
+        let dsd = self.seccion_dsd(&metricas);
         InformeMotor {
             version_esquema: informe::VERSION_ESQUEMA,
             version_motor: env!("CARGO_PKG_VERSION"),
@@ -1181,10 +1236,11 @@ impl Sesion {
             ecualizador,
             bit_perfecta,
             salida,
-            metricas: self.metricas.foto(f, fs, self.capacidad()),
+            metricas,
             eventos: registro().de_sesion(self.id),
             errores,
             limitaciones,
+            dsd,
         }
     }
 }
@@ -1353,9 +1409,12 @@ pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
-    let mut a = decodificador::abrir(fuente.lector, &fuente.extension)?;
+    let mut a = decodificador::abrir_con(fuente.lector, &fuente.extension, fuente.dsd)?;
     a.peticion_ganancia = fuente.ganancia;
     a.nombre = fuente.nombre;
+    if let decodificador::Lector::Propio(f) = &mut a.lector {
+        a.empalme = f.empalme().map(Arc::new);
+    }
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
@@ -1371,7 +1430,7 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
 pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, token: u64) -> Fuente {
     let tamano = archivo.metadata().ok().map(|m| m.len());
     let nombre = nombre_de_archivo(&archivo);
-    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre }
+    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre, dsd: Default::default() }
 }
 
 /// DSD_ABIERTO: lo que el lector DSD dejó al abrir (tasa, canales, frames declarados, retardo)
@@ -1380,9 +1439,19 @@ fn evento_apertura(s: &Sesion, token: u64, a: &Abierto, ms: f64) {
     let Some(mut datos) = a.diagnostico_apertura.clone() else { return };
     datos["archivo"] = json!(a.nombre);
     datos["ms_apertura"] = json!((ms * 10.0).round() / 10.0);
-    let texto = format!("{} · {} canales · {} frames declarados a {:.1} kHz · retardo {} frames ({}) · abierto en {:.1} ms",
+    let texto = format!("{} · {} canales · {} frames declarados a {:.1} kHz · retardo {} frames ({}) · abierto en {:.1} ms · modo {} · {}",
         datos["tasa"].as_str().unwrap_or("DSD"), datos["canales"], datos["frames_total"],
-        datos["frecuencia_salida"].as_f64().unwrap_or(0.0) / 1000.0, datos["retardo_frames"], datos["retardo_exacto"], ms);
+        datos["frecuencia_salida"].as_f64().unwrap_or(0.0) / 1000.0, datos["retardo_frames"], datos["retardo_exacto"], ms,
+        datos["modo"].as_str().unwrap_or("normal"), datos["precision"].as_str().unwrap_or("f64"));
+    // Para la sección «dsd» del informe (las últimas pistas: la que suena y la siguiente)
+    let guardado = datos.clone();
+    s.con_datos(|d| {
+        d.dsd_pistas.retain(|p| p.token != token);
+        d.dsd_pistas.push(PistaDsd { token, abierto: guardado, ritmo: a.ritmo.clone() });
+        if d.dsd_pistas.len() > 4 {
+            d.dsd_pistas.remove(0);
+        }
+    });
     s.evento_pista(token, Modulo::Decodificador, Nivel::Info, codigo::DSD_ABIERTO, texto, Some(datos));
 }
 
@@ -1850,7 +1919,29 @@ impl Sesion {
             d.conversiones = p.conversiones.clone();
             d.remuestreo = Some(p.remuestreo.clone());
             d.gapless = Some(p.gapless.clone());
+            self.empieza_a_oirse(d, p.token);
         });
+    }
+
+    /// Anota los subdesbordamientos que ya había al pasar a esta pista (si es la misma, p. ej. al
+    /// reabrir la salida con el formato de respaldo, la cuenta sigue)
+    fn empieza_a_oirse(&self, d: &mut Datos, token: u64) {
+        if d.sub_al_empezar.is_none_or(|(t, ..)| t != token) {
+            let m = &self.metricas;
+            d.sub_al_empezar = Some((token, m.subdesbordamientos_motor.load(Relaxed), m.subdesbordamientos_backend.load(Relaxed).max(0) as u64));
+        }
+    }
+
+    /// Sección «dsd» de la pista que se oye (None si no es DSD), en cualquier momento de la sesión
+    fn seccion_dsd(&self, metricas: &crate::diagnostico::metricas::FotoMetricas) -> Option<informe::SeccionDsd> {
+        let token = self.token_actual.load(Relaxed);
+        self.con_datos(|d| {
+            let p = d.dsd_pistas.iter().rev().find(|p| p.token == token)?;
+            let (motor0, backend0) = d.sub_al_empezar.filter(|(t, ..)| *t == token).map_or((0, 0), |(_, m, b)| (m, b));
+            // El contador de AAudio es del flujo: si se reabrió empieza de cero y todo es de esta pista
+            let backend = metricas.backend.subdesbordamientos.valor.map(|x| if x >= backend0 { x - backend0 } else { x });
+            Some(informe::SeccionDsd::de(&p.abierto, &p.ritmo, metricas.salida.subdesbordamientos_motor.saturating_sub(motor0), backend))
+        }).flatten()
     }
 
     /// Error de una pista: se anota con su causa y se avisa (no es error de la sesión)
@@ -2569,6 +2660,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     let abierto = match abrir_fuente(primera) {
         Ok(a) => {
             evento_apertura(&s, token0, &a, t_apertura.elapsed().as_secs_f64() * 1000.0);
+            s.decodifica_a(&a);
             a
         }
         Err(e) => {
@@ -2654,6 +2746,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             }
         };
         let anterior = (pista.token, pista.info.codec.clone(), pista.procesamiento());
+        s.decodifica_a(&sig.abierto);
         s.token_decodificando.store(sig.token, Relaxed);
         if let Some(m) = sig.metricas_preparacion.as_ref() {
             s.metricas.sumar_decodificacion(m);
@@ -2814,8 +2907,9 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
 
 /// Corre la sesión en Android (salida AAudio)
 #[cfg(target_os = "android")]
-pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>) {
-    let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia);
+pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>,
+    dsd: crate::dsd::OpcionesDsd) {
+    let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia).con_dsd(dsd);
     let mut abrir = |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
     correr_cadena(s, fuente, &crate::salida::mezclador_conocido, &mut abrir);
 }
