@@ -747,29 +747,65 @@ fn u64_be(r: &mut dyn MediaSource) -> Result<u64, ErrorMotor> {
     Ok(u64::from_be_bytes(b))
 }
 
-/// DSDIFF: FRM8 / PROP (FS, CHNL, CMPR) / DSD (datos). Devuelve también dónde está «ID3 »
+/// Bloques que se recorren como máximo en un DFF (los del nivel superior y los de PROP), como
+/// id3_dff en metadatos.rs: un archivo con más no es un DSDIFF real
+pub const MAX_BLOQUES_DFF: usize = 256;
+
+fn corrupto(texto: impl Into<String>) -> ErrorMotor {
+    ErrorMotor::fatal("ARCHIVO_CORRUPTO", texto)
+}
+
+/// `a + b` sin desbordar: si no cabe en u64, el archivo miente sobre sus tamaños
+fn sumar(a: u64, b: u64) -> Result<u64, ErrorMotor> {
+    a.checked_add(b).ok_or_else(|| corrupto("DSD con un tamaño de bloque imposible (la posición se desborda)"))
+}
+
+/// Posición del bloque que sigue a uno de `tam` bytes en `pos` (cabecera de 12 bytes y relleno
+/// a par). Error si se desborda o si no avanza.
+fn bloque_siguiente(pos: u64, tam: u64) -> Result<u64, ErrorMotor> {
+    let sig = sumar(sumar(sumar(pos, 12)?, tam)?, tam & 1)?;
+    if sig <= pos {
+        return Err(corrupto("DSDIFF con un bloque que no avanza"));
+    }
+    Ok(sig)
+}
+
+/// DSDIFF: FRM8 / PROP (FS, CHNL, CMPR) / DSD (datos). Devuelve también dónde está «ID3 ».
+/// Toda posición se suma con comprobación y se recorren como máximo MAX_BLOQUES_DFF bloques:
+/// un archivo hostil da ARCHIVO_CORRUPTO, nunca un ciclo sin fin ni un desborde.
 pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64, u64)>), ErrorMotor> {
     f.seek(SeekFrom::Start(0)).map_err(error_lectura)?;
     if &etiqueta(f)? != b"FRM8" {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta la cabecera FRM8 de DSDIFF"));
+        return Err(corrupto("Falta la cabecera FRM8 de DSDIFF"));
     }
     let tam_frm = u64_be(f)?;
     if &etiqueta(f)? != b"DSD " {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin tipo DSD"));
+        return Err(corrupto("DSDIFF sin tipo DSD"));
     }
-    let fin = 12 + tam_frm;
+    let fin = sumar(12, tam_frm)?;
     let (mut frecuencia, mut canales, mut datos, mut tam_datos, mut id3) = (0u32, 0usize, 0u64, 0u64, None);
     let mut pos = 16u64;
-    while pos + 12 <= fin {
+    let mut bloques = 0;
+    while sumar(pos, 12)? <= fin {
+        bloques += 1;
+        if bloques > MAX_BLOQUES_DFF {
+            return Err(corrupto(format!("DSDIFF con más de {MAX_BLOQUES_DFF} bloques")));
+        }
         f.seek(SeekFrom::Start(pos)).map_err(error_lectura)?;
         let id = etiqueta(f)?;
         let tam = u64_be(f)?;
-        let contenido = pos + 12;
+        let contenido = sumar(pos, 12)?;
         match &id {
             b"PROP" => {
                 // «SND » y sus sub-bloques
-                let mut p = contenido + 4;
-                while p + 12 <= contenido + tam {
+                let fin_prop = sumar(contenido, tam)?;
+                let mut p = sumar(contenido, 4)?;
+                let mut sub = 0;
+                while sumar(p, 12)? <= fin_prop {
+                    sub += 1;
+                    if sub > MAX_BLOQUES_DFF {
+                        return Err(corrupto(format!("DSDIFF con más de {MAX_BLOQUES_DFF} bloques en PROP")));
+                    }
                     f.seek(SeekFrom::Start(p)).map_err(error_lectura)?;
                     let sid = etiqueta(f)?;
                     let stam = u64_be(f)?;
@@ -785,10 +821,14 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                         }
                         _ => {}
                     }
-                    p += 12 + stam + (stam & 1);
+                    p = bloque_siguiente(p, stam)?;
                 }
             }
             b"DSD " => {
+                // Los datos no pueden pasar del final que declara FRM8
+                if sumar(contenido, tam)? > fin {
+                    return Err(corrupto("DSDIFF con el bloque de datos más largo que el archivo declarado"));
+                }
                 datos = contenido;
                 tam_datos = tam;
             }
@@ -796,12 +836,16 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
             b"ID3 " => id3 = Some((contenido, tam)),
             _ => {}
         }
-        pos = contenido + tam + (tam & 1);
+        pos = bloque_siguiente(pos, tam)?;
     }
     if frecuencia == 0 || canales == 0 || datos == 0 {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin frecuencia, canales o datos"));
+        return Err(corrupto("DSDIFF sin frecuencia, canales o datos"));
     }
-    let bits_canal = tam_datos / canales as u64 * 8;
+    if canales > 8 {
+        return Err(corrupto(format!("DSD con {canales} canales")));
+    }
+    let bits_canal = (tam_datos / canales as u64).checked_mul(8)
+        .ok_or_else(|| corrupto("DSDIFF con un bloque de datos imposible"))?;
     Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new() }, id3))
 }
 
@@ -1140,5 +1184,51 @@ mod perfil {
             println!("{nombre}: un canal {:.1}× · A {:.0}% · B {:.0}% · C {:.0}% (A {} coef/{} tablas, B {:?}, C {})",
                 segundos / tot, ta / tot * 100.0, tb / tot * 100.0, tc / tot * 100.0, p.a.len(), filtros.tablas.len(), p.b.as_ref().map(|b| b.len()), p.c.len());
         }
+    }
+}
+
+/// Archivos DSD hostiles: error limpio (ARCHIVO_CORRUPTO o el que toque), sin pánico, sin ciclos
+/// sin fin y sin reservar memoria absurda
+#[cfg(test)]
+pub mod pruebas_hostiles {
+    use std::time::{Duration, Instant};
+
+    /// Abre como lo hace la sesión (ReplayGain + lector propio) y como la biblioteca
+    /// (metadatos). Devuelve el código de error de la apertura y lo que tardó todo.
+    pub fn abrir_hostil(bytes: &[u8], ext: &str) -> (Option<&'static str>, Duration) {
+        let t = Instant::now();
+        let r = crate::decodificador::abrir(crate::pruebas_formatos::lector(bytes.to_vec()), ext);
+        let _ = crate::metadatos::leer(crate::pruebas_formatos::lector(bytes.to_vec()), ext);
+        (r.err().map(|e| e.codigo), t.elapsed())
+    }
+
+    /// Bloque DSDIFF: id, tamaño declarado y contenido
+    pub fn bloque_dff(id: &[u8; 4], tam: u64, contenido: &[u8]) -> Vec<u8> {
+        let mut v = id.to_vec();
+        v.extend_from_slice(&tam.to_be_bytes());
+        v.extend_from_slice(contenido);
+        v
+    }
+
+    /// FRM8 con `cuerpo`; `tam_frm` = el tamaño declarado (None = el real)
+    pub fn frm8(cuerpo: &[u8], tam_frm: Option<u64>) -> Vec<u8> {
+        let mut v = b"FRM8".to_vec();
+        v.extend_from_slice(&tam_frm.unwrap_or(4 + cuerpo.len() as u64).to_be_bytes());
+        v.extend_from_slice(b"DSD ");
+        v.extend_from_slice(cuerpo);
+        v
+    }
+
+    #[test]
+    fn dff_de_1_kb_con_un_bloque_de_u64_max_menos_11_se_rechaza_en_menos_de_un_segundo() {
+        // 16 + 12 + (u64::MAX − 11) se desborda: antes, en release, la posición daba la vuelta
+        // y volvía a 16 (ciclo sin fin); en debug, pánico
+        let mut cuerpo = bloque_dff(b"FVER", u64::MAX - 11, &[0; 4]);
+        cuerpo.resize(1024 - 16, 0);
+        let archivo = frm8(&cuerpo, Some(1024 - 12));
+        assert_eq!(archivo.len(), 1024);
+        let (codigo, t) = abrir_hostil(&archivo, "dff");
+        assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
+        assert!(t < Duration::from_secs(1), "tardó {t:?}");
     }
 }

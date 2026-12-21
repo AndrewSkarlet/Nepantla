@@ -245,10 +245,11 @@ fn leer_dff_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, Strin
     let mut b = [0u8; 12];
     f.seek(SeekFrom::Start(4)).ok()?;
     f.read_exact(&mut b[..8]).ok()?;
-    let fin = 12 + u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+    // Sumas comprobadas: un tamaño hostil no desborda (en debug sería un pánico)
+    let fin = 12u64.checked_add(u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))?;
     let mut pos = 16u64;
-    for _ in 0..256 {
-        if pos + 12 > fin {
+    for _ in 0..crate::dsd::MAX_BLOQUES_DFF {
+        if pos.checked_add(12)? > fin {
             return None;
         }
         f.seek(SeekFrom::Start(pos)).ok()?;
@@ -257,7 +258,7 @@ fn leer_dff_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, Strin
         if &b[..4] == b"ID3 " {
             return leer_id3_en(f, pos + 12, Some(tam));
         }
-        pos += 12 + tam + (tam & 1);
+        pos = pos.checked_add(12)?.checked_add(tam)?.checked_add(tam & 1)?;
     }
     None
 }
