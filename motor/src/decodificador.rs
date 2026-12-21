@@ -79,6 +79,8 @@ pub struct Abierto {
     pub preludio: Option<Preludio>,
     /// Nombre del archivo para los avisos (la ruta del descriptor; None = no se sabe)
     pub nombre: Option<String>,
+    /// Lo que el lector propio dejó para el diagnóstico de la apertura (DSD_ABIERTO)
+    pub diagnostico_apertura: Option<serde_json::Value>,
 }
 
 /// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
@@ -243,7 +245,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, preludio: None, nombre: None,
+        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None,
     })
 }
 
@@ -309,7 +311,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None,
+        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico,
     })
 }
 

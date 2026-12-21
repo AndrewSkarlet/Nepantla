@@ -733,6 +733,7 @@ impl Sesion {
             let vigente = || s.generacion_siguiente.load(Relaxed) == generacion && !s.parar.load(Relaxed);
             // Abre y deja decodificado y remuestreado su primer tramo (bloque 7, punto 2)
             let resultado = catch_unwind(AssertUnwindSafe(|| abrir_fuente(fuente).map(|mut a| {
+                evento_apertura(&s, token, &a, t.elapsed().as_secs_f64() * 1000.0);
                 let (previo, m) = preparar_tramo(&s, &mut a, &vigente);
                 (a, previo, m)
             })))
@@ -1330,6 +1331,18 @@ pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, 
     let tamano = archivo.metadata().ok().map(|m| m.len());
     let nombre = nombre_de_archivo(&archivo);
     Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre }
+}
+
+/// DSD_ABIERTO: lo que el lector DSD dejó al abrir (tasa, canales, frames declarados, retardo)
+/// más el archivo y los ms que tardó toda la apertura. Otros formatos no lo emiten.
+fn evento_apertura(s: &Sesion, token: u64, a: &Abierto, ms: f64) {
+    let Some(mut datos) = a.diagnostico_apertura.clone() else { return };
+    datos["archivo"] = json!(a.nombre);
+    datos["ms_apertura"] = json!((ms * 10.0).round() / 10.0);
+    let texto = format!("{} · {} canales · {} frames declarados a {:.1} kHz · retardo {} frames ({}) · abierto en {:.1} ms",
+        datos["tasa"].as_str().unwrap_or("DSD"), datos["canales"], datos["frames_total"],
+        datos["frecuencia_salida"].as_f64().unwrap_or(0.0) / 1000.0, datos["retardo_frames"], datos["retardo_exacto"], ms);
+    s.evento_pista(token, Modulo::Decodificador, Nivel::Info, codigo::DSD_ABIERTO, texto, Some(datos));
 }
 
 /// Nombre del archivo detrás del descriptor (la app solo pasa el descriptor): la ruta que da
@@ -2494,8 +2507,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     s.token_decodificando.store(token0, Relaxed);
     s.evento(Modulo::Lector, Nivel::Info, codigo::ARCHIVO_ABIERTO, "Archivo abierto",
         Some(json!({"bytes": primera.lector.byte_len(), "extension": primera.extension})));
+    let t_apertura = Instant::now();
     let abierto = match abrir_fuente(primera) {
-        Ok(a) => a,
+        Ok(a) => {
+            evento_apertura(&s, token0, &a, t_apertura.elapsed().as_secs_f64() * 1000.0);
+            a
+        }
         Err(e) => {
             s.anotar_error_pista(ErrorPista::de(token0, &e, "APERTURA"));
             return s.fallar(e);
@@ -2538,9 +2555,11 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 s.metricas.errores_recuperables.fetch_add(1, Relaxed);
                 let faltan = esperados.saturating_sub(*obtenidos);
                 let archivo = pista.abierto.nombre.clone().unwrap_or_else(|| format!("pista {}", pista.token));
+                // Frames del origen decodificado (DSD: a 352.8 o 384 kHz): en ms para la interfaz
+                let ms_faltan = pista.abierto.info.frecuencia.filter(|f| *f > 0).map(|f| faltan * 1000 / f as u64);
                 s.evento(Modulo::Lector, Nivel::Advertencia, codigo::ARCHIVO_INCOMPLETO,
                     format!("{archivo}: declara {esperados} frames pero solo se pudieron leer {obtenidos} (faltaron {faltan}): parece cortado"),
-                    Some(json!({"archivo": archivo, "esperados": esperados, "obtenidos": obtenidos, "faltan": faltan})));
+                    Some(json!({"archivo": archivo, "esperados": esperados, "obtenidos": obtenidos, "faltan": faltan, "ms_faltan": ms_faltan})));
                 s.error_de_pista(pista.token, "ARCHIVO_INCOMPLETO",
                     format!("{archivo}: se reprodujeron {obtenidos} de {esperados} frames (faltaron {faltan})"), "DECODIFICACION", Nivel::Advertencia);
             }

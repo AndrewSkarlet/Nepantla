@@ -3547,6 +3547,36 @@ fn dsd_cortado_avisa_con_el_nombre_y_lo_que_falto() {
         let faltan = datos["faltan"].as_u64().unwrap();
         assert!((80_000..96_000).contains(&faltan), "faltaron {faltan}");
         assert!(aviso.descripcion.contains(&format!("faltaron {faltan}")), "{}", aviso.descripcion);
+        assert_eq!(datos["ms_faltan"], faltan * 1000 / 352_800);
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// DSD_ABIERTO en la consola de eventos: tasa, canales, frames declarados, retardo y ms de
+/// apertura, de la primera pista y de la siguiente (gapless)
+#[test]
+fn dsd_abierto_deja_su_diagnostico_en_los_eventos() {
+    let s = sin_remuestreo();
+    let (a, b) = (2_822_400u32, 11_289_600u32);
+    s.preparar_siguiente(fuente(2, crate::dsd::pruebas::dff(b, &crate::dsd::pruebas::senal(b, 0.1, [1_000.0, 1_000.0], 0.4)), "dff"));
+    let (_reg, h) = arrancar(&s, fuente(1, crate::dsd::pruebas::dsf(a, &crate::dsd::pruebas::senal(a, 0.2, [1_000.0, 1_000.0], 0.4)), "dsf"), Some(48_000));
+    esperar_fin(&s, h);
+    let eventos = registro().de_sesion(s.id);
+    let abiertos: Vec<_> = eventos.iter().filter(|e| e.codigo == "DSD_ABIERTO").collect();
+    assert_eq!(abiertos.len(), 2, "uno por pista");
+    // La siguiente se prepara en su propio hilo: el orden entre las dos no está fijo
+    for (token, tasa, frames, contenedor) in [(1u64, "DSD64", 70_560u64, "DSF"), (2, "DSD256", 35_280, "DFF")] {
+        let e = abiertos.iter().find(|e| e.pista == Some(token)).unwrap_or_else(|| panic!("falta DSD_ABIERTO de la pista {token}"));
+        let d = e.datos.as_ref().unwrap();
+        assert_eq!(d["tasa"], tasa);
+        assert_eq!(d["contenedor"], contenedor);
+        assert_eq!(d["canales"], 2);
+        assert_eq!(d["frames_total"], frames);
+        let p = crate::dsd::plan(d["frecuencia_dsd"].as_u64().unwrap() as u32).unwrap();
+        assert_eq!(d["retardo_frames"], p.retardo());
+        assert!((d["retardo_exacto"].as_f64().unwrap() - p.retardo_exacto()).abs() < 1e-4);
+        assert!(d["ms_apertura"].as_f64().unwrap() >= 0.0);
+        assert!(e.descripcion.starts_with(&format!("{tasa} · 2 canales · {frames} frames declarados")), "{}", e.descripcion);
+        assert!(e.descripcion.contains("abierto en"), "{}", e.descripcion);
+    }
 }

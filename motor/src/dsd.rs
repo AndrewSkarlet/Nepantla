@@ -931,6 +931,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
 }
 
 pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    let t = std::time::Instant::now();
     let (cab, disposicion, contenedor) = match tipo {
         Tipo::Dsf => {
             let (c, bloque) = cabecera_dsf(&mut *fuente)?;
@@ -947,6 +948,19 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
         None => format!("A ×{} ({} coef. por tablas de bytes) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
     };
     let frames = d.frames_total;
+    let retardo_exacto = plan(cab.frecuencia).map(|p| p.retardo_exacto()).unwrap_or(0.0);
+    // Para la consola de eventos (DSD_ABIERTO): la sesión agrega el nombre y los ms totales
+    let diagnostico = serde_json::json!({
+        "tasa": nombre_dsd(cab.frecuencia),
+        "frecuencia_dsd": cab.frecuencia,
+        "contenedor": contenedor,
+        "canales": cab.canales,
+        "frames_total": frames,
+        "frecuencia_salida": salida,
+        "retardo_frames": d.retardo,
+        "retardo_exacto": (retardo_exacto * 10_000.0).round() / 10_000.0,
+        "ms_cabecera_y_filtros": t.elapsed().as_secs_f64() * 1000.0,
+    });
     let desc = Descripcion {
         contenedor,
         codec: "DSD",
@@ -960,6 +974,7 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
             cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0),
         duracion_frames: Some(frames),
         posiciones: cab.posiciones.clone(),
+        diagnostico: Some(diagnostico),
     };
     Ok((Box::new(d), desc))
 }

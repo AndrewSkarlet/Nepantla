@@ -96,6 +96,8 @@ pub mod codigo {
     pub const ERROR_DECODIFICADOR: &str = "ERROR_DECODIFICADOR";
     pub const ERROR_LECTURA: &str = "ERROR_LECTURA";
     pub const ARCHIVO_INCOMPLETO: &str = "ARCHIVO_INCOMPLETO";
+    /// Un DSD abierto: tasa, canales, frames declarados, retardo y ms de apertura (diagnóstico)
+    pub const DSD_ABIERTO: &str = "DSD_ABIERTO";
     pub const ERROR_SALIDA: &str = "ERROR_SALIDA";
     pub const REPRODUCCION_PAUSADA: &str = "REPRODUCCION_PAUSADA";
     pub const REPRODUCCION_REANUDADA: &str = "REPRODUCCION_REANUDADA";
