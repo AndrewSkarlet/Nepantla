@@ -605,3 +605,63 @@ fn nombre_del_aac_segun_su_configuracion() {
     assert_eq!(decodificador::nombre_aac(Some(&[29 << 3, 0])), "HE-AACv2 (PS)");
     assert!(decodificador::nombre_aac(None).starts_with("variante de AAC"));
 }
+
+// ---------- Retardo de la cadena DSD (0.18.0, punto 5) ----------
+
+/// Retardo que queda en la salida (frames, + = sale tarde) de un tono de 1 kHz por la cadena
+/// real (decodificador completo): fase ajustada sobre 200 periodos exactos del centro
+fn retardo_residual(f: u32, salida: u32, bits: &[Vec<bool>; 2]) -> f64 {
+    let mut a = abrir_bytes(crate::dsd::pruebas::dsf(f, bits), "dsf");
+    let (x, c) = decodificar(&mut a);
+    let y: Vec<f64> = x.chunks_exact(c).map(|fr| fr[0]).collect();
+    let w = 2.0 * std::f64::consts::PI * 1_000.0 / salida as f64;
+    let largo = (salida / 1_000 * 200) as usize;
+    let desde = (y.len() - largo) / 2;
+    let (mut s, mut co) = (0.0, 0.0);
+    for (j, v) in y.iter().enumerate().skip(desde).take(largo) {
+        s += v * (w * j as f64).sin();
+        co += v * (w * j as f64).cos();
+    }
+    // y ≈ A·sin(w·j − w·d)
+    (-co).atan2(s) / w
+}
+
+#[test]
+fn dsd_sale_con_menos_de_media_muestra_de_retardo() {
+    for f in [2_822_400u32, 5_644_800, 11_289_600, 22_579_200] {
+        let p = crate::dsd::plan(f).unwrap();
+        let bits = crate::dsd::pruebas::senal(f, 0.3, [1_000.0, 1_000.0], 0.5);
+        let residual = retardo_residual(f, p.salida, &bits);
+        assert!(residual.abs() < 0.5, "{}: residual {residual:+.4} frames", crate::dsd::nombre_dsd(f));
+        // La fórmula describe la cadena real: el residual es lo que quita el redondeo
+        let redondeo = p.retardo_exacto() - p.retardo() as f64;
+        assert!((residual - redondeo).abs() < 0.01, "{}: medido {residual:+.4}, fórmula {redondeo:+.4}", crate::dsd::nombre_dsd(f));
+    }
+}
+
+/// Buscar da lo mismo, bit a bit, que reproducir desde el principio (DSD64 y DSD256, DSF y DFF)
+#[test]
+fn dsd_buscar_igual_que_desde_el_principio_en_dsd64_y_dsd256() {
+    for f in [2_822_400u32, 11_289_600] {
+        let bits = crate::dsd::pruebas::senal(f, 0.6, [1_000.0, 3_000.0], 0.4);
+        for (bytes, ext) in [(crate::dsd::pruebas::dsf(f, &bits), "dsf"), (crate::dsd::pruebas::dff(f, &bits), "dff")] {
+            let (todo, c) = decodificar(&mut abrir_bytes(bytes.clone(), ext));
+            for ms in [250u64, 333] {
+                let mut a = abrir_bytes(bytes.clone(), ext);
+                let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(ms));
+                let mut salida = Vec::new();
+                decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+                    match e {
+                        Entrega::Audio(x, _) => salida.extend_from_slice(x),
+                        Entrega::Busqueda { .. } => salida.clear(),
+                        Entrega::Convertido(_) => {}
+                    }
+                    true
+                }, |_, _, _| {});
+                let desde = (352_800 * ms / 1000) as usize * c;
+                assert_eq!(salida.len(), todo.len() - desde, "{} {ext} {ms} ms", crate::dsd::nombre_dsd(f));
+                assert!(salida == todo[desde..], "{} {ext} {ms} ms: tras buscar, lo mismo que sin buscar", crate::dsd::nombre_dsd(f));
+            }
+        }
+    }
+}

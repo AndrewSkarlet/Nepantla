@@ -81,12 +81,27 @@ pub fn plan(frecuencia_dsd: u32) -> Option<PlanDsd> {
 }
 
 impl PlanDsd {
-    /// Retardo total (fase lineal) en frames de salida
-    pub fn retardo(&self) -> u64 {
-        let a = (self.a.len() - 1) as f64 / 2.0 / self.razon as f64;
-        let b = self.b.as_ref().map(|b| (b.len() - 1) as f64 / 2.0 / 2.0).unwrap_or(0.0);
+    /// Retardo exacto de la cadena (fase lineal), en frames de salida, contando cuándo sale cada
+    /// etapa (no solo el centro de cada filtro):
+    /// - A: su primera salida es en el byte paso_a − 1, con la ventana terminando en el bit
+    ///   8·paso_a − 1: ((NA−1)/2 − (8·paso_a − 1)) bits, entre `razon` bits por frame;
+    /// - B (media banda ×2, solo DSD128 y más): sale con la segunda entrada (índice par):
+    ///   ((NB−1)/2 − 1) muestras intermedias, la mitad en frames de salida;
+    /// - C: (NC−1)/2.
+    ///
+    /// Medido contra la cadena real (un tono de 1 kHz): el residual es exactamente lo que
+    /// quita el redondeo (DSD64 −0.44, DSD128/256/512 ≈ −0.23 frames).
+    pub fn retardo_exacto(&self) -> f64 {
+        let paso_a = (self.razon_a / 8) as f64;
+        let a = ((self.a.len() - 1) as f64 / 2.0 - (8.0 * paso_a - 1.0)) / self.razon as f64;
+        let b = self.b.as_ref().map(|b| ((b.len() - 1) as f64 / 2.0 - 1.0) / 2.0).unwrap_or(0.0);
         let c = (self.c.len() - 1) as f64 / 2.0;
-        (a + b + c).round() as u64
+        a + b + c
+    }
+
+    /// Frames de salida que se descartan al principio: el retardo exacto, redondeado
+    pub fn retardo(&self) -> u64 {
+        self.retardo_exacto().round() as u64
     }
 
     /// Respuesta en dB de toda la cadena a `hz` (sin contar el plegado)
