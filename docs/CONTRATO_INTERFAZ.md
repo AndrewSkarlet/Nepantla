@@ -1086,8 +1086,8 @@ están marcadas `TEMPORAL` y se rediseñan después.
 
 - **Evento `DSD_ABIERTO`** (por pista): agrega `modo` (`normal` / `ligero`) y `precision`
   (`f64` / `f32`); el texto termina en «· modo M · P».
-- **Informe del motor** (`nativeInforme`, dentro del `.nadreport` en `motor`): sección `dsd`, solo si
-  la pista que se oye es DSD:
+- **Foto e informe del motor** (`nativeEstado`, `nativeInforme`): sección `dsd` de la pista que se
+  oye, solo si es DSD. No hace falta que la sesión termine:
 
   | Campo | Qué es |
   |---|---|
@@ -1098,9 +1098,12 @@ están marcadas `TEMPORAL` y se rediseñan después.
   | `subdesbordamientos_motor` | Huecos que la salida llenó con silencio porque el búfer estaba vacío |
   | `subdesbordamientos_backend` | Los que reporta AAudio (`null` si no se pueden consultar) |
 
-  El ritmo y los subdesbordamientos son de toda la sesión: con gapless incluyen las otras pistas.
-- **Texto del informe de diagnóstico**: dos líneas «DSD: …» y «Tiempo real: …» después de
-  «Bit-perfect». No se muestra nada en pantalla.
+  El ritmo y los subdesbordamientos son solo de esa pista, también con gapless. El mínimo es `null`
+  hasta que se decodifica el primer segundo.
+- **Informe exportado** (grabación de «Diagnóstico de reproducción»): en el `.nadreport`,
+  `instantanea_inicial.dsd` e `instantanea_final.dsd` (lo que sonaba al empezar y al detener), y en
+  cada evento `INSTANTANEA_CANCION`; en el `.txt`, una línea «dsd: …» en «Al empezar» y «Al
+  terminar». No se muestra nada en pantalla.
 
 ## Qué debe mostrar la interfaz
 

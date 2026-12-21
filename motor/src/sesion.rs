@@ -286,8 +286,18 @@ pub struct Datos {
     pub gapless: Option<serde_json::Value>,
     /// Ecualizador v1 que aplica la cadena (resumen; None antes de abrir la salida)
     pub ecualizador: Option<serde_json::Value>,
-    /// Lo que dejó DSD_ABIERTO de las últimas pistas DSD (token, datos), para el informe
-    pub dsd_pistas: Vec<(u64, serde_json::Value)>,
+    /// Las últimas pistas DSD abiertas, para la sección «dsd» de la foto y del informe
+    pub dsd_pistas: Vec<PistaDsd>,
+    /// Pista que se oye y los subdesbordamientos (motor, AAudio) que la sesión ya tenía cuando
+    /// empezó a oírse: con eso se cuentan los de la pista
+    pub sub_al_empezar: Option<(u64, u64, u64)>,
+}
+
+/// Una pista DSD: lo que dejó DSD_ABIERTO y el ritmo de su decodificador
+pub struct PistaDsd {
+    pub token: u64,
+    pub abierto: serde_json::Value,
+    pub ritmo: Arc<crate::diagnostico::metricas::RitmoPista>,
 }
 
 pub struct Sesion {
@@ -914,6 +924,7 @@ impl Sesion {
             d.conversiones = f.conversiones;
             d.remuestreo = Some(f.remuestreo);
             d.gapless = Some(f.gapless);
+            self.empieza_a_oirse(d, f.token);
         });
         self.evento_pista(f.token, Modulo::Motor, Nivel::Info, codigo::TRANSICION_COMPLETADA,
             if sub == 0 { "Transición gapless: la salida no se interrumpió".to_string() }
@@ -1120,6 +1131,7 @@ impl Sesion {
         }).unwrap_or(serde_json::Value::Null);
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let transiciones: Vec<serde_json::Value> = self.transiciones.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
+        let metricas = self.metricas.foto(f, fs, self.capacidad());
         json!({
             "sesion": self.id,
             "backend": self.backend,
@@ -1154,7 +1166,10 @@ impl Sesion {
             "cadena": self.cadena(),
             // 0.16.0 #4B: el ecualizador pedido para cada pista reciente (por token)
             "eq_pistas": self.eq_pistas.lock().map(|m| m.iter().map(|(t, e)| (t.to_string(), e.a_json())).collect::<serde_json::Map<_, _>>()).unwrap_or_default(),
-            "metricas": self.metricas.foto(f, fs, self.capacidad()),
+            // 0.20.0: la pista que se oye es DSD (null si no). El diagnóstico de reproducción de la
+            // app se arma con esta foto, no con `informe`
+            "dsd": self.seccion_dsd(&metricas),
+            "metricas": metricas,
         })
     }
 
@@ -1174,9 +1189,7 @@ impl Sesion {
         limitaciones.extend(extra);
         let fin = self.fin_ms.load(Relaxed);
         let metricas = self.metricas.foto(f, fs, self.capacidad());
-        let token = self.token_actual.load(Relaxed);
-        let dsd = self.con_datos(|d| d.dsd_pistas.iter().rev().find(|(t, _)| *t == token).map(|(_, v)| v.clone())).flatten()
-            .map(|v| informe::SeccionDsd::de(&v, &metricas));
+        let dsd = self.seccion_dsd(&metricas);
         InformeMotor {
             version_esquema: informe::VERSION_ESQUEMA,
             version_motor: env!("CARGO_PKG_VERSION"),
@@ -1401,8 +1414,8 @@ fn evento_apertura(s: &Sesion, token: u64, a: &Abierto, ms: f64) {
     // Para la sección «dsd» del informe (las últimas pistas: la que suena y la siguiente)
     let guardado = datos.clone();
     s.con_datos(|d| {
-        d.dsd_pistas.retain(|(t, _)| *t != token);
-        d.dsd_pistas.push((token, guardado));
+        d.dsd_pistas.retain(|p| p.token != token);
+        d.dsd_pistas.push(PistaDsd { token, abierto: guardado, ritmo: a.ritmo.clone() });
         if d.dsd_pistas.len() > 4 {
             d.dsd_pistas.remove(0);
         }
@@ -1874,7 +1887,29 @@ impl Sesion {
             d.conversiones = p.conversiones.clone();
             d.remuestreo = Some(p.remuestreo.clone());
             d.gapless = Some(p.gapless.clone());
+            self.empieza_a_oirse(d, p.token);
         });
+    }
+
+    /// Anota los subdesbordamientos que ya había al pasar a esta pista (si es la misma, p. ej. al
+    /// reabrir la salida con el formato de respaldo, la cuenta sigue)
+    fn empieza_a_oirse(&self, d: &mut Datos, token: u64) {
+        if d.sub_al_empezar.is_none_or(|(t, ..)| t != token) {
+            let m = &self.metricas;
+            d.sub_al_empezar = Some((token, m.subdesbordamientos_motor.load(Relaxed), m.subdesbordamientos_backend.load(Relaxed).max(0) as u64));
+        }
+    }
+
+    /// Sección «dsd» de la pista que se oye (None si no es DSD), en cualquier momento de la sesión
+    fn seccion_dsd(&self, metricas: &crate::diagnostico::metricas::FotoMetricas) -> Option<informe::SeccionDsd> {
+        let token = self.token_actual.load(Relaxed);
+        self.con_datos(|d| {
+            let p = d.dsd_pistas.iter().rev().find(|p| p.token == token)?;
+            let (motor0, backend0) = d.sub_al_empezar.filter(|(t, ..)| *t == token).map_or((0, 0), |(_, m, b)| (m, b));
+            // El contador de AAudio es del flujo: si se reabrió empieza de cero y todo es de esta pista
+            let backend = metricas.backend.subdesbordamientos.valor.map(|x| if x >= backend0 { x - backend0 } else { x });
+            Some(informe::SeccionDsd::de(&p.abierto, &p.ritmo, metricas.salida.subdesbordamientos_motor.saturating_sub(motor0), backend))
+        }).flatten()
     }
 
     /// Error de una pista: se anota con su causa y se avisa (no es error de la sesión)

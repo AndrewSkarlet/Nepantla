@@ -1,0 +1,16 @@
+{
+  "sesion": 12,
+  "estado": "REPRODUCIENDO",
+  "version_motor": "0.20.0",
+  "dsd": {
+    "tasa": "DSD128",
+    "frecuencia_dsd": 5644800,
+    "frecuencia_salida": 176400,
+    "modo": "ligero",
+    "precision": "f32",
+    "factor_tiempo_real_promedio": 21.57,
+    "factor_tiempo_real_min": 14.2,
+    "subdesbordamientos_motor": 3,
+    "subdesbordamientos_backend": 1
+  }
+}

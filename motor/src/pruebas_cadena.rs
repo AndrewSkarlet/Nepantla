@@ -3696,6 +3696,54 @@ fn dsd_modo_y_precision_en_el_evento_y_en_el_informe() {
     assert!(serde_json::to_value(s.informe()).unwrap().get("dsd").is_none());
 }
 
+/// La foto (nativeEstado: de ahí arma la app el informe que se exporta) trae la sección «dsd» con
+/// la sesión todavía sonando, y sus cifras son de la pista que se oye, no de la sesión. Los campos
+/// son los de pruebas/diagnostico/foto_dsd.json, que también usa la prueba de la app.
+#[test]
+fn dsd_en_la_foto_mientras_suena_y_por_pista() {
+    let contrato: serde_json::Value = serde_json::from_str(include_str!("../pruebas/diagnostico/foto_dsd.json")).unwrap();
+    let claves = |v: &serde_json::Value| { let mut k: Vec<String> = v["dsd"].as_object().expect("falta la sección dsd").keys().cloned().collect(); k.sort(); k };
+    let (a, b) = (5_644_800u32, 2_822_400u32);
+    let dsf = |f: u32| crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 1.5, [1_000.0, 1_000.0], 0.4));
+    let s = sin_remuestreo();
+    // Lo que la sesión ya contaba antes de la pista no es suyo
+    s.metricas.subdesbordamientos_motor.store(5, Relaxed);
+    s.preparar_siguiente(fuente(2, dsf(b), "dsf"));
+    let (_reg, h) = arrancar(&s, fuente(1, dsf(a), "dsf").con_dsd(crate::dsd::OpcionesDsd { ligero: false, en_f32: true }), Some(48_000));
+    esperar(|| s.estado() == EstadoPipeline::Reproduciendo && s.compartido.posicion_frames.load(Relaxed) > 0, "la primera suena");
+    // El mínimo es por ventanas de 1 s de audio: sale con el primer segundo decodificado
+    esperar(|| !s.foto()["dsd"]["factor_tiempo_real_min"].is_null(), "el primer segundo decodificado");
+    assert_eq!(s.token_actual.load(Relaxed), 1);
+    s.compartido.pausa.store(true, Relaxed);
+    let foto = s.foto();
+    assert!(!s.estado().es_final(), "la sesión sigue viva");
+    assert_eq!(claves(&foto), claves(&contrato));
+    let x = &foto["dsd"];
+    assert_eq!((x["tasa"].as_str(), x["modo"].as_str(), x["precision"].as_str()), (Some("DSD128"), Some("normal"), Some("f32")), "{x}");
+    assert!(x["factor_tiempo_real_promedio"].as_f64().is_some_and(|v| v > 0.0), "{x}");
+    assert!(x["factor_tiempo_real_min"].as_f64().is_some_and(|v| v > 0.0), "{x}");
+    let antes = x["subdesbordamientos_motor"].as_u64().unwrap();
+    assert!(antes < 5, "los 5 de antes no son de esta pista: {x}");
+    // Los que haya mientras suena sí
+    s.metricas.subdesbordamientos_motor.fetch_add(3, Relaxed);
+    assert_eq!(s.foto()["dsd"]["subdesbordamientos_motor"].as_u64(), Some(antes + 3));
+    assert_eq!(serde_json::to_value(s.informe()).unwrap()["dsd"], s.foto()["dsd"], "el informe y la foto dicen lo mismo");
+    s.compartido.pausa.store(false, Relaxed);
+    // La siguiente (gapless) trae lo suyo: sus ajustes y su cuenta desde cero
+    esperar(|| s.token_actual.load(Relaxed) == 2, "la segunda pista");
+    let x = s.foto()["dsd"].clone();
+    assert_eq!((x["tasa"].as_str(), x["precision"].as_str()), (Some("DSD64"), Some("f64")), "{x}");
+    assert!(x["subdesbordamientos_motor"].as_u64().unwrap() < 3, "los de la pista anterior no cuentan: {x}");
+    esperar_fin(&s, h);
+    assert!(s.foto()["dsd"].is_object(), "al terminar sigue la última pista");
+
+    // Una pista que no es DSD: null
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(3, wav(44_100, 4_410, 2, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(s.foto()["dsd"].is_null());
+}
+
 // ---------- Frecuencia de salida 8 000–768 000 Hz (0.19.0, punto 3) ----------
 
 /// WAV de 44.1 kHz con otra frecuencia declarada en la cabecera (y su byte rate, si cabe)

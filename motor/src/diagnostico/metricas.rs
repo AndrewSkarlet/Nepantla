@@ -37,6 +37,44 @@ fn leer_f64(a: &AtomicU64) -> Option<f64> {
     let b = a.load(Relaxed);
     if b == u64::MAX { None } else { Some(f64::from_bits(b)) }
 }
+
+/// Ritmo del decodificador de UNA pista (0.20.0). Las métricas de la sesión mezclan todas las
+/// pistas de una cadena gapless; esto va con la pista (Abierto::ritmo) y sale en la sección «dsd».
+pub struct RitmoPista {
+    frames: AtomicU64,
+    ns: AtomicU64,
+    min: AtomicU64,
+}
+
+impl Default for RitmoPista {
+    fn default() -> Self {
+        Self { frames: AtomicU64::new(0), ns: AtomicU64::new(0), min: AtomicU64::new(u64::MAX) }
+    }
+}
+
+impl RitmoPista {
+    /// Un bloque decodificado: `ns` incluye leerlo del archivo y convertirlo
+    pub fn registrar(&self, frames: u64, ns: u64) {
+        self.frames.fetch_add(frames, Relaxed);
+        self.ns.fetch_add(ns, Relaxed);
+    }
+    /// Veces tiempo real de una ventana de ~1 s de audio
+    pub fn registrar_ventana(&self, rtf: f64) {
+        guardar_f64(&self.min, leer_f64(&self.min).map_or(rtf, |m| m.min(rtf)));
+    }
+    /// Veces tiempo real de lo decodificado hasta ahora (None si aún no hay nada)
+    pub fn promedio(&self, frecuencia: u64) -> Option<f64> {
+        let frames = self.frames.load(Relaxed);
+        if frecuencia == 0 || frames == 0 {
+            return None;
+        }
+        factor_tiempo_real((frames as u128 * 1_000_000_000 / frecuencia as u128) as u64, self.ns.load(Relaxed))
+    }
+    pub fn minimo(&self) -> Option<f64> {
+        leer_f64(&self.min)
+    }
+}
+
 /// AtomicI64 con -1 = desconocido
 fn leer_opcional(a: &AtomicI64) -> Option<u64> {
     let v = a.load(Relaxed);

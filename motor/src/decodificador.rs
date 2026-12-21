@@ -18,7 +18,7 @@ use symphonia::core::meta::MetadataOptions;
 
 use crate::contratos::{DistribucionCanales, ErrorMotor, InfoOrigen};
 use crate::diagnostico::eventos::{codigo, Nivel};
-use crate::diagnostico::metricas::Metricas;
+use crate::diagnostico::metricas::{Metricas, RitmoPista};
 
 /// Envoltura del archivo que cuenta bytes y tiempo de lectura (lectura LÓGICA)
 pub struct LectorContado<R> {
@@ -83,6 +83,9 @@ pub struct Abierto {
     pub diagnostico_apertura: Option<serde_json::Value>,
     /// Muestras NaN o infinitas que trajo esta pista (MUESTRAS_NO_FINITAS se avisa con la primera)
     pub no_finitas: u64,
+    /// Ritmo del decodificador en esta pista (lectores propios: APE, WavPack y DSD), para el
+    /// diagnóstico. Compartido: la sesión lo lee mientras el decodificador trabaja
+    pub ritmo: Arc<RitmoPista>,
 }
 
 /// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
@@ -252,7 +255,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0,
+        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(),
     })
 }
 
@@ -319,7 +322,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0,
+        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(),
     })
 }
 
@@ -980,6 +983,7 @@ fn decodificar_propio(
     let canales = abierto.info.canales.unwrap_or(2).max(1) as usize;
     let declarados = abierto.info.duracion_frames;
     let formato_muestra = abierto.info.formato_muestra.clone().unwrap_or_default();
+    let ritmo = abierto.ritmo.clone();
     let Lector::Propio(fuente) = &mut abierto.lector else { unreachable!() };
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
@@ -1040,12 +1044,14 @@ fn decodificar_propio(
         contar_no_finitas(limpiar_no_finitas(&mut muestras), &mut abierto.no_finitas, metricas, &mut aviso);
         let frames = (muestras.len() / canales) as u64;
         metricas.registrar_paquete(ns, frames);
+        ritmo.registrar(frames, ns);
         ventana_frames += frames;
         ventana_ns += ns;
         if frecuencia > 0 && ventana_frames >= frecuencia {
             let audio_ns = ventana_frames * 1_000_000_000 / frecuencia;
             if let Some(rtf) = crate::diagnostico::metricas::factor_tiempo_real(audio_ns, ventana_ns) {
                 metricas.registrar_ventana_rtf(rtf);
+                ritmo.registrar_ventana(rtf);
             }
             ventana_frames = 0;
             ventana_ns = 0;
