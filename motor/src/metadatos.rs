@@ -51,6 +51,10 @@ impl Metadatos {
     }
 }
 
+/// Portada más grande que esto no se copia: una imagen enorme en las etiquetas duplicaba memoria
+/// (y luego cruzaba JNI) solo para mostrar una miniatura
+pub const PORTADA_MAX: usize = 16 * 1024 * 1024;
+
 /// Lee todo lo que se pueda; nunca falla del todo (un archivo sin etiquetas da vacío)
 pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     let ext = extension.to_ascii_lowercase();
@@ -144,7 +148,8 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
                 }
             }
             if m.imagen.is_none() {
-                let visuales: Vec<_> = r.media.visuals.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.visuals.iter())).collect();
+                let visuales: Vec<_> = r.media.visuals.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.visuals.iter()))
+                    .filter(|v| v.data.len() <= PORTADA_MAX).collect();
                 let elegida = visuales.iter().find(|v| v.usage == Some(StandardVisualKey::FrontCover)).or(visuales.first());
                 if let Some(v) = elegida {
                     m.imagen = Some(v.data.to_vec());
@@ -250,7 +255,9 @@ fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
             // «Cover Art (Front)»: nombre del archivo, \0, imagen
             ItemApe::Binario(b) if k.starts_with("cover art") && (m.imagen.is_none() || k.contains("front")) => {
                 let inicio = b.iter().position(|&x| x == 0).map(|p| p + 1).unwrap_or(0);
-                m.imagen = Some(b[inicio..].to_vec());
+                if b.len() - inicio <= PORTADA_MAX {
+                    m.imagen = Some(b[inicio..].to_vec());
+                }
             }
             _ => {}
         }
@@ -376,7 +383,7 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
             let tipo = d[p];
             let (_, usado) = texto_id3(cod, &d[p + 1..]);
             let inicio = p + 1 + usado;
-            if inicio < d.len() && (m.imagen.is_none() || tipo == 3) {
+            if inicio < d.len() && d.len() - inicio <= PORTADA_MAX && (m.imagen.is_none() || tipo == 3) {
                 m.imagen = Some(d[inicio..].to_vec());
                 portada_frente = tipo == 3;
             }
@@ -471,5 +478,45 @@ mod pruebas {
         let utf16: Vec<u8> = [0xff, 0xfe].into_iter().chain("Año".encode_utf16().flat_map(|u| u.to_le_bytes())).chain([0, 0]).collect();
         assert_eq!(texto_id3(1, &utf16).0, "Año");
         assert_eq!(resincronizar(&[0xff, 0x00, 0xe0, 0xff, 0x00]), vec![0xff, 0xe0, 0xff]);
+    }
+
+    /// ID3v2.3 con un APIC (portada frontal) de `n` bytes
+    fn id3_con_portada(n: usize) -> Vec<u8> {
+        let mut apic = vec![0u8]; // Latin-1
+        apic.extend_from_slice(b"image/jpeg\0");
+        apic.push(3); // portada frontal
+        apic.push(0); // descripción vacía
+        apic.extend(std::iter::repeat_n(0xabu8, n));
+        let mut cuerpo = b"APIC".to_vec();
+        cuerpo.extend_from_slice(&(apic.len() as u32).to_be_bytes());
+        cuerpo.extend_from_slice(&[0, 0]);
+        cuerpo.extend(apic);
+        let t = cuerpo.len();
+        let mut v = b"ID3\x03\x00\x00".to_vec();
+        v.extend([(t >> 21) & 0x7f, (t >> 14) & 0x7f, (t >> 7) & 0x7f, t & 0x7f].map(|x| x as u8));
+        v.extend(cuerpo);
+        v
+    }
+
+    /// 0.19.0 #10: una portada de más de 16 MiB no se copia (por Symphonia, ID3 propio y APEv2)
+    #[test]
+    fn portadas_de_mas_de_16_mib_no_se_copian() {
+        let mp3 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/formatos/corto.mp3")).unwrap();
+        for (n, cabe) in [(1024, true), (PORTADA_MAX, true), (PORTADA_MAX + 1, false), (17 << 20, false)] {
+            let id3 = id3_con_portada(n);
+            // Symphonia (MP3 con el ID3v2 delante)
+            let archivo: Vec<u8> = id3.iter().chain(mp3.iter()).copied().collect();
+            let m = leer(Box::new(std::io::Cursor::new(archivo)), "mp3");
+            assert_eq!(m.portada, cabe, "Symphonia, {n} bytes");
+            assert_eq!(m.imagen.map(|i| i.len()), cabe.then_some(n), "Symphonia, {n} bytes");
+            // Lector ID3 propio (DSF/DFF/WAV)
+            let m = de_id3(&id3, "prueba");
+            assert_eq!(m.imagen.map(|i| i.len()), cabe.then_some(n), "ID3, {n} bytes");
+            // APEv2
+            let mut b = b"portada.jpg\0".to_vec();
+            b.resize(b.len() + n, 0xab);
+            let m = de_apev2(&[("cover art (front)".to_string(), ItemApe::Binario(b))]);
+            assert_eq!(m.imagen.map(|i| i.len()), cabe.then_some(n), "APEv2, {n} bytes");
+        }
     }
 }

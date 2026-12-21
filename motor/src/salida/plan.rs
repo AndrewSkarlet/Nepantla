@@ -13,6 +13,21 @@ use super::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32, RENDIMIENTO_BAJ
 /// Si no se conoce el mezclador
 pub const MEZCLADOR_POR_DEFECTO: u32 = 48_000;
 
+/// Frecuencias de salida que acepta el motor (Hz). Fuera de esto: FRECUENCIA_NO_SOPORTADA, antes
+/// de reservar el búfer (que es de ~1 s: un WAV que declara 4 000 000 000 Hz pedía 32 GB)
+pub const FRECUENCIA_MIN: u32 = 8_000;
+pub const FRECUENCIA_MAX: u32 = 768_000;
+
+pub fn frecuencia_soportada(hz: u32) -> bool {
+    (FRECUENCIA_MIN..=FRECUENCIA_MAX).contains(&hz)
+}
+
+/// El error de una frecuencia fuera de 8 000–768 000 Hz; `que` dice de dónde salió
+pub fn frecuencia_no_soportada(hz: u32, que: &str) -> crate::contratos::ErrorMotor {
+    crate::contratos::ErrorMotor::fatal("FRECUENCIA_NO_SOPORTADA",
+        format!("{que} a {hz} Hz: el motor acepta de {FRECUENCIA_MIN} a {FRECUENCIA_MAX} Hz"))
+}
+
 #[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
 pub struct PlanSalida {
     /// Frecuencia del mezclador de la ruta actual (sondeo); None = desconocida
@@ -56,7 +71,8 @@ impl PlanSalida {
     }
 
     /// 0.15.0 #6: frecuencia de salida para una pista a `frecuencia` Hz: la de la pista (seguir
-    /// pista), la fija, o la del mezclador
+    /// pista), la fija, o la del mezclador. Puede quedar fuera de 8 000–768 000 Hz (una fija o una
+    /// pista imposibles): la sesión la comprueba antes de reservar el búfer (frecuencia_soportada)
     pub fn destino_para(&self, frecuencia: u32, mezclador_sesion: Option<u32>) -> u32 {
         if self.frecuencia_pista && frecuencia > 0 {
             frecuencia

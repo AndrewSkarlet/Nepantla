@@ -54,6 +54,19 @@ pub struct SeccionDsp {
 }
 
 impl SeccionDsp {
+    /// El ecualizador más lo demás que Core le hace a la señal (ReplayGain, downmix, limitador):
+    /// con cualquiera, «dsp» está activo (0.19.0; antes solo miraba el EQ)
+    pub fn de(eq: Option<&serde_json::Value>, otros: Vec<String>) -> Self {
+        let mut d = Self::de_ecualizador(eq);
+        if !otros.is_empty() {
+            d.activo = true;
+            d.estado = "ACTIVO";
+            d.modulos.extend(otros);
+            d.formato_procesamiento = Some("FLOTANTE_64".into());
+        }
+        d
+    }
+
     /// Según el resumen del ecualizador (el único módulo de DSP por ahora)
     pub fn de_ecualizador(resumen: Option<&serde_json::Value>) -> Self {
         let activo = resumen.is_some_and(|r| r["activo"] == true && r["plano"] == false);

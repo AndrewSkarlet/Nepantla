@@ -107,7 +107,15 @@ pub fn de_etiquetas<'a>(tags: impl Iterator<Item = &'a Tag>) -> EtiquetasRg {
         rg.fuente = Some("Etiquetas REPLAYGAIN (Vorbis / ID3v2 / APEv2 / MP4)".into());
         rg
     } else if r128.hay() {
-        r128.fuente = Some("Opus R128_TRACK_GAIN / R128_ALBUM_GAIN".into());
+        // R128 no trae picos: si el archivo tiene REPLAYGAIN_*_PEAK (sin sus ganancias), se usan
+        // para que la ganancia no pase de 0 dBFS
+        r128.pista_pico = rg.pista_pico;
+        r128.album_pico = rg.album_pico;
+        r128.fuente = Some(if r128.pista_pico.is_some() || r128.album_pico.is_some() {
+            "Opus R128_TRACK_GAIN / R128_ALBUM_GAIN (picos de REPLAYGAIN_*_PEAK)"
+        } else {
+            "Opus R128_TRACK_GAIN / R128_ALBUM_GAIN"
+        }.into());
         r128
     } else {
         EtiquetasRg::vacias()
@@ -336,12 +344,21 @@ fn texto_txxx(m: &[u8]) -> Option<(String, String)> {
     let partes: Vec<String> = match codificacion {
         // ISO-8859-1 o UTF-8: separado por 0
         0 | 3 => cuerpo.split(|&b| b == 0).map(|p| String::from_utf8_lossy(p).to_string()).collect(),
-        // UTF-16 (con o sin BOM): separado por 00 00 alineado
+        // UTF-16, separado por 00 00 alineado. Codificación 2: big endian sin BOM. Codificación 1:
+        // cada cadena trae su BOM (FE FF = big endian, FF FE = little endian); el BOM se quita
         _ => {
-            let unidades: Vec<u16> = cuerpo.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            unidades.split(|&u| u == 0)
-                .map(|p| String::from_utf16_lossy(p).trim_start_matches('\u{feff}').to_string())
-                .collect()
+            let pares: Vec<[u8; 2]> = cuerpo.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+            pares.split(|p| *p == [0, 0]).map(|cadena| {
+                let (big_endian, texto) = match cadena.first() {
+                    Some([0xFE, 0xFF]) => (true, &cadena[1..]),
+                    Some([0xFF, 0xFE]) => (false, &cadena[1..]),
+                    _ => (codificacion == 2, cadena),
+                };
+                let unidades: Vec<u16> = texto.iter()
+                    .map(|p| if big_endian { u16::from_be_bytes(*p) } else { u16::from_le_bytes(*p) })
+                    .collect();
+                String::from_utf16_lossy(&unidades)
+            }).collect()
         }
     };
     let mut it = partes.into_iter().filter(|p| !p.is_empty());
@@ -550,6 +567,12 @@ pub struct ResultadoAnalisis {
     pub duracion_ms: u64,
     pub ms_analisis: u64,
     pub version: u32,
+    /// El archivo se acabó antes de lo que declara (cortado): la medida es solo de lo que se pudo
+    /// leer. La app no la guarda en su base
+    pub parcial: bool,
+    /// Frames que declara el archivo (None si no los declara) y los que se midieron
+    pub frames_esperados: Option<u64>,
+    pub frames_obtenidos: u64,
 }
 
 /// Decodifica el archivo completo (el mismo decodificador del motor, en f64) y mide su
@@ -570,6 +593,7 @@ pub fn analizar(
     if frecuencia == 0 {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
+    let declarados = abierto.info.duracion_frames;
     let metricas = crate::diagnostico::metricas::Metricas::nuevas();
     let buscar = std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA);
     let mut medidor: Option<EbuR128> = None;
@@ -605,12 +629,13 @@ pub fn analizar(
     if let Some(e) = error {
         return Err(ErrorMotor::fatal("ANALISIS_FALLIDO", format!("EBU R128: {e}")));
     }
-    match fin {
-        FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. } => {}
+    let (parcial, frames_esperados) = match fin {
+        FinDecodificacion::ArchivoIncompleto { esperados, .. } => (true, Some(esperados)),
+        FinDecodificacion::FinNormal => (false, None),
         FinDecodificacion::Detenido => return Err(ErrorMotor::fatal("ANALISIS_CANCELADO", "Se canceló el análisis")),
         FinDecodificacion::ErrorLectura(m) => return Err(ErrorMotor::fatal("ERROR_LECTURA", m)),
         FinDecodificacion::ErrorFatal(m) => return Err(ErrorMotor::fatal("ERROR_DECODIFICACION", m)),
-    }
+    };
     let m = medidor.ok_or_else(|| ErrorMotor::fatal("ANALISIS_FALLIDO", "El archivo no tiene audio"))?;
     let lufs = m.loudness_global().map_err(|e| ErrorMotor::fatal("ANALISIS_FALLIDO", format!("{e:?}")))?;
     if !lufs.is_finite() {
@@ -626,6 +651,9 @@ pub fn analizar(
         duracion_ms: frames * 1000 / frecuencia as u64,
         ms_analisis: t.elapsed().as_millis() as u64,
         version: VERSION_ANALISIS,
+        parcial,
+        frames_esperados: frames_esperados.or(declarados),
+        frames_obtenidos: frames,
     })
 }
 
@@ -698,6 +726,24 @@ mod pruebas {
         assert_eq!(e.album_db, None);
         // Symphonia lee el APEv2 del final del MP3
         assert!(e.fuente.as_deref().unwrap().contains("APEv2"));
+    }
+
+    /// R128 no trae picos: si el archivo también tiene REPLAYGAIN_TRACK_PEAK se usa, y la
+    /// ganancia queda limitada para no pasar de 0 dBFS
+    #[test]
+    fn r128_toma_los_picos_de_replaygain() {
+        let e = etiquetas_de("r128_positivo_con_pico.opus");
+        assert_eq!(e.pista_db, Some(6.0));
+        assert_eq!(e.referencia_lufs, -23.0);
+        assert_eq!(e.pista_pico, Some(0.944061));
+        assert!(e.fuente.as_deref().unwrap().contains("REPLAYGAIN_*_PEAK"), "{:?}", e.fuente);
+        let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0,
+            limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None };
+        let g = decidir(&e, Some(&p));
+        assert!(g.limitada_por_pico);
+        assert!((g.ganancia_db - (-20.0 * 0.944061f64.log10())).abs() < 1e-9, "{}", g.ganancia_db);
+        // Sin esa etiqueta no hay pico
+        assert_eq!(etiquetas_de("r128_positivo.opus").pista_pico, None);
     }
 
     #[test]
@@ -856,6 +902,57 @@ mod pruebas {
             for _ in 0..2 { v.extend_from_slice(&n.to_le_bytes()[..3]); }
         }
         v
+    }
+
+    /// Un archivo cortado se mide hasta donde llega, pero el resultado dice que es parcial (la app
+    /// no lo guarda) y cuántos frames había y cuántos se midieron; uno completo no es parcial
+    /// TXXX en UTF-16: codificación 2 (big endian sin BOM), 1 con BOM FE FF (big endian) y 1 con
+    /// BOM FF FE (little endian). El BOM no queda en el texto
+    #[test]
+    fn txxx_en_utf16_big_y_little_endian() {
+        let utf16 = |t: &str, be: bool| -> Vec<u8> { t.encode_utf16().flat_map(|u| if be { u.to_be_bytes() } else { u.to_le_bytes() }).collect() };
+        let marco = |codificacion: u8, bom: &[u8], be: bool| -> Vec<u8> {
+            let mut m = vec![codificacion];
+            for (i, t) in ["REPLAYGAIN_TRACK_GAIN", "-4.00 dB"].iter().enumerate() {
+                m.extend_from_slice(bom);
+                m.extend(utf16(t, be));
+                if i == 0 { m.extend_from_slice(&[0, 0]); }
+            }
+            m
+        };
+        let esperado = Some(("REPLAYGAIN_TRACK_GAIN".to_string(), "-4.00 dB".to_string()));
+        assert_eq!(texto_txxx(&marco(2, &[], true)), esperado, "UTF-16BE (codificación 2)");
+        assert_eq!(texto_txxx(&marco(1, &[0xFE, 0xFF], true)), esperado, "UTF-16 con BOM FE FF");
+        assert_eq!(texto_txxx(&marco(1, &[0xFF, 0xFE], false)), esperado, "UTF-16 con BOM FF FE");
+        // Y entero, desde una etiqueta ID3v2.4
+        let cuerpo = marco(2, &[], true);
+        let mut id3 = b"ID3\x04\x00\x00".to_vec();
+        let total = 10 + cuerpo.len();
+        id3.extend_from_slice(&[0, 0, (total >> 7) as u8 & 0x7f, total as u8 & 0x7f]);
+        id3.extend_from_slice(b"TXXX");
+        id3.extend_from_slice(&[0, 0, (cuerpo.len() >> 7) as u8 & 0x7f, cuerpo.len() as u8 & 0x7f, 0, 0]);
+        id3.extend_from_slice(&cuerpo);
+        let e = de_pares(&txxx_de_id3(&id3), "prueba");
+        assert_eq!(e.pista_db, Some(-4.0));
+    }
+
+    #[test]
+    fn analisis_de_un_archivo_cortado_es_parcial() {
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        let completo = wav_seno(48_000, 2, 0.5);
+        let r = analizar(Box::new(Cursor::new(completo.clone())), "wav", &parar, &|| false).unwrap();
+        assert!(!r.parcial);
+        assert_eq!((r.frames_esperados, r.frames_obtenidos), (Some(96_000), 96_000));
+        // Cortado a la mitad (la cabecera sigue declarando 2 s)
+        let cortado = completo[..44 + 48_000 * 6].to_vec();
+        let r = analizar(Box::new(Cursor::new(cortado)), "wav", &parar, &|| false).unwrap();
+        assert!(r.parcial);
+        assert_eq!((r.frames_esperados, r.frames_obtenidos), (Some(96_000), 48_000));
+        assert!((r.lufs - -6.02).abs() < 0.1, "lo leído se mide igual: {}", r.lufs);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["parcial"], true);
+        assert_eq!(json["frames_esperados"], 96_000);
+        assert_eq!(json["frames_obtenidos"], 48_000);
     }
 
     #[test]

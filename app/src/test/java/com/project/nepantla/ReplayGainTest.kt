@@ -10,6 +10,17 @@ import org.junit.Test
 // Nepantla 0.12.0 · bloque 4: ReplayGain del lado de la app (la decisión y la ganancia
 // viven en Core: motor/src/replaygain.rs y sus pruebas)
 class ReplayGainTest {
+    // 0.19.0 #5: un análisis parcial (archivo cortado) no se guarda en la base
+    @Test
+    fun analisis_parcial_no_se_guarda() {
+        val completo = JSONObject().put("lufs", -14.0).put("parcial", false).put("frames_obtenidos", 96000).put("frames_esperados", 96000)
+        val parcial = JSONObject().put("lufs", -14.0).put("parcial", true).put("frames_obtenidos", 48000).put("frames_esperados", 96000)
+        assertTrue(analisisGuardable(completo))
+        assertFalse(analisisGuardable(parcial))
+        // Un motor anterior no mandaba el campo: se guarda como antes
+        assertTrue(analisisGuardable(JSONObject().put("lufs", -14.0)))
+    }
+
     @Test
     fun peticion_lleva_modo_preamp_referencia_y_analisis() {
         val analisis = JSONObject().put("pista_lufs", -12.5)

@@ -93,6 +93,10 @@ fun textoGanancia(g: JSONObject?): String {
     return "$db · $origen" + if (g.optBoolean("limitada_por_pico")) " (limitada por el pico)" else ""
 }
 
+// Un análisis parcial (el archivo se acabó antes de lo que declara) mide solo lo que se pudo leer:
+// sirve para esta sesión, pero no se guarda en la base (se vuelve a medir más adelante)
+fun analisisGuardable(resultado: JSONObject): Boolean = !resultado.optBoolean("parcial", false)
+
 fun gananciaActiva(g: JSONObject?): Boolean =
     g?.optString("origen") in setOf("ETIQUETA_ALBUM", "ETIQUETA_PISTA", "ANALISIS_ALBUM", "ANALISIS_PISTA")
 
@@ -240,6 +244,11 @@ object Sonoridad {
         )
         if (!m.lufs.isFinite()) return
         medidas[mediaId] = m
+        if (!analisisGuardable(resultado)) {
+            Log.i("NepantlaSonoridad", "Análisis parcial de $mediaId (${resultado.optLong("frames_obtenidos")} de " +
+                "${resultado.opt("frames_esperados")} frames): no se guarda")
+            return
+        }
         runCatching {
             base?.writableDatabase?.insertWithOnConflict("sonoridad", null, ContentValues().apply {
                 put("media_id", mediaId)

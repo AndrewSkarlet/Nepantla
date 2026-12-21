@@ -67,6 +67,8 @@ pub struct Metricas {
     // Decodificación
     pub paquetes: AtomicU64,
     pub paquetes_danados: AtomicU64,
+    /// Muestras NaN o infinitas que trajo el archivo (se cambiaron al pasar a f64)
+    pub muestras_no_finitas: AtomicU64,
     pub errores_decodificacion: AtomicU64,
     pub frames_decodificados: AtomicU64,
     pub ns_decodificacion: AtomicU64,
@@ -157,7 +159,7 @@ impl Metricas {
         let desconocido = || AtomicU64::new(u64::MAX);
         Self {
             bytes_leidos: z(), ns_lectura: z(), errores_lectura: z(),
-            paquetes: z(), paquetes_danados: z(), errores_decodificacion: z(),
+            paquetes: z(), paquetes_danados: z(), muestras_no_finitas: z(), errores_decodificacion: z(),
             frames_decodificados: z(), ns_decodificacion: z(), ns_max_paquete: z(),
             rtf_ventana: desconocido(), rtf_min: desconocido(), rtf_max: desconocido(),
             capacidad_frames: z(), ocupacion_frames: z(), ocupacion_max: z(),
@@ -210,6 +212,7 @@ impl Metricas {
     pub fn sumar_decodificacion(&self, otra: &Metricas) {
         self.paquetes.fetch_add(otra.paquetes.load(Relaxed), Relaxed);
         self.paquetes_danados.fetch_add(otra.paquetes_danados.load(Relaxed), Relaxed);
+        self.muestras_no_finitas.fetch_add(otra.muestras_no_finitas.load(Relaxed), Relaxed);
         self.frames_decodificados.fetch_add(otra.frames_decodificados.load(Relaxed), Relaxed);
         self.ns_decodificacion.fetch_add(otra.ns_decodificacion.load(Relaxed), Relaxed);
         self.ns_max_paquete.fetch_max(otra.ns_max_paquete.load(Relaxed), Relaxed);
@@ -342,6 +345,7 @@ impl Metricas {
             decodificacion: FotoDecodificacion {
                 paquetes,
                 paquetes_danados: self.paquetes_danados.load(Relaxed),
+                muestras_no_finitas: self.muestras_no_finitas.load(Relaxed),
                 errores: self.errores_decodificacion.load(Relaxed),
                 frames_decodificados: frames_dec,
                 frames_por_segundo: por_segundo(frames_dec, ns_dec),
@@ -501,6 +505,7 @@ pub struct FotoLectura {
 pub struct FotoDecodificacion {
     pub paquetes: u64,
     pub paquetes_danados: u64,
+    pub muestras_no_finitas: u64,
     pub errores: u64,
     pub frames_decodificados: u64,
     pub frames_por_segundo: Option<f64>,

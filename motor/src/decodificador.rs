@@ -81,6 +81,8 @@ pub struct Abierto {
     pub nombre: Option<String>,
     /// Lo que el lector propio dejó para el diagnóstico de la apertura (DSD_ABIERTO)
     pub diagnostico_apertura: Option<serde_json::Value>,
+    /// Muestras NaN o infinitas que trajo esta pista (MUESTRAS_NO_FINITAS se avisa con la primera)
+    pub no_finitas: u64,
 }
 
 /// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
@@ -245,7 +247,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None,
+        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0,
     })
 }
 
@@ -311,7 +313,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico,
+        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0,
     })
 }
 
@@ -744,6 +746,69 @@ pub fn decodificar(
     resultado
 }
 
+/// Una marca de tiempo de la pista (en su base de tiempo) en frames a `frecuencia` Hz,
+/// redondeada. Con base 1/frecuencia (FLAC, WAV…) da la misma marca; sin base de tiempo o sin
+/// frecuencia, la marca se toma como frames.
+fn ts_a_frames(ts: u64, base: Option<TimeBase>, frecuencia: u64) -> u64 {
+    match base {
+        Some(tb) if frecuencia > 0 => {
+            let (n, d) = (tb.numer.get() as u128, tb.denom.get() as u128);
+            ((ts as u128 * n * frecuencia as u128 + d / 2) / d).min(u64::MAX as u128) as u64
+        }
+        _ => ts,
+    }
+}
+
+/// Busca `objetivo` ms en la pista y devuelve la búsqueda, el frame pedido y el frame donde
+/// quedó el contenedor (los dos en frames, no en la base de tiempo de la pista).
+///
+/// Matroska en Symphonia cae en el primer paquete que EMPIEZA después del destino cuando los
+/// bloques no traen duración (aun en modo preciso): 56 ms tarde con FLAC, 22 ms con PCM. Si el
+/// contenedor cae después del frame pedido, se descarta ese paquete (si no, el demultiplexor lo
+/// vuelve a dar en la búsqueda siguiente) y se busca un poco antes; lo que sobra se recorta.
+fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, objetivo: u64, base: Option<TimeBase>, frecuencia: u64)
+    -> Result<(symphonia::core::formats::SeekedTo, u64, u64), ErrorSym> {
+    let mut ms = objetivo;
+    let mut pedido = None;
+    for intento in 0.. {
+        let destino = SeekTo::Time { time: Time::from_millis_u64(ms), track_id: Some(pista) };
+        let s = formato.seek(SeekMode::Accurate, destino)?;
+        let req = *pedido.get_or_insert(ts_a_frames(s.required_ts.get().max(0) as u64, base, frecuencia));
+        let act = ts_a_frames(s.actual_ts.get().max(0) as u64, base, frecuencia);
+        if act <= req || ms == 0 || frecuencia == 0 || intento == 7 {
+            return Ok((s, req, act));
+        }
+        // Cayó `act − req` frames tarde: se pide antes, con 50 ms de margen
+        let _ = formato.next_packet();
+        ms = ms.saturating_sub((act - req) * 1000 / frecuencia + 50);
+    }
+    unreachable!()
+}
+
+/// NaN e infinito no pueden seguir por la cadena (el RMS, el remuestreo, el limitador y la salida
+/// float los propagan): NaN → 0.0, ±infinito → ±1.0. Devuelve cuántas cambió.
+fn limpiar_no_finitas(muestras: &mut [f64]) -> u64 {
+    let mut n = 0;
+    for x in muestras.iter_mut().filter(|x| !x.is_finite()) {
+        *x = if x.is_nan() { 0.0 } else { x.signum() };
+        n += 1;
+    }
+    n
+}
+
+/// Cuenta las no finitas de un bloque y, con las primeras de la pista, deja MUESTRAS_NO_FINITAS
+fn contar_no_finitas(n: u64, no_finitas: &mut u64, metricas: &Metricas, aviso: &mut impl FnMut(&'static str, Nivel, String)) {
+    if n == 0 {
+        return;
+    }
+    metricas.muestras_no_finitas.fetch_add(n, Relaxed);
+    if *no_finitas == 0 {
+        aviso(codigo::MUESTRAS_NO_FINITAS, Nivel::Advertencia,
+            format!("La pista trae muestras NaN o infinitas ({n} en este bloque): se cambian por 0 (NaN) y ±1 (infinito); el total va en las métricas"));
+    }
+    *no_finitas += n;
+}
+
 /// La decodificación en el hilo que llama (la usa el hilo de adelanto)
 fn decodificar_en_linea(
     abierto: &mut Abierto,
@@ -772,17 +837,15 @@ fn decodificar_en_linea(
         }
         let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
         if objetivo != SIN_BUSQUEDA {
-            let destino = SeekTo::Time { time: Time::from_millis_u64(objetivo), track_id: Some(abierto.pista) };
-            match formato.seek(SeekMode::Accurate, destino) {
-                Ok(s) => {
+            match buscar_symphonia(formato, abierto.pista, objetivo, abierto.base_tiempo, frecuencia) {
+                Ok((s, req, act)) => {
                     decodificador.reset();
-                    let req = s.required_ts.get().max(0) as u64;
-                    let act = s.actual_ts.get().max(0) as u64;
                     recortar = req.saturating_sub(act);
                     abierto.posicion = req;
+                    // El ms del frame pedido (no el del último intento, que pudo ser antes)
                     let ms = match (abierto.base_tiempo, frecuencia) {
+                        (_, f) if f > 0 => req * 1000 / f,
                         (Some(tb), _) => tb.calc_time(s.required_ts).map(|t| t.as_millis().max(0) as u64).unwrap_or(objetivo),
-                        (None, f) if f > 0 => req * 1000 / f,
                         _ => objetivo,
                     };
                     aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms (recorte de {recortar} frames)"));
@@ -866,6 +929,7 @@ fn decodificar_en_linea(
         // Se reusa el vector (solo crece si no alcanza: sin asignar en cada paquete)
         muestras.resize(decodificado.samples_interleaved(), 0.0);
         decodificado.copy_to_slice_interleaved(&mut muestras[..]);
+        contar_no_finitas(limpiar_no_finitas(&mut muestras), &mut abierto.no_finitas, metricas, &mut aviso);
         let frames = (muestras.len() / canales) as u64;
         let ns_decodificacion = t_decodificacion.elapsed().as_nanos() as u64;
         metricas.registrar_paquete(ns_decodificacion, frames);
@@ -967,6 +1031,7 @@ fn decodificar_propio(
             formato_avisado = true;
             aviso(codigo::FORMATO_DECODIFICADO, Nivel::Info, formato_muestra.clone());
         }
+        contar_no_finitas(limpiar_no_finitas(&mut muestras), &mut abierto.no_finitas, metricas, &mut aviso);
         let frames = (muestras.len() / canales) as u64;
         metricas.registrar_paquete(ns, frames);
         ventana_frames += frames;

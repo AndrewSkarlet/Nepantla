@@ -92,6 +92,8 @@ pub mod codigo {
     pub const SUBDESBORDAMIENTO_SISTEMA: &str = "SUBDESBORDAMIENTO_SISTEMA";
     pub const BUFER_LLENO: &str = "BUFER_LLENO";
     pub const PAQUETE_DANADO: &str = "PAQUETE_DANADO";
+    /// La pista trae muestras NaN o infinitas (se cambian: NaN → 0, ±infinito → ±1); una vez por pista
+    pub const MUESTRAS_NO_FINITAS: &str = "MUESTRAS_NO_FINITAS";
     pub const DECODIFICADOR_REINICIADO: &str = "DECODIFICADOR_REINICIADO";
     pub const ERROR_DECODIFICADOR: &str = "ERROR_DECODIFICADOR";
     pub const ERROR_LECTURA: &str = "ERROR_LECTURA";

@@ -1096,6 +1096,38 @@ fn sonar(bytes: Vec<u8>, ext: &str, ganancia: Option<PeticionGanancia>) -> (Arc<
     (s, consumido)
 }
 
+/// ReplayGain sube la señal y no se conoce su pico (R128 de Opus, +6 dB y +5 dB más por pasar
+/// de −23 a −18 LUFS, sobre un tono a −0.5 dBFS): sin remuestreo ni EQ el limitador entra, la
+/// lista de conversiones lo dice y ninguna muestra satura, en entero 16, entero 32 y float
+#[test]
+fn rg_positivo_sin_pico_no_satura_en_16_32_ni_float() {
+    let bytes = archivo_rg("r128_positivo.opus");
+    let techo = 10f64.powf(crate::limitador::TECHO_DBFS / 20.0);
+    for (plan, salida) in [(plan_16(), "entero 16"), (plan_mezclador(), "entero 32"), (plan_flotante(), "float")] {
+        let flotante = plan.flotante;
+        let s = con_plan(plan);
+        let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "opus").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(48_000));
+        esperar_fin(&s, h);
+        let consumido = reg.lock().unwrap()[0].consumido.clone();
+        assert!(consumido.len() > 48_000, "{salida}");
+        let pico = if flotante {
+            flotantes(&consumido).iter().fold(0f64, |m, v| m.max(v.abs() as f64))
+        } else {
+            consumido.iter().fold(0f64, |m, v| m.max((*v as f64).abs() / 2_147_483_648.0))
+        };
+        // Bajo la escala completa (en 16 bits el dither suma algún LSB)
+        assert!(pico < techo + 1e-4, "{salida}: pico {pico:.6} ({:.2} dBFS)", 20.0 * pico.log10());
+        let foto = s.foto();
+        let g = &foto["ganancia"];
+        assert!(g["ganancia_db"].as_f64().unwrap() > 10.0, "{salida}: {g}");
+        assert!(g["pico"].is_null(), "{salida}");
+        assert_eq!(foto["remuestreo"]["muestras_saturadas"], 0, "{salida}");
+        assert!(foto["remuestreo"]["muestras_limitadas"].as_u64().unwrap() > 0, "{salida}: el limitador trabajó");
+        let conversiones = foto["origen"]["conversiones"].to_string() + &foto["conversiones"].to_string();
+        assert!(conversiones.contains("Limitador suave") && conversiones.contains("no se conoce su pico"), "{salida}: {conversiones}");
+    }
+}
+
 #[test]
 fn rg_etiquetas_de_album_y_de_pista() {
     let flac = archivo_rg("rg.flac");
@@ -2663,9 +2695,54 @@ fn exactitud_segun_el_formato_de_salida() {
     assert!(e(Some("SIN_SIGNO_8"), Some(8), FORMATO_I16));
     assert!(!e(Some("ENTERO_24"), Some(24), FORMATO_I16));
     assert!(!e(None, None, FORMATO_I16));
-    // Entero de 32: como antes
+    // Entero de 32: solo enteros (0.19.0: float de 32 y lo que entrega un códec con pérdida se
+    // redondean al pasar a entero)
     assert!(e(Some("ENTERO_32"), Some(32), FORMATO_I32));
+    assert!(e(Some("ENTERO_24"), Some(24), FORMATO_I32));
+    assert!(e(None, Some(24), FORMATO_I32));
+    assert!(!e(Some("FLOTANTE_32"), Some(32), FORMATO_I32));
     assert!(!e(Some("FLOTANTE_64"), Some(64), FORMATO_I32));
+    assert!(!e(None, None, FORMATO_I32));
+}
+
+/// 0.19.0 #7: ReplayGain y el downmix cambian la señal: no es bit-perfect y «dsp» los dice
+/// (antes solo miraba el EQ); el limitador también va en «dsp»
+#[test]
+fn replaygain_y_downmix_no_son_bit_perfect_y_van_en_dsp() {
+    let flac = archivo_rg("rg.flac");
+    // Con ReplayGain de pista (−6.2 dB), sin remuestreo
+    let (s, _) = sonar(flac.clone(), "flac", pedir_rg(ModoRg::Pista, None));
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], false, "ReplayGain cambia la señal");
+    assert_eq!(i["dsp"]["activo"], true);
+    assert!(i["dsp"]["modulos"].to_string().contains("ReplayGain"), "{}", i["dsp"]);
+    assert_eq!(s.foto()["dsp"]["activo"], true);
+    // Sin ReplayGain el mismo archivo sí es bit-perfect y sin DSP
+    let (s, _) = sonar(flac.clone(), "flac", None);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], true);
+    assert_eq!(i["dsp"]["activo"], false);
+    // 5.1 → estéreo
+    let cinco1 = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/formatos/cinco1.flac")).unwrap();
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, cinco1, "flac"), Some(48_000));
+    esperar_fin(&s, h);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], false, "el downmix cambia la señal");
+    assert!(i["dsp"]["modulos"].to_string().contains("Downmix"), "{}", i["dsp"]);
+    // El limitador (ReplayGain que sube sin pico conocido)
+    let s = con_plan(plan_mezclador());
+    let (_reg, h) = arrancar(&s, fuente(1, archivo_rg("r128_positivo.opus"), "opus").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(48_000));
+    esperar_fin(&s, h);
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert!(i["dsp"]["modulos"].to_string().contains("Limitador"), "{}", i["dsp"]);
+    // En la transición gapless a una pista con ReplayGain tampoco es bit-perfect
+    let s = sin_remuestreo();
+    s.preparar_siguiente(fuente(2, flac.clone(), "flac").con_ganancia(pedir_rg(ModoRg::Pista, None)));
+    let (_reg, h) = arrancar(&s, fuente(1, flac, "flac").con_ganancia(pedir_rg(ModoRg::Pista, None)), Some(44_100));
+    esperar_fin(&s, h);
+    let t = s.transiciones.lock().unwrap();
+    assert_eq!(t[0]["bit_perfecta"], false, "{}", t[0]);
 }
 
 /// Un archivo de enteros de 32 bits sin procesar ya no es bit-perfect con salida float
@@ -3579,4 +3656,137 @@ fn dsd_abierto_deja_su_diagnostico_en_los_eventos() {
         assert!(e.descripcion.starts_with(&format!("{tasa} · 2 canales · {frames} frames declarados")), "{}", e.descripcion);
         assert!(e.descripcion.contains("abierto en"), "{}", e.descripcion);
     }
+}
+
+// ---------- Frecuencia de salida 8 000–768 000 Hz (0.19.0, punto 3) ----------
+
+/// WAV de 44.1 kHz con otra frecuencia declarada en la cabecera (y su byte rate, si cabe)
+fn wav_que_declara(frecuencia: u32) -> Vec<u8> {
+    let mut v = wav(44_100, 4_000, 3, None);
+    v[24..28].copy_from_slice(&frecuencia.to_le_bytes());
+    v[28..32].copy_from_slice(&frecuencia.saturating_mul(4).to_le_bytes());
+    v
+}
+
+/// El último error de pista que anotó la sesión (código)
+fn error_final(s: &Sesion) -> Option<&'static str> {
+    s.errores_pistas.lock().unwrap().back().map(|e| e.codigo)
+}
+
+/// Un WAV que declara 4 000 000 000 Hz: error claro al abrir (antes pedía un búfer de 32 GB),
+/// sin plan y con un plan que sigue la frecuencia de la pista
+#[test]
+fn wav_de_4_000_000_000_hz_da_frecuencia_no_soportada() {
+    let bytes = wav_que_declara(4_000_000_000);
+    for s in [sin_remuestreo(), con_plan(PlanSalida { frecuencia_pista: true, ..plan_mezclador() })] {
+        let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+        assert_eq!(error_final(&s), Some("FRECUENCIA_NO_SOPORTADA"));
+        assert!(reg.lock().unwrap().is_empty(), "no se abrió ninguna salida");
+        assert_eq!(crate::contratos::categoria_error("FRECUENCIA_NO_SOPORTADA"), "CODEC_NO_SOPORTADO");
+    }
+}
+
+/// Un archivo de 5 kHz sin plan saldría tal cual a 5 kHz: error al abrir la salida, antes de
+/// reservar el búfer. Con el plan (mezclador a 48 kHz) se convierte y suena.
+#[test]
+fn salida_por_debajo_de_8_khz_da_frecuencia_no_soportada() {
+    let bytes = wav_que_declara(5_000);
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+    assert_eq!(error_final(&s), Some("FRECUENCIA_NO_SOPORTADA"));
+    assert!(reg.lock().unwrap().is_empty());
+    let s = con_plan(plan_mezclador());
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
+}
+
+/// Una frecuencia fija imposible en el plan (900 kHz) no reserva nada: la pista va a la del
+/// mezclador, como cuando Android rechaza una frecuencia
+#[test]
+fn frecuencia_fija_fuera_de_rango_va_a_la_del_mezclador() {
+    let s = con_plan(PlanSalida { frecuencia_fija: Some(900_000), ..plan_mezclador() });
+    let (reg, h) = arrancar(&s, fuente(1, wav(44_100, 20_000, 5, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].frecuencia, 48_000);
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FRECUENCIA_SALIDA_DEGRADADA").expect("aviso").datos.clone().unwrap();
+    assert_eq!((d["pedida"].as_u64(), d["entregada"].as_u64()), (Some(900_000), Some(48_000)));
+}
+
+#[test]
+fn rango_de_frecuencias_de_salida() {
+    use crate::salida::plan::frecuencia_soportada;
+    assert!(frecuencia_soportada(8_000) && frecuencia_soportada(768_000) && frecuencia_soportada(44_100));
+    assert!(!frecuencia_soportada(7_999) && !frecuencia_soportada(768_001) && !frecuencia_soportada(4_000_000_000));
+}
+
+// ---------- NaN e infinito (0.19.0, punto 4) ----------
+
+/// WAV float32 estéreo a 48 kHz: tono a 0.5 con 10 NaN, 5 +∞ y 5 −∞ repartidos
+fn wav_float_no_finito() -> (Vec<u8>, u64) {
+    let frames = 24_000usize;
+    let mut m: Vec<f32> = (0..frames * 2).map(|i| 0.5 * (2.0 * std::f32::consts::PI * 997.0 * (i / 2) as f32 / 48_000.0).sin()).collect();
+    for k in 0..10 { m[1_000 + k * 997] = f32::NAN; }
+    for k in 0..5 { m[20_000 + k * 101] = f32::INFINITY; m[30_000 + k * 103] = f32::NEG_INFINITY; }
+    let datos: Vec<u8> = m.iter().flat_map(|x| x.to_le_bytes()).collect();
+    let mut v = b"RIFF".to_vec();
+    v.extend_from_slice(&(36 + datos.len() as u32).to_le_bytes());
+    v.extend_from_slice(b"WAVEfmt ");
+    v.extend_from_slice(&16u32.to_le_bytes());
+    v.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
+    v.extend_from_slice(&2u16.to_le_bytes());
+    v.extend_from_slice(&48_000u32.to_le_bytes());
+    v.extend_from_slice(&(48_000u32 * 8).to_le_bytes());
+    v.extend_from_slice(&8u16.to_le_bytes());
+    v.extend_from_slice(&32u16.to_le_bytes());
+    v.extend_from_slice(b"data");
+    v.extend_from_slice(&(datos.len() as u32).to_le_bytes());
+    v.extend_from_slice(&datos);
+    (v, 20)
+}
+
+/// Al pasar a f64: NaN → 0, ±∞ → ±1; se cuentan y hay un solo MUESTRAS_NO_FINITAS por pista
+#[test]
+fn no_finitas_se_limpian_y_se_cuentan_al_decodificar() {
+    let (bytes, esperadas) = wav_float_no_finito();
+    let mut a = decodificador::abrir(fuente(0, bytes, "wav").lector, "wav").unwrap();
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA));
+    let mut todas = Vec::new();
+    let mut avisos = Vec::new();
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, _) = e { todas.extend_from_slice(x); }
+        true
+    }, |c, _, t| avisos.push((c, t)));
+    assert!(todas.iter().all(|x| x.is_finite()));
+    assert_eq!(todas.iter().filter(|x| **x == 1.0).count(), 5, "+∞ → 1");
+    assert_eq!(todas.iter().filter(|x| **x == -1.0).count(), 5, "−∞ → −1");
+    assert_eq!(m.muestras_no_finitas.load(Relaxed), esperadas);
+    assert_eq!(a.no_finitas, esperadas);
+    assert_eq!(avisos.iter().filter(|(c, _)| *c == "MUESTRAS_NO_FINITAS").count(), 1, "una vez por pista");
+}
+
+/// Por la cadena completa con salida float: ninguna muestra NaN y el RMS de la pista finito
+#[test]
+fn no_finitas_no_llegan_a_la_salida_float_y_el_rms_es_finito() {
+    let (bytes, esperadas) = wav_float_no_finito();
+    let s = con_plan(plan_flotante());
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let consumido = reg.lock().unwrap()[0].consumido.clone();
+    assert!(!consumido.is_empty());
+    assert!(flotantes(&consumido).iter().all(|x| x.is_finite()), "la salida float no lleva NaN ni infinito");
+    let foto = s.foto();
+    let rms = foto["remuestreo"]["rms_dbfs"].as_f64().expect("RMS");
+    assert!(rms.is_finite(), "RMS {rms}");
+    assert_eq!(foto["metricas"]["decodificacion"]["muestras_no_finitas"], esperadas);
+    assert_eq!(codigos(&s).iter().filter(|c| **c == "MUESTRAS_NO_FINITAS").count(), 1);
 }
