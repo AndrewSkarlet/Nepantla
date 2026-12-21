@@ -686,9 +686,10 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSon
                 // Revisión del motor: prioridad baja, se puede cancelar y espera mientras suena
                 // algo pesado (DSD, APE)
                 sesion::bajar_prioridad();
-                ANALISIS_PARAR.store(false, Relaxed);
+                // Su propio número de petición y su indicador (cancelar lo marca si está aquí)
+                let peticion = PeticionAnalisis::nueva();
                 let esperar = || sesion_actual().is_some_and(|s| s.deberia_avanzar() && s.es_pesada());
-                match replaygain::analizar(Box::new(archivo), &extension, &ANALISIS_PARAR, &esperar) {
+                match replaygain::analizar(Box::new(archivo), &extension, &peticion.parar, &esperar) {
                     Ok(r) => serde_json::to_string(&r).unwrap_or_else(|e| error_json("JSON", &e.to_string())),
                     Err(e) => error_json(e.codigo, &e.mensaje),
                 }
@@ -699,12 +700,48 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSon
     })
 }
 
-/// Cancela el análisis de sonoridad en curso (vuelve con ANALISIS_CANCELADO)
-static ANALISIS_PARAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Análisis de sonoridad en curso o en espera: número de petición y su indicador. Antes había un
+/// solo indicador global y cada análisis nuevo lo ponía en false: deshacía la cancelación de los
+/// demás.
+static ANALISIS: Mutex<Vec<(u64, Arc<std::sync::atomic::AtomicBool>)>> = Mutex::new(Vec::new());
+static SIGUIENTE_ANALISIS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// Un análisis registrado: su número y su indicador. Se quita del registro al soltarlo.
+struct PeticionAnalisis {
+    id: u64,
+    parar: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl PeticionAnalisis {
+    fn nueva() -> Self {
+        let parar = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let id = SIGUIENTE_ANALISIS.fetch_add(1, Relaxed);
+        ANALISIS.lock().unwrap_or_else(|p| p.into_inner()).push((id, parar.clone()));
+        Self { id, parar }
+    }
+}
+
+impl Drop for PeticionAnalisis {
+    fn drop(&mut self) {
+        ANALISIS.lock().unwrap_or_else(|p| p.into_inner()).retain(|(id, _)| *id != self.id);
+    }
+}
+
+/// Detiene el análisis que corre y los que esperan (vuelven con ANALISIS_CANCELADO). Uno que
+/// llegue después no queda cancelado. Devuelve cuántos se cancelaron.
+fn cancelar_analisis() -> usize {
+    let lista = ANALISIS.lock().unwrap_or_else(|p| p.into_inner());
+    for (_, parar) in lista.iter() {
+        parar.store(true, Relaxed);
+    }
+    lista.len()
+}
 
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarAnalisis(mut env: EnvUnowned, _yo: JObject) {
-    nativa(&mut env, "nativeCancelarAnalisis", || (), |_| ANALISIS_PARAR.store(true, Relaxed))
+    nativa(&mut env, "nativeCancelarAnalisis", || (), |_| {
+        cancelar_analisis();
+    })
 }
 
 /// Extensiones que Core sabe leer (bloque 5a): JSON [{"extension", "descripcion"}]
@@ -775,6 +812,49 @@ mod pruebas {
 
     /// Las pruebas que tocan ACTUAL (la sesión global) no corren a la vez
     static ACTUAL_PRUEBAS: Mutex<()> = Mutex::new(());
+
+    /// 0.19.0 #9: cancelar detiene el análisis que corre y los que esperan; uno que llega después
+    /// no queda cancelado (antes, al empezar, cada análisis ponía el indicador global en false)
+    #[test]
+    fn cancelar_detiene_el_analisis_que_corre_y_los_que_esperan() {
+        let wav = || {
+            let mut v = b"RIFF".to_vec();
+            let n = 48_000 * 4u32;
+            v.extend_from_slice(&(36 + n).to_le_bytes());
+            v.extend_from_slice(b"WAVEfmt ");
+            for x in [16u32.to_le_bytes().to_vec(), 1u16.to_le_bytes().to_vec(), 2u16.to_le_bytes().to_vec(), 48_000u32.to_le_bytes().to_vec(),
+                (48_000u32 * 4).to_le_bytes().to_vec(), 4u16.to_le_bytes().to_vec(), 16u16.to_le_bytes().to_vec()] { v.extend(x); }
+            v.extend_from_slice(b"data");
+            v.extend_from_slice(&n.to_le_bytes());
+            v.extend((0..n / 2).flat_map(|i| (((i as f64 * 0.06).sin() * 8_000.0) as i16).to_le_bytes()));
+            v
+        };
+        // Dos análisis «en espera» (como mientras suena un DSD): no avanzan hasta que se cancelen
+        let hilos: Vec<_> = (0..2).map(|_| {
+            let bytes = wav();
+            std::thread::spawn(move || {
+                let p = PeticionAnalisis::nueva();
+                replaygain::analizar(Box::new(std::io::Cursor::new(bytes)), "wav", &p.parar, &|| true).map(|_| ()).map_err(|e| e.codigo)
+            })
+        }).collect();
+        // Que los dos estén registrados antes de cancelar
+        let limite = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while ANALISIS.lock().unwrap().len() < 2 && std::time::Instant::now() < limite {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(cancelar_analisis() >= 2);
+        for h in hilos {
+            assert_eq!(h.join().unwrap(), Err("ANALISIS_CANCELADO"));
+        }
+        // El que llega después trabaja normal
+        let p = PeticionAnalisis::nueva();
+        assert!(!p.parar.load(Relaxed));
+        let r = replaygain::analizar(Box::new(std::io::Cursor::new(wav())), "wav", &p.parar, &|| false);
+        assert!(r.is_ok(), "{:?}", r.err().map(|e| e.codigo));
+        let id = p.id;
+        drop(p);
+        assert!(ANALISIS.lock().unwrap().iter().all(|(i, _)| *i != id), "al terminar sale del registro");
+    }
 
     #[test]
     fn validar_pedido_da_los_errores_de_siempre() {
