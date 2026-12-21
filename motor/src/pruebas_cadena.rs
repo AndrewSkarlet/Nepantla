@@ -3658,6 +3658,44 @@ fn dsd_abierto_deja_su_diagnostico_en_los_eventos() {
     }
 }
 
+/// 0.20.0 #3: DSD_ABIERTO dice el modo y la precisión, y el informe trae la sección «dsd» de la
+/// pista que se oye (frecuencia DSD, modo, precisión, ritmo del decodificador, subdesbordamientos).
+/// Un archivo que no es DSD no la tiene.
+#[test]
+fn dsd_modo_y_precision_en_el_evento_y_en_el_informe() {
+    let f = 5_644_800u32;
+    let bytes = crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 0.2, [1_000.0, 1_000.0], 0.4));
+    for (ligero, en_f32, salida, modo, precision) in [(false, false, 352_800u64, "normal", "f64"), (true, true, 176_400, "ligero", "f32"),
+        (true, false, 176_400, "ligero", "f64"), (false, true, 352_800, "normal", "f32")] {
+        let s = sin_remuestreo();
+        let o = crate::dsd::OpcionesDsd { ligero, en_f32 };
+        let (_reg, h) = arrancar(&s, fuente(7, bytes.clone(), "dsf").con_dsd(o), Some(48_000));
+        esperar_fin(&s, h);
+        let eventos = registro().de_sesion(s.id);
+        let e = eventos.iter().find(|e| e.codigo == "DSD_ABIERTO").expect("falta DSD_ABIERTO");
+        let d = e.datos.as_ref().unwrap();
+        assert_eq!(d["modo"], modo);
+        assert_eq!(d["precision"], precision);
+        assert_eq!(d["frecuencia_salida"], salida);
+        assert!(e.descripcion.contains(&format!("modo {modo} · {precision}")), "{}", e.descripcion);
+        let informe = serde_json::to_value(s.informe()).unwrap();
+        let x = &informe["dsd"];
+        assert_eq!(x["tasa"], "DSD128", "{o:?}: {x}");
+        assert_eq!(x["frecuencia_dsd"], f);
+        assert_eq!(x["frecuencia_salida"], salida);
+        assert_eq!(x["modo"], modo);
+        assert_eq!(x["precision"], precision);
+        assert!(x["factor_tiempo_real_promedio"].as_f64().is_some_and(|v| v > 0.0), "{x}");
+        assert!(x["subdesbordamientos_motor"].is_u64(), "{x}");
+        assert!(informe["origen"]["conversion_pcm"].as_str().unwrap().contains(&format!("en {precision}")), "{}", informe["origen"]["conversion_pcm"]);
+    }
+    // Sin DSD no hay sección
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(8, wav(44_100, 4_410, 2, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert!(serde_json::to_value(s.informe()).unwrap().get("dsd").is_none());
+}
+
 // ---------- Frecuencia de salida 8 000–768 000 Hz (0.19.0, punto 3) ----------
 
 /// WAV de 44.1 kHz con otra frecuencia declarada en la cabecera (y su byte rate, si cabe)

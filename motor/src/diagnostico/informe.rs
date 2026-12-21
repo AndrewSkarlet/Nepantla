@@ -37,6 +37,48 @@ pub struct InformeMotor {
     pub eventos: Vec<Evento>,
     pub errores: Vec<ErrorMotor>,
     pub limitaciones: Vec<String>,
+    /// La pista que se oye es DSD (0.20.0): tasa, ajustes de la conversión y cómo va. No sale
+    /// en los demás formatos
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dsd: Option<SeccionDsd>,
+}
+
+/// DSD de la pista que se oye: lo que dejó DSD_ABIERTO más el ritmo del decodificador y los
+/// subdesbordamientos (estos dos son de toda la sesión: con gapless incluyen las otras pistas)
+#[derive(Serialize, Clone, Debug, PartialEq)]
+pub struct SeccionDsd {
+    pub tasa: String,
+    pub frecuencia_dsd: u64,
+    pub frecuencia_salida: u64,
+    /// «normal» o «ligero» (la etapa C diezma ×2)
+    pub modo: String,
+    /// «f64» o «f32» (etapas B y C)
+    pub precision: String,
+    /// Veces tiempo real del decodificador (incluye la conversión DSD → PCM)
+    pub factor_tiempo_real_promedio: Option<f64>,
+    pub factor_tiempo_real_min: Option<f64>,
+    /// Huecos que el callback llenó con silencio porque el búfer estaba vacío
+    pub subdesbordamientos_motor: u64,
+    /// Los que reporta AAudio (None si no se pueden consultar)
+    pub subdesbordamientos_backend: Option<u64>,
+}
+
+impl SeccionDsd {
+    /// De los datos de DSD_ABIERTO y la foto de las métricas
+    pub fn de(abierto: &serde_json::Value, metricas: &FotoMetricas) -> Self {
+        let texto = |k: &str, defecto: &str| abierto[k].as_str().unwrap_or(defecto).to_string();
+        Self {
+            tasa: texto("tasa", "DSD"),
+            frecuencia_dsd: abierto["frecuencia_dsd"].as_u64().unwrap_or(0),
+            frecuencia_salida: abierto["frecuencia_salida"].as_u64().unwrap_or(0),
+            modo: texto("modo", "normal"),
+            precision: texto("precision", "f64"),
+            factor_tiempo_real_promedio: metricas.decodificacion.factor_tiempo_real_promedio,
+            factor_tiempo_real_min: metricas.decodificacion.factor_tiempo_real_min,
+            subdesbordamientos_motor: metricas.salida.subdesbordamientos_motor,
+            subdesbordamientos_backend: metricas.backend.subdesbordamientos.valor,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -124,6 +166,7 @@ mod pruebas {
             eventos: vec![],
             errores: vec![],
             limitaciones: limitaciones_base(),
+            dsd: None,
         };
         let texto = serde_json::to_string(&informe).unwrap();
         let v: serde_json::Value = serde_json::from_str(&texto).unwrap();

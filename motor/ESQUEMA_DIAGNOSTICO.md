@@ -107,3 +107,17 @@ llegan, se ignoran). Lleva `mezclador_hz`, `dispositivo`, `dispositivo_id` y `bi
 Dejan de aparecer los eventos `RUTA_ALTERNA` y `ESPERA_LIBERACION_SALIDA`, y las notas de la salida sobre la
 espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de arriba sobre la ruta directa y
 `calidad_directa` queda como historia.
+
+## Motor 0.20.0: ajustes DSD en el diagnóstico
+
+- **`DSD_ABIERTO`** agrega `modo` (`normal` o `ligero`: la etapa C diezma ×2 y la salida queda a
+  176.4 o 192 kHz) y `precision` (`f64`, o `f32` en las etapas B y C). El texto termina en
+  «· modo M · P». En el modo ligero, `frecuencia_salida`, `frames_total`, `retardo_frames` y
+  `retardo_exacto` van en frames de 176.4 / 192 kHz.
+- **Informe (`informe_motor`)**: sección `dsd`, solo si la pista que se oye es DSD (en los demás
+  formatos no aparece; el esquema sigue en 5 porque es un campo opcional nuevo):
+  `tasa`, `frecuencia_dsd`, `frecuencia_salida`, `modo`, `precision`,
+  `factor_tiempo_real_promedio` y `factor_tiempo_real_min` (veces tiempo real del decodificador,
+  conversión DSD → PCM incluida), `subdesbordamientos_motor` y `subdesbordamientos_backend`
+  (null si AAudio no los da). El ritmo y los subdesbordamientos son de toda la sesión: con gapless
+  incluyen las otras pistas.

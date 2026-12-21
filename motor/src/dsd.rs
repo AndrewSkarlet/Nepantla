@@ -1142,6 +1142,7 @@ pub fn abrir_con(tipo: Tipo, mut fuente: Box<dyn MediaSource>, opciones: Opcione
 fn describir<T: Muestra>((d, salida, razon): (Dsd<T>, u32, u32), cab: &CabeceraDsd, contenedor: &'static str, opciones: OpcionesDsd,
     t: std::time::Instant) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
     let precision = if opciones.en_f32 { "f32 (etapas B y C; A en f64)" } else { "f64" };
+    let (modo, precision_corta) = (if d.ligero { "ligero" } else { "normal" }, if opciones.en_f32 { "f32" } else { "f64" });
     let ligero = if d.ligero { " ×2 (DSD ligero)" } else { "" };
     let etapas = match d.largo_b {
         Some(nb) => format!("A ×{} ({} coef. por tablas de bytes) · B ×2 media banda ({nb}) · C 30/100 kHz ({}){ligero}", d.razon_a, d.largo_a, d.largo_c),
@@ -1162,6 +1163,9 @@ fn describir<T: Muestra>((d, salida, razon): (Dsd<T>, u32, u32), cab: &CabeceraD
         "frecuencia_salida": salida,
         "retardo_frames": retardo_frames,
         "retardo_exacto": (retardo_exacto * 10_000.0).round() / 10_000.0,
+        // Ajustes de la conversión (0.20.0): «normal» / «ligero» y «f64» / «f32»
+        "modo": modo,
+        "precision": precision_corta,
         "ms_cabecera_y_filtros": t.elapsed().as_secs_f64() * 1000.0,
     });
     let desc = Descripcion {

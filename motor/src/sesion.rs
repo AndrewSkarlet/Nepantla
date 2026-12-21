@@ -286,6 +286,8 @@ pub struct Datos {
     pub gapless: Option<serde_json::Value>,
     /// Ecualizador v1 que aplica la cadena (resumen; None antes de abrir la salida)
     pub ecualizador: Option<serde_json::Value>,
+    /// Lo que dejó DSD_ABIERTO de las últimas pistas DSD (token, datos), para el informe
+    pub dsd_pistas: Vec<(u64, serde_json::Value)>,
 }
 
 pub struct Sesion {
@@ -1171,6 +1173,10 @@ impl Sesion {
         let mut limitaciones = informe::limitaciones_base();
         limitaciones.extend(extra);
         let fin = self.fin_ms.load(Relaxed);
+        let metricas = self.metricas.foto(f, fs, self.capacidad());
+        let token = self.token_actual.load(Relaxed);
+        let dsd = self.con_datos(|d| d.dsd_pistas.iter().rev().find(|(t, _)| *t == token).map(|(_, v)| v.clone())).flatten()
+            .map(|v| informe::SeccionDsd::de(&v, &metricas));
         InformeMotor {
             version_esquema: informe::VERSION_ESQUEMA,
             version_motor: env!("CARGO_PKG_VERSION"),
@@ -1188,10 +1194,11 @@ impl Sesion {
             ecualizador,
             bit_perfecta,
             salida,
-            metricas: self.metricas.foto(f, fs, self.capacidad()),
+            metricas,
             eventos: registro().de_sesion(self.id),
             errores,
             limitaciones,
+            dsd,
         }
     }
 }
@@ -1387,9 +1394,19 @@ fn evento_apertura(s: &Sesion, token: u64, a: &Abierto, ms: f64) {
     let Some(mut datos) = a.diagnostico_apertura.clone() else { return };
     datos["archivo"] = json!(a.nombre);
     datos["ms_apertura"] = json!((ms * 10.0).round() / 10.0);
-    let texto = format!("{} · {} canales · {} frames declarados a {:.1} kHz · retardo {} frames ({}) · abierto en {:.1} ms",
+    let texto = format!("{} · {} canales · {} frames declarados a {:.1} kHz · retardo {} frames ({}) · abierto en {:.1} ms · modo {} · {}",
         datos["tasa"].as_str().unwrap_or("DSD"), datos["canales"], datos["frames_total"],
-        datos["frecuencia_salida"].as_f64().unwrap_or(0.0) / 1000.0, datos["retardo_frames"], datos["retardo_exacto"], ms);
+        datos["frecuencia_salida"].as_f64().unwrap_or(0.0) / 1000.0, datos["retardo_frames"], datos["retardo_exacto"], ms,
+        datos["modo"].as_str().unwrap_or("normal"), datos["precision"].as_str().unwrap_or("f64"));
+    // Para la sección «dsd» del informe (las últimas pistas: la que suena y la siguiente)
+    let guardado = datos.clone();
+    s.con_datos(|d| {
+        d.dsd_pistas.retain(|(t, _)| *t != token);
+        d.dsd_pistas.push((token, guardado));
+        if d.dsd_pistas.len() > 4 {
+            d.dsd_pistas.remove(0);
+        }
+    });
     s.evento_pista(token, Modulo::Decodificador, Nivel::Info, codigo::DSD_ABIERTO, texto, Some(datos));
 }
 

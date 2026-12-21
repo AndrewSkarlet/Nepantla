@@ -1019,8 +1019,8 @@ memoria absurda: da un error limpio. Uno cortado suena hasta donde hay datos y a
   - Datos: `archivo` (nombre del archivo; «pista N» si Android no da la ruta del descriptor), `esperados`, `obtenidos`, `faltan` (frames del origen decodificado; en DSD, a 352.8 o 384 kHz) y `ms_faltan`.
   - Avisa aunque falte poco, porque el lector DSD sabe que el archivo se cortó. Un archivo completo nunca lo da (tampoco si solo le falta el relleno del último bloque DSF).
 - **`DSD_ABIERTO`**:
-  - Texto: «DSD64 · 2 canales · N frames declarados a 352.8 kHz · retardo R frames (exacto) · abierto en X ms».
-  - Datos: `tasa` (DSD64…DSD512, o «… (familia de 48 kHz)»), `frecuencia_dsd`, `contenedor`, `canales`, `frames_total` (declarados), `frecuencia_salida`, `retardo_frames`, `retardo_exacto`, `ms_apertura` (toda la apertura), `ms_cabecera_y_filtros` y `archivo`.
+  - Texto: «DSD64 · 2 canales · N frames declarados a 352.8 kHz · retardo R frames (exacto) · abierto en X ms · modo normal · f64».
+  - Datos: `tasa` (DSD64…DSD512, o «… (familia de 48 kHz)»), `frecuencia_dsd`, `contenedor`, `canales`, `frames_total` (declarados), `frecuencia_salida`, `retardo_frames`, `retardo_exacto`, `ms_apertura` (toda la apertura), `ms_cabecera_y_filtros`, `archivo`, `modo` (`normal` / `ligero`) y `precision` (`f64` / `f32`) (0.20.0).
 
 Los tres llegan a la grabación de «Diagnóstico de reproducción» (sección «Eventos») mientras hay
 una grabación activa.
