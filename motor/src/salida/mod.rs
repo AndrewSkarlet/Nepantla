@@ -264,6 +264,27 @@ pub fn preparar_apertura(clave: &ClaveFlujo) {
     let _ = clave;
 }
 
+/// `error_backend` cuando el callback de tiempo real tronó (0.19.0; 1 = desconectado, 2 = otro
+/// error de AAudio)
+pub const ERROR_BACKEND_PANICO: u64 = 3;
+
+/// Corre el cuerpo del callback de tiempo real atrapando un pánico: uno que cruce el
+/// `extern "C"` de AAudio aborta el proceso. Si hay pánico, los `bytes` de `audio` quedan en
+/// silencio (todo ceros: 0 en entero y +0,0 en float) y devuelve true para que se marque el fallo.
+///
+/// # Safety
+/// `audio` debe apuntar a `bytes` bytes escribibles.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) unsafe fn callback_protegido(audio: *mut u8, bytes: usize, cuerpo: impl FnOnce()) -> bool {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(cuerpo)) {
+        Ok(()) => false,
+        Err(_) => {
+            std::ptr::write_bytes(audio, 0, bytes);
+            true
+        }
+    }
+}
+
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
@@ -339,6 +360,34 @@ mod pruebas {
     use super::*;
     use ringbuf::traits::{Producer, Split};
     use ringbuf::HeapRb;
+
+    /// 0.19.0 #12: un pánico en el cuerpo del callback no cruza a AAudio; el búfer queda en
+    /// silencio aunque el cuerpo ya hubiera escrito una parte, y se avisa para marcar el fallo
+    #[test]
+    fn callback_protegido_entrega_silencio_si_hay_panico() {
+        let mut enteros = [7i32; 64];
+        let p = enteros.as_mut_ptr();
+        let fallo = unsafe {
+            callback_protegido(p as *mut u8, 64 * 4, || {
+                *p = 123;
+                panic!("a propósito");
+            })
+        };
+        assert!(fallo);
+        assert!(enteros.iter().all(|&x| x == 0));
+
+        let mut flotantes = [0.5f32; 32];
+        let p = flotantes.as_mut_ptr();
+        assert!(unsafe { callback_protegido(p as *mut u8, 32 * 4, || panic!("a propósito")) });
+        assert!(flotantes.iter().all(|&x| x == 0.0 && x.is_sign_positive()));
+
+        // Sin pánico no toca nada
+        let mut cortos = [3i16; 16];
+        let p = cortos.as_mut_ptr();
+        assert!(!unsafe { callback_protegido(p as *mut u8, 16 * 2, || *p = 9) });
+        assert_eq!(cortos[0], 9);
+        assert!(cortos[1..].iter().all(|&x| x == 3));
+    }
 
     /// Corrección 2: un flujo se reutiliza solo con la misma frecuencia, formato y salida
     #[test]

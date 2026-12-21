@@ -212,6 +212,33 @@ unsafe extern "C" fn al_pedir_datos(
     // SAFETY: AAudio entrega num_frames × canales muestras del formato aceptado (se
     // comprobó al abrir)
     let n = num_frames.max(0) as usize * d.canales;
+    let bytes = n * if d.formato == FORMATO_I16 { 2 } else { 4 };
+    // Un pánico que cruza este `extern "C"` aborta el proceso (0.19.0): se atrapa, se entrega
+    // silencio y se marca el fallo
+    if super::callback_protegido(audio as *mut u8, bytes, || llenar_salida(d, audio, n)) {
+        marcar_panico(d);
+    }
+    0 // AAUDIO_CALLBACK_RESULT_CONTINUE
+}
+
+/// Tras un pánico en el callback: el flujo ya no se reutiliza y la sesión lo reporta
+/// (ERROR_SALIDA). Solo atómicos y try_lock: sigue en tiempo real. El candado puede quedar
+/// envenenado por el pánico; los callbacks siguientes dan silencio (try_lock falla).
+fn marcar_panico(d: &DatosFlujo) {
+    d.fallo.store(true, Relaxed);
+    let guardia = match d.fuente.try_lock() {
+        Ok(g) => Some(g),
+        Err(std::sync::TryLockError::Poisoned(p)) => Some(p.into_inner()),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+    };
+    if let Some(f) = guardia.as_deref().and_then(|f| f.as_ref()) {
+        f.compartido.metricas.errores_salida.fetch_add(1, Relaxed);
+        f.compartido.error_backend.store(super::ERROR_BACKEND_PANICO, Relaxed);
+    }
+}
+
+/// El cuerpo del callback: copia del búfer SPSC al de AAudio
+unsafe fn llenar_salida(d: &DatosFlujo, audio: *mut c_void, n: usize) {
     // try_lock: nunca espera en tiempo real. Ocupado (la sesión cambia la fuente) o
     // estacionado (sin fuente): silencio
     if d.formato == FORMATO_I16 {
@@ -223,7 +250,7 @@ unsafe extern "C" fn al_pedir_datos(
             },
             Err(_) => destino.fill(0),
         }
-        return 0;
+        return;
     }
     if d.formato == FORMATO_FLOTANTE {
         // El búfer lleva los bits del f32 (la sesión ya convirtió): solo se reinterpretan
@@ -235,7 +262,7 @@ unsafe extern "C" fn al_pedir_datos(
             },
             Err(_) => destino.fill(super::F32Crudo(0.0)),
         }
-        return 0;
+        return;
     }
     let destino = std::slice::from_raw_parts_mut(audio as *mut i32, n);
     match d.fuente.try_lock() {
@@ -245,7 +272,6 @@ unsafe extern "C" fn al_pedir_datos(
         },
         Err(_) => destino.fill(0),
     }
-    0 // AAUDIO_CALLBACK_RESULT_CONTINUE
 }
 
 unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_void, error: ffi::aaudio_result_t) {

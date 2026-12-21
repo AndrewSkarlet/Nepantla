@@ -1281,9 +1281,13 @@ impl Vigia {
         }
         let err = m.errores_salida.load(Relaxed);
         if err > self.errores_salida {
-            let desconectado = s.compartido.error_backend.load(Relaxed) == 1;
+            let tipo = s.compartido.error_backend.load(Relaxed);
             s.evento(Modulo::Salida, Nivel::Error, codigo::ERROR_SALIDA,
-                if desconectado { "El dispositivo de salida se desconectó".to_string() } else { "El backend de salida reportó un error".to_string() },
+                match tipo {
+                    1 => "El dispositivo de salida se desconectó".to_string(),
+                    crate::salida::ERROR_BACKEND_PANICO => "El callback de audio falló (pánico atrapado): se entregó silencio".to_string(),
+                    _ => "El backend de salida reportó un error".to_string(),
+                },
                 Some(json!({"total": err})));
             self.errores_salida = err;
         }
