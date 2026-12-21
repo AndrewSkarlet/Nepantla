@@ -312,6 +312,8 @@ pub struct Dsd {
     cuenta: usize,
     /// Silencio con el orden de bits del formato (la misma secuencia en el tiempo)
     silencio: u8,
+    /// Los datos se acabaron antes de lo declarado (archivo cortado): frames_total ya se ajustó
+    truncada: bool,
     /// Para la descripción
     pub largo_a: usize,
     pub largo_b: Option<usize>,
@@ -354,7 +356,7 @@ impl Dsd {
             hilos,
             indice_a: 0,
             siguiente_byte: 0, descartar: retardo, frames_total: bits_canal / p.razon as u64, frames_entregados: 0,
-            retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio,
+            retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio, truncada: false,
             largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
         };
         d.ir_a_byte(0)?;
@@ -371,36 +373,63 @@ impl Dsd {
             .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el DSD: {e}")))
     }
 
-    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal
+    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal.
+    /// Si el archivo se acaba antes de lo declarado, usa solo lo que llegó completo en todos los
+    /// canales y termina ahí (`cortar_en`).
     fn leer(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
         let restantes = self.bytes_canal.saturating_sub(self.siguiente_byte);
         if restantes == 0 {
             return Ok(0);
         }
-        match self.disposicion {
+        let n = match self.disposicion {
             Disposicion::Bloques { bloque } => {
                 // Un grupo de bloques completo (todos los canales); se usa desde el desplazamiento
-                let desde = (self.siguiente_byte % bloque) as usize;
-                self.lectura.resize(bloque as usize * self.canales, 0);
-                leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
-                let n = ((bloque as usize - desde) as u64).min(restantes) as usize;
+                let (bloque, desde) = (bloque as usize, (self.siguiente_byte % bloque) as usize);
+                self.lectura.resize(bloque * self.canales, self.silencio);
+                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                self.lectura[leidos..].fill(self.silencio);
+                let pedidos = ((bloque - desde) as u64).min(restantes) as usize;
+                // Bytes de cada canal que de verdad llegaron (el último canal se corta primero)
+                let llegaron = (0..self.canales)
+                    .map(|c| leidos.saturating_sub(c * bloque).min(bloque).saturating_sub(desde))
+                    .min().unwrap_or(0);
+                let n = pedidos.min(llegaron);
                 for (c, v) in por_canal.iter_mut().enumerate() {
-                    let base = c * bloque as usize + desde;
+                    let base = c * bloque + desde;
                     v.extend_from_slice(&self.lectura[base..base + n]);
                 }
-                self.siguiente_byte += n as u64;
-                Ok(n)
+                if n < pedidos {
+                    self.cortar_en(self.siguiente_byte + n as u64);
+                }
+                n
             }
             Disposicion::Entrelazada => {
-                let n = restantes.min(4096) as usize;
-                self.lectura.resize(n * self.canales, 0);
-                leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let pedidos = restantes.min(4096) as usize;
+                self.lectura.resize(pedidos * self.canales, self.silencio);
+                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                self.lectura[leidos..].fill(self.silencio);
+                // Solo los frames completos (un byte de cada canal)
+                let n = pedidos.min(leidos / self.canales);
                 for (c, v) in por_canal.iter_mut().enumerate() {
-                    v.extend(self.lectura.chunks_exact(self.canales).map(|f| f[c]));
+                    v.extend(self.lectura[..n * self.canales].chunks_exact(self.canales).map(|f| f[c]));
                 }
-                self.siguiente_byte += n as u64;
-                Ok(n)
+                if n < pedidos {
+                    self.cortar_en(self.siguiente_byte + n as u64);
+                }
+                n
             }
+        };
+        self.siguiente_byte += n as u64;
+        Ok(n)
+    }
+
+    /// El archivo se acaba en el byte `byte` de cada canal: lo que queda se entrega hasta ahí
+    /// (con la cola de los filtros vaciada con silencio) y la fuente queda marcada como truncada
+    fn cortar_en(&mut self, byte: u64) {
+        if byte < self.bytes_canal {
+            self.bytes_canal = byte;
+            self.frames_total = self.frames_total.min(byte / self.paso as u64);
+            self.truncada = true;
         }
     }
 
@@ -550,21 +579,19 @@ impl Canal {
     }
 }
 
-fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<()> {
+/// Llena `b` con lo que haya y devuelve cuántos bytes leyó (menos que `b.len()` si el archivo
+/// se acaba). Dsd::leer rellena lo que no se leyó con el silencio del formato (self.silencio).
+fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < b.len() {
         match r.read(&mut b[n..]) {
-            Ok(0) => {
-                // Último bloque más corto: se completa con silencio
-                b[n..].fill(SILENCIO_DSD);
-                return Ok(());
-            }
+            Ok(0) => break,
             Ok(k) => n += k,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
     }
-    Ok(())
+    Ok(n)
 }
 
 /// Frecuencia PCM de salida y razón de diezmado
@@ -592,6 +619,10 @@ pub fn nombre_dsd(frecuencia_dsd: u32) -> String {
 impl FuentePropia for Dsd {
     fn fijar_hilos(&mut self, hilos: usize) {
         self.hilos = hilos.max(1);
+    }
+
+    fn truncada(&self) -> bool {
+        self.truncada
     }
 
     fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {

@@ -54,7 +54,7 @@ fn wav(frecuencia: u32, frames: u32, semilla: i32, frames_declarados: Option<u32
 
 fn fuente(token: u64, bytes: Vec<u8>, extension: &str) -> Fuente {
     let tam = bytes.len() as u64;
-    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None }
+    Fuente { token, lector: Box::new(LectorContado::nuevo(Cursor::new(bytes), Some(tam), Arc::new(Metricas::nuevas()))), extension: extension.into(), ganancia: None, nombre: None }
 }
 
 /// Lo que entrega el decodificador para un archivo (f64 estéreo, antes de cuantizar)
@@ -3514,4 +3514,39 @@ fn la_consola_dice_el_nombre_y_cuando_se_aplica_el_cambio_en_vivo() {
     assert!(en_vivo.iter().any(|m| m.contains("«Jazz» (canción)") && m.contains("aplicado ya")), "{en_vivo:?}");
     // El nombre no cambia el sonido: lo que se aplicó es el perfil de dos bandas
     assert_eq!(s.foto()["ecualizador"]["bandas"], 2);
+}
+
+// ---------- DSD cortado: el aviso de la sesión (0.18.0, punto 4) ----------
+
+/// Un DSD cortado deja ARCHIVO_INCOMPLETO en los eventos con el nombre del archivo y los frames
+/// que faltaron; el mismo archivo completo no lo deja
+#[test]
+fn dsd_cortado_avisa_con_el_nombre_y_lo_que_falto() {
+    let f = 2_822_400;
+    let dsf = crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 0.5, [1_000.0, 1_000.0], 0.4));
+    let dir = std::env::temp_dir().join(format!("nepantla-dsd-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (nombre, bytes, cortado) in [("completo.dsf", dsf.clone(), false), ("cortado a la mitad.dsf", dsf[..dsf.len() / 2].to_vec(), true)] {
+        let ruta = dir.join(nombre);
+        std::fs::write(&ruta, &bytes).unwrap();
+        let s = sin_remuestreo();
+        let fuente = crate::sesion::fuente_de_archivo(&s, std::fs::File::open(&ruta).unwrap(), "dsf".into(), 7);
+        let (_reg, h) = arrancar(&s, fuente, Some(48_000));
+        esperar_fin(&s, h);
+        let eventos = registro().de_sesion(s.id);
+        let aviso = eventos.iter().find(|e| e.codigo == "ARCHIVO_INCOMPLETO");
+        if !cortado {
+            assert!(aviso.is_none(), "un archivo completo no avisa: {:?}", aviso.map(|e| &e.descripcion));
+            continue;
+        }
+        let aviso = aviso.expect("falta ARCHIVO_INCOMPLETO");
+        assert!(aviso.descripcion.contains(nombre), "{}", aviso.descripcion);
+        let datos = aviso.datos.as_ref().unwrap();
+        assert_eq!(datos["archivo"], nombre);
+        assert_eq!(datos["esperados"], 176_400);
+        let faltan = datos["faltan"].as_u64().unwrap();
+        assert!((80_000..96_000).contains(&faltan), "faltaron {faltan}");
+        assert!(aviso.descripcion.contains(&format!("faltaron {faltan}")), "{}", aviso.descripcion);
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }

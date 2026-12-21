@@ -20,6 +20,11 @@ pub trait FuentePropia: Send {
     fn buscar(&mut self, frame: u64) -> Result<u64, String>;
     /// Hilos que puede usar (DSD: un hilo por mitad de los canales). Los demás lo ignoran.
     fn fijar_hilos(&mut self, _hilos: usize) {}
+    /// true si los datos se acabaron antes de lo que declara la cabecera (archivo cortado):
+    /// el decodificador lo informa como ARCHIVO_INCOMPLETO aunque falte poco
+    fn truncada(&self) -> bool {
+        false
+    }
 }
 
 /// Lo que se sabe del archivo al abrirlo

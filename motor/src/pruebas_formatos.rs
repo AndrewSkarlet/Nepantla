@@ -270,6 +270,74 @@ fn dsd128_y_familia_de_48_khz() {
     }
 }
 
+// ---------- DSD cortado (0.18.0, punto 4) ----------
+
+/// Decodifica todo y devuelve los frames y cómo terminó
+fn frames_y_fin(bytes: Vec<u8>, ext: &str) -> (u64, decodificador::FinDecodificacion) {
+    let mut a = abrir_bytes(bytes, ext);
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+    let mut frames = 0u64;
+    let fin = decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        if let Entrega::Audio(x, c) = e {
+            frames += (x.len() / c) as u64;
+        }
+        true
+    }, |_, _, _| {});
+    (frames, fin)
+}
+
+#[test]
+fn dsd_cortado_a_la_mitad_entrega_la_mitad_y_avisa() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 1.0, [1_000.0, 1_000.0], 0.4);
+    for (bytes, ext) in [(crate::dsd::pruebas::dsf(f, &bits), "dsf"), (crate::dsd::pruebas::dff(f, &bits), "dff")] {
+        let total = 352_800u64;
+        // Completo: todo y sin aviso
+        let (frames, fin) = frames_y_fin(bytes.clone(), ext);
+        assert_eq!(frames, total, "{ext}");
+        assert_eq!(fin, decodificador::FinDecodificacion::FinNormal, "{ext}: un archivo completo no avisa");
+        // Cortado a la mitad: cerca de la mitad (DSF: lo que cae en el último grupo de bloques)
+        let mitad = bytes[..bytes.len() / 2].to_vec();
+        let (frames, fin) = frames_y_fin(mitad, ext);
+        let proporcion = frames as f64 / total as f64;
+        assert!((0.48..0.51).contains(&proporcion), "{ext}: {frames} de {total} frames ({proporcion:.4})");
+        assert_eq!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { esperados: total, obtenidos: frames }, "{ext}");
+        // Un corte pequeño (bajo el 0.5 % que tolera el aviso genérico) también avisa: faltan 100
+        // frames. En DSF el último bloque de cada canal trae 544 bytes de datos y el resto es
+        // relleno hasta 4096: cortar solo relleno no es un archivo incompleto
+        let quitar = if ext == "dsf" { 4096 - 544 + 100 } else { 200 };
+        let (frames, fin) = frames_y_fin(bytes[..bytes.len() - quitar].to_vec(), ext);
+        assert_eq!(frames, total - 100, "{ext}");
+        assert_eq!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { esperados: total, obtenidos: frames }, "{ext}");
+        // Quitar solo el relleno del DSF no es un archivo incompleto
+        if ext == "dsf" {
+            let (frames, fin) = frames_y_fin(bytes[..bytes.len() - (4096 - 544)].to_vec(), ext);
+            assert_eq!((frames, fin), (total, decodificador::FinDecodificacion::FinNormal));
+        }
+    }
+}
+
+/// El corte usa el silencio del formato: lo que se entrega antes del corte es idéntico a lo que
+/// se entrega del archivo completo (salvo la cola de los filtros, que se vacía con silencio)
+#[test]
+fn dsd_cortado_entrega_lo_mismo_hasta_el_corte() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.5, [1_000.0, 2_000.0], 0.4);
+    for (bytes, ext) in [(crate::dsd::pruebas::dsf(f, &bits), "dsf"), (crate::dsd::pruebas::dff(f, &bits), "dff")] {
+        let (todo, c) = decodificar(&mut abrir_bytes(bytes.clone(), ext));
+        let mut a = abrir_bytes(bytes[..bytes.len() * 2 / 3].to_vec(), ext);
+        let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+        let mut cortado = Vec::new();
+        decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+            if let Entrega::Audio(x, _) = e { cortado.extend_from_slice(x); }
+            true
+        }, |_, _, _| {});
+        // Lejos del corte (más que el retardo de los filtros) es lo mismo bit a bit
+        let seguro = cortado.len() - 2_000 * c;
+        assert!(cortado[..seguro] == todo[..seguro], "{ext}");
+    }
+}
+
 // ---------- ReplayGain de los formatos nuevos (bloque 5a, paso 5) ----------
 
 fn abrir_rg(nombre: &str) -> Abierto {

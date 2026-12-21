@@ -112,6 +112,8 @@ pub struct Fuente {
     pub extension: String,
     /// Ajustes de ReplayGain y análisis guardado para esta pista (None = sin ReplayGain)
     pub ganancia: Option<crate::replaygain::PeticionGanancia>,
+    /// Nombre del archivo para los avisos (None = no se sabe)
+    pub nombre: Option<String>,
 }
 
 impl Fuente {
@@ -1316,6 +1318,7 @@ pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
     let mut a = decodificador::abrir(fuente.lector, &fuente.extension)?;
     a.peticion_ganancia = fuente.ganancia;
+    a.nombre = fuente.nombre;
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
@@ -1325,7 +1328,28 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
 /// Fuente a partir de un archivo (lectura contada en las métricas de la sesión)
 pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, token: u64) -> Fuente {
     let tamano = archivo.metadata().ok().map(|m| m.len());
-    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None }
+    let nombre = nombre_de_archivo(&archivo);
+    Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre }
+}
+
+/// Nombre del archivo detrás del descriptor (la app solo pasa el descriptor): la ruta que da
+/// /proc/self/fd (en Android, la de /storage para lo que viene de MediaStore). None si no es
+/// un archivo con ruta (una tubería, un descriptor anónimo)
+fn nombre_de_archivo(archivo: &std::fs::File) -> Option<String> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        let ruta = std::fs::read_link(format!("/proc/self/fd/{}", archivo.as_raw_fd())).ok()?;
+        if !ruta.is_absolute() {
+            return None;
+        }
+        ruta.file_name().map(|n| n.to_string_lossy().into_owned())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = archivo;
+        None
+    }
 }
 
 /// Encoder delay / padding tal como los declara el contenedor (nunca inventados)
@@ -2512,10 +2536,13 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             FinDecodificacion::ArchivoIncompleto { esperados, obtenidos } => {
                 // Se reprodujo lo legible: es recuperable y la cadena sigue
                 s.metricas.errores_recuperables.fetch_add(1, Relaxed);
+                let faltan = esperados.saturating_sub(*obtenidos);
+                let archivo = pista.abierto.nombre.clone().unwrap_or_else(|| format!("pista {}", pista.token));
                 s.evento(Modulo::Lector, Nivel::Advertencia, codigo::ARCHIVO_INCOMPLETO,
-                    format!("El archivo declara {esperados} frames pero solo se pudieron leer {obtenidos}: parece truncado"),
-                    Some(json!({"esperados": esperados, "obtenidos": obtenidos})));
-                s.error_de_pista(pista.token, "ARCHIVO_INCOMPLETO", format!("Se reprodujeron {obtenidos} de {esperados} frames"), "DECODIFICACION", Nivel::Advertencia);
+                    format!("{archivo}: declara {esperados} frames pero solo se pudieron leer {obtenidos} (faltaron {faltan}): parece cortado"),
+                    Some(json!({"archivo": archivo, "esperados": esperados, "obtenidos": obtenidos, "faltan": faltan})));
+                s.error_de_pista(pista.token, "ARCHIVO_INCOMPLETO",
+                    format!("{archivo}: se reprodujeron {obtenidos} de {esperados} frames (faltaron {faltan})"), "DECODIFICACION", Nivel::Advertencia);
             }
             FinDecodificacion::ErrorLectura(m) => {
                 s.evento(Modulo::Lector, Nivel::Error, codigo::ERROR_LECTURA, format!("Error al leer el archivo: {m}"), None);
