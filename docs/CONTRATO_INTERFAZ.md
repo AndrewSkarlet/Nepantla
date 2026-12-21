@@ -1110,3 +1110,17 @@ están marcadas `TEMPORAL` y se rediseñan después.
 Nada nuevo por ahora, aparte de las dos filas temporales. Al rediseñarlas: decir que se aplican a la
 siguiente canción, y que «DSD ligero» cambia la frecuencia que muestra la píldora en las pistas
 DSD (176.4 / 192 kHz).
+
+## Correcciones DSD (0.20.0)
+
+Sin códigos ni pantallas nuevas:
+
+- **DFF cortado que llevaba etiquetas después del audio**: suena hasta donde hay datos y avisa
+  `ARCHIVO_INCOMPLETO`. Antes daba `ARCHIVO_CORRUPTO` y se saltaba entero.
+- **Fallo del almacenamiento al abrir un DSD**: `ERROR_LECTURA` (la app reintenta una vez). Antes,
+  `ARCHIVO_CORRUPTO`.
+- **Fallo pasajero al leer mientras suena**: se reintenta y no se nota. Si el almacenamiento se
+  perdió, la pista termina como antes (`ARCHIVO_INCOMPLETO`).
+- **Gapless entre dos DSD de la misma tasa y canales**: continuo también en los filtros de la
+  conversión (discos en vivo). Vale entre DSF y DFF. Si la siguiente se prepara cuando la actual ya
+  se decodificó entera, la actual termina en silencio, como antes.

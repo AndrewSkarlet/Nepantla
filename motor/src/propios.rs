@@ -25,6 +25,13 @@ pub trait FuentePropia: Send {
     fn truncada(&self) -> bool {
         false
     }
+    /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
+    /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
+    fn empalme(&mut self) -> Option<crate::dsd::Empalme> {
+        None
+    }
+    /// DSD, antes de decodificar nada: esta pista sigue a `anterior` sin corte
+    fn seguir_a(&mut self, _anterior: &crate::dsd::Empalme) {}
 }
 
 /// Lo que se sabe del archivo al abrirlo

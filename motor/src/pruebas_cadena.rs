@@ -3744,6 +3744,42 @@ fn dsd_en_la_foto_mientras_suena_y_por_pista() {
     assert!(s.foto()["dsd"].is_null());
 }
 
+/// Gapless entre dos DSD que son un mismo flujo (un disco en vivo): lo que sale por la salida es
+/// idéntico al flujo entero, muestra por muestra. Si la siguiente se cancela, la pista termina
+/// como si no la hubiera habido.
+#[test]
+fn dsd_gapless_es_continuo_muestra_por_muestra() {
+    let f = 2_822_400u32;
+    let bits = crate::dsd::pruebas::senal(f, 3.0, [1_000.0, 997.0], 0.4);
+    // A 2.70025 s: en el pico del seno, donde el corte se notaba más. La primera es más larga
+    // que el búfer: se sigue decodificando mientras se prepara la siguiente
+    let corte = (f as f64 * 2.70025) as usize / 64 * 64;
+    let parte = |r: std::ops::Range<usize>| crate::dsd::pruebas::dsf(f, &[bits[0][r.clone()].to_vec(), bits[1][r].to_vec()]);
+    let (a, b) = (parte(0..corte), parte(corte..bits[0].len()));
+    let correr = |cancelar: bool| {
+        let s = sin_remuestreo();
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "dsf"), Some(48_000));
+        // Como la app: se prepara con la primera ya sonando
+        esperar(|| s.estado() == EstadoPipeline::Reproduciendo, "la primera suena");
+        s.preparar_siguiente(fuente(2, b.clone(), "dsf"));
+        esperar(|| s.foto()["siguiente"]["estado"] == "LISTA", "la siguiente lista");
+        assert_eq!(s.token_decodificando.load(Relaxed), 1, "la primera se sigue decodificando");
+        if cancelar {
+            assert!(s.cancelar_siguiente());
+        }
+        esperar_fin(&s, h);
+        let mut r = reg.lock().unwrap();
+        assert_eq!(r.len(), 1, "una sola salida");
+        std::mem::take(&mut r[0].consumido)
+    };
+    let (junto, cancelada) = std::thread::scope(|x| {
+        let c = x.spawn(|| correr(true));
+        (correr(false), c.join().unwrap())
+    });
+    comparar(&junto, &decodificado(&parte(0..bits[0].len()), "dsf"), "A+B contra el flujo entero");
+    comparar(&cancelada, &decodificado(&a, "dsf"), "A con la siguiente cancelada");
+}
+
 // ---------- Frecuencia de salida 8 000–768 000 Hz (0.19.0, punto 3) ----------
 
 /// WAV de 44.1 kHz con otra frecuencia declarada en la cabecera (y su byte rate, si cabe)

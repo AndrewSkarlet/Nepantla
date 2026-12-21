@@ -86,6 +86,8 @@ pub struct Abierto {
     /// Ritmo del decodificador en esta pista (lectores propios: APE, WavPack y DSD), para el
     /// diagnóstico. Compartido: la sesión lo lee mientras el decodificador trabaja
     pub ritmo: Arc<RitmoPista>,
+    /// DSD: los extremos de la pista, para el gapless (los pone la sesión al abrir)
+    pub empalme: Option<Arc<crate::dsd::Empalme>>,
 }
 
 /// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
@@ -255,7 +257,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(),
+        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None,
     })
 }
 
@@ -322,7 +324,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(),
+        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None,
     })
 }
 

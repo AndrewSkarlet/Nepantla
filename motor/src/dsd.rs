@@ -437,6 +437,37 @@ fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
     }).collect()
 }
 
+/// Los extremos de una pista DSD (0.20.0), para que un gapless entre dos sea continuo. Los filtros
+/// necesitan lo que hay a los dos lados: si cada pista los llena con silencio, en la frontera
+/// quedan ~80 µs a medio nivel, un clic donde la música no está en silencio (discos en vivo).
+/// Son bytes del flujo, así que sirven aunque cambien el contenedor o los ajustes.
+pub struct Empalme {
+    frecuencia: u32,
+    /// Primeros y últimos bytes de cada canal (MSB primero): lo que llena los filtros
+    principio: Vec<Vec<u8>>,
+    final_: Vec<Vec<u8>>,
+    /// Principio de la pista que sigue; lo lee el conversor al vaciar los filtros al final
+    relevo: Relevo,
+}
+
+type Relevo = std::sync::Arc<std::sync::Mutex<Option<Vec<Vec<u8>>>>>;
+
+impl Empalme {
+    /// Misma tasa DSD y mismos canales: el flujo de `otra` puede seguir al de esta
+    fn sirve(&self, otra: &Empalme) -> bool {
+        self.frecuencia == otra.frecuencia && self.principio.len() == otra.principio.len()
+    }
+    /// La pista que sigue ya está lista: esta terminará con su principio
+    pub fn sigue(&self, siguiente: &Empalme) {
+        let principio = self.sirve(siguiente).then(|| siguiente.principio.clone());
+        *self.relevo.lock().unwrap_or_else(|p| p.into_inner()) = principio;
+    }
+    /// Se canceló o cambió la siguiente: esta termina en silencio
+    pub fn sin_siguiente(&self) {
+        *self.relevo.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
 /// Dónde están los bytes de cada canal en el archivo
 #[derive(Clone, Copy, Debug)]
 enum Disposicion {
@@ -484,6 +515,9 @@ pub struct Dsd<T: Muestra = f64> {
     silencio: u8,
     /// Los datos se acabaron antes de lo declarado (archivo cortado): frames_total ya se ajustó
     truncada: bool,
+    frecuencia_dsd: u32,
+    /// Ver Empalme::relevo
+    relevo: Relevo,
     /// DSD ligero: frames_total, descartar y la posición de buscar van en frames ligeros (uno de
     /// cada dos de C); `retardo` y `paso` siguen en frames de C
     ligero: bool,
@@ -543,6 +577,7 @@ impl<T: Muestra> Dsd<T> {
             indice_a: 0,
             siguiente_byte: 0, fuera_de_lugar: false, descartar, frames_total, frames_entregados: 0,
             retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio, truncada: false,
+            frecuencia_dsd, relevo: Default::default(),
             ligero: p.ligero,
             largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
         };
@@ -583,6 +618,42 @@ impl<T: Muestra> Dsd<T> {
             }
         }
         Err(error)
+    }
+
+    /// Frames de C que hay que pasar antes de un punto para que los filtros estén llenos de audio
+    /// real (con margen): al buscar y al seguir a otra pista
+    fn frames_previos(&self) -> u64 {
+        let ventanas = (self.filtros.tablas.len() as u64 * 8).div_ceil(self.paso as u64 * 8)
+            + self.largo_b.map(|n| n as u64).unwrap_or(0).div_ceil(2) + self.largo_c as u64;
+        ventanas + self.retardo + 2
+    }
+
+    /// Bytes entre MSB primero (Empalme) y el orden del formato: en DSF están al revés
+    fn cambiar_orden(&self, canales: &[Vec<u8>]) -> Vec<Vec<u8>> {
+        let lsb = matches!(self.disposicion, Disposicion::Bloques { .. });
+        canales.iter().map(|c| c.iter().map(|b| if lsb { b.reverse_bits() } else { *b }).collect()).collect()
+    }
+
+    /// `n` bytes por canal desde `desde` (MSB primero), sin cambiar el estado: se vuelve al
+    /// principio. None si no están todos (archivo cortado o muy corto) o no se pudieron leer.
+    fn leer_extremo(&mut self, desde: u64, n: usize) -> Option<Vec<Vec<u8>>> {
+        let antes = (self.bytes_canal, self.frames_total, self.truncada);
+        let mut v = vec![Vec::new(); self.canales];
+        let mut bien = self.ir_a_byte(desde).is_ok();
+        while bien && v[0].len() < n {
+            bien = matches!(self.leer(&mut v), Ok(k) if k > 0);
+        }
+        // Un final que falta no se da por visto aquí: el corte se descubre al decodificar
+        (self.bytes_canal, self.frames_total, self.truncada) = antes;
+        // Si no se puede volver, leer_o_reintentar lo intenta otra vez
+        let _ = self.ir_a_byte(0);
+        if !bien {
+            return None;
+        }
+        for c in &mut v {
+            c.truncate(n);
+        }
+        Some(self.cambiar_orden(&v))
     }
 
     /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal.
@@ -852,6 +923,35 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         self.truncada
     }
 
+    fn empalme(&mut self) -> Option<Empalme> {
+        let n = self.frames_previos() * self.paso as u64;
+        let desde = self.bytes_canal.checked_sub(n)?;
+        let principio = self.leer_extremo(0, n as usize)?;
+        let final_ = self.leer_extremo(desde, n as usize)?;
+        Some(Empalme { frecuencia: self.frecuencia_dsd, principio, final_, relevo: self.relevo.clone() })
+    }
+
+    /// Pasa el final de la anterior por los filtros como si fuera lo que hay antes del byte 0. Los
+    /// frames que salen son de la anterior: se tiran junto con el retardo.
+    fn seguir_a(&mut self, anterior: &Empalme) {
+        let previos = self.frames_previos();
+        let n = previos as usize * self.paso;
+        if anterior.frecuencia != self.frecuencia_dsd || anterior.final_.len() != self.canales || anterior.final_[0].len() != n {
+            return;
+        }
+        // La primera entrada de C es la del frame −previos: solo importa su paridad (modo ligero).
+        // La de B es par (2 entradas por frame de C) y la cuenta de A empieza igual
+        for e in &mut self.estados {
+            e.indice_c = previos % 2;
+        }
+        let antes = previos + self.retardo;
+        self.descartar = if self.ligero { antes / 2 } else { antes };
+        let bytes = self.cambiar_orden(&anterior.final_);
+        let mut nada = Vec::new();
+        self.procesar(n, |_| 0..n, &bytes, &mut nada);
+        debug_assert!(nada.is_empty());
+    }
+
     fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
         salida.clear();
         if self.frames_entregados >= self.frames_total {
@@ -881,7 +981,13 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
             self.por_canal = por_canal;
         } else {
             self.por_canal = por_canal;
-            // Fin: el retardo de los filtros se vacía empujando silencio
+            // Fin: el retardo de los filtros se vacía empujando el principio de la pista que sigue
+            // (si es DSD y ya está lista) o silencio
+            let relevo = if self.truncada { None } else { self.relevo.lock().unwrap_or_else(|p| p.into_inner()).clone() };
+            if let Some(r) = relevo {
+                let r = self.cambiar_orden(&r);
+                self.procesar(r[0].len(), |_| 0..r[0].len(), &r, salida);
+            }
             let mut vueltas = 0;
             while self.frames_entregados < self.frames_total && vueltas < 64 {
                 self.procesar(self.paso * 1024, |_| 0..0, &[], salida);
@@ -896,10 +1002,7 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         // En frames de C (el frame ligero k es el 2k de C)
         let destino = if self.ligero { frame * 2 } else { frame };
         // Se arranca antes del destino para llenar las tres etapas con audio real
-        let ventanas = (self.filtros.tablas.len() as u64 * 8).div_ceil(self.paso as u64 * 8)
-            + self.largo_b.map(|n| n as u64).unwrap_or(0).div_ceil(2) + self.largo_c as u64;
-        let previo = ventanas + self.retardo + 2;
-        let desde_frame = destino.saturating_sub(previo);
+        let desde_frame = destino.saturating_sub(self.frames_previos());
         let byte = desde_frame * self.paso as u64;
         let s = self.silencio;
         for e in &mut self.estados {
@@ -1787,6 +1890,96 @@ pub mod pruebas_hostiles {
         let (codigo, t) = abrir_hostil(&archivo, "dff");
         assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
         assert!(t < Duration::from_secs(1), "tardó {t:?}");
+    }
+}
+
+/// Gapless entre pistas DSD (0.20.0)
+#[cfg(test)]
+mod pruebas_empalme {
+    use super::*;
+    use std::io::Cursor;
+
+    type Abierta = (Box<dyn FuentePropia>, Tipo);
+
+    fn pista(f: u32, bits: &[Vec<bool>], r: std::ops::Range<usize>, tipo: Tipo, o: OpcionesDsd) -> Abierta {
+        let c: Vec<Vec<bool>> = bits.iter().map(|b| b[r.clone()].to_vec()).collect();
+        let bytes = if tipo == Tipo::Dsf { super::pruebas::dsf(f, &c) } else { super::pruebas::dff(f, &c) };
+        (abrir_con(tipo, Box::new(Cursor::new(bytes)), o).unwrap().0, tipo)
+    }
+
+    fn todo(f: &mut dyn FuentePropia) -> Vec<f64> {
+        let (mut todo, mut v) = (Vec::new(), Vec::new());
+        while f.siguiente(&mut v).unwrap() {
+            todo.extend_from_slice(&v);
+        }
+        todo
+    }
+
+    /// Un flujo partido en tres pistas suena idéntico, bit a bit, al flujo entero: en las cuatro
+    /// tasas, con cada ajuste y mezclando DSF y DFF. Sin empalme no (es lo que se corrige).
+    #[test]
+    fn pistas_de_un_mismo_flujo_son_continuas() {
+        for f in [2_822_400u32, 5_644_800, 11_289_600, 3_072_000] {
+            let bits = super::pruebas::senal(f, 0.15, [1_000.0, 997.0], 0.4);
+            // Cortes en frames pares de la etapa C, donde la señal no está en silencio
+            let grano = salida_de(f).unwrap().1 as usize * 2;
+            let corte = |s: f64| (f as f64 * s) as usize / grano * grano;
+            let (c1, c2, n) = (corte(0.05025), corte(0.10025), bits[0].len());
+            for ligero in [false, true] {
+                for en_f32 in [false, true] {
+                    let o = OpcionesDsd { ligero, en_f32 };
+                    let entero = todo(&mut *pista(f, &bits, 0..n, Tipo::Dsf, o).0);
+                    let abrir_tres = || [pista(f, &bits, 0..c1, Tipo::Dsf, o), pista(f, &bits, c1..c2, Tipo::Dff, o), pista(f, &bits, c2..n, Tipo::Dsf, o)];
+                    let mut p = abrir_tres();
+                    let e: Vec<Empalme> = p.iter_mut().map(|x| x.0.empalme().expect("extremos")).collect();
+                    for k in 1..3 {
+                        p[k].0.seguir_a(&e[k - 1]);
+                        e[k - 1].sigue(&e[k]);
+                    }
+                    let junto: Vec<f64> = p.iter_mut().flat_map(|x| todo(&mut *x.0)).collect();
+                    assert_eq!(junto.len(), entero.len(), "{} {o:?}", nombre_dsd(f));
+                    assert!(junto == entero, "{} {o:?}: la frontera no es continua", nombre_dsd(f));
+                    let suelto: Vec<f64> = abrir_tres().iter_mut().flat_map(|x| todo(&mut *x.0)).collect();
+                    assert!(suelto != entero, "la prueba no distingue el corte");
+                }
+            }
+        }
+    }
+
+    /// Lo que no se une suena como siempre: leer los extremos no cambia nada, otra tasa no se
+    /// mezcla, una siguiente cancelada no deja rastro y un archivo cortado no tiene extremos
+    #[test]
+    fn sin_pista_compatible_todo_queda_igual() {
+        let (f, o) = (2_822_400u32, OpcionesDsd::default());
+        let bits = super::pruebas::senal(f, 0.05, [1_000.0, 700.0], 0.4);
+        let n = bits[0].len();
+        let otra = super::pruebas::senal(5_644_800, 0.05, [1_000.0, 700.0], 0.4);
+        let sola = todo(&mut *pista(f, &bits, 0..n, Tipo::Dsf, o).0);
+        let mut a = pista(f, &bits, 0..n, Tipo::Dsf, o).0;
+        let ea = a.empalme().unwrap();
+        let eb = pista(5_644_800, &otra, 0..otra[0].len(), Tipo::Dsf, o).0.empalme().unwrap();
+        a.seguir_a(&eb);
+        ea.sigue(&eb);
+        assert!(todo(&mut *a) == sola, "otra tasa DSD");
+        let mut a = pista(f, &bits, 0..n, Tipo::Dsf, o).0;
+        let ea = a.empalme().unwrap();
+        ea.sigue(&pista(f, &bits, 0..n, Tipo::Dff, o).0.empalme().unwrap());
+        ea.sin_siguiente();
+        assert!(todo(&mut *a) == sola, "siguiente cancelada");
+        // Cortado: sin extremos, y el aviso de incompleto sigue saliendo donde se acaban los datos
+        for (bytes, tipo) in [(super::pruebas::dsf(f, &bits), Tipo::Dsf), (super::pruebas::dff(f, &bits), Tipo::Dff)] {
+            let mitad = bytes[..bytes.len() / 2].to_vec();
+            let abrir = || abrir_con(tipo, Box::new(Cursor::new(mitad.clone())), o).unwrap().0;
+            let (mut x, mut y) = (abrir(), abrir());
+            assert!(x.empalme().is_none());
+            assert!(!x.truncada());
+            assert!(todo(&mut *x) == todo(&mut *y) && x.truncada() && y.truncada(), "{tipo:?}");
+        }
+        // Tras volver a buscar en la que ya seguía a otra, manda la búsqueda
+        let mut b = pista(f, &bits, 0..n, Tipo::Dff, o).0;
+        b.seguir_a(&ea);
+        b.buscar(0).unwrap();
+        assert!(todo(&mut *b) == sola);
     }
 }
 

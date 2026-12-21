@@ -332,6 +332,8 @@ pub struct Sesion {
     pub token_decodificando: AtomicU64,
     pub siguiente: Mutex<Siguiente>,
     generacion_siguiente: AtomicU64,
+    /// Extremos de la pista que se decodifica, si es DSD (gapless continuo; ver dsd::Empalme)
+    empalme: Mutex<Option<Arc<crate::dsd::Empalme>>>,
     /// `posicion_frames` donde empieza la pista que se oye (las búsquedas lo ajustan)
     pub base_pista: AtomicI64,
     fronteras: Mutex<VecDeque<Frontera>>,
@@ -479,6 +481,7 @@ impl Sesion {
             token_actual: AtomicU64::new(0),
             token_decodificando: AtomicU64::new(0),
             siguiente: Mutex::new(Siguiente::Ninguna),
+            empalme: Mutex::new(None),
             generacion_siguiente: AtomicU64::new(0),
             base_pista: AtomicI64::new(0),
             fronteras: Mutex::new(VecDeque::new()),
@@ -770,6 +773,8 @@ impl Sesion {
         let generacion = self.generacion_siguiente.fetch_add(1, Relaxed) + 1;
         if let Ok(mut sig) = self.siguiente.lock() {
             *sig = Siguiente::Preparando { token };
+            // Hasta que se abra esta, la que se decodifica no cuenta con ninguna siguiente
+            if let Some(e) = self.empalme_actual() { e.sin_siguiente(); }
         }
         self.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::PREPARACION_PISTA_SIGUIENTE,
             "Preparando la pista siguiente en segundo plano", Some(json!({"token": token, "extension": fuente.extension})));
@@ -779,9 +784,20 @@ impl Sesion {
             bajar_prioridad();
             let t = Instant::now();
             let vigente = || s.generacion_siguiente.load(Relaxed) == generacion && !s.parar.load(Relaxed);
+            // DSD tras DSD: sus filtros siguen con el final de la que se decodifica
+            let anterior = s.empalme_actual();
             // Abre y deja decodificado y remuestreado su primer tramo (bloque 7, punto 2)
             let resultado = catch_unwind(AssertUnwindSafe(|| abrir_fuente(fuente).map(|mut a| {
                 evento_apertura(&s, token, &a, t.elapsed().as_secs_f64() * 1000.0);
+                if let (Some(e), decodificador::Lector::Propio(f)) = (&anterior, &mut a.lector) {
+                    f.seguir_a(e);
+                }
+                // ...y la que se decodifica terminará con el principio de esta. Se avisa ya, sin
+                // esperar al primer tramo: puede estar por terminar. Con el candado, para no
+                // pisar una cancelación
+                if let (Some(e), Some(esta), Ok(_sig)) = (&anterior, &a.empalme, s.siguiente.lock()) {
+                    if vigente() { e.sigue(esta); }
+                }
                 let (previo, m) = preparar_tramo(&s, &mut a, &vigente);
                 (a, previo, m)
             })))
@@ -828,6 +844,7 @@ impl Sesion {
                         format!("No se pudo preparar la pista siguiente: {}", e.mensaje),
                         serde_json::to_value(&ep).ok());
                     s.anotar_error_pista(ep.clone());
+                    if let Some(e) = &anterior { e.sin_siguiente(); }
                     *sig = Siguiente::Fallida(ep);
                     drop(sig);
                     s.despertar();
@@ -841,11 +858,23 @@ impl Sesion {
         }
     }
 
+    fn empalme_actual(&self) -> Option<Arc<crate::dsd::Empalme>> {
+        self.empalme.lock().ok().and_then(|e| e.clone())
+    }
+
+    /// El decodificador empieza con esta pista
+    fn decodifica_a(&self, a: &Abierto) {
+        if let Ok(mut e) = self.empalme.lock() { *e = a.empalme.clone(); }
+    }
+
     /// Cancela la pista siguiente. Devuelve false si el decodificador ya entró en
     /// ella (la app debe reiniciar la sesión para cambiarla).
     pub fn cancelar_siguiente(&self) -> bool {
         self.generacion_siguiente.fetch_add(1, Relaxed);
-        let previa = self.siguiente.lock().map(|mut s| std::mem::replace(&mut *s, Siguiente::Ninguna)).ok();
+        let previa = self.siguiente.lock().map(|mut s| {
+            if let Some(e) = self.empalme_actual() { e.sin_siguiente(); }
+            std::mem::replace(&mut *s, Siguiente::Ninguna)
+        }).ok();
         let token = match previa {
             Some(Siguiente::Preparando { token }) => Some(token),
             Some(Siguiente::Lista(p)) => Some(p.token),
@@ -1383,6 +1412,9 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
     let mut a = decodificador::abrir_con(fuente.lector, &fuente.extension, fuente.dsd)?;
     a.peticion_ganancia = fuente.ganancia;
     a.nombre = fuente.nombre;
+    if let decodificador::Lector::Propio(f) = &mut a.lector {
+        a.empalme = f.empalme().map(Arc::new);
+    }
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
@@ -2628,6 +2660,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
     let abierto = match abrir_fuente(primera) {
         Ok(a) => {
             evento_apertura(&s, token0, &a, t_apertura.elapsed().as_secs_f64() * 1000.0);
+            s.decodifica_a(&a);
             a
         }
         Err(e) => {
@@ -2713,6 +2746,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             }
         };
         let anterior = (pista.token, pista.info.codec.clone(), pista.procesamiento());
+        s.decodifica_a(&sig.abierto);
         s.token_decodificando.store(sig.token, Relaxed);
         if let Some(m) = sig.metricas_preparacion.as_ref() {
             s.metricas.sumar_decodificacion(m);
