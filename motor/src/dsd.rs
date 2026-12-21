@@ -891,8 +891,14 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
     }
 }
 
+/// Error al leer la cabecera. Solo es culpa del archivo si se acaba antes de tiempo o si manda a
+/// una posición imposible; lo demás es del almacenamiento (la app reintenta una vez)
 fn error_lectura(e: std::io::Error) -> ErrorMotor {
-    ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El DSD está dañado o incompleto: {e}"))
+    use std::io::ErrorKind::{InvalidInput, UnexpectedEof};
+    match e.kind() {
+        UnexpectedEof | InvalidInput => ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El DSD está dañado o incompleto: {e}")),
+        _ => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el DSD: {e}")),
+    }
 }
 
 fn u32_le(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
@@ -1750,6 +1756,68 @@ pub mod pruebas_hostiles {
         let (codigo, t) = abrir_hostil(&archivo, "dff");
         assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
         assert!(t < Duration::from_secs(1), "tardó {t:?}");
+    }
+}
+
+/// Fallos del almacenamiento (0.20.0): no son un archivo dañado
+#[cfg(test)]
+mod pruebas_lectura {
+    use super::*;
+    use std::io::{Cursor, ErrorKind, Read};
+
+    /// Lector que falla en la lectura número `en` (contando desde 1), o en todas desde ahí. Con
+    /// `parcial`, antes de fallar entrega solo una parte de lo pedido (como un error a medio bloque)
+    pub struct Tropieza {
+        pub datos: Cursor<Vec<u8>>,
+        pub lecturas: usize,
+        pub en: usize,
+        pub parcial: Option<usize>,
+        pub siempre: bool,
+        pub tipo: ErrorKind,
+    }
+
+    impl Read for Tropieza {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.lecturas += 1;
+            if let (true, Some(n)) = (self.lecturas == self.en, self.parcial) {
+                let n = n.min(b.len());
+                return self.datos.read(&mut b[..n]);
+            }
+            let falla = self.en + self.parcial.is_some() as usize;
+            if self.lecturas == falla || self.siempre && self.lecturas > falla {
+                return Err(self.tipo.into());
+            }
+            self.datos.read(b)
+        }
+    }
+    impl Seek for Tropieza {
+        fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> { self.datos.seek(p) }
+    }
+    impl MediaSource for Tropieza {
+        fn is_seekable(&self) -> bool { true }
+        fn byte_len(&self) -> Option<u64> { Some(self.datos.get_ref().len() as u64) }
+    }
+
+    fn archivos() -> [(Vec<u8>, Tipo); 2] {
+        let f = 2_822_400;
+        let s = super::pruebas::senal(f, 0.5, [1_000.0, 300.0], 0.3);
+        [(super::pruebas::dsf(f, &s), Tipo::Dsf), (super::pruebas::dff(f, &s), Tipo::Dff)]
+    }
+
+    /// En cualquier lectura de la cabecera: el almacenamiento da ERROR_LECTURA (se reintenta); un
+    /// archivo que se acaba, ARCHIVO_CORRUPTO
+    #[test]
+    fn error_de_almacenamiento_en_la_cabecera_no_es_archivo_corrupto() {
+        for (bytes, tipo) in archivos() {
+            for en in 1..=8 {
+                for (error, codigo) in [(ErrorKind::Other, "ERROR_LECTURA"), (ErrorKind::PermissionDenied, "ERROR_LECTURA"), (ErrorKind::UnexpectedEof, "ARCHIVO_CORRUPTO")] {
+                    let l = Tropieza { datos: Cursor::new(bytes.clone()), lecturas: 0, en, parcial: None, siempre: false, tipo: error };
+                    let e = abrir(tipo, Box::new(l)).err().unwrap_or_else(|| panic!("{tipo:?}: la lectura {en} no falló"));
+                    assert_eq!(e.codigo, codigo, "{tipo:?}, lectura {en}, {error:?}");
+                }
+            }
+        }
+        assert_eq!(crate::contratos::categoria_error("ERROR_LECTURA"), "ERROR_LECTURA", "la categoría con la que la app reintenta");
     }
 }
 
