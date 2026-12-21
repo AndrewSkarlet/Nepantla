@@ -344,12 +344,21 @@ fn texto_txxx(m: &[u8]) -> Option<(String, String)> {
     let partes: Vec<String> = match codificacion {
         // ISO-8859-1 o UTF-8: separado por 0
         0 | 3 => cuerpo.split(|&b| b == 0).map(|p| String::from_utf8_lossy(p).to_string()).collect(),
-        // UTF-16 (con o sin BOM): separado por 00 00 alineado
+        // UTF-16, separado por 00 00 alineado. Codificación 2: big endian sin BOM. Codificación 1:
+        // cada cadena trae su BOM (FE FF = big endian, FF FE = little endian); el BOM se quita
         _ => {
-            let unidades: Vec<u16> = cuerpo.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-            unidades.split(|&u| u == 0)
-                .map(|p| String::from_utf16_lossy(p).trim_start_matches('\u{feff}').to_string())
-                .collect()
+            let pares: Vec<[u8; 2]> = cuerpo.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+            pares.split(|p| *p == [0, 0]).map(|cadena| {
+                let (big_endian, texto) = match cadena.first() {
+                    Some([0xFE, 0xFF]) => (true, &cadena[1..]),
+                    Some([0xFF, 0xFE]) => (false, &cadena[1..]),
+                    _ => (codificacion == 2, cadena),
+                };
+                let unidades: Vec<u16> = texto.iter()
+                    .map(|p| if big_endian { u16::from_be_bytes(*p) } else { u16::from_le_bytes(*p) })
+                    .collect();
+                String::from_utf16_lossy(&unidades)
+            }).collect()
         }
     };
     let mut it = partes.into_iter().filter(|p| !p.is_empty());
@@ -897,6 +906,36 @@ mod pruebas {
 
     /// Un archivo cortado se mide hasta donde llega, pero el resultado dice que es parcial (la app
     /// no lo guarda) y cuántos frames había y cuántos se midieron; uno completo no es parcial
+    /// TXXX en UTF-16: codificación 2 (big endian sin BOM), 1 con BOM FE FF (big endian) y 1 con
+    /// BOM FF FE (little endian). El BOM no queda en el texto
+    #[test]
+    fn txxx_en_utf16_big_y_little_endian() {
+        let utf16 = |t: &str, be: bool| -> Vec<u8> { t.encode_utf16().flat_map(|u| if be { u.to_be_bytes() } else { u.to_le_bytes() }).collect() };
+        let marco = |codificacion: u8, bom: &[u8], be: bool| -> Vec<u8> {
+            let mut m = vec![codificacion];
+            for (i, t) in ["REPLAYGAIN_TRACK_GAIN", "-4.00 dB"].iter().enumerate() {
+                m.extend_from_slice(bom);
+                m.extend(utf16(t, be));
+                if i == 0 { m.extend_from_slice(&[0, 0]); }
+            }
+            m
+        };
+        let esperado = Some(("REPLAYGAIN_TRACK_GAIN".to_string(), "-4.00 dB".to_string()));
+        assert_eq!(texto_txxx(&marco(2, &[], true)), esperado, "UTF-16BE (codificación 2)");
+        assert_eq!(texto_txxx(&marco(1, &[0xFE, 0xFF], true)), esperado, "UTF-16 con BOM FE FF");
+        assert_eq!(texto_txxx(&marco(1, &[0xFF, 0xFE], false)), esperado, "UTF-16 con BOM FF FE");
+        // Y entero, desde una etiqueta ID3v2.4
+        let cuerpo = marco(2, &[], true);
+        let mut id3 = b"ID3\x04\x00\x00".to_vec();
+        let total = 10 + cuerpo.len();
+        id3.extend_from_slice(&[0, 0, (total >> 7) as u8 & 0x7f, total as u8 & 0x7f]);
+        id3.extend_from_slice(b"TXXX");
+        id3.extend_from_slice(&[0, 0, (cuerpo.len() >> 7) as u8 & 0x7f, cuerpo.len() as u8 & 0x7f, 0, 0]);
+        id3.extend_from_slice(&cuerpo);
+        let e = de_pares(&txxx_de_id3(&id3), "prueba");
+        assert_eq!(e.pista_db, Some(-4.0));
+    }
+
     #[test]
     fn analisis_de_un_archivo_cortado_es_parcial() {
         let parar = std::sync::atomic::AtomicBool::new(false);
