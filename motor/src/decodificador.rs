@@ -77,6 +77,10 @@ pub struct Abierto {
     pub posicion: u64,
     /// Primer tramo ya decodificado al preparar la pista (bloque 7, punto 2)
     pub preludio: Option<Preludio>,
+    /// Nombre del archivo para los avisos (la ruta del descriptor; None = no se sabe)
+    pub nombre: Option<String>,
+    /// Lo que el lector propio dejó para el diagnóstico de la apertura (DSD_ABIERTO)
+    pub diagnostico_apertura: Option<serde_json::Value>,
 }
 
 /// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
@@ -241,7 +245,7 @@ pub fn abrir(mut fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abiert
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, preludio: None,
+        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None,
     })
 }
 
@@ -307,7 +311,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, preludio: None,
+        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico,
     })
 }
 
@@ -936,7 +940,8 @@ fn decodificar_propio(
             Ok(false) => {
                 let posicion = abierto.posicion;
                 return match declarados {
-                    Some(esperados) if posicion + esperados / 200 < esperados => {
+                    // La fuente sabe que el archivo se cortó (DSD), o faltan más del 0.5 %
+                    Some(esperados) if posicion < esperados && (fuente.truncada() || posicion + esperados / 200 < esperados) => {
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos: posicion }
                     }
                     _ => FinDecodificacion::FinNormal,

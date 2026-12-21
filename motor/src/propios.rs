@@ -20,6 +20,11 @@ pub trait FuentePropia: Send {
     fn buscar(&mut self, frame: u64) -> Result<u64, String>;
     /// Hilos que puede usar (DSD: un hilo por mitad de los canales). Los demás lo ignoran.
     fn fijar_hilos(&mut self, _hilos: usize) {}
+    /// true si los datos se acabaron antes de lo que declara la cabecera (archivo cortado):
+    /// el decodificador lo informa como ARCHIVO_INCOMPLETO aunque falte poco
+    fn truncada(&self) -> bool {
+        false
+    }
 }
 
 /// Lo que se sabe del archivo al abrirlo
@@ -35,6 +40,8 @@ pub struct Descripcion {
     pub duracion_frames: Option<u64>,
     /// Posiciones de los canales (bits de Position, en orden); vacío = por cantidad
     pub posiciones: Vec<u64>,
+    /// Datos de la apertura para el diagnóstico (DSD: tasa, retardo…); None = nada extra
+    pub diagnostico: Option<serde_json::Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,6 +153,7 @@ impl Ape {
             conversion,
             duracion_frames: Some(i.total_samples),
             posiciones: Vec::new(),
+            diagnostico: None,
         };
         let bytes = (i.bytes_per_sample as usize).max(1);
         Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize }), desc))
@@ -378,6 +386,7 @@ impl WavPack {
                 let p = crate::contratos::posiciones_de_mascara(m);
                 if p.len() == canales.max(1) as usize { p } else { Vec::new() }
             },
+            diagnostico: None,
         };
         let escala = 1.0 / (1u64 << (bytes.clamp(1, 4) as u32 * 8 - 1)) as f64;
         Ok((Box::new(WavPack {
@@ -445,7 +454,7 @@ pub mod pruebas {
             let d = Descripcion {
                 contenedor: "PRUEBA", codec: "Prueba lenta", decodificador: "prueba".into(), frecuencia: l.frecuencia,
                 canales: 2, bits: Some(24), formato_muestra: "ENTERO_24".into(), conversion: "prueba".into(),
-                duracion_frames: Some(l.por_paquete as u64 * l.paquetes as u64), posiciones: Vec::new(),
+                duracion_frames: Some(l.por_paquete as u64 * l.paquetes as u64), posiciones: Vec::new(), diagnostico: None,
             };
             Ok((Box::new(l), d))
         }

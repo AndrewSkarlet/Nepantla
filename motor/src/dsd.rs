@@ -81,12 +81,27 @@ pub fn plan(frecuencia_dsd: u32) -> Option<PlanDsd> {
 }
 
 impl PlanDsd {
-    /// Retardo total (fase lineal) en frames de salida
-    pub fn retardo(&self) -> u64 {
-        let a = (self.a.len() - 1) as f64 / 2.0 / self.razon as f64;
-        let b = self.b.as_ref().map(|b| (b.len() - 1) as f64 / 2.0 / 2.0).unwrap_or(0.0);
+    /// Retardo exacto de la cadena (fase lineal), en frames de salida, contando cuándo sale cada
+    /// etapa (no solo el centro de cada filtro):
+    /// - A: su primera salida es en el byte paso_a − 1, con la ventana terminando en el bit
+    ///   8·paso_a − 1: ((NA−1)/2 − (8·paso_a − 1)) bits, entre `razon` bits por frame;
+    /// - B (media banda ×2, solo DSD128 y más): sale con la segunda entrada (índice par):
+    ///   ((NB−1)/2 − 1) muestras intermedias, la mitad en frames de salida;
+    /// - C: (NC−1)/2.
+    ///
+    /// Medido contra la cadena real (un tono de 1 kHz): el residual es exactamente lo que
+    /// quita el redondeo (DSD64 −0.44, DSD128/256/512 ≈ −0.23 frames).
+    pub fn retardo_exacto(&self) -> f64 {
+        let paso_a = (self.razon_a / 8) as f64;
+        let a = ((self.a.len() - 1) as f64 / 2.0 - (8.0 * paso_a - 1.0)) / self.razon as f64;
+        let b = self.b.as_ref().map(|b| ((b.len() - 1) as f64 / 2.0 - 1.0) / 2.0).unwrap_or(0.0);
         let c = (self.c.len() - 1) as f64 / 2.0;
-        (a + b + c).round() as u64
+        a + b + c
+    }
+
+    /// Frames de salida que se descartan al principio: el retardo exacto, redondeado
+    pub fn retardo(&self) -> u64 {
+        self.retardo_exacto().round() as u64
     }
 
     /// Respuesta en dB de toda la cadena a `hz` (sin contar el plegado)
@@ -257,8 +272,17 @@ fn bessel_i0(x: f64) -> f64 {
     }
 }
 
-/// Tablas por byte: tabla[j][b] = Σ_t h[8j+t]·(±1 según el bit del instante t)
+/// Tablas por byte: tabla[j][b] = Σ_t h[8j+t]·(±1 según el bit del instante t), menos lo que
+/// esa misma tabla da para el byte de silencio.
+///
+/// Por qué se resta: el silencio (0x69 con MSB primero; 0x96 con LSB primero, la misma
+/// secuencia en el tiempo) es antisimétrico dentro del byte y h es simétrico con largo múltiplo
+/// de 8, así que Σ_j tabla[j][silencio] = 0 exactamente en aritmética exacta. En f64 los
+/// términos que se cancelan se suman en distinto orden y quedaba un residuo de ~1e-17. Restarlo
+/// tabla por tabla no cambia el filtro (mismos coeficientes, misma respuesta; solo el redondeo,
+/// del orden de 1e-17) y hace que el silencio dé 0.0 exacto en toda la cadena.
 fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
+    let silencio = if lsb_primero { SILENCIO_DSD.reverse_bits() } else { SILENCIO_DSD } as usize;
     h.chunks_exact(8).map(|c| {
         let mut t = [0.0; 256];
         for (b, v) in t.iter_mut().enumerate() {
@@ -266,6 +290,10 @@ fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
                 let bit = if lsb_primero { (b >> i) & 1 } else { (b >> (7 - i)) & 1 };
                 if bit == 1 { c[i] } else { -c[i] }
             }).sum();
+        }
+        let s = t[silencio];
+        for v in t.iter_mut() {
+            *v -= s;
         }
         t
     }).collect()
@@ -312,6 +340,8 @@ pub struct Dsd {
     cuenta: usize,
     /// Silencio con el orden de bits del formato (la misma secuencia en el tiempo)
     silencio: u8,
+    /// Los datos se acabaron antes de lo declarado (archivo cortado): frames_total ya se ajustó
+    truncada: bool,
     /// Para la descripción
     pub largo_a: usize,
     pub largo_b: Option<usize>,
@@ -347,6 +377,9 @@ impl Dsd {
         };
         // Un hilo más (uno por canal) si hay más de un canal y al menos 2 núcleos
         let hilos = if canales > 1 && std::thread::available_parallelism().map(|n| n.get() >= 2).unwrap_or(false) { 2 } else { 1 };
+        if bits_canal / p.razon as u64 == 0 {
+            return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSD sin audio (cero muestras)"));
+        }
         let mut d = Self {
             fuente, datos, disposicion, canales, bytes_canal, paso: (p.razon / 8) as usize, paso_a: (p.razon_a / 8) as usize,
             filtros: Filtros { tablas, b, c },
@@ -354,7 +387,7 @@ impl Dsd {
             hilos,
             indice_a: 0,
             siguiente_byte: 0, descartar: retardo, frames_total: bits_canal / p.razon as u64, frames_entregados: 0,
-            retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio,
+            retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio, truncada: false,
             largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
         };
         d.ir_a_byte(0)?;
@@ -371,36 +404,63 @@ impl Dsd {
             .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el DSD: {e}")))
     }
 
-    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal
+    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal.
+    /// Si el archivo se acaba antes de lo declarado, usa solo lo que llegó completo en todos los
+    /// canales y termina ahí (`cortar_en`).
     fn leer(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
         let restantes = self.bytes_canal.saturating_sub(self.siguiente_byte);
         if restantes == 0 {
             return Ok(0);
         }
-        match self.disposicion {
+        let n = match self.disposicion {
             Disposicion::Bloques { bloque } => {
                 // Un grupo de bloques completo (todos los canales); se usa desde el desplazamiento
-                let desde = (self.siguiente_byte % bloque) as usize;
-                self.lectura.resize(bloque as usize * self.canales, 0);
-                leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
-                let n = ((bloque as usize - desde) as u64).min(restantes) as usize;
+                let (bloque, desde) = (bloque as usize, (self.siguiente_byte % bloque) as usize);
+                self.lectura.resize(bloque * self.canales, self.silencio);
+                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                self.lectura[leidos..].fill(self.silencio);
+                let pedidos = ((bloque - desde) as u64).min(restantes) as usize;
+                // Bytes de cada canal que de verdad llegaron (el último canal se corta primero)
+                let llegaron = (0..self.canales)
+                    .map(|c| leidos.saturating_sub(c * bloque).min(bloque).saturating_sub(desde))
+                    .min().unwrap_or(0);
+                let n = pedidos.min(llegaron);
                 for (c, v) in por_canal.iter_mut().enumerate() {
-                    let base = c * bloque as usize + desde;
+                    let base = c * bloque + desde;
                     v.extend_from_slice(&self.lectura[base..base + n]);
                 }
-                self.siguiente_byte += n as u64;
-                Ok(n)
+                if n < pedidos {
+                    self.cortar_en(self.siguiente_byte + n as u64);
+                }
+                n
             }
             Disposicion::Entrelazada => {
-                let n = restantes.min(4096) as usize;
-                self.lectura.resize(n * self.canales, 0);
-                leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let pedidos = restantes.min(4096) as usize;
+                self.lectura.resize(pedidos * self.canales, self.silencio);
+                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                self.lectura[leidos..].fill(self.silencio);
+                // Solo los frames completos (un byte de cada canal)
+                let n = pedidos.min(leidos / self.canales);
                 for (c, v) in por_canal.iter_mut().enumerate() {
-                    v.extend(self.lectura.chunks_exact(self.canales).map(|f| f[c]));
+                    v.extend(self.lectura[..n * self.canales].chunks_exact(self.canales).map(|f| f[c]));
                 }
-                self.siguiente_byte += n as u64;
-                Ok(n)
+                if n < pedidos {
+                    self.cortar_en(self.siguiente_byte + n as u64);
+                }
+                n
             }
+        };
+        self.siguiente_byte += n as u64;
+        Ok(n)
+    }
+
+    /// El archivo se acaba en el byte `byte` de cada canal: lo que queda se entrega hasta ahí
+    /// (con la cola de los filtros vaciada con silencio) y la fuente queda marcada como truncada
+    fn cortar_en(&mut self, byte: u64) {
+        if byte < self.bytes_canal {
+            self.bytes_canal = byte;
+            self.frames_total = self.frames_total.min(byte / self.paso as u64);
+            self.truncada = true;
         }
     }
 
@@ -550,21 +610,19 @@ impl Canal {
     }
 }
 
-fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<()> {
+/// Llena `b` con lo que haya y devuelve cuántos bytes leyó (menos que `b.len()` si el archivo
+/// se acaba). Dsd::leer rellena lo que no se leyó con el silencio del formato (self.silencio).
+fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < b.len() {
         match r.read(&mut b[n..]) {
-            Ok(0) => {
-                // Último bloque más corto: se completa con silencio
-                b[n..].fill(SILENCIO_DSD);
-                return Ok(());
-            }
+            Ok(0) => break,
             Ok(k) => n += k,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
         }
     }
-    Ok(())
+    Ok(n)
 }
 
 /// Frecuencia PCM de salida y razón de diezmado
@@ -592,6 +650,10 @@ pub fn nombre_dsd(frecuencia_dsd: u32) -> String {
 impl FuentePropia for Dsd {
     fn fijar_hilos(&mut self, hilos: usize) {
         self.hilos = hilos.max(1);
+    }
+
+    fn truncada(&self) -> bool {
+        self.truncada
     }
 
     fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
@@ -688,17 +750,24 @@ pub struct CabeceraDsd {
     pub posiciones: Vec<u64>,
 }
 
+/// Bloque DSF por canal: el estándar usa 4096 bytes; más de 1 MiB no es un DSF real
+pub const MAX_BLOQUE_DSF: u64 = 1 << 20;
+/// Un grupo de bloques (todos los canales) se lee de una vez: como máximo 8 MiB
+pub const MAX_GRUPO_DSF: u64 = 8 << 20;
+
+/// DSF: «DSD » / «fmt » / «data». Tamaños sumados con comprobación y el bloque validado ANTES
+/// de reservar nada para leerlo (Dsd::leer reserva bloque × canales).
 pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), ErrorMotor> {
     f.seek(SeekFrom::Start(0)).map_err(error_lectura)?;
     if &etiqueta(f)? != b"DSD " {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta la cabecera DSD de DSF"));
+        return Err(corrupto("Falta la cabecera DSD de DSF"));
     }
     let tam_dsd = u64_le(f)?;
     let _total = u64_le(f)?;
     let metadatos = u64_le(f)?;
     f.seek(SeekFrom::Start(tam_dsd)).map_err(error_lectura)?;
     if &etiqueta(f)? != b"fmt " {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta el bloque fmt de DSF"));
+        return Err(corrupto("Falta el bloque fmt de DSF"));
     }
     let tam_fmt = u64_le(f)?;
     let _version = u32_le(f)?;
@@ -715,12 +784,27 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
     if bits_muestra != 1 {
         return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", "DSF con bits MSB primero (8 bits por muestra) no soportado"));
     }
-    f.seek(SeekFrom::Start(tam_dsd + tam_fmt)).map_err(error_lectura)?;
-    if &etiqueta(f)? != b"data" {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta el bloque data de DSF"));
+    if canales == 0 || canales > 8 {
+        return Err(corrupto(format!("DSD con {canales} canales")));
     }
-    let _tam_datos = u64_le(f)?;
-    let datos = tam_dsd + tam_fmt + 12;
+    // Antes de cualquier reserva: Dsd::leer pide bloque × canales bytes de una vez
+    if bloque == 0 || bloque > MAX_BLOQUE_DSF || bloque * canales as u64 > MAX_GRUPO_DSF {
+        return Err(corrupto(format!("DSF con un bloque de {bloque} bytes por canal ({canales} canales)")));
+    }
+    let inicio_data = sumar(tam_dsd, tam_fmt)?;
+    f.seek(SeekFrom::Start(inicio_data)).map_err(error_lectura)?;
+    if &etiqueta(f)? != b"data" {
+        return Err(corrupto("Falta el bloque data de DSF"));
+    }
+    // El tamaño de «data» incluye su cabecera de 12 bytes
+    let tam_datos = u64_le(f)?;
+    let datos = sumar(inicio_data, 12)?;
+    // Las muestras declaradas tienen que caber en el bloque data
+    let necesarios = (muestras / 8).checked_mul(canales as u64);
+    if necesarios.is_none_or(|n| n > tam_datos.saturating_sub(12)) {
+        return Err(corrupto(format!(
+            "DSF con {muestras} muestras por canal declaradas, pero su bloque data solo tiene {} bytes", tam_datos.saturating_sub(12))));
+    }
     use crate::contratos::{BL, BR, FC, FL, FR, LFE};
     // Tipos de canal de DSF (especificación de Sony)
     let posiciones = match tipo_canales {
@@ -732,7 +816,7 @@ pub fn cabecera_dsf(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, u64), Error
         _ => Vec::new(),
     };
     let posiciones = if posiciones.len() == canales { posiciones } else { Vec::new() };
-    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque.max(1)))
+    Ok((CabeceraDsd { frecuencia, canales, bits_canal: muestras, datos, metadatos, posiciones }, bloque))
 }
 
 fn u32_be(r: &mut dyn MediaSource) -> Result<u32, ErrorMotor> {
@@ -747,33 +831,72 @@ fn u64_be(r: &mut dyn MediaSource) -> Result<u64, ErrorMotor> {
     Ok(u64::from_be_bytes(b))
 }
 
-/// DSDIFF: FRM8 / PROP (FS, CHNL, CMPR) / DSD (datos). Devuelve también dónde está «ID3 »
+/// Bloques que se recorren como máximo en un DFF (los del nivel superior y los de PROP), como
+/// id3_dff en metadatos.rs: un archivo con más no es un DSDIFF real
+pub const MAX_BLOQUES_DFF: usize = 256;
+
+fn corrupto(texto: impl Into<String>) -> ErrorMotor {
+    ErrorMotor::fatal("ARCHIVO_CORRUPTO", texto)
+}
+
+/// `a + b` sin desbordar: si no cabe en u64, el archivo miente sobre sus tamaños
+fn sumar(a: u64, b: u64) -> Result<u64, ErrorMotor> {
+    a.checked_add(b).ok_or_else(|| corrupto("DSD con un tamaño de bloque imposible (la posición se desborda)"))
+}
+
+/// Posición del bloque que sigue a uno de `tam` bytes en `pos` (cabecera de 12 bytes y relleno
+/// a par). Error si se desborda o si no avanza.
+fn bloque_siguiente(pos: u64, tam: u64) -> Result<u64, ErrorMotor> {
+    let sig = sumar(sumar(sumar(pos, 12)?, tam)?, tam & 1)?;
+    if sig <= pos {
+        return Err(corrupto("DSDIFF con un bloque que no avanza"));
+    }
+    Ok(sig)
+}
+
+/// DSDIFF: FRM8 / PROP (FS, CHNL, CMPR) / DSD (datos). Devuelve también dónde está «ID3 ».
+/// Toda posición se suma con comprobación y se recorren como máximo MAX_BLOQUES_DFF bloques:
+/// un archivo hostil da ARCHIVO_CORRUPTO, nunca un ciclo sin fin ni un desborde.
 pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64, u64)>), ErrorMotor> {
     f.seek(SeekFrom::Start(0)).map_err(error_lectura)?;
     if &etiqueta(f)? != b"FRM8" {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "Falta la cabecera FRM8 de DSDIFF"));
+        return Err(corrupto("Falta la cabecera FRM8 de DSDIFF"));
     }
     let tam_frm = u64_be(f)?;
     if &etiqueta(f)? != b"DSD " {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin tipo DSD"));
+        return Err(corrupto("DSDIFF sin tipo DSD"));
     }
-    let fin = 12 + tam_frm;
+    let fin = sumar(12, tam_frm)?;
     let (mut frecuencia, mut canales, mut datos, mut tam_datos, mut id3) = (0u32, 0usize, 0u64, 0u64, None);
     let mut pos = 16u64;
-    while pos + 12 <= fin {
+    let mut bloques = 0;
+    while sumar(pos, 12)? <= fin {
+        bloques += 1;
+        if bloques > MAX_BLOQUES_DFF {
+            return Err(corrupto(format!("DSDIFF con más de {MAX_BLOQUES_DFF} bloques")));
+        }
         f.seek(SeekFrom::Start(pos)).map_err(error_lectura)?;
         let id = etiqueta(f)?;
         let tam = u64_be(f)?;
-        let contenido = pos + 12;
+        let contenido = sumar(pos, 12)?;
         match &id {
             b"PROP" => {
                 // «SND » y sus sub-bloques
-                let mut p = contenido + 4;
-                while p + 12 <= contenido + tam {
+                let fin_prop = sumar(contenido, tam)?;
+                let mut p = sumar(contenido, 4)?;
+                let mut sub = 0;
+                while sumar(p, 12)? <= fin_prop {
+                    sub += 1;
+                    if sub > MAX_BLOQUES_DFF {
+                        return Err(corrupto(format!("DSDIFF con más de {MAX_BLOQUES_DFF} bloques en PROP")));
+                    }
                     f.seek(SeekFrom::Start(p)).map_err(error_lectura)?;
                     let sid = etiqueta(f)?;
                     let stam = u64_be(f)?;
                     match &sid {
+                        // Un sub-bloque más corto que su valor leería el bloque siguiente
+                        b"FS  " if stam < 4 => return Err(corrupto("DSDIFF con el bloque FS más corto que su valor")),
+                        b"CHNL" if stam < 2 => return Err(corrupto("DSDIFF con el bloque CHNL más corto que su valor")),
                         b"FS  " => frecuencia = u32_be(f)?,
                         b"CHNL" => {
                             let mut b = [0u8; 2];
@@ -785,10 +908,14 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                         }
                         _ => {}
                     }
-                    p += 12 + stam + (stam & 1);
+                    p = bloque_siguiente(p, stam)?;
                 }
             }
             b"DSD " => {
+                // Los datos no pueden pasar del final que declara FRM8
+                if sumar(contenido, tam)? > fin {
+                    return Err(corrupto("DSDIFF con el bloque de datos más largo que el archivo declarado"));
+                }
                 datos = contenido;
                 tam_datos = tam;
             }
@@ -796,16 +923,21 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
             b"ID3 " => id3 = Some((contenido, tam)),
             _ => {}
         }
-        pos = contenido + tam + (tam & 1);
+        pos = bloque_siguiente(pos, tam)?;
     }
-    if frecuencia == 0 || canales == 0 || datos == 0 {
-        return Err(ErrorMotor::fatal("ARCHIVO_CORRUPTO", "DSDIFF sin frecuencia, canales o datos"));
+    if frecuencia == 0 || canales == 0 || datos == 0 || tam_datos == 0 {
+        return Err(corrupto("DSDIFF sin frecuencia, canales o datos"));
     }
-    let bits_canal = tam_datos / canales as u64 * 8;
+    if canales > 8 {
+        return Err(corrupto(format!("DSD con {canales} canales")));
+    }
+    let bits_canal = (tam_datos / canales as u64).checked_mul(8)
+        .ok_or_else(|| corrupto("DSDIFF con un bloque de datos imposible"))?;
     Ok((CabeceraDsd { frecuencia, canales, bits_canal, datos, metadatos: 0, posiciones: Vec::new() }, id3))
 }
 
 pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    let t = std::time::Instant::now();
     let (cab, disposicion, contenedor) = match tipo {
         Tipo::Dsf => {
             let (c, bloque) = cabecera_dsf(&mut *fuente)?;
@@ -822,6 +954,19 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
         None => format!("A ×{} ({} coef. por tablas de bytes) · C 30/100 kHz ({})", d.razon_a, d.largo_a, d.largo_c),
     };
     let frames = d.frames_total;
+    let retardo_exacto = plan(cab.frecuencia).map(|p| p.retardo_exacto()).unwrap_or(0.0);
+    // Para la consola de eventos (DSD_ABIERTO): la sesión agrega el nombre y los ms totales
+    let diagnostico = serde_json::json!({
+        "tasa": nombre_dsd(cab.frecuencia),
+        "frecuencia_dsd": cab.frecuencia,
+        "contenedor": contenedor,
+        "canales": cab.canales,
+        "frames_total": frames,
+        "frecuencia_salida": salida,
+        "retardo_frames": d.retardo,
+        "retardo_exacto": (retardo_exacto * 10_000.0).round() / 10_000.0,
+        "ms_cabecera_y_filtros": t.elapsed().as_secs_f64() * 1000.0,
+    });
     let desc = Descripcion {
         contenedor,
         codec: "DSD",
@@ -835,6 +980,7 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
             cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0),
         duracion_frames: Some(frames),
         posiciones: cab.posiciones.clone(),
+        diagnostico: Some(diagnostico),
     };
     Ok((Box::new(d), desc))
 }
@@ -843,16 +989,66 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
 pub mod pruebas {
     use super::*;
 
-    /// Modulador sigma-delta de 2.º orden (≈85 dB de SNR en 20 kHz a DSD64)
-    pub fn modular(x: &[f64]) -> Vec<bool> {
-        let (mut a, mut b) = (0.0f64, 0.0f64);
-        let mut y = 1.0f64;
-        x.iter().map(|&v| {
-            a += v - y;
-            b += a - y;
-            y = if b >= 0.0 { 1.0 } else { -1.0 };
+    /// NTF del modulador de pruebas, de dsd-revision/pruebas/ntf.txt: numerador y denominador
+    /// en potencias de z⁻¹ (primera y segunda línea). 5.º orden, cinco ceros en DC, |NTF| ≤ 1.5
+    pub fn ntf() -> ([f64; 6], [f64; 6]) {
+        const TEXTO: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../dsd-revision/pruebas/ntf.txt"));
+        let mut lineas = TEXTO.lines().filter(|l| !l.trim().is_empty()).map(|l| {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().expect("ntf.txt: coeficiente inválido")).collect();
+            <[f64; 6]>::try_from(v).expect("ntf.txt: se esperaban 6 coeficientes por línea")
+        });
+        let (num, den) = (lineas.next().expect("ntf.txt: falta el numerador"), lineas.next().expect("ntf.txt: falta el denominador"));
+        assert!(num[0] == 1.0 && den[0] == 1.0, "ntf.txt: la NTF debe empezar en 1 (causal)");
+        (num, den)
+    }
+
+    /// Si la entrada del cuantizador pasa de esto, el lazo se sobrecargó: se reinician los
+    /// estados (a 0 dB SACD llega a ≈1.3 y no se reinicia nunca)
+    pub const LIMITE_SOBRECARGA: f64 = 2.0;
+
+    /// Lo que pasó dentro del modulador (para comprobar que es estable)
+    #[derive(Debug, Default)]
+    pub struct EstadoModulador {
+        /// Mayor |entrada del cuantizador|
+        pub maximo: f64,
+        /// Veces que se reiniciaron los estados por sobrecarga
+        pub reinicios: usize,
+    }
+
+    /// Modulador sigma-delta de 5.º orden con realimentación del error: Y = X + NTF·E, con la NTF
+    /// de ntf.txt. La salida del cuantizador es ±1 y E = Y − V; el filtro del lazo es NTF − 1,
+    /// que no tiene término en z⁰. Estable hasta 0 dB SACD (amplitud 0.5); más arriba un lazo de
+    /// 1 bit de orden alto diverge, y la protección contra sobrecarga reinicia sus estados.
+    pub fn modular_con_estado(x: &[f64]) -> (Vec<bool>, EstadoModulador) {
+        let (num, den) = ntf();
+        let c: [f64; 6] = std::array::from_fn(|k| num[k] - den[k]);
+        // e[k] = E[n−1−k], w[k] = W[n−1−k] (W = (NTF − 1)·E)
+        let (mut e, mut w) = ([0.0f64; 5], [0.0f64; 5]);
+        let mut estado = EstadoModulador::default();
+        let bits = x.iter().map(|&xn| {
+            let mut wn: f64 = (0..5).map(|k| c[k + 1] * e[k] - den[k + 1] * w[k]).sum();
+            let mut v = xn + wn;
+            if !(v.abs() <= LIMITE_SOBRECARGA) {
+                e = [0.0; 5];
+                w = [0.0; 5];
+                wn = 0.0;
+                v = xn;
+                estado.reinicios += 1;
+            }
+            estado.maximo = estado.maximo.max(v.abs());
+            let y = if v >= 0.0 { 1.0 } else { -1.0 };
+            e.rotate_right(1);
+            e[0] = y - v;
+            w.rotate_right(1);
+            w[0] = wn;
             y > 0.0
-        }).collect()
+        }).collect();
+        (bits, estado)
+    }
+
+    /// Modulador de 5.º orden de las pruebas (ver modular_con_estado)
+    pub fn modular(x: &[f64]) -> Vec<bool> {
+        modular_con_estado(x).0
     }
 
     /// Bits por canal → bytes con el orden de bits del formato
@@ -1140,5 +1336,241 @@ mod perfil {
             println!("{nombre}: un canal {:.1}× · A {:.0}% · B {:.0}% · C {:.0}% (A {} coef/{} tablas, B {:?}, C {})",
                 segundos / tot, ta / tot * 100.0, tb / tot * 100.0, tc / tot * 100.0, p.a.len(), filtros.tablas.len(), p.b.as_ref().map(|b| b.len()), p.c.len());
         }
+    }
+}
+
+/// Archivos DSD hostiles: error limpio (ARCHIVO_CORRUPTO o el que toque), sin pánico, sin ciclos
+/// sin fin y sin reservar memoria absurda
+#[cfg(test)]
+pub mod pruebas_hostiles {
+    use std::time::{Duration, Instant};
+
+    /// Abre como lo hace la sesión (ReplayGain + lector propio) y, si abre, lee el primer tramo
+    /// (ahí se reserva el búfer de lectura); también como la biblioteca (metadatos).
+    /// Devuelve el código de error de la apertura y lo que tardó todo.
+    pub fn abrir_hostil(bytes: &[u8], ext: &str) -> (Option<&'static str>, Duration) {
+        let t = Instant::now();
+        let r = crate::decodificador::abrir(crate::pruebas_formatos::lector(bytes.to_vec()), ext);
+        let codigo = match r {
+            Ok(mut a) => {
+                if let crate::decodificador::Lector::Propio(f) = &mut a.lector {
+                    let _ = f.siguiente(&mut Vec::new());
+                }
+                None
+            }
+            Err(e) => Some(e.codigo),
+        };
+        let _ = crate::metadatos::leer(crate::pruebas_formatos::lector(bytes.to_vec()), ext);
+        (codigo, t.elapsed())
+    }
+
+    /// Bloque DSDIFF: id, tamaño declarado y contenido
+    pub fn bloque_dff(id: &[u8; 4], tam: u64, contenido: &[u8]) -> Vec<u8> {
+        let mut v = id.to_vec();
+        v.extend_from_slice(&tam.to_be_bytes());
+        v.extend_from_slice(contenido);
+        v
+    }
+
+    /// FRM8 con `cuerpo`; `tam_frm` = el tamaño declarado (None = el real)
+    pub fn frm8(cuerpo: &[u8], tam_frm: Option<u64>) -> Vec<u8> {
+        let mut v = b"FRM8".to_vec();
+        v.extend_from_slice(&tam_frm.unwrap_or(4 + cuerpo.len() as u64).to_be_bytes());
+        v.extend_from_slice(b"DSD ");
+        v.extend_from_slice(cuerpo);
+        v
+    }
+
+    /// PROP con FS (tamaño `tam_fs`), CHNL con `canales` y CMPR «DSD »; `extra` = sub-bloques de más
+    pub fn prop(frecuencia: u32, canales: u16, tam_fs: u64, extra: &[u8]) -> Vec<u8> {
+        let mut p = b"SND ".to_vec();
+        p.extend(bloque_dff(b"FS  ", tam_fs, &frecuencia.to_be_bytes()));
+        let mut chnl = canales.to_be_bytes().to_vec();
+        chnl.extend((0..canales).flat_map(|_| *b"C   "));
+        p.extend(bloque_dff(b"CHNL", chnl.len() as u64, &chnl));
+        let mut cmpr = b"DSD ".to_vec();
+        cmpr.push(14);
+        cmpr.extend_from_slice(b"not compressed");
+        cmpr.push(0);
+        p.extend(bloque_dff(b"CMPR", cmpr.len() as u64, &cmpr));
+        p.extend_from_slice(extra);
+        p
+    }
+
+    /// DFF con PROP `prop_`, bloques `antes` de los datos y `datos` (tamaño declarado `tam_datos`,
+    /// None = el real); `tam_frm` = el tamaño FRM8 declarado (None = el real)
+    pub fn dff_con(prop_: Vec<u8>, antes: &[u8], datos: &[u8], tam_datos: Option<u64>, tam_frm: Option<u64>) -> Vec<u8> {
+        let mut cuerpo = bloque_dff(b"FVER", 4, &0x0105_0000u32.to_be_bytes());
+        cuerpo.extend(bloque_dff(b"PROP", prop_.len() as u64, &prop_));
+        cuerpo.extend_from_slice(antes);
+        cuerpo.extend(bloque_dff(b"DSD ", tam_datos.unwrap_or(datos.len() as u64), datos));
+        frm8(&cuerpo, tam_frm)
+    }
+
+    /// Todos los archivos hostiles de la lista: error limpio (el código esperado), sin pánico, en
+    /// menos de un segundo y sin reservar más de 16 MiB. Por el camino de la sesión (y leyendo el
+    /// primer tramo si abre) y por el de la biblioteca (metadatos).
+    #[test]
+    fn archivos_hostiles_dsf_y_dff_dan_error_limpio() {
+        use super::pruebas_dsf::{dsf_con, BLOQUE, CANALES, MUESTRAS, TAM_DATA};
+        const C: &str = "ARCHIVO_CORRUPTO";
+        let le32 = |v: u32| v.to_le_bytes().to_vec();
+        let le64 = |v: u64| v.to_le_bytes().to_vec();
+        let dsf_valido = dsf_con(&[]);
+        let datos = vec![0x69u8; 2 * 4096];
+        let f = 2_822_400;
+        let dff_valido = dff_con(prop(f, 2, 4, &[]), &[], &datos, None, None);
+        let muchos: Vec<u8> = (0..300).flat_map(|_| bloque_dff(b"XTRA", 0, &[])).collect();
+        let sub_muchos: Vec<u8> = (0..300).flat_map(|_| bloque_dff(b"XTRA", 0, &[])).collect();
+        let casos: Vec<(&str, Vec<u8>, &str, &str)> = vec![
+            // DSF
+            ("DSF cabecera truncada a la mitad", dsf_valido[..60].to_vec(), "dsf", C),
+            ("DSF tam_dsd + tam_fmt se desborda", dsf_con(&[(32, le64(u64::MAX - 10))]), "dsf", C),
+            ("DSF muestras × canales se desborda", dsf_con(&[(MUESTRAS, le64(u64::MAX))]), "dsf", C),
+            ("DSF bloque de longitud cero", dsf_con(&[(BLOQUE, le32(0))]), "dsf", C),
+            ("DSF sin muestras", dsf_con(&[(MUESTRAS, le64(0))]), "dsf", C),
+            ("DSF 0 canales", dsf_con(&[(CANALES, le32(0))]), "dsf", C),
+            ("DSF 9 canales", dsf_con(&[(CANALES, le32(9))]), "dsf", C),
+            ("DSF bloque de 512 MB con 8 canales", dsf_con(&[(CANALES, le32(8)), (BLOQUE, le32(512 << 20))]), "dsf", C),
+            ("DSF data más corto que lo declarado", dsf_con(&[(TAM_DATA, le64(112))]), "dsf", C),
+            // DFF
+            ("DFF cabecera truncada a la mitad", dff_valido[..40].to_vec(), "dff", C),
+            ("DFF FRM8 de tamaño u64::MAX (12 + tamaño se desborda)", dff_con(prop(f, 2, 4, &[]), &[], &datos, None, Some(u64::MAX)), "dff", C),
+            ("DFF bloque de u64::MAX − 11", dff_con(prop(f, 2, 4, &[]), &bloque_dff(b"XTRA", u64::MAX - 11, &[]), &datos, None, None), "dff", C),
+            ("DFF bloque de datos de longitud cero", dff_con(prop(f, 2, 4, &[]), &[], &[], None, None), "dff", C),
+            ("DFF FS de longitud cero", dff_con(prop(f, 2, 0, &[]), &[], &datos, None, None), "dff", C),
+            ("DFF 0 canales", dff_con(prop(f, 0, 4, &[]), &[], &datos, None, None), "dff", C),
+            ("DFF 9 canales", dff_con(prop(f, 9, 4, &[]), &[], &vec![0x69; 9 * 4096], None, None), "dff", C),
+            ("DFF datos más largos que el FRM8 declarado", dff_con(prop(f, 2, 4, &[]), &[], &datos, Some(1 << 40), None), "dff", C),
+            ("DFF más de 256 bloques", dff_con(prop(f, 2, 4, &[]), &muchos, &datos, None, None), "dff", C),
+            ("DFF más de 256 bloques en PROP", dff_con(prop(f, 2, 4, &sub_muchos), &[], &datos, None, None), "dff", C),
+            ("DFF ciclo de PROP que no avanza (u64::MAX − 11)", dff_con(prop(f, 2, 4, &bloque_dff(b"XTRA", u64::MAX - 11, &[])), &[], &datos, None, None), "dff", C),
+        ];
+        // Los archivos de referencia abren bien
+        assert_eq!(abrir_hostil(&dsf_valido, "dsf").0, None, "DSF válido");
+        assert_eq!(abrir_hostil(&dff_valido, "dff").0, None, "DFF válido");
+        for (nombre, bytes, ext, esperado) in casos {
+            let r = std::panic::catch_unwind(|| crate::memoria_pruebas::mayor_reserva(|| abrir_hostil(&bytes, ext)));
+            let ((codigo, t), mayor) = r.unwrap_or_else(|_| panic!("{nombre}: PÁNICO (tiene que ser un error limpio)"));
+            assert_eq!(codigo, Some(esperado), "{nombre}");
+            assert!(t < Duration::from_secs(1), "{nombre}: tardó {t:?}");
+            assert!(mayor < 16 << 20, "{nombre}: reservó {mayor} bytes");
+        }
+    }
+
+    /// Revisa los DSF/DFF de una carpeta como los abre la app (para los archivos que genera
+    /// tools/dsd-archivos-prueba): NEPANTLA_DSD_DIR=carpeta cargo test --release revisar_carpeta_dsd -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn revisar_carpeta_dsd() {
+        let Ok(dir) = std::env::var("NEPANTLA_DSD_DIR") else {
+            println!("Falta NEPANTLA_DSD_DIR=carpeta con los .dsf/.dff");
+            return;
+        };
+        let mut rutas: Vec<_> = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("dsf") || e.eq_ignore_ascii_case("dff")))
+            .collect();
+        rutas.sort();
+        for ruta in rutas {
+            let ext = ruta.extension().unwrap().to_string_lossy().to_lowercase();
+            let bytes = std::fs::read(&ruta).unwrap();
+            let t = Instant::now();
+            let r = std::panic::catch_unwind(|| {
+                match crate::decodificador::abrir(crate::pruebas_formatos::lector(bytes.clone()), &ext) {
+                    Err(e) => format!("ERROR {}: {}", e.codigo, e.mensaje),
+                    Ok(mut a) => {
+                        let declarados = a.info.duracion_frames;
+                        let (m, parar, buscar) = (crate::diagnostico::metricas::Metricas::nuevas(),
+                            std::sync::atomic::AtomicBool::new(false), std::sync::atomic::AtomicU64::new(crate::decodificador::SIN_BUSQUEDA));
+                        let mut frames = 0u64;
+                        let fin = crate::decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+                            if let crate::decodificador::Entrega::Audio(x, c) = e { frames += (x.len() / c) as u64; }
+                            true
+                        }, |_, _, _| {});
+                        format!("abre ({}) · {frames} de {declarados:?} frames · fin {} · {}", a.info.formato_muestra.unwrap_or_default(), fin.codigo(),
+                            a.diagnostico_apertura.map(|d| d.to_string()).unwrap_or_default())
+                    }
+                }
+            });
+            let texto = r.unwrap_or_else(|_| "PÁNICO".into());
+            println!("{:<55} {:>7.1} ms  {texto}", ruta.file_name().unwrap().to_string_lossy(), t.elapsed().as_secs_f64() * 1000.0);
+        }
+    }
+
+    #[test]
+    fn dff_de_1_kb_con_un_bloque_de_u64_max_menos_11_se_rechaza_en_menos_de_un_segundo() {
+        // 16 + 12 + (u64::MAX − 11) se desborda: antes, en release, la posición daba la vuelta
+        // y volvía a 16 (ciclo sin fin); en debug, pánico
+        let mut cuerpo = bloque_dff(b"FVER", u64::MAX - 11, &[0; 4]);
+        cuerpo.resize(1024 - 16, 0);
+        let archivo = frm8(&cuerpo, Some(1024 - 12));
+        assert_eq!(archivo.len(), 1024);
+        let (codigo, t) = abrir_hostil(&archivo, "dff");
+        assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
+        assert!(t < Duration::from_secs(1), "tardó {t:?}");
+    }
+}
+
+#[cfg(test)]
+mod pruebas_dsf {
+    use super::pruebas_hostiles::abrir_hostil;
+
+    /// DSF corto (DSD64, 2 canales, 1/64 s, bloques de 4096) con lo que se quiera cambiar en la
+    /// cabecera: (desplazamiento, bytes)
+    pub fn dsf_con(cambios: &[(usize, Vec<u8>)]) -> Vec<u8> {
+        let bits = [vec![false; 2_822_400 / 64], vec![true; 2_822_400 / 64]];
+        let mut v = super::pruebas::dsf(2_822_400, &bits);
+        for (pos, b) in cambios {
+            v[*pos..pos + b.len()].copy_from_slice(b);
+        }
+        v
+    }
+
+    // Desplazamientos en la cabecera DSF de las pruebas (28 «DSD » + 52 «fmt » + «data»)
+    pub const CANALES: usize = 28 + 24;
+    pub const MUESTRAS: usize = 28 + 36;
+    pub const BLOQUE: usize = 28 + 44;
+    pub const TAM_DATA: usize = 80 + 4;
+
+    #[test]
+    fn bloque_de_512_mb_con_8_canales_da_error_sin_reservar_memoria() {
+        let archivo = dsf_con(&[(CANALES, 8u32.to_le_bytes().to_vec()), (BLOQUE, (512u32 << 20).to_le_bytes().to_vec())]);
+        let ((codigo, _), mayor) = crate::memoria_pruebas::mayor_reserva(|| abrir_hostil(&archivo, "dsf"));
+        assert_eq!(codigo, Some("ARCHIVO_CORRUPTO"));
+        // Antes se reservaban 4 GiB (512 MB × 8) para leer el primer grupo de bloques
+        assert!(mayor < 16 << 20, "reservó {mayor} bytes");
+    }
+
+    #[test]
+    fn bloque_cero_mayor_de_1_mib_o_grupo_mayor_de_8_mib() {
+        for (bloque, canales) in [(0u32, 2u32), ((1 << 20) + 1, 2), (1 << 20, 8)] {
+            let archivo = dsf_con(&[(CANALES, canales.to_le_bytes().to_vec()), (BLOQUE, bloque.to_le_bytes().to_vec())]);
+            assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"), "bloque {bloque}, {canales} canales");
+        }
+        // 1 MiB × 8 canales = 8 MiB: el límite justo
+        let justo = dsf_con(&[(BLOQUE, (1u32 << 20).to_le_bytes().to_vec())]);
+        assert_ne!(abrir_hostil(&justo, "dsf").0, Some("ARCHIVO_CORRUPTO"), "1 MiB por canal, 2 canales");
+    }
+
+    #[test]
+    fn muestras_que_no_caben_en_el_bloque_data() {
+        // El doble de muestras de las que hay en «data»
+        let archivo = dsf_con(&[(MUESTRAS, (2 * 2_822_400u64 / 64 * 2).to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+        // Muestras que se desbordan al multiplicar por los canales
+        let archivo = dsf_con(&[(MUESTRAS, u64::MAX.to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+        // Bloque data más corto que lo declarado (100 bytes de datos)
+        let archivo = dsf_con(&[(TAM_DATA, 112u64.to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
+        // El archivo bien hecho abre
+        assert_eq!(abrir_hostil(&dsf_con(&[]), "dsf").0, None);
+    }
+
+    #[test]
+    fn tam_dsd_mas_tam_fmt_que_se_desborda() {
+        // tam_fmt (desplazamiento 32): 28 + (u64::MAX − 10) no cabe en u64
+        let archivo = dsf_con(&[(32, (u64::MAX - 10).to_le_bytes().to_vec())]);
+        assert_eq!(abrir_hostil(&archivo, "dsf").0, Some("ARCHIVO_CORRUPTO"));
     }
 }
