@@ -558,6 +558,12 @@ pub struct ResultadoAnalisis {
     pub duracion_ms: u64,
     pub ms_analisis: u64,
     pub version: u32,
+    /// El archivo se acabó antes de lo que declara (cortado): la medida es solo de lo que se pudo
+    /// leer. La app no la guarda en su base
+    pub parcial: bool,
+    /// Frames que declara el archivo (None si no los declara) y los que se midieron
+    pub frames_esperados: Option<u64>,
+    pub frames_obtenidos: u64,
 }
 
 /// Decodifica el archivo completo (el mismo decodificador del motor, en f64) y mide su
@@ -578,6 +584,7 @@ pub fn analizar(
     if frecuencia == 0 {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
+    let declarados = abierto.info.duracion_frames;
     let metricas = crate::diagnostico::metricas::Metricas::nuevas();
     let buscar = std::sync::atomic::AtomicU64::new(decodificador::SIN_BUSQUEDA);
     let mut medidor: Option<EbuR128> = None;
@@ -613,12 +620,13 @@ pub fn analizar(
     if let Some(e) = error {
         return Err(ErrorMotor::fatal("ANALISIS_FALLIDO", format!("EBU R128: {e}")));
     }
-    match fin {
-        FinDecodificacion::FinNormal | FinDecodificacion::ArchivoIncompleto { .. } => {}
+    let (parcial, frames_esperados) = match fin {
+        FinDecodificacion::ArchivoIncompleto { esperados, .. } => (true, Some(esperados)),
+        FinDecodificacion::FinNormal => (false, None),
         FinDecodificacion::Detenido => return Err(ErrorMotor::fatal("ANALISIS_CANCELADO", "Se canceló el análisis")),
         FinDecodificacion::ErrorLectura(m) => return Err(ErrorMotor::fatal("ERROR_LECTURA", m)),
         FinDecodificacion::ErrorFatal(m) => return Err(ErrorMotor::fatal("ERROR_DECODIFICACION", m)),
-    }
+    };
     let m = medidor.ok_or_else(|| ErrorMotor::fatal("ANALISIS_FALLIDO", "El archivo no tiene audio"))?;
     let lufs = m.loudness_global().map_err(|e| ErrorMotor::fatal("ANALISIS_FALLIDO", format!("{e:?}")))?;
     if !lufs.is_finite() {
@@ -634,6 +642,9 @@ pub fn analizar(
         duracion_ms: frames * 1000 / frecuencia as u64,
         ms_analisis: t.elapsed().as_millis() as u64,
         version: VERSION_ANALISIS,
+        parcial,
+        frames_esperados: frames_esperados.or(declarados),
+        frames_obtenidos: frames,
     })
 }
 
@@ -882,6 +893,27 @@ mod pruebas {
             for _ in 0..2 { v.extend_from_slice(&n.to_le_bytes()[..3]); }
         }
         v
+    }
+
+    /// Un archivo cortado se mide hasta donde llega, pero el resultado dice que es parcial (la app
+    /// no lo guarda) y cuántos frames había y cuántos se midieron; uno completo no es parcial
+    #[test]
+    fn analisis_de_un_archivo_cortado_es_parcial() {
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        let completo = wav_seno(48_000, 2, 0.5);
+        let r = analizar(Box::new(Cursor::new(completo.clone())), "wav", &parar, &|| false).unwrap();
+        assert!(!r.parcial);
+        assert_eq!((r.frames_esperados, r.frames_obtenidos), (Some(96_000), 96_000));
+        // Cortado a la mitad (la cabecera sigue declarando 2 s)
+        let cortado = completo[..44 + 48_000 * 6].to_vec();
+        let r = analizar(Box::new(Cursor::new(cortado)), "wav", &parar, &|| false).unwrap();
+        assert!(r.parcial);
+        assert_eq!((r.frames_esperados, r.frames_obtenidos), (Some(96_000), 48_000));
+        assert!((r.lufs - -6.02).abs() < 0.1, "lo leído se mide igual: {}", r.lufs);
+        let json = serde_json::to_value(&r).unwrap();
+        assert_eq!(json["parcial"], true);
+        assert_eq!(json["frames_esperados"], 96_000);
+        assert_eq!(json["frames_obtenidos"], 48_000);
     }
 
     #[test]
