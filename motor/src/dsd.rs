@@ -272,8 +272,17 @@ fn bessel_i0(x: f64) -> f64 {
     }
 }
 
-/// Tablas por byte: tabla[j][b] = Σ_t h[8j+t]·(±1 según el bit del instante t)
+/// Tablas por byte: tabla[j][b] = Σ_t h[8j+t]·(±1 según el bit del instante t), menos lo que
+/// esa misma tabla da para el byte de silencio.
+///
+/// Por qué se resta: el silencio (0x69 con MSB primero; 0x96 con LSB primero, la misma
+/// secuencia en el tiempo) es antisimétrico dentro del byte y h es simétrico con largo múltiplo
+/// de 8, así que Σ_j tabla[j][silencio] = 0 exactamente en aritmética exacta. En f64 los
+/// términos que se cancelan se suman en distinto orden y quedaba un residuo de ~1e-17. Restarlo
+/// tabla por tabla no cambia el filtro (mismos coeficientes, misma respuesta; solo el redondeo,
+/// del orden de 1e-17) y hace que el silencio dé 0.0 exacto en toda la cadena.
 fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
+    let silencio = if lsb_primero { SILENCIO_DSD.reverse_bits() } else { SILENCIO_DSD } as usize;
     h.chunks_exact(8).map(|c| {
         let mut t = [0.0; 256];
         for (b, v) in t.iter_mut().enumerate() {
@@ -281,6 +290,10 @@ fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
                 let bit = if lsb_primero { (b >> i) & 1 } else { (b >> (7 - i)) & 1 };
                 if bit == 1 { c[i] } else { -c[i] }
             }).sum();
+        }
+        let s = t[silencio];
+        for v in t.iter_mut() {
+            *v -= s;
         }
         t
     }).collect()
@@ -955,16 +968,66 @@ pub fn abrir(tipo: Tipo, mut fuente: Box<dyn MediaSource>) -> Result<(Box<dyn Fu
 pub mod pruebas {
     use super::*;
 
-    /// Modulador sigma-delta de 2.º orden (≈85 dB de SNR en 20 kHz a DSD64)
-    pub fn modular(x: &[f64]) -> Vec<bool> {
-        let (mut a, mut b) = (0.0f64, 0.0f64);
-        let mut y = 1.0f64;
-        x.iter().map(|&v| {
-            a += v - y;
-            b += a - y;
-            y = if b >= 0.0 { 1.0 } else { -1.0 };
+    /// NTF del modulador de pruebas, de dsd-revision/pruebas/ntf.txt: numerador y denominador
+    /// en potencias de z⁻¹ (primera y segunda línea). 5.º orden, cinco ceros en DC, |NTF| ≤ 1.5
+    pub fn ntf() -> ([f64; 6], [f64; 6]) {
+        const TEXTO: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../dsd-revision/pruebas/ntf.txt"));
+        let mut lineas = TEXTO.lines().filter(|l| !l.trim().is_empty()).map(|l| {
+            let v: Vec<f64> = l.split_whitespace().map(|x| x.parse().expect("ntf.txt: coeficiente inválido")).collect();
+            <[f64; 6]>::try_from(v).expect("ntf.txt: se esperaban 6 coeficientes por línea")
+        });
+        let (num, den) = (lineas.next().expect("ntf.txt: falta el numerador"), lineas.next().expect("ntf.txt: falta el denominador"));
+        assert!(num[0] == 1.0 && den[0] == 1.0, "ntf.txt: la NTF debe empezar en 1 (causal)");
+        (num, den)
+    }
+
+    /// Si la entrada del cuantizador pasa de esto, el lazo se sobrecargó: se reinician los
+    /// estados (a 0 dB SACD llega a ≈1.3 y no se reinicia nunca)
+    pub const LIMITE_SOBRECARGA: f64 = 2.0;
+
+    /// Lo que pasó dentro del modulador (para comprobar que es estable)
+    #[derive(Debug, Default)]
+    pub struct EstadoModulador {
+        /// Mayor |entrada del cuantizador|
+        pub maximo: f64,
+        /// Veces que se reiniciaron los estados por sobrecarga
+        pub reinicios: usize,
+    }
+
+    /// Modulador sigma-delta de 5.º orden con realimentación del error: Y = X + NTF·E, con la NTF
+    /// de ntf.txt. La salida del cuantizador es ±1 y E = Y − V; el filtro del lazo es NTF − 1,
+    /// que no tiene término en z⁰. Estable hasta 0 dB SACD (amplitud 0.5); más arriba un lazo de
+    /// 1 bit de orden alto diverge, y la protección contra sobrecarga reinicia sus estados.
+    pub fn modular_con_estado(x: &[f64]) -> (Vec<bool>, EstadoModulador) {
+        let (num, den) = ntf();
+        let c: [f64; 6] = std::array::from_fn(|k| num[k] - den[k]);
+        // e[k] = E[n−1−k], w[k] = W[n−1−k] (W = (NTF − 1)·E)
+        let (mut e, mut w) = ([0.0f64; 5], [0.0f64; 5]);
+        let mut estado = EstadoModulador::default();
+        let bits = x.iter().map(|&xn| {
+            let mut wn: f64 = (0..5).map(|k| c[k + 1] * e[k] - den[k + 1] * w[k]).sum();
+            let mut v = xn + wn;
+            if !(v.abs() <= LIMITE_SOBRECARGA) {
+                e = [0.0; 5];
+                w = [0.0; 5];
+                wn = 0.0;
+                v = xn;
+                estado.reinicios += 1;
+            }
+            estado.maximo = estado.maximo.max(v.abs());
+            let y = if v >= 0.0 { 1.0 } else { -1.0 };
+            e.rotate_right(1);
+            e[0] = y - v;
+            w.rotate_right(1);
+            w[0] = wn;
             y > 0.0
-        }).collect()
+        }).collect();
+        (bits, estado)
+    }
+
+    /// Modulador de 5.º orden de las pruebas (ver modular_con_estado)
+    pub fn modular(x: &[f64]) -> Vec<bool> {
+        modular_con_estado(x).0
     }
 
     /// Bits por canal → bytes con el orden de bits del formato

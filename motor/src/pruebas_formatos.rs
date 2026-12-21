@@ -208,7 +208,8 @@ fn dsf_y_dff_a_pcm_352_8_khz() {
     // Ganancia 1: la amplitud del modulador (0.5) sale igual
     assert!((20.0 * (amp_i / 0.5).log10()).abs() < 0.05, "izquierda {amp_i:.4}");
     assert!((20.0 * (amp_d / 0.5).log10()).abs() < 0.05, "derecha {amp_d:.4}");
-    // Lo que queda hasta ~65 kHz (sobre todo ruido ultrasónico del modulador de prueba)
+    // Lo que queda hasta ~65 kHz: sobre todo ruido ultrasónico, que el modulador de prueba (5.º orden)
+    // empuja arriba de 20 kHz (≈ −47 dB)
     assert!(resto_i < -45.0, "resto {resto_i:.1} dB");
     // En la banda de audio (SoXR a 44.1 kHz corta en 20 kHz): el conversor no agrega nada audible
     let r = crate::remuestreo::Remuestreador::Soxr {
@@ -220,7 +221,7 @@ fn dsf_y_dff_a_pcm_352_8_khz() {
     conv.vaciar(&mut a44).unwrap();
     let banda: Vec<f64> = a44.chunks_exact(2).map(|f| f[0]).collect();
     let (_, resto_banda) = analizar_tono(&banda, 44_100, 1_000.0);
-    // (−70 dB aquí lo limita el modulador de prueba de 2.º orden, no el conversor)
+    // (sale ≈ −101 dB con el modulador de prueba de 5.º orden; el umbral queda holgado)
     assert!(resto_banda < -65.0, "ruido y distorsión en 20 kHz: {resto_banda:.1} dB");
     // DFF con los mismos bits (MSB primero, entrelazado por byte): exactamente lo mismo
     let mut b = abrir_bytes(dff, "dff");
@@ -265,7 +266,7 @@ fn dsd128_y_familia_de_48_khz() {
         let izq: Vec<f64> = x.chunks_exact(2).map(|f| f[0]).collect();
         let (amp, resto) = analizar_tono(&izq, salida, 1_000.0);
         assert!((20.0 * (amp / 0.5).log10()).abs() < 0.05, "{f}: {amp:.4}");
-        // El modulador de prueba (2.º orden) deja más ruido ultrasónico que uno de SACD
+        // El ruido ultrasónico del modulador de prueba (5.º orden) pasa hasta 100 kHz
         assert!(resto < -45.0, "{f}: resto {resto:.1} dB");
     }
 }
@@ -664,4 +665,122 @@ fn dsd_buscar_igual_que_desde_el_principio_en_dsd64_y_dsd256() {
             }
         }
     }
+}
+
+// ---------- Calidad con el modulador de pruebas de 5.º orden (0.18.0, punto 6) ----------
+
+/// Amplitud del componente `hz` en `y` (a `salida` Hz), sobre `largo` muestras desde `desde`
+fn componente(y: &[f64], salida: f64, hz: f64, desde: usize, largo: usize) -> f64 {
+    let w = 2.0 * std::f64::consts::PI * hz / salida;
+    let (mut s, mut c) = (0.0, 0.0);
+    for (j, v) in y.iter().enumerate().skip(desde).take(largo) {
+        s += v * (w * j as f64).sin();
+        c += v * (w * j as f64).cos();
+    }
+    2.0 * (s * s + c * c).sqrt() / largo as f64
+}
+
+/// Canal izquierdo de un DSD decodificado
+fn izquierdo(bytes: Vec<u8>, ext: &str) -> Vec<f64> {
+    let (x, c) = decodificar(&mut abrir_bytes(bytes, ext));
+    x.chunks_exact(c).map(|fr| fr[0]).collect()
+}
+
+/// 1 kHz a 0 dB SACD (amplitud 0.5) y a −1 dB SACD: el nivel sale ±0.001 dB y los armónicos
+/// 2 a 5 quedan bajo −140 dB (medidos sobre 800 periodos exactos del centro)
+#[test]
+fn dsd_nivel_y_armonicos_con_el_modulador_de_5_orden() {
+    for (f, segundos, amplitudes) in [(2_822_400u32, 1.0, [0.5, 0.5 * 10f64.powf(-1.0 / 20.0)]), (11_289_600, 0.5, [0.5, 0.5])] {
+        for amp in amplitudes {
+            let y = izquierdo(crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, segundos, [1_000.0, 1_000.0], amp)), "dsf");
+            let largo = if segundos >= 1.0 { 352_800 * 8 / 10 } else { 352_800 * 4 / 10 };
+            let desde = (y.len() - largo) / 2;
+            let a1 = componente(&y, 352_800.0, 1_000.0, desde, largo);
+            let nivel = 20.0 * (a1 / amp).log10();
+            assert!(nivel.abs() < 0.001, "{} a {amp}: nivel {nivel:+.5} dB", crate::dsd::nombre_dsd(f));
+            for k in 2..=5 {
+                let h = 20.0 * (componente(&y, 352_800.0, 1_000.0 * k as f64, desde, largo) / a1).log10();
+                assert!(h < -140.0, "{} a {amp}: armónico {k} en {h:.1} dB", crate::dsd::nombre_dsd(f));
+            }
+        }
+    }
+}
+
+/// Silencio (0x69 con MSB primero; 0x96 en DSF) da 0.0 exacto en todas las tasas, DSF y DFF
+#[test]
+fn dsd_silencio_0x69_da_cero_exacto() {
+    let patron = [false, true, true, false, true, false, false, true]; // 0x69 en el tiempo
+    for f in [2_822_400u32, 5_644_800, 11_289_600, 22_579_200, 3_072_000] {
+        let bits: Vec<bool> = (0..f as usize / 20).map(|i| patron[i % 8]).collect();
+        let canales = [bits.clone(), bits];
+        for (bytes, ext) in [(crate::dsd::pruebas::dsf(f, &canales), "dsf"), (crate::dsd::pruebas::dff(f, &canales), "dff")] {
+            let (x, _) = decodificar(&mut abrir_bytes(bytes, ext));
+            assert!(!x.is_empty());
+            let distinta = x.iter().position(|v| *v != 0.0);
+            assert!(distinta.is_none(), "{} {ext}: muestra {distinta:?} = {:?}", crate::dsd::nombre_dsd(f), distinta.map(|i| x[i]));
+        }
+    }
+}
+
+/// DSF y DFF con los mismos bits del modulador de 5.º orden dan el mismo PCM, bit a bit
+#[test]
+fn dsd_dsf_igual_a_dff_con_el_modulador_de_5_orden() {
+    for f in [2_822_400u32, 11_289_600] {
+        let bits = crate::dsd::pruebas::senal(f, 0.2, [1_000.0, 2_500.0], 0.5);
+        let (a, _) = decodificar(&mut abrir_bytes(crate::dsd::pruebas::dsf(f, &bits), "dsf"));
+        let (b, _) = decodificar(&mut abrir_bytes(crate::dsd::pruebas::dff(f, &bits), "dff"));
+        assert!(a == b, "{}: DSF y DFF distintos", crate::dsd::nombre_dsd(f));
+    }
+}
+
+/// DC de 0.5 (0 dB SACD) sale 0.5: la media del centro dentro de 1e-6
+#[test]
+fn dsd_dc_0_5() {
+    for f in [2_822_400u32, 11_289_600] {
+        let b = crate::dsd::pruebas::modular(&vec![0.5; f as usize / 2]);
+        let y = izquierdo(crate::dsd::pruebas::dsf(f, &[b.clone(), b]), "dsf");
+        let centro = &y[y.len() / 4..y.len() * 3 / 4];
+        let media = centro.iter().sum::<f64>() / centro.len() as f64;
+        assert!((media - 0.5).abs() < 1e-6, "{}: media {media:.9}", crate::dsd::nombre_dsd(f));
+    }
+}
+
+/// El modulador no se desborda ni se queda inestable:
+/// - a 0 dB SACD (0.5) y −1 dB SACD es exactamente la NTF de ntf.txt: sin reinicios;
+/// - a 0 dBFS y −1 dBFS (amplitud 1 y 0.891, más de lo que puede un lazo de 1 bit de 5.º
+///   orden) la protección reinicia sus estados: todo finito y acotado;
+/// - al bajar de nuevo a −1.9 dB SACD (0.4), vuelve a trabajar sin reinicios y el nivel es exacto.
+#[test]
+fn dsd_modulador_estable_a_nivel_alto() {
+    use crate::dsd::pruebas::{modular_con_estado, LIMITE_SOBRECARGA};
+    let f = 2_822_400u32;
+    let tono = |amp: f64, desde: usize, n: usize| -> Vec<f64> {
+        (desde..desde + n).map(|i| amp * (2.0 * std::f64::consts::PI * 1_000.0 * i as f64 / f as f64).sin()).collect()
+    };
+    let n = f as usize / 5;
+    for amp in [0.5, 0.5 * 10f64.powf(-1.0 / 20.0)] {
+        let (_, e) = modular_con_estado(&tono(amp, 0, n));
+        assert_eq!(e.reinicios, 0, "a {amp}: {e:?}");
+        assert!(e.maximo < 1.5, "a {amp}: {e:?}");
+    }
+    for amp in [1.0, 10f64.powf(-1.0 / 20.0)] {
+        let (bits, e) = modular_con_estado(&tono(amp, 0, n));
+        assert_eq!(bits.len(), n);
+        assert!(e.maximo.is_finite() && e.maximo <= LIMITE_SOBRECARGA, "a {amp} (0/−1 dBFS): {e:?}");
+        assert!(e.reinicios > 0, "a {amp} la protección tiene que actuar");
+    }
+    // Sobrecarga y después nivel normal
+    let sobrecarga = tono(1.0, 0, n);
+    let mut todo = sobrecarga.clone();
+    todo.extend(tono(0.4, n, 2 * n));
+    let (_, solo_sobrecarga) = modular_con_estado(&sobrecarga);
+    let (bits, e) = modular_con_estado(&todo);
+    assert_eq!(e.reinicios, solo_sobrecarga.reinicios, "tras la sobrecarga no se vuelve a reiniciar");
+    let canales = [bits.clone(), bits];
+    let y = izquierdo(crate::dsd::pruebas::dsf(f, &canales), "dsf");
+    // Lo normal (0.2 a 0.6 s): desde 0.1 s después del cambio, 200 periodos exactos
+    let (desde, largo) = (n / 8 + 352_800 / 10, 352_800 * 2 / 10);
+    assert!(desde + largo <= y.len());
+    let nivel = 20.0 * (componente(&y, 352_800.0, 1_000.0, desde, largo) / 0.4).log10();
+    assert!(nivel.abs() < 0.001, "nivel tras la sobrecarga {nivel:+.5} dB");
 }
