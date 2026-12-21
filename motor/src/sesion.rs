@@ -1323,6 +1323,11 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
+    // Más de 768 kHz no sale tal cual ni tiene sentido convertirlo (un WAV que declara 4e9 Hz);
+    // por debajo de 8 kHz sí se puede convertir a la del mezclador (la salida se comprueba al abrirla)
+    if let Some(f) = a.info.frecuencia.filter(|f| *f > crate::salida::plan::FRECUENCIA_MAX) {
+        return Err(crate::salida::plan::frecuencia_no_soportada(f, "El archivo declara su audio"));
+    }
     Ok(a)
 }
 
@@ -1680,7 +1685,13 @@ fn abrir_para_pista(s: &Sesion, pista: PistaConfigurada, mezclador: Option<u32>,
 /// Abre la salida a `destino` Hz con un búfer nuevo de ~1 s. Con plan, el rendimiento lo
 /// decide la ruta; si Android rechaza baja latencia se reintenta sin FAST (ruta segura).
 fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u32>, abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
+    // Antes de reservar el búfer (1 s a `destino`): fuera de 8 000–768 000 Hz, error claro
+    if !crate::salida::plan::frecuencia_soportada(destino) {
+        return Err(crate::salida::plan::frecuencia_no_soportada(destino, "Salida"));
+    }
     let capacidad_frames = destino as usize;
+    let muestras_bufer = capacidad_frames.checked_mul(2)
+        .ok_or_else(|| crate::salida::plan::frecuencia_no_soportada(destino, "Salida"))?;
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
     s.pasar_a(EstadoPipeline::IniciandoSalida);
     let plan = s.plan();
@@ -1707,7 +1718,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
         for (n, &rend) in intentos.iter().enumerate() {
-            let (productor, consumidor) = HeapRb::<i32>::new(capacidad_frames * 2).split();
+            let (productor, consumidor) = HeapRb::<i32>::new(muestras_bufer).split();
             let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo };
             match abrir(peticion, consumidor, s.compartido.clone()) {
                 Ok((flujo, info_salida)) => {

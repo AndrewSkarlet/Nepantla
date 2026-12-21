@@ -240,7 +240,7 @@ impl ErrorMotor {
 /// reabre la salida según esto). Nunca todo es "fatal": cada código cae en una causa.
 pub fn categoria_error(codigo: &str) -> &'static str {
     match codigo {
-        "CODEC_NO_SOPORTADO" | "FORMATO_NO_RECONOCIDO" => "CODEC_NO_SOPORTADO",
+        "CODEC_NO_SOPORTADO" | "FORMATO_NO_RECONOCIDO" | "FRECUENCIA_NO_SOPORTADA" => "CODEC_NO_SOPORTADO",
         "ARCHIVO_CORRUPTO" | "ARCHIVO_INCOMPLETO" | "SIN_PISTA_DE_AUDIO" | "FRECUENCIA_DESCONOCIDA" => "ARCHIVO_CORRUPTO",
         "ERROR_LECTURA" | "DESCRIPTOR_INVALIDO" => "ERROR_LECTURA",
         "ERROR_INICIALIZACION_DECODIFICADOR" => "ERROR_INICIALIZACION_DECODIFICADOR",

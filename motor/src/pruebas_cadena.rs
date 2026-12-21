@@ -3612,3 +3612,74 @@ fn dsd_abierto_deja_su_diagnostico_en_los_eventos() {
         assert!(e.descripcion.contains("abierto en"), "{}", e.descripcion);
     }
 }
+
+// ---------- Frecuencia de salida 8 000–768 000 Hz (0.19.0, punto 3) ----------
+
+/// WAV de 44.1 kHz con otra frecuencia declarada en la cabecera (y su byte rate, si cabe)
+fn wav_que_declara(frecuencia: u32) -> Vec<u8> {
+    let mut v = wav(44_100, 4_000, 3, None);
+    v[24..28].copy_from_slice(&frecuencia.to_le_bytes());
+    v[28..32].copy_from_slice(&frecuencia.saturating_mul(4).to_le_bytes());
+    v
+}
+
+/// El último error de pista que anotó la sesión (código)
+fn error_final(s: &Sesion) -> Option<&'static str> {
+    s.errores_pistas.lock().unwrap().back().map(|e| e.codigo)
+}
+
+/// Un WAV que declara 4 000 000 000 Hz: error claro al abrir (antes pedía un búfer de 32 GB),
+/// sin plan y con un plan que sigue la frecuencia de la pista
+#[test]
+fn wav_de_4_000_000_000_hz_da_frecuencia_no_soportada() {
+    let bytes = wav_que_declara(4_000_000_000);
+    for s in [sin_remuestreo(), con_plan(PlanSalida { frecuencia_pista: true, ..plan_mezclador() })] {
+        let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+        assert_eq!(error_final(&s), Some("FRECUENCIA_NO_SOPORTADA"));
+        assert!(reg.lock().unwrap().is_empty(), "no se abrió ninguna salida");
+        assert_eq!(crate::contratos::categoria_error("FRECUENCIA_NO_SOPORTADA"), "CODEC_NO_SOPORTADO");
+    }
+}
+
+/// Un archivo de 5 kHz sin plan saldría tal cual a 5 kHz: error al abrir la salida, antes de
+/// reservar el búfer. Con el plan (mezclador a 48 kHz) se convierte y suena.
+#[test]
+fn salida_por_debajo_de_8_khz_da_frecuencia_no_soportada() {
+    let bytes = wav_que_declara(5_000);
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::ErrorFatal);
+    assert_eq!(error_final(&s), Some("FRECUENCIA_NO_SOPORTADA"));
+    assert!(reg.lock().unwrap().is_empty());
+    let s = con_plan(plan_mezclador());
+    let (reg, h) = arrancar(&s, fuente(1, bytes, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    assert_eq!(reg.lock().unwrap()[0].frecuencia, 48_000);
+}
+
+/// Una frecuencia fija imposible en el plan (900 kHz) no reserva nada: la pista va a la del
+/// mezclador, como cuando Android rechaza una frecuencia
+#[test]
+fn frecuencia_fija_fuera_de_rango_va_a_la_del_mezclador() {
+    let s = con_plan(PlanSalida { frecuencia_fija: Some(900_000), ..plan_mezclador() });
+    let (reg, h) = arrancar(&s, fuente(1, wav(44_100, 20_000, 5, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].frecuencia, 48_000);
+    let ev = registro().de_sesion(s.id);
+    let d = ev.iter().find(|e| e.codigo == "FRECUENCIA_SALIDA_DEGRADADA").expect("aviso").datos.clone().unwrap();
+    assert_eq!((d["pedida"].as_u64(), d["entregada"].as_u64()), (Some(900_000), Some(48_000)));
+}
+
+#[test]
+fn rango_de_frecuencias_de_salida() {
+    use crate::salida::plan::frecuencia_soportada;
+    assert!(frecuencia_soportada(8_000) && frecuencia_soportada(768_000) && frecuencia_soportada(44_100));
+    assert!(!frecuencia_soportada(7_999) && !frecuencia_soportada(768_001) && !frecuencia_soportada(4_000_000_000));
+}
