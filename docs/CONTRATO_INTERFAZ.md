@@ -1030,7 +1030,9 @@ una grabación activa.
 - **`ARCHIVO_CORRUPTO` al abrir o preparar**: salta la pista sin reintentos (`PoliticaErrores`) y
   la cola sigue. Solo queda en el diagnóstico: no hay aviso visible.
 - **`ARCHIVO_INCOMPLETO`**: la pista suena hasta donde hay datos y la cola sigue sola (no cuenta
-  como «fallida»). En el diagnóstico queda como advertencia.
+  como «fallida»). En el diagnóstico queda como advertencia `ARCHIVO_INCOMPLETO`, también en el
+  error de pista (0.20.0: antes ese segundo aviso decía `ARCHIVO_CORRUPTO`, la categoría del motor;
+  la app mira primero `codigo`, con `CausasError.de`).
 
 ## Qué debe mostrar la interfaz
 

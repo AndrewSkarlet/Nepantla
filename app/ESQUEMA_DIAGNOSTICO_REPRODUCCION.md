@@ -65,7 +65,7 @@ Quién originó algo y qué motor lo informó son campos distintos: un subdesbor
 | `PREPARACION_PISTA_SIGUIENTE` / `PREPARACION_PISTA_COMPLETADA` / `PREPARACION_CANCELADA` | AUTOMATICO | del motor; `ms_preparacion` medido |
 | `TRANSICION_INICIADA` / `TRANSICION_COMPLETADA` / `TRANSICION_FALLIDA` | AUTOMATICO | `tipo`, `continuidad`, `bit_perfecta`, `corte_medido_ms` |
 | `CAMBIO_DECODIFICADOR` / `RECONFIGURACION_FORMATO` / `REINICIALIZACION_BACKEND` | AUTOMATICO | |
-| `CODEC_NO_SOPORTADO` / `ARCHIVO_CORRUPTO` / `ERROR_LECTURA` / `ERROR_INICIALIZACION_DECODIFICADOR` / `ERROR_DECODIFICACION` / `ERROR_SALIDA_AUDIO` | MOTOR | causa del error de una pista; `datos.fase`, `datos.intentos_previos` |
+| `CODEC_NO_SOPORTADO` / `ARCHIVO_CORRUPTO` / `ARCHIVO_INCOMPLETO` (cortado: sonó lo legible) / `ERROR_LECTURA` / `ERROR_INICIALIZACION_DECODIFICADOR` / `ERROR_DECODIFICACION` / `ERROR_SALIDA_AUDIO` | MOTOR | causa del error de una pista; `datos.fase`, `datos.intentos_previos` |
 | `REINTENTO` / `SALTO_AUTOMATICO_POR_ERROR` / `CONTINUACION_COLA` / `COLA_DETENIDA` / `REAPERTURA_SALIDA` | AUTOMATICO | qué se hizo después |
 | `ERROR_FATAL_MOTOR` | MOTOR | el motor falló sin una pista culpable |
 | `CAMBIO_MOTOR_USUARIO` / `CAMBIO_MOTOR_AUTOMATICO` / `COLA_TRANSFERIDA` | USUARIO / AUTOMATICO / APLICACION | |

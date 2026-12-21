@@ -618,7 +618,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             if (fase == "APERTURA" || fase == "SALIDA") continue
             erroresAtendidos += token
             val el = tokens[token] ?: continue
-            val causa = err.optString("categoria", CausasError.DESCONOCIDO)
+            val causa = CausasError.de(err)
             registrarCausa(el, token, err)
             when (fase) {
                 "PREPARACION" -> if (siguientePedido?.first == token) {
@@ -627,9 +627,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 }
                 // Terminó antes de tiempo: lo legible ya sonó y la cadena sigue sola
                 "DECODIFICACION" -> {
-                    if (causa != CausasError.ARCHIVO_CORRUPTO) fallidas += el
+                    if (!CausasError.sonoLoLegible(causa)) fallidas += el
                     DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.INFO, "CONTINUACION_COLA",
-                        "La pista terminó con error; la cola sigue", OrigenDiag.AUTOMATICO,
+                        if (causa == CausasError.ARCHIVO_INCOMPLETO) "La pista está incompleta: sonó lo que había y la cola sigue"
+                        else "La pista terminó con error; la cola sigue", OrigenDiag.AUTOMATICO,
                         datos = org.json.JSONObject().put("causa", causa).put("token_pista", token), pista = el.item.mediaId)
                 }
             }
@@ -638,9 +639,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Evento con la causa del error (una sola vez por error)
     private fun registrarCausa(el: Elemento, token: Long, err: org.json.JSONObject) {
-        val causa = err.optString("categoria", CausasError.DESCONOCIDO)
+        val causa = CausasError.de(err)
         DiagnosticoReproduccion.registrar("ERROR_PISTA",
-            if (causa == CausasError.ARCHIVO_CORRUPTO && err.optString("fase") == "DECODIFICACION") NivelDiag.ADVERTENCIA else NivelDiag.ERROR,
+            if (CausasError.sonoLoLegible(causa) && err.optString("fase") == "DECODIFICACION") NivelDiag.ADVERTENCIA else NivelDiag.ERROR,
             causa, err.optString("mensaje"), OrigenDiag.MOTOR,
             datos = org.json.JSONObject().apply {
                 put("fase", err.optString("fase"))
