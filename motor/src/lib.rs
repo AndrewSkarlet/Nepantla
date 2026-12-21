@@ -262,74 +262,93 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeReproducir(
         let remuestreo = argumento!(env, remuestreo, "remuestreo");
         let salida = argumento!(env, salida, "salida");
         protegido("nativeReproducir", interno, move || {
-            detener_actual();
             #[cfg(unix)]
-            let Some(archivo) = archivo else {
-                return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
-            };
+            { reproducir(archivo, fd, extension, remuestreo, salida, ganancia, token, fundido_entrada == JNI_TRUE) }
             #[cfg(not(unix))]
-            if fd < 0 {
-                return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
-            }
-            let remuestreador: remuestreo::Remuestreador = if remuestreo.trim().is_empty() {
-                Default::default()
-            } else {
-                match serde_json::from_str(&remuestreo) {
-                    Ok(r) => r,
-                    Err(e) => return error_json("REMUESTREO_INVALIDO", &format!("Configuración de remuestreo inválida: {e}")),
-                }
-            };
-            let pendiente = salida.trim() == "PENDIENTE";
-            let plan: Option<salida::plan::PlanSalida> = if salida.trim().is_empty() || pendiente {
-                None
-            } else {
-                match serde_json::from_str(&salida) {
-                    Ok(p) => Some(p),
-                    Err(e) => return error_json("PLAN_SALIDA_INVALIDO", &format!("Plan de salida inválido: {e}")),
-                }
-            };
-            arrancar_vigilante();
-            let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
-            sesion.fijar_plan(plan);
-            // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
-            if fundido_entrada == JNI_TRUE {
-                sesion.entrar_con_fundido();
-            }
-            if pendiente {
-                sesion.marcar_plan_pendiente();
-            }
-            let id = sesion.id;
-            #[cfg(target_os = "android")]
-            {
-                let para_hilo = sesion.clone();
-                let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
-                    let s = para_hilo.clone();
-                    let ganancia = peticion_ganancia(&ganancia);
-                    if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64, ganancia))).is_err() {
-                        s.metricas.errores_fatales.fetch_add(1, Relaxed);
-                        s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
-                        s.pasar_a(EstadoPipeline::ErrorFatal);
-                    }
-                });
-                match hilo {
-                    Ok(h) => {
-                        if let Ok(mut a) = ACTUAL.lock() {
-                            *a = Some(Actual { sesion, hilo: Some(h) });
-                        }
-                        json!({"sesion": id}).to_string()
-                    }
-                    Err(e) => error_json("HILO_NO_CREADO", &e.to_string()),
-                }
-            }
-            #[cfg(not(target_os = "android"))]
-            {
-                #[cfg(unix)]
-                drop(archivo);
-                let _ = (sesion, extension, token, ganancia);
-                error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
-            }
+            { reproducir(fd, extension, remuestreo, salida, ganancia, token, fundido_entrada == JNI_TRUE) }
         })
     })
+}
+
+/// Remuestreo y plan que pide la app, validados. Error: el JSON de error de siempre
+/// (REMUESTREO_INVALIDO, PLAN_SALIDA_INVALIDO). `pendiente`: la app manda el plan después.
+fn validar_pedido(remuestreo: &str, salida: &str) -> Result<(remuestreo::Remuestreador, Option<salida::plan::PlanSalida>, bool), String> {
+    let remuestreador: remuestreo::Remuestreador = if remuestreo.trim().is_empty() {
+        Default::default()
+    } else {
+        serde_json::from_str(remuestreo).map_err(|e| error_json("REMUESTREO_INVALIDO", &format!("Configuración de remuestreo inválida: {e}")))?
+    };
+    let pendiente = salida.trim() == "PENDIENTE";
+    let plan = if salida.trim().is_empty() || pendiente {
+        None
+    } else {
+        Some(serde_json::from_str(salida).map_err(|e| error_json("PLAN_SALIDA_INVALIDO", &format!("Plan de salida inválido: {e}")))?)
+    };
+    Ok((remuestreador, plan, pendiente))
+}
+
+/// El cuerpo de nativeReproducir. Todo se valida ANTES de detener lo que suena (0.19.0): una
+/// petición inválida (descriptor, remuestreo o plan) da su error y no corta la canción actual.
+#[allow(clippy::too_many_arguments)]
+fn reproducir(
+    #[cfg(unix)] archivo: Option<std::fs::File>, fd: jint, extension: String, remuestreo: String, salida: String,
+    ganancia: String, token: jlong, fundido_entrada: bool,
+) -> String {
+    #[cfg(unix)]
+    let Some(archivo) = archivo else {
+        return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+    };
+    #[cfg(unix)]
+    let _ = fd;
+    #[cfg(not(unix))]
+    if fd < 0 {
+        return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+    }
+    let (remuestreador, plan, pendiente) = match validar_pedido(&remuestreo, &salida) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    detener_actual();
+    arrancar_vigilante();
+    let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
+    sesion.fijar_plan(plan);
+    // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
+    if fundido_entrada {
+        sesion.entrar_con_fundido();
+    }
+    if pendiente {
+        sesion.marcar_plan_pendiente();
+    }
+    let id = sesion.id;
+    #[cfg(target_os = "android")]
+    {
+        let para_hilo = sesion.clone();
+        let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
+            let s = para_hilo.clone();
+            let ganancia = peticion_ganancia(&ganancia);
+            if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64, ganancia))).is_err() {
+                s.metricas.errores_fatales.fetch_add(1, Relaxed);
+                s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
+                s.pasar_a(EstadoPipeline::ErrorFatal);
+            }
+        });
+        match hilo {
+            Ok(h) => {
+                if let Ok(mut a) = ACTUAL.lock() {
+                    *a = Some(Actual { sesion, hilo: Some(h) });
+                }
+                json!({"sesion": id}).to_string()
+            }
+            Err(e) => error_json("HILO_NO_CREADO", &e.to_string()),
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        #[cfg(unix)]
+        drop(archivo);
+        let _ = (sesion, extension, token, ganancia);
+        error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
+    }
 }
 
 /// Entrega el plan de salida que la app calculó en segundo plano (vacío = sin plan). Solo
@@ -754,8 +773,45 @@ mod pruebas {
         assert!(esperar_hilo(rapido, std::time::Duration::from_secs(2)));
     }
 
+    /// Las pruebas que tocan ACTUAL (la sesión global) no corren a la vez
+    static ACTUAL_PRUEBAS: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn validar_pedido_da_los_errores_de_siempre() {
+        assert!(validar_pedido("", "").is_ok());
+        let (_, plan, pendiente) = validar_pedido("", "PENDIENTE").unwrap();
+        assert!(plan.is_none() && pendiente);
+        let e = validar_pedido("{no es json", "").unwrap_err();
+        assert!(e.contains("REMUESTREO_INVALIDO"), "{e}");
+        let e = validar_pedido("", r#"{"mezclador_hz":48000}"#).unwrap_err();
+        assert!(e.contains("PLAN_SALIDA_INVALIDO"), "{e}");
+    }
+
+    /// 0.19.0 #8: una petición inválida no detiene lo que suena (antes se detenía primero y
+    /// después se validaba: la canción actual se cortaba por un plan mal formado)
+    #[test]
+    fn una_peticion_invalida_no_detiene_lo_que_suena() {
+        let _g = ACTUAL_PRUEBAS.lock().unwrap_or_else(|p| p.into_inner());
+        let sonando = Sesion::nueva(Backend::AAudio, remuestreo::Remuestreador::Ninguno);
+        *ACTUAL.lock().unwrap() = Some(Actual { sesion: sonando.clone(), hilo: None });
+        let archivo = || Some(std::fs::File::open("/dev/null").unwrap());
+        for (remuestreo, salida, codigo) in [("", r#"{"mezclador_hz":48000}"#, "PLAN_SALIDA_INVALIDO"), ("{no", "", "REMUESTREO_INVALIDO")] {
+            let r = reproducir(archivo(), 3, "flac".into(), remuestreo.into(), salida.into(), String::new(), 1, false);
+            assert!(r.contains(codigo), "{r}");
+            assert!(!sonando.parar.load(Relaxed), "{codigo}: no se detuvo lo que suena");
+        }
+        let r = reproducir(None, -1, "flac".into(), String::new(), String::new(), String::new(), 1, false);
+        assert!(r.contains("DESCRIPTOR_INVALIDO"), "{r}");
+        assert!(!sonando.parar.load(Relaxed));
+        // Una petición válida sí la detiene
+        let _ = reproducir(archivo(), 3, "flac".into(), String::new(), String::new(), String::new(), 1, false);
+        assert!(sonando.parar.load(Relaxed));
+        *ACTUAL.lock().unwrap() = None;
+    }
+
     #[test]
     fn detener_sin_sesion_no_truena() {
+        let _g = ACTUAL_PRUEBAS.lock().unwrap_or_else(|p| p.into_inner());
         detener_actual();
         assert!(sesion_actual().is_none() || sesion_actual().is_some());
     }
