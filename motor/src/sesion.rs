@@ -2838,8 +2838,9 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
 
 /// Corre la sesión en Android (salida AAudio)
 #[cfg(target_os = "android")]
-pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>) {
-    let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia);
+pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>,
+    dsd: crate::dsd::OpcionesDsd) {
+    let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia).con_dsd(dsd);
     let mut abrir = |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
     correr_cadena(s, fuente, &crate::salida::mezclador_conocido, &mut abrir);
 }

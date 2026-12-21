@@ -326,7 +326,8 @@ fn reproducir(
         let hilo = std::thread::Builder::new().name("nepantla-sesion".into()).spawn(move || {
             let s = para_hilo.clone();
             let ganancia = peticion_ganancia(&ganancia);
-            if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64, ganancia))).is_err() {
+            let dsd = opciones_dsd();
+            if catch_unwind(AssertUnwindSafe(|| sesion::correr(para_hilo, archivo, extension, token.max(0) as u64, ganancia, dsd))).is_err() {
                 s.metricas.errores_fatales.fetch_add(1, Relaxed);
                 s.evento(Modulo::Motor, Nivel::Error, codigo::PANICO_ATRAPADO, "Error interno en el hilo de la sesión", None);
                 s.pasar_a(EstadoPipeline::ErrorFatal);
@@ -440,7 +441,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSig
                     return error_json("SIN_SESION", "No hay una sesión sonando");
                 };
                 let fuente = sesion::fuente_de_archivo(&s, archivo, extension, token.max(0) as u64)
-                    .con_ganancia(peticion_ganancia(&ganancia));
+                    .con_ganancia(peticion_ganancia(&ganancia)).con_dsd(opciones_dsd());
                 s.preparar_siguiente(fuente);
                 json!({"ok": true, "sesion": s.id}).to_string()
             }
@@ -448,6 +449,25 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePrepararSig
             { let _ = (extension, token, ganancia); error_json("SOLO_ANDROID", "Solo en Android") }
         })
     })
+}
+
+/// Ajustes de la conversión DSD (0.20.0, TEMPORAL mientras se miden en el teléfono): bit 0 = DSD
+/// ligero, bit 1 = DSD en f32. La app los manda antes de cada nativeReproducir y
+/// nativePrepararSiguiente; la pista que se abre se queda con los que había al pedirla.
+static OPCIONES_DSD: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn fijar_opciones_dsd(o: dsd::OpcionesDsd) {
+    OPCIONES_DSD.store(o.ligero as u8 | (o.en_f32 as u8) << 1, Relaxed);
+}
+
+fn opciones_dsd() -> dsd::OpcionesDsd {
+    let v = OPCIONES_DSD.load(Relaxed);
+    dsd::OpcionesDsd { ligero: v & 1 != 0, en_f32: v & 2 != 0 }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeOpcionesDsd(mut env: EnvUnowned, _yo: JObject, ligero: jboolean, en_f32: jboolean) {
+    nativa(&mut env, "nativeOpcionesDsd", || (), |_| fijar_opciones_dsd(dsd::OpcionesDsd { ligero, en_f32 }))
 }
 
 /// Cancela la pista siguiente. false si el decodificador ya entró en ella.
@@ -854,6 +874,20 @@ mod pruebas {
         let id = p.id;
         drop(p);
         assert!(ANALISIS.lock().unwrap().iter().all(|(i, _)| *i != id), "al terminar sale del registro");
+    }
+
+    /// 0.20.0: los ajustes DSD que manda la app llegan tal cual a la pista que se abre
+    #[test]
+    fn opciones_dsd_de_ida_y_vuelta() {
+        let _g = ACTUAL_PRUEBAS.lock().unwrap_or_else(|p| p.into_inner());
+        for ligero in [false, true] {
+            for en_f32 in [false, true] {
+                fijar_opciones_dsd(dsd::OpcionesDsd { ligero, en_f32 });
+                assert_eq!(opciones_dsd(), dsd::OpcionesDsd { ligero, en_f32 });
+            }
+        }
+        fijar_opciones_dsd(dsd::OpcionesDsd::default());
+        assert_eq!(opciones_dsd(), dsd::OpcionesDsd::default());
     }
 
     #[test]

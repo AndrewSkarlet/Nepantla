@@ -186,6 +186,11 @@ object InformeDiagnostico {
         appendLine("Ecualizador:")
         lineasEcualizador(motor.optJSONObject("ecualizador")).forEach { appendLine("  $it") }
         appendLine("Bit-perfect: ${textoBitPerfecta(motor)}")
+        // 0.20.0: la pista que se oye es DSD (ajustes TEMPORAL de la conversión y cómo va)
+        motor.optJSONObject("dsd")?.let { d ->
+            appendLine("DSD: ${v(d, "tasa")} (${v(d, "frecuencia_dsd", " Hz")}) → ${v(d, "frecuencia_salida", " Hz")} · modo ${v(d, "modo")} · ${v(d, "precision")}")
+            appendLine("  Tiempo real: prom ${v(d, "factor_tiempo_real_promedio", "×")} · mín ${v(d, "factor_tiempo_real_min", "×")} · subdesbordamientos motor ${v(d, "subdesbordamientos_motor")} · AAudio ${v(d, "subdesbordamientos_backend")} [medido]")
+        }
         appendLine()
         appendLine("== Rendimiento (común a ambos backends) ==")
         appendLine("Lectura: ${v(lec, "bytes_leidos")} bytes en ${v(lec, "ms", " ms")} · errores ${v(lec, "errores")} [medido]")

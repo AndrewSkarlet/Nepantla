@@ -218,6 +218,24 @@ object AjustesAudio {
     var referenciaRg by mutableStateOf(REFERENCIA_RG_PREDETERMINADA)
         private set
 
+    // ----- TEMPORAL (0.20.0): ajustes de la conversión DSD para medirlos en el teléfono -----
+    // Apagados por defecto (así la salida es la de siempre). Se mandan al motor al abrir cada pista
+    // (MotorNepantla.reproducirUri / prepararSiguiente): la que ya suena no cambia.
+    var dsdLigero by mutableStateOf(false)
+        private set
+    var dsdF32 by mutableStateOf(false)
+        private set
+
+    fun cambiarDsdLigero(valor: Boolean) {
+        dsdLigero = valor
+        prefs?.edit()?.putBoolean(CLAVE_DSD_LIGERO, valor)?.apply()
+    }
+
+    fun cambiarDsdF32(valor: Boolean) {
+        dsdF32 = valor
+        prefs?.edit()?.putBoolean(CLAVE_DSD_F32, valor)?.apply()
+    }
+
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     var margenRemuestreo by mutableStateOf(MARGEN_PREDETERMINADO_DB)
         private set
@@ -413,11 +431,16 @@ object AjustesAudio {
             .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
+        dsdLigero = p.getBoolean(CLAVE_DSD_LIGERO, false) // TEMPORAL (0.20.0)
+        dsdF32 = p.getBoolean(CLAVE_DSD_F32, false) // TEMPORAL (0.20.0)
         perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
         aplicarEcualizador()
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
+    // TEMPORAL (0.20.0): claves de los ajustes DSD (docs/CONTRATO_INTERFAZ.md)
+    const val CLAVE_DSD_LIGERO = "dsd_ligero"
+    const val CLAVE_DSD_F32 = "dsd_f32"
 
     fun cambiarVolumenVisible(valor: Boolean) {
         volumenVisible = valor
