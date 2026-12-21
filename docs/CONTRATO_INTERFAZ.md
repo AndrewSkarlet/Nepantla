@@ -1055,3 +1055,53 @@ una grabación activa.
 - `tools/dsd-archivos-prueba/`: genera, a partir de un DSD pequeño, los archivos válidos,
   cortados al 50 % y hostiles, con una tabla de qué debe pasar con cada uno.
 - En la PC, `revisar_carpeta_dsd` los abre como la app.
+
+# Motor 0.20.0 — Ajustes de la conversión DSD (temporales)
+
+Dos ajustes para medir en el teléfono cuánto cuesta convertir DSD. Los dos van **apagados por
+defecto**: así la salida es la de siempre, bit a bit. Son **temporales**: las filas de Ajustes
+están marcadas `TEMPORAL` y se rediseñan después.
+
+## Los ajustes
+
+| Ajuste (fila) | Clave (`nepantla_ajustes`) | Por defecto | Qué cambia |
+|---|---|---|---|
+| «DSD ligero» | `dsd_ligero` | `false` | La etapa C diezma ×2: la salida queda a 176.4 kHz (familia de 44.1) o 192 kHz (familia de 48) en vez de 352.8 / 384 kHz. El filtro es el mismo; lo que se pliega sobre 0–30 kHz queda ≥ 110 dB abajo (medido: −116.6 dB y −121.1 dB). |
+| «DSD en f32» | `dsd_f32` | `false` | Las etapas B y C (coeficientes, colas y productos) en f32; la A sigue en f64 y se entrega en f64. Diferencia contra f64 bajo −130 dBFS; el silencio sigue siendo 0.0 exacto. |
+
+- **Dónde están**: Ajustes → Sonido → sección «Motor», debajo de «Motor de reproducción». Solo se
+  ven si el motor cargó.
+- **Cuándo se aplican**: la app los manda al motor (`MotorNepantla.nativeOpcionesDsd(ligero, f32)`)
+  antes de cada `nativeReproducir` y `nativePrepararSiguiente`. Cada pista se queda con los que
+  había cuando se pidió: cambiar el interruptor no toca la canción que suena; se nota en la
+  siguiente que se abra (o al volver a abrir la actual).
+- **Solo DSF y DFF**: los demás formatos no los usan.
+- **Con DSD ligero**, todo lo que el motor dice de la pista va a 176.4 / 192 kHz: la frecuencia del
+  origen, `frames_total`, la duración en frames, las posiciones de búsqueda y el retardo. La
+  duración en ms y la posición en ms son las mismas.
+
+## Diagnóstico
+
+- **Evento `DSD_ABIERTO`** (por pista): agrega `modo` (`normal` / `ligero`) y `precision`
+  (`f64` / `f32`); el texto termina en «· modo M · P».
+- **Informe del motor** (`nativeInforme`, dentro del `.nadreport` en `motor`): sección `dsd`, solo si
+  la pista que se oye es DSD:
+
+  | Campo | Qué es |
+  |---|---|
+  | `tasa`, `frecuencia_dsd` | DSD64…DSD512 y su frecuencia en Hz |
+  | `frecuencia_salida` | 352 800 / 384 000, o 176 400 / 192 000 con DSD ligero |
+  | `modo`, `precision` | Los ajustes con los que se abrió la pista |
+  | `factor_tiempo_real_promedio`, `factor_tiempo_real_min` | Veces tiempo real del decodificador (incluye la conversión DSD → PCM) |
+  | `subdesbordamientos_motor` | Huecos que la salida llenó con silencio porque el búfer estaba vacío |
+  | `subdesbordamientos_backend` | Los que reporta AAudio (`null` si no se pueden consultar) |
+
+  El ritmo y los subdesbordamientos son de toda la sesión: con gapless incluyen las otras pistas.
+- **Texto del informe de diagnóstico**: dos líneas «DSD: …» y «Tiempo real: …» después de
+  «Bit-perfect». No se muestra nada en pantalla.
+
+## Qué debe mostrar la interfaz
+
+Nada nuevo por ahora, aparte de las dos filas temporales. Al rediseñarlas: decir que se aplican a la
+siguiente canción, y que «DSD ligero» cambia la frecuencia que muestra la píldora en las pistas
+DSD (176.4 / 192 kHz).
