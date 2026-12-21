@@ -163,6 +163,61 @@ fn busqueda_exacta(nombre: &str, referencia: &str) {
     assert!(salida == r[desde..], "{nombre}: muestras tras buscar");
 }
 
+/// Busca `ms` y devuelve lo que sale después (y el ms que informó la búsqueda)
+fn tras_buscar(nombre: &str, ms: u64) -> (Vec<f64>, Option<u64>) {
+    let mut a = abrir(nombre);
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(ms));
+    let mut salida = Vec::new();
+    let mut ms_busqueda = None;
+    decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+        match e {
+            Entrega::Audio(x, _) => salida.extend_from_slice(x),
+            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Convertido(_) => {}
+        }
+        true
+    }, |_, _, _| {});
+    (salida, ms_busqueda)
+}
+
+/// Matroska guarda los tiempos en su base (aquí 1/1000 s), no en frames, y Symphonia caía en el
+/// paquete que EMPIEZA después del destino (56 ms tarde con FLAC, 22 ms con PCM). Buscar 1000 ms
+/// tiene que dar lo mismo, bit a bit, que decodificar todo y quitar el primer segundo, cuando los
+/// paquetes empiezan en milisegundos enteros: FLAC a 48 kHz (paquetes de 96 ms) y PCM a 44.1 kHz
+/// en paquetes de 10 ms
+#[test]
+fn matroska_busca_exacto() {
+    for nombre in ["flac48.mka", "pcm44.mka"] {
+        let (todo, c, a) = todo(nombre);
+        let f = a.info.frecuencia.unwrap() as usize;
+        let (salida, ms) = tras_buscar(nombre, 1000);
+        assert_eq!(ms, Some(1000), "{nombre}");
+        let desde = f * c;
+        // Lo que falta o sobra al final dice cuánto se corrió el inicio (el tono se repite cada
+        // 250 ms: comparar el principio confundiría un corrimiento con otro)
+        let tarde_ms = ((todo.len() - desde) as f64 - salida.len() as f64) / c as f64 * 1000.0 / f as f64;
+        assert_eq!(salida.len(), todo.len() - desde, "{nombre}: empieza {tarde_ms:+.1} ms tarde");
+        assert!(salida[..] == todo[desde..], "{nombre}: tras buscar 1000 ms, lo mismo que sin buscar");
+    }
+}
+
+/// Con los paquetes de 1024 frames que pone ffmpeg (23.22 ms), Matroska guarda su inicio
+/// redondeado al milisegundo: no se puede saber el frame exacto. La búsqueda queda dentro de
+/// esa resolución (±0.5 ms) y lo que sale es el audio de ahí, sin saltos (antes: 22 ms tarde)
+#[test]
+fn matroska_busca_dentro_de_la_resolucion_del_contenedor() {
+    let nombre = "pcm44_paquetes1024.mka";
+    let (todo, c, a) = todo(nombre);
+    let f = a.info.frecuencia.unwrap() as usize;
+    let (salida, ms) = tras_buscar(nombre, 1000);
+    assert_eq!(ms, Some(1000));
+    let desde = f * c;
+    let corrido = (todo.len() - desde) as isize / c as isize - (salida.len() / c) as isize;
+    assert!(corrido.unsigned_abs() <= f / 2000, "{nombre}: corrido {corrido} frames ({:+.2} ms)", corrido as f64 * 1000.0 / f as f64);
+    let inicio = (desde as isize + corrido * c as isize) as usize;
+    assert!(salida[..] == todo[inicio..], "{nombre}: lo que sale es el audio desde ahí");
+}
+
 #[test]
 fn ape_y_wavpack_buscan_exacto() {
     busqueda_exacta("ape16.ape", "ape16_ref.wav");

@@ -18,3 +18,8 @@
   ffmpeg sin libfdk): encabezado ADTS de AAC-LC a 22,05 kHz y, en cada trama, un CPE en silencio seguido de
   `ID_FIL` con `EXT_SBR_DATA` e `ID_END`, como lo arma un codificador. ffprobe lo ve como `HE-AAC` a 44,1 kHz.
   Core debe rechazarlo al abrir («Formato aún no compatible: HE-AAC»).
+- `flac48.mka`, `pcm44.mka`, `pcm44_paquetes1024.mka` (0.19.0): Matroska para la búsqueda. Tono de
+  440 Hz izquierda y 660 Hz derecha a −24 dBFS hecho con ffmpeg (`sine`, que da 1/8, + `amerge`, `volume=0.5`):
+  FLAC 16 bits a 48 kHz (2 s, paquetes de 96 ms); PCM 16 bits a 44,1 kHz (1,5 s) en paquetes de
+  441 frames (`asetnsamples=n=441`, 10 ms: marcas de tiempo exactas) y con los de 1024 frames que
+  pone ffmpeg (23,22 ms: Matroska guarda su inicio redondeado al milisegundo).

@@ -744,6 +744,45 @@ pub fn decodificar(
     resultado
 }
 
+/// Una marca de tiempo de la pista (en su base de tiempo) en frames a `frecuencia` Hz,
+/// redondeada. Con base 1/frecuencia (FLAC, WAV…) da la misma marca; sin base de tiempo o sin
+/// frecuencia, la marca se toma como frames.
+fn ts_a_frames(ts: u64, base: Option<TimeBase>, frecuencia: u64) -> u64 {
+    match base {
+        Some(tb) if frecuencia > 0 => {
+            let (n, d) = (tb.numer.get() as u128, tb.denom.get() as u128);
+            ((ts as u128 * n * frecuencia as u128 + d / 2) / d).min(u64::MAX as u128) as u64
+        }
+        _ => ts,
+    }
+}
+
+/// Busca `objetivo` ms en la pista y devuelve la búsqueda, el frame pedido y el frame donde
+/// quedó el contenedor (los dos en frames, no en la base de tiempo de la pista).
+///
+/// Matroska en Symphonia cae en el primer paquete que EMPIEZA después del destino cuando los
+/// bloques no traen duración (aun en modo preciso): 56 ms tarde con FLAC, 22 ms con PCM. Si el
+/// contenedor cae después del frame pedido, se descarta ese paquete (si no, el demultiplexor lo
+/// vuelve a dar en la búsqueda siguiente) y se busca un poco antes; lo que sobra se recorta.
+fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, objetivo: u64, base: Option<TimeBase>, frecuencia: u64)
+    -> Result<(symphonia::core::formats::SeekedTo, u64, u64), ErrorSym> {
+    let mut ms = objetivo;
+    let mut pedido = None;
+    for intento in 0.. {
+        let destino = SeekTo::Time { time: Time::from_millis_u64(ms), track_id: Some(pista) };
+        let s = formato.seek(SeekMode::Accurate, destino)?;
+        let req = *pedido.get_or_insert(ts_a_frames(s.required_ts.get().max(0) as u64, base, frecuencia));
+        let act = ts_a_frames(s.actual_ts.get().max(0) as u64, base, frecuencia);
+        if act <= req || ms == 0 || frecuencia == 0 || intento == 7 {
+            return Ok((s, req, act));
+        }
+        // Cayó `act − req` frames tarde: se pide antes, con 50 ms de margen
+        let _ = formato.next_packet();
+        ms = ms.saturating_sub((act - req) * 1000 / frecuencia + 50);
+    }
+    unreachable!()
+}
+
 /// La decodificación en el hilo que llama (la usa el hilo de adelanto)
 fn decodificar_en_linea(
     abierto: &mut Abierto,
@@ -772,17 +811,15 @@ fn decodificar_en_linea(
         }
         let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
         if objetivo != SIN_BUSQUEDA {
-            let destino = SeekTo::Time { time: Time::from_millis_u64(objetivo), track_id: Some(abierto.pista) };
-            match formato.seek(SeekMode::Accurate, destino) {
-                Ok(s) => {
+            match buscar_symphonia(formato, abierto.pista, objetivo, abierto.base_tiempo, frecuencia) {
+                Ok((s, req, act)) => {
                     decodificador.reset();
-                    let req = s.required_ts.get().max(0) as u64;
-                    let act = s.actual_ts.get().max(0) as u64;
                     recortar = req.saturating_sub(act);
                     abierto.posicion = req;
+                    // El ms del frame pedido (no el del último intento, que pudo ser antes)
                     let ms = match (abierto.base_tiempo, frecuencia) {
+                        (_, f) if f > 0 => req * 1000 / f,
                         (Some(tb), _) => tb.calc_time(s.required_ts).map(|t| t.as_millis().max(0) as u64).unwrap_or(objetivo),
-                        (None, f) if f > 0 => req * 1000 / f,
                         _ => objetivo,
                     };
                     aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms (recorte de {recortar} frames)"));
