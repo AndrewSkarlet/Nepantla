@@ -1252,3 +1252,17 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 
 - `nativeVelocidadTono(velocidad, semitonos, mantenerTono)`: vale para lo que suena y lo que venga. Fuera de rango,
   se acota.
+
+# Motor 0.24.0
+
+- **24 bits** (`BitsSalida.B24`, `bits_24` en el plan): entero de 24 bits en 3 bytes. Exacto para archivos de 16 y 24
+  bits sin procesar; lo demás se redondea, sin dither. `formato_entregado` dice `ENTERO_24_EMPACADO`. Si Android no lo
+  abre (antes de Android 12), `FORMATO_SALIDA_DEGRADADO` y sigue en 32 bits, float o 16.
+- **`siguiente`** va también en la foto ligera: `{"estado": "NINGUNA" | "PREPARANDO" | "LISTA" | "FALLIDA", "token"}`. La app
+  espera hasta 30 s a que se abra la pista a la que se saltó con crossfade, y 4 s desde que está lista.
+- **`nativeBuscar` y `nativeBuscarEn`**: un ms más allá del final es el final.
+- **Duración** de un MP3 sin Xing ni VBRI: exacta (se cuentan sus frames al abrirlo), salvo si pasa de ~7 h.
+- Si truena el hilo de una canción durante el crossfade: si es la que entra, `errores_pistas` con
+  `ERROR_DECODIFICADOR` y sigue la siguiente; si es la que sale, solo un aviso.
+- **BitPerfect** quita `COMMAND_SET_SPEED_AND_PITCH`. `setPlaybackSpeed` conserva los semitonos y el modo («Mantener tono»).
+- **Temporizador en «Fin de la canción»**: la siguiente entra sin crossfade.
