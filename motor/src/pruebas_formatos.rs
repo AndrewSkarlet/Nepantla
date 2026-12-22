@@ -1386,3 +1386,21 @@ fn m4a_fragmentado_no_dura_cero() {
     let (todo, c, _) = todo("fragmentado.m4a");
     assert!(todo.len() / c >= 44_100, "{} frames", todo.len() / c);
 }
+
+/// Un MKA o WebM dañado a la mitad se acaba en el daño (Symphonia pierde la estructura): se avisa que está
+/// incompleto. Antes parecía un final normal. Uno sano termina normal, sin duración o con ella
+#[test]
+fn matroska_danado_a_la_mitad_avisa_que_esta_incompleto() {
+    use decodificador::FinDecodificacion::{ArchivoIncompleto, FinNormal};
+    // Bloques de un paquete: 200 bytes dañados se llevan la cabecera del siguiente
+    for nombre in ["opus.mka"] {
+        let sano = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!(sano.fin, FinNormal, "{nombre}");
+        let mut b = bytes_de(nombre);
+        let m = b.len() / 2;
+        b[m..m + 200].iter_mut().for_each(|x| *x ^= 0x5a);
+        let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
+        let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{nombre}: {:?}, {} de {} frames", c.fin, c.frames(), sano.frames()) };
+        assert!(obtenidos == c.frames() as u64 && obtenidos < esperados && esperados.abs_diff(sano.frames() as u64) < 5_600, "{nombre}: {obtenidos} de {esperados}");
+    }
+}

@@ -977,8 +977,12 @@ pub(crate) fn duracion_aproximada_ms(pista: &symphonia::core::formats::Track, fo
         .map(|(d, base)| ts_a_frames(d.get(), base, 1000)).filter(|ms| *ms > 0)
 }
 
-/// La duración que declara el contenedor, en frames: Matroska no la da por pista
+/// La duración que declara el contenedor, en frames: Matroska no la da por pista. Va redondeada. La que
+/// Symphonia estima para un MP3 sin Xing no cuenta: aquí se decide si falta audio
 fn duracion_del_contenedor(formato: &dyn FormatReader, frecuencia: u64) -> Option<u64> {
+    if formato.tracks().iter().any(|t| t.duration.is_some()) {
+        return None;
+    }
     let info = formato.media_info();
     info.duration.map(|d| ts_a_frames(d.get(), info.time_base, frecuencia)).filter(|n| *n > 0 && info.time_base.is_some())
 }
@@ -1146,7 +1150,10 @@ fn decodificar_en_linea(
                 let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
                 // Hasta dónde llegó el último paquete: si es el final, lo que falta se perdió en medio
                 let llego = abierto.esperado.unwrap_or(0).max(0) as u64;
-                return match abierto.info.duracion_frames.map(|d| d.saturating_sub(recortados)) {
+                // Un MKA o WebM dañado también termina así: se compara con lo que dice el contenedor
+                let total = abierto.info.duracion_frames.map(|d| d.saturating_sub(recortados))
+                    .or_else(|| duracion_del_contenedor(&**formato, frecuencia).map(|d| d.saturating_sub(frecuencia / 10)));
+                return match total {
                     // Faltan más de 0.5 % de los frames declarados: archivo truncado
                     Some(esperados) if obtenidos.max(llego) + esperados / 200 < esperados => {
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos }
