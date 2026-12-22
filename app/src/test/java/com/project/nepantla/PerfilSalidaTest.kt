@@ -60,6 +60,85 @@ class PerfilSalidaTest {
         assertEquals("ENTERO_16", deteccion(hardware("ENTERO_16", id = null)).formatoSondeo)
     }
 
+    // ----- El perfil por salida -----
+
+    private val sistema = "16 · BP2A.250605"
+    private fun formato(l: LibretaSalidas, d: DetectorSalida.Deteccion) =
+        formatoDelHardware(l.de(d.tipoDispositivo, DetectorSalida.nombreMostrado(d)), d.formatoSondeo, d.perfil)
+
+    // El sondeo pasó por otro mezclador (32 bits) y el flujo que suena va a 16: la siguiente apertura, a 16
+    @Test
+    fun el_flujo_real_corrige_al_sondeo() {
+        val l = LibretaSalidas(sistema)
+        val d = deteccion(hardware("ENTERO_32"))
+        assertEquals(FormatoHardware("ENTERO_32", OrigenFormato.SONDEO), formato(l, d))
+        val p = l.aprender(d, hardware("ENTERO_16"), 1_000)!!
+        assertEquals("Audífonos USB · FiiO KA3", p.salida)
+        assertEquals(FormatoHardware("ENTERO_16", OrigenFormato.FLUJO), formato(l, d))
+        // Lo mismo otra vez no es noticia
+        assertNull(l.aprender(d, hardware("ENTERO_16"), 2_000))
+    }
+
+    // Otro códec Bluetooth con el mismo nombre: el sondeo ya no dice lo de entonces, así que manda
+    @Test
+    fun si_el_sondeo_dice_otra_cosa_lo_aprendido_no_vale() {
+        val l = LibretaSalidas(sistema)
+        val bt = 8
+        l.aprender(deteccion(hardware("ENTERO_32"), tipo = bt, nombre = "WH-1000XM4"), hardware("ENTERO_32"), 1)
+        val ahora = deteccion(hardware("ENTERO_16"), tipo = bt, nombre = "WH-1000XM4")
+        assertEquals(FormatoHardware("ENTERO_16", OrigenFormato.SONDEO), formato(l, ahora))
+        // Sin sondeo sí vale lo último aprendido
+        assertEquals(FormatoHardware("ENTERO_32", OrigenFormato.FLUJO), formato(l, deteccion(null, tipo = bt, nombre = "WH-1000XM4")))
+    }
+
+    @Test
+    fun cada_salida_tiene_el_suyo() {
+        val l = LibretaSalidas(sistema)
+        l.aprender(deteccion(hardware("ENTERO_32")), hardware("ENTERO_16"), 1)
+        assertNull(l.de(ReglaSalida.USB_DIADEMA, "EarPods"))
+        assertNull(l.de(ReglaSalida.ALTAVOZ, "Altavoz"))
+        assertNull(l.de(null, null))
+        // El mismo DAC como dispositivo o como diadema
+        assertEquals("ENTERO_16", l.de(ReglaSalida.USB_DISPOSITIVO, "FiiO KA3")!!.formato)
+        // En cable y altavoz el nombre no cuenta
+        assertEquals(claveSalida(ReglaSalida.DIADEMA_CABLE, "a"), claveSalida(ReglaSalida.AUDIFONOS_CABLE, null))
+        assertEquals("Altavoz", nombreDeSalida(ReglaSalida.ALTAVOZ, "Altavoz"))
+    }
+
+    @Test
+    fun no_aprende_de_un_flujo_que_no_dice_nada_de_esta_salida() {
+        val l = LibretaSalidas(sistema)
+        val d = deteccion(hardware("ENTERO_16"))
+        assertNull(l.aprender(d, null, 1))
+        assertNull(l.aprender(d, hardware(null), 1))
+        assertNull(l.aprender(d, hardware("NO_RECONOCIDO_POR_AAUDIO"), 1))
+        assertNull("todavía suena por el anterior", l.aprender(d, hardware("ENTERO_32", id = 9), 1))
+        assertNull(l.de(d.tipoDispositivo, "FiiO KA3"))
+    }
+
+    @Test
+    fun se_guarda_sin_frecuencia_y_otra_version_de_android_aprende_de_nuevo() {
+        var archivo = ""
+        val d = deteccion(hardware("ENTERO_32"))
+        LibretaSalidas(sistema) { archivo = it }.aprender(d, hardware("ENTERO_16"), 7)
+        assertFalse(archivo, "frecuencia" in archivo || "48000" in archivo)
+        assertEquals("ENTERO_16", LibretaSalidas(sistema, archivo).de(d.tipoDispositivo, "FiiO KA3")!!.formato)
+        val actualizado = LibretaSalidas("17 · otra", archivo)
+        assertEquals(OrigenFormato.SONDEO, formato(actualizado, d).origen)
+        assertEquals("se aprende otra vez aunque diga lo mismo", "17 · otra", actualizado.aprender(d, hardware("ENTERO_16"), 8)!!.sistema)
+        // Un archivo dañado es como no tener ninguno
+        for (malo in listOf(null, "", "no es json", "{}", "[]", """{"salidas":[null,{"clave":"x"},3]}""")) assertNull(LibretaSalidas(sistema, malo).de(d.tipoDispositivo, "FiiO KA3"))
+    }
+
+    @Test
+    fun la_libreta_no_crece_sin_fin() {
+        val l = LibretaSalidas(sistema)
+        for (i in 0..LibretaSalidas.MAXIMO) l.aprender(deteccion(null, nombre = "DAC $i"), hardware("ENTERO_24_O_8_24"), i.toLong())
+        assertNull("sale el más viejo", l.de(ReglaSalida.USB_DIADEMA, "DAC 0"))
+        assertEquals(1L, l.de(ReglaSalida.USB_DIADEMA, "DAC 1")!!.aprendidoMs)
+        assertEquals("ENTERO_24_O_8_24", l.de(ReglaSalida.USB_DIADEMA, "DAC ${LibretaSalidas.MAXIMO}")!!.formato)
+    }
+
     // Lo elegido en Avanzado manda, y la frecuencia es siempre la del sondeo
     @Test
     fun avanzado_manda_y_la_frecuencia_es_la_leida() {

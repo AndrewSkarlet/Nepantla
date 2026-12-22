@@ -160,6 +160,7 @@ object DetectorSalida {
 
     // Llamar fuera del hilo principal (binder y un flujo AAudio de sondeo)
     fun detectar(context: Context): Deteccion = PropiedadesAudio.recordar(context, "deteccion") {
+        PerfilesSalida.iniciar(context)
         val am = context.getSystemService(AudioManager::class.java)
         val mezclador = PropiedadesAudio.mezclador(context)
         val sondeo = MotorNepantla.sondearSalida()
@@ -198,7 +199,7 @@ object DetectorSalida {
     }
 
     // El formato de la salida detectada y de dónde se sabe
-    fun formatoDe(d: Deteccion): FormatoHardware = formatoDelHardware(d.formatoSondeo, d.perfil)
+    fun formatoDe(d: Deteccion): FormatoHardware = formatoDelHardware(PerfilesSalida.de(d), d.formatoSondeo, d.perfil)
 
     // Nombre del dispositivo actual para la interfaz (null = no se sabe)
     fun nombreMostrado(d: Deteccion?): String? = d?.dispositivo?.textoONulo("nombre_mostrado")
