@@ -1254,3 +1254,21 @@ fn matroska_con_duracion_cortado_o_sin_encontrar_el_punto() {
     assert_eq!((esperados, obtenidos), (529_200, c.frames() as u64));
     assert!((200_000..330_000).contains(&obtenidos), "cerca de la mitad: {obtenidos}");
 }
+
+/// Buscar en un Matroska con índice cae en su sitio, en toda la pista, con archivos de ffmpeg y de
+/// mkvmerge (parche de Matroska del fork de Symphonia). Antes unas búsquedas caían hasta 0,5 s tarde
+/// y otras fallaban; con mkvmerge, casi todas
+#[test]
+fn matroska_con_indice_busca_en_su_sitio() {
+    // Lo que redondea el contenedor: 1 ms con ffmpeg, una muestra con mkvmerge
+    for (nombre, segundos, margen) in [("flac12s.mka", 12, 45), ("flac10s_mkvmerge.mka", 10, 2)] {
+        let (todo, canales, _) = todo(nombre);
+        for ms in (0..segundos * 1000).step_by(100) {
+            let c = correr(&mut abrir(nombre), ms);
+            assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "{nombre} a {ms}: {:?}", c.avisos);
+            let faltan = todo.len() / canales - ms as usize * 441 / 10;
+            assert!(c.frames().abs_diff(faltan) <= margen, "{nombre} a {ms}: {} frames, se esperaban {faltan}", c.frames());
+            assert!(c.salida[..] == todo[todo.len() - c.salida.len()..], "{nombre} a {ms}: no es el mismo audio");
+        }
+    }
+}
