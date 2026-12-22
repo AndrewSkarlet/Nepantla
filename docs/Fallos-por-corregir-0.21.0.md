@@ -1,6 +1,7 @@
 # Fallos por corregir (encontrados en la revisión de 0.21.0)
 
-Lista para corregir después. Los fallos 1, 2 y 7 ya están corregidos en la 0.22.0 y sus recetas muestran cómo era antes. Todo se reprodujo con el motor 0.21.0
+**Los 14 están corregidos en la 0.22.0** (ver [Pendientes-0.22.0.md](Pendientes-0.22.0.md)). Las recetas y lo que sale muestran cómo
+era antes. Todo se reprodujo con el motor 0.21.0
 (commit 1fea4ee) en una PC x86, con archivos hechos por `ffmpeg` o a mano; nada de esto se probó en un
 teléfono. Las recetas se corrieron tal como están escritas.
 
@@ -9,20 +10,20 @@ que se probaron en una copia temporal de Symphonia (ver [PARCHES_SYMPHONIA.md](P
 
 | # | Fallo | De quién es |
 |---|---|---|
-| 1 | MP3 VBR sin cabecera Xing: se corta el final, o sale como incompleto | Ambos · **corregido en 0.22.0** (`a2a0b2b`) |
-| 2 | MKA/WebM con índice: buscar cae tarde o falla | Symphonia · **corregido en 0.22.0** (`1976ea9`) |
-| 3 | MKA/WebM dañado a la mitad: termina ahí sin aviso | Ambos |
-| 4 | APE con un bloque dañado: se pierde todo lo que sigue | Nuestro |
-| 5 | ReplayGain ignorado si las etiquetas pasan de 1 MiB | Nuestro |
-| 6 | M4A fragmentado: el motor dice que dura 0 | Ambos (se arregla en el nuestro) |
-| 7 | WAV ADPCM: después de buscar no hay audio | Symphonia · **corregido en 0.22.0** (`e0276e3`) |
-| 8 | Opus: no se aplica la ganancia de su cabecera | Nuestro |
-| 9 | Ogg con una página dañada: lo que sigue suena adelantado | Nuestro |
-| 10 | Archivos cortados que no abren, o que no avisan | Ambos |
-| 11 | Gapless no exacto en AAC (M4A) y Opus (WebM/MKA) | Ambos |
-| 12 | FLAC y Ogg recortados sin recodificar: buscar cae en otro sitio | Nuestro |
-| 13 | WAV y APE cortados: el informe dice mal dónde acaban los datos | Nuestro |
-| 14 | Cuatro detalles menores | Nuestro |
+| 1 | MP3 VBR sin cabecera Xing: se corta el final, o sale como incompleto | Ambos · corregido (`a2a0b2b`) |
+| 2 | MKA/WebM con índice: buscar cae tarde o falla | Symphonia · corregido (`1976ea9`) |
+| 3 | MKA/WebM dañado a la mitad: termina ahí sin aviso | Ambos · corregido (`5580a88`) |
+| 4 | APE con un bloque dañado: se pierde todo lo que sigue | Nuestro · corregido (`217b743`) |
+| 5 | ReplayGain ignorado si las etiquetas pasan de 1 MiB | Nuestro · corregido (`83b9095`) |
+| 6 | M4A fragmentado: el motor dice que dura 0 | Ambos (se arregla en el nuestro) · corregido (`f396101`) |
+| 7 | WAV ADPCM: después de buscar no hay audio | Symphonia · corregido (`e0276e3`) |
+| 8 | Opus: no se aplica la ganancia de su cabecera | Nuestro · corregido (`b47e962`) |
+| 9 | Ogg con una página dañada: lo que sigue suena adelantado | Nuestro · corregido (`dd4ab5c`) |
+| 10 | Archivos cortados que no abren, o que no avisan | Ambos · corregido (`374cf45`) |
+| 11 | Gapless no exacto en AAC (M4A) y Opus (WebM/MKA) | Ambos · corregido (`4533803`) |
+| 12 | FLAC y Ogg recortados sin recodificar: buscar cae en otro sitio | Nuestro · corregido (`4c0a392`) |
+| 13 | WAV y APE cortados: el informe dice mal dónde acaban los datos | Nuestro · corregido (`2c3995f`) |
+| 14 | Cuatro detalles menores | Nuestro · corregidos (`d53a7fd`, `cc5515e`, `0c7ecb4`, `505839d`) |
 
 ## Preparación (una sola vez)
 
