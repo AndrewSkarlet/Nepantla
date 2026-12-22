@@ -943,3 +943,31 @@ fn buscar_despues_del_corte_sigue_donde_iba() {
     assert_eq!(c.frames(), sin_buscar.frames());
     assert_eq!(c.fin, sin_buscar.fin);
 }
+
+/// FLAC y ALAC son enteros de los bits que declaran, no «códec con pérdida»: con «seguir pista» la
+/// salida va en entero. Opus en Matroska, que trae BitDepth 16, es float como cualquier otro Opus
+#[test]
+fn flac_y_alac_son_enteros_y_opus_en_matroska_es_float() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    let plan = crate::salida::plan::PlanSalida { bits_pista: true, ..Default::default() };
+    for (nombre, formato, bits, salida) in [
+        ("flac10s.flac", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("flac24.flac", Some("ENTERO_24"), Some(24), FORMATO_I32),
+        ("alac16.m4a", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("alac24.m4a", Some("ENTERO_24"), Some(24), FORMATO_I32),
+        ("alac16.caf", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("flac48.mka", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("fuente24.wav", Some("ENTERO_24"), Some(24), FORMATO_I32),
+        ("opus.mka", None, None, FORMATO_FLOTANTE),
+        ("opus.opus", None, None, FORMATO_FLOTANTE),
+        ("vorbis.ogg", None, None, FORMATO_FLOTANTE),
+        ("aac_lc.m4a", None, None, FORMATO_FLOTANTE),
+        ("corto.mp3", None, None, FORMATO_FLOTANTE),
+    ] {
+        let i = abrir(nombre).info;
+        assert_eq!((i.formato_muestra.as_deref(), i.bits), (formato, bits), "{nombre}");
+        assert_eq!(plan.formato_para(i.formato_muestra.as_deref()), salida, "{nombre}");
+        let perdida = decodificador::codec_con_perdida(i.codec.as_deref().unwrap());
+        assert_eq!(perdida, formato.is_none(), "{nombre}: {:?}", i.codec);
+    }
+}

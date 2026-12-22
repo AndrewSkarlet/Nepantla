@@ -3941,3 +3941,18 @@ fn no_finitas_no_llegan_a_la_salida_float_y_el_rms_es_finito() {
     assert_eq!(foto["metricas"]["decodificacion"]["muestras_no_finitas"], esperadas);
     assert_eq!(codigos(&s).iter().filter(|c| **c == "MUESTRAS_NO_FINITAS").count(), 1);
 }
+
+/// 0.21.0: la pestaña Audio dice «códec con pérdida» por el códec, no porque falte el formato: un
+/// FLAC y un ALAC son enteros. fuentes.json también lo usa la prueba de la app
+#[test]
+fn la_cadena_dice_que_fuentes_tienen_perdida() {
+    let contrato: serde_json::Value = serde_json::from_str(include_str!("../pruebas/diagnostico/fuentes.json")).unwrap();
+    for (nombre, esperada) in contrato.as_object().unwrap() {
+        let bytes = std::fs::read(crate::pruebas_formatos::ruta(nombre)).unwrap();
+        let s = sin_remuestreo();
+        let (_reg, h) = arrancar(&s, fuente(1, bytes, nombre.rsplit('.').next().unwrap()), None);
+        esperar(|| codigos(&s).contains(&"FORMATO_DECODIFICADO"), "decodifica");
+        assert_eq!(&s.cadena()["fuente"], esperada, "{nombre}");
+        detener(&s, h);
+    }
+}

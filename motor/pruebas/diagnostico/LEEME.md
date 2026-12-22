@@ -7,3 +7,9 @@ que la sección no se pierda en el camino:
 - **app**, `InformeDsdTest`: con esta foto, el `.nadreport` y el `.txt` exportados traen la sección.
 
 Los valores son inventados; importan los nombres y los tipos.
+
+# Contrato de `cadena.fuente` (0.21.0)
+
+`fuentes.json`: por archivo de `../formatos`, lo que dice `Sesion::cadena()` de la fuente ya sonando.
+El **motor** (`la_cadena_dice_que_fuentes_tienen_perdida`) lo compara con la cadena real y la **app**
+(`ModosAudioTest`) arma con él el texto de la pestaña Audio. Aquí los valores sí son los reales.

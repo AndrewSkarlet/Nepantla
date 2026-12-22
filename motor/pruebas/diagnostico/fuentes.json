@@ -1,0 +1,30 @@
+{
+  "flac10s.flac": {
+    "formato_muestra": "ENTERO_16",
+    "bits": 16,
+    "frecuencia": 44100,
+    "codec": "flac",
+    "codec_float32": false
+  },
+  "alac24.m4a": {
+    "formato_muestra": "ENTERO_24",
+    "bits": 24,
+    "frecuencia": 96000,
+    "codec": "alac",
+    "codec_float32": false
+  },
+  "opus.mka": {
+    "formato_muestra": "FLOTANTE_32",
+    "bits": null,
+    "frecuencia": 48000,
+    "codec": "opus",
+    "codec_float32": true
+  },
+  "corto.mp3": {
+    "formato_muestra": "FLOTANTE_32",
+    "bits": null,
+    "frecuencia": 44100,
+    "codec": "mp3",
+    "codec_float32": true
+  }
+}

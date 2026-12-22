@@ -54,6 +54,17 @@ class ModosAudioTest {
         assertNull(textoResumenCadena(ModoAudio.AUTOMATICO, null))
     }
 
+    // Lo que manda el motor por archivo: lo comprueba allá la_cadena_dice_que_fuentes_tienen_perdida
+    @Test
+    fun flac_y_alac_no_dicen_con_perdida() {
+        val fuentes = JSONObject(java.io.File("../motor/pruebas/diagnostico/fuentes.json").readText())
+        for ((archivo, conPerdida) in mapOf("flac10s.flac" to false, "alac24.m4a" to false, "opus.mka" to true, "corto.mp3" to true)) {
+            val c = leerCadena(JSONObject().put("proceso_bits", 64).put("fuente", fuentes.getJSONObject(archivo)))
+            val t = textoResumenCadena(ModoAudio.AUTOMATICO, c)!!
+            assertEquals("$archivo: $t", conPerdida, "con pérdida" in t)
+        }
+    }
+
     @Test
     fun panel_sin_diferencias_no_avisa() {
         val p = panelSalida(cadena(), mezcladorHz = 48_000, mezclador16 = false, dispositivo = "Altavoz")

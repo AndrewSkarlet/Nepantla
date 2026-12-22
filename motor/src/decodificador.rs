@@ -220,8 +220,17 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC {
         revisar_he_aac(&mut formato, &mut decodificador, elegida.id)?;
     }
-    let bits = p.bits_per_sample.or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm));
-    let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
+    // Un códec con pérdida no tiene bits: entrega float (Matroska puede declarar 16 para un Opus)
+    let (bits, formato_archivo) = if codec.as_deref().is_some_and(codec_con_perdida) {
+        (None, None)
+    } else {
+        // (un CAF comprimido declara 0 bits)
+        let bits = p.bits_per_sample.filter(|b| *b > 0).or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm))
+            .or_else(|| if codec.as_deref() == Some("alac") { bits_alac(p.extra_data.as_deref()) } else { None });
+        // FLAC y ALAC: Symphonia no dice el formato de muestra, sale de sus bits
+        let por_bits = || bits.filter(|_| matches!(codec.as_deref(), Some("flac" | "alac"))).map(formato_por_bits);
+        (bits, p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm)).or_else(por_bits))
+    };
     let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
     let canales = p.channels.as_ref().map(|c| c.count() as u16);
     let posiciones = match &p.channels {
@@ -425,6 +434,34 @@ pub fn formato_por_nombre_pcm(nombre: &str) -> Option<symphonia::core::audio::sa
 pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
     let resto = nombre.strip_prefix("pcm_")?;
     resto[1..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+}
+
+/// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
+pub fn codec_con_perdida(codec: &str) -> bool {
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus")
+}
+
+/// Entero con signo donde caben `bits` (FLAC y ALAC)
+fn formato_por_bits(bits: u32) -> symphonia::core::audio::sample::SampleFormat {
+    use symphonia::core::audio::sample::SampleFormat as F;
+    match bits {
+        0..=8 => F::S8,
+        9..=16 => F::S16,
+        17..=24 => F::S24,
+        _ => F::S32,
+    }
+}
+
+/// Bits de un ALAC: el byte bitDepth de su configuración (ALACSpecificConfig: frameLength de 4
+/// bytes, compatibleVersion y bitDepth), que puede venir detrás de los átomos «frma» y «alac»
+fn bits_alac(extra: Option<&[u8]>) -> Option<u32> {
+    let mut b = extra?;
+    for atomo in [b"frma", b"alac"] {
+        if b.get(4..8) == Some(&atomo[..]) {
+            b = b.get(12..)?;
+        }
+    }
+    b.get(5).map(|x| *x as u32).filter(|x| (1..=32).contains(x))
 }
 
 /// Formato de las muestras que entregó el decodificador (según el tipo de búfer)
