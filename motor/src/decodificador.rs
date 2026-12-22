@@ -338,7 +338,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     // en los primeros paquetes, antes de que suene nada, y se rechaza en lugar de reproducir solo
     // el núcleo AAC-LC (la mitad del ancho de banda)
     if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC {
-        revisar_he_aac(&mut formato, &mut decodificador, elegida.id)?;
+        revisar_he_aac(&mut formato, &mut decodificador, elegida.id, extension)?;
     }
     // Un códec con pérdida no tiene bits: entrega float (Matroska puede declarar 16 para un Opus)
     let (bits, formato_archivo) = if codec.as_deref().is_some_and(codec_con_perdida) {
@@ -513,7 +513,7 @@ const PAQUETES_REVISION_AAC: usize = 8;
 /// Decodifica los primeros paquetes de la pista AAC: si traen SBR (HE-AAC o HE-AACv2, cuyo PS va
 /// dentro del SBR) el decodificador parchado lo rechaza y la pista no se abre. Si no, vuelve al
 /// inicio y deja el decodificador como nuevo.
-fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32) -> Result<(), ErrorMotor> {
+fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32, extension: &str) -> Result<(), ErrorMotor> {
     let mut revisados = 0;
     while revisados < PAQUETES_REVISION_AAC {
         let paquete = match formato.next_packet() {
@@ -532,8 +532,13 @@ fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, decodificador: &mut Box<d
         }
     }
     decodificador.reset();
-    formato.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from_millis_u64(0), track_id: Some(pista) })
-        .map_err(|e| ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("No se pudo volver al inicio tras revisar el AAC: {e}")))?;
+    // Un Matroska sin índice no vuelve atrás: cae después de lo leído y se perdería el principio
+    let volvio = formato.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from_millis_u64(0), track_id: Some(pista) })
+        .is_ok_and(|s| s.actual_ts <= s.required_ts);
+    if !volvio {
+        reabrir(formato, extension)
+            .map_err(|e| ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("No se pudo volver al inicio tras revisar el AAC: {e}")))?;
+    }
     Ok(())
 }
 

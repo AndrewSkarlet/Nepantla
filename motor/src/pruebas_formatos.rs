@@ -1697,3 +1697,16 @@ fn cortado_suena_hasta_donde_llega_y_avisa() {
         }
     }
 }
+
+/// Un AAC en Matroska sin índice empieza donde empieza: al revisar si es HE-AAC se leen 8 paquetes, y
+/// Symphonia no podía volver atrás (se perdían ~160 ms del principio)
+#[test]
+fn aac_en_matroska_sin_indice_no_pierde_el_principio() {
+    let con = correr(&mut abrir("aac_con_cues.mka"), SIN_BUSQUEDA);
+    let sin = correr(&mut abrir("aac_sin_cues.mka"), SIN_BUSQUEDA);
+    assert_eq!((sin.frames(), sin.posicion, &sin.fin), (con.frames(), con.posicion, &con.fin));
+    assert!(sin.salida == con.salida, "no es el mismo audio");
+    // Y se puede volver al principio después
+    let c = correr(&mut abrir("aac_sin_cues.mka"), 0);
+    assert_eq!((c.ms, c.frames()), (Some(0), con.frames()));
+}
