@@ -1272,3 +1272,19 @@ fn matroska_con_indice_busca_en_su_sitio() {
         }
     }
 }
+
+/// Buscar en un WAV ADPCM (IMA y MS) da lo mismo que decodificar entero desde ahí (parche de WAV del
+/// fork de Symphonia). Antes la lectura saltaba más allá del final: no había más audio
+#[test]
+fn wav_adpcm_busca_en_su_sitio() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, frames) in [("adpcm_ima.wav", 32_656), ("adpcm_ms.wav", 32_576)] {
+        let (todo, canales, _) = todo(nombre);
+        assert_eq!((todo.len(), canales), (frames, 1), "{nombre}");
+        for ms in (0..4000).step_by(250) {
+            let c = correr(&mut abrir(nombre), ms);
+            assert_eq!((c.ms, &c.fin), (Some(ms), &FinNormal), "{nombre} a {ms}");
+            assert!(c.salida[..] == todo[ms as usize * 8..], "{nombre} a {ms}: {} frames", c.frames());
+        }
+    }
+}

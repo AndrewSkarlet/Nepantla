@@ -37,3 +37,5 @@
 - `flac10s_mkvmerge.mka`, `vorbis6s_mkvmerge.mka`, `opus_mkvmerge.webm` (0.22.0): `flac10s.flac`, `vorbis6s.ogg` y
   `opus.opus` metidos en Matroska con `mkvmerge` 82.0 (`mkvmerge -o SALIDA ENTRADA`; el último con `--webm`). Guarda las
   marcas en una escala de casi una muestra y junta varios paquetes de Vorbis u Opus en cada bloque.
+- `adpcm_ima.wav`, `adpcm_ms.wav` (0.22.0): 4 s de ruido a 8 kHz mono (`anoisesrc=r=8000:d=4:a=0.1:seed=3`) en ADPCM IMA
+  y MS con ffmpeg.
