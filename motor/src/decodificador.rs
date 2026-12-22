@@ -169,6 +169,8 @@ pub struct Abierto {
     /// Lo que se oía (ms) al pedir la última búsqueda; lo escribe la sesión. Si la búsqueda falla se vuelve
     /// ahí: el decodificador va varios segundos por delante. None = no se sabe
     pub oida_ms: Option<Arc<AtomicU64>>,
+    /// Opus: la ganancia que pide su cabecera, que se aplica siempre (RFC 7845, 5.1); 1.0 = ninguna
+    pub ganancia_cabecera: f64,
 }
 
 #[derive(Default)]
@@ -353,11 +355,13 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         decodificador: biblioteca,
     };
     let replaygain = crate::replaygain::combinar(etiquetas_replaygain(&mut formato), rg_extra);
+    let es_opus = p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+    let ganancia_cabecera = p.extra_data.as_deref().filter(|_| es_opus).map_or(1.0, ganancia_opus);
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None,
+        posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
 }
 
@@ -424,7 +428,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0,
     })
 }
 
@@ -486,6 +490,19 @@ pub(crate) fn nombre_aac(asc: Option<&[u8]>) -> &'static str {
         Some(5) => "HE-AAC (SBR)",
         Some(29) => "HE-AACv2 (PS)",
         _ => "variante de AAC que Core no lee (HE-AAC u otra)",
+    }
+}
+
+/// «Output gain» de la cabecera de Opus (OpusHead): entero Q7.8 en dB. Las etiquetas R128_* se calculan
+/// contando con ella
+fn ganancia_opus(cabecera: &[u8]) -> f64 {
+    match cabecera {
+        [b'O', b'p', b'u', b's', b'H', b'e', b'a', b'd', _, _, _, _, _, _, _, _, a, b, ..] => {
+            // Con el mismo tope que ReplayGain: una cabecera absurda no debe volar los oídos
+            let db = i16::from_le_bytes([*a, *b]) as f64 / 256.0;
+            10f64.powf(db.min(crate::replaygain::GANANCIA_MAX_DB) / 20.0)
+        }
+        _ => 1.0,
     }
 }
 
@@ -1273,6 +1290,9 @@ fn decodificar_en_linea(
         muestras.resize(decodificado.samples_interleaved(), 0.0);
         decodificado.copy_to_slice_interleaved(&mut muestras[..]);
         contar_no_finitas(limpiar_no_finitas(&mut muestras), &mut abierto.no_finitas, metricas, &mut aviso);
+        if abierto.ganancia_cabecera != 1.0 {
+            muestras.iter_mut().for_each(|x| *x *= abierto.ganancia_cabecera);
+        }
         let frames = (muestras.len() / canales) as u64;
         let ns_decodificacion = t_decodificacion.elapsed().as_nanos() as u64;
         metricas.registrar_paquete(ns_decodificacion, frames);

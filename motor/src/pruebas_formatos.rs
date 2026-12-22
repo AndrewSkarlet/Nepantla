@@ -1532,3 +1532,27 @@ fn perder_el_almacenamiento_es_un_error_de_lectura() {
         assert!(c.frames() > 0 && (c.frames() as u64) < a.info.duracion_frames.unwrap(), "{ext}: {} frames", c.frames());
     }
 }
+
+/// La cabecera de Opus puede traer una ganancia que se aplica siempre, aparte de ReplayGain: con −12 dB en
+/// ella, el mismo audio sale 12 dB más bajo (en Ogg y en Matroska). Con 0 dB no se toca
+#[test]
+fn opus_aplica_la_ganancia_de_su_cabecera() {
+    fn crc_ogg(d: &[u8]) -> u32 {
+        d.iter().fold(0, |r, x| (0..8).fold(r ^ (*x as u32) << 24, |r, _| if r >> 31 != 0 { r << 1 ^ 0x04c1_1db7 } else { r << 1 }))
+    }
+    for nombre in ["opus.opus", "opus_mkvmerge.webm"] {
+        let mut b = bytes_de(nombre);
+        let normal = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!(abrir(nombre).ganancia_cabecera, 1.0);
+        let i = b.windows(8).position(|v| v == b"OpusHead").unwrap();
+        b[i + 16..i + 18].copy_from_slice(&(-12i16 * 256).to_le_bytes());
+        if nombre.ends_with("opus") {
+            b[22..26].fill(0);
+            let crc = crc_ogg(&b[..28 + b[27] as usize]);
+            b[22..26].copy_from_slice(&crc.to_le_bytes());
+        }
+        let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
+        let g = 10f64.powf(-12.0 / 20.0);
+        assert!(c.salida.len() == normal.salida.len() && c.salida.iter().zip(&normal.salida).all(|(a, b)| *a == b * g), "{nombre}");
+    }
+}
