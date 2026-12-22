@@ -435,6 +435,8 @@ const BUSQUEDA_PEDIDA: u8 = 1;
 const BUSQUEDA_RELLENANDO: u8 = 2;
 /// Fundidos de una búsqueda (salida y entrada)
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
+/// Hasta dónde se puede buscar en una pista que no dice cuánto dura (1 000 h)
+const BUSQUEDA_MAXIMA_MS: u64 = 3_600_000_000;
 
 /// 0.15.0 #4/#6: formato que el plan pide para una pista (16 bits, float, entero de 32, o el de la
 /// pista en Avanzado); sin plan, entero de 32.
@@ -933,6 +935,7 @@ impl Sesion {
         }
         // Con el candado: no puede empezar ni terminar una mezcla entre mirar y pedir la búsqueda
         let Ok(en_cruce) = self.en_cruce.lock() else { return false };
+        let ms = self.acotar_busqueda(if *en_cruce { &self.token_decodificando } else { &self.token_actual }.load(Relaxed), ms);
         if self.transicion_pendiente() {
             self.evento_pista(self.token_actual.load(Relaxed), Modulo::Motor, Nivel::Info, codigo::BUSQUEDA_RECHAZADA,
                 "Búsqueda rechazada: el decodificador ya prepara la pista siguiente", Some(json!({"ms": ms})));
@@ -955,6 +958,7 @@ impl Sesion {
         if self.estado().es_final() || token == 0 {
             return false;
         }
+        let ms = self.acotar_busqueda(token, ms);
         {
             let Ok(en_cruce) = self.en_cruce.lock() else { return false };
             if *en_cruce && self.token_decodificando.load(Relaxed) == token {
@@ -969,6 +973,13 @@ impl Sesion {
             }
         }
         self.token_actual.load(Relaxed) == token && self.buscar(ms)
+    }
+
+    /// Más allá del final es el final: un ms absurdo desbordaría las cuentas en frames
+    fn acotar_busqueda(&self, token: u64, ms: u64) -> u64 {
+        let mut dura = None;
+        self.con_origen_de(token, |o| dura = o.duracion_ms);
+        ms.min(dura.unwrap_or(BUSQUEDA_MAXIMA_MS)).min(BUSQUEDA_MAXIMA_MS)
     }
 
     /// La búsqueda de siempre: la atiende el decodificador de la pista

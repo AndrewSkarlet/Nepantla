@@ -384,7 +384,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         distribucion: DistribucionCanales::desde_cantidad(canales),
         posiciones_canales: texto_posiciones(&posiciones),
         duracion_ms: match (duracion_frames, frecuencia) {
-            (Some(n), Some(f)) if f > 0 => Some(n * 1000 / f as u64),
+            (Some(n), Some(f)) if f > 0 => Some(n.saturating_mul(1000) / f as u64),
             _ => contada.or_else(|| duracion_aproximada_ms(&elegida, &*formato)),
         },
         duracion_frames,
@@ -474,7 +474,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         canales: Some(d.canales),
         distribucion: DistribucionCanales::desde_cantidad(Some(d.canales)),
         posiciones_canales: texto_posiciones(&d.posiciones),
-        duracion_ms: d.duracion_frames.filter(|_| d.frecuencia > 0).map(|n| n * 1000 / d.frecuencia as u64),
+        duracion_ms: d.duracion_frames.filter(|_| d.frecuencia > 0).map(|n| n.saturating_mul(1000) / d.frecuencia as u64),
         duracion_frames: d.duracion_frames,
         pista_seleccionada: None,
         pistas_totales: 1,
@@ -1265,7 +1265,7 @@ fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, o
     for intento in 0.. {
         // Con origen, por marca (solo lo llevan contenedores que cuentan frames exactos)
         let destino = if origen > 0 {
-            SeekTo::Timestamp { ts: symphonia::core::units::Timestamp::new((ms * frecuencia / 1000 + origen) as i64), track_id: pista }
+            SeekTo::Timestamp { ts: symphonia::core::units::Timestamp::new((ms.saturating_mul(frecuencia) / 1000 + origen) as i64), track_id: pista }
         } else {
             SeekTo::Time { time: Time::from_millis_u64(ms), track_id: Some(pista) }
         };
@@ -1669,7 +1669,7 @@ fn decodificar_en_linea(
                     metricas.errores_recuperables.fetch_add(1, Relaxed);
                 }
                 aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Datos dañados en {} ms: se perdieron {} ms{}",
-                    abierto.posicion * 1000 / frecuencia, (hueco * 1000).div_ceil(frecuencia), if rellenar { ", van en silencio" } else { "" }));
+                    abierto.posicion * 1000 / frecuencia, hueco.saturating_mul(1000).div_ceil(frecuencia), if rellenar { ", van en silencio" } else { "" }));
                 if rellenar {
                     abierto.hueco = Hueco { frames: hueco, paquete: std::mem::take(&mut muestras), canales };
                     ya_avisado = false;
@@ -1724,7 +1724,7 @@ fn decodificar_propio(
         }
         let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
         if objetivo != SIN_BUSQUEDA {
-            let frame = if frecuencia > 0 { objetivo * frecuencia / 1000 } else { 0 };
+            let frame = if frecuencia > 0 { objetivo.saturating_mul(frecuencia) / 1000 } else { 0 };
             silencio = 0;
             match fuente.buscar(frame) {
                 Ok(real) => {

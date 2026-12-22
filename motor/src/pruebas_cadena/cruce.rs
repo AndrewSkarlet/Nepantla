@@ -704,3 +704,17 @@ fn dsd_wavpack_y_ape() {
         cuadra(&s);
     }
 }
+
+/// 0.24.0: buscar en un ms enorme durante el fundido es ir al final de la que entra
+#[test]
+fn buscar_un_ms_enorme_durante_el_fundido() {
+    for ms in [u64::MAX / 2, u64::MAX / 48_000] {
+        let s = con_cruce(4_000);
+        let (_, h) = arrancar_con_lista(&s, fuente(1, suave(FS * 6, 1), "wav"), entra(2, suave(FS * 8, 2), "wav", 2_000));
+        esperar(|| s.foto()["pista_actual"] == 2, "entra la nueva");
+        s.buscar_en(2, ms);
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        assert!(s.errores_pistas.lock().unwrap().is_empty());
+    }
+}

@@ -1718,3 +1718,21 @@ fn mp3_vbr_sin_xing_dice_lo_que_dura() {
         assert_eq!(abrir(nombre).info.duracion_ms, Some(7_053), "{nombre}");
     }
 }
+
+/// Buscar en un ms absurdo (lo que quiera mandar quien llame a nativeBuscar) no desborda las cuentas en
+/// frames: es ir más allá del final. (Sin optimizar, un desborde es un pánico)
+#[test]
+fn buscar_un_ms_enorme_no_desborda() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let f = 2_822_400;
+    let dsf = crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 2_000.0], 0.5));
+    for ms in [u64::MAX / 2, u64::MAX - 1, u64::MAX / 44_100, u32::MAX as u64 * 1000] {
+        for nombre in ["ape16.ape", "wavpack16.wv", "aac_lc.m4a", "fragmentado.m4a", "opus.opus", "opus.mka", "flac10s.flac", "fuente16.wav", "corto.mp3", "aac_lc.aac", "alac16.caf", "vorbis.ogg"] {
+            let c = correr(&mut abrir(nombre), ms);
+            // (APE se queda en el último frame)
+            assert_eq!((&c.fin, c.frames() <= 1), (&FinNormal, true), "{nombre} a {ms}: {} frames, {:?}", c.frames(), c.avisos);
+        }
+        let c = correr(&mut abrir_bytes(dsf.clone(), "dsf"), ms);
+        assert_eq!((&c.fin, c.frames() <= 1), (&FinNormal, true), "dsf a {ms}: {} frames", c.frames());
+    }
+}

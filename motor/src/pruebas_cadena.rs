@@ -684,6 +684,20 @@ fn busqueda_mas_alla_del_final_pasa_a_la_siguiente() {
     }
 }
 
+/// 0.24.0: con un ms enorme se busca en el final de la pista que suena, y sigue la siguiente
+#[test]
+fn buscar_un_ms_enorme_es_ir_al_final() {
+    let b = wav(44_100, 44_100, 12, None);
+    let s = sin_remuestreo();
+    let (_, h) = arrancar(&s, fuente(1, wav(44_100, 441_000, 11, None), "wav"), Some(44_100));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    s.preparar_siguiente(fuente(2, b, "wav"));
+    assert!(s.buscar(u64::MAX / 2));
+    esperar_fin(&s, h);
+    assert_eq!((s.estado(), s.token_actual.load(Relaxed)), (EstadoPipeline::Completado, 2));
+    assert!(s.errores_pistas.lock().unwrap().is_empty());
+}
+
 // ---------- Pausa larga (0.4.2): esperas con condición y salida en reposo ----------
 
 /// Pausa como lo hace la app (nativePausar): marca y despierta al hilo
