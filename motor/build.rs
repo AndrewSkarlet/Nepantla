@@ -28,6 +28,22 @@ fn main() {
         }
     }
     w.compile("wavpack");
+
+    // Signalsmith Stretch (MIT): velocidad y tono (0.23.0). Es C++: en Android su biblioteca estándar va
+    // dentro del .so (c++_static), para no llevar libc++_shared.so en el APK
+    let ss = "terceros/signalsmith";
+    println!("cargo:rerun-if-changed={ss}");
+    let android = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|o| o == "android");
+    let mut s = cc::Build::new();
+    s.cpp(true).std("c++14").include(ss).file(format!("{ss}/envoltura.cpp")).opt_level(3).warnings(false);
+    if android {
+        s.cpp_link_stdlib(None);
+    }
+    s.compile("signalsmith");
+    if android {
+        println!("cargo:rustc-link-arg=-lc++_static");
+        println!("cargo:rustc-link-arg=-lc++abi");
+    }
     if std::env::var("CARGO_CFG_TARGET_OS").map(|o| o != "windows").unwrap_or(true) {
         println!("cargo:rustc-link-lib=m");
     }

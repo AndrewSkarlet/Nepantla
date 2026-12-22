@@ -14,7 +14,7 @@ fn con_cruce(ms: u32) -> Arc<Sesion> {
 }
 
 /// Fuente que pide entrar con `ms` de crossfade
-fn entra(token: u64, bytes: Vec<u8>, ext: &str, ms: u32) -> Fuente {
+pub(super) fn entra(token: u64, bytes: Vec<u8>, ext: &str, ms: u32) -> Fuente {
     let mut f = fuente(token, bytes, ext);
     f.ganancia = Some(serde_json::from_value(serde_json::json!({"modo": "APAGADO", "crossfade_ms": ms})).unwrap());
     f
@@ -22,7 +22,7 @@ fn entra(token: u64, bytes: Vec<u8>, ext: &str, ms: u32) -> Fuente {
 
 /// Prepara la siguiente ANTES de arrancar: así el fundido siempre empieza donde toca (la salida
 /// simulada va mucho más rápido que el tiempo real)
-fn arrancar_con_lista(s: &Arc<Sesion>, a: Fuente, b: Fuente) -> (Registro, JoinHandle<()>) {
+pub(super) fn arrancar_con_lista(s: &Arc<Sesion>, a: Fuente, b: Fuente) -> (Registro, JoinHandle<()>) {
     s.preparar_siguiente(b);
     esperar(|| s.foto()["siguiente"]["estado"] == "LISTA", "la siguiente lista");
     arrancar(s, a, Some(48_000))
@@ -30,7 +30,7 @@ fn arrancar_con_lista(s: &Arc<Sesion>, a: Fuente, b: Fuente) -> (Registro, JoinH
 
 fn a_f64(v: &[i32]) -> Vec<f64> { v.iter().map(|&x| x as f64 / 2f64.powi(31)).collect() }
 
-fn sonado(reg: &Registro) -> Vec<i32> { reg.lock().unwrap()[0].consumido.clone() }
+pub(super) fn sonado(reg: &Registro) -> Vec<i32> { reg.lock().unwrap()[0].consumido.clone() }
 
 /// A y B con potencia constante, empezando en el frame `inicio` de A, durante `largo`
 fn mezcla_esperada(a: &[f64], b: &[f64], inicio: usize, largo: usize) -> Vec<f64> {
@@ -58,7 +58,7 @@ fn cuadra(s: &Sesion) {
     assert_eq!(subdesbordamientos(s), 0);
 }
 
-fn evento_de(s: &Sesion, codigo: &str, token: u64) -> serde_json::Value {
+pub(super) fn evento_de(s: &Sesion, codigo: &str, token: u64) -> serde_json::Value {
     registro().de_sesion(s.id).iter().rev().filter(|e| e.codigo == codigo).filter_map(|e| e.datos.clone())
         .find(|d| d["token"] == token).unwrap_or_else(|| panic!("sin {codigo} de {token}"))
 }

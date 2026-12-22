@@ -154,6 +154,12 @@ pub struct Metricas {
     base_conversion_salida: AtomicU64,
     /// La base y la razón de antes de la última `nueva_pista_conversion`
     base_previa: std::sync::Mutex<(u64, u64, u64)>,
+    /// Alguna pista pasó por la etapa de velocidad y tono: salen más o menos frames de los que entran
+    /// y la desviación del remuestreo no dice nada
+    pub con_tempo: std::sync::atomic::AtomicBool,
+    /// Lo que costó esa etapa y los frames que entregó
+    pub ns_tempo: AtomicU64,
+    pub frames_tempo: AtomicU64,
     // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
     pub callbacks_en_silencio: AtomicU64,
@@ -209,6 +215,7 @@ impl Metricas {
             frames_descartados_busqueda: z(), frames_rehechos: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(), frames_adelanto_descartados: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
             base_conversion_entrada: z(), base_conversion_salida: z(), base_previa: std::sync::Mutex::new((0, 0, u64::MAX)),
+            con_tempo: std::sync::atomic::AtomicBool::new(false), ns_tempo: z(), frames_tempo: z(),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
             subdesbordamientos_motor: z(), errores_salida: z(),
@@ -445,7 +452,7 @@ impl Metricas {
                 factor_tiempo_real: if razon.is_some() { audio_salida_ns.and_then(|a| factor_tiempo_real(a, ns_conv)) } else { None },
                 // Diferencia entre lo producido y lo ideal (entrada × razón) en la pista que se
                 // convierte; útil al terminarla (a media pista falta el retardo del filtro)
-                desviacion_frames: razon.map(|r| {
+                desviacion_frames: razon.filter(|_| !self.con_tempo.load(Relaxed)).map(|r| {
                     let (e, s) = (conv_in.saturating_sub(self.base_conversion_entrada.load(Relaxed)), conv_out.saturating_sub(self.base_conversion_salida.load(Relaxed)));
                     s as i64 - (e as f64 * r).round() as i64
                 }),

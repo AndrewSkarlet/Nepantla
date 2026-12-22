@@ -24,6 +24,7 @@ use crate::salida::{llenar, Backend, Compartido, FlujoActivo, Peticion};
 use crate::sesion::{correr_cadena, Fuente, Sesion};
 
 mod cruce;
+mod tempo;
 
 // ---------- Archivos de prueba ----------
 

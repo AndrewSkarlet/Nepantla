@@ -23,6 +23,7 @@ pub mod limitador;
 pub mod metadatos;
 pub mod salida;
 pub mod sesion;
+pub mod tempo;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]
@@ -36,7 +37,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use jni::objects::{JObject, JString};
-use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{Env, EnvUnowned, Outcome};
 use serde_json::json;
 
@@ -313,6 +314,7 @@ fn reproducir(
     let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
     sesion.fijar_plan(plan);
     aplicar_crossfade(&sesion);
+    if let Some(a) = TEMPO.lock().ok().and_then(|g| *g) { sesion.fijar_tempo(a); }
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
         sesion.entrar_con_fundido();
@@ -502,6 +504,20 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfade(m
         CROSSFADE.store(ms | if lineal == JNI_TRUE { CURVA_LINEAL } else { 0 }, Relaxed);
         if let Some(s) = sesion_actual() { aplicar_crossfade(&s); }
     })
+}
+
+/// Velocidad y tono (0.23.0): lo toman la sesión que suena, ya y con rampa, y las que vengan
+static TEMPO: Mutex<Option<tempo::Ajuste>> = Mutex::new(None);
+
+/// `velocidad`: 0.5 a 2. `semitonos`: −12 a 12. `mantener_tono`: false = el tono sube y baja con la
+/// velocidad, como un disco. A 1 y 0 la etapa se quita y la pista vuelve a salir tal cual.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVelocidadTono(mut env: EnvUnowned, _yo: JObject, velocidad: jfloat, semitonos: jfloat, mantener_tono: jboolean) {
+    nativa(&mut env, "nativeVelocidadTono", || (), |_| protegido("nativeVelocidadTono", (), || {
+        let a = tempo::Ajuste::valido(velocidad as f64, semitonos as f64, mantener_tono == JNI_TRUE);
+        if let Ok(mut g) = TEMPO.lock() { *g = Some(a); }
+        if let Some(s) = sesion_actual() { s.fijar_tempo(a); }
+    }))
 }
 
 /// «Siguiente» o «anterior» con crossfade: pasa a la pista `token`, que tiene que ser la que se pidió
