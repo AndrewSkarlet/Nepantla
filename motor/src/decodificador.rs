@@ -938,6 +938,31 @@ fn recortar_inicio(recortar: &mut u64, frames: u64, metricas: &Metricas) -> u64 
     quitar
 }
 
+/// Un WAV cortado deja buscar donde ya no hay datos: el frame donde acaban, probando a medias entre el
+/// principio y `hasta` (unas 20 lecturas cortas)
+fn fin_de_los_datos(formato: &mut Box<dyn FormatReader + 'static>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32,
+    base: Option<TimeBase>, frecuencia: u64, hasta: u64) -> u64 {
+    let (mut hay, mut no_hay) = (0, hasta);
+    while hay < no_hay {
+        let medio = hay + (no_hay - hay) / 2;
+        let destino = SeekTo::Timestamp { ts: symphonia::core::units::Timestamp::new(medio as i64), track_id: pista };
+        let paquete = formato.seek(SeekMode::Accurate, destino).ok().and_then(|_| formato.next_packet().ok().flatten());
+        // Lo que da al decodificarlo: el último puede venir a medias y declarar más
+        decodificador.reset();
+        let fin = paquete.and_then(|p| {
+            let frames = decodificador.decode(&p).map(|d| d.frames() as u64).ok().filter(|n| *n > 0)?;
+            Some(ts_a_frames(p.pts.get().max(0) as u64, base, frecuencia) + frames)
+        });
+        match fin {
+            // El último paquete con datos llega hasta aquí
+            Some(fin) if fin <= medio => return fin.max(hay),
+            Some(fin) => hay = fin,
+            None => no_hay = medio,
+        }
+    }
+    hay.min(hasta)
+}
+
 /// Busca `objetivo` ms en la pista y devuelve la búsqueda, el frame pedido y el frame donde
 /// quedó el contenedor (los dos en frames, no en la base de tiempo de la pista).
 ///
@@ -1052,6 +1077,9 @@ fn decodificar_en_linea(
     let mut pedido: Option<i64> = None;
     let mut ventana_frames = 0u64;
     let mut ventana_ns = 0u64;
+    // Se buscó y todavía no llega audio: si el archivo se acaba así, la posición es la pedida y no dice
+    // hasta dónde hay datos
+    let mut sin_audio_tras_buscar = false;
 
     loop {
         if parar.load(Relaxed) {
@@ -1066,6 +1094,7 @@ fn decodificar_en_linea(
             match buscar_symphonia(formato, abierto.pista, objetivo, abierto.base_tiempo, frecuencia) {
                 Ok((s, req, act)) => {
                     decodificador.reset();
+                    sin_audio_tras_buscar = true;
                     recortar = req.saturating_sub(act);
                     abierto.posicion = req;
                     pedido = con_perdida.then_some(req as i64);
@@ -1144,6 +1173,9 @@ fn decodificar_en_linea(
             Ok(Some(p)) => p,
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
+                if sin_audio_tras_buscar && abierto.info.duracion_frames.is_some_and(|d| abierto.posicion < d) {
+                    abierto.posicion = fin_de_los_datos(formato, decodificador, abierto.pista, abierto.base_tiempo, frecuencia, abierto.posicion);
+                }
                 let obtenidos = abierto.posicion;
                 // La duración del contenedor incluye el retardo y el relleno del codificador
                 // (p. ej. el pre-skip de Opus), que se recortan al decodificar
@@ -1164,6 +1196,9 @@ fn decodificar_en_linea(
             // 0.6: un fin de archivo inesperado es un archivo cortado... si falta algo. Un MKA o WebM
             // escrito de corrido (sin índice ni tamaños) también termina así con todo su audio
             Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
+                if sin_audio_tras_buscar && abierto.info.duracion_frames.is_some_and(|d| abierto.posicion < d) {
+                    abierto.posicion = fin_de_los_datos(formato, decodificador, abierto.pista, abierto.base_tiempo, frecuencia, abierto.posicion);
+                }
                 let obtenidos = abierto.posicion;
                 let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
                 let llego = abierto.esperado.unwrap_or(0).max(0) as u64;
@@ -1292,6 +1327,7 @@ fn decodificar_en_linea(
         // Tras una búsqueda precisa: quitar los frames anteriores a la posición pedida
         let inicio = recortar_inicio(&mut recortar, frames, metricas) as usize * canales;
         abierto.posicion += frames - (inicio / canales) as u64;
+        sin_audio_tras_buscar &= inicio >= muestras.len();
         if inicio < muestras.len() && !entregar(Entrega::Audio(&muestras[inicio..], canales)) {
             return FinDecodificacion::Detenido;
         }
@@ -1391,7 +1427,7 @@ fn decodificar_propio(
                     continue;
                 }
                 // Un bloque ilegible al final se trata como archivo cortado; antes, como error
-                let posicion = abierto.posicion;
+                let posicion = abierto.posicion.min(fuente.fin_real().unwrap_or(u64::MAX));
                 return match declarados {
                     Some(esperados) if posicion > 0 && posicion < esperados => {
                         aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Bloque ilegible: {e}"));

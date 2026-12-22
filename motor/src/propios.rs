@@ -251,6 +251,20 @@ impl FuentePropia for Ape {
         Ok(r.actual_sample)
     }
 
+    fn truncada(&self) -> bool {
+        self.fin_real().is_some()
+    }
+
+    /// Hasta el último bloque que está entero en el archivo
+    fn fin_real(&self) -> Option<u64> {
+        let (largo, total) = (self.d.file_info().file_bytes, self.d.total_frames());
+        if total == 0 || self.fin_bloque(total - 1) <= largo {
+            return None;
+        }
+        let enteros = (0..total).take_while(|i| self.fin_bloque(*i) <= largo).count() as u64;
+        Some(enteros * self.d.info().frame_samples(0) as u64)
+    }
+
     fn saltar_danado(&mut self) -> Option<u64> {
         let bloque = self.danado.take()?;
         self.danados_seguidos += 1;

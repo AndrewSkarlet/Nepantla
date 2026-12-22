@@ -1478,3 +1478,23 @@ fn ape_con_un_bloque_danado_sigue_con_los_demas() {
     let c = correr(&mut abrir(&danar(&[0, 1, 2, 3])), SIN_BUSQUEDA);
     assert!(matches!(c.fin, ErrorFatal(_)) || matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }), "{:?}", c.fin);
 }
+
+/// Buscar más allá de donde se corta un WAV o un APE: el informe dice dónde acaban los datos, no la
+/// posición pedida
+#[test]
+fn cortado_y_buscar_mas_alla_dice_donde_acaban_los_datos() {
+    use decodificador::FinDecodificacion::ArchivoIncompleto;
+    let ima = bytes_de("adpcm_ima.wav");
+    let wav = bytes_de("fuente16.wav");
+    let ape = ape_de_bloques(4).0;
+    for (nombre, b, ext, pedidos) in [("wav", &wav[..wav.len() * 6 / 10], "wav", [620, 800, 990]), ("adpcm", &ima[..ima.len() * 6 / 10], "wav", [2_500, 3_000, 3_900]),
+        ("wav casi vacío", &wav[..200], "wav", [10, 500, 990]), ("ape", &ape[..ape.len() * 6 / 10], "ape", [2_100, 3_000, 3_900])] {
+        let entero = correr(&mut decodificador::abrir(lector(b.to_vec()), ext).unwrap(), SIN_BUSQUEDA);
+        let ArchivoIncompleto { esperados, obtenidos } = entero.fin else { panic!("{nombre}: {:?}", entero.fin) };
+        assert_eq!(obtenidos, entero.frames() as u64, "{nombre}");
+        for ms in pedidos {
+            let c = correr(&mut decodificador::abrir(lector(b.to_vec()), ext).unwrap(), ms);
+            assert_eq!((c.frames(), &c.fin), (0, &ArchivoIncompleto { esperados, obtenidos }), "{nombre} a {ms}");
+        }
+    }
+}
