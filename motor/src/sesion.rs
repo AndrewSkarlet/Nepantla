@@ -190,8 +190,9 @@ pub struct PistaLista {
     tramo_previo: Option<TramoPrevio>,
     /// Lo que costó decodificar el primer tramo (se suma a la sesión al usar la pista)
     metricas_preparacion: Option<crate::diagnostico::metricas::Metricas>,
-    /// Se saltó a ella con crossfade: los ms que pidió la app
+    /// Se saltó a ella con crossfade: los ms que pidió la app, y desde dónde si ya se buscó en ella
     salto_ms: u32,
+    salto_desde: Option<u64>,
 }
 
 /// Primer tramo de la pista siguiente, decodificado y remuestreado mientras sonaba la
@@ -230,6 +231,8 @@ pub enum Siguiente {
 /// cuando el callback consume `en_frames`, lo que suena pasa a ser esta pista.
 struct Frontera {
     en_frames: u64,
+    /// Frame de salida donde estaría su principio (igual a `en_frames` si empieza en 0:00)
+    base: i64,
     token: u64,
     token_anterior: u64,
     origen: InfoOrigen,
@@ -391,8 +394,8 @@ pub struct Sesion {
     /// Los segundos de Ajustes en ms (0 = apagado: no se guarda el historial) y la curva
     pub crossfade_ms: AtomicU32,
     pub crossfade_lineal: AtomicBool,
-    /// Pista a la que se salta (0 = ninguna) y en cuántos ms
-    salto: Mutex<Option<(u64, u32)>>,
+    /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
+    salto: Mutex<Option<(u64, u32, Option<u64>)>>,
     /// Se está mezclando: las búsquedas son de la que entra y no del decodificador de la que sale
     en_cruce: Mutex<bool>,
     buscar_cruce: AtomicU64,
@@ -862,7 +865,7 @@ impl Sesion {
                             "frecuencia_tramo_salida": previo.as_ref().map(|p| p.destino),
                             "gapless": datos_gapless(&abierto),
                         })));
-                    *sig = Siguiente::Lista(Box::new(PistaLista { token, abierto, ms_preparacion: ms, tramo_previo: previo, metricas_preparacion: Some(metricas), salto_ms: 0 }));
+                    *sig = Siguiente::Lista(Box::new(PistaLista { token, abierto, ms_preparacion: ms, tramo_previo: previo, metricas_preparacion: Some(metricas), salto_ms: 0, salto_desde: None }));
                     drop(sig);
                     s.despertar();
                 }
@@ -931,6 +934,41 @@ impl Sesion {
                 "Búsqueda rechazada: el decodificador ya prepara la pista siguiente", Some(json!({"ms": ms})));
             return false;
         }
+        if *en_cruce {
+            // La mezcla la atiende sin cortar el fundido
+            self.oida_ms.store(self.posicion_ms(), Relaxed);
+            self.buscar_cruce.store(ms, Relaxed);
+            self.despertar();
+            return true;
+        }
+        self.pedir_busqueda(ms);
+        true
+    }
+
+    /// Como `buscar`, pero en la pista `token`, que puede ser también la que está entrando con
+    /// crossfade y aún no se oye (la interfaz ya está en ella). false: no es ninguna de las dos
+    pub fn buscar_en(&self, token: u64, ms: u64) -> bool {
+        if self.estado().es_final() || token == 0 {
+            return false;
+        }
+        {
+            let Ok(en_cruce) = self.en_cruce.lock() else { return false };
+            if *en_cruce && self.token_decodificando.load(Relaxed) == token {
+                self.buscar_cruce.store(ms, Relaxed);
+                self.despertar();
+                return true;
+            }
+            // Todavía se prepara: entrará desde ahí
+            if let Some(s) = self.salto.lock().ok().as_mut().and_then(|g| g.as_mut()).filter(|s| s.0 == token) {
+                s.2 = Some(ms);
+                return true;
+            }
+        }
+        self.token_actual.load(Relaxed) == token && self.buscar(ms)
+    }
+
+    /// La búsqueda de siempre: la atiende el decodificador de la pista
+    fn pedir_busqueda(&self, ms: u64) {
         // Bloque 7, punto 1: se silencia YA (fundido corto en el callback), se tira lo que
         // había y no se cuenta como corte el silencio mientras el decodificador se posiciona
         // (un bloque APE puede tardar ~1 s) y se rellena el búfer
@@ -940,10 +978,9 @@ impl Sesion {
         }
         self.busqueda_estado.store(BUSQUEDA_PEDIDA, Relaxed);
         self.oida_ms.store(self.posicion_ms(), Relaxed);
-        if *en_cruce { &self.buscar_cruce } else { &self.buscar_ms }.store(ms, Relaxed);
+        self.buscar_ms.store(ms, Relaxed);
         self.compartido.descartar.store(true, Relaxed);
         self.despertar();
-        true
     }
 
     // ---------- Crossfade (0.23.0) ----------
@@ -971,7 +1008,7 @@ impl Sesion {
         if !es_la_preparada {
             return false;
         }
-        if let Ok(mut g) = self.salto.lock() { *g = Some((token, ms)); }
+        if let Ok(mut g) = self.salto.lock() { *g = Some((token, ms, None)); }
         self.despertar();
         true
     }
@@ -982,8 +1019,8 @@ impl Sesion {
 
     /// Hay un salto pedido, su pista está lista y lo que suena ya no está pasando a otra
     fn salto_listo(&self) -> Option<(u64, u32)> {
-        let (token, ms) = (*self.salto.lock().ok()?)?;
-        if self.transicion_pendiente() {
+        let (token, ms, _) = (*self.salto.lock().ok()?)?;
+        if self.transicion_pendiente() || !self.puede_rehacer() {
             return None;
         }
         let lista = self.siguiente.lock().is_ok_and(|g| matches!(&*g, Siguiente::Lista(p) if p.token == token));
@@ -992,14 +1029,13 @@ impl Sesion {
 
     /// Toma la pista del salto si puede mezclarse por la salida abierta. None: no hay, o pide otra
     fn tomar_salto(&self, frecuencia: u32, formato: i32) -> Option<PistaLista> {
-        let (token, ms) = self.salto_listo()?;
+        let (token, _) = self.salto_listo()?;
         let cabe = self.siguiente.lock().ok().is_some_and(|g| matches!(&*g, Siguiente::Lista(p) if cruce::misma_salida(self, &p.abierto, frecuencia, formato)));
         if !cabe || !self.entrar_en_cruce(token) {
             return None;
         }
         let mut p = cruce::tomar_preparada(self, token)?;
-        self.olvidar_salto();
-        p.salto_ms = ms;
+        (p.salto_ms, p.salto_desde) = self.salto_a(token)?;
         Some(p)
     }
 
@@ -1021,12 +1057,34 @@ impl Sesion {
         self.terminar_cruce();
     }
 
-    /// Los ms del salto pedido, si es a esa pista (y se olvida)
-    fn salto_a(&self, token: u64) -> Option<u32> {
+    /// Los ms del salto pedido y desde dónde, si es a esa pista (y se olvida)
+    fn salto_a(&self, token: u64) -> Option<(u32, Option<u64>)> {
         let mut g = self.salto.lock().ok()?;
-        let (_, ms) = g.filter(|(t, _)| *t == token)?;
+        let (_, ms, desde) = g.filter(|s| s.0 == token)?;
         *g = None;
-        Some(ms)
+        Some((ms, desde))
+    }
+
+    /// ¿Se puede volver a mezclar ya? No mientras el callback no llegue al corte anterior; en pausa no
+    /// llega nunca, pero entonces se tira el búfer
+    fn puede_rehacer(&self) -> bool {
+        self.compartido.corte_frames.load(Relaxed) == 0 || self.compartido.pausa.load(Relaxed)
+    }
+
+    fn tomar_busqueda_cruce(&self) -> Option<u64> {
+        Some(self.buscar_cruce.swap(decodificador::SIN_BUSQUEDA, Relaxed)).filter(|ms| *ms != decodificador::SIN_BUSQUEDA)
+    }
+
+    /// En el frame de salida `origen.0` suena el frame `origen.1` de la pista `token` (se oiga ya o no)
+    fn poner_posicion(&self, token: u64, origen: (u64, u64)) {
+        let base = origen.0 as i64 - origen.1 as i64;
+        if let Ok(mut l) = self.fronteras.lock() {
+            if let Some(f) = l.iter_mut().find(|f| f.token == token) {
+                f.base = base;
+                return;
+            }
+        }
+        if self.token_actual.load(Relaxed) == token { self.base_pista.store(base, Relaxed); }
     }
 
     /// Se salta a una pista que pide otra salida: lo que suena se apaga ya, con el fundido corto de
@@ -1044,9 +1102,8 @@ impl Sesion {
     fn terminar_cruce(&self) {
         let Ok(mut e) = self.en_cruce.lock() else { return };
         *e = false;
-        let ms = self.buscar_cruce.swap(decodificador::SIN_BUSQUEDA, Relaxed);
-        if ms != decodificador::SIN_BUSQUEDA {
-            self.buscar_ms.store(ms, Relaxed);
+        if let Some(ms) = self.tomar_busqueda_cruce() {
+            self.pedir_busqueda(ms);
         }
     }
 
@@ -1081,7 +1138,7 @@ impl Sesion {
             self.frontera_en.store(l.front().map(|x| x.en_frames).unwrap_or(SIN_FRONTERA), Relaxed);
             f
         }) else { return };
-        self.base_pista.store(f.en_frames as i64, Relaxed);
+        self.base_pista.store(f.base, Relaxed);
         self.token_actual.store(f.token, Relaxed);
         self.frecuencia.store(f.frecuencia as u64, Relaxed);
         let sub = self.metricas.subdesbordamientos_motor.load(Relaxed).saturating_sub(f.sub_motor_inicio);
@@ -2569,15 +2626,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga.
                     // En reposo el callback no corre: se arranca la salida (sigue en pausa,
                     // entrega silencio) y la pausa larga vuelve a contar desde ahora.
-                    if vigia.reposo {
-                        vigia.despertar_salida(&sesion, flujo);
-                        vigia.pausa_desde = Some(Instant::now());
-                    }
-                    sesion.compartido.descartar.store(true, Relaxed);
-                    let limite = Instant::now() + Duration::from_millis(500);
-                    while sesion.compartido.descartar.load(Relaxed) && Instant::now() < limite {
-                        std::thread::sleep(Duration::from_millis(1));
-                    }
+                    tirar_bufer(&sesion, vigia, flujo);
                     if !sesion.compartido.descartar.load(std::sync::atomic::Ordering::Acquire) { sesion.cuadrar_bufer_vacio(); }
                     historial.reiniciar(sesion.final_escrito());
                     posicion = (ms * destino as u64 / 1000) as i64;
@@ -2916,6 +2965,7 @@ fn marcar_frontera(s: &Sesion, p: &PistaConfigurada, token_anterior: u64, en: u6
     let Ok(mut l) = s.fronteras.lock() else { return };
     l.push_back(Frontera {
         en_frames: en,
+        base: en as i64,
         token: p.token,
         token_anterior,
         origen: p.info.clone(),
@@ -3008,14 +3058,15 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             if let Some((sig, automatico)) = tomada {
                 let partida = cruce::Partida { s: &s, salida: &mut salida, vigia: &mut vigia, umbral, mezclador };
                 match cruce::cruzar(partida, pista, sig, false, automatico) {
-                    (Some(p), _) => pista = p,
-                    (None, _) => break FinDecodificacion::Detenido,
+                    Some(p) => pista = p,
+                    None => break FinDecodificacion::Detenido,
                 }
                 continue;
             }
             s.dejar_cruce(pista.token);
             if que == cruce::Pedido::Salto && !busqueda_pendiente(&s) {
-                if let Some(p) = s.salto_listo().and_then(|(token, _)| cruce::tomar_preparada(&s, token)) {
+                if let Some(mut p) = s.salto_listo().and_then(|(token, _)| cruce::tomar_preparada(&s, token)) {
+                    p.salto_desde = s.salto_a(p.token).and_then(|x| x.1);
                     saltada = Some(p);
                     s.callar_para_saltar();
                     fin = FinDecodificacion::FinNormal;
@@ -3051,7 +3102,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
         let sig = match espera {
             Espera::Siguiente(mut p) => {
                 // «Siguiente» o «anterior» con crossfade cuando la que suena ya se leyó entera
-                if let Some(ms) = s.salto_a(p.token) {
+                if let Some((ms, desde)) = s.salto_a(p.token) {
+                    p.salto_desde = desde;
                     if !cruce::misma_salida(&s, &p.abierto, salida.frecuencia, salida.formato) {
                         s.callar_para_saltar();
                         pista.vaciado_pendiente = false;
@@ -3059,8 +3111,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                         p.salto_ms = ms;
                         let partida = cruce::Partida { s: &s, salida: &mut salida, vigia: &mut vigia, umbral, mezclador };
                         match cruce::cruzar(partida, pista, p, true, None) {
-                            (Some(p), _) => pista = p,
-                            (None, _) => break FinDecodificacion::Detenido,
+                            Some(p) => pista = p,
+                            None => break FinDecodificacion::Detenido,
                         }
                         continue;
                     }
@@ -3082,6 +3134,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             }
         };
         let anterior = (pista.token, pista.procesamiento());
+        let salto_desde = sig.salto_desde;
         let mut nueva = tomar_pista(&s, sig, (pista.token, pista.info.codec.clone()), mezclador);
         let procesamiento = nueva.procesamiento();
         if procesamiento != anterior.1 {
@@ -3166,6 +3219,8 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             umbral = (nueva.destino as usize / 10) * 2;
         }
         pista = nueva;
+        // Se saltó a ella sin poder mezclar y ya se había buscado dentro
+        if let Some(ms) = salto_desde { s.pedir_busqueda(ms); }
     };
 
     // ---- Final ----
@@ -3392,7 +3447,9 @@ fn empujar(
         // escribir es audio de la posición anterior y ya no debe sonar. Se omite y el
         // decodificador atiende la búsqueda en su siguiente vuelta (también en pausa,
         // cuando el búfer está lleno y el callback no consume).
-        if busqueda_pendiente(sesion) {
+        // (durante una mezcla, solo cuando ya se puede volver a mezclar lo que se omite)
+        if sesion.buscar_ms.load(Relaxed) != decodificador::SIN_BUSQUEDA
+            || sesion.buscar_cruce.load(Relaxed) != decodificador::SIN_BUSQUEDA && sesion.puede_rehacer() {
             sesion.metricas.frames_omitidos_busqueda.fetch_add((resto.len() / 2) as u64, Relaxed);
             return true;
         }
@@ -3439,6 +3496,20 @@ fn empujar(
         // detener) despierta antes. En pausa no hay nada que llenar hasta un aviso.
         let dormir = vigia.dormir_con_bufer_lleno(sesion, ocupado / 2, objetivo / 2);
         sesion.esperar_aviso(marca, sesion.espera_en(dormir));
+    }
+}
+
+/// Pide al callback que tire lo que hay en el búfer y espera a que lo haga. En reposo el callback no
+/// corre: se arranca la salida (sigue en pausa) y la pausa larga vuelve a contar desde ahora.
+fn tirar_bufer(s: &Sesion, vigia: &mut Vigia, flujo: &dyn FlujoActivo) {
+    if vigia.reposo {
+        vigia.despertar_salida(s, flujo);
+        vigia.pausa_desde = Some(Instant::now());
+    }
+    s.compartido.descartar.store(true, Relaxed);
+    let limite = Instant::now() + Duration::from_millis(500);
+    while s.compartido.descartar.load(std::sync::atomic::Ordering::Acquire) && Instant::now() < limite {
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 

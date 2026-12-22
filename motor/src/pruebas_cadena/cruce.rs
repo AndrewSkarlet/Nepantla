@@ -402,19 +402,178 @@ fn saltos_que_no_van() {
 
 // ---------- Buscar, pausar, detener y archivos raros ----------
 
+/// Lo que tiene que sonar con `buscadas` = (desde qué frame de salida, a qué frame de B): A sigue
+/// saliendo y B sigue subiendo como si nada; entre dos posiciones de B, un cruce de 50 ms
+fn mezcla_con_busquedas(a: &[f64], b: &[f64], inicio: usize, largo: usize, buscadas: &[(usize, usize)], hasta: usize) -> Vec<f64> {
+    const CORTO: usize = 2_400;
+    let en = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
+    let curva = |n: usize, desde: usize, largo: usize| (((n.saturating_sub(desde)) as f64 / largo as f64).min(1.0) * std::f64::consts::FRAC_PI_2).sin_cos();
+    // Tramos de B: (frame de salida, frame de B)
+    let mut tramos = vec![(inicio, 0)];
+    for &b in buscadas {
+        // Una búsqueda que no llegó a oírse (en pausa) la sustituye la siguiente
+        while tramos.len() > 1 && tramos.last().is_some_and(|t| t.0 >= b.0) { tramos.pop(); }
+        tramos.push(b);
+    }
+    (inicio..hasta).flat_map(|n| {
+        let (sube, baja) = curva(n, inicio, largo);
+        let baja = if n >= inicio + largo { 0.0 } else { baja };
+        [0, 1].map(|c| {
+            let mut x = en(a, n * 2 + c) * baja;
+            for (k, &(desde, frame)) in tramos.iter().enumerate().filter(|(_, t)| t.0 <= n) {
+                let entra = if k == 0 { 1.0 } else { curva(n, desde, CORTO).0 };
+                let sale = match tramos.get(k + 1) { Some(s) if n >= s.0 + CORTO => 0.0, Some(s) if n >= s.0 => curva(n, s.0, CORTO).1, _ => 1.0 };
+                x += en(b, (frame + n - desde) * 2 + c) * sube * entra * sale;
+            }
+            x
+        })
+    }).collect()
+}
+
+/// Dónde cayó cada búsqueda hecha durante la mezcla: (frame de salida, frame de la pista)
+fn buscadas(s: &Sesion) -> Vec<(usize, usize)> {
+    registro().de_sesion(s.id).iter().filter(|e| e.codigo == "BUSQUEDA").filter_map(|e| e.datos.clone()).filter(|d| d["en_crossfade"] == true)
+        .map(|d| (d["desde_frame"].as_u64().unwrap() as usize, d["ms"].as_u64().unwrap() as usize * FS / 1000)).collect()
+}
+
+/// Como `wav` pero sin pasar de 0.25: al buscar suenan tres a la vez y el limitador no debe entrar
+fn suave(frames: usize, semilla: usize) -> Vec<u8> {
+    wav_24(48_000, &(0..frames).map(|i| ((i * 37 + semilla) % 20_000 + 1_000) as f64 / 84_000.0).collect::<Vec<_>>())
+}
+
+fn iguales(sono: &[f64], esperado: &[f64], que: &str) {
+    let (i, peor) = sono.iter().zip(esperado).map(|(x, y)| (x - y).abs()).enumerate().fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
+    assert!(peor < 1e-8, "{que}: difiere en {peor} en el frame {}", i / 2);
+}
+
+/// Buscar durante el fundido no lo corta: A termina de bajar y B sigue subiendo desde la otra posición.
+/// Muestra por muestra, así que ni un salto de volumen. También cuando la mezcla ya está escrita
+/// entera pero aún se oye.
 #[test]
-fn buscar_durante_la_mezcla_va_a_la_pista_nueva() {
-    let (a, b) = (wav(48_000, 240_000, 1, None), wav(48_000, 480_000, 9_000, None));
-    let s = con_cruce(2000);
-    let (reg, h) = arrancar_con_lista(&s, fuente(1, a, "wav"), entra(2, b.clone(), "wav", 2000));
-    esperar(|| s.token_actual.load(Relaxed) == 2, "que empiece a oírse B");
-    assert!(s.buscar(8_000), "la que se oye es B");
+fn buscar_durante_el_fundido_no_lo_corta() {
+    let (a, b) = (suave(240_000, 1), suave(480_000, 9_000));
+    let (da, db) = (decodificado(&a, "wav"), decodificado(&b, "wav"));
+    // Al empezar a oírse, a la mitad y con todo el fundido ya en el búfer
+    for espera in [0, 48_000, 80_000] {
+        let s = con_cruce(2000);
+        let (reg, h) = arrancar_con_lista(&s, fuente(1, a.clone(), "wav"), entra(2, b.clone(), "wav", 2000));
+        esperar(|| s.compartido.posicion_frames.load(Relaxed) >= 144_000 + espera, "que se oiga el fundido");
+        s.revisar_frontera();
+        assert!(s.buscar(6_000), "la que se oye es B");
+        esperar(|| !buscadas(&s).is_empty(), "que la atienda la mezcla");
+        let ms = s.posicion_ms();
+        assert!((5_900..6_400).contains(&ms), "la posición es la nueva: {ms}");
+        esperar_fin(&s, h);
+        let sono = sonado(&reg);
+        let cayeron = buscadas(&s);
+        let (desde, frame) = cayeron[0];
+        assert_eq!(frame, 6 * FS);
+        assert!(desde < 240_000, "aún dentro del fundido: {desde}");
+        assert_eq!(sono.len() / 2, desde + 480_000 - frame, "nada se perdió ni sobró");
+        comparar(&sono[..144_000 * 2], &da[..144_000 * 2], "A antes del fundido");
+        iguales(&a_f64(&sono[144_000 * 2..]), &mezcla_con_busquedas(&a_f64(&da), &a_f64(&db), 144_000, 96_000, &cayeron, sono.len() / 2), "el fundido");
+        assert_eq!(s.posicion_ms(), 10_000);
+        assert_eq!(s.metricas.busquedas.load(Relaxed), 1);
+        cuadra(&s);
+    }
+}
+
+/// Arrastrar la barra: varias búsquedas seguidas en el mismo fundido
+#[test]
+fn varias_busquedas_en_el_mismo_fundido() {
+    let (a, b) = (suave(432_000, 1), suave(480_000, 9_000));
+    let s = con_cruce(4000);
+    let (reg, h) = arrancar_con_lista(&s, fuente(1, a.clone(), "wav"), entra(2, b.clone(), "wav", 4000));
+    esperar(|| s.token_actual.load(Relaxed) == 2, "que se oiga B");
+    for (k, ms) in [3_000, 7_000, 1_000].into_iter().enumerate() {
+        assert!(s.buscar(ms));
+        esperar(|| buscadas(&s).len() == k + 1, "que la atienda");
+        // Más que el cruce corto entre posiciones
+        let desde = buscadas(&s)[k].0 as u64 + 4_800;
+        esperar(|| s.compartido.posicion_frames.load(Relaxed) >= desde, "que se oiga");
+    }
     esperar_fin(&s, h);
-    let (sono, d) = (sonado(&reg), decodificado(&b, "wav"));
-    let cola = &d[8 * FS * 2..];
-    comparar(&sono[sono.len() - cola.len() + 1_000..], &cola[1_000..], "B desde 8 s");
+    let (sono, cayeron) = (sonado(&reg), buscadas(&s));
+    let (da, db) = (a_f64(&decodificado(&a, "wav")), a_f64(&decodificado(&b, "wav")));
+    assert!(cayeron.iter().all(|c| c.0 < 432_000), "{cayeron:?}");
+    iguales(&a_f64(&sono[240_000 * 2..]), &mezcla_con_busquedas(&da, &db, 240_000, 192_000, &cayeron, sono.len() / 2), "el fundido");
+    assert_eq!(sono.len() / 2, cayeron[2].0 + 480_000 - FS);
+    cuadra(&s);
+}
+
+/// Buscar en pausa durante el fundido, y dos veces: al reanudar sigue donde iba, desde la última
+#[test]
+fn buscar_en_pausa_durante_el_fundido() {
+    let (a, b) = (suave(240_000, 1), suave(480_000, 9_000));
+    let s = con_cruce(2000);
+    let (reg, h) = arrancar_con_lista(&s, fuente(1, a.clone(), "wav"), entra(2, b.clone(), "wav", 2000));
+    esperar(|| s.compartido.posicion_frames.load(Relaxed) >= 170_000, "a medio fundido");
+    pausar(&s, true);
+    std::thread::sleep(Duration::from_millis(20));
+    let parado = s.compartido.posicion_frames.load(Relaxed) as usize;
+    for (k, ms) in [4_000, 6_000].into_iter().enumerate() {
+        s.revisar_frontera();
+        assert!(s.buscar(ms));
+        esperar(|| buscadas(&s).len() == k + 1, "que la atienda en pausa");
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(s.compartido.posicion_frames.load(Relaxed) as usize, parado, "sigue en pausa");
+    pausar(&s, false);
+    esperar_fin(&s, h);
+    let (sono, cayeron) = (sonado(&reg), buscadas(&s));
+    let (da, db) = (a_f64(&decodificado(&a, "wav")), a_f64(&decodificado(&b, "wav")));
+    iguales(&a_f64(&sono[144_000 * 2..]), &mezcla_con_busquedas(&da, &db, 144_000, 96_000, &cayeron, sono.len() / 2), "el fundido");
     assert_eq!(s.posicion_ms(), 10_000);
     cuadra(&s);
+}
+
+/// «Siguiente» y arrastrar la barra enseguida: la nueva aún no se oye (o ni está lista) y entra desde
+/// ahí, con todo su fundido
+#[test]
+fn buscar_en_la_que_aun_no_se_oye() {
+    let (a, b) = (suave(960_000, 1), suave(480_000, 9_000));
+    let s = con_cruce(2000);
+    let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+    esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 96_000, "A sonando");
+    s.preparar_siguiente(entra(2, b.clone(), "wav", 0));
+    assert!(s.saltar(2, 2000));
+    assert!(s.buscar_en(2, 5_000), "aunque aún no se oiga");
+    assert!(!s.buscar_en(9, 5_000), "esa no es de aquí");
+    esperar(|| s.token_actual.load(Relaxed) == 2, "que se oiga B");
+    esperar(|| s.posicion_ms() >= 4_900, "en su posición");
+    assert!(s.posicion_ms() < 7_000);
+    esperar_fin(&s, h);
+    let (sono, cayeron) = (sonado(&reg), buscadas(&s));
+    let inicio = evento_de(&s, "TRANSICION_INICIADA", 2)["frontera_frames"].as_u64().unwrap() as usize;
+    let (da, db) = (a_f64(&decodificado(&a, "wav")), a_f64(&decodificado(&b, "wav")));
+    iguales(&a_f64(&sono[inicio * 2..]), &mezcla_con_busquedas(&da, &db, inicio, 96_000, &cayeron, sono.len() / 2), "el fundido");
+    assert_eq!(s.posicion_ms(), 10_000);
+    cuadra(&s);
+}
+
+/// Con remuestreo y ecualizador por medio, y buscando más allá del final
+#[test]
+fn buscar_en_el_fundido_con_remuestreo_y_al_final() {
+    let tono = |hz: f64, frames: usize| wav_24(44_100, &seno(44_100, hz, 0, frames).iter().map(|x| x * 0.4).collect::<Vec<_>>());
+    for ms in [3_000, 60_000] {
+        let s = Sesion::nueva(Backend::AAudio, SOXR);
+        s.crossfade_ms.store(2000, Relaxed);
+        let mut fb = entra(2, tono(330.0, 441_000), "wav", 2000);
+        fb.ganancia = Some(serde_json::from_value(serde_json::json!({"modo": "APAGADO", "crossfade_ms": 2000, "eq": serde_json::from_str::<serde_json::Value>(EQ_CORTE_MEDIOS).unwrap()})).unwrap());
+        let (reg, h) = arrancar_con_lista(&s, fuente(1, tono(220.0, 220_500), "wav"), fb);
+        esperar(|| s.compartido.posicion_frames.load(Relaxed) >= 170_000, "a medio fundido");
+        s.revisar_frontera();
+        assert!(s.buscar(ms));
+        esperar_fin(&s, h);
+        let sono = sonado(&reg);
+        // Tres senos a la vez a 0.4 (el más agudo de 330 Hz) no saltan más que esto
+        let salto = salto_maximo(&sono);
+let esperados = if ms == 3_000 { buscadas(&s)[0].0 + 480_000 - 3 * FS } else { 240_000 };
+        assert!((sono.len() / 2).abs_diff(esperados) <= 960, "búsqueda a {ms}: {} frames, no {esperados}", sono.len() / 2);
+        assert!(salto < 3.0 * 0.4 * std::f64::consts::TAU * 330.0 / 48_000.0, "búsqueda a {ms}: {salto}");
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        cuadra(&s);
+    }
 }
 
 #[test]

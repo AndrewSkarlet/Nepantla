@@ -1393,8 +1393,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return MedidorHiloPrincipal.medir("cambio_de_pista") {
             val destino = if (positionMs == C.TIME_UNSET) 0 else positionMs
             if (mediaItemIndex == indice && saltoPendiente != 0L) {
-                // Se saltó a ella y aún no se oye: se abre directamente en la posición pedida
-                arrancar(destino)
+                // Se saltó a ella y aún no se oye: entra desde ahí, con su fundido. (Si el motor todavía
+                // no la tiene, se abre directamente en la posición pedida)
+                if (MotorNepantla.buscarEn(saltoPendiente, destino)) posicionMs = destino else arrancar(destino)
             } else if (mediaItemIndex == indice && arrancando) {
                 // La sesión todavía arranca en hiloMotor: se vuelve a pedir desde la posición nueva
                 arrancar(destino)

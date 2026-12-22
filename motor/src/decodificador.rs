@@ -788,17 +788,18 @@ struct EstadoCola {
 
 /// Decodifica algo más de la pista, en este hilo, siguiendo donde iba (0.23.0: cada canción de un
 /// crossfade avanza por su cuenta). `entregar` recibe cada bloque; para al juntar `frames_min`.
+/// `buscar`: antes se va a ese ms, y lo primero que se entrega es la marca de la búsqueda.
 /// None = hay más; Some = así terminó. Lo del preludio lo toma antes quien llama.
-pub fn avanzar(abierto: &mut Abierto, frames_min: u64, metricas: &Metricas, parar: &AtomicBool,
-    mut entregar: impl FnMut(&[f64], usize), aviso: impl FnMut(&'static str, Nivel, String)) -> Option<FinDecodificacion> {
-    let sin_busqueda = AtomicU64::new(SIN_BUSQUEDA);
+pub fn avanzar(abierto: &mut Abierto, frames_min: u64, buscar: Option<u64>, metricas: &Metricas, parar: &AtomicBool,
+    mut entregar: impl FnMut(Entrega<'_>), aviso: impl FnMut(&'static str, Nivel, String)) -> Option<FinDecodificacion> {
+    let sin_busqueda = AtomicU64::new(buscar.unwrap_or(SIN_BUSQUEDA));
     let mut frames = 0u64;
     let mut suficiente = false;
     let fin = decodificar_en_linea(abierto, metricas, parar, &sin_busqueda, |e| {
         if let Entrega::Audio(m, c) = e {
             frames += (m.len() / c.max(1)) as u64;
-            entregar(m, c);
         }
+        entregar(e);
         suficiente = frames >= frames_min;
         !suficiente
     }, aviso);

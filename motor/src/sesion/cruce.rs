@@ -11,6 +11,9 @@
 //! - «Siguiente» y «anterior»: el búfer ya lleva ~1 s de la que suena. Se vuelve a mezclar desde
 //!   lo que está por oírse (con el historial) y el callback se salta la versión vieja
 //!   (`Compartido::corte_en`): el fundido empieza al momento y sin costura.
+//! - Buscar durante el fundido: igual. La que sale sigue bajando y la que entra pasa a la posición
+//!   nueva con su misma subida; entre sus dos posiciones va un cruce corto. La mezcla no se da por
+//!   terminada hasta que el fundido se OYE entero, no solo hasta que está escrito.
 
 use super::*;
 
@@ -28,6 +31,8 @@ const CALENTAR_LIMITADOR_MS: u64 = 300;
 const ADELANTO_VOZ_MS: u64 = 2_000;
 /// Lo que se recuerda de lo ya mezclado: el búfer (1 s), el margen y el calentamiento
 const HISTORIAL_MS: u64 = 1_700;
+/// Al buscar durante el fundido: el cruce entre la posición vieja y la nueva de la misma canción
+const RELEVO_MS: u64 = 50;
 
 /// Por qué se dejó de decodificar la pista: empieza una mezcla
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,15 +41,6 @@ pub(super) enum Pedido {
     Automatico { token: u64, largo: u64 },
     /// «Siguiente» o «anterior»
     Salto,
-}
-
-/// Cómo terminó la mezcla
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FinCruce {
-    Completo,
-    /// Buscaron en la pista nueva: la sigue atendiendo su decodificador
-    Busqueda,
-    Detenido,
 }
 
 // ---------- Ganancias ----------
@@ -69,6 +65,9 @@ pub(super) fn ganancias(t: f64, lineal: bool) -> (f64, f64) {
 pub(super) struct Fundidos {
     pub entrada: Option<(u64, u64)>,
     pub salida: Option<(u64, u64)>,
+    /// Entró por una búsqueda: releva a la misma canción en su posición vieja (además de `entrada`,
+    /// que sigue donde iba)
+    pub relevo: Option<(u64, u64)>,
 }
 
 impl Fundidos {
@@ -76,7 +75,11 @@ impl Fundidos {
         let t = |(desde, largo): (u64, u64)| (n as f64 - desde as f64) / largo.max(1) as f64;
         let entra = self.entrada.map_or(1.0, |f| ganancias(t(f), lineal).1);
         let sale = self.salida.map_or(1.0, |f| ganancias(t(f), lineal).0);
-        entra * sale
+        entra * sale * self.relevo.map_or(1.0, |f| ganancias(t(f), lineal).1)
+    }
+    /// El frame donde acaba el último de sus fundidos
+    fn fin(&self) -> u64 {
+        [self.entrada, self.salida, self.relevo].iter().flatten().map(|(d, l)| d + l).max().unwrap_or(0)
     }
     fn callada(&self, n: u64) -> bool {
         self.salida.is_some_and(|(desde, largo)| n >= desde + largo)
@@ -121,6 +124,9 @@ impl Historial {
         a.clear();
         let olvidados = (self.desde().saturating_sub(n) as usize).min(frames);
         a.resize(olvidados * 2, 0.0);
+        if olvidados == frames {
+            return;
+        }
         let i = (n + olvidados as u64 - self.desde()) as usize * 2;
         a.extend(self.datos.range(i.min(self.datos.len())..(i + (frames - olvidados) * 2).min(self.datos.len())));
         a.resize(frames * 2, 0.0);
@@ -135,6 +141,10 @@ struct EstadoLinea {
     cola: VecDeque<f64>,
     /// No llegará más
     terminada: bool,
+    /// Buscar en la pista (ms): el hilo lo atiende y empieza de nuevo desde ahí
+    buscar: Option<u64>,
+    /// Dónde cayó la búsqueda de verdad (ms)
+    cayo_en: Option<u64>,
 }
 
 struct Canal {
@@ -177,6 +187,29 @@ impl Linea {
         true
     }
 
+    /// La pista pasa a sonar desde `ms`. Devuelve una línea con lo que ya estaba convertido de la
+    /// posición vieja, para que esa se apague sin corte
+    fn buscar(&self, ms: u64) -> Linea {
+        let mut e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+        let cola = std::mem::take(&mut e.cola);
+        e.terminada = false;
+        e.cayo_en = None;
+        e.buscar = Some(ms);
+        self.canal.senal.notify_all();
+        let canal = Canal { estado: Mutex::new(EstadoLinea { cola, terminada: true, ..Default::default() }), senal: Condvar::new(), parar: AtomicBool::new(true),
+            vaciar: AtomicBool::new(false), descartada: AtomicBool::new(false) };
+        Linea { canal: Arc::new(canal), hilo: None }
+    }
+
+    fn cayo_en(&self) -> Option<u64> {
+        self.canal.estado.lock().unwrap_or_else(|p| p.into_inner()).cayo_en.take()
+    }
+
+    /// Se decodificó hasta el final
+    fn terminada(&self) -> bool {
+        self.canal.estado.lock().unwrap_or_else(|p| p.into_inner()).terminada
+    }
+
     /// La que entraba pasa a salir: si ya se acabó, falta la cola de su filtro
     fn vaciar(&self) {
         let mut e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
@@ -217,7 +250,7 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
     let trozo = p.frecuencia as u64 / 4;
     let bloque = |e| -> std::sync::MutexGuard<'_, EstadoLinea> { canal.senal.wait_timeout(e, Duration::from_millis(250)).map(|r| r.0).unwrap_or_else(|p| p.into_inner().0) };
     // Si ya venía decodificada, su filtro pudo haberse vaciado también
-    let falta_vaciar = !decodificada || p.vaciado_pendiente;
+    let mut falta_vaciar = !decodificada || p.vaciado_pendiente;
     let mut vaciada = false;
     let mut listo: Vec<f64> = Vec::new();
     // Cada vuelta del decodificador vuelve a decir el formato: solo cuenta la primera, y la que ya
@@ -230,24 +263,40 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
             s.evento_pista(token, Modulo::Decodificador, n, c, t, None);
         }
     };
+    p.abierto.oida_ms = Some(s.oida_ms.clone());
     loop {
+        let buscar;
         {
             // Con suficiente por adelantado se espera
             let mut e = canal.estado.lock().unwrap_or_else(|p| p.into_inner());
-            if !listo.is_empty() {
+            if e.buscar.is_some() {
+                // Lo que se convertía era de la posición vieja
+                listo.clear();
+            } else if !listo.is_empty() {
                 e.cola.extend(listo.drain(..));
                 canal.senal.notify_all();
             }
-            if decodificada && (vaciada || !canal.vaciar.load(Relaxed)) && !e.terminada {
+            if e.buscar.is_none() && decodificada && (vaciada || !canal.vaciar.load(Relaxed)) && !e.terminada {
                 e.terminada = true;
                 canal.senal.notify_all();
             }
-            while !canal.parar.load(Relaxed) && (e.cola.len() >= tope || e.terminada) {
+            while !canal.parar.load(Relaxed) && e.buscar.is_none() && (e.cola.len() >= tope || e.terminada) {
                 e = bloque(e);
             }
+            buscar = e.buscar.take();
         }
         if canal.parar.load(Relaxed) {
             break;
+        }
+        if buscar.is_some() {
+            // Desde cero: ni lo adelantado, ni el filtro del remuestreador, ni un final ya visto valen
+            if let Some(pre) = p.abierto.preludio.take() {
+                s.metricas.frames_adelanto_descartados.fetch_add(pre.frames(), Relaxed);
+            }
+            if p.convertidor.is_some() {
+                p.convertidor = crate::remuestreo::crear(p.remuestreo.solicitado, p.frecuencia, p.destino).ok().flatten();
+            }
+            (decodificada, vaciada, falta_vaciar) = (false, false, true);
         }
         if decodificada {
             vaciada = true;
@@ -275,8 +324,16 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
             fin = pre.fin.take();
         } else {
             let mut bloques: Vec<(Vec<f64>, usize)> = Vec::new();
-            fin = catch_unwind(AssertUnwindSafe(|| decodificador::avanzar(&mut p.abierto, trozo, &s.metricas, &canal.parar,
-                |m, c| bloques.push((m.to_vec(), c)),
+            fin = catch_unwind(AssertUnwindSafe(|| decodificador::avanzar(&mut p.abierto, trozo, buscar, &s.metricas, &canal.parar,
+                |e| match e {
+                    Entrega::Audio(m, c) => bloques.push((m.to_vec(), c)),
+                    Entrega::Busqueda { ms } => {
+                        let mut e = canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+                        // (si ya se pidió otra, esa manda)
+                        if e.buscar.is_none() { e.cayo_en = Some(ms); }
+                    }
+                    Entrega::Convertido(_) => {}
+                },
                 &mut avisar)))
                 .unwrap_or_else(|_| Some(FinDecodificacion::ErrorFatal("Error interno del decodificador".into())));
             for (m, c) in &bloques {
@@ -299,8 +356,9 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
                                 format!("La pista que salía terminó antes: {m}"), None),
                         _ => {}
                     }
-                } else if matches!(f, FinDecodificacion::ErrorFatal(_) | FinDecodificacion::ErrorLectura(_)) {
-                    // La que entra: lo informa la cadena cuando la siga
+                } else {
+                    // La que entra: lo informa la cadena cuando la siga (sin volver a leer el archivo: tras
+                    // buscar más allá del final, el lector no está al final)
                     p.abierto.preludio.get_or_insert_with(Default::default).fin = Some(f);
                 }
             }
@@ -392,6 +450,14 @@ struct Voz {
     fundidos: Fundidos,
 }
 
+impl Voz {
+    /// ¿Hay audio suyo hasta el frame `n` (o ya no habrá más)?
+    fn alcanza(&self, n: u64) -> bool {
+        let e = self.linea.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+        e.terminada || self.historial.fin() + (e.cola.len() / 2) as u64 >= n
+    }
+}
+
 /// Lo que la mezcla necesita de la salida y de la pista que suena
 pub(super) struct Partida<'a> {
     pub s: &'a Arc<Sesion>,
@@ -401,10 +467,11 @@ pub(super) struct Partida<'a> {
     pub mezclador: Option<u32>,
 }
 
-/// Mezcla `vieja` (la que suena) con `nueva` y sigue hasta que solo quede la nueva, que se
-/// devuelve para que la cadena la siga decodificando. `decodificada`: la vieja ya se leyó entera.
-/// `automatico`: los frames que dura; None = un salto (se rehace lo que está en el búfer).
-pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLista, decodificada: bool, automatico: Option<u64>) -> (Option<PistaConfigurada>, FinCruce) {
+/// Mezcla `vieja` (la que suena) con `nueva` y sigue hasta que solo quede la nueva y el fundido ya se
+/// haya oído; la devuelve para que la cadena la siga decodificando (None = la sesión se detuvo).
+/// `decodificada`: la vieja ya se leyó entera. `automatico`: los frames que dura; None = un salto (se
+/// rehace lo que está en el búfer).
+pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLista, decodificada: bool, automatico: Option<u64>) -> Option<PistaConfigurada> {
     let Partida { s, salida, vigia, umbral, mezclador } = m;
     let fs = salida.frecuencia;
     let en_frames = |ms: u64| fs as u64 * ms / 1000;
@@ -418,72 +485,65 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
 
     let eq_viejo = std::mem::replace(&mut salida.eq, crate::ecualizador::Ecualizador::nuevo(fs, 2, s.ecualizador.clone()));
     let historial = std::mem::replace(&mut salida.historial, Historial::nuevo(0, fs));
-    let de_que_viene = (vieja.token, vieja.info.codec.clone());
+    let mut anterior = (vieja.token, vieja.info.codec.clone());
     let Ok(linea) = Linea::nueva(s, vieja, true, decodificada) else {
         s.fallar(ErrorMotor::fatal("HILO_NO_CREADO", "No se pudo crear el hilo de la mezcla"));
-        return (None, FinCruce::Detenido);
+        return None;
     };
     let mut voces = vec![Voz { linea, eq: eq_viejo, historial, fundidos: Fundidos::default() }];
     // Frame que sigue por mezclar
     let mut n = voces[0].historial.fin();
-    let mut anterior = de_que_viene;
     let mut pendiente = Some((nueva, automatico));
-    // Dónde empezó la más nueva
-    let mut inicio = n;
+    // De la que entró: su token, lo que dura, y en qué frame de salida suena qué frame suyo
+    let (mut token, mut total, mut origen) = (0u64, None, (n, 0u64));
+    // Búsqueda pedida, y la que está por oírse (cuándo se pidió, a qué ms, desde qué frame)
+    let mut buscada: Option<u64> = None;
+    let mut por_oirse: Option<(Instant, u64, u64)> = None;
     let (mut mezcla, mut trozo) = (Vec::new(), Vec::new());
     loop {
-        if let Some((preparada, automatico)) = pendiente.take() {
+        if let Some((mut preparada, automatico)) = pendiente.take() {
             let largo = match automatico {
                 Some(l) => l,
                 None => {
-                    // Se vuelve a mezclar lo que aún no se oye
-                    let (desde, viejos) = retroceder(s, &voces, en_frames(MARGEN_SALTO_MS));
-                    if viejos > 0 {
-                        // El callback se los salta al llegar a `desde`, cuando ya esté lo nuevo detrás
-                        s.metricas.frames_rehechos.fetch_add(viejos, Relaxed);
-                        s.compartido.corte_en.store(desde, Relaxed);
-                        s.compartido.corte_frames.store(viejos, std::sync::atomic::Ordering::Release);
-                    }
-                    if desde < n {
-                        nivelador.volver_a(&voces, desde, en_frames(CALENTAR_LIMITADOR_MS), s.crossfade_lineal.load(Relaxed));
-                        n = desde;
-                    }
+                    n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), en_frames(MARGEN_SALTO_MS));
                     let pedido = en_frames(preparada.salto_ms.min(CRUCE_MAXIMO_MS) as u64);
                     largo_de_salida(&preparada.abierto, fs).map_or(pedido, |t| pedido.min(t / 2)).max(en_frames(100))
                 }
             };
-            inicio = n;
             for v in voces.iter_mut() {
                 v.fundidos.salida.get_or_insert((n, largo));
                 v.linea.vaciar();
             }
+            (token, total, origen) = (preparada.token, largo_de_salida(&preparada.abierto, fs), (n, 0));
+            // Se buscó en ella antes de que entrara
+            buscada = preparada.salto_desde.take();
+            por_oirse = None;
             let siguiente_de = (preparada.token, preparada.abierto.info.codec.clone());
-            let Some(voz) = entrar(s, preparada, std::mem::replace(&mut anterior, siguiente_de), n, largo, automatico.is_none(), fs, mezclador, &mut nivelador) else {
-                return (None, FinCruce::Detenido);
-            };
-            voces.push(voz);
+            voces.push(entrar(s, preparada, std::mem::replace(&mut anterior, siguiente_de), n, largo, automatico.is_none(), fs, mezclador, &mut nivelador)?);
         }
         s.revisar_frontera();
         vigia.revisar(s, Some(salida.flujo.as_ref()), (salida.productor.occupied_len() / 2) as u64);
         if s.parar.load(Relaxed) {
-            return (None, FinCruce::Detenido);
+            return None;
         }
-        if busqueda_pendiente(s) {
-            // En la que entró: la otra se calla ya y su decodificador la atiende
-            let v = voces.pop().expect("siempre queda la que entra");
-            let mut p = v.linea.recuperar();
-            if let Some(p) = p.as_mut() {
-                if let Some(pre) = p.abierto.preludio.as_mut() { pre.convertido.clear(); }
-                nivelador.mezclando = false;
-                p.nivelador = Some(nivelador);
+        // ---- Buscar en la que entra: la otra ni se entera ----
+        if s.puede_rehacer() {
+            buscada = s.tomar_busqueda_cruce().or(buscada);
+            // De la posición vieja tiene que haber para el cruce corto (casi siempre ya lo hay)
+            let hace_falta = s.compartido.posicion_frames.load(Relaxed) + en_frames(MARGEN_SALTO_MS + RELEVO_MS);
+            if let Some(ms) = buscada.take_if(|_| voces.last().is_some_and(|v| v.alcanza(hace_falta))) {
+                n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), en_frames(MARGEN_SALTO_MS));
+                relevar(s, &mut voces, token, ms, n, en_frames(RELEVO_MS), fs);
+                origen = (n, en_frames(ms));
+                s.poner_posicion(token, origen);
+                por_oirse = Some((Instant::now(), ms, n));
             }
-            salida.eq = v.eq;
-            salida.historial = v.historial;
-            let fin = if p.is_some() { FinCruce::Busqueda } else { FinCruce::Detenido };
-            return (p, fin);
         }
-        // Otro salto: lo que se mezcla ahora pasa a salir junto (en cuanto se oiga la que entró)
-        // (si necesita otra salida, espera: la cadena la abre al terminar esta mezcla)
+        if let Some(ms) = voces.last().and_then(|v| v.linea.cayo_en()) {
+            origen.1 = en_frames(ms);
+            s.poner_posicion(token, origen);
+        }
+        // ---- Otro salto: lo que se mezcla ahora pasa a salir junto (en cuanto se oiga la que entró) ----
         if let Some(p) = s.tomar_salto(fs, salida.formato) {
             pendiente = Some((p, None));
             continue;
@@ -492,21 +552,30 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             // Pide otra salida: esta mezcla se corta y la cadena la abre
             break;
         }
-        voces.retain(|v| !v.fundidos.callada(n));
-        let entrada = voces.last().and_then(|v| v.fundidos.entrada).map_or(0, |(d, l)| d + l);
-        if voces.len() == 1 && n >= entrada {
-            break;
+        // Las que ya terminaron de salir se sueltan cuando se han OÍDO: hasta entonces se puede volver
+        // a mezclar
+        let oido = s.compartido.posicion_frames.load(Relaxed);
+        voces.retain(|v| !v.fundidos.callada(oido));
+        let fin = voces.iter().map(|v| v.fundidos.fin()).max().unwrap_or(0);
+        let mut hasta = n + en_frames(BLOQUE_MS);
+        if n >= fin {
+            // Ya solo se escribe la nueva. Se queda aquí hasta que el fundido se oiga, salvo que se
+            // acabe o le toque ya su propio crossfade
+            let pos = (origen.1 + n - origen.0) as i64;
+            let le_toca = empieza_automatico(s, pos, (hasta - n) as usize, total, fs, salida.formato).is_some();
+            if oido >= fin || le_toca || voces.last().is_none_or(|v| v.linea.terminada()) {
+                break;
+            }
         }
         // Un bloque, sin pasarse del final de ningún fundido
-        let mut hasta = n + en_frames(BLOQUE_MS);
-        for (d, l) in voces.iter().flat_map(|v| [v.fundidos.entrada, v.fundidos.salida]).flatten() {
+        for (d, l) in voces.iter().flat_map(|v| [v.fundidos.entrada, v.fundidos.salida, v.fundidos.relevo]).flatten() {
             if d + l > n { hasta = hasta.min(d + l); }
         }
         let frames = (hasta - n) as usize;
         let mut esperando = false;
         let mut ecualizado = false;
         let ultima = voces.len() - 1;
-        for (k, v) in voces.iter_mut().enumerate() {
+        for (k, v) in voces.iter_mut().enumerate().filter(|(_, v)| !v.fundidos.callada(n)) {
             while v.historial.fin() < hasta {
                 if !v.linea.sacar((hasta - v.historial.fin()) as usize, &mut trozo) {
                     esperando = true;
@@ -520,30 +589,94 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             continue;
         }
         mezclar(&voces, n, frames, s.crossfade_lineal.load(Relaxed), &mut mezcla, &mut trozo);
+        nivelador.mezclando = n < fin;
         n = hasta;
         let enteros = nivelador.procesar(s, &mezcla, false, ecualizado || voces[ultima].eq.altera());
         if !empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral) {
-            return (None, FinCruce::Detenido);
+            return None;
+        }
+        if let Some((pedida, ms, desde)) = por_oirse.take() {
+            let total = pedida.elapsed().as_millis() as u64;
+            s.metricas.registrar_busqueda(total);
+            s.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::BUSQUEDA_COMPLETADA,
+                format!("Búsqueda a {ms} ms lista en {total} ms sin cortar el crossfade: la anterior sigue saliendo y la nueva sigue subiendo"),
+                Some(json!({"token": token, "ms": ms, "ms_total": total, "en_crossfade": true, "desde_frame": desde})));
         }
     }
-    let v = voces.pop().expect("siempre queda la que entra");
-    let Some(mut p) = v.linea.recuperar() else { return (None, FinCruce::Detenido) };
+    let v = voces.pop()?;
+    let mut p = v.linea.recuperar()?;
     salida.eq = v.eq;
     salida.historial = v.historial;
-    p.posicion_salida = (n - inicio) as i64;
+    p.posicion_salida = (origen.1 + n - origen.0) as i64;
     // Convertidos que aún no salen: los de la cola y los que siguen dentro del filtro
     let adelantados = p.abierto.preludio.as_ref().map_or(0, |x| x.convertido.len() / 2) as u64 + p.convertidor.as_ref().map_or(0, |c| c.pendientes_salida());
     s.metricas.conversion_desde_aqui(p.convertidor.as_ref().map(|_| p.destino as f64 / p.frecuencia as f64), adelantados);
     nivelador.mezclando = false;
     p.nivelador = Some(nivelador);
-    (Some(p), FinCruce::Completo)
+    Some(p)
+}
+
+/// Se vuelve a mezclar lo que aún no se oye. Devuelve desde qué frame.
+fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, vigia: &mut Vigia, flujo: &dyn FlujoActivo, margen: u64) -> u64 {
+    if s.compartido.corte_frames.load(Relaxed) > 0 {
+        // En pausa el callback no llega al corte anterior: se tira el búfer, que no se está oyendo
+        tirar_bufer(s, vigia, flujo);
+        s.cuadrar_bufer_vacio();
+    }
+    let (desde, viejos) = retroceder(s, voces, margen);
+    if viejos > 0 {
+        // El callback se los salta al llegar a `desde`, cuando ya esté lo nuevo detrás
+        s.metricas.frames_rehechos.fetch_add(viejos, Relaxed);
+        s.compartido.corte_en.store(desde, Relaxed);
+        s.compartido.corte_frames.store(viejos, std::sync::atomic::Ordering::Release);
+    }
+    if desde < n {
+        nivelador.volver_a(voces, desde, s.frecuencia_salida.load(Relaxed) * CALENTAR_LIMITADOR_MS / 1000, s.crossfade_lineal.load(Relaxed));
+    }
+    desde
+}
+
+/// La que entra pasa a `ms` en el frame `n`: su posición vieja se apaga en un cruce corto y la nueva
+/// sigue con la misma subida. Las demás no se tocan.
+fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, corto: u64, fs: u32) {
+    let k = voces.len() - 1;
+    if k > 0 && voces[k].fundidos.relevo.is_some_and(|(desde, _)| desde >= n) {
+        // La búsqueda anterior no llegó a oírse (en pausa): esta la sustituye, y releva a la misma
+        voces[k - 1].fundidos.salida = Some((n, corto));
+        voces[k].linea.buscar(ms);
+        voces[k].eq.reiniciar();
+        voces[k].historial.reiniciar(n);
+        voces[k].fundidos.relevo = Some((n, corto));
+        avisar_relevo(s, token, ms, n);
+        return;
+    }
+    let v = &mut voces[k];
+    // Su ecualizador también empieza de cero ahí, con el preamp adaptativo que ya llevaba
+    let mut eq = crate::ecualizador::Ecualizador::nuevo(fs, 2, s.ecualizador.clone());
+    let db = v.eq.preamp_adaptativo_db();
+    let memoria = v.eq.resumen()["perfil_hash"].as_str().filter(|_| db < 0.0).map(|h| (db, h.to_string()));
+    eq.empezar_pista(crate::ecualizador::CambioPista::de(&s.eq_de_pista(token), memoria, 0));
+    let vieja = Voz {
+        linea: v.linea.buscar(ms),
+        eq: std::mem::replace(&mut v.eq, eq),
+        historial: std::mem::replace(&mut v.historial, Historial::nuevo(n, fs)),
+        fundidos: Fundidos { salida: Some((n, corto)), ..v.fundidos },
+    };
+    v.fundidos.relevo = Some((n, corto));
+    voces.insert(k, vieja);
+    avisar_relevo(s, token, ms, n);
+}
+
+fn avisar_relevo(s: &Sesion, token: u64, ms: u64, n: u64) {
+    s.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::BUSQUEDA, format!("Reproducción desde {ms} ms, durante el crossfade"),
+        Some(json!({"token": token, "ms": ms, "en_crossfade": true, "desde_frame": n})));
 }
 
 /// La suma de las voces en los frames `n..n+frames`
 fn mezclar(voces: &[Voz], n: u64, frames: usize, lineal: bool, mezcla: &mut Vec<f64>, trozo: &mut Vec<f64>) {
     mezcla.clear();
     mezcla.resize(frames * 2, 0.0);
-    for v in voces {
+    for v in voces.iter().filter(|v| !v.fundidos.callada(n)) {
         v.historial.leer(n, frames, trozo);
         for (i, (m, x)) in mezcla.chunks_exact_mut(2).zip(trozo.chunks_exact(2)).enumerate() {
             let g = v.fundidos.ganancia(n + i as u64, lineal);
@@ -588,7 +721,7 @@ fn entrar(s: &Arc<Sesion>, sig: PistaLista, anterior: (u64, Option<String>), n: 
             return None;
         }
     };
-    Some(Voz { linea, eq, historial: Historial::nuevo(n, fs), fundidos: Fundidos { entrada: Some((n, largo)), salida: None } })
+    Some(Voz { linea, eq, historial: Historial::nuevo(n, fs), fundidos: Fundidos { entrada: Some((n, largo)), ..Default::default() } })
 }
 
 impl Nivelador {

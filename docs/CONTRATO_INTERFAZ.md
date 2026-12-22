@@ -1179,7 +1179,10 @@ El motor mezcla el final de una canción con el principio de la otra **en la mis
 ## Lo que ve la interfaz
 
 - `pista_actual` pasa a la nueva **cuando empieza el fundido**, y `posicion_ms` cuenta desde su principio.
-  Buscar durante la mezcla busca en la nueva; la otra se calla.
+- **Buscar durante el fundido no lo corta**: la que sale sigue bajando y la que entra pasa a la posición
+  nueva con su misma subida (entre sus dos posiciones, un cruce de 50 ms). Vale hasta que el fundido se
+  oye entero, también en pausa y varias veces seguidas. Sus eventos `BUSQUEDA` y `BUSQUEDA_COMPLETADA`
+  llevan `en_crossfade: true` y el `token`.
 - Con «siguiente» y «anterior» la interfaz cambia al tocar; el motor empieza la mezcla unos 60 ms después
   de tener lista la pista. Hasta que se oye, la posición se queda en 0:00.
 - `transiciones` y `TRANSICION_COMPLETADA`: `tipo` = `CROSSFADE`, con `crossfade: {"ms", "salto"}`
@@ -1195,6 +1198,9 @@ El motor mezcla el final de una canción con el principio de la otra **en la mis
   suena y ESA. 0 o ausente = gapless.
 - `nativeSaltar(token, ms)`: pasa con crossfade a la pista ya pedida con `nativePrepararSiguiente` (no
   hace falta que esté lista). `false` = no se puede: abrir una sesión nueva.
+
+- `nativeBuscarEn(token, ms)`: como `nativeBuscar`, en la pista `token`, que puede ser la que está entrando
+  y aún no se oye. `false` = no es ella ni la que suena.
 
 ## En la mezcla
 

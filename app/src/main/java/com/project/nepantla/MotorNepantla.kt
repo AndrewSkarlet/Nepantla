@@ -220,6 +220,10 @@ object MotorNepantla {
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
 
+    // Lo mismo en la pista `token`, que puede ser la que está entrando con crossfade y aún no se oye
+    // (0.23.0). false = no es ella ni la que suena
+    fun buscarEn(token: Long, ms: Long): Boolean = disponible && runCatching { nativeBuscarEn(token, ms) }.getOrDefault(false)
+
     // 0.15.0 #3: cierra la sesión `sesion` (si es la actual) con el fundido de salida de una
     // búsqueda, para reabrir la canción con otra configuración. Devuelve dónde debe seguir la
     // sesión nueva ({"posicion_ms", "token"}) o null si ya no era la actual.
@@ -319,6 +323,7 @@ object MotorNepantla {
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
+    @Keep private external fun nativeBuscarEn(token: Long, ms: Long): Boolean
     @Keep private external fun nativeEstado(): String
     @Keep private external fun nativeEstadoLigero(): String
     @Keep private external fun nativeCancelarAnalisis()

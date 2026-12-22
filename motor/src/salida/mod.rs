@@ -206,7 +206,9 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
     if corte > 0 {
         let faltan = c.corte_en.load(Relaxed).saturating_sub(c.posicion_frames.load(Relaxed)) as usize;
         let pedidos = destino.len() / 2;
-        if faltan <= pedidos && consumidor.occupied_len() / 2 >= corte + pedidos {
+        // Con ~40 ms de lo nuevo detrás (salvo al final): si no, el cambio dejaría el búfer casi vacío
+        let colchon = if c.sin_mas_audio.load(Relaxed) { pedidos } else { pedidos.max(c.fundido_frames.load(Relaxed) as usize * 5) };
+        if faltan <= pedidos && consumidor.occupied_len() / 2 >= corte + colchon {
             antes = T::copiar_desde(&mut destino[..faltan * 2], consumidor);
             consumidor.skip(corte * 2);
             c.corte_frames.store(0, Release);

@@ -416,6 +416,16 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(mut 
     if ok { JNI_TRUE } else { JNI_FALSE }
 }
 
+/// Como nativeBuscar, en la pista `token`: la que se oye o la que está entrando con crossfade (o a la
+/// que se saltó) y aún no se oye. false: no es ninguna de ellas.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscarEn(mut env: EnvUnowned, _yo: JObject, token: jlong, ms: jlong) -> jboolean {
+    let ok = nativa(&mut env, "nativeBuscarEn", || false, |_| {
+        protegido("nativeBuscarEn", false, || sesion_actual().is_some_and(|s| s.buscar_en(token.max(0) as u64, ms.max(0) as u64)))
+    });
+    if ok { JNI_TRUE } else { JNI_FALSE }
+}
+
 /// Prepara en segundo plano la pista que sigue a la actual (gapless). El motor se
 /// queda con `fd`. Devuelve {"ok": true} o {"error": …}.
 #[no_mangle]
