@@ -206,9 +206,10 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
     if corte > 0 {
         let faltan = c.corte_en.load(Relaxed).saturating_sub(c.posicion_frames.load(Relaxed)) as usize;
         let pedidos = destino.len() / 2;
-        // Con ~40 ms de lo nuevo detrás (salvo al final): si no, el cambio dejaría el búfer casi vacío
-        let colchon = if c.sin_mas_audio.load(Relaxed) { pedidos } else { pedidos.max(c.fundido_frames.load(Relaxed) as usize * 5) };
-        if faltan <= pedidos && consumidor.occupied_len() / 2 >= corte + colchon {
+        // Con ~40 ms de lo nuevo detrás: si no, el cambio dejaría el búfer casi vacío. Al final, con lo que
+        // haya: no va a llegar más
+        let detras = if c.sin_mas_audio.load(Relaxed) { faltan } else { pedidos.max(c.fundido_frames.load(Relaxed) as usize * 5) };
+        if faltan <= pedidos && consumidor.occupied_len() / 2 >= corte + detras {
             antes = T::copiar_desde(&mut destino[..faltan * 2], consumidor);
             consumidor.skip(corte * 2);
             c.corte_frames.store(0, Release);
@@ -525,6 +526,35 @@ mod pruebas {
         assert_eq!(probar(8, true), numeros(8, 26));
         assert_eq!(probar(11, true), numeros(11, 29), "tarde: desde donde va, sin perder ni repetir");
         assert_eq!(probar(6, false), numeros(12, 24), "sin lo nuevo detrás sigue lo viejo");
+    }
+
+    /// 0.24.0: al final de todo, con lo rehecho más corto que un callback, el cambio también se hace.
+    /// Antes se quedaba esperando un callback entero de lo nuevo: lo viejo sonaba, y detrás lo mismo otra vez
+    #[test]
+    fn el_corte_al_final_con_poco_audio_nuevo() {
+        // Lo que tarda en verse el corte: a tiempo, justo, y cuando ya se pasó un poco
+        for leidos_antes in [4, 8, 9] {
+            let (mut p, mut c, comp) = preparar(256);
+            comp.listo.store(true, Relaxed);
+            let frames = |desde: i32, hasta: i32, base: i32| (desde..hasta).flat_map(|n| [base + n; 2]).collect::<Vec<_>>();
+            // Viejo: frames 0..20; nuevo: del 8 al 11, y ya no hay más
+            p.push_slice(&frames(0, 20, 1000));
+            let mut sono = Vec::new();
+            let mut pedir = |n: usize, c: &mut HeapCons<i32>| {
+                let mut d = vec![0i32; n * 2];
+                llenar(&mut d, c, &comp);
+                sono.extend(d.chunks(2).map(|f| f[0]).filter(|x| *x != 0));
+            };
+            pedir(leidos_antes, &mut c);
+            p.push_slice(&frames(8, 11, 2000));
+            comp.corte_en.store(8, Relaxed);
+            comp.corte_frames.store(12, Relaxed);
+            comp.sin_mas_audio.store(true, Relaxed);
+            for _ in 0..5 { pedir(6, &mut c); }
+            let cambio = leidos_antes.max(8) as i32;
+            assert_eq!(sono, (0..11).map(|n| if n < cambio { 1000 + n } else { 2000 + n }).collect::<Vec<_>>(), "visto en {leidos_antes}");
+            assert_eq!((comp.corte_frames.load(Relaxed), comp.posicion_frames.load(Relaxed), c.occupied_len()), (0, 11, 0));
+        }
     }
 
     #[test]

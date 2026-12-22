@@ -1135,6 +1135,13 @@ impl Sesion {
     fn cuadrar_bufer_vacio(&self) {
         let pos = self.compartido.posicion_frames.load(Relaxed);
         self.metricas.frames_rehechos.fetch_add(self.final_escrito().saturating_sub(pos), Relaxed);
+        self.olvidar_corte();
+    }
+
+    /// Con el búfer vacío, o en una salida nueva, no queda versión vieja que saltarse
+    fn olvidar_corte(&self) {
+        self.compartido.corte_frames.store(0, Relaxed);
+        self.compartido.corte_en.store(0, Relaxed);
     }
 
     /// Se buscó en `token`: la posición es ya la nueva, aunque empiece a oírse en `en` (en pausa no se
@@ -2093,6 +2100,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let muestras_bufer = capacidad_frames.checked_mul(4)
         .ok_or_else(|| crate::salida::plan::frecuencia_no_soportada(destino, "Salida"))?;
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
+    s.olvidar_corte();
     s.pasar_a(EstadoPipeline::IniciandoSalida);
     let plan = s.plan();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,
