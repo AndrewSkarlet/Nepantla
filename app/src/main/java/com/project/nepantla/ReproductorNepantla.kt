@@ -457,6 +457,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // El reproductor vivo (el del servicio), para renombrar playlists en la cola y la fila
         // temporal del EQ en Ajustes. Solo hilo principal.
         @Volatile internal var activo: java.lang.ref.WeakReference<ReproductorNepantla>? = null
+        private const val SALTO_FALLIDO = "SALTO_CON_CROSSFADE_FALLIDO"
     }
 
     private fun alCambiarTempo(antes: AjusteTempo, ahora: AjusteTempo) {
@@ -566,20 +567,20 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val paso = pasoDelSalto(token, oida, e.textoONulo("estado"), err != null, e.optBoolean("salida_desconectada"), ahora() - saltoDesde)
         if (paso == PasoSalto.ESPERAR) return false
         saltoPendiente = 0
-        when (paso) {
-            PasoSalto.YA_SUENA -> return true
-            PasoSalto.FALLO_LA_PISTA -> {
+        if (paso == PasoSalto.YA_SUENA) return true
+        trasElSaltoFallido(paso,
+            cerrar = { cerrarSesion(SALTO_FALLIDO) },
+            decidirTrasFallar = {
                 // Como si fallara al abrirla: se salta y se sigue en el sentido en que se iba
                 erroresAtendidos += token
-                siguientePedido = null
                 val el = tokens[token]
                 if (el != null && err != null) {
                     registrarCausa(el, token, err)
                     decidirTrasError(el, CausasError.de(err), err.optString("fase"), err.optString("mensaje"), enPreparacion = false)
                 }
-            }
-            else -> arrancar(0)
-        }
+                el != null && err != null
+            },
+            abrir = { arrancar(0) })
         actualizarWakeLock()
         invalidateState()
         return false
@@ -697,7 +698,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             if (lista && MotorNepantla.saltar(token, ms)) return@enHiloMotor
             principal.post {
                 // Ya pasaba a otra, o Android no abrió el archivo: por el camino de siempre
-                if (!liberado && saltoPendiente == token) { arrancar(0); invalidateState() }
+                if (!liberado && saltoPendiente == token) { cerrarSesion(SALTO_FALLIDO); arrancar(0); invalidateState() }
             }
         }
         DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.INFO, "SALTO_CON_CROSSFADE",

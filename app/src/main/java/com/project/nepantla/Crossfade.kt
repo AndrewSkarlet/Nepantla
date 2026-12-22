@@ -56,4 +56,12 @@ fun pasoDelSalto(pedido: Long, oida: Long, estadoMotor: String?, conError: Boole
     else -> PasoSalto.ESPERAR
 }
 
+// El salto no llegó a sonar: la pista falló, o hay que abrirla como sin crossfade. El motor sigue con la
+// anterior, así que primero se cierra esa sesión: abrir otra la detendría, pero si Android no da el archivo
+// (y no queda otra) no se abre ninguna y seguía sonando
+inline fun trasElSaltoFallido(paso: PasoSalto, cerrar: () -> Unit, decidirTrasFallar: () -> Boolean, abrir: () -> Unit) {
+    cerrar()
+    if (paso != PasoSalto.FALLO_LA_PISTA || !decidirTrasFallar()) abrir()
+}
+
 const val ESPERA_SALTO_MS = 4_000L

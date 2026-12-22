@@ -82,4 +82,23 @@ class CrossfadeTest {
         assertEquals("nunca se queda esperando", PasoSalto.ABRIR_DE_NUEVO, paso(ms = ESPERA_SALTO_MS + 1))
         assertEquals("oírla manda sobre lo demás", PasoSalto.YA_SUENA, paso(oida = 4, estado = "COMPLETADO", ms = 9_000))
     }
+
+    // 0.24.0: se salta a la última pista y falla. Ya no se abre ninguna otra sesión: si no se cierra la que
+    // había, la anterior seguía sonando con la cola terminada
+    @Test
+    fun siElSaltoFallaLaAnteriorDejaDeSonar() {
+        for (paso in listOf(PasoSalto.FALLO_LA_PISTA, PasoSalto.ABRIR_DE_NUEVO)) {
+            var suena: String? = "la anterior"
+            val hecho = mutableListOf<String>()
+            // Android no da el archivo: MotorNepantla.reproducirUri regresa sin llamar al motor
+            val arrancarSinArchivo = { hecho += "arrancar" }
+            trasElSaltoFallido(paso, cerrar = { suena = null; hecho += "cerrar" }, decidirTrasFallar = { hecho += "detenerCola"; true }, abrir = arrancarSinArchivo)
+            assertEquals("$paso: el motor queda detenido", null, suena)
+            assertEquals(listOf("cerrar", if (paso == PasoSalto.FALLO_LA_PISTA) "detenerCola" else "arrancar"), hecho)
+        }
+        // Si no se sabe qué falló, se abre como sin crossfade
+        val hecho = mutableListOf<String>()
+        trasElSaltoFallido(PasoSalto.FALLO_LA_PISTA, { hecho += "cerrar" }, { false }, { hecho += "arrancar" })
+        assertEquals(listOf("cerrar", "arrancar"), hecho)
+    }
 }
