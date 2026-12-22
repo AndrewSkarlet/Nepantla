@@ -166,6 +166,9 @@ pub struct Abierto {
     pub ritmo: Arc<RitmoPista>,
     /// DSD: los extremos de la pista, para el gapless (los pone la sesión al abrir)
     pub empalme: Option<Arc<crate::dsd::Empalme>>,
+    /// Lo que se oía (ms) al pedir la última búsqueda; lo escribe la sesión. Si la búsqueda falla se vuelve
+    /// ahí: el decodificador va varios segundos por delante. None = no se sabe
+    pub oida_ms: Option<Arc<AtomicU64>>,
 }
 
 #[derive(Default)]
@@ -354,7 +357,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None,
+        posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None,
     })
 }
 
@@ -421,7 +424,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None,
     })
 }
 
@@ -938,6 +941,11 @@ fn recortar_inicio(recortar: &mut u64, frames: u64, metricas: &Metricas) -> u64 
     quitar
 }
 
+/// A dónde se vuelve si una búsqueda falla: a lo que se oía, o donde va el decodificador si no se sabe
+fn donde_se_oia(oida: &Option<Arc<AtomicU64>>, en_decodificador: u64) -> u64 {
+    oida.as_ref().map_or(en_decodificador, |o| o.load(Relaxed).min(en_decodificador))
+}
+
 /// Un WAV cortado deja buscar donde ya no hay datos: el frame donde acaban, probando a medias entre el
 /// principio y `hasta` (unas 20 lecturas cortas)
 fn fin_de_los_datos(formato: &mut Box<dyn FormatReader + 'static>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32,
@@ -1130,12 +1138,15 @@ fn decodificar_en_linea(
                     // (si tampoco se puede, la lectura que sigue dirá qué pasa con el archivo)
                     decodificador.reset();
                     recortar = 0;
-                    let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    let en_decodificador = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    let mut ms = donde_se_oia(&abierto.oida_ms, en_decodificador);
                     pedido = None;
                     if let Ok((_, req, act)) = buscar_symphonia(formato, abierto.pista, ms, abierto.base_tiempo, frecuencia) {
                         recortar = req.saturating_sub(act);
                         abierto.posicion = req;
                         pedido = con_perdida.then_some(req as i64);
+                    } else {
+                        ms = en_decodificador;
                     }
                     if !entregar(Entrega::Busqueda { ms }) {
                         return FinDecodificacion::Detenido;
@@ -1379,7 +1390,8 @@ fn decodificar_propio(
                         let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(objetivo);
                         return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
                     }
-                    if let Ok(real) = fuente.buscar(abierto.posicion) {
+                    let oida = donde_se_oia(&abierto.oida_ms, (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0));
+                    if let Ok(real) = fuente.buscar((oida * frecuencia / 1000).min(abierto.posicion)) {
                         abierto.posicion = real;
                     }
                     let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);

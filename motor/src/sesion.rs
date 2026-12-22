@@ -318,6 +318,8 @@ pub struct Sesion {
     pub parar: AtomicBool,
     /// Búsqueda pendiente en ms (decodificador::SIN_BUSQUEDA = ninguna)
     pub buscar_ms: AtomicU64,
+    /// Lo que se oía (ms) al pedir la última búsqueda: ahí se vuelve si falla
+    oida_ms: Arc<AtomicU64>,
     pub compartido: Arc<Compartido>,
     pub metricas: Arc<Metricas>,
     pub datos: Mutex<Datos>,
@@ -473,6 +475,7 @@ impl Sesion {
             estado: AtomicU8::new(EstadoPipeline::Inactivo as u8),
             parar: AtomicBool::new(false),
             buscar_ms: AtomicU64::new(decodificador::SIN_BUSQUEDA),
+            oida_ms: Arc::new(AtomicU64::new(u64::MAX)),
             compartido: Arc::new(Compartido::nuevo(metricas.clone())),
             metricas,
             datos: Mutex::new(Datos::default()),
@@ -907,6 +910,7 @@ impl Sesion {
             *t = Some(TiemposBusqueda { inicio: Instant::now(), posicionada: None, ms, sonando });
         }
         self.busqueda_estado.store(BUSQUEDA_PEDIDA, Relaxed);
+        self.oida_ms.store(self.posicion_ms(), Relaxed);
         self.buscar_ms.store(ms, Relaxed);
         self.compartido.descartar.store(true, Relaxed);
         self.despertar();
@@ -2335,6 +2339,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let productor = &mut salida.productor;
     let flujo = salida.flujo.as_ref();
     let eq = &mut salida.eq;
+    p.abierto.oida_ms = Some(s.oida_ms.clone());
     let fin = decodificador::decodificar(
         &mut p.abierto,
         &s.metricas,

@@ -3942,6 +3942,26 @@ fn no_finitas_no_llegan_a_la_salida_float_y_el_rms_es_finito() {
     assert_eq!(codigos(&s).iter().filter(|c| **c == "MUESTRAS_NO_FINITAS").count(), 1);
 }
 
+/// 0.22.0: si una búsqueda falla (más allá de donde se corta el archivo), la pista sigue en lo que se
+/// oía. Antes se adelantaba hasta donde iba el decodificador, 2 o 3 s
+#[test]
+fn una_busqueda_que_falla_sigue_en_lo_que_se_oia() {
+    let flac = std::fs::read(crate::pruebas_formatos::ruta("flac10s.flac")).unwrap();
+    let cortado = flac[..flac.len() * 6 / 10].to_vec();
+    let s = sin_remuestreo();
+    let (_reg, h) = arrancar(&s, fuente(1, cortado, "flac"), Some(44_100));
+    esperar(|| s.posicion_ms() > 300, "suena");
+    s.compartido.pausa.store(true, Relaxed);
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    let oida = s.posicion_ms();
+    assert!(s.buscar(9_000));
+    esperar(|| codigos(&s).contains(&"BUSQUEDA_FALLIDA") && s.buscar_ms.load(Relaxed) == crate::decodificador::SIN_BUSQUEDA, "falla");
+    esperar(|| codigos(&s).contains(&"BUSQUEDA"), "vuelve a sonar");
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(s.posicion_ms().abs_diff(oida) <= 1, "se oía {oida} ms y sigue en {} ms", s.posicion_ms());
+    detener(&s, h);
+}
+
 /// 0.21.0: la pestaña Audio dice «códec con pérdida» por el códec, no porque falte el formato: un
 /// FLAC y un ALAC son enteros. fuentes.json también lo usa la prueba de la app
 #[test]
