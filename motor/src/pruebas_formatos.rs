@@ -1375,3 +1375,14 @@ fn el_contenedor_se_sabe_sin_extension() {
         assert_eq!(abrir(nombre).info.contenedor, Some(ext.to_uppercase()), "{nombre}");
     }
 }
+
+/// Un M4A fragmentado lleva la duración en 0: es que no la dice. Antes el motor informaba 0 y la app
+/// cambiaba por eso la que ya tenía
+#[test]
+fn m4a_fragmentado_no_dura_cero() {
+    let a = abrir("fragmentado.m4a");
+    assert_eq!((a.info.duracion_frames, a.info.duracion_ms), (None, None));
+    assert_eq!(crate::metadatos::leer(lector(bytes_de("fragmentado.m4a")), "m4a").duracion_ms, None);
+    let (todo, c, _) = todo("fragmentado.m4a");
+    assert!(todo.len() / c >= 44_100, "{} frames", todo.len() / c);
+}

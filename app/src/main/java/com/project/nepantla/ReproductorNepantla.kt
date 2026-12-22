@@ -510,7 +510,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
         }
         val dur = e.largoONulo("duracion_ms")
-        lista.getOrNull(indice)?.let { if (dur != null && it.duracionMs != dur) it.duracionMs = dur }
+        lista.getOrNull(indice)?.let { it.duracionMs = duracionConocida(it.duracionMs, dur) }
         // 2) Errores de pista nuevos (preparación o decodificación)
         atenderErrores(e)
         // 3) Fin de la sesión o pista siguiente
@@ -1362,6 +1362,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return Futures.immediateVoidFuture()
     }
 }
+
+// La duración que da el motor manda; sin ella (o con 0: el archivo no la dice) se queda la de Android
+internal fun duracionConocida(actual: Long, motor: Long?): Long = if (motor != null && motor > 0) motor else actual
 
 // ¿La orden de Media3 es «anterior»? (la app, la notificación, los audífonos)
 internal fun esOrdenAnterior(seekCommand: Int): Boolean =

@@ -120,7 +120,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
             m.canales = a.channels.as_ref().map(|c| c.count() as u16);
             m.bits = a.bits_per_sample;
             m.codec = crate::decodificador::codecs().get_audio_decoder(a.codec).map(|d| d.codec.info.short_name.to_string());
-            if let (Some(n), Some(f)) = (t.num_frames, a.sample_rate) {
+            if let (Some(n), Some(f)) = (t.num_frames.filter(|n| *n > 0), a.sample_rate) {
                 if f > 0 {
                     m.duracion_ms = Some(n.saturating_sub(t.delay.unwrap_or(0) as u64 + t.padding.unwrap_or(0) as u64) * 1000 / f as u64);
                 }

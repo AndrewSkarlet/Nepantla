@@ -99,6 +99,13 @@ class DuracionSinSaberTest {
         assertEquals(12_345L, tiempoTranscurrido(0, 0f, 12_345))
         assertEquals(0L, tiempoTranscurrido(0, 0f, -1))
     }
+
+    @Test
+    fun una_duracion_de_cero_no_borra_la_de_android() {
+        assertEquals(200_000L, duracionConocida(200_000, 0))
+        assertEquals(200_000L, duracionConocida(200_000, null))
+        assertEquals(180_000L, duracionConocida(200_000, 180_000))
+    }
 }
 
 // Bloque 6, punto 6: «Solo estas carpetas»

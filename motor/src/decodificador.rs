@@ -325,7 +325,8 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         _ => Vec::new(),
     };
     let frecuencia = p.sample_rate;
-    let duracion_frames = elegida.num_frames;
+    // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
+    let duracion_frames = elegida.num_frames.filter(|n| *n > 0);
     let biblioteca = biblioteca_de(codec.as_deref());
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { nombre_contenedor(formato.format_info().short_name) } else { extension.to_uppercase() }),
@@ -967,7 +968,7 @@ fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, o
 /// Xing) o la que declara el contenedor (MKA y WebM). Sirve para mostrarla y para la barra; nunca para
 /// decidir si el archivo está incompleto ni dónde termina
 pub(crate) fn duracion_aproximada_ms(pista: &symphonia::core::formats::Track, formato: &dyn FormatReader) -> Option<u64> {
-    if pista.num_frames.is_some() {
+    if pista.num_frames.is_some_and(|n| n > 0) {
         return None;
     }
     let info = formato.media_info();

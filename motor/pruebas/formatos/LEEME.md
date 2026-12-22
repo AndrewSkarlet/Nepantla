@@ -41,3 +41,5 @@
   y MS con ffmpeg.
 - `vbr_sin_xing_fuerte.mp3`, `vbr_sin_xing_silencio.mp3` (0.22.0): 7 s de ruido suave que empiezan con 1 s fuerte o con 2 s
   de silencio, a 22,05 kHz mono, con ffmpeg (`libmp3lame -q:a 4 -write_xing 0`). Comandos en `docs/PARCHES_SYMPHONIA.md`.
+- `fragmentado.m4a` (0.22.0): `fuente16.wav` en AAC con ffmpeg (`-movflags frag_keyframe+empty_moov -frag_duration 500000`):
+  un M4A por partes, que lleva su duración en 0.
