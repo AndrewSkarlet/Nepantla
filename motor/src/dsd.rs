@@ -1221,6 +1221,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                         // Un sub-bloque más corto que su valor leería el bloque siguiente
                         b"FS  " if stam < 4 => return Err(corrupto("DSDIFF con el bloque FS más corto que su valor")),
                         b"CHNL" if stam < 2 => return Err(corrupto("DSDIFF con el bloque CHNL más corto que su valor")),
+                        b"CMPR" if stam < 4 => return Err(corrupto("DSDIFF con el bloque CMPR más corto que su valor")),
                         b"FS  " => frecuencia = u32_be(f)?,
                         b"CHNL" => {
                             let mut b = [0u8; 2];
@@ -1821,6 +1822,9 @@ pub mod pruebas_hostiles {
             ("DFF bloque de u64::MAX − 11", dff_con(prop(f, 2, 4, &[]), &bloque_dff(b"XTRA", u64::MAX - 11, &[]), &datos, None, None), "dff", C),
             ("DFF bloque de datos de longitud cero", dff_con(prop(f, 2, 4, &[]), &[], &[], None, None), "dff", C),
             ("DFF FS de longitud cero", dff_con(prop(f, 2, 0, &[]), &[], &datos, None, None), "dff", C),
+            // El segundo CMPR leería el bloque siguiente (aquí, justo un «DSD »)
+            ("DFF CMPR de longitud cero", dff_con(prop(f, 2, 4, &bloque_dff(b"CMPR", 0, &[])), &[], &datos, None, None), "dff", C),
+            ("DFF CMPR de 2 bytes", dff_con(prop(f, 2, 4, &bloque_dff(b"CMPR", 2, b"DS")), &[], &datos, None, None), "dff", C),
             ("DFF 0 canales", dff_con(prop(f, 0, 4, &[]), &[], &datos, None, None), "dff", C),
             ("DFF 9 canales", dff_con(prop(f, 9, 4, &[]), &[], &vec![0x69; 9 * 4096], None, None), "dff", C),
             ("DFF datos más largos que el FRM8 declarado", dff_con(prop(f, 2, 4, &[]), &[], &datos, Some(1 << 40), None), "dff", C),
