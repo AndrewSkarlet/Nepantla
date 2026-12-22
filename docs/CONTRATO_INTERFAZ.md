@@ -1174,7 +1174,7 @@ El motor mezcla el final de una canción con el principio de la otra **en la mis
 - **Gapless** también si el archivo no dice cuánto dura (MP3 sin Xing, WebM escrito de corrido) o la
   siguiente no está lista a tiempo.
 - **«Seguir pista»**: hay crossfade si las dos salen con la misma frecuencia y formato. Si no, por ahora se
-  reabre la salida como antes (por decidir).
+  reabre la salida como antes; cómo se haría está en [Pendientes-0.23.0.md](Pendientes-0.23.0.md).
 
 ## Lo que ve la interfaz
 

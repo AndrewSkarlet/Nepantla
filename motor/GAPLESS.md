@@ -35,7 +35,7 @@ hilo de la sesión:       cuando los frames consumidos pasan la frontera → "se
   `REINICIALIZACION_BACKEND`, transición **no gapless**, con el corte medido (`corte_medido_ms`).
 - Con SoXr/Rubato activos todo sale a la frecuencia del mezclador: la salida no se reabre y la transición
   es gapless, pero esas pistas se marcan `bit_perfecta: false`.
-- Nada se mezcla ni se funde: las muestras de A terminan y las de B empiezan tal cual. Cada pista tiene su propio
+- Sin crossfade (0.23.0, apagado por defecto; ver `src/sesion/cruce.rs`), nada se mezcla ni se funde: las muestras de A terminan y las de B empiezan tal cual. Cada pista tiene su propio
   remuestreador (con su retardo recortado y su vaciado exacto), así que nada se pierde ni se duplica.
 
 ### Encoder delay / padding
