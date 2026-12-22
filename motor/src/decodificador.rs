@@ -945,6 +945,12 @@ fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, o
     unreachable!()
 }
 
+/// La duración que declara el contenedor, en frames: Matroska no la da por pista
+fn duracion_del_contenedor(formato: &dyn FormatReader, frecuencia: u64) -> Option<u64> {
+    let info = formato.media_info();
+    info.duration.map(|d| ts_a_frames(d.get(), info.time_base, frecuencia)).filter(|n| *n > 0 && info.time_base.is_some())
+}
+
 /// Una búsqueda que falló, ¿pedía ir más allá del final? Entonces la pista termina ahí. Si no, el
 /// fallo es otro (archivo cortado, lectura) y sigue donde iba. `sin_datos`: el contenedor dijo «fuera
 /// de rango» o se acabó el archivo; con la duración conocida solo cuenta en su último 0.5 % (la
@@ -1043,7 +1049,7 @@ fn decodificar_en_linea(
                 // La sesión espera la marca de la búsqueda para volver a sonar: aunque falle, se manda
                 Err(e) => {
                     aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}"));
-                    let total = abierto.info.duracion_frames;
+                    let total = abierto.info.duracion_frames.or_else(|| duracion_del_contenedor(&**formato, frecuencia));
                     let sin_datos = match &e {
                         ErrorSym::SeekError(SeekErrorKind::OutOfRange) => true,
                         ErrorSym::IoError(io) => io.kind() == ErrorKind::UnexpectedEof,
@@ -1115,12 +1121,20 @@ fn decodificar_en_linea(
                     _ => FinDecodificacion::FinNormal,
                 };
             }
-            // 0.6: un fin de archivo inesperado es un archivo cortado
+            // 0.6: un fin de archivo inesperado es un archivo cortado... si falta algo. Un MKA o WebM
+            // escrito de corrido (sin índice ni tamaños) también termina así con todo su audio
             Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                 let obtenidos = abierto.posicion;
-                return FinDecodificacion::ArchivoIncompleto {
-                    esperados: abierto.info.duracion_frames.unwrap_or(obtenidos),
-                    obtenidos,
+                let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
+                let llego = abierto.esperado.unwrap_or(0).max(0) as u64;
+                // La de la pista es exacta; la del contenedor va redondeada: 100 ms
+                let (total, margen) = match abierto.info.duracion_frames {
+                    Some(d) => (Some(d.saturating_sub(recortados)), 0),
+                    None => (duracion_del_contenedor(&**formato, frecuencia), frecuencia / 10),
+                };
+                return match total {
+                    Some(esperados) if obtenidos.max(llego) + margen < esperados => FinDecodificacion::ArchivoIncompleto { esperados, obtenidos },
+                    _ => FinDecodificacion::FinNormal,
                 };
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),

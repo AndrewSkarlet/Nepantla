@@ -1132,3 +1132,40 @@ fn vorbis_busca_exacto() {
         assert!(b.salida[..] == todo[desde * c..], "a {s} s: lo mismo que sin buscar");
     }
 }
+
+/// Un MKA o WebM escrito de corrido (sin índice, duración ni tamaños) acaba donde acaban sus datos:
+/// no es un archivo incompleto
+#[test]
+fn matroska_sin_indice_termina_normal() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, frames) in [("flac_sin_cues.mka", 44_100), ("opus_sin_cues.webm", 48_648)] {
+        let c = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!((c.frames(), &c.fin), (frames, &FinNormal), "{nombre}");
+        let c = correr(&mut abrir(nombre), 500);
+        assert_eq!(&c.fin, &FinNormal, "{nombre}: tras buscar");
+    }
+}
+
+/// Un MKA que sí declara su duración y está cortado sigue siendo incompleto, con los frames que
+/// faltan. Y buscar donde Symphonia no encuentra el punto (los últimos segundos de un archivo con
+/// índice) no termina la pista: sigue donde iba
+#[test]
+fn matroska_con_duracion_cortado_o_sin_encontrar_el_punto() {
+    use decodificador::FinDecodificacion::{ArchivoIncompleto, FinNormal};
+    let mut bytes = bytes_de("flac12s.mka");
+    let c = correr(&mut abrir_bytes(bytes.clone(), "mka"), 11_500);
+    assert_eq!(c.fin, FinNormal);
+    assert!(c.frames() > 0, "no se queda sin audio");
+    // El segmento, de tamaño desconocido, y la lista que apunta al índice del final, de relleno: con
+    // ellos Symphonia ni abre el archivo cortado
+    let donde = |id: [u8; 4]| bytes.windows(4).position(|v| v == id).unwrap();
+    let (segmento, lista) = (donde([0x18, 0x53, 0x80, 0x67]) + 4, donde([0x11, 0x4d, 0x9b, 0x74]));
+    bytes[segmento..segmento + 8].copy_from_slice(&[1, 255, 255, 255, 255, 255, 255, 255]);
+    let largo = bytes[lista + 4] & 0x7f;
+    bytes[lista..lista + 5].copy_from_slice(&[0xec, 0x10, 0, 0, largo]);
+    bytes.truncate(bytes.len() / 2);
+    let c = correr(&mut abrir_bytes(bytes, "mka"), SIN_BUSQUEDA);
+    let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{:?}", c.fin) };
+    assert_eq!((esperados, obtenidos), (529_200, c.frames() as u64));
+    assert!((200_000..330_000).contains(&obtenidos), "cerca de la mitad: {obtenidos}");
+}
