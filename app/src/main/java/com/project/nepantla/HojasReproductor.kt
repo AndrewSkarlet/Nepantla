@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -507,10 +508,12 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
     val ajuste = AjustesAudio.tempoPedido
     val cambiar = AjustesAudio::cambiarTempo
     val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
-    // Mientras está abierta, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en
-    // 1 s (el mismo aviso que la pantalla del ecualizador; vale 30 s)
-    LaunchedEffect(Unit) { while (true) { MotorNepantla.pantallaEcualizador(true); delay(10_000) } }
-    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
+    // Mientras se ve, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en 1 s (el
+    // mismo aviso que la pantalla del ecualizador; vale 30 s). En segundo plano, el búfer de siempre
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ciclo) {
+        sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false) }) { MotorNepantla.pantallaEcualizador(true) }
+    }
     Solapa(onCerrar) {
         Column(
             Modifier
