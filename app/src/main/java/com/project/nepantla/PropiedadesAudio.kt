@@ -9,7 +9,6 @@ import android.os.Looper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 // ---------- Consultas de salida a Android, con caché (0.12.0) ----------
 //
@@ -22,10 +21,6 @@ import java.util.concurrent.atomic.AtomicLong
 // cambia un dispositivo de salida.
 object PropiedadesAudio {
     data class Mezclador(val hz: Int?, val framesPorBufer: Int?)
-
-    // Consultas que llegaron de verdad a Android (para verificar en el Laboratorio)
-    private val consultas = AtomicLong(0)
-    fun consultasReales(): Long = consultas.get()
 
     // Sube cada vez que cambia un dispositivo de salida (las pantallas la observan)
     private val _generacion = MutableStateFlow(0)
@@ -67,7 +62,6 @@ object PropiedadesAudio {
         mezclador?.let { return it }
         vigilar(context)
         val am = context.getSystemService(AudioManager::class.java)
-        consultas.addAndGet(2)
         return Mezclador(
             hz = am?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull(),
             framesPorBufer = am?.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull()
@@ -83,7 +77,6 @@ object PropiedadesAudio {
     fun <T : Any> recordar(context: Context, clave: String, consultar: () -> T): T {
         cache[clave]?.let { return it as T }
         vigilar(context)
-        consultas.incrementAndGet()
         return consultar().also { cache[clave] = it }
     }
 }

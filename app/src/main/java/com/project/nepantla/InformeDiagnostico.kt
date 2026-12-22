@@ -79,7 +79,6 @@ object InformeDiagnostico {
     }
 
     // Delegan en las piezas comunes (también las usa el diagnóstico de reproducción)
-    fun nombreCodificacion(c: Int) = ContextoInforme.nombreCodificacion(c)
     fun tipoDispositivo(tipo: Int) = ContextoInforme.tipoDispositivo(tipo)
 
     // ---------- Texto legible ----------
@@ -265,41 +264,4 @@ object InformeDiagnostico {
         }
         ContextoInforme.compartirArchivos(context, listOf(json, txt), "Diagnóstico de audio de Nepantla", "Compartir informe")
     }
-}
-
-// ---------- Historial de informes (se guarda solo al terminar cada prueba) ----------
-//
-// Vive en la memoria interna de la app (files/historial_motor), con el nombre de
-// la canción incluido; al compartir se quita salvo que se pida lo contrario.
-object HistorialMotor {
-    // Carpeta propia del Laboratorio (files/historial_motor); no se mezcla con
-    // el historial del diagnóstico de reproducción
-    private val almacen = AlmacenInformes("historial_motor", maximo = 60)
-    // Sesiones ya guardadas en este arranque del motor (para no duplicar)
-    private val guardadas = mutableSetOf<Long>()
-
-    // Sin armar el informe: el sondeo del Laboratorio lo pregunta 4 veces por segundo
-    @Synchronized
-    fun yaGuardada(sesion: Long): Boolean = sesion in guardadas
-
-    @Synchronized
-    fun guardarSiFalta(context: Context, cancion: Cancion?): Boolean {
-        val informe = InformeDiagnostico.crear(context, cancion) ?: return false
-        val sesion = informe.json.optJSONObject("motor")?.optLong("id_sesion") ?: return false
-        if (sesion in guardadas) return false
-        guardadas += sesion
-        almacen.guardar(context, "${informe.nombreBase}-s$sesion", informe.json.toString(2))
-        return true
-    }
-
-    fun listar(context: Context): List<File> = almacen.listar(context)
-
-    fun leer(archivo: File): InformeDiagnostico.Informe? = runCatching {
-        val json = JSONObject(archivo.readText())
-        InformeDiagnostico.Informe(json, InformeDiagnostico.aTexto(json), archivo.nameWithoutExtension)
-    }.getOrNull()
-
-    fun borrar(archivo: File) { almacen.borrar(archivo) }
-
-    fun borrarTodo(context: Context) { almacen.borrarTodo(context) }
 }

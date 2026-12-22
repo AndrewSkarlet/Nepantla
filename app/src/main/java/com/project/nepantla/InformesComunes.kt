@@ -13,9 +13,8 @@ import java.io.File
 
 // ---------- Piezas comunes de los informes ----------
 //
-// Las usan dos sistemas que NO se mezclan:
-//  - el Laboratorio (herramienta interna: InformeDiagnostico + HistorialMotor)
-//  - el Diagnóstico de reproducción (público: DiagnosticoReproduccion)
+// Las usan el diagnóstico de reproducción (DiagnosticoReproduccion) y el informe del motor
+// (InformeDiagnostico).
 // Aquí solo vive lo técnico que ambos necesitan: datos del teléfono, nombres de
 // códigos de Android, una carpeta de informes con límite y la hoja de compartir.
 
@@ -39,20 +38,6 @@ object ContextoInforme {
         put("reproducciones_activas", JSONArray(UsoAndroid.reproducciones(context)))
         // La lista de salidas según AudioDeviceInfo ya no va (0.13.0): no sirve para decidir y la
         // mide mejor la Sonda. Los informes viejos la traen y se siguen leyendo.
-    }
-
-    // Códigos AudioFormat.ENCODING_* → nombre
-    fun nombreCodificacion(c: Int) = when (c) {
-        2 -> "PCM_16"
-        3 -> "PCM_8"
-        4 -> "PCM_FLOTANTE"
-        9 -> "MP3"
-        10 -> "AAC-LC"
-        11 -> "AAC HE v1"
-        12 -> "AAC HE v2"
-        21 -> "PCM_24_EMPAQUETADO"
-        22 -> "PCM_32"
-        else -> "CODIFICACION_$c"
     }
 
     // Nombre para la interfaz: getProductName() limpio, o el tipo traducido si es genérico

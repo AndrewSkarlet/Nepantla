@@ -1220,7 +1220,7 @@ impl Sesion {
             self.frontera_en.store(l.front().map(|x| x.en_frames).unwrap_or(SIN_FRONTERA), Relaxed);
             f
         }) else { return };
-                self.token_actual.store(f.token, Relaxed);
+        self.token_actual.store(f.token, Relaxed);
         if let Ok(mut l) = self.anclas.lock() { l.retain(|a| a.token != f.token_anterior); }
         self.frecuencia.store(f.frecuencia as u64, Relaxed);
         let sub = self.metricas.subdesbordamientos_motor.load(Relaxed).saturating_sub(f.sub_motor_inicio);

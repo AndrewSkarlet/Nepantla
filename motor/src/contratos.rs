@@ -251,8 +251,7 @@ pub fn categoria_error(codigo: &str) -> &'static str {
     }
 }
 
-/// Política de canales de esta versión. No hay downmix: con más de 2 canales se
-/// usan los 2 primeros y se avisa (ADVERTENCIA), nunca en silencio.
+/// Cómo llegan los canales del archivo a los dos de la salida
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum PoliticaCanales {
     #[serde(rename = "MONO_DUPLICADO")] MonoDuplicado,
@@ -270,8 +269,6 @@ impl PoliticaCanales {
     }
 }
 
-/// Convierte muestras entrelazadas de `canales` canales a estéreo entrelazado
-/// según la política. Reusa `salida` (sin asignar si ya tiene capacidad).
 /// f64 en [-1, 1] → entero de 32 bits (escala completa 2^31, satura en los extremos).
 /// A 32 bits el error de redondeo queda en ~−186 dBFS: no hace falta dither.
 #[inline]
@@ -392,6 +389,8 @@ pub fn cuantizar_i16_tpdf_con_nivel(entrada: &[f64], salida: &mut Vec<i32>, dith
     (saturadas, pico, cuadrados)
 }
 
+/// Convierte muestras entrelazadas de `canales` canales a estéreo entrelazado
+/// según la política. Reusa `salida` (sin asignar si ya tiene capacidad).
 pub fn a_estereo(entrada: &[f64], canales: usize, salida: &mut Vec<f64>) -> PoliticaCanales {
     let politica = PoliticaCanales::para(canales);
     if canales > 2 {

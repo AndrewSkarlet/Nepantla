@@ -207,21 +207,6 @@ object InstantaneaAudio {
 
     private fun n(v: Any?): Any = v ?: JSONObject.NULL
 
-    // Bits y nombre de los ENCODING_* de Android/Media3 (los mismos números)
-    fun bitsDeCodificacion(c: Int?): Int? = when (c) {
-        2 -> 16; 3 -> 8; 4 -> 32; 21 -> 24; 22 -> 32
-        0x10000000 or 2 -> 16; 0x10000000 or 21 -> 24; 0x10000000 or 22 -> 32
-        else -> null
-    }
-
-    fun nombreCodificacion(c: Int?): String? = when (c) {
-        null -> null
-        2 -> "PCM 16 bits"; 3 -> "PCM 8 bits"; 4 -> "PCM flotante 32 bits"
-        21 -> "PCM 24 bits"; 22 -> "PCM 32 bits"
-        5 -> "AC3"; 6 -> "E-AC3"; 7 -> "DTS"; 9 -> "AAC LC"; 13 -> "DOLBY TrueHD"; 18 -> "E-AC3 JOC"
-        else -> "Codificación $c"
-    }
-
     // Instantánea con lo que informa Nepantla Core (foto = MotorNepantla.estado())
     fun desdeNepantla(
         foto: JSONObject?,
