@@ -1324,3 +1324,20 @@ fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
         }
     }
 }
+
+/// Buscar en un Matroska cae en el bloque que contiene lo pedido, no en el siguiente (parche 6 del fork):
+/// volver al inicio de un Opus de mkvmerge no pierde sus primeros 160 ms, y el último bloque se encuentra
+#[test]
+fn matroska_busca_en_el_bloque_que_contiene_lo_pedido() {
+    let (todo, canales, _) = todo("opus_mkvmerge.webm");
+    for ms in (0..1000).step_by(20) {
+        let c = correr(&mut abrir("opus_mkvmerge.webm"), ms);
+        let faltan = todo.len() / canales - ms as usize * 48;
+        assert!(c.frames().abs_diff(faltan) <= 1000, "a {ms}: {} frames, se esperaban {faltan}", c.frames());
+    }
+    for ms in [11_900, 11_950, 11_990] {
+        let c = correr(&mut abrir("flac12s.mka"), ms);
+        assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "a {ms}: {:?}", c.avisos);
+        assert!(c.frames().abs_diff((12_000 - ms as usize) * 441 / 10) <= 45, "a {ms}: {} frames", c.frames());
+    }
+}
