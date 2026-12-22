@@ -176,20 +176,20 @@ impl Linea {
         Ok(Self { canal, hilo: Some(hilo) })
     }
 
-    /// Saca `frames` frames (o los que queden si ya terminó, y completa con silencio). false si aún
-    /// no están: espera un poco y se vuelve a preguntar
-    fn sacar(&self, frames: usize, a: &mut Vec<f64>) -> bool {
+    /// Saca `frames` frames (o los que queden si ya terminó, y completa con silencio) y dice cuántos eran
+    /// suyos. None si aún no están: espera un poco y se vuelve a preguntar
+    fn sacar(&self, frames: usize, a: &mut Vec<f64>) -> Option<usize> {
         a.clear();
         let mut e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
         if e.cola.len() < frames * 2 && !e.terminada {
             let _ = self.canal.senal.wait_timeout(e, Duration::from_millis(20));
-            return false;
+            return None;
         }
         let n = e.cola.len().min(frames * 2);
         a.extend(e.cola.drain(..n));
         a.resize(frames * 2, 0.0);
         self.canal.senal.notify_all();
-        true
+        Some(n / 2)
     }
 
     /// La pista pasa a sonar desde `ms`. Devuelve una línea con lo que ya estaba convertido de la
@@ -456,6 +456,10 @@ struct Voz {
     /// Su velocidad y tono, y cuántos frames suyos salieron ya de `linea` (contados desde su principio)
     tempo: Option<crate::tempo::Tempo>,
     entrada: i64,
+    /// Frames de silencio que se le han puesto detrás: ya se acabó (`entrada` es su final) y el fundido no
+    silencio: i64,
+    /// La interfaz ya tiene su posición parada en el final
+    parada: bool,
     /// Ya salió audio suyo: encender la etapa entra cruzando desde el original
     sonaba: bool,
     eq: crate::ecualizador::Ecualizador,
@@ -485,7 +489,18 @@ impl Voz {
     }
 
     /// Su frame que toca en `historial.fin()`
-    fn posicion(&self) -> i64 { self.entrada - self.tempo.as_ref().map_or(0, |t| t.en_camino() as i64) }
+    fn posicion(&self) -> i64 { (self.entrada + self.silencio - self.tempo.as_ref().map_or(0, |t| t.en_camino() as i64)).min(self.entrada) }
+
+    /// Pasa a sonar desde otro sitio: el frame suyo que toca
+    fn mover(&mut self, entrada: i64) {
+        (self.entrada, self.silencio, self.parada, self.sonaba) = (entrada, 0, false, false);
+    }
+
+    /// Salieron de la línea `frames` frames, `suyos` de ellos con audio
+    fn contar(&mut self, frames: usize, suyos: usize) {
+        self.entrada += suyos as i64;
+        self.silencio += (frames - suyos) as i64;
+    }
 
     /// Deja en el historial audio suyo hasta el frame `hasta`. None = aún no llega; si no, si el
     /// ecualizador lo cambió. `es_la_nueva`: su EQ y su posición son los que ve la interfaz
@@ -496,8 +511,11 @@ impl Voz {
             let en = self.historial.fin();
             let faltan = (hasta - en) as usize;
             if self.tempo.is_none() && ajuste.neutro() {
-                if !self.linea.sacar(faltan, trozo) { return None; }
-                self.entrada += faltan as i64;
+                let suyos = self.linea.sacar(faltan, trozo)?;
+                self.contar(faltan, suyos);
+                if suyos < faltan && es_la_nueva && !std::mem::replace(&mut self.parada, true) {
+                    s.anclar(self.token, en + suyos as u64, self.entrada as f64, 0.0);
+                }
             } else {
                 if self.tempo.is_none() {
                     self.tempo = crate::tempo::Tempo::nuevo(self.fs, ajuste, self.sonaba, self.token, self.entrada as f64);
@@ -508,8 +526,9 @@ impl Voz {
                     if t.fuera() { self.tempo = None; continue; }
                     // De 20 en 20 ms
                     let n = self.fs as usize / 50;
-                    if !self.linea.sacar(n, trozo) { return None; }
-                    self.entrada += n as i64;
+                    let suyos = self.linea.sacar(n, trozo)?;
+                    self.contar(n, suyos);
+                    let Some(t) = self.tempo.as_mut() else { return None };
                     let (reloj, habia) = (Instant::now(), t.listos());
                     t.dar(trozo, ajuste);
                     s.metricas.ns_tempo.fetch_add(reloj.elapsed().as_nanos() as u64, Relaxed);
@@ -517,7 +536,13 @@ impl Voz {
                     continue;
                 }
                 trozo.clear();
-                t.leer(faltan, trozo, |a| if es_la_nueva { s.anclar(a.token, en + a.salida, a.pista, a.velocidad) });
+                let parada = self.parada;
+                t.leer(faltan, trozo, |a| if es_la_nueva && !parada { s.anclar(a.token, en + a.salida, a.pista, a.velocidad) });
+                let pasados = t.posicion().1 - self.entrada as f64;
+                if es_la_nueva && !parada && self.silencio > 0 && pasados >= 0.0 {
+                    self.parada = true;
+                    s.anclar(self.token, en + (trozo.len() / 2) as u64 - ((pasados / t.velocidad()) as u64).min(trozo.len() as u64 / 2), self.entrada as f64, 0.0);
+                }
             }
             self.sonaba = true;
             if es_la_nueva { ecualizado |= ecualizar(s, &mut self.eq, trozo); } else { self.eq.procesar_en(trozo); }
@@ -560,7 +585,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
         s.fallar(ErrorMotor::fatal("HILO_NO_CREADO", "No se pudo crear el hilo de la mezcla"));
         return None;
     };
-    let mut voces = vec![Voz { token: anterior.0, linea, tempo: salida.tempo.take(), entrada, sonaba: salida.sonaba, eq: eq_viejo, historial, fundidos: Fundidos::default(), fs }];
+    let mut voces = vec![Voz { token: anterior.0, linea, tempo: salida.tempo.take(), entrada, silencio: 0, parada: false, sonaba: salida.sonaba, eq: eq_viejo, historial, fundidos: Fundidos::default(), fs }];
     // Frame que sigue por mezclar
     let mut n = voces[0].historial.fin();
     let mut pendiente = Some((nueva, automatico));
@@ -736,7 +761,8 @@ fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u3
         // La búsqueda anterior no llegó a oírse (en pausa): esta la sustituye, y releva a la misma
         voces[k - 1].fundidos.salida = Some((n, corto));
         voces[k].linea.buscar(ms);
-        (voces[k].tempo, voces[k].entrada, voces[k].sonaba) = (None, (ms * fs as u64 / 1000) as i64, false);
+        voces[k].tempo = None;
+        voces[k].mover((ms * fs as u64 / 1000) as i64);
         voces[k].eq.reiniciar();
         voces[k].historial.reiniciar(n);
         voces[k].fundidos.relevo = Some((n, subida));
@@ -754,13 +780,15 @@ fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u3
         fs,
         tempo: v.tempo.take(),
         entrada: v.entrada,
+        silencio: v.silencio,
+        parada: v.parada,
         sonaba: v.sonaba,
         linea: v.linea.buscar(ms),
         eq: std::mem::replace(&mut v.eq, eq),
         historial: std::mem::replace(&mut v.historial, Historial::nuevo(n, fs)),
         fundidos: Fundidos { salida: Some((n, corto)), ..v.fundidos },
     };
-    (v.entrada, v.sonaba) = ((ms * fs as u64 / 1000) as i64, false);
+    v.mover((ms * fs as u64 / 1000) as i64);
     v.fundidos.relevo = Some((n, subida));
     voces.insert(k, vieja);
     avisar_relevo(s, token, ms, n);
@@ -821,7 +849,7 @@ fn entrar(s: &Arc<Sesion>, sig: PistaLista, anterior: (u64, Option<String>), n: 
             return None;
         }
     };
-    Some(Voz { token, fs, tempo: None, entrada: 0, sonaba: false, linea, eq, historial: Historial::nuevo(n, fs), fundidos: Fundidos { entrada: Some((n, largo)), ..Default::default() } })
+    Some(Voz { token, fs, tempo: None, entrada: 0, silencio: 0, parada: false, sonaba: false, linea, eq, historial: Historial::nuevo(n, fs), fundidos: Fundidos { entrada: Some((n, largo)), ..Default::default() } })
 }
 
 impl Nivelador {

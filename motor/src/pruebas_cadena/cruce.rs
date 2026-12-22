@@ -718,3 +718,28 @@ fn buscar_un_ms_enorme_durante_el_fundido() {
         assert!(s.errores_pistas.lock().unwrap().is_empty());
     }
 }
+
+/// 0.24.0: si la que entra está cortada y se acaba dentro del fundido, su posición se queda en su final:
+/// el silencio que completa la mezcla no es suyo. Con velocidad, igual
+#[test]
+fn la_posicion_no_pasa_del_final_de_una_cortada() {
+    for velocidad in [1.0, 1.5, 0.75] {
+        let s = con_cruce(1000);
+        s.fijar_tempo(crate::tempo::Ajuste { velocidad, ..Default::default() });
+        // Declara 200 000 frames y trae 30 000: 625 ms
+        let b = wav(48_000, 30_000, 9_000, Some(200_000));
+        let (_, h) = arrancar_con_lista(&s, fuente(1, wav(48_000, 144_000, 1, None), "wav"), entra(2, b, "wav", 1000));
+        let mut mayor = 0;
+        while !s.estado().es_final() {
+            s.revisar_frontera();
+            if s.token_actual.load(Relaxed) == 2 { mayor = mayor.max(s.posicion_ms()); }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        esperar_fin(&s, h);
+        s.revisar_frontera();
+        assert_eq!(s.token_actual.load(Relaxed), 2);
+        let final_ = s.posicion_ms();
+        assert!(mayor <= 625 && (620..=625).contains(&final_), "a {velocidad}×: llega a {mayor} ms y termina en {final_}");
+        assert_eq!(s.errores_pistas.lock().unwrap().iter().map(|e| (e.token, e.codigo)).collect::<Vec<_>>(), [(2, "ARCHIVO_INCOMPLETO")]);
+    }
+}
