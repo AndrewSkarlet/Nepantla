@@ -1264,5 +1264,8 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 - **Duración** de un MP3 sin Xing ni VBRI: exacta (se cuentan sus frames al abrirlo), salvo si pasa de ~7 h.
 - Si truena el hilo de una canción durante el crossfade: si es la que entra, `errores_pistas` con
   `ERROR_DECODIFICADOR` y sigue la siguiente; si es la que sale, solo un aviso.
+- **`metadatos_gapless`** puede valer `SUPUESTOS_AAC`: un M4A por fragmentos que no declara su retardo; se quita el mínimo.
+- **`corte_tarde_max_frames`** (métricas, sección `cierre`): lo más tarde que empezó a oírse una mezcla rehecha al saltar o
+  buscar durante un crossfade. 0 = siempre a tiempo.
 - **BitPerfect** quita `COMMAND_SET_SPEED_AND_PITCH`. `setPlaybackSpeed` conserva los semitonos y el modo («Mantener tono»).
 - **Temporizador en «Fin de la canción»**: la siguiente entra sin crossfade.

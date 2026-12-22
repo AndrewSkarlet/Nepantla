@@ -287,7 +287,7 @@ silencio generado, sin música, y pesan 330 KB o menos.
 - **Dónde.** `symphonia-format-isomp4/src/demuxer.rs`, `TrackState::make`.
 - **Reproducir.** `fragmentado_con_retardo.m4a` (en `motor/pruebas/formatos`): daba 46 080 frames, 1024 de ellos antes del principio.
 - **Qué cambia.** Con la duración en 0, el retardo de la lista sale como `delay`. El relleno no: sin duración no se sabe dónde empieza.
-- **Límite.** Si el archivo no trae lista de edición ni `iTunSMPB` (`fragmentado.m4a`), nada dice cuál es el retardo y no se inventa.
+- **Si no lo declara.** Sin lista de edición ni `iTunSMPB` (`fragmentado.m4a`), el motor quita el mínimo de un AAC-LC (`RETARDO_AAC_MINIMO`).
 - **Prueba.** `m4a_fragmentado_sin_el_retardo_del_codificador`. Falla sin el parche.
 - **Commit en el fork.** [`71ee8f9`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d).
 

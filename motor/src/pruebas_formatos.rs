@@ -1757,9 +1757,24 @@ fn m4a_fragmentado_sin_el_retardo_del_codificador() {
         let peor = n.salida.iter().zip(&p.salida).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
         assert!(peor < 1e-3, "a {ms} ms: difiere en {peor}");
     }
-    // Si el archivo no declara el retardo no se inventa: se entrega todo
-    let sin = abrir("fragmentado.m4a");
-    assert_eq!((sin.retardo_codificador, sin.origen), (None, 0));
+}
+
+/// El mismo, si no declara el retardo en ningún lado: se quita el mínimo de un AAC-LC, un paquete, y empieza
+/// donde el original. En un M4A normal que no lo declara no se supone nada
+#[test]
+fn m4a_fragmentado_que_no_declara_el_retardo() {
+    let normal = correr(&mut abrir("aac_lc.m4a"), SIN_BUSQUEDA);
+    let mut a = abrir("fragmentado.m4a");
+    assert_eq!((a.retardo_codificador, a.relleno_codificador, a.retardo_supuesto), (Some(1024), None, true));
+    assert_eq!(crate::sesion::datos_gapless(&a)["metadatos_gapless"], "SUPUESTOS_AAC");
+    let partes = correr(&mut a, SIN_BUSQUEDA);
+    assert_eq!((partes.frames(), &partes.fin), (46_080 - 1024, &decodificador::FinDecodificacion::FinNormal));
+    // Los dos salen de fuente16.wav con el mismo codificador: el mismo audio desde el primer frame
+    let peor = normal.salida.iter().zip(&partes.salida).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+    assert!(peor < 1e-3, "difiere en {peor}");
+    for nombre in ["fragmentado_con_retardo.m4a", "aac_lc.m4a", "alac16.m4a"] {
+        assert!(!abrir(nombre).retardo_supuesto, "{nombre}");
+    }
 }
 
 /// 0.24.0: buscar en un códec con pérdida da lo mismo que llegar ahí sonando. El decodificador necesita lo

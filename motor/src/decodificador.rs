@@ -137,6 +137,8 @@ pub struct Abierto {
     /// el motor nunca los inventa.
     pub retardo_codificador: Option<u32>,
     pub relleno_codificador: Option<u32>,
+    /// El retardo no lo dice el archivo: es el mínimo de cualquier AAC-LC (M4A por fragmentos)
+    pub retardo_supuesto: bool,
     /// Posiciones de los canales en el orden del bloque (bits de Position); vacío = por cantidad
     pub posiciones: Vec<u64>,
     /// Frames del archivo ya entregados (sigue contando entre la predecodificación y la
@@ -399,8 +401,11 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     let contenedor = formato.format_info().short_name;
     let retardo_opus = p.extra_data.as_deref().filter(|_| es_opus).and_then(retardo_de_opus);
     // iTunes lo dice en su propia etiqueta; los demás, en la lista de edición (parche de Symphonia)
-    let recorte_mp4 = (contenedor == "isomp4" && p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC)
-        .then(|| itunsmpb(&etiquetas).or(elegida.delay.map(|d| (d, elegida.padding.unwrap_or(0))))).flatten()
+    let aac_mp4 = contenedor == "isomp4" && p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
+    let declarado = aac_mp4.then(|| itunsmpb(&etiquetas).or(elegida.delay.map(|d| (d, elegida.padding.unwrap_or(0))))).flatten();
+    // Por fragmentos (duración 0) muchos no lo dicen en ningún lado: el mínimo, que nunca quita música
+    let retardo_supuesto = aac_mp4 && declarado.is_none() && elegida.num_frames == Some(0);
+    let recorte_mp4 = declarado.or(retardo_supuesto.then_some((RETARDO_AAC_MINIMO, 0)))
         .filter(|(d, r)| *d <= RETARDO_AAC_MAX && duracion_frames.is_none_or(|n| n > *d as u64 + *r as u64))
         // Por fragmentos no dice cuánto dura: el retardo se quita igual, y el relleno no se sabe dónde empieza
         .map(|(d, r)| (d, duracion_frames.map(|_| r)));
@@ -417,7 +422,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, origen, largo, primero, extension: extension.to_string(), al_final: false, sin_final,
+        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, sin_final,
         retardo_opus: retardo_opus.filter(|_| contenedor == "matroska"),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -485,7 +490,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
-        retardo_codificador: None, relleno_codificador: None,
+        retardo_codificador: None, relleno_codificador: None, retardo_supuesto: false,
         posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false, sin_final: false,
     })
 }
@@ -585,6 +590,10 @@ fn ogg_sin_final(f: &mut dyn MediaSource) -> bool {
     let _ = f.seek(SeekFrom::Start(0));
     r
 }
+
+/// El primer paquete de un AAC-LC nunca es audio completo: le falta el solape del anterior. Es lo que quita
+/// cualquier decodificador si nadie dice cuánto (ffmpeg pone justo 1024; Apple, 2112)
+const RETARDO_AAC_MINIMO: u32 = 1024;
 
 /// Más que esto no es el retardo de un codificador AAC (1024 a 2624), sino un recorte hecho a mano
 const RETARDO_AAC_MAX: u32 = 8192;

@@ -1785,12 +1785,13 @@ fn nombre_de_archivo(archivo: &std::fs::File) -> Option<String> {
 
 /// Encoder delay / padding tal como los declara el contenedor (nunca inventados)
 pub fn datos_gapless(a: &Abierto) -> serde_json::Value {
-    let declarado = a.retardo_codificador.is_some() || a.relleno_codificador.is_some();
+    let declarado = !a.retardo_supuesto && (a.retardo_codificador.is_some() || a.relleno_codificador.is_some());
     json!({
         "retardo_codificador_frames": a.retardo_codificador,
         "relleno_codificador_frames": a.relleno_codificador,
-        "metadatos_gapless": if declarado { "DECLARADOS_POR_EL_CONTENEDOR" } else { "NO_DISPONIBLES" },
+        "metadatos_gapless": if declarado { "DECLARADOS_POR_EL_CONTENEDOR" } else if a.retardo_supuesto { "SUPUESTOS_AAC" } else { "NO_DISPONIBLES" },
         "recorte": if declarado { "Symphonia recorta el retardo y el relleno declarados" }
+                   else if a.retardo_supuesto { "El contenedor no declara el retardo: se quita el mínimo de un AAC-LC" }
                    else { "Sin recorte: el contenedor no declara retardo ni relleno" },
     })
 }
