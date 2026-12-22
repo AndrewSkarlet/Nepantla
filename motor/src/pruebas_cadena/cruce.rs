@@ -704,3 +704,108 @@ fn dsd_wavpack_y_ape() {
         cuadra(&s);
     }
 }
+
+/// 0.24.0: buscar en un ms enorme durante el fundido es ir al final de la que entra
+#[test]
+fn buscar_un_ms_enorme_durante_el_fundido() {
+    for ms in [u64::MAX / 2, u64::MAX / 48_000] {
+        let s = con_cruce(4_000);
+        let (_, h) = arrancar_con_lista(&s, fuente(1, suave(FS * 6, 1), "wav"), entra(2, suave(FS * 8, 2), "wav", 2_000));
+        esperar(|| s.foto()["pista_actual"] == 2, "entra la nueva");
+        s.buscar_en(2, ms);
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        assert!(s.errores_pistas.lock().unwrap().is_empty());
+    }
+}
+
+/// 0.24.0: si la que entra está cortada y se acaba dentro del fundido, su posición se queda en su final:
+/// el silencio que completa la mezcla no es suyo. Con velocidad, igual
+#[test]
+fn la_posicion_no_pasa_del_final_de_una_cortada() {
+    for velocidad in [1.0, 1.5, 0.75] {
+        let s = con_cruce(1000);
+        s.fijar_tempo(crate::tempo::Ajuste { velocidad, ..Default::default() });
+        // Declara 200 000 frames y trae 30 000: 625 ms
+        let b = wav(48_000, 30_000, 9_000, Some(200_000));
+        let (_, h) = arrancar_con_lista(&s, fuente(1, wav(48_000, 144_000, 1, None), "wav"), entra(2, b, "wav", 1000));
+        let mut mayor = 0;
+        while !s.estado().es_final() {
+            s.revisar_frontera();
+            if s.token_actual.load(Relaxed) == 2 { mayor = mayor.max(s.posicion_ms()); }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        esperar_fin(&s, h);
+        s.revisar_frontera();
+        assert_eq!(s.token_actual.load(Relaxed), 2);
+        let final_ = s.posicion_ms();
+        assert!(mayor <= 625 && (620..=625).contains(&final_), "a {velocidad}×: llega a {mayor} ms y termina en {final_}");
+        assert_eq!(s.errores_pistas.lock().unwrap().iter().map(|e| (e.token, e.codigo)).collect::<Vec<_>>(), [(2, "ARCHIVO_INCOMPLETO")]);
+    }
+}
+
+/// 0.24.0: si truena el hilo de la que entra, su pista termina con error y la cadena sigue con la
+/// siguiente. Antes la sesión se quedaba esperándolo, o se daba por detenida
+#[test]
+fn un_panico_en_la_que_entra_es_un_error_de_su_pista() {
+    // Al empezar, y con audio suyo ya sonando; en el fundido automático y con una búsqueda después
+    for (vueltas, buscar) in [(0, false), (3, false), (3, true)] {
+        let s = con_cruce(1000);
+        *s.voz_que_truena.lock().unwrap() = Some((2, vueltas));
+        let c = wav(48_000, 48_000, 30_000, None);
+        let (reg, h) = arrancar_con_lista(&s, fuente(1, wav(48_000, 144_000, 1, None), "wav"), entra(2, suave(FS * 8, 2), "wav", 1000));
+        esperar(|| s.token_decodificando.load(Relaxed) == 2, "que empiece el fundido");
+        if buscar { s.buscar_en(2, 4_000); }
+        s.preparar_siguiente(fuente(3, c.clone(), "wav"));
+        esperar_fin(&s, h);
+        s.revisar_frontera();
+        assert_eq!((s.estado(), s.token_actual.load(Relaxed)), (EstadoPipeline::Completado, 3), "vueltas {vueltas}, buscar {buscar}");
+        assert_eq!(s.errores_pistas.lock().unwrap().iter().map(|e| (e.token, e.codigo)).collect::<Vec<_>>(), [(2, "ERROR_DECODIFICADOR")]);
+        let (sono, c) = (sonado(&reg), decodificado(&c, "wav"));
+        comparar(&sono[sono.len() - c.len()..], &c, "la siguiente suena entera");
+    }
+}
+
+/// 0.24.0: si truena el hilo de la que sale, se avisa y la que entra sigue como si nada
+#[test]
+fn un_panico_en_la_que_sale_no_corta_a_la_que_entra() {
+    let s = con_cruce(1000);
+    *s.voz_que_truena.lock().unwrap() = Some((1, 0));
+    let b = wav(48_000, 144_000, 9_000, None);
+    let (reg, h) = arrancar_con_lista(&s, fuente(1, wav(48_000, 480_000, 1, None), "wav"), entra(2, b.clone(), "wav", 1000));
+    esperar_fin(&s, h);
+    s.revisar_frontera();
+    assert_eq!((s.estado(), s.token_actual.load(Relaxed)), (EstadoPipeline::Completado, 2));
+    assert!(s.errores_pistas.lock().unwrap().is_empty());
+    let (sono, b) = (sonado(&reg), decodificado(&b, "wav"));
+    comparar(&sono[sono.len() - 96_000 * 2..], &b[48_000 * 2..], "la que entra, tras el fundido");
+}
+
+/// 0.24.0: buscar en la que entra cuando decodificar la posición nueva tarda (un bloque de APE: ~1 s). La
+/// vieja sigue hasta que la nueva está lista, y el cambio cae en su frame. Antes el cambio llegaba tarde lo
+/// que tardara en decodificarse (aquí ~32 000 frames), de golpe
+#[test]
+fn buscar_en_una_lenta_durante_el_fundido_llega_a_tiempo() {
+    for en_pausa in [false, true] {
+        let s = con_cruce(4_000);
+        // Bloques de 4 s que tardan 150 ms: 750 ms de audio, con la salida simulada a 5 veces el tiempo real
+        let b = crate::propios::pruebas::archivo_lento(48_000, 192_000, 5, 150);
+        let (_, h) = arrancar_con_lista(&s, fuente(1, suave(240_000, 1), "wav"), entra(2, b, "prueba", 2_000));
+        esperar(|| s.compartido.posicion_frames.load(Relaxed) >= 144_000, "que se oiga el fundido");
+        s.revisar_frontera();
+        if en_pausa { pausar(&s, true); }
+        // Dos seguidas: vale la última
+        assert!(s.buscar(6_000));
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(s.buscar(9_000));
+        esperar(|| !buscadas(&s).is_empty(), "que la atienda la mezcla");
+        if en_pausa { pausar(&s, false); }
+        esperar(|| s.compartido.corte_frames.load(Relaxed) == 0, "que se oiga la nueva");
+        let tarde = s.metricas.corte_tarde_max.load(Relaxed);
+        assert!(tarde < 12_000, "tarde {tarde} frames (en pausa: {en_pausa})");
+        assert_eq!(buscadas(&s).last().unwrap().1, 9 * FS);
+        esperar_fin(&s, h);
+        assert_eq!((s.estado(), s.posicion_ms()), (EstadoPipeline::Completado, 20_000));
+        cuadra(&s);
+    }
+}

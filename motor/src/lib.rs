@@ -314,7 +314,7 @@ fn reproducir(
     let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
     sesion.fijar_plan(plan);
     aplicar_crossfade(&sesion);
-    if let Some(a) = TEMPO.lock().ok().and_then(|g| *g) { sesion.fijar_tempo(a); }
+    aplicar_tempo(&sesion);
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
         sesion.entrar_con_fundido();
@@ -338,9 +338,7 @@ fn reproducir(
         });
         match hilo {
             Ok(h) => {
-                if let Ok(mut a) = ACTUAL.lock() {
-                    *a = Some(Actual { sesion, hilo: Some(h) });
-                }
+                publicar(sesion, h);
                 json!({"sesion": id}).to_string()
             }
             Err(e) => error_json("HILO_NO_CREADO", &e.to_string()),
@@ -353,6 +351,17 @@ fn reproducir(
         let _ = (sesion, extension, token, ganancia);
         error_json("SOLO_ANDROID", &format!("La sesión {id} solo puede sonar en Android"))
     }
+}
+
+/// La sesión nueva pasa a ser la actual. Crossfade, velocidad y tono se vuelven a mirar: lo que se cambió
+/// mientras arrancaba le llegó a la anterior
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+fn publicar(sesion: Arc<Sesion>, hilo: JoinHandle<()>) {
+    if let Ok(mut a) = ACTUAL.lock() {
+        *a = Some(Actual { sesion: sesion.clone(), hilo: Some(hilo) });
+    }
+    aplicar_crossfade(&sesion);
+    aplicar_tempo(&sesion);
 }
 
 /// Entrega el plan de salida que la app calculó en segundo plano (vacío = sin plan). Solo
@@ -484,14 +493,19 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeOpcionesDsd
 }
 
 /// Crossfade de Ajustes (0.23.0): los ms en los bits bajos y la curva lineal en el más alto. Lo toman
-/// la sesión que suena y las que vengan.
-static CROSSFADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-const CURVA_LINEAL: u32 = 1 << 31;
+/// la sesión que suena y las que vengan. (Con el candado puesto mientras se le pasa a la sesión: si no, un
+/// valor viejo podría llegarle después del nuevo)
+static CROSSFADE: Mutex<(u32, bool)> = Mutex::new((0, false));
 
 fn aplicar_crossfade(s: &Sesion) {
-    let v = CROSSFADE.load(Relaxed);
-    s.crossfade_ms.store(v & !CURVA_LINEAL, Relaxed);
-    s.crossfade_lineal.store(v & CURVA_LINEAL != 0, Relaxed);
+    let Ok(g) = CROSSFADE.lock() else { return };
+    s.crossfade_ms.store(g.0, Relaxed);
+    s.crossfade_lineal.store(g.1, Relaxed);
+}
+
+fn cambiar_crossfade(ms: u32, lineal: bool) {
+    if let Ok(mut g) = CROSSFADE.lock() { *g = (ms, lineal); }
+    if let Some(s) = sesion_actual() { aplicar_crossfade(&s); }
 }
 
 /// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la
@@ -500,23 +514,29 @@ fn aplicar_crossfade(s: &Sesion) {
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfade(mut env: EnvUnowned, _yo: JObject, ms: jint, lineal: jboolean) {
     nativa(&mut env, "nativeCrossfade", || (), |_| {
-        let ms = (ms.max(0) as u32).min(sesion::CRUCE_MAXIMO_MS);
-        CROSSFADE.store(ms | if lineal == JNI_TRUE { CURVA_LINEAL } else { 0 }, Relaxed);
-        if let Some(s) = sesion_actual() { aplicar_crossfade(&s); }
+        cambiar_crossfade((ms.max(0) as u32).min(sesion::CRUCE_MAXIMO_MS), lineal == JNI_TRUE);
     })
 }
 
 /// Velocidad y tono (0.23.0): lo toman la sesión que suena, ya y con rampa, y las que vengan
 static TEMPO: Mutex<Option<tempo::Ajuste>> = Mutex::new(None);
 
+fn aplicar_tempo(s: &Sesion) {
+    let Ok(g) = TEMPO.lock() else { return };
+    if let Some(a) = *g { s.fijar_tempo(a); }
+}
+
+fn cambiar_tempo(a: tempo::Ajuste) {
+    if let Ok(mut g) = TEMPO.lock() { *g = Some(a); }
+    if let Some(s) = sesion_actual() { aplicar_tempo(&s); }
+}
+
 /// `velocidad`: 0.5 a 2. `semitonos`: −12 a 12. `mantener_tono`: false = el tono sube y baja con la
 /// velocidad, como un disco. A 1 y 0 la etapa se quita y la pista vuelve a salir tal cual.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVelocidadTono(mut env: EnvUnowned, _yo: JObject, velocidad: jfloat, semitonos: jfloat, mantener_tono: jboolean) {
     nativa(&mut env, "nativeVelocidadTono", || (), |_| protegido("nativeVelocidadTono", (), || {
-        let a = tempo::Ajuste::valido(velocidad as f64, semitonos as f64, mantener_tono == JNI_TRUE);
-        if let Ok(mut g) = TEMPO.lock() { *g = Some(a); }
-        if let Some(s) = sesion_actual() { s.fijar_tempo(a); }
+        cambiar_tempo(tempo::Ajuste::valido(velocidad as f64, semitonos as f64, mantener_tono == JNI_TRUE));
     }))
 }
 
@@ -873,6 +893,30 @@ mod pruebas {
         drop(super::tomar_descriptor(fd));
         assert!(std::fs::read_link(&ruta).is_err(), "quedó abierto");
         assert!(super::tomar_descriptor(-1).is_none());
+    }
+
+    /// 0.24.0: lo que se cambia mientras una sesión arranca (ya copió los ajustes y aún no es la actual)
+    /// también le llega. Antes le llegaba solo a la anterior
+    #[test]
+    fn un_ajuste_mientras_arranca_la_sesion_no_se_pierde() {
+        let _g = ACTUAL_PRUEBAS.lock().unwrap_or_else(|p| p.into_inner());
+        let hilo = || std::thread::spawn(|| {});
+        let sesion = || Sesion::nueva(Backend::AAudio, Default::default());
+        let (vieja, nueva) = (sesion(), sesion());
+        publicar(vieja.clone(), hilo());
+        aplicar_crossfade(&nueva);
+        aplicar_tempo(&nueva);
+        cambiar_crossfade(5_000, true);
+        cambiar_tempo(tempo::Ajuste::valido(1.25, 2.0, false));
+        publicar(nueva.clone(), hilo());
+        for s in [&vieja, &nueva] {
+            assert_eq!((s.crossfade_ms.load(Relaxed), s.crossfade_lineal.load(Relaxed)), (5_000, true));
+            let t = &s.foto()["tempo"];
+            assert_eq!((t["velocidad"].as_f64(), t["tono"].as_f64(), t["mantener_tono"].as_bool()), (Some(1.25), Some(2.0), Some(false)));
+        }
+        cambiar_crossfade(0, false);
+        *TEMPO.lock().unwrap() = None;
+        *ACTUAL.lock().unwrap() = None;
     }
 
     #[test]

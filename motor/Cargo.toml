@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.23.0"
+version = "0.24.0"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
@@ -30,8 +30,8 @@ ape-decoder = "0.3"
 # por hash (ver docs/PARCHES_SYMPHONIA.md). Las dos líneas llevan siempre el mismo rev: los demás
 # crates de Symphonia salen del fork solos, y symphonia-core es también el del adaptador de Opus
 [patch.crates-io]
-symphonia = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "c91a3e589e755b1f7b3a5143a42388aa79cfb52e" }
-symphonia-core = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "c91a3e589e755b1f7b3a5143a42388aa79cfb52e" }
+symphonia = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d" }
+symphonia-core = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d" }
 
 [build-dependencies]
 cc = "1"

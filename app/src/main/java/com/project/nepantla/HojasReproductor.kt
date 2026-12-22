@@ -41,6 +41,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -181,8 +182,16 @@ object Temporizador {
     // Id de la canción que sonaba al elegir "Fin de la canción" (null = no aplica)
     var alTerminarCancion by mutableStateOf<Long?>(null)
         private set
+    // El reproductor: la siguiente entra sin crossfade mientras esté puesto (y con él al quitarlo)
+    var alCambiarFinal: (() -> Unit)? = null
     private var trabajo: Job? = null
     private val alcance = CoroutineScope(Dispatchers.Main)
+
+    private fun marcar(id: Long?) {
+        if (id == alTerminarCancion) return
+        alTerminarCancion = id
+        alCambiarFinal?.invoke()
+    }
 
     fun programar(minutos: Int, pausar: () -> Unit) {
         cancelar()
@@ -195,15 +204,12 @@ object Temporizador {
     }
 
     fun alFinal(idActual: Long?) {
-        cancelar()
-        alTerminarCancion = idActual
-    }
-
-    fun cancelar() {
         trabajo?.cancel()
         finEnMs = null
-        alTerminarCancion = null
+        marcar(idActual)
     }
+
+    fun cancelar() = alFinal(null)
 
     fun descripcion(): String? {
         val fin = finEnMs
@@ -502,10 +508,12 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
     val ajuste = AjustesAudio.tempoPedido
     val cambiar = AjustesAudio::cambiarTempo
     val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
-    // Mientras está abierta, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en
-    // 1 s (el mismo aviso que la pantalla del ecualizador; vale 30 s)
-    LaunchedEffect(Unit) { while (true) { MotorNepantla.pantallaEcualizador(true); delay(10_000) } }
-    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
+    // Mientras se ve, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en 1 s (el
+    // mismo aviso que la pantalla del ecualizador; vale 30 s). En segundo plano, el búfer de siempre
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ciclo) {
+        sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false) }) { MotorNepantla.pantallaEcualizador(true) }
+    }
     Solapa(onCerrar) {
         Column(
             Modifier

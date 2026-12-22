@@ -23,6 +23,9 @@ pub const REFERENCIA_R128_LUFS: f64 = -23.0;
 /// Límites razonables de ganancia (una etiqueta absurda no debe volar los oídos)
 pub const GANANCIA_MIN_DB: f64 = -30.0;
 pub const GANANCIA_MAX_DB: f64 = 20.0;
+/// Un pico de etiqueta mayor que esto (+6 dBFS) no es un pico: hay programas que escriben la muestra
+/// entera (32767) o un porcentaje (98.5)
+const PICO_MAXIMO: f64 = 2.0;
 
 /// Lo que traen las etiquetas del archivo (dB relativos a la referencia de cada formato)
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -67,9 +70,9 @@ pub fn texto_a_db(v: &str) -> Option<f64> {
     numero.trim().parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
-/// "0.988", "0,988" → pico lineal (1.0 = escala completa)
+/// "0.988", "0,988" → pico lineal (1.0 = escala completa). Uno absurdo cuenta como si no viniera
 pub fn texto_a_pico(v: &str) -> Option<f64> {
-    con_punto(v).parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0)
+    con_punto(v).parse::<f64>().ok().filter(|x| *x > 0.0 && *x <= PICO_MAXIMO)
 }
 
 /// R128_*_GAIN: entero Q7.8 (dB × 256)
@@ -548,7 +551,7 @@ pub fn decidir(etiquetas: &EtiquetasRg, peticion: Option<&PeticionGanancia>) -> 
     if let Some(pk) = pico.filter(|x| *x > 0.0) {
         let tope = -20.0 * pk.log10();
         if g > tope {
-            g = tope;
+            g = tope.max(GANANCIA_MIN_DB);
             limitada = true;
         }
     }
@@ -892,6 +895,24 @@ mod pruebas {
         let g = decidir(&sin_pico, Some(&pedir(ModoRg::Pista)));
         assert!(!g.limitada_por_pico);
         assert!((g.ganancia_db - 5.0).abs() < 1e-9);
+    }
+
+    /// Un pico absurdo bajaba la pista 90 dB (32767) o 40 dB (98.5): sin sonido. Se ignora
+    #[test]
+    fn un_pico_absurdo_no_silencia_la_pista() {
+        for texto in ["32767", "98.5", "98,5", "2.01", "inf", "NaN"] {
+            assert_eq!(texto_a_pico(texto), None, "{texto}");
+            let e = EtiquetasRg { pista_pico: texto_a_pico(texto), ..rg(-6.2, 1.0, None, None) };
+            let g = decidir(&e, Some(&pedir(ModoRg::Pista)));
+            assert!((g.ganancia_db + 6.2).abs() < 1e-9 && !g.limitada_por_pico, "{texto}: {} dB", g.ganancia_db);
+        }
+        // Un máster muy fuerte sí puede pasar de 1.0
+        assert_eq!(texto_a_pico("1.35"), Some(1.35));
+        // Venga de donde venga, el límite por pico no pasa del mínimo
+        for pico in [32767.0, 98.5] {
+            let g = decidir(&rg(-6.2, pico, None, None), Some(&pedir(ModoRg::Pista)));
+            assert!(g.ganancia_db >= GANANCIA_MIN_DB, "{pico}: {} dB", g.ganancia_db);
+        }
     }
 
     #[test]

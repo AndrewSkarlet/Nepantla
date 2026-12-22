@@ -90,6 +90,8 @@ object ReglaSalida {
         val bits16: Boolean = false,
         // Si no: float de 32 bits sin dither
         val flotante: Boolean = !bits16,
+        // 0.24.0 (modo Avanzado): entero de 24 bits, sin dither
+        val bits24: Boolean = false,
         // 0.15.0 #6 (modo Avanzado): frecuencia fija, seguir la de la pista y bits de la pista
         val frecuenciaFija: Int? = null,
         val frecuenciaPista: Boolean = false,
@@ -97,12 +99,13 @@ object ReglaSalida {
     ) {
         // ¿Misma salida? (el nombre y el motivo son solo informativos: no obligan a reabrir)
         fun mismaSalidaQue(o: Plan?) = o != null && mezcladorHz == o.mezcladorHz && dispositivoId == o.dispositivoId &&
-            bits16 == o.bits16 && flotante == o.flotante && frecuenciaFija == o.frecuenciaFija &&
+            bits16 == o.bits16 && bits24 == o.bits24 && flotante == o.flotante && frecuenciaFija == o.frecuenciaFija &&
             frecuenciaPista == o.frecuenciaPista && bitsPista == o.bitsPista
 
         // Formato en que Core entrega (texto para el diagnóstico y la interfaz)
         val formato: String get() = when {
             bits16 -> "Entero 16 con dither TPDF"
+            bits24 -> "Entero 24"
             flotante -> "Float 32"
             else -> "Entero 32"
         }
@@ -113,6 +116,7 @@ object ReglaSalida {
             put("dispositivo", dispositivo ?: JSONObject.NULL)
             put("dispositivo_id", dispositivoId ?: JSONObject.NULL)
             put("bits_16", bits16)
+            if (bits24) put("bits_24", true)
             put("flotante", flotante)
             frecuenciaFija?.let { put("frecuencia_fija", it) }
             if (frecuenciaPista) put("frecuencia_pista", true)

@@ -13,7 +13,7 @@
 use std::collections::VecDeque;
 
 /// Cómo empieza su línea en la lista de conversiones de la pista
-pub const CONVERSION: &str = "Signalsmith Stretch 1.3.2";
+pub const CONVERSION: &str = "Signalsmith Stretch 1.4.0";
 pub const VELOCIDAD_MIN: f64 = 0.5;
 pub const VELOCIDAD_MAX: f64 = 2.0;
 pub const TONO_MAX: f64 = 12.0;
@@ -431,6 +431,19 @@ impl Tempo {
 
 #[cfg(test)]
 mod pruebas {
+    /// La versión que dicen los informes es la que se compila (la etiqueta 1.4.0 lleva {1, 3, 2} dentro)
+    #[test]
+    fn la_version_es_la_del_archivo_copiado() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/terceros/signalsmith/");
+        let version = super::CONVERSION.rsplit(' ').next().unwrap();
+        let leeme = std::fs::read_to_string(format!("{dir}LEEME.md")).unwrap();
+        assert!(leeme.contains(&format!("| `signalsmith-stretch.h` | {version} |")), "{version}");
+        // Si se copia otra, hay que cambiar las tres cosas
+        let h = std::fs::read(format!("{dir}signalsmith-stretch.h")).unwrap();
+        let suma = h.iter().filter(|b| **b != b'\r').fold(0xcbf2_9ce4_8422_2325u64, |s, b| (s ^ *b as u64).wrapping_mul(0x100_0000_01b3));
+        assert_eq!((version, suma), ("1.4.0", 16_283_099_863_943_012_378));
+    }
+
     use super::*;
 
     const FS: u32 = 48_000;

@@ -3,7 +3,7 @@
 //!
 //! Regla 1: todo flujo sale con USAGE_MEDIA + CONTENT_TYPE_MUSIC (sin fijarlo, hay teléfonos
 //! que dejan las pistas de baja latencia como USAGE_GAME).
-//! Formato: entero de 32 bits (0.12.0), el mismo del búfer del motor.
+//! Formato: el que pide el plan (entero de 16, 24 empacado o 32 bits, o float).
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -14,7 +14,7 @@ use ringbuf::HeapCons;
 
 use super::aaudio_ffi::{self as af, ffi};
 use super::codigos::*;
-use super::{llenar, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
+use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
@@ -28,7 +28,7 @@ struct DatosFlujo {
     /// El callback solo usa try_lock (nunca espera): si la sesión la está cambiando, silencio
     fuente: Mutex<Option<Fuente>>,
     canales: usize,
-    /// Formato aceptado: I32 o I16 (perfil eficiente)
+    /// Formato aceptado (AAUDIO_FORMAT_*)
     formato: i32,
     /// AAudio reportó un error (p. ej. desconexión): el flujo ya no se reutiliza
     fallo: AtomicBool,
@@ -194,10 +194,10 @@ fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compar
     Ok((crudo, info))
 }
 
-/// Formatos que abre el motor: entero de 16, float o entero de 32 (cualquier otro → 32)
+/// Formatos que abre el motor: entero de 16, de 24 empacado, float o entero de 32 (cualquier otro → 32)
 fn formato_aaudio(pedido: i32) -> i32 {
     match pedido {
-        FORMATO_I16 | FORMATO_FLOTANTE => pedido,
+        FORMATO_I16 | FORMATO_I24 | FORMATO_FLOTANTE => pedido,
         _ => FORMATO_I32,
     }
 }
@@ -212,7 +212,7 @@ unsafe extern "C" fn al_pedir_datos(
     // SAFETY: AAudio entrega num_frames × canales muestras del formato aceptado (se
     // comprobó al abrir)
     let n = num_frames.max(0) as usize * d.canales;
-    let bytes = n * if d.formato == FORMATO_I16 { 2 } else { 4 };
+    let bytes = n * bytes_por_muestra(d.formato);
     // Un pánico que cruza este `extern "C"` aborta el proceso (0.19.0): se atrapa, se entrega
     // silencio y se marca el fallo
     if super::callback_protegido(audio as *mut u8, bytes, || llenar_salida(d, audio, n)) {
@@ -241,37 +241,9 @@ fn marcar_panico(d: &DatosFlujo) {
 unsafe fn llenar_salida(d: &DatosFlujo, audio: *mut c_void, n: usize) {
     // try_lock: nunca espera en tiempo real. Ocupado (la sesión cambia la fuente) o
     // estacionado (sin fuente): silencio
-    if d.formato == FORMATO_I16 {
-        let destino = std::slice::from_raw_parts_mut(audio as *mut i16, n);
-        match d.fuente.try_lock() {
-            Ok(mut f) => match f.as_mut() {
-                Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
-                None => destino.fill(0),
-            },
-            Err(_) => destino.fill(0),
-        }
-        return;
-    }
-    if d.formato == FORMATO_FLOTANTE {
-        // El búfer lleva los bits del f32 (la sesión ya convirtió): solo se reinterpretan
-        let destino = std::slice::from_raw_parts_mut(audio as *mut super::F32Crudo, n);
-        match d.fuente.try_lock() {
-            Ok(mut f) => match f.as_mut() {
-                Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
-                None => destino.fill(super::F32Crudo(0.0)),
-            },
-            Err(_) => destino.fill(super::F32Crudo(0.0)),
-        }
-        return;
-    }
-    let destino = std::slice::from_raw_parts_mut(audio as *mut i32, n);
-    match d.fuente.try_lock() {
-        Ok(mut f) => match f.as_mut() {
-            Some(f) => llenar(destino, &mut f.consumidor, &f.compartido),
-            None => destino.fill(0),
-        },
-        Err(_) => destino.fill(0),
-    }
+    let mut fuente = d.fuente.try_lock().ok();
+    let fuente = fuente.as_deref_mut().and_then(|f| f.as_mut()).map(|f| (&mut f.consumidor, &*f.compartido));
+    llenar_crudo(audio as *mut u8, n, d.formato, fuente);
 }
 
 unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_void, error: ffi::aaudio_result_t) {
@@ -305,7 +277,8 @@ pub fn abrir(
         fallo: AtomicBool::new(false),
     }));
     let soltar = || unsafe { drop(Box::from_raw(datos)) };
-    // El formato del plan: entero de 16 (mezclador de 16 bits), float (0.15.0 #4) o entero de 32
+    // El formato del plan. 24 y 32 bits son de Android 12 en adelante: si no los abre, la sesión baja
+    // al siguiente de su lista (sesion::cadena_formatos)
     let formato_pedido = formato_aaudio(peticion.formato);
     // Baja latencia (FAST, nunca deep_buffer); Ninguno si Android la rechazó
     let rendimiento_pedido = peticion.rendimiento;

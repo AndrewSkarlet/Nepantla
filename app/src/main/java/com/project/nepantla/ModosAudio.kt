@@ -76,7 +76,7 @@ fun leerCadena(j: JSONObject?): CadenaCore? {
 fun textoFormatoCorto(clave: String?): String? = when (clave) {
     "FLOTANTE_32" -> "32 float"
     "ENTERO_32" -> "32 bits"
-    "ENTERO_24" -> "24 bits"
+    "ENTERO_24", "ENTERO_24_EMPACADO" -> "24 bits"
     "ENTERO_16" -> "16 bits"
     null -> null
     else -> clave
@@ -182,7 +182,7 @@ enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val de
     AUTOMATICO("Automático", detalle = "El formato del mezclador: el del perfil medido del teléfono; sin perfil, float"),
     PISTA("Seguir pista", detalle = "16 bits para archivos de 16; 32 bits para 24 y 32; float para float, DSD y MP3/AAC/Opus. Si cambia entre canciones, la salida se reabre (sin gapless)"),
     B16("16 bits", detalle = "Entero de 16 bits con dither TPDF (exacto, sin dither, para archivos de 16 bits sin procesar)"),
-    B24("24 bits", disponible = false, detalle = "Próximamente: el motor aún no entrega entero de 24 bits"),
+    B24("24 bits", detalle = "Entero de 24 bits, sin dither (exacto para archivos de 16 y 24 bits sin procesar). Desde Android 12; antes, Core entrega 32 float"),
     B32("32 bits", detalle = "Entero de 32 bits"),
     F32("32 float", detalle = "Float de 32 bits, sin dither");
 
@@ -220,9 +220,10 @@ fun planDelModo(
 ): ReglaSalida.Plan {
     if (modo != ModoAudio.AVANZADO) return plan
     val conBits = when (bits) {
-        BitsSalida.AUTOMATICO, BitsSalida.B24 -> plan
+        BitsSalida.AUTOMATICO -> plan
         BitsSalida.PISTA -> plan.copy(bitsPista = true)
         BitsSalida.B16 -> plan.copy(bits16 = true, flotante = false)
+        BitsSalida.B24 -> plan.copy(bits16 = false, bits24 = true, flotante = false)
         BitsSalida.B32 -> plan.copy(bits16 = false, flotante = false)
         BitsSalida.F32 -> plan.copy(bits16 = false, flotante = true)
     }

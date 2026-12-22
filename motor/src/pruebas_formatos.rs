@@ -1697,3 +1697,102 @@ fn cortado_suena_hasta_donde_llega_y_avisa() {
         }
     }
 }
+
+/// Un AAC en Matroska sin índice empieza donde empieza: al revisar si es HE-AAC se leen 8 paquetes, y
+/// Symphonia no podía volver atrás (se perdían ~160 ms del principio)
+#[test]
+fn aac_en_matroska_sin_indice_no_pierde_el_principio() {
+    let con = correr(&mut abrir("aac_con_cues.mka"), SIN_BUSQUEDA);
+    let sin = correr(&mut abrir("aac_sin_cues.mka"), SIN_BUSQUEDA);
+    assert_eq!((sin.frames(), sin.posicion, &sin.fin), (con.frames(), con.posicion, &con.fin));
+    assert!(sin.salida == con.salida, "no es el mismo audio");
+    // Y se puede volver al principio después
+    let c = correr(&mut abrir("aac_sin_cues.mka"), 0);
+    assert_eq!((c.ms, c.frames()), (Some(0), con.frames()));
+}
+
+/// La duración de un MP3 VBR sin Xing sale de contar sus frames, no de los primeros
+#[test]
+fn mp3_vbr_sin_xing_dice_lo_que_dura() {
+    for nombre in ["vbr_sin_xing_fuerte.mp3", "vbr_sin_xing_silencio.mp3"] {
+        assert_eq!(abrir(nombre).info.duracion_ms, Some(7_053), "{nombre}");
+    }
+}
+
+/// Buscar en un ms absurdo (lo que quiera mandar quien llame a nativeBuscar) no desborda las cuentas en
+/// frames: es ir más allá del final. (Sin optimizar, un desborde es un pánico)
+#[test]
+fn buscar_un_ms_enorme_no_desborda() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let f = 2_822_400;
+    let dsf = crate::dsd::pruebas::dsf(f, &crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 2_000.0], 0.5));
+    for ms in [u64::MAX / 2, u64::MAX - 1, u64::MAX / 44_100, u32::MAX as u64 * 1000] {
+        for nombre in ["ape16.ape", "wavpack16.wv", "aac_lc.m4a", "fragmentado.m4a", "opus.opus", "opus.mka", "flac10s.flac", "fuente16.wav", "corto.mp3", "aac_lc.aac", "alac16.caf", "vorbis.ogg"] {
+            let c = correr(&mut abrir(nombre), ms);
+            // (APE se queda en el último frame)
+            assert_eq!((&c.fin, c.frames() <= 1), (&FinNormal, true), "{nombre} a {ms}: {} frames, {:?}", c.frames(), c.avisos);
+        }
+        let c = correr(&mut abrir_bytes(dsf.clone(), "dsf"), ms);
+        assert_eq!((&c.fin, c.frames() <= 1), (&FinNormal, true), "dsf a {ms}: {} frames", c.frames());
+    }
+}
+
+/// Un M4A por fragmentos no dice cuánto dura, pero su lista de edición trae el retardo del codificador:
+/// también se quita (parche 13 de Symphonia). Antes empezaba con 1024 frames de más
+#[test]
+fn m4a_fragmentado_sin_el_retardo_del_codificador() {
+    let normal = correr(&mut abrir("aac_lc.m4a"), SIN_BUSQUEDA);
+    let mut a = abrir("fragmentado_con_retardo.m4a");
+    assert_eq!((a.retardo_codificador, a.relleno_codificador, a.info.duracion_frames, a.frames_totales()), (Some(1024), None, None, None));
+    let partes = correr(&mut a, SIN_BUSQUEDA);
+    assert_eq!(partes.fin, decodificador::FinDecodificacion::FinNormal);
+    // El relleno del final no se sabe: como mucho un paquete de más
+    assert!((normal.frames()..=normal.frames() + 1024).contains(&partes.frames()), "{} frames", partes.frames());
+    assert!(partes.salida[..normal.salida.len()] == normal.salida[..], "no es el mismo audio desde el principio");
+    // Al buscar, en el mismo sitio
+    for ms in [0, 100, 500] {
+        let (n, p) = (correr(&mut abrir("aac_lc.m4a"), ms), correr(&mut abrir("fragmentado_con_retardo.m4a"), ms));
+        assert_eq!(p.frames() - n.frames(), partes.frames() - normal.frames(), "a {ms} ms");
+        // (el decodificador rellena algunas bandas con ruido propio, que tras buscar es otro)
+        let peor = n.salida.iter().zip(&p.salida).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+        assert!(peor < 1e-3, "a {ms} ms: difiere en {peor}");
+    }
+}
+
+/// El mismo, si no declara el retardo en ningún lado: se quita el mínimo de un AAC-LC, un paquete, y empieza
+/// donde el original. En un M4A normal que no lo declara no se supone nada
+#[test]
+fn m4a_fragmentado_que_no_declara_el_retardo() {
+    let normal = correr(&mut abrir("aac_lc.m4a"), SIN_BUSQUEDA);
+    let mut a = abrir("fragmentado.m4a");
+    assert_eq!((a.retardo_codificador, a.relleno_codificador, a.retardo_supuesto), (Some(1024), None, true));
+    assert_eq!(crate::sesion::datos_gapless(&a)["metadatos_gapless"], "SUPUESTOS_AAC");
+    let partes = correr(&mut a, SIN_BUSQUEDA);
+    assert_eq!((partes.frames(), &partes.fin), (46_080 - 1024, &decodificador::FinDecodificacion::FinNormal));
+    // Los dos salen de fuente16.wav con el mismo codificador: el mismo audio desde el primer frame
+    let peor = normal.salida.iter().zip(&partes.salida).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+    assert!(peor < 1e-3, "difiere en {peor}");
+    for nombre in ["fragmentado_con_retardo.m4a", "aac_lc.m4a", "alac16.m4a"] {
+        assert!(!abrir(nombre).retardo_supuesto, "{nombre}");
+    }
+}
+
+/// 0.24.0: buscar en un códec con pérdida da lo mismo que llegar ahí sonando. El decodificador necesita lo
+/// anterior: sin ello los primeros 20 a 80 ms salían con un error del tamaño de la señal
+#[test]
+fn buscar_con_perdida_suena_igual_que_llegar_sonando() {
+    for (nombre, tolera) in [("aac_lc.m4a", 1e-3), ("fragmentado_con_retardo.m4a", 1e-3), ("aac_lc.aac", 1e-3), ("aac_lc_22050.aac", 1e-3),
+        ("vbr_sin_xing_fuerte.mp3", 0.0), ("vbr_sin_xing_silencio.mp3", 0.0), ("vorbis6s.ogg", 0.0), ("opus6s.opus", 1e-3), ("opus.opus", 1e-3)] {
+        let mut a = abrir(nombre);
+        let hz = a.info.frecuencia.unwrap() as usize;
+        let entero = correr(&mut a, SIN_BUSQUEDA);
+        for ms in [0, 50, 130, 300, 500, 700, 950] {
+            let c = correr(&mut abrir(nombre), ms as u64);
+            let resto = &entero.salida[ms * hz / 1000 * entero.canales..];
+            assert_eq!((c.salida.len(), &c.fin), (resto.len(), &entero.fin), "{nombre} a {ms}");
+            assert!(c.ms.unwrap().abs_diff(ms as u64) <= 1, "{nombre} a {ms}: {:?}", c.ms);
+            let peor = c.salida.iter().zip(resto).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+            assert!(peor <= tolera, "{nombre} a {ms}: difiere en {peor}");
+        }
+    }
+}

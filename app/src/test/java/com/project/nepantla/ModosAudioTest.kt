@@ -147,6 +147,24 @@ class ModosAudioTest {
         assertFalse(planBase.mismaSalidaQue(planDelModo(planBase, ModoAudio.AVANZADO, BitsSalida.AUTOMATICO, 96_000, r)))
     }
 
+    // 0.24.0: «24 bits» llega al motor como bits_24, también en un teléfono con mezclador de 16
+    @Test
+    fun veinticuatro_bits_llegan_al_plan_del_motor() {
+        for (base in listOf(planBase, planBase.copy(bits16 = true, flotante = false))) {
+            val p = planDelModo(base, ModoAudio.AVANZADO, BitsSalida.B24, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO)
+            val j = JSONObject(p.aJson())
+            assertEquals(listOf(true, false, false), listOf("bits_24", "bits_16", "flotante").map { j.getBoolean(it) })
+            assertEquals("Entero 24", p.formato)
+            assertFalse("cambiar a 24 bits reabre la salida", p.mismaSalidaQue(base))
+            // Solo en Avanzado
+            assertEquals(base, planDelModo(base, ModoAudio.AUTOMATICO, BitsSalida.B24, FRECUENCIA_AUTOMATICA, REMUESTREO_PREDETERMINADO))
+        }
+        assertFalse(JSONObject(planBase.aJson()).has("bits_24"))
+        // Lo que dice el motor, y el aviso si Android no lo abre
+        val c = leerCadena(JSONObject("""{"proceso_bits":64,"formato_pedido":"ENTERO_24_EMPACADO","formato_entregado":"FLOTANTE_32"}"""))
+        assertEquals(listOf("Android no aceptó 24 bits: Core entrega 32 float"), panelSalida(c, 48_000, false, null).avisos)
+    }
+
     @Test
     fun remuestreador_desactivado_sigue_la_frecuencia_de_la_pista() {
         val ninguno = REMUESTREO_PREDETERMINADO.copy(tipo = MotorNepantla.TipoRemuestreo.NINGUNO)
@@ -169,9 +187,9 @@ class ModosAudioTest {
 
     @Test
     fun solo_se_ofrece_lo_que_funciona() {
-        // 24 bits: el motor no lo entrega todavía
-        assertFalse(BitsSalida.B24.disponible)
-        assertEquals(BitsSalida.AUTOMATICO, BitsSalida.desdeClave("B24"))
+        // 24 bits: el motor lo entrega desde la 0.24.0
+        assertTrue(BitsSalida.B24.disponible)
+        assertEquals(BitsSalida.B24, BitsSalida.desdeClave("B24"))
         assertEquals(BitsSalida.F32, BitsSalida.desdeClave("F32"))
         // Solo AAudio en el reproductor
         assertEquals(listOf(BackendSalida.AAUDIO), BackendSalida.entries.filter { it.disponible })

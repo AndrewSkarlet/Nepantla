@@ -113,10 +113,11 @@ pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
 
 /// 0.15.0 #4: ¿las muestras del archivo caben exactas en el formato de salida? Float de 32 bits:
 /// enteros hasta 24 bits y float de 32 (los códecs con pérdida entregan f32). Entero de 16: solo
-/// archivos de 16 bits o menos. Entero de 32: solo enteros (0.19.0: un float de 32 o lo que
+/// archivos de 16 bits o menos. Entero de 24: solo enteros de hasta 24. Entero de 32: solo enteros (0.19.0: un float de 32 o lo que
 /// entrega un códec con pérdida se redondea al pasar a entero, no es exacto).
 pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, formato_salida: i32) -> bool {
-    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16};
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24};
+    let flotante = formato_muestra.is_some_and(|f| f.starts_with("FLOTANTE"));
     let hasta = |max: u32| match formato_muestra {
         Some(f) if f.starts_with("FLOTANTE") => f == "FLOTANTE_32" && max >= 24,
         Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).map_or(false, |b| b <= max),
@@ -126,8 +127,10 @@ pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, forma
     match formato_salida {
         FORMATO_FLOTANTE => hasta(24),
         FORMATO_I16 => hasta(16),
+        // Sin formato ni bits declarados es un códec con pérdida: llega en float
+        FORMATO_I24 => !flotante && (formato_muestra.is_some() || bits.is_some()) && hasta(24),
         _ => match formato_muestra {
-            Some(f) => !f.starts_with("FLOTANTE"),
+            Some(_) => !flotante,
             // Sin formato declarado: con los bits del archivo es entero; sin ellos, con pérdida
             None => bits.is_some_and(|b| b <= 32),
         },
@@ -398,6 +401,9 @@ pub struct Sesion {
     pub crossfade_lineal: AtomicBool,
     /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
     salto: Mutex<Option<(u64, u32, Option<u64>)>>,
+    /// Pruebas: el hilo de la voz de esta pista truena tras tantas vueltas
+    #[cfg(test)]
+    pub voz_que_truena: Mutex<Option<(u64, u32)>>,
     /// Se está mezclando: las búsquedas son de la que entra y no del decodificador de la que sale
     en_cruce: Mutex<bool>,
     buscar_cruce: AtomicU64,
@@ -435,8 +441,10 @@ const BUSQUEDA_PEDIDA: u8 = 1;
 const BUSQUEDA_RELLENANDO: u8 = 2;
 /// Fundidos de una búsqueda (salida y entrada)
 const FUNDIDO_BUSQUEDA_MS: u32 = 8;
+/// Hasta dónde se puede buscar en una pista que no dice cuánto dura (1 000 h)
+const BUSQUEDA_MAXIMA_MS: u64 = 3_600_000_000;
 
-/// 0.15.0 #4/#6: formato que el plan pide para una pista (16 bits, float, entero de 32, o el de la
+/// 0.15.0 #4/#6: formato que el plan pide para una pista (16 o 24 bits, float, entero de 32, o el de la
 /// pista en Avanzado); sin plan, entero de 32.
 pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
     match (s.backend, s.plan()) {
@@ -461,17 +469,20 @@ fn destino_de(s: &Sesion, plan: &PlanSalida, frecuencia: u32, mezclador: Option<
 }
 
 /// 0.15.0 #4.1: formatos que se intentan, en orden, si Android rechaza el pedido: float →
-/// entero 32 → entero 16. La sesión solo falla si ninguno abre.
+/// entero 32 → entero 16. El de 24 baja al de 32, donde cabe exacto, y al float, que también lleva 24
+/// bits (antes de Android 12 no hay ninguno de los dos enteros). La sesión solo falla si ninguno abre.
 pub fn cadena_formatos(pedido: i32) -> &'static [i32] {
-    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24, FORMATO_I32};
     match pedido {
         FORMATO_FLOTANTE => &[FORMATO_FLOTANTE, FORMATO_I32, FORMATO_I16],
         FORMATO_I16 => &[FORMATO_I16],
+        FORMATO_I24 => &[FORMATO_I24, FORMATO_I32, FORMATO_FLOTANTE, FORMATO_I16],
         _ => &[FORMATO_I32, FORMATO_I16],
     }
 }
 
-/// Texto de la conversión final a float (lista de conversiones de la pista)
+/// Textos de la conversión final a 24 bits y a float (lista de conversiones de la pista)
+pub const CONVERSION_24: &str = "Float64 → Entero 24 (sin dither: error de redondeo ~−149 dBFS)";
 pub const CONVERSION_FLOTANTE: &str = "Float64 → Float 32 (sin dither: 24 bits de mantisa, el formato del mezclador)";
 
 /// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
@@ -536,6 +547,8 @@ impl Sesion {
             crossfade_ms: AtomicU32::new(0),
             crossfade_lineal: AtomicBool::new(false),
             salto: Mutex::new(None),
+            #[cfg(test)]
+            voz_que_truena: Mutex::new(None),
             en_cruce: Mutex::new(false),
             buscar_cruce: AtomicU64::new(decodificador::SIN_BUSQUEDA),
             mezcla_pista: AtomicU64::new(0),
@@ -933,6 +946,7 @@ impl Sesion {
         }
         // Con el candado: no puede empezar ni terminar una mezcla entre mirar y pedir la búsqueda
         let Ok(en_cruce) = self.en_cruce.lock() else { return false };
+        let ms = self.acotar_busqueda(if *en_cruce { &self.token_decodificando } else { &self.token_actual }.load(Relaxed), ms);
         if self.transicion_pendiente() {
             self.evento_pista(self.token_actual.load(Relaxed), Modulo::Motor, Nivel::Info, codigo::BUSQUEDA_RECHAZADA,
                 "Búsqueda rechazada: el decodificador ya prepara la pista siguiente", Some(json!({"ms": ms})));
@@ -955,6 +969,7 @@ impl Sesion {
         if self.estado().es_final() || token == 0 {
             return false;
         }
+        let ms = self.acotar_busqueda(token, ms);
         {
             let Ok(en_cruce) = self.en_cruce.lock() else { return false };
             if *en_cruce && self.token_decodificando.load(Relaxed) == token {
@@ -969,6 +984,13 @@ impl Sesion {
             }
         }
         self.token_actual.load(Relaxed) == token && self.buscar(ms)
+    }
+
+    /// Más allá del final es el final: un ms absurdo desbordaría las cuentas en frames
+    fn acotar_busqueda(&self, token: u64, ms: u64) -> u64 {
+        let mut dura = None;
+        self.con_origen_de(token, |o| dura = o.duracion_ms);
+        ms.min(dura.unwrap_or(BUSQUEDA_MAXIMA_MS)).min(BUSQUEDA_MAXIMA_MS)
     }
 
     /// La búsqueda de siempre: la atiende el decodificador de la pista
@@ -1124,6 +1146,13 @@ impl Sesion {
     fn cuadrar_bufer_vacio(&self) {
         let pos = self.compartido.posicion_frames.load(Relaxed);
         self.metricas.frames_rehechos.fetch_add(self.final_escrito().saturating_sub(pos), Relaxed);
+        self.olvidar_corte();
+    }
+
+    /// Con el búfer vacío, o en una salida nueva, no queda versión vieja que saltarse
+    fn olvidar_corte(&self) {
+        self.compartido.corte_frames.store(0, Relaxed);
+        self.compartido.corte_en.store(0, Relaxed);
     }
 
     /// Se buscó en `token`: la posición es ya la nueva, aunque empiece a oírse en `en` (en pausa no se
@@ -1191,7 +1220,7 @@ impl Sesion {
             self.frontera_en.store(l.front().map(|x| x.en_frames).unwrap_or(SIN_FRONTERA), Relaxed);
             f
         }) else { return };
-                self.token_actual.store(f.token, Relaxed);
+        self.token_actual.store(f.token, Relaxed);
         if let Ok(mut l) = self.anclas.lock() { l.retain(|a| a.token != f.token_anterior); }
         self.frecuencia.store(f.frecuencia as u64, Relaxed);
         let sub = self.metricas.subdesbordamientos_motor.load(Relaxed).saturating_sub(f.sub_motor_inicio);
@@ -1359,6 +1388,8 @@ impl Sesion {
             "posicion_ms": self.posicion_ms(),
             "pista_actual": self.token_actual.load(Relaxed),
             "errores_pistas": errores_pistas,
+            // La app espera a que esté lista la pista a la que saltó (0.24.0)
+            "siguiente": self.siguiente_json(),
             "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
             "duracion_ms": duracion,
             "ganancia": ganancia,
@@ -1416,17 +1447,21 @@ impl Sesion {
         ((capacidad_frames as u64 * self.bufer_bajo_ms.load(Relaxed) / 1000) as usize).clamp(1, capacidad_frames)
     }
 
+    fn siguiente_json(&self) -> serde_json::Value {
+        self.siguiente.lock().map(|s| match &*s {
+            Siguiente::Ninguna => json!({"estado": "NINGUNA"}),
+            Siguiente::Preparando { token } => json!({"estado": "PREPARANDO", "token": token}),
+            Siguiente::Lista(p) => json!({"estado": "LISTA", "token": p.token, "ms_preparacion": p.ms_preparacion}),
+            Siguiente::Fallida(e) => json!({"estado": "FALLIDA", "token": e.token, "error": e}),
+        }).unwrap_or(serde_json::Value::Null)
+    }
+
     pub fn foto(&self) -> serde_json::Value {
         let (f, fs) = self.frecuencias();
         let (origen, pcm, salida, conversiones, motivo, remuestreo, gapless, ecualizador) = self
             .con_datos(|d| (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.motivo.clone(), d.remuestreo.clone(), d.gapless.clone(), d.ecualizador.clone()))
             .unwrap_or_default();
-        let siguiente = self.siguiente.lock().map(|s| match &*s {
-            Siguiente::Ninguna => json!({"estado": "NINGUNA"}),
-            Siguiente::Preparando { token } => json!({"estado": "PREPARANDO", "token": token}),
-            Siguiente::Lista(p) => json!({"estado": "LISTA", "token": p.token, "ms_preparacion": p.ms_preparacion}),
-            Siguiente::Fallida(e) => json!({"estado": "FALLIDA", "token": e.token, "error": e}),
-        }).unwrap_or(serde_json::Value::Null);
+        let siguiente = self.siguiente_json();
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let transiciones: Vec<serde_json::Value> = self.transiciones.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let metricas = self.metricas.foto(f, fs, self.capacidad());
@@ -1750,12 +1785,13 @@ fn nombre_de_archivo(archivo: &std::fs::File) -> Option<String> {
 
 /// Encoder delay / padding tal como los declara el contenedor (nunca inventados)
 pub fn datos_gapless(a: &Abierto) -> serde_json::Value {
-    let declarado = a.retardo_codificador.is_some() || a.relleno_codificador.is_some();
+    let declarado = !a.retardo_supuesto && (a.retardo_codificador.is_some() || a.relleno_codificador.is_some());
     json!({
         "retardo_codificador_frames": a.retardo_codificador,
         "relleno_codificador_frames": a.relleno_codificador,
-        "metadatos_gapless": if declarado { "DECLARADOS_POR_EL_CONTENEDOR" } else { "NO_DISPONIBLES" },
+        "metadatos_gapless": if declarado { "DECLARADOS_POR_EL_CONTENEDOR" } else if a.retardo_supuesto { "SUPUESTOS_AAC" } else { "NO_DISPONIBLES" },
         "recorte": if declarado { "Symphonia recorta el retardo y el relleno declarados" }
+                   else if a.retardo_supuesto { "El contenedor no declara el retardo: se quita el mínimo de un AAC-LC" }
                    else { "Sin recorte: el contenedor no declara retardo ni relleno" },
     })
 }
@@ -1986,6 +2022,7 @@ fn fijar_formato(_s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     }
     p.conversiones.push(match (salida_16, dither_16, salida_flotante) {
         (false, _, true) => CONVERSION_FLOTANTE.into(),
+        _ if formato == crate::salida::codigos::FORMATO_I24 => CONVERSION_24.into(),
         (false, _, false) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
         (true, true, _) => CONVERSION_16_DITHER.into(),
         (true, false, _) => CONVERSION_16_EXACTO.into(),
@@ -2082,6 +2119,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let muestras_bufer = capacidad_frames.checked_mul(4)
         .ok_or_else(|| crate::salida::plan::frecuencia_no_soportada(destino, "Salida"))?;
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
+    s.olvidar_corte();
     s.pasar_a(EstadoPipeline::IniciandoSalida);
     let plan = s.plan();
     s.evento(Modulo::Salida, Nivel::Info, codigo::DISPOSITIVO_SALIDA_ELEGIDO,

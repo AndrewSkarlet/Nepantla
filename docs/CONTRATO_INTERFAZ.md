@@ -442,7 +442,7 @@ funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracio
 | Automático | El formato del mezclador (16 con dither en el G8 con LineageOS, float en los demás) | ✓ |
 | Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
 | 16 bits | Entero 16 con dither TPDF | ✓ |
-| 24 bits | — | **Próximamente** (el motor no entrega I24) |
+| 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), sin dither. Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
 | 32 bits | Entero 32 | ✓ |
 | 32 float | Float 32, sin dither | ✓ |
 
@@ -484,7 +484,7 @@ Rubato convierten).
 
 ### Motor
 
-- Plan (`PlanSalida`): `frecuencia_fija`, `frecuencia_pista`, `bits_pista` (además de `bits_16`
+- Plan (`PlanSalida`): `frecuencia_fija`, `frecuencia_pista`, `bits_pista`, `bits_24` (además de `bits_16`
   y `flotante`). `destino_para(frecuencia, mezclador)` y `formato_para(formato_muestra)`.
 - La salida se reabre entre canciones si cambia la frecuencia **o el formato**.
 - `cadena` lleva además `frecuencia_pedida` y el `formato_pedido` de cada pista.
@@ -1210,7 +1210,7 @@ mezcla va el limitador y, a 16 bits, el dither; los dos salen al terminar si la 
 
 # Motor 0.23.0 — Velocidad y tono
 
-Con Signalsmith Stretch 1.3.2 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
+Con Signalsmith Stretch 1.4.0 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
 etapa **no existe**: la salida es la de siempre, bit a bit. Se usa desde el **reproductor**: menú de la canción →
 «Velocidad y tono» (`HojaVelocidadTono`); si hay algo puesto, el menú lo dice («1.25x · +2 semitonos»). Queda
 guardado aunque se cierre la app.
@@ -1231,7 +1231,7 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 - `posicion_ms` y `duracion_ms` son **de la canción**, no del reloj: a 1.5× la posición avanza 1.5 s por segundo.
   Media3 ya lo sabe (`playbackParameters`), y `EstadoReproductor.velocidad` lo lleva a las letras.
 - `tempo` en las dos fotos: `{"velocidad", "tono", "mantener_tono", "activo", "veces_tiempo_real"}` (la última, lo que cuesta en ese teléfono; sale en el informe).
-- La lista de conversiones dice «Signalsmith Stretch 1.3.2 en f64: …» y `bit_perfecta` es `false`.
+- La lista de conversiones dice «Signalsmith Stretch 1.4.0 en f64: …» y `bit_perfecta` es `false`.
 - Evento `TEMPO_CAMBIADO` con cada cambio.
 
 ## Reglas
@@ -1252,3 +1252,20 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 
 - `nativeVelocidadTono(velocidad, semitonos, mantenerTono)`: vale para lo que suena y lo que venga. Fuera de rango,
   se acota.
+
+# Motor 0.24.0
+
+- **24 bits** (`BitsSalida.B24`, `bits_24` en el plan): entero de 24 bits en 3 bytes. Exacto para archivos de 16 y 24
+  bits sin procesar; lo demás se redondea, sin dither. `formato_entregado` dice `ENTERO_24_EMPACADO`. Si Android no lo
+  abre (antes de Android 12), `FORMATO_SALIDA_DEGRADADO` y sigue en 32 bits, float o 16.
+- **`siguiente`** va también en la foto ligera: `{"estado": "NINGUNA" | "PREPARANDO" | "LISTA" | "FALLIDA", "token"}`. La app
+  espera hasta 30 s a que se abra la pista a la que se saltó con crossfade, y 4 s desde que está lista.
+- **`nativeBuscar` y `nativeBuscarEn`**: un ms más allá del final es el final.
+- **Duración** de un MP3 sin Xing ni VBRI: exacta (se cuentan sus frames al abrirlo), salvo si pasa de ~7 h.
+- Si truena el hilo de una canción durante el crossfade: si es la que entra, `errores_pistas` con
+  `ERROR_DECODIFICADOR` y sigue la siguiente; si es la que sale, solo un aviso.
+- **`metadatos_gapless`** puede valer `SUPUESTOS_AAC`: un M4A por fragmentos que no declara su retardo; se quita el mínimo.
+- **`corte_tarde_max_frames`** (métricas, sección `cierre`): lo más tarde que empezó a oírse una mezcla rehecha al saltar o
+  buscar durante un crossfade. 0 = siempre a tiempo.
+- **BitPerfect** quita `COMMAND_SET_SPEED_AND_PITCH`. `setPlaybackSpeed` conserva los semitonos y el modo («Mantener tono»).
+- **Temporizador en «Fin de la canción»**: la siguiente entra sin crossfade.

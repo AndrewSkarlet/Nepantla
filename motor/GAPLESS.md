@@ -40,10 +40,14 @@ hilo de la sesión:       cuando los frames consumidos pasan la frontera → "se
 
 ### Encoder delay / padding
 
-Symphonia 0.6.1 los recorta cuando el contenedor los declara: **MP3 con encabezado LAME/Xing** y **Vorbis**.
-El contenedor MP4 de Symphonia 0.6.1 **no** lee iTunSMPB ni listas de edición: en AAC/M4A no se recorta nada
-(limitación documentada, no se inventa). FLAC, ALAC, WAV y AIFF no tienen retardo de codificador.
+Se recortan cuando el contenedor los declara: **MP3 con encabezado LAME/Xing**, **Vorbis**, **Opus** y **AAC en M4A**
+(`iTunSMPB` o la lista de edición, con los parches 7 y 13 de Symphonia). FLAC, ALAC, WAV y AIFF no tienen.
 El diagnóstico dice por pista si el dato existe (`metadatos_gapless`).
+
+**M4A por fragmentos** (descargas por partes): no dice cuánto dura, así que se quita el retardo pero no el relleno del
+final (como mucho, 23 ms). Si tampoco declara el retardo, se quita el mínimo de cualquier AAC-LC, un paquete de 1024
+frames, que nunca es música (`SUPUESTOS_AAC`, 0.24.0). Es exacto con los de ffmpeg; uno hecho con el codificador de Apple
+(2112) conserva 1088 frames, unos 25 ms: el archivo no trae con qué saberlo.
 
 ## Casos y qué pasa
 

@@ -160,12 +160,6 @@ object DiagnosticoReproduccion {
 
     internal fun tomarTransicionInterna(): TransicionInterna? = verTransicionInterna().also { interna = null }
 
-    // Reenvía los eventos nuevos del registro del motor (lo llama el sondeo del reproductor)
-    fun reenviarEventosMotor() {
-        if (activa == null) return
-        registrarEventosMotor(leerEventosMotor() ?: return)
-    }
-
     // En un hilo de fondo (sondeo del reproductor): pide a Core los eventos nuevos
     fun leerEventosMotor(): JSONArray? = if (activa == null) null else runCatching { MotorNepantla.eventos(ultimoEventoMotor) }.getOrNull()
 

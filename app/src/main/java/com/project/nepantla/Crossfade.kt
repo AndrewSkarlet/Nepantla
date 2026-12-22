@@ -23,10 +23,11 @@ fun sonSeguidasDeAlbum(a: LugarEnAlbum?, b: LugarEnAlbum?): Boolean =
 fun crossfadeVigenteMs(segundos: Int, bitPerfect: Boolean): Int =
     if (bitPerfect) 0 else segundos.coerceIn(0, CROSSFADE_MAXIMO_S) * 1000
 
-// Paso automático de una canción a la siguiente: gapless al repetir la misma y, si se respetan los
-// álbumes, entre sus pistas seguidas
-fun crossfadeAutomaticoMs(vigenteMs: Int, laMisma: Boolean, respetarAlbumes: Boolean, a: LugarEnAlbum?, b: LugarEnAlbum?): Int =
-    if (laMisma || respetarAlbumes && sonSeguidasDeAlbum(a, b)) 0 else vigenteMs
+// Paso automático de una canción a la siguiente: gapless al repetir la misma, si se respetan los álbumes
+// entre sus pistas seguidas, y si la música se para al terminar esta (`terminaAqui`: con el temporizador en
+// «Fin de la canción», la siguiente empezaba a entrar y se paraba con el final sin oír)
+fun crossfadeAutomaticoMs(vigenteMs: Int, laMisma: Boolean, respetarAlbumes: Boolean, a: LugarEnAlbum?, b: LugarEnAlbum?, terminaAqui: Boolean = false): Int =
+    if (laMisma || terminaAqui || respetarAlbumes && sonSeguidasDeAlbum(a, b)) 0 else vigenteMs
 
 // ¿La orden es «siguiente» o «anterior» (la app, la notificación, los audífonos)? Elegir otra canción
 // de la cola no lleva crossfade
@@ -56,4 +57,24 @@ fun pasoDelSalto(pedido: Long, oida: Long, estadoMotor: String?, conError: Boole
     else -> PasoSalto.ESPERAR
 }
 
+// El salto no llegó a sonar: la pista falló, o hay que abrirla como sin crossfade. El motor sigue con la
+// anterior, así que primero se cierra esa sesión: abrir otra la detendría, pero si Android no da el archivo
+// (y no queda otra) no se abre ninguna y seguía sonando
+inline fun trasElSaltoFallido(paso: PasoSalto, cerrar: () -> Unit, decidirTrasFallar: () -> Boolean, abrir: () -> Unit) {
+    cerrar()
+    if (paso != PasoSalto.FALLO_LA_PISTA || !decidirTrasFallar()) abrir()
+}
+
+// ¿Cuenta para ESPERA_SALTO_MS el rato que lleva pedido el salto? En pausa no se oye nada, y mientras el
+// motor abre la pista (un DSD o un APE puede pasar de 4 s) la anterior sigue sonando: no es que se haya
+// atorado. Eso también tiene un límite
+fun cuentaLaEsperaDelSalto(sonando: Boolean, preparando: Boolean, desdeElPedidoMs: Long): Boolean =
+    sonando && (!preparando || desdeElPedidoMs > ESPERA_PREPARACION_MS)
+
+// ¿El motor sigue preparando la pista `token`? (la foto ligera, objeto «siguiente»)
+fun sigueEnPreparacion(foto: JSONObject, token: Long): Boolean =
+    foto.optJSONObject("siguiente")?.let { it.optString("estado") == "PREPARANDO" && it.optLong("token") == token } == true
+
+// Desde que la pista está lista hasta que se oye (el motor tarda décimas de segundo)
 const val ESPERA_SALTO_MS = 4_000L
+const val ESPERA_PREPARACION_MS = 30_000L

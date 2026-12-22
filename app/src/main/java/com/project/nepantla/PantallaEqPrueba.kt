@@ -28,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 // Pantalla temporal del ecualizador (solo pruebas, no es el diseño final): 10 deslizadores de
@@ -56,16 +55,13 @@ internal fun ColumnScope.ContenidoEqPrueba() {
     // #4D: edita el perfil global; si otro lo cambia (fila temporal de Ajustes), se vuelve a leer
     var estado by remember(AjustesAudio.revisionGlobalEq) { mutableStateOf(EstadoEqPrueba.desdePerfil(AjustesAudio.perfilEcualizador)) }
     var respuesta by remember { mutableStateOf<JSONObject?>(null) }
-    // Al abrir: aviso renovado cada 10 s (en el motor vale 30 s); al cerrar se retira
-    LaunchedEffect(Unit) {
-        // El resumen del perfil guardado (volver a mandarlo no cambia lo que suena)
-        respuesta = MotorNepantla.fijarEcualizador(AjustesAudio.perfilEcualizador)
-        while (true) {
-            MotorNepantla.pantallaEcualizador(true)
-            delay(10_000)
-        }
+    // El resumen del perfil guardado (volver a mandarlo no cambia lo que suena)
+    LaunchedEffect(Unit) { respuesta = MotorNepantla.fijarEcualizador(AjustesAudio.perfilEcualizador) }
+    // Mientras se ve: aviso renovado cada 10 s (en el motor vale 30 s); al cerrar o pasar a segundo plano se retira
+    val ciclo = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(ciclo) {
+        sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false) }) { MotorNepantla.pantallaEcualizador(true) }
     }
-    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
     fun aplicar(nuevo: EstadoEqPrueba) {
         estado = nuevo
         respuesta = AjustesAudio.cambiarEcualizador(nuevo.aPerfil())
