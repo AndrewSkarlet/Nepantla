@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
@@ -22,7 +23,7 @@ import com.google.common.util.concurrent.ListenableFuture
 //
 // Implementa la interfaz Player de Media3 sobre el motor en Rust, para que la
 // sesión, la notificación, la pantalla de bloqueo y la app funcionen con él.
-// Velocidad y tono todavía no existen en Core (la opción dice «Próximamente»).
+// Velocidad y tono (0.23.0): los hace Core; se piden con setPlaybackParameters o desde Ajustes.
 //
 // Gapless: mientras suena una canción, el motor prepara la siguiente en segundo
 // plano y la encadena en la MISMA salida, sin cerrarla. Cada pista lleva un token;
@@ -446,6 +447,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AlmacenEq.alCambiar(oyenteEq)
         // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir
         AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) repedirSiguiente() } }
+        // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
+        // vuelve), la salida es otra: se reabre
+        AjustesAudio.alCambiarTempo = { antes, ahora -> principal.post { if (!liberado) alCambiarTempo(antes, ahora) } }
         activo = java.lang.ref.WeakReference(this)
     }
 
@@ -453,6 +457,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // El reproductor vivo (el del servicio), para renombrar playlists en la cola y la fila
         // temporal del EQ en Ajustes. Solo hilo principal.
         @Volatile internal var activo: java.lang.ref.WeakReference<ReproductorNepantla>? = null
+    }
+
+    private fun alCambiarTempo(antes: AjusteTempo, ahora: AjusteTempo) {
+        invalidateState()
+        if (antes.neutro == ahora.neutro || planSesion == null) return
+        val conPlan = DetectorSalida.planEnCache()?.let(AjustesAudio::planConAjustes) ?: return
+        if (!conPlan.mismaSalidaQue(planSesion)) reaplicarConfiguracion("VELOCIDAD_Y_TONO")
+    }
+
+    // La app, la notificación u otro control piden velocidad y tono
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        AjustesAudio.cambiarTempo(tempoDeMedia3(playbackParameters.speed, playbackParameters.pitch))
+        return Futures.immediateVoidFuture()
     }
 
     // En el hilo principal, con el estado que trajo el hilo de sondeo
@@ -1208,7 +1225,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_MEDIA_ITEM,
-            Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE,
+            Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_SPEED_AND_PITCH,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
             Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_AUDIO_ATTRIBUTES
         ).build()
@@ -1225,6 +1242,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             busquedaPendiente = sesionPropia >= 0 && sincronizador.pendiente
         )
         val sonando = playWhenReady && estado == Player.STATE_READY
+        val tempo = AjustesAudio.tempo
         return State.Builder()
             .setAvailableCommands(comandos)
             .setPlaylist(playlist)
@@ -1233,10 +1251,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setPlaybackState(estado)
             .setRepeatMode(repeticion)
             .setShuffleModeEnabled(aleatorio)
+            .setPlaybackParameters(PlaybackParameters(tempo.velocidad, tempo.factorTono))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build())
             .setContentPositionMs(
                 // Recién saltada con crossfade, no avanza hasta que se oye
-                if (sonando && saltoPendiente == 0L) PositionSupplier.getExtrapolating(posicionMs, 1f) else PositionSupplier.getConstant(posicionMs)
+                if (sonando && saltoPendiente == 0L) PositionSupplier.getExtrapolating(posicionMs, tempo.velocidad) else PositionSupplier.getConstant(posicionMs)
             )
             .build()
     }
@@ -1458,6 +1477,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarRemuestreo = null
         AjustesAudio.alCambiarSalida = null
         AjustesAudio.alCambiarCrossfade = null
+        AjustesAudio.alCambiarTempo = null
         AlmacenEq.quitarOyente(oyenteEq)
         principal.removeCallbacks(recalculoEq)
         if (activo?.get() === this) activo = null

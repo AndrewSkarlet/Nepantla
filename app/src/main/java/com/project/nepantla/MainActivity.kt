@@ -200,6 +200,9 @@ class MainActivity : ComponentActivity() {
     private fun actualizarEstado(player: Player) {
         estado.titulo = player.mediaMetadata.title?.toString()
         estado.artista = player.mediaMetadata.artist?.toString()
+        // Las letras avanzan a la velocidad que suena
+        estado.velocidad = player.playbackParameters.speed
+        estado.tono = player.playbackParameters.pitch
         estado.reproduciendo = sonandoOCargando(player.isPlaying, player.playWhenReady, player.playbackState)
         val idNuevo = player.currentMediaItem?.mediaId?.toLongOrNull()
         if (idNuevo != estado.idActual) sincronizador.olvidar()

@@ -194,7 +194,7 @@ fun textoBitPerfecta(motor: JSONObject?): String = when {
     motor == null || !motor.has("bit_perfecta") -> "no informado (informe anterior al esquema 4)"
     motor.isNull("bit_perfecta") -> "desconocido"
     motor.optBoolean("bit_perfecta") -> "sí (sin remuestreo del motor ni ecualizador)"
-    else -> "no (remuestreo del motor o ecualizador)"
+    else -> "no (remuestreo del motor, ecualizador, ReplayGain, crossfade o velocidad y tono)"
 }
 
 // «−3.0 dB antes de SoXR (pedido −3.0)» o, si ReplayGain ya baja, lo que falta

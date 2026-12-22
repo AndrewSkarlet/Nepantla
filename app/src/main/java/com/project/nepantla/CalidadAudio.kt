@@ -245,7 +245,7 @@ object AjustesAudio {
     var crossfadeRespetaAlbumes by mutableStateOf(true)
         private set
     // TEMPORAL: la app aún no tiene un modo BitPerfect. Este interruptor solo prueba su regla: con él no
-    // hay crossfade (solo gapless). El día que exista el modo, su valor sale de ahí (crossfadeMs)
+    // hay crossfade (solo gapless), ni velocidad ni tono. El día que exista el modo, su valor sale de ahí (crossfadeMs)
     var bitPerfectPrueba by mutableStateOf(false)
         private set
     // Lo que rige ahora, en ms
@@ -262,9 +262,35 @@ object AjustesAudio {
             ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.putBoolean(CLAVE_BITPERFECT_PRUEBA, bitPerfect)?.apply()
         aplicarCrossfade()
         alCambiarCrossfade?.invoke()
+        // BitPerfect también anula la velocidad y el tono
+        aplicarTempo()
     }
 
     fun aplicarCrossfade() = MotorNepantla.crossfade(crossfadeMs, crossfadeLineal)
+
+    // ----- TEMPORAL (0.23.0): velocidad y tono, para probarlos en el teléfono (Andrew los rediseña) -----
+    var tempoPedido by mutableStateOf(AjusteTempo())
+        private set
+    // Lo que rige ahora (con BitPerfect, normal)
+    val tempo: AjusteTempo get() = tempoVigente(tempoPedido, bitPerfectPrueba)
+    // El reproductor: velocidad que ve Media3 y, si cambia si la hay o no, el plan de salida
+    var alCambiarTempo: ((antes: AjusteTempo, ahora: AjusteTempo) -> Unit)? = null
+    private var tempoAplicado = AjusteTempo()
+
+    fun cambiarTempo(a: AjusteTempo) {
+        tempoPedido = a.acotado()
+        prefs?.edit()?.putFloat(CLAVE_VELOCIDAD, tempoPedido.velocidad)?.putFloat(CLAVE_SEMITONOS, tempoPedido.semitonos)
+            ?.putBoolean(CLAVE_MANTENER_TONO, tempoPedido.mantenerTono)?.apply()
+        aplicarTempo()
+    }
+
+    fun aplicarTempo() {
+        val (antes, ahora) = tempoAplicado to tempo
+        MotorNepantla.velocidadTono(ahora)
+        if (antes == ahora) return
+        tempoAplicado = ahora
+        alCambiarTempo?.invoke(antes, ahora)
+    }
 
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     var margenRemuestreo by mutableStateOf(MARGEN_PREDETERMINADO_DB)
@@ -364,7 +390,7 @@ object AjustesAudio {
 
     // El plan del detector con lo elegido en Avanzado (lo usa el reproductor)
     fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan =
-        planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo)
+        planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo)
 
     // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo
     private fun huellaSalida(): Any? = if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null
@@ -468,8 +494,10 @@ object AjustesAudio {
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
         bitPerfectPrueba = p.getBoolean(CLAVE_BITPERFECT_PRUEBA, false)
         perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
+        tempoPedido = AjusteTempo(p.getFloat(CLAVE_VELOCIDAD, 1f), p.getFloat(CLAVE_SEMITONOS, 0f), p.getBoolean(CLAVE_MANTENER_TONO, true)).acotado()
         aplicarEcualizador()
         aplicarCrossfade()
+        aplicarTempo()
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
@@ -481,6 +509,10 @@ object AjustesAudio {
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
     const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
     const val CLAVE_BITPERFECT_PRUEBA = "bitperfect_prueba"
+    // TEMPORAL (0.23.0): velocidad y tono
+    const val CLAVE_VELOCIDAD = "velocidad"
+    const val CLAVE_SEMITONOS = "tono_semitonos"
+    const val CLAVE_MANTENER_TONO = "mantener_tono"
 
     fun cambiarVolumenVisible(valor: Boolean) {
         volumenVisible = valor

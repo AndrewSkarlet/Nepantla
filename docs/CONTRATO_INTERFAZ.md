@@ -1206,3 +1206,48 @@ El motor mezcla el final de una canción con el principio de la otra **en la mis
 
 Cada canción lleva su ReplayGain, su remuestreo y su ecualizador. La suma puede pasar de 0 dBFS: durante la
 mezcla va el limitador y, a 16 bits, el dither; los dos salen al terminar si la pista no los pedía.
+
+# Motor 0.23.0 — Velocidad y tono
+
+Con Signalsmith Stretch 1.3.2 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
+etapa **no existe**: la salida es la de siempre, bit a bit. Las filas de Ajustes son **temporales** (sección
+«Velocidad y tono (temporal)»).
+
+## Ajustes (`nepantla_ajustes`)
+
+| Fila | Clave | Por defecto | Rango |
+|---|---|---|---|
+| Velocidad | `velocidad` | `1.0` | 0.5 a 2 (suena mejor entre 0.75 y 1.5) |
+| Tono | `tono_semitonos` | `0` | −12 a 12 semitonos |
+| Mantener el tono | `mantener_tono` | `true` | `false`: el tono sigue a la velocidad, como un disco |
+
+Todo pasa por `AjustesAudio.cambiarTempo(AjusteTempo(...))`. Para conectar la hoja «Velocidad y tono» del
+reproductor basta quitar su `bloqueado`: ya usa `setPlaybackParameters`, que ahora funciona
+(`COMMAND_SET_SPEED_AND_PITCH`, `handleSetPlaybackParameters`).
+
+## Lo que ve la interfaz
+
+- `posicion_ms` y `duracion_ms` son **de la canción**, no del reloj: a 1.5× la posición avanza 1.5 s por segundo.
+  Media3 ya lo sabe (`playbackParameters`), y `EstadoReproductor.velocidad` lo lleva a las letras.
+- `tempo` en las dos fotos: `{"velocidad", "tono", "mantener_tono", "activo", "veces_tiempo_real"}` (la última, lo que cuesta en ese teléfono; sale en el informe).
+- La lista de conversiones dice «Signalsmith Stretch 1.3.2 en f64: …» y `bit_perfecta` es `false`.
+- Evento `TEMPO_CAMBIADO` con cada cambio.
+
+## Reglas
+
+- **En vivo**: cambia sin cortes, con rampa. Tarda lo que haya en el búfer (1 s); mientras el control está a la
+  vista, 0.2 s (0.4 con APE y DSD), con el mismo aviso de la pantalla del EQ: `pantallaEcualizador(true)` cada
+  10 s y `false` al salir.
+- **Orden**: después del remuestreo y antes del ecualizador, así el EQ actúa sobre lo que se oye. Va el
+  limitador y, a 16 bits, el dither.
+- **Gapless** sigue sin corte y con la frontera en su sitio. **Crossfade**: dura los segundos pedidos, los que se
+  oyen, a cualquier velocidad.
+- **DSD**: igual que el resto; ya es PCM cuando llega aquí.
+- **BitPerfect** los anula, como al crossfade.
+- **«Seguir pista»**: con velocidad o tono se sale a la frecuencia y formato del mezclador; al volver a lo normal,
+  la salida se reabre como la pista. Una frecuencia fija se respeta: a 192 kHz o más, estirar cuesta mucho.
+
+## Función nativa nueva
+
+- `nativeVelocidadTono(velocidad, semitonos, mantenerTono)`: vale para lo que suena y lo que venga. Fuera de rango,
+  se acota.

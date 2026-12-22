@@ -516,7 +516,7 @@ object AjusteVelocidad {
     }
 }
 
-private fun textoVelocidad(v: Float): String {
+internal fun textoVelocidad(v: Float): String {
     val r = (v * 100).roundToInt() / 100f
     val t = if (r == r.toInt().toFloat()) "${r.toInt()}" else String.format(Locale.US, "%.2f", r).trimEnd('0').trimEnd('.')
     return "${t}x"

@@ -68,7 +68,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade() }
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarTempo() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -141,6 +141,10 @@ object MotorNepantla {
     // Crossfade de Ajustes (0.23.0): ms (0 = apagado) y si la curva es lineal. Vale para lo que suena y
     // para las sesiones que vengan
     fun crossfade(ms: Int, lineal: Boolean) { if (disponible) runCatching { nativeCrossfade(ms, lineal) } }
+
+    // Velocidad (0.5 a 2) y tono (−12 a 12 semitonos). Lo que suena cambia ya, con rampa; a 1 y 0 vuelve
+    // a salir tal cual (0.23.0)
+    fun velocidadTono(a: AjusteTempo) { if (disponible) runCatching { nativeVelocidadTono(a.velocidad, a.semitonos, a.mantenerTono) } }
 
     // «Siguiente» o «anterior» con crossfade a la pista `token`, ya pedida con prepararSiguiente (no
     // hace falta que esté lista). false = no se puede: abrir una sesión nueva
@@ -314,6 +318,7 @@ object MotorNepantla {
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
+    @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean) // TEMPORAL (0.20.0)
     @Keep private external fun nativeHilosDsd(hilos: Int)
     @Keep private external fun nativeFijarEcualizador(perfil: String): String

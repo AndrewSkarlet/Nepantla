@@ -311,6 +311,8 @@ object InstantaneaAudio {
             })
             // 0.20.0: solo si la pista que suena es DSD. Tal cual la da el motor (cifras de la pista)
             foto?.optJSONObject("dsd")?.let { put("dsd", it) }
+            // 0.23.0: velocidad y tono, y lo que cuestan en este teléfono (solo si están puestos)
+            foto?.optJSONObject("tempo")?.takeIf { it.optBoolean("activo") }?.let { put("velocidad_y_tono", it) }
         }
     }
 }
@@ -466,6 +468,7 @@ object InformeReproduccion {
                 }
             }
             i.optJSONObject("dsd")?.let { appendLine(textoDsd(it)) }
+            i.optJSONObject("velocidad_y_tono")?.let { appendLine(textoTempo(it)) }
             appendLine()
         }
         j.optJSONArray("eventos")?.let { e ->
