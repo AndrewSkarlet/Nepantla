@@ -121,7 +121,7 @@ antes de 0.13.0 solo lo leía ExoPlayer, con MediaCodec de Android.
 | FLAC | `flac`, en `ogg`/`oga`/`mka` | Sí (Symphonia) | Sí | `decodificador.rs:251`, `:254-255` [V] |
 | MP3 / MP2 / MP1 | `mp3`, `mp2`, `mp1` | Sí (Symphonia) | Sí | `:251` [V] |
 | AAC-LC | `m4a`, `mp4`, `m4b`, `aac` (ADTS) | Sí (Symphonia, con parche) | Sí | `:252`; prueba `pruebas_formatos.rs:518-531` [V] |
-| HE-AAC / HE-AACv2 (SBR/PS) | `m4a`, `aac`… | **No**: se rechaza al abrir ("Formato aún no compatible") | Sí (solo MediaCodec) | `decodificador.rs:191-206`, parche `terceros/symphonia-codec-aac` (`Cargo.toml:29-32`), prueba `pruebas_formatos.rs:509-514` [V] |
+| HE-AAC / HE-AACv2 (SBR/PS) | `m4a`, `aac`… | **No**: se rechaza al abrir ("Formato aún no compatible") | Sí (solo MediaCodec) | `decodificador.rs:191-206`, parche en el fork de Symphonia (`docs/PARCHES_SYMPHONIA.md`), prueba `pruebas_formatos.rs:509-514` [V] |
 | ALAC | `m4a`, `mp4` | Sí (Symphonia) | Sí [S] | `:252`; archivos `pruebas/formatos/alac16.m4a`, `alac24.m4a` [V] |
 | PCM, float y ADPCM en WAV | `wav`, `wave` | Sí | Sí | `:253` [V] |
 | AIFF / AIFF-C | `aif`, `aiff`, `aifc` | Sí | Sí [S] | `:253` [V] |
@@ -302,9 +302,8 @@ documentos.
    habrá que cambiarlo.
 4. **Sondeo por JSON** cada 250 ms (`ReproductorNepantla.kt:270-305`, `:1085-1096`) [V]. Ya se movió
    fuera del hilo principal y existe `estadoLigero`. Su costo en el teléfono no está medido aquí [PC].
-5. **Copia local de `symphonia-codec-aac`** (`Cargo.toml:29-32`) con la propuesta a Symphonia sin
-   enviar (`terceros/symphonia-codec-aac/PROPUESTA-SYMPHONIA.md`) [V]. Hay que mantenerla en cada
-   versión de Symphonia.
+5. **Fork de Symphonia con parches propios** (desde 0.22.0; `docs/PARCHES_SYMPHONIA.md`). Hay que
+   mantenerlo en cada versión de Symphonia.
 6. **libsoxr y libwavpack vendidos** en `terceros/` y compilados con `cc` (`build.rs`) [V]. Parches
    en `docs/Parches-libsoxr.md`.
 7. **Solo arm64-v8a** (`app/build.gradle.kts:141`, `:144`) [V]. En x86 y 32 bits no suena (decidido).
