@@ -1210,7 +1210,7 @@ mezcla va el limitador y, a 16 bits, el dither; los dos salen al terminar si la 
 
 # Motor 0.23.0 — Velocidad y tono
 
-Con Signalsmith Stretch 1.3.2 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
+Con Signalsmith Stretch 1.4.0 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
 etapa **no existe**: la salida es la de siempre, bit a bit. Se usa desde el **reproductor**: menú de la canción →
 «Velocidad y tono» (`HojaVelocidadTono`); si hay algo puesto, el menú lo dice («1.25x · +2 semitonos»). Queda
 guardado aunque se cierre la app.
@@ -1231,7 +1231,7 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 - `posicion_ms` y `duracion_ms` son **de la canción**, no del reloj: a 1.5× la posición avanza 1.5 s por segundo.
   Media3 ya lo sabe (`playbackParameters`), y `EstadoReproductor.velocidad` lo lleva a las letras.
 - `tempo` en las dos fotos: `{"velocidad", "tono", "mantener_tono", "activo", "veces_tiempo_real"}` (la última, lo que cuesta en ese teléfono; sale en el informe).
-- La lista de conversiones dice «Signalsmith Stretch 1.3.2 en f64: …» y `bit_perfecta` es `false`.
+- La lista de conversiones dice «Signalsmith Stretch 1.4.0 en f64: …» y `bit_perfecta` es `false`.
 - Evento `TEMPO_CAMBIADO` con cada cambio.
 
 ## Reglas
