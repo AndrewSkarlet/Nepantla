@@ -1,6 +1,6 @@
 # Fallos por corregir (encontrados en la revisión de 0.21.0)
 
-Lista para corregir después; **aquí no hay nada corregido**. Todo se reprodujo con el motor 0.21.0
+Lista para corregir después. Los fallos 1, 2 y 7 ya están corregidos en la 0.22.0 y sus recetas muestran cómo era antes. Todo se reprodujo con el motor 0.21.0
 (commit 1fea4ee) en una PC x86, con archivos hechos por `ffmpeg` o a mano; nada de esto se probó en un
 teléfono. Las recetas se corrieron tal como están escritas.
 
@@ -9,13 +9,13 @@ que se probaron en una copia temporal de Symphonia (ver [PARCHES_SYMPHONIA.md](P
 
 | # | Fallo | De quién es |
 |---|---|---|
-| 1 | MP3 VBR sin cabecera Xing: se corta el final, o sale como incompleto | Ambos |
-| 2 | MKA/WebM con índice: buscar cae tarde o falla | Symphonia |
+| 1 | MP3 VBR sin cabecera Xing: se corta el final, o sale como incompleto | Ambos · **corregido en 0.22.0** (`a2a0b2b`) |
+| 2 | MKA/WebM con índice: buscar cae tarde o falla | Symphonia · **corregido en 0.22.0** (`1976ea9`) |
 | 3 | MKA/WebM dañado a la mitad: termina ahí sin aviso | Ambos |
 | 4 | APE con un bloque dañado: se pierde todo lo que sigue | Nuestro |
 | 5 | ReplayGain ignorado si las etiquetas pasan de 1 MiB | Nuestro |
 | 6 | M4A fragmentado: el motor dice que dura 0 | Ambos (se arregla en el nuestro) |
-| 7 | WAV ADPCM: después de buscar no hay audio | Symphonia |
+| 7 | WAV ADPCM: después de buscar no hay audio | Symphonia · **corregido en 0.22.0** (`e0276e3`) |
 | 8 | Opus: no se aplica la ganancia de su cabecera | Nuestro |
 | 9 | Ogg con una página dañada: lo que sigue suena adelantado | Nuestro |
 | 10 | Archivos cortados que no abren, o que no avisan | Ambos |

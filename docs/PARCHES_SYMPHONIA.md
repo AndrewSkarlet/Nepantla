@@ -6,17 +6,24 @@ principal se revisó en `a0fded4` (5 de diciembre de 2026). Revisado el 22 de di
 
 | # | Parche | Estado | Commit en el fork |
 |---|---|---|---|
-| 1 | AAC: rechazar HE-AAC sin declarar | **En uso**, desde `motor/terceros/` | Pendiente |
-| 2 | Matroska: búsqueda con índice | Propuesto, probado en una copia local | Pendiente |
-| 3 | WAV ADPCM: búsqueda | Propuesto, probado en una copia local | Pendiente |
-| 4 | MP3 sin Xing: no recortar con una duración estimada | Propuesto, probado en una copia local | Pendiente |
+| 1 | AAC: rechazar HE-AAC sin declarar | En uso | [`86e4928`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/86e492883eff577e6f45d0d7a0d01ea90bda9c8f) |
+| 2 | Matroska: búsqueda con índice | En uso desde 0.22.0 | [`6474dd0`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/6474dd05d3620f1729e55bb8e48ad4594b594847) |
+| 3 | WAV ADPCM: búsqueda | En uso desde 0.22.0 | [`4721ae3`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/4721ae313b2f7f684d3583bf9496e4d8b0cd0c1f) |
+| 4 | MP3 sin Xing: no recortar con una duración estimada | En uso desde 0.22.0 | [`f76d5fb`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/f76d5fbb5ae54865c41eba315717ed716605f7df) |
+| 5 | Matroska: vaciar la cola al buscar | **Propuesto**, probado en una copia local | Sin publicar |
 
-El fork será `AndrewSkarlet/Symphonia-Nepantla`. Los commits se crean cuando se apruebe el plan; entonces se
-anota aquí el hash de cada uno. Con los cuatro juntos, la suite del motor pasa completa (375 pruebas).
+**Cómo entran.** Los commits están en el fork [`AndrewSkarlet/Symphonia-Nepantla`](https://github.com/AndrewSkarlet/Symphonia-Nepantla),
+rama `nepantla/0.6.1`, que sale del commit de `v0.6.1`, en ese orden. El `main` del fork no se toca. **La etiqueta `v0.6.1`
+todavía no está en el fork**: no se pudo subir desde la sesión. No afecta a la compilación, que usa los hashes.
+`motor/Cargo.toml` los fija por hash en `[patch.crates-io]`, con dos líneas (`symphonia` y `symphonia-core`) que llevan siempre
+el mismo `rev`: hoy `f76d5fbb5ae54865c41eba315717ed716605f7df`.
+
+**Licencia.** Symphonia es MPL-2.0, y los archivos que cambian los parches siguen bajo ella: su código tiene que estar disponible
+para quien reciba la app. Por eso el fork es público.
 
 **Para reproducir** se usa la prueba temporal `repro` de
 [Fallos-por-corregir-0.21.0.md](Fallos-por-corregir-0.21.0.md) (sección «Preparación»). Los archivos son ruido o
-silencio generado, sin música, y pesan 270 KB o menos.
+silencio generado, sin música, y pesan 330 KB o menos.
 
 ---
 
@@ -38,7 +45,7 @@ silencio generado, sin música, y pesan 270 KB o menos.
   +                            }
   ```
 - **Prueba.** `he_aac_implicito_se_rechaza_al_abrir` (falla sin el parche) y `aac_lc_se_sigue_leyendo_completo`.
-- **Commit en el fork.** Pendiente.
+- **Commit en el fork.** [`86e4928`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/86e492883eff577e6f45d0d7a0d01ea90bda9c8f).
 
 ## 2. Matroska: búsqueda con índice
 
@@ -69,27 +76,30 @@ silencio generado, sin música, y pesan 270 KB o menos.
   | 7000 ms | 7000 | falla | 7000 |
   | 9900 ms | **9936** | falla | 9900 |
   | 11800 ms | **falla** | falla | 11800 |
-- **Qué cambia.** Compara en la unidad de la pista, y la hora del grupo se lee del propio grupo (`Timestamp`).
+- **Qué cambia.** El tiempo del índice se lee en la unidad del segmento, se compara en la de la pista, y la hora del grupo
+  se lee del propio grupo (`Timestamp`). También cambia el tipo del campo en `segment.rs` y quita dos funciones que
+  quedaban sin uso.
 
   ```diff
   -            let ts = SignedTrackTicks::from(ts)
   -                .try_into_matroska_ticks(tb)
   -                .ok_or(Error::SeekError(SeekErrorKind::OutOfRange))?;
-  +            let ts = u64::try_from(ts.get()).map_err(|_| Error::SeekError(SeekErrorKind::OutOfRange))?;
+  +            let ts = u64::try_from(ts.get())
+  +                .map_err(|_| Error::SeekError(SeekErrorKind::OutOfRange))?;
   +            let scale = self.track_states.get(&id).map_or(1.0, |t| t.track_timestamp_scale);
 
                for cue_point in &cues.points {
   -                if cue_point.time > ts {
-  +                if SegmentTicks::from(cue_point.time.get()).into_track_ticks(scale).get() > ts {
+  +                if cue_point.time.into_track_ticks(scale).get() > ts {
   @@
   -            let timestamp = target_cue_point.time.into_segment_ticks(
   -                self.media_info.time_base.expect("media info time base always populated"),
   -            );
   -
                // Update the current cluster metadata.
-               self.current_cluster =
+  -            self.current_cluster =
   -                Some(ClusterState { timestamp: Some(timestamp), start: cluster.pos() });
-  +                Some(ClusterState { timestamp: None, start: cluster.pos() });
+  +            self.current_cluster = Some(ClusterState { timestamp: None, start: cluster.pos() });
 
                // Descend into the cluster element.
                self.iter.push_element()?;
@@ -103,14 +113,12 @@ silencio generado, sin música, y pesan 270 KB o menos.
   +                }
   +            }
   ```
-
-  **Corrige la versión anterior de esta nota**, que proponía cambiar una sola línea: esa solo servía con
-  archivos de `ffmpeg`.
-- **Prueba.** Por escribir, en el motor: barrido de búsquedas en los dos archivos, comparando el audio con el FLAC.
-  Medido con el parche: 639 de 640 bien en siete archivos (FLAC, MP3 y AAC); la que queda es de AAC de `mkvmerge` y cae 185 ms antes.
-- **Lo que no arregla.** Opus y Vorbis de `mkvmerge`: los bloques llevan varios paquetes sin decir cuánto dura cada uno y todos
-  quedan con la misma hora. Buscar puede caer hasta 2 s antes. Está en [Pendientes-0.22.0.md](Pendientes-0.22.0.md).
-- **Commit en el fork.** Pendiente.
+- **Prueba.** `matroska_con_indice_busca_en_su_sitio`: busca cada 100 ms en `flac12s.mka` (ffmpeg) y
+  `flac10s_mkvmerge.mka`, y compara el audio con el de decodificar entero. Falla sin el parche.
+- **Lo que todavía falla.** De 640 búsquedas medidas en siete archivos, 639 caen bien. La otra es **buscar a 100 ms en un MKA con
+  AAC de `mkvmerge`: empieza 185 ms antes y repite 8 paquetes** (8192 frames de más). Medido después, también pasa al
+  volver al inicio (0 ms), que no estaba entre las 640. Es otro error de la misma función: ver el parche 5.
+- **Commit en el fork.** [`6474dd0`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/6474dd05d3620f1729e55bb8e48ad4594b594847).
 
 ## 3. WAV ADPCM: búsqueda
 
@@ -133,12 +141,15 @@ silencio generado, sin música, y pesan 270 KB o menos.
 - **Qué cambia.** En PCM cada bloque es de un frame, así que la cuenta queda igual.
 
   ```diff
+  -        let seek_pos =
   -            self.data_start_pos + (actual_ts.get() as u64 * self.packet_info.block_size.get());
-  +            self.data_start_pos + (actual_ts.get() as u64 / self.packet_info.frames_per_block.get()
+  +        let seek_pos = self.data_start_pos
+  +            + (actual_ts.get() as u64 / self.packet_info.frames_per_block.get()
   +                * self.packet_info.block_size.get());
   ```
-- **Prueba.** Por escribir, en el motor: buscar en los dos archivos da lo mismo que decodificar entero desde ahí.
-- **Commit en el fork.** Pendiente.
+- **Prueba.** `wav_adpcm_busca_en_su_sitio`: busca cada 250 ms en `adpcm_ima.wav` y `adpcm_ms.wav` y compara con decodificar
+  entero desde ahí. Falla sin el parche.
+- **Commit en el fork.** [`4721ae3`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/4721ae313b2f7f684d3583bf9496e4d8b0cd0c1f).
 
 ## 4. MP3 sin Xing: no recortar con una duración estimada
 
@@ -167,10 +178,50 @@ silencio generado, sin música, y pesan 270 KB o menos.
   -                    track.with_num_frames(n_mpeg_frames * u64::from(header.num_frames()));
   +                    track.with_duration(Duration::from(n_mpeg_frames * u64::from(header.num_frames())));
   ```
-- **Necesita un cambio nuestro a la vez.** El motor solo lee el número exacto: con el parche solo, estos MP3 quedarían
-  sin duración. Tiene que mostrar la aproximada y no usarla para decidir si el archivo está incompleto.
-- **Prueba.** Por escribir, en el motor: los dos archivos entregan todo su audio y terminan normal.
-- **Commit en el fork.** Pendiente.
+- **Cambio nuestro que va con él.** Con el parche solo, estos MP3 quedarían sin duración. El motor
+  (`duracion_aproximada_ms`) muestra la estimada en la pista y en los metadatos, y no la usa para decidir si el archivo está
+  incompleto. Si empieza en silencio, la que se muestra sigue siendo mucho más larga que la real.
+- **Prueba.** `mp3_vbr_sin_xing_suena_entero`, con `vbr_sin_xing_fuerte.mp3` y `vbr_sin_xing_silencio.mp3`. Falla sin el parche.
+- **Commit en el fork.** [`f76d5fb`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/f76d5fbb5ae54865c41eba315717ed716605f7df).
+
+## 5. Matroska: vaciar la cola al buscar (propuesto)
+
+- **Fallo y efecto.** Si cada bloque lleva varios paquetes, como los que hace `mkvmerge` con AAC, Opus y Vorbis, buscar puede caer
+  antes o después de lo pedido y repetir audio. Es el caso que falta de las 640 búsquedas.
+- **Versiones.** 0.6.0 y 0.6.1, la última. **Sigue en la rama principal** (`a0fded4`): en ninguna se vacía la cola.
+- **Dónde.** `symphonia-format-mkv/src/demuxer.rs`, `seek_track_by_ts`. Los paquetes del último bloque leído esperan en
+  `self.frames`, y al saltar por el índice no se vacía: la búsqueda se conforma con uno viejo.
+- **Reproducir.** Con `r.flac` de la sección «Preparación»; pesa unos 330 KB.
+
+  ```bash
+  cd ~/repro
+  ffmpeg -y -v error -bitexact -i r.flac -c:a aac a.m4a
+  mkvmerge -q -o mma.mka a.m4a
+  ```
+  ```bash
+  REPRO=mma.mka BUSCAR=0,100,350 cargo test --release --lib pruebas_formatos::repro -- --nocapture
+  ```
+
+  Salen `buscar 0 ms → … cae en -185 ms` y `buscar 100 ms → … cae en -85 ms`. Deben caer en 0 y en 100, como la de 350 ms, que
+  ya cae bien.
+- **Qué cambiaría.** Una línea, justo antes de fijar el grupo nuevo:
+
+  ```diff
+  +            self.frames.clear();
+  +
+               // Update the current cluster metadata.
+  ```
+
+  | 81 búsquedas por archivo | Con los parches 1 a 4 | Con esta línea |
+  |---|---|---|
+  | AAC de `mkvmerge` | 79 bien | 81 bien |
+  | WebM con Opus de `mkvmerge` | 17 bien, hasta 2 s antes | 79 bien; las otras 2 (0 y 100 ms) caen en 160 ms |
+  | Vorbis de `mkvmerge` | 78 bien, hasta 0,9 s antes | 81 bien |
+  | FLAC y MP3 (4 archivos) | todas bien | todas bien |
+
+  Resuelve casi todo el punto 4 de [Pendientes-0.22.0.md](Pendientes-0.22.0.md). No se corrió la suite completa con ella.
+- **Prueba.** Por escribir: buscar en `vorbis6s_mkvmerge.mka` y `opus_mkvmerge.webm`, que ya están en el repositorio.
+- **Commit en el fork.** Sin publicar.
 
 ---
 
@@ -181,7 +232,9 @@ Al aplicar un parche o subir de versión, revisar si todavía hacen falta:
 | Fallo o límite de Symphonia 0.6.1 | Rodeo en el motor |
 |---|---|
 | Matroska: buscar cae en el bloque que empieza después de lo pedido | `buscar_symphonia` busca antes y recorta |
-| Matroska: marcas falsas después de buscar (parche 2) | `marcas_dudosas`: no se vigilan huecos |
+| Matroska: marcas falsas después de buscar (parches 2 y 5) | `marcas_dudosas`: no se vigilan huecos. Se podrá quitar con el parche 5 |
+| Matroska: varios paquetes por bloque con la misma hora | `marca`: cada uno sigue al anterior |
+| MP3 sin Xing: la duración es estimada (parche 4) | `duracion_aproximada_ms` |
 | Matroska: la duración va en el contenedor, no en la pista | `duracion_del_contenedor` |
 | FLAC: un bloque con CRC malo se descarta sin avisar | `esperado` y `Hueco`: se nota por la marca del siguiente |
 | FLAC: ID3v1 o APEv2 al final estropean el último bloque | `Recortado`: el lector termina antes de la etiqueta |
