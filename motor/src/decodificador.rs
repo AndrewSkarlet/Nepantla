@@ -1268,9 +1268,9 @@ fn decodificar_en_linea(
             abierto.esperado = Some(ts.saturating_add(ocupa as i64));
             if hueco > tolerancia {
                 let hueco = hueco as u64;
-                // Sin pérdida se rellena, para que lo que sigue suene en su sitio
+                // Se rellena con silencio, para que lo que sigue suene en su sitio
                 let cabe = abierto.info.duracion_frames.map_or(HUECO_MAXIMO_S * frecuencia, |d| d.saturating_sub(abierto.posicion));
-                let rellenar = !con_perdida && hueco <= cabe + recortar;
+                let rellenar = hueco <= cabe + recortar;
                 if !ya_avisado {
                     metricas.paquetes_danados.fetch_add(1, Relaxed);
                     metricas.errores_recuperables.fetch_add(1, Relaxed);

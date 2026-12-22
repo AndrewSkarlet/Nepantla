@@ -1404,3 +1404,24 @@ fn matroska_danado_a_la_mitad_avisa_que_esta_incompleto() {
         assert!(obtenidos == c.frames() as u64 && obtenidos < esperados && esperados.abs_diff(sano.frames() as u64) < 5_600, "{nombre}: {obtenidos} de {esperados}");
     }
 }
+
+/// Una página de Ogg dañada se lleva 1 o 2 s de Vorbis u Opus: van en silencio, y lo que sigue suena en su
+/// sitio. Antes se avisaba, pero lo que seguía sonaba adelantado
+#[test]
+fn ogg_con_una_pagina_danada_conserva_la_posicion() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, frames) in [("vorbis6s.ogg", 264_600), ("opus6s.opus", 288_000)] {
+        let sano = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!((sano.frames(), sano.danados), (frames, 0), "{nombre}");
+        let mut b = bytes_de(nombre);
+        let m = b.len() / 2;
+        b[m..m + 200].iter_mut().for_each(|x| *x ^= 0x5a);
+        let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.posicion, &c.fin), (frames, frames as u64, &FinNormal), "{nombre}: {:?}", c.avisos);
+        assert!(c.danados > 0 && c.avisos_de("PAQUETE_DANADO").iter().any(|t| t.contains("van en silencio")), "{nombre}: {:?}", c.avisos);
+        // El último segundo es el mismo audio, en el mismo sitio
+        let cola = (frames - 44_100) * c.canales;
+        let dif = c.salida[cola..].iter().zip(&sano.salida[cola..]).fold(0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(dif < 1e-3, "{nombre}: difiere {dif}");
+    }
+}

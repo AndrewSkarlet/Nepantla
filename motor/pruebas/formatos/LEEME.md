@@ -43,3 +43,4 @@
   de silencio, a 22,05 kHz mono, con ffmpeg (`libmp3lame -q:a 4 -write_xing 0`). Comandos en `docs/PARCHES_SYMPHONIA.md`.
 - `fragmentado.m4a` (0.22.0): `fuente16.wav` en AAC con ffmpeg (`-movflags frag_keyframe+empty_moov -frag_duration 500000`):
   un M4A por partes, que lleva su duración en 0.
+- `opus6s.opus` (0.22.0): los primeros 6 s de `flac10s.flac` con ffmpeg (`libopus -b:a 48k`).
