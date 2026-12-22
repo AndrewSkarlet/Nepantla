@@ -445,8 +445,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarSalida = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_SALIDA") } }
         // 0.16.0 #4D: perfiles o asignaciones de EQ cambiaron: la actual y la siguiente se recalculan
         AlmacenEq.alCambiar(oyenteEq)
-        // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir
-        AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) repedirSiguiente() } }
+        // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir. Con él cambia BitPerfect,
+        // que quita o devuelve un comando
+        AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) { invalidateState(); repedirSiguiente() } } }
         Temporizador.alCambiarFinal = { principal.post { if (!liberado) repedirSiguiente() } }
         // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
         // vuelve), la salida es otra: se reabre
@@ -1223,15 +1224,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // ----- Estado para Media3 -----
     override fun getState(): State {
-        val comandos = Player.Commands.Builder().addAll(
-            Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP, Player.COMMAND_RELEASE,
-            Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
-            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_MEDIA_ITEM,
-            Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_SPEED_AND_PITCH,
-            Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
-            Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_AUDIO_ATTRIBUTES
-        ).build()
+        val comandos = Player.Commands.Builder().addAll(*comandosDelReproductor(AjustesAudio.bitPerfectPrueba)).build()
         val playlist = lista.map {
             MediaItemData.Builder(it.uid)
                 .setMediaItem(it.item)
@@ -1510,6 +1503,18 @@ internal fun marcaDelMotor(cambiaDeIndice: Boolean, esLaMisma: Boolean): Pair<St
     cambiaDeIndice -> "TRANSICION_DEL_MOTOR" to "CAMBIO_PISTA_AUTOMATICO"
     else -> null
 }
+
+// Lo que se le puede pedir. Con BitPerfect, ni velocidad ni tono: la petición se guardaba sin verse y
+// aparecía al quitarlo
+internal fun comandosDelReproductor(bitPerfect: Boolean): IntArray = listOfNotNull(
+    Player.COMMAND_PLAY_PAUSE, Player.COMMAND_PREPARE, Player.COMMAND_STOP, Player.COMMAND_RELEASE,
+    Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+    Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
+    Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+    Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_SPEED_AND_PITCH.takeUnless { bitPerfect },
+    Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
+    Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_AUDIO_ATTRIBUTES
+).toIntArray()
 
 // ¿La orden de Media3 es «anterior»? (la app, la notificación, los audífonos)
 internal fun esOrdenAnterior(seekCommand: Int): Boolean =

@@ -84,4 +84,13 @@ class VelocidadTonoTest {
         assertEquals(AjusteTempo(1.5f, 12f), tempoDeMedia3(1.5f, 2f, AjusteTempo(1.25f)))
         assertEquals("un tono imposible no cambia el que hay", AjusteTempo(1.5f, 2f), tempoDeMedia3(1.5f, 0f, AjusteTempo(1f, 2f)))
     }
+
+    // 0.24.0: con BitPerfect la petición se guardaba sin verse y aparecía al quitarlo
+    @Test
+    fun conBitPerfectMedia3NoPuedePedirla() {
+        val c = androidx.media3.common.Player.COMMAND_SET_SPEED_AND_PITCH
+        assertTrue(c in comandosDelReproductor(bitPerfect = false))
+        assertFalse(c in comandosDelReproductor(bitPerfect = true))
+        assertEquals("lo demás no cambia", comandosDelReproductor(false).filter { it != c }, comandosDelReproductor(true).toList())
+    }
 }
