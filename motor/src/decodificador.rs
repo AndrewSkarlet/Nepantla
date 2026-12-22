@@ -1308,7 +1308,7 @@ fn decodificar_propio(
         match fuente.siguiente(&mut muestras) {
             Ok(true) => {}
             Ok(false) => {
-                let posicion = abierto.posicion;
+                let posicion = abierto.posicion.min(fuente.fin_real().unwrap_or(u64::MAX));
                 return match declarados {
                     // La fuente sabe que el archivo se cortó (DSD), o faltan más del 0.5 %
                     Some(esperados) if posicion < esperados && (fuente.truncada() || posicion + esperados / 200 < esperados) => {

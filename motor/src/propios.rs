@@ -25,6 +25,11 @@ pub trait FuentePropia: Send {
     fn truncada(&self) -> bool {
         false
     }
+    /// Con los datos cortados: el frame donde acaban, si la fuente lo sabe (tras buscar más allá, la
+    /// posición no lo dice)
+    fn fin_real(&self) -> Option<u64> {
+        None
+    }
     /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
     /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
     fn empalme(&mut self) -> Option<crate::dsd::Empalme> {

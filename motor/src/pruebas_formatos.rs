@@ -373,6 +373,32 @@ fn dsd_cortado_a_la_mitad_entrega_la_mitad_y_avisa() {
     }
 }
 
+/// Buscar más allá de donde acaban los datos de un DSD cortado: el informe dice hasta dónde hay
+/// audio (5 s), no la posición pedida (8 s). También con el DSD ligero
+#[test]
+fn dsd_cortado_buscar_mas_alla_dice_donde_acaban_los_datos() {
+    let f = 2_822_400usize;
+    let bits = vec![(0..f * 10).map(|i| 0x69u8 >> (7 - i % 8) & 1 == 1).collect::<Vec<bool>>(); 2];
+    for (bytes, ext, cabecera, grupo) in [(crate::dsd::pruebas::dsf(f as u32, &bits), "dsf", 92, 4096), (crate::dsd::pruebas::dff(f as u32, &bits), "dff", 0, 1)] {
+        // DSF: hasta el último grupo de bloques completo antes de 5 s; DFF: 5 s (menos lo que ocupa la cabecera)
+        let por_canal = f * 5 / 8 / grupo * grupo;
+        let cortado = bytes[..cabecera + por_canal * 2].to_vec();
+        for (ligero, por_segundo) in [(false, 352_800u64), (true, 176_400)] {
+            let o = crate::dsd::OpcionesDsd { ligero, ..Default::default() };
+            // Dentro de lo que hay, justo después y mucho después
+            for ms in [2_000, 5_001, 8_000] {
+                let mut a = decodificador::abrir_con(lector(cortado.clone()), ext, o).unwrap();
+                let c = correr(&mut a, ms);
+                let decodificador::FinDecodificacion::ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{ext} a {ms}: {:?}", c.fin) };
+                assert_eq!(esperados, por_segundo * 10, "{ext}");
+                let segundos = obtenidos as f64 / por_segundo as f64;
+                assert!((4.98..=5.0).contains(&segundos), "{ext} ligero={ligero} a {ms} ms: el informe dice {segundos} s");
+                assert_eq!(c.frames() as u64, obtenidos.saturating_sub(por_segundo * ms / 1000), "{ext} a {ms}");
+            }
+        }
+    }
+}
+
 /// El corte usa el silencio del formato: lo que se entrega antes del corte es idéntico a lo que
 /// se entrega del archivo completo (salvo la cola de los filtros, que se vacía con silencio)
 #[test]

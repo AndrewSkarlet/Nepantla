@@ -682,7 +682,7 @@ impl<T: Muestra> Dsd<T> {
                     v.extend_from_slice(&self.lectura[base..base + n]);
                 }
                 if n < pedidos {
-                    self.cortar_en(self.siguiente_byte + n as u64);
+                    self.cortar_tras_leer(n);
                 }
                 n
             }
@@ -697,13 +697,32 @@ impl<T: Muestra> Dsd<T> {
                     v.extend(self.lectura[..n * self.canales].chunks_exact(self.canales).map(|f| f[c]));
                 }
                 if n < pedidos {
-                    self.cortar_en(self.siguiente_byte + n as u64);
+                    self.cortar_tras_leer(n);
                 }
                 n
             }
         };
         self.siguiente_byte += n as u64;
         Ok(n)
+    }
+
+    /// Llegaron `n` bytes por canal y no los pedidos: el archivo se acaba ahí. Si no llegó ninguno
+    /// (se buscó más allá del corte), donde acaban sus datos, no en la posición buscada.
+    fn cortar_tras_leer(&mut self, n: usize) {
+        let mut fin = self.siguiente_byte + n as u64;
+        if let (0, Some(largo)) = (n, self.fuente.byte_len()) {
+            let (hay, canales) = (largo.saturating_sub(self.datos), self.canales as u64);
+            let reales = match self.disposicion {
+                // Grupos completos y, del último, lo que llegó del último canal
+                Disposicion::Bloques { bloque } => {
+                    let grupo = bloque * canales;
+                    hay / grupo * bloque + (hay % grupo).saturating_sub(grupo - bloque)
+                }
+                Disposicion::Entrelazada => hay / canales,
+            };
+            fin = fin.min(reales);
+        }
+        self.cortar_en(fin);
     }
 
     /// El archivo se acaba en el byte `byte` de cada canal: lo que queda se entrega hasta ahí
@@ -921,6 +940,10 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
 
     fn truncada(&self) -> bool {
         self.truncada
+    }
+
+    fn fin_real(&self) -> Option<u64> {
+        self.truncada.then_some(self.frames_total)
     }
 
     fn empalme(&mut self) -> Option<Empalme> {
