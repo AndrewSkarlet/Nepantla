@@ -1341,3 +1341,23 @@ fn matroska_busca_en_el_bloque_que_contiene_lo_pedido() {
         assert!(c.frames().abs_diff((12_000 - ms as usize) * 441 / 10) <= 45, "a {ms}: {} frames", c.frames());
     }
 }
+
+/// Matroska dice cuánto dura en el contenedor, no en la pista: la app la necesita para el tiempo, la
+/// barra y la búsqueda. Un MKA o WebM escrito de corrido no la dice
+#[test]
+fn matroska_dice_cuanto_dura() {
+    for (nombre, ms) in [("flac12s.mka", Some(12_000)), ("flac10s_mkvmerge.mka", Some(10_000)), ("opus.mka", None),
+        ("opus_mkvmerge.webm", None), ("flac_sin_cues.mka", Some(0)), ("opus_sin_cues.webm", Some(0))] {
+        let a = abrir(nombre);
+        let m = crate::metadatos::leer(lector(bytes_de(nombre)), nombre.rsplit('.').next().unwrap());
+        assert_eq!(a.info.duracion_ms, m.duracion_ms, "{nombre}");
+        match ms {
+            Some(0) => assert_eq!(a.info.duracion_ms, None, "{nombre}"),
+            Some(ms) => assert!(a.info.duracion_ms.unwrap().abs_diff(ms) <= 1, "{nombre}: {:?}", a.info.duracion_ms),
+            // Opus: 1 s, más el retardo y el relleno del codificador
+            None => assert!((1_000..1_040).contains(&a.info.duracion_ms.unwrap()), "{nombre}: {:?}", a.info.duracion_ms),
+        }
+        // Es redondeada: no decide si el archivo está incompleto
+        assert_eq!(a.info.duracion_frames, None, "{nombre}");
+    }
+}

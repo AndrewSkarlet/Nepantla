@@ -166,6 +166,10 @@ fun nombreCarpeta(idDocumento: String?): String {
     return if (ruta.isEmpty()) base else "$base › ${ruta.replace("/", " › ")}"
 }
 
+// Los archivos cuyos metadatos se guardaron sin duración: se borran para que Core los vuelva a leer
+internal const val OLVIDAR_SIN_DURACION =
+    "DELETE FROM archivos WHERE meta IS NULL OR meta LIKE '%\"duracion_ms\":null%' OR meta LIKE '%\"duracion_ms\":0,%' OR meta LIKE '%\"duracion_ms\":0}%'"
+
 object EscaneoPropio {
     private const val TAG = "NepantlaBiblioteca"
     private const val MAX_ARCHIVOS = 50_000
@@ -174,11 +178,14 @@ object EscaneoPropio {
     @Volatile var ultimoResumen: String = "Sin escanear"
         private set
 
-    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_archivos.db", null, 1) {
+    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_archivos.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE archivos (uri TEXT PRIMARY KEY, tamano INTEGER NOT NULL, modificado INTEGER NOT NULL, meta TEXT)")
         }
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {}
+        // v2 (0.22.0): Core ya da la duración de MKA, WebM y MP3 sin Xing; lo leído antes no la tiene
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
+            if (anterior < 2) db.execSQL(OLVIDAR_SIN_DURACION)
+        }
     }
 
     @Volatile private var base: Base? = null

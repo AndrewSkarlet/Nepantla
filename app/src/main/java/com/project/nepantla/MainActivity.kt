@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
             estado.claveAlbum = null
             estado.reproduciendo = false
             estado.progreso = 0f
+            estado.posicionMs = 0L
             estado.duracionMs = 0L
         },
         alternarAleatorio = {
@@ -143,7 +144,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    controller?.let { c -> estado.progreso = progresoDe(c) }
+                    controller?.let { c -> estado.progreso = progresoDe(c); estado.posicionMs = c.currentPosition }
                     delay(250L)
                 }
             }
@@ -224,6 +225,7 @@ class MainActivity : ComponentActivity() {
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)
+        estado.posicionMs = player.currentPosition
     }
 
     // El mismo MediaItem que arma el servicio al restaurar la cola (Musica.kt)
