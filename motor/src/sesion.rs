@@ -1388,6 +1388,8 @@ impl Sesion {
             "posicion_ms": self.posicion_ms(),
             "pista_actual": self.token_actual.load(Relaxed),
             "errores_pistas": errores_pistas,
+            // La app espera a que esté lista la pista a la que saltó (0.24.0)
+            "siguiente": self.siguiente_json(),
             "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
             "duracion_ms": duracion,
             "ganancia": ganancia,
@@ -1445,17 +1447,21 @@ impl Sesion {
         ((capacidad_frames as u64 * self.bufer_bajo_ms.load(Relaxed) / 1000) as usize).clamp(1, capacidad_frames)
     }
 
+    fn siguiente_json(&self) -> serde_json::Value {
+        self.siguiente.lock().map(|s| match &*s {
+            Siguiente::Ninguna => json!({"estado": "NINGUNA"}),
+            Siguiente::Preparando { token } => json!({"estado": "PREPARANDO", "token": token}),
+            Siguiente::Lista(p) => json!({"estado": "LISTA", "token": p.token, "ms_preparacion": p.ms_preparacion}),
+            Siguiente::Fallida(e) => json!({"estado": "FALLIDA", "token": e.token, "error": e}),
+        }).unwrap_or(serde_json::Value::Null)
+    }
+
     pub fn foto(&self) -> serde_json::Value {
         let (f, fs) = self.frecuencias();
         let (origen, pcm, salida, conversiones, motivo, remuestreo, gapless, ecualizador) = self
             .con_datos(|d| (d.origen.clone(), d.pcm.clone(), d.salida.clone(), d.conversiones.clone(), d.motivo.clone(), d.remuestreo.clone(), d.gapless.clone(), d.ecualizador.clone()))
             .unwrap_or_default();
-        let siguiente = self.siguiente.lock().map(|s| match &*s {
-            Siguiente::Ninguna => json!({"estado": "NINGUNA"}),
-            Siguiente::Preparando { token } => json!({"estado": "PREPARANDO", "token": token}),
-            Siguiente::Lista(p) => json!({"estado": "LISTA", "token": p.token, "ms_preparacion": p.ms_preparacion}),
-            Siguiente::Fallida(e) => json!({"estado": "FALLIDA", "token": e.token, "error": e}),
-        }).unwrap_or(serde_json::Value::Null);
+        let siguiente = self.siguiente_json();
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let transiciones: Vec<serde_json::Value> = self.transiciones.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let metricas = self.metricas.foto(f, fs, self.capacidad());

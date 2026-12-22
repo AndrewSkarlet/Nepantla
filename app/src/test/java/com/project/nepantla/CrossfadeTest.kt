@@ -136,4 +136,17 @@ class CrossfadeTest {
         val foto = JSONObject("""{"transiciones":[{"tipo":"CROSSFADE","crossfade":{"ms":4000,"salto":false}}]}""")
         assertEquals("Crossfade de 4 s", textoUltimaTransicion(InstantaneaAudio.desdeNepantla(foto, "1.0.0", null).getJSONObject("transiciones")))
     }
+
+    // 0.24.0: abrir un DSD o un APE puede tardar más de 4 s, y se abría de nuevo desde cero
+    @Test
+    fun laEsperaDelSaltoCuentaDesdeQueLaPistaEstaLista() {
+        assertTrue(cuentaLaEsperaDelSalto(sonando = true, preparando = false, desdeElPedidoMs = 0))
+        assertFalse("abriéndose", cuentaLaEsperaDelSalto(sonando = true, preparando = true, desdeElPedidoMs = 9_000))
+        assertTrue("pero no para siempre", cuentaLaEsperaDelSalto(sonando = true, preparando = true, desdeElPedidoMs = ESPERA_PREPARACION_MS + 1))
+        assertFalse("en pausa", cuentaLaEsperaDelSalto(sonando = false, preparando = false, desdeElPedidoMs = 99_000))
+        assertTrue(sigueEnPreparacion(JSONObject("""{"siguiente":{"estado":"PREPARANDO","token":4}}"""), 4))
+        assertFalse("otra", sigueEnPreparacion(JSONObject("""{"siguiente":{"estado":"PREPARANDO","token":5}}"""), 4))
+        assertFalse(sigueEnPreparacion(JSONObject("""{"siguiente":{"estado":"LISTA","token":4}}"""), 4))
+        assertFalse(sigueEnPreparacion(JSONObject("{}"), 4))
+    }
 }

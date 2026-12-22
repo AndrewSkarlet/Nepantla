@@ -65,4 +65,16 @@ inline fun trasElSaltoFallido(paso: PasoSalto, cerrar: () -> Unit, decidirTrasFa
     if (paso != PasoSalto.FALLO_LA_PISTA || !decidirTrasFallar()) abrir()
 }
 
+// ¿Cuenta para ESPERA_SALTO_MS el rato que lleva pedido el salto? En pausa no se oye nada, y mientras el
+// motor abre la pista (un DSD o un APE puede pasar de 4 s) la anterior sigue sonando: no es que se haya
+// atorado. Eso también tiene un límite
+fun cuentaLaEsperaDelSalto(sonando: Boolean, preparando: Boolean, desdeElPedidoMs: Long): Boolean =
+    sonando && (!preparando || desdeElPedidoMs > ESPERA_PREPARACION_MS)
+
+// ¿El motor sigue preparando la pista `token`? (la foto ligera, objeto «siguiente»)
+fun sigueEnPreparacion(foto: JSONObject, token: Long): Boolean =
+    foto.optJSONObject("siguiente")?.let { it.optString("estado") == "PREPARANDO" && it.optLong("token") == token } == true
+
+// Desde que la pista está lista hasta que se oye (el motor tarda décimas de segundo)
 const val ESPERA_SALTO_MS = 4_000L
+const val ESPERA_PREPARACION_MS = 30_000L

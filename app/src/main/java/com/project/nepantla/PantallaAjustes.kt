@@ -291,10 +291,18 @@ private fun AjustesSonido() {
                 "Mezcla el final de una canción con el principio de la otra, también con «siguiente» y «anterior». " +
                     "En 0 s, gapless. Como mucho dura la mitad de la canción más corta."
             ) {
-                Text(if (AjustesAudio.crossfadeS == 0) "Apagado" else "${AjustesAudio.crossfadeS} s", style = MaterialTheme.typography.labelLarge)
+                // Se aplica al soltarlo: cada paso volvía a preparar la canción siguiente
+                var arrastre by remember { mutableStateOf<Float?>(null) }
+                val segundos = Math.round(arrastre ?: AjustesAudio.crossfadeS.toFloat())
+                Text(if (segundos == 0) "Apagado" else "$segundos s", style = MaterialTheme.typography.labelLarge)
                 Slider(
-                    value = AjustesAudio.crossfadeS.toFloat(),
-                    onValueChange = { val s = Math.round(it); if (s != AjustesAudio.crossfadeS) AjustesAudio.cambiarCrossfade(segundos = s) },
+                    value = arrastre ?: AjustesAudio.crossfadeS.toFloat(),
+                    onValueChange = { arrastre = it },
+                    onValueChangeFinished = {
+                        val s = arrastre?.let { Math.round(it) }
+                        arrastre = null
+                        if (s != null && s != AjustesAudio.crossfadeS) AjustesAudio.cambiarCrossfade(segundos = s)
+                    },
                     valueRange = 0f..CROSSFADE_MAXIMO_S.toFloat(),
                     steps = CROSSFADE_MAXIMO_S - 1
                 )

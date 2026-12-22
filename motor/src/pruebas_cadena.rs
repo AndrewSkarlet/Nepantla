@@ -1836,6 +1836,19 @@ fn foto_ligera_para_el_sondeo() {
     assert!(l.to_string().len() * 4 < s.foto().to_string().len(), "mucho más chica");
 }
 
+/// 0.24.0: el sondeo ve si la siguiente aún se prepara (un APE o un DSD tarda): la app espera el salto a ella
+#[test]
+fn la_foto_ligera_dice_como_va_la_siguiente() {
+    let s = con_plan(plan_mezclador());
+    let (_, h) = arrancar(&s, fuente(1, wav(48_000, 480_000, 3, None), "wav"), Some(48_000));
+    esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+    s.preparar_siguiente(fuente(7, crate::propios::pruebas::archivo_lento(48_000, 48_000, 2, 300), "prueba"));
+    let l = s.foto_ligera()["siguiente"].clone();
+    assert_eq!((l["estado"].as_str(), l["token"].as_u64()), (Some("PREPARANDO"), Some(7)));
+    esperar(|| s.foto_ligera()["siguiente"]["estado"] == "LISTA", "la siguiente lista");
+    detener(&s, h);
+}
+
 /// Pruebas de la #7.20: con salida de 16 bits, lo que se procesa o tiene más de 16 bits pasa
 /// a 16 bits con dither TPDF; un archivo de 16 bits sin procesar queda exacto
 #[test]

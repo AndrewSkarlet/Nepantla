@@ -54,6 +54,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var tokenActual = 0L
     // Pista siguiente pedida al motor (token y elemento)
     private var siguientePedido: Pair<Long, Elemento>? = null
+    // Con qué crossfade se pidió (ms)
+    private var crossfadePedido = 0
     // Errores de pista ya atendidos (por token) y estado de la vuelta actual
     private val erroresAtendidos = mutableSetOf<Long>()
     private val fallidas = mutableSetOf<Elemento>()       // fallaron desde la última que sonó bien
@@ -128,7 +130,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Token de la pista a la que se saltó, mientras aún se oye la anterior (el motor tarda décimas de
     // segundo en mezclarla). La interfaz ya está en ella, en 0:00; 0 = ninguno.
     @Volatile private var saltoPendiente = 0L
-    private var saltoDesde = 0L
+    private var saltoPedidoEn = 0L
+    private var saltoDesde = 0L // desde cuándo cuenta la espera
 
     // ----- Configuración del motor (Ajustes) -----
     private fun configRemuestreo() = AjustesAudio.remuestreo
@@ -565,7 +568,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val token = saltoPendiente
         val errores = e.optJSONArray("errores_pistas")
         val err = (0 until (errores?.length() ?: 0)).mapNotNull { errores?.optJSONObject(it) }.lastOrNull { it.optLong("token") == token }
-        if (!playWhenReady) saltoDesde = ahora() // en pausa no se oye nada: no es que tarde
+        if (!cuentaLaEsperaDelSalto(playWhenReady, sigueEnPreparacion(e, token), ahora() - saltoPedidoEn)) saltoDesde = ahora()
         val paso = pasoDelSalto(token, oida, e.textoONulo("estado"), err != null, e.optBoolean("salida_desconectada"), ahora() - saltoDesde)
         if (paso == PasoSalto.ESPERAR) return false
         saltoPendiente = 0
@@ -631,7 +634,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         siguientePedido = token to esperado
         tokenSiguienteVigente = token
         val sesion = sesionPropia
-        val gan = peticionConCrossfade(ganancia(esperado), crossfadeHacia(esperado))
+        crossfadePedido = crossfadeHacia(esperado)
+        val gan = peticionConCrossfade(ganancia(esperado), crossfadePedido)
         val item = esperado.item
         // Abrir el archivo (ContentResolver) y pasárselo a Core, en hiloMotor (con su EQ, #4D)
         enHiloMotor {
@@ -657,9 +661,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     // Cambió el crossfade en Ajustes, o el temporizador se para al final de esta: la siguiente se pide otra vez. Si el motor ya entró en ella se
-    // queda como iba
+    // queda como iba. Solo si a ella le tocan otros ms: prepararla es abrir y decodificar su principio
     private fun repedirSiguiente() {
-        if (siguientePedido == null || saltoPendiente != 0L || sesionPropia < 0) return
+        val el = siguientePedido?.second ?: return
+        if (saltoPendiente != 0L || sesionPropia < 0 || crossfadeHacia(el) == crossfadePedido) return
         enHiloMotor {
             if (!MotorNepantla.cancelarSiguiente()) return@enHiloMotor
             principal.post {
@@ -689,7 +694,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         siguientePedido = token to el
         tokenSiguienteVigente = token
         saltoPendiente = token
-        saltoDesde = ahora()
+        saltoPedidoEn = ahora()
+        saltoDesde = saltoPedidoEn
         val sesion = sesionPropia
         val gan = ganancia(el)
         enHiloMotor {
