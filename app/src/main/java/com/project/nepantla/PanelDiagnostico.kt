@@ -154,11 +154,7 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                         "FALLIDA" -> "No se pudo preparar"
                         else -> "Ninguna"
                     },
-                    "Última transición" to when (tr?.textoONulo("ultima_tipo")) {
-                        null -> NO_DISPONIBLE
-                        "GAPLESS" -> if (tr?.textoONulo("ultima_continuidad") == "CONTINUA") "Gapless, sin cortes" else "Gapless con faltantes"
-                        else -> "Salida reabierta" + (tr?.largoONulo("ultima_corte_ms")?.let { " (corte ≈ $it ms)" } ?: "")
-                    },
+                    "Última transición" to (textoUltimaTransicion(tr) ?: NO_DISPONIBLE),
                     "Bit-perfect (sin remuestreo ni EQ)" to siNo(tr, "ultima_bit_perfecta"),
                     "Encoder delay / padding" to when (tr?.textoONulo("metadatos_gapless")) {
                         null -> NO_DISPONIBLE
@@ -170,6 +166,15 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
         }
     }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
+}
+
+// Cómo se pasó a la pista que suena (sección «transiciones» de la instantánea); null = no hubo o no se sabe
+internal fun textoUltimaTransicion(tr: JSONObject?): String? = when (tr?.textoONulo("ultima_tipo")) {
+    null -> null
+    "GAPLESS" -> if (tr.textoONulo("ultima_continuidad") == "CONTINUA") "Gapless, sin cortes" else "Gapless con faltantes"
+    "CROSSFADE" -> "Crossfade" + (tr.largoONulo("ultima_crossfade_ms")
+        ?.let { ms -> " de " + java.math.BigDecimal(ms).movePointLeft(3).setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " s" } ?: "")
+    else -> "Salida reabierta" + (tr.largoONulo("ultima_corte_ms")?.let { " (corte ≈ $it ms)" } ?: "")
 }
 
 @Composable

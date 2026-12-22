@@ -121,4 +121,19 @@ class CrossfadeTest {
         } finally { Temporizador.alCambiarFinal = null }
         assertEquals(listOf(7L, 8L, null), vistos)
     }
+
+    // 0.24.0: el panel de diagnóstico decía «Salida reabierta» tras un crossfade
+    @Test
+    fun elPanelDiceCrossfade() {
+        fun texto(j: String) = textoUltimaTransicion(JSONObject(j))
+        assertEquals("Crossfade de 6 s", texto("""{"ultima_tipo":"CROSSFADE","ultima_crossfade_ms":6000}"""))
+        assertEquals("Crossfade de 2.5 s", texto("""{"ultima_tipo":"CROSSFADE","ultima_crossfade_ms":2499}"""))
+        assertEquals("Crossfade", texto("""{"ultima_tipo":"CROSSFADE","ultima_crossfade_ms":null}"""))
+        assertEquals("Gapless, sin cortes", texto("""{"ultima_tipo":"GAPLESS","ultima_continuidad":"CONTINUA"}"""))
+        assertEquals("Salida reabierta (corte ≈ 80 ms)", texto("""{"ultima_tipo":"REINICIALIZACION_BACKEND","ultima_corte_ms":80}"""))
+        assertEquals(null, textoUltimaTransicion(JSONObject()))
+        // Del motor (la foto) a la instantánea
+        val foto = JSONObject("""{"transiciones":[{"tipo":"CROSSFADE","crossfade":{"ms":4000,"salto":false}}]}""")
+        assertEquals("Crossfade de 4 s", textoUltimaTransicion(InstantaneaAudio.desdeNepantla(foto, "1.0.0", null).getJSONObject("transiciones")))
+    }
 }

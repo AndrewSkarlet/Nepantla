@@ -251,6 +251,7 @@ object InstantaneaAudio {
                 put("ultima_continuidad", n(ultima?.textoONulo("continuidad")))
                 put("ultima_bit_perfecta", if (ultima == null || !ultima.has("bit_perfecta")) JSONObject.NULL else ultima.optBoolean("bit_perfecta"))
                 put("ultima_corte_ms", n(ultima?.largoONulo("corte_medido_ms")))
+                put("ultima_crossfade_ms", n(ultima?.optJSONObject("crossfade")?.largoONulo("ms")))
                 put("ultima_subdesbordamientos", n(ultima?.largoONulo("subdesbordamientos_motor_durante")))
                 put("metadatos_gapless", n(gapless?.textoONulo("metadatos_gapless")))
                 put("retardo_codificador_frames", n(gapless?.largoONulo("retardo_codificador_frames")))
