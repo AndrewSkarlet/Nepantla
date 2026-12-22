@@ -188,7 +188,8 @@ silencio generado, sin música, y pesan 330 KB o menos.
   ```
 - **Cambio nuestro que va con él.** Con el parche solo, estos MP3 quedarían sin duración. El motor
   (`duracion_aproximada_ms`) muestra la estimada en la pista y en los metadatos, y no la usa para decidir si el archivo está
-  incompleto. Si empieza en silencio, la que se muestra sigue siendo mucho más larga que la real.
+  incompleto. Si empieza en silencio, la estimada es mucho más larga que la real: desde la 0.24.0 el motor cuenta los
+  frames al abrir (`contar_mp3_ms`) y muestra la de verdad.
 - **Prueba.** `mp3_vbr_sin_xing_suena_entero`, con `vbr_sin_xing_fuerte.mp3` y `vbr_sin_xing_silencio.mp3`. Falla sin el parche.
 - **Commit en el fork.** [`f76d5fb`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/f76d5fbb5ae54865c41eba315717ed716605f7df).
 
@@ -293,7 +294,7 @@ Al aplicar un parche o subir de versión, revisar si todavía hacen falta:
 | Opus: no se aplica la ganancia de la cabecera | `ganancia_opus` |
 | Ogg cortado: nada lo dice | `ogg_sin_final` |
 | Matroska: varios paquetes por bloque con la misma hora | `marca`: cada uno sigue al anterior |
-| MP3 sin Xing: la duración es estimada (parche 4) | `duracion_aproximada_ms` |
+| MP3 sin Xing: la duración es estimada (parche 4) | `contar_mp3_ms`: se cuentan sus frames al abrir |
 | Matroska: la duración va en el contenedor, no en la pista | `duracion_del_contenedor` |
 | FLAC: un bloque con CRC malo se descarta sin avisar | `esperado` y `Hueco`: se nota por la marca del siguiente |
 | FLAC: ID3v1 o APEv2 al final estropean el último bloque | `Recortado`: el lector termina antes de la etiqueta |

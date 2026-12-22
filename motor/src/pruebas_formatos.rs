@@ -1710,3 +1710,11 @@ fn aac_en_matroska_sin_indice_no_pierde_el_principio() {
     let c = correr(&mut abrir("aac_sin_cues.mka"), 0);
     assert_eq!((c.ms, c.frames()), (Some(0), con.frames()));
 }
+
+/// La duración de un MP3 VBR sin Xing sale de contar sus frames, no de los primeros
+#[test]
+fn mp3_vbr_sin_xing_dice_lo_que_dura() {
+    for nombre in ["vbr_sin_xing_fuerte.mp3", "vbr_sin_xing_silencio.mp3"] {
+        assert_eq!(abrir(nombre).info.duracion_ms, Some(7_053), "{nombre}");
+    }
+}
