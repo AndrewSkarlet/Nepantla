@@ -1,8 +1,40 @@
 # Pendientes de la 0.22.0
 
-Nada de esto está corregido. Los tres primeros salieron al probar la 0.21.0 (commit 3c85ee7) en un Motorola
-edge 60 fusion con Android 17. **Ninguno es nuevo de la 0.21.0**: en `main` (6d8a37d, motor 0.20.0) pasan
+Nada de esto está corregido. Los puntos 1 a 3 salieron al probar la 0.21.0 (commit 3c85ee7) en un Motorola
+edge 60 fusion con Android 17. **Ninguno de los tres es nuevo de la 0.21.0**: en `main` (6d8a37d, motor 0.20.0) pasan
 igual.
+
+## Urgente: la 0.21.0 mete silencios en los MKA de mkvmerge
+
+**Es una regresión de la 0.21.0, ya en `main`** (commit 0b1d83b, punto 4: vigilar bloques dañados). Conviene
+corregirla antes que nada.
+
+**Lo que pasa.** En un MKA sano con FLAC hecho por `mkvmerge` (MKVToolNix), el motor cree que faltan datos y mete una
+muestra de silencio cada medio segundo, más o menos: 51 en 20 s, con 40 avisos `PAQUETE_DANADO`. El audio deja de ser idéntico al
+original. Con Opus y Vorbis de `mkvmerge` el audio no cambia, pero salen más de 100 avisos falsos y la posición del
+decodificador acaba al doble. Los MKA de `ffmpeg` no se afectan.
+
+| 20 s de prueba | 0.20.0 | 0.21.0 |
+|---|---|---|
+| MKA con FLAC de `mkvmerge` | idéntico al FLAC, sin avisos | 882 051 frames en vez de 882 000 |
+| WebM con Opus de `mkvmerge` | sin avisos | 143 avisos, posición 1 920 648 en vez de 960 648 |
+
+**Causa.** Dos cosas en `decodificar_en_linea`. `mkvmerge` guarda el tiempo en una escala de una muestra más o menos y
+redondea: `tolerancia_hueco` da 0 con esa escala y cuenta el redondeo como hueco. Y con varios paquetes por bloque,
+Symphonia les pone a todos la misma hora y duración 0, así que cada bloque parece saltar.
+
+**Qué hacer.** Tolerar el redondeo siempre que la base de tiempo no sea exactamente la frecuencia de la pista, y
+no vigilar huecos cuando los paquetes no dicen cuánto duran. Prueba: MKA de `mkvmerge` idéntico a su FLAC, sin avisos.
+
+**Cómo reproducir.** Con `r.flac` y la prueba `repro` de la lista de la 0.21.0, y `mkvtoolnix` instalado:
+
+```bash
+cd ~/repro
+mkvmerge -q -o mm.mka r.flac
+```
+```bash
+REPRO=mm.mka cargo test --release --lib pruebas_formatos::repro -- --nocapture
+```
 
 ## 1. MKA y WebM sin duración: el WebM queda sin barra ni búsqueda
 
@@ -98,6 +130,18 @@ lista de la 0.21.0, fallo 10):
 
 **Pruebas.** `PoliticaErrores.siguienteSinFallar` ya se prueba sin teléfono en `DiagnosticoTest`: agregar ahí los casos
 de la tabla para el sentido contrario.
+
+## 4. Opus y Vorbis de mkvmerge: buscar cae hasta 2 s antes
+
+**Lo que pasa.** Hoy buscar en esos archivos falla casi siempre (78 de 80 en un WebM con Opus). Con el parche 2 de
+[PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md) ya no falla, pero a veces cae antes de lo pedido: en Opus, 63 de 80
+veces y hasta 2 s; en Vorbis, 3 de 80 y hasta 0,9 s.
+
+**Causa.** Cada bloque lleva varios paquetes y el archivo no dice cuánto dura cada uno. Symphonia les pone a todos la
+hora del primero, y el motor confía en ella. Es de los dos.
+
+**Qué hacer.** En el motor, después de buscar, contar los frames desde el primer paquete del bloque en vez de creer la
+hora de cada uno. Falta estudiarlo; no hay arreglo probado.
 
 ## Lo demás
 

@@ -5,24 +5,24 @@ Lista para corregir después; **aquí no hay nada corregido**. Todo se reprodujo
 teléfono. Las recetas se corrieron tal como están escritas.
 
 Van de más a menos importante. Las correcciones propuestas son ideas, salvo las de los fallos 2 y 7,
-que se probaron en una copia temporal de Symphonia (ver [Parches-symphonia.md](Parches-symphonia.md)).
+que se probaron en una copia temporal de Symphonia (ver [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md)).
 
-| # | Fallo | Dónde está |
+| # | Fallo | De quién es |
 |---|---|---|
-| 1 | MP3 VBR sin cabecera Xing: se corta el final, o sale como incompleto | Symphonia |
+| 1 | MP3 VBR sin cabecera Xing: se corta el final, o sale como incompleto | Ambos |
 | 2 | MKA/WebM con índice: buscar cae tarde o falla | Symphonia |
-| 3 | MKA/WebM dañado a la mitad: termina ahí sin aviso | Motor |
-| 4 | APE con un bloque dañado: se pierde todo lo que sigue | Motor |
-| 5 | ReplayGain ignorado si las etiquetas pasan de 1 MiB | Motor |
-| 6 | M4A fragmentado: el motor dice que dura 0 | Motor y app |
+| 3 | MKA/WebM dañado a la mitad: termina ahí sin aviso | Ambos |
+| 4 | APE con un bloque dañado: se pierde todo lo que sigue | Nuestro |
+| 5 | ReplayGain ignorado si las etiquetas pasan de 1 MiB | Nuestro |
+| 6 | M4A fragmentado: el motor dice que dura 0 | Ambos (se arregla en el nuestro) |
 | 7 | WAV ADPCM: después de buscar no hay audio | Symphonia |
-| 8 | Opus: no se aplica la ganancia de su cabecera | Motor |
-| 9 | Ogg con una página dañada: lo que sigue suena adelantado | Motor |
-| 10 | Archivos cortados que no abren, o que no avisan | Symphonia y motor |
-| 11 | Gapless no exacto en AAC (M4A) y Opus (WebM/MKA) | Symphonia y motor |
-| 12 | FLAC y Ogg recortados sin recodificar: buscar cae en otro sitio | Motor |
-| 13 | WAV y APE cortados: el informe dice mal dónde acaban los datos | Motor |
-| 14 | Cuatro detalles menores | Motor |
+| 8 | Opus: no se aplica la ganancia de su cabecera | Nuestro |
+| 9 | Ogg con una página dañada: lo que sigue suena adelantado | Nuestro |
+| 10 | Archivos cortados que no abren, o que no avisan | Ambos |
+| 11 | Gapless no exacto en AAC (M4A) y Opus (WebM/MKA) | Ambos |
+| 12 | FLAC y Ogg recortados sin recodificar: buscar cae en otro sitio | Nuestro |
+| 13 | WAV y APE cortados: el informe dice mal dónde acaban los datos | Nuestro |
+| 14 | Cuatro detalles menores | Nuestro |
 
 ## Preparación (una sola vez)
 
@@ -178,8 +178,10 @@ como si fueran nanosegundos, pero `ffmpeg` lo escribe en milisegundos: 4985 qued
 marcan desde 0. De 99 búsquedas repartidas por la canción, 8 cayeron mal y 1 falló. Por esto mismo el motor no
 vigila huecos después de buscar en Matroska (`marcas_dudosas`).
 
-**Idea:** el cambio de una línea de [Parches-symphonia.md](Parches-symphonia.md). Con él, las nueve búsquedas
-de la receta caen en su sitio (a 1 ms o menos). Después se puede quitar `marcas_dudosas`.
+**Con archivos de `mkvmerge` es mucho peor:** fallan 77 de 80 búsquedas (medido el 22 de diciembre).
+
+**Idea:** el parche 2 de [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md). Con él, todas las búsquedas de la receta
+caen en su sitio (a 1 ms o menos). Después se puede quitar `marcas_dudosas`.
 
 ## 3. MKA/WebM dañado a la mitad: termina ahí sin aviso
 
@@ -355,7 +357,7 @@ buscar 5000 ms → dice 5000 ms … entrega 0 · ArchivoIncompleto
 **Causa:** `seek` (`symphonia-format-riff`, `wave/mod.rs`) multiplica los frames por el tamaño del bloque, pero
 en ADPCM un bloque lleva muchos frames: apunta mucho más allá del final.
 
-**Idea:** el cambio de una línea de [Parches-symphonia.md](Parches-symphonia.md). Con él, las cuatro búsquedas de
+**Idea:** el cambio de una línea de [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md). Con él, las cuatro búsquedas de
 la receta caen en su sitio.
 
 ## 8. Opus: no se aplica la ganancia de su cabecera
