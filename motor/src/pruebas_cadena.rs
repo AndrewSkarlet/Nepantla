@@ -2175,6 +2175,17 @@ fn la_foto_y_el_informe_dicen_lo_que_usa_el_hardware() {
     assert_eq!((r.len(), r[0].frecuencia, r[0].formato), (1, 44_100, crate::salida::codigos::FORMATO_I32));
 }
 
+/// 0.26.0: la foto ligera también lo lleva (de ahí la app aprende el perfil de la salida); null antes de
+/// que haya flujo
+#[test]
+fn la_foto_ligera_dice_el_hardware_del_flujo_que_suena() {
+    let s = con_plan(plan_mezclador());
+    assert!(s.foto_ligera()["ruta_salida"]["hardware"].is_null());
+    let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 30_000, 7, None), "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    assert_eq!(s.foto_ligera()["ruta_salida"]["hardware"], serde_json::json!({"frecuencia": 48_000, "formato": "ENTERO_16", "canales": 2}));
+}
+
 // ---------- Informe del motor con el ecualizador (0.13.0, #2.11) ----------
 
 #[test]

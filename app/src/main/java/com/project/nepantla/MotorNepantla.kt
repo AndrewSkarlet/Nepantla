@@ -256,9 +256,10 @@ object MotorNepantla {
 
     fun version(): String? = if (!disponible) null else runCatching { nativeVersion() }.getOrNull()
 
-    // Detector de salida (bloque 2): frecuencia del mezclador de la ruta actual (sondeo AAudio). null = desconocida
-    fun sondearMezclador(): Int? =
-        if (!disponible) null else runCatching { nativeSondearMezclador() }.getOrNull()?.takeIf { it > 0 }
+    // Detector de salida: abre y cierra un flujo de sondeo en la ruta actual. Trae la frecuencia del
+    // mezclador y, desde Android 14, lo que usa el hardware (Sondeo::a_json). null = no se pudo sondear
+    fun sondearSalida(): JSONObject? =
+        if (!disponible) null else runCatching { JSONObject(nativeSondearSalida()) }.getOrNull()?.takeIf { it.length() > 0 }
 
     // Extensiones que Core sabe leer (bloque 5a) → descripción. Vacío si no hay motor.
     val formatosSoportados: Map<String, String> by lazy {
@@ -336,7 +337,7 @@ object MotorNepantla {
     @Keep private external fun nativeInforme(): String
     @Keep private external fun nativeVersion(): String
     @Keep private external fun nativeAdvertencia(fd: Int, extension: String): String
-    @Keep private external fun nativeSondearMezclador(): Int
+    @Keep private external fun nativeSondearSalida(): String
 }
 
 // Lectura cómoda de JSON: null si falta o es null (nunca inventa 0)

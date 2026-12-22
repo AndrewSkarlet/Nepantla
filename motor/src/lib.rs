@@ -865,12 +865,12 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFormatosSop
 /// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
 /// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
 #[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearMezclador(mut env: EnvUnowned, _yo: JObject) -> jint {
-    nativa(&mut env, "nativeSondearMezclador", || 0, |_| protegido("nativeSondearMezclador", 0, || {
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearSalida(mut env: EnvUnowned, _yo: JObject) -> jstring {
+    nativa_texto(&mut env, "nativeSondearSalida", "{}".to_string(), |_| protegido("nativeSondearSalida", "{}".to_string(), || {
         #[cfg(target_os = "android")]
-        { salida::sondear_mezclador().map(|s| s.frecuencia as jint).unwrap_or(0) }
+        { salida::sondear_mezclador().map(|s| s.a_json().to_string()).unwrap_or_else(|| "{}".into()) }
         #[cfg(not(target_os = "android"))]
-        { 0 }
+        { "{}".to_string() }
     }))
 }
 

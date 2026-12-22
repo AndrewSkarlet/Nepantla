@@ -156,6 +156,7 @@ object DetectorSalida {
     fun detectar(context: Context): Deteccion = PropiedadesAudio.recordar(context, "deteccion") {
         val am = context.getSystemService(AudioManager::class.java)
         val mezclador = PropiedadesAudio.mezclador(context)
+        val sondeo = MotorNepantla.sondearSalida()
         // El dispositivo al que va MEDIA ahora (Android 13+)
         val dispositivo: AudioDeviceInfo? = when {
             am == null -> null
@@ -174,7 +175,7 @@ object DetectorSalida {
             },
             tipoDispositivo = dispositivo?.type,
             mezcladorPropiedadHz = mezclador.hz,
-            mezcladorSondeoHz = MotorNepantla.sondearMezclador(),
+            mezcladorSondeoHz = sondeo?.optInt("frecuencia")?.takeIf { it > 0 },
             framesPorBufer = mezclador.framesPorBufer,
             perfil = PerfilesAudio.delDispositivo(context)
         )
