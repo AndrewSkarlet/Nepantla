@@ -1,8 +1,8 @@
 # Pendientes de la 0.22.0
 
-Nada de esto está corregido. Los dos primeros salieron al probar la 0.21.0 (commit 3c85ee7) en un Motorola
-edge 60 fusion con Android 17. **Ninguno es nuevo de la 0.21.0**: en `main` (6d8a37d, motor 0.20.0) los mismos
-archivos de prueba dan el mismo resultado.
+Nada de esto está corregido. Los tres primeros salieron al probar la 0.21.0 (commit 3c85ee7) en un Motorola
+edge 60 fusion con Android 17. **Ninguno es nuevo de la 0.21.0**: en `main` (6d8a37d, motor 0.20.0) pasan
+igual.
 
 ## 1. MKA y WebM sin duración: el WebM queda sin barra ni búsqueda
 
@@ -62,6 +62,42 @@ texto vacío. El WebM salió bien (`WEBM`) porque su dirección sí terminaba en
 
 **Cómo reproducir.** En el teléfono: reproducir un `.mka` que Android tenga en su biblioteca y exportar el
 informe. En la PC: `decodificador::abrir` con cualquier `.mka` y la extensión `""` deja `contenedor` en `None`.
+
+## 3. «Anterior» se atora con una pista dañada
+
+**Lo que pasa.** Si la canción anterior está dañada, la app la salta hacia adelante y regresa a la misma de la que se
+venía: no se puede pasar de ahí hacia atrás, salvo tocando dos veces muy rápido. En el informe del Motorola pasa
+dos veces: de la pista 4 a la 3 (un DFF dañado a propósito) y de vuelta a la 4. El código es el mismo en `main`.
+
+**Causa.** Tras un error, `decidirTrasError` (`ReproductorNepantla.kt`, `SALTO_DE_PISTA`) siempre busca con
+`siguienteSinFallar`. No sabe si a la pista dañada se llegó yendo hacia adelante o hacia atrás.
+
+**Qué debe hacer.**
+
+| Caso | Resultado |
+|---|---|
+| La anterior está dañada | Sigue hacia atrás hasta la primera que se pueda reproducir |
+| Hay varias dañadas seguidas | Las pasa todas, también hacia atrás |
+| **La dañada es la primera de la cola** (o lo están todas las de atrás) | Ya no hay más atrás: vuelve una sola vez hacia adelante, a la primera que sirva (normalmente, de donde se venía), y se queda ahí |
+| «Repetir todo» y la dañada es la primera | Hacia atrás sigue la última de la cola, sin pasar dos veces por la misma |
+| «Repetir una» | Igual que sin repetir. Hoy, si la pista falla, la cola se detiene |
+| Todas están dañadas | La cola se detiene, como hoy (`COLA_DETENIDA`) |
+| «Siguiente», o el final de una canción | Sin cambios: hacia adelante |
+
+**Que no quede en bucle.** Cada pista se intenta una vez por orden de la persona (`fallidas` ya las recuerda; falta
+usarlo también hacia atrás), y el sentido cambia como mucho una vez: de atrás hacia adelante, nunca al revés.
+Hacia atrás hay que seguir el mismo orden que usa la cola (`getPreviousWindowIndex`), para que el aleatorio
+funcione igual.
+
+**Cómo reproducir.** En el teléfono, con cualquier archivo que la app rechace al abrir (por ejemplo, `corte_p.aiff` de la
+lista de la 0.21.0, fallo 10):
+
+1. Cola «buena A · dañada · buena B». Reproducir B y tocar «anterior»: hoy vuelve a B; debe sonar A.
+2. Cola «dañada · buena B». Reproducir B y tocar «anterior»: debe volver a B una sola vez y seguir sonando.
+3. Repetir los dos con «repetir todo», con «repetir una» y desde la notificación.
+
+**Pruebas.** `PoliticaErrores.siguienteSinFallar` ya se prueba sin teléfono en `DiagnosticoTest`: agregar ahí los casos
+de la tabla para el sentido contrario.
 
 ## Lo demás
 
