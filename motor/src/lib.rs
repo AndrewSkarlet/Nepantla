@@ -862,7 +862,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeFormatosSop
 }
 
 /// Detector de salida (0.12.0, bloque 2): frecuencia que Android da a un flujo AAudio
-/// sin frecuencia pedida, es decir, la del mezclador de la ruta actual. 0 = desconocida.
+/// sin frecuencia pedida, es decir, la del mezclador de la ruta actual, y su hardware. «{}» = no se pudo.
 /// Solo lee: reutiliza el sondeo que ya hace la sesión, sin cambiarlo.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSondearSalida(mut env: EnvUnowned, _yo: JObject) -> jstring {
