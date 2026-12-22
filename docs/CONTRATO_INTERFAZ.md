@@ -1124,3 +1124,14 @@ Sin códigos ni pantallas nuevas:
 - **Gapless entre dos DSD de la misma tasa y canales**: continuo también en los filtros de la
   conversión (discos en vivo). Vale entre DSF y DFF. Si la siguiente se prepara cuando la actual ya
   se decodificó entera, la actual termina en silencio, como antes.
+
+# Motor 0.21.0 — Hilos de la conversión DSD según el perfil
+
+- **`hilos_dsd`** de `perfiles_audio.json` dice cuántos hilos convierten una pista DSD en ese
+  teléfono. La app lo manda con `MotorNepantla.nativeHilosDsd(hilos)` antes de cada
+  `nativeReproducir` y `nativePrepararSiguiente`; vale para las pistas que se abran después.
+- **Sin valor** (`null`, sin perfil, o 0): los elige el motor, como antes: 2 si la pista tiene más de
+  un canal y el teléfono al menos 2 núcleos; si no, 1. Con valor, nunca más de uno por canal.
+- El número que se usa sale en la conversión del origen («…; 2 hilos»). El audio es el mismo, bit a
+  bit, con cualquier número.
+- Los hilos viven mientras la pista está abierta (antes se abría uno en cada vuelta).

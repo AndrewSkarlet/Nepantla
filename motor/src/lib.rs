@@ -470,6 +470,13 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeOpcionesDsd
     nativa(&mut env, "nativeOpcionesDsd", || (), |_| fijar_opciones_dsd(dsd::OpcionesDsd { ligero, en_f32 }))
 }
 
+/// Hilos por pista DSD que pide el perfil del teléfono (0.21.0; `hilos_dsd` de perfiles_audio.json).
+/// 0 = sin valor: los elige el motor. Vale para las pistas que se abran después.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeHilosDsd(mut env: EnvUnowned, _yo: JObject, hilos: jint) {
+    nativa(&mut env, "nativeHilosDsd", || (), |_| dsd::fijar_hilos_del_perfil(hilos.max(0) as usize))
+}
+
 /// Cancela la pista siguiente. false si el decodificador ya entró en ella.
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarSiguiente(mut env: EnvUnowned, _yo: JObject) -> jboolean {
