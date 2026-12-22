@@ -150,6 +150,8 @@ struct EstadoLinea {
     buscar: Option<u64>,
     /// Dónde cayó la búsqueda de verdad (ms)
     cayo_en: Option<u64>,
+    /// El hilo tronó: aunque se busque en ella, no llegará más
+    caida: bool,
 }
 
 struct Canal {
@@ -172,7 +174,7 @@ impl Linea {
     fn nueva(s: &Arc<Sesion>, pista: PistaConfigurada, saliente: bool, decodificada: bool) -> std::io::Result<Self> {
         let canal = Arc::new(Canal { estado: Default::default(), senal: Condvar::new(), parar: AtomicBool::new(false), vaciar: AtomicBool::new(saliente), descartada: AtomicBool::new(false) });
         let (s, c) = (s.clone(), canal.clone());
-        let hilo = std::thread::Builder::new().name("nepantla-cruce".into()).spawn(move || trabajar(&s, pista, &c, decodificada))?;
+        let hilo = std::thread::Builder::new().name("nepantla-cruce".into()).spawn(move || trabajar_protegido(&s, pista, &c, decodificada))?;
         Ok(Self { canal, hilo: Some(hilo) })
     }
 
@@ -197,7 +199,7 @@ impl Linea {
     fn buscar(&self, ms: u64) -> Linea {
         let mut e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
         let cola = std::mem::take(&mut e.cola);
-        e.terminada = false;
+        e.terminada = e.caida;
         e.cayo_en = None;
         e.buscar = Some(ms);
         self.canal.senal.notify_all();
@@ -219,7 +221,7 @@ impl Linea {
     fn vaciar(&self) {
         let mut e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
         if !self.canal.vaciar.swap(true, Relaxed) {
-            e.terminada = false;
+            e.terminada = e.caida;
         }
         self.canal.senal.notify_all();
     }
@@ -247,7 +249,25 @@ impl Drop for Linea {
     }
 }
 
-fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodificada: bool) -> PistaConfigurada {
+/// Un pánico en el hilo de una voz no puede dejar a la mezcla esperando ni parecer que se detuvo la sesión:
+/// esa pista termina con error y lo demás sigue
+fn trabajar_protegido(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, decodificada: bool) -> PistaConfigurada {
+    let Err(panico) = catch_unwind(AssertUnwindSafe(|| trabajar(s, &mut p, canal, decodificada))) else { return p };
+    let texto = format!("Error interno en el hilo de la mezcla: {}", decodificador::texto_de_panico(&*panico));
+    if canal.vaciar.load(Relaxed) {
+        s.evento_pista(p.token, Modulo::Decodificador, Nivel::Advertencia, codigo::ERROR_DECODIFICADOR, format!("La pista que salía terminó antes: {texto}"), None);
+    } else {
+        // Lo informa la cadena cuando la siga, como cualquier error de esa pista
+        p.abierto.preludio = Some(decodificador::Preludio { fin: Some(FinDecodificacion::ErrorFatal(texto)), ..Default::default() });
+    }
+    let mut e = canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+    (e.terminada, e.caida) = (true, true);
+    canal.senal.notify_all();
+    drop(e);
+    p
+}
+
+fn trabajar(s: &Arc<Sesion>, p: &mut PistaConfigurada, canal: &Canal, mut decodificada: bool) {
     let (token, destino) = (p.token, p.destino);
     let rg = p.ganancia.factor();
     let margen = if p.convertidor.is_some() { crate::remuestreo::factor_db(p.margen_efectivo_db()) } else { 1.0 };
@@ -293,6 +313,11 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
         if canal.parar.load(Relaxed) {
             break;
         }
+        #[cfg(test)]
+        if let Some((_, vueltas)) = s.voz_que_truena.lock().unwrap_or_else(|p| p.into_inner()).as_mut().filter(|v| v.0 == token) {
+            if *vueltas == 0 { panic!("a propósito"); }
+            *vueltas -= 1;
+        }
         if buscar.is_some() {
             // Desde cero: ni lo adelantado, ni el filtro del remuestreador, ni un final ya visto valen
             if let Some(pre) = p.abierto.preludio.take() {
@@ -324,7 +349,7 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
         } else if !pre.bloques.is_empty() {
             let (m, c) = pre.bloques.remove(0);
             p.abierto.preludio = Some(pre);
-            error = convertir(s, &mut p, &m, c, rg, margen, &mut listo);
+            error = convertir(s, p, &m, c, rg, margen, &mut listo);
         } else if pre.fin.is_some() {
             fin = pre.fin.take();
         } else {
@@ -342,7 +367,7 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
                 &mut avisar)))
                 .unwrap_or_else(|_| Some(FinDecodificacion::ErrorFatal("Error interno del decodificador".into())));
             for (m, c) in &bloques {
-                error = error.or(convertir(s, &mut p, m, *c, rg, margen, &mut listo));
+                error = error.or(convertir(s, p, m, *c, rg, margen, &mut listo));
             }
         }
         if let Some(e) = error {
@@ -355,7 +380,7 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
                 if canal.vaciar.load(Relaxed) {
                     // La que sale: un archivo cortado se avisa; un error ya no cambia nada (la otra suena)
                     match &f {
-                        FinDecodificacion::ArchivoIncompleto { .. } => informar_incompleto(s, &f, &p),
+                        FinDecodificacion::ArchivoIncompleto { .. } => informar_incompleto(s, &f, p),
                         FinDecodificacion::ErrorFatal(m) | FinDecodificacion::ErrorLectura(m) =>
                             s.evento_pista(token, Modulo::Decodificador, Nivel::Advertencia, codigo::ERROR_DECODIFICADOR,
                                 format!("La pista que salía terminó antes: {m}"), None),
@@ -377,7 +402,6 @@ fn trabajar(s: &Arc<Sesion>, mut p: PistaConfigurada, canal: &Canal, mut decodif
     if !listo.is_empty() {
         canal.estado.lock().unwrap_or_else(|p| p.into_inner()).cola.extend(listo);
     }
-    p
 }
 
 /// Un bloque decodificado → estéreo con su ganancia → frecuencia de salida. Some = error
@@ -562,7 +586,8 @@ pub(super) struct Partida<'a> {
 }
 
 /// Mezcla `vieja` (la que suena) con `nueva` y sigue hasta que solo quede la nueva y el fundido ya se
-/// haya oído; la devuelve para que la cadena la siga decodificando (None = la sesión se detuvo).
+/// haya oído; la devuelve para que la cadena la siga decodificando (None = la sesión se detuvo). Si su hilo
+/// tronó vuelve con el error en el preludio: la cadena lo informa y pasa a la siguiente.
 /// `decodificada`: la vieja ya se leyó entera. `automatico`: los frames que dura; None = un salto (se
 /// rehace lo que está en el búfer).
 pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLista, decodificada: bool, automatico: Option<u64>) -> Option<PistaConfigurada> {

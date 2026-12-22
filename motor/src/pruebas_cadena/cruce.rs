@@ -743,3 +743,40 @@ fn la_posicion_no_pasa_del_final_de_una_cortada() {
         assert_eq!(s.errores_pistas.lock().unwrap().iter().map(|e| (e.token, e.codigo)).collect::<Vec<_>>(), [(2, "ARCHIVO_INCOMPLETO")]);
     }
 }
+
+/// 0.24.0: si truena el hilo de la que entra, su pista termina con error y la cadena sigue con la
+/// siguiente. Antes la sesión se quedaba esperándolo, o se daba por detenida
+#[test]
+fn un_panico_en_la_que_entra_es_un_error_de_su_pista() {
+    // Al empezar, y con audio suyo ya sonando; en el fundido automático y con una búsqueda después
+    for (vueltas, buscar) in [(0, false), (3, false), (3, true)] {
+        let s = con_cruce(1000);
+        *s.voz_que_truena.lock().unwrap() = Some((2, vueltas));
+        let c = wav(48_000, 48_000, 30_000, None);
+        let (reg, h) = arrancar_con_lista(&s, fuente(1, wav(48_000, 144_000, 1, None), "wav"), entra(2, suave(FS * 8, 2), "wav", 1000));
+        esperar(|| s.token_decodificando.load(Relaxed) == 2, "que empiece el fundido");
+        if buscar { s.buscar_en(2, 4_000); }
+        s.preparar_siguiente(fuente(3, c.clone(), "wav"));
+        esperar_fin(&s, h);
+        s.revisar_frontera();
+        assert_eq!((s.estado(), s.token_actual.load(Relaxed)), (EstadoPipeline::Completado, 3), "vueltas {vueltas}, buscar {buscar}");
+        assert_eq!(s.errores_pistas.lock().unwrap().iter().map(|e| (e.token, e.codigo)).collect::<Vec<_>>(), [(2, "ERROR_DECODIFICADOR")]);
+        let (sono, c) = (sonado(&reg), decodificado(&c, "wav"));
+        comparar(&sono[sono.len() - c.len()..], &c, "la siguiente suena entera");
+    }
+}
+
+/// 0.24.0: si truena el hilo de la que sale, se avisa y la que entra sigue como si nada
+#[test]
+fn un_panico_en_la_que_sale_no_corta_a_la_que_entra() {
+    let s = con_cruce(1000);
+    *s.voz_que_truena.lock().unwrap() = Some((1, 0));
+    let b = wav(48_000, 144_000, 9_000, None);
+    let (reg, h) = arrancar_con_lista(&s, fuente(1, wav(48_000, 480_000, 1, None), "wav"), entra(2, b.clone(), "wav", 1000));
+    esperar_fin(&s, h);
+    s.revisar_frontera();
+    assert_eq!((s.estado(), s.token_actual.load(Relaxed)), (EstadoPipeline::Completado, 2));
+    assert!(s.errores_pistas.lock().unwrap().is_empty());
+    let (sono, b) = (sonado(&reg), decodificado(&b, "wav"));
+    comparar(&sono[sono.len() - 96_000 * 2..], &b[48_000 * 2..], "la que entra, tras el fundido");
+}

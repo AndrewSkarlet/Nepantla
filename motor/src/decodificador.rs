@@ -815,6 +815,13 @@ pub fn avanzar(abierto: &mut Abierto, frames_min: u64, buscar: Option<u64>, metr
     if suficiente && fin == FinDecodificacion::Detenido { None } else { Some(fin) }
 }
 
+/// Lo que decía un pánico atrapado
+pub(crate) fn texto_de_panico(p: &(dyn std::any::Any + Send)) -> String {
+    p.downcast_ref::<String>().cloned()
+        .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_else(|| "pánico sin mensaje".into())
+}
+
 /// Decodifica hasta el final con un hilo propio de adelanto (bloque 6, punto 1):
 /// - el decodificador trabaja en su hilo y mantiene decodificado por adelantado al menos
 ///   2 s de audio, o 2.5 veces lo que tardó su paquete más lento (APE Extra High/Insane:
@@ -955,12 +962,7 @@ pub fn decodificar_conservando(
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
                 g.mensajes.push_back(Mensaje::Aviso(codigo, nivel, texto));
                 senal.notify_all();
-            }))).unwrap_or_else(|p| {
-                let texto = p.downcast_ref::<String>().cloned()
-                    .or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string()))
-                    .unwrap_or_else(|| "pánico sin mensaje".into());
-                FinDecodificacion::ErrorFatal(format!("Error interno del decodificador: {texto}"))
-            });
+            }))).unwrap_or_else(|p| FinDecodificacion::ErrorFatal(format!("Error interno del decodificador: {}", texto_de_panico(&*p))));
             let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
             g.fin = Some(fin);
             senal.notify_all();

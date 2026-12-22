@@ -398,6 +398,9 @@ pub struct Sesion {
     pub crossfade_lineal: AtomicBool,
     /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
     salto: Mutex<Option<(u64, u32, Option<u64>)>>,
+    /// Pruebas: el hilo de la voz de esta pista truena tras tantas vueltas
+    #[cfg(test)]
+    pub voz_que_truena: Mutex<Option<(u64, u32)>>,
     /// Se está mezclando: las búsquedas son de la que entra y no del decodificador de la que sale
     en_cruce: Mutex<bool>,
     buscar_cruce: AtomicU64,
@@ -538,6 +541,8 @@ impl Sesion {
             crossfade_ms: AtomicU32::new(0),
             crossfade_lineal: AtomicBool::new(false),
             salto: Mutex::new(None),
+            #[cfg(test)]
+            voz_que_truena: Mutex::new(None),
             en_cruce: Mutex::new(false),
             buscar_cruce: AtomicU64::new(decodificador::SIN_BUSQUEDA),
             mezcla_pista: AtomicU64::new(0),
