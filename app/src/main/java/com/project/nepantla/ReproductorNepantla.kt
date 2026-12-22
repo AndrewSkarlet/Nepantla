@@ -469,7 +469,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // La app, la notificación u otro control piden velocidad y tono
     override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
-        AjustesAudio.cambiarTempo(tempoDeMedia3(playbackParameters.speed, playbackParameters.pitch))
+        AjustesAudio.cambiarTempo(tempoDeMedia3(playbackParameters.speed, playbackParameters.pitch, AjustesAudio.tempo))
         return Futures.immediateVoidFuture()
     }
 

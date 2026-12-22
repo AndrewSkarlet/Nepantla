@@ -60,4 +60,28 @@ class VelocidadTonoTest {
         val j = org.json.JSONObject("""{"velocidad":1.25,"tono":2,"mantener_tono":true,"activo":true,"veces_tiempo_real":24.5}""")
         assertEquals("velocidad_y_tono: 1.25x · tono +2 semitonos · Signalsmith Stretch · 24.5 veces el tiempo real", textoTempo(j))
     }
+
+    // 0.24.0: Media3 hace withSpeed() y conserva el tono publicado. En modo disco ese ya lleva la velocidad, y
+    // volver a 1× dejaba el tono subido y el modo cambiado
+    @Test
+    fun setPlaybackSpeedDesdeFueraRespetaElModo() {
+        val disco = AjusteTempo(1.25f, 0f, mantenerTono = false)
+        fun soloVelocidad(actual: AjusteTempo, v: Float) = tempoDeMedia3(v, actual.factorTono, actual)
+        assertEquals(AjusteTempo(1f, 0f, mantenerTono = false), soloVelocidad(disco, 1f))
+        assertEquals(AjusteTempo(1.5f, 0f, mantenerTono = false), soloVelocidad(disco, 1.5f))
+        assertEquals(AjusteTempo(0.8f, 2f, mantenerTono = false), soloVelocidad(disco.copy(semitonos = 2f), 0.8f))
+        assertEquals(AjusteTempo(1.5f, -3f), soloVelocidad(AjusteTempo(1.25f, -3f), 1.5f))
+        for (s in -12..12) for (v in listOf(0.5f, 0.75f, 1.25f, 2f)) for (mantener in listOf(true, false))
+            assertEquals(AjusteTempo(1.1f, s.toFloat(), mantener), soloVelocidad(AjusteTempo(v, s.toFloat(), mantener), 1.1f))
+    }
+
+    // Si también cambia el tono, los semitonos salen según el modo, que se conserva
+    @Test
+    fun siCambiaElTonoCuentaElModo() {
+        val disco = AjusteTempo(1.25f, 0f, mantenerTono = false)
+        assertEquals("todo a lo normal", AjusteTempo(1f, 0f, mantenerTono = false), tempoDeMedia3(1f, 1f, disco))
+        assertEquals("una octava sobre lo de la velocidad", AjusteTempo(1.5f, 12f, mantenerTono = false), tempoDeMedia3(1.5f, 3f, disco))
+        assertEquals(AjusteTempo(1.5f, 12f), tempoDeMedia3(1.5f, 2f, AjusteTempo(1.25f)))
+        assertEquals("un tono imposible no cambia el que hay", AjusteTempo(1.5f, 2f), tempoDeMedia3(1.5f, 0f, AjusteTempo(1f, 2f)))
+    }
 }

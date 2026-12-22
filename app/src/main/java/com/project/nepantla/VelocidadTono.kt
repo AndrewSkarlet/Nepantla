@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import kotlin.math.abs
 import kotlin.math.log2
 import kotlin.math.pow
 
@@ -32,9 +33,17 @@ data class AjusteTempo(
 // Lo que rige: con BitPerfect no se tocan las muestras, así que ni velocidad ni tono
 fun tempoVigente(pedido: AjusteTempo, bitPerfect: Boolean): AjusteTempo = if (bitPerfect) AjusteTempo() else pedido.acotado()
 
-// Lo que pide Media3 (la app, otro control): el tono viene como factor y ya completo
-fun tempoDeMedia3(velocidad: Float, factorTono: Float): AjusteTempo =
-    AjusteTempo(velocidad, if (factorTono > 0f) 12f * log2(factorTono) else 0f, mantenerTono = true).acotado()
+// Lo que pide Media3 (la app, otro control): el tono viene como factor y ya completo, con el de la velocidad
+// dentro si va como un disco. setPlaybackSpeed manda la velocidad nueva con el factor que se le publicó: ahí
+// solo cambia la velocidad. `actual`: lo que rige; el modo (mantener el tono o no) lo elige la persona en la app
+fun tempoDeMedia3(velocidad: Float, factorTono: Float, actual: AjusteTempo = AjusteTempo()): AjusteTempo {
+    val semitonos = when {
+        !(factorTono > 0f) || abs(factorTono - actual.factorTono) < 1e-4f * actual.factorTono -> actual.semitonos
+        actual.mantenerTono || !(velocidad > 0f) -> 12f * log2(factorTono)
+        else -> 12f * log2(factorTono / velocidad)
+    }
+    return AjusteTempo(velocidad, semitonos, actual.mantenerTono).acotado()
+}
 
 // «Seguir pista» existe para no tocar el audio. Con velocidad o tono ya se toca: se sale a la frecuencia
 // y en el formato del mezclador (y se evita estirar a 192 kHz o más)
