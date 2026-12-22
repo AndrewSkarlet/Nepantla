@@ -1150,6 +1150,8 @@ fn flac_recortado_con_la_numeracion_del_original_no_es_un_hueco() {
     let quedan = 441_000 - 30 * 4_608;
     for ms in [SIN_BUSQUEDA, 1_000] {
         let c = correr(&mut abrir_bytes(recortado.clone(), "flac"), ms);
+        // 0.22.0: buscar a 1 s cae en el segundo 1 del recorte (antes, en su principio)
+        let quedan = if ms == SIN_BUSQUEDA { quedan } else { quedan - 44_100 };
         assert_eq!((c.frames(), c.danados), (quedan, 0), "a {ms}: {:?}", c.avisos);
         assert!(c.salida[..4_608 * 2].iter().any(|x| *x != 0.0), "a {ms}: suena desde el principio");
     }
@@ -1627,4 +1629,38 @@ fn matroska_sin_indice_puede_volver_atras() {
     let c = correr(&mut a, 100);
     assert_eq!((c.ms, c.frames()), (Some(100), 44_100 - 4_410));
     assert!(c.salida[..] == entero.salida[4_410 * entero.canales..]);
+}
+
+/// Archivos recortados sin recodificar: la duración es la que queda, y buscar cae en su sitio. Un FLAC
+/// conserva la numeración del original (la búsqueda caía segundos antes); un Ogg trae al principio un
+/// trozo que hay que descartar (caía tarde)
+#[test]
+fn recortado_sin_recodificar_busca_en_su_sitio() {
+    let flac = bytes_de("flac10s.flac");
+    let mut inicio = 4;
+    loop {
+        let ultimo = flac[inicio] & 0x80 != 0;
+        inicio += 4 + u32::from_be_bytes([0, flac[inicio + 1], flac[inicio + 2], flac[inicio + 3]]) as usize;
+        if ultimo { break; }
+    }
+    let bloque_30 = (inicio..flac.len() - 5).find(|&i| flac[i..i + 2] == [0xff, 0xf8] && flac[i + 4] == 30).unwrap();
+    let recortado = [&flac[..inicio], &flac[bloque_30..]].concat();
+    for (nombre, b, ext) in [("flac", recortado, "flac"), ("vorbis", bytes_de("vorbis_recortado.ogg"), "ogg"), ("opus", bytes_de("opus_recortado.opus"), "opus")] {
+        let mut a = abrir_bytes(b.clone(), ext);
+        let hz = a.info.frecuencia.unwrap() as usize;
+        // En Opus la duración declarada cuenta el retardo del codificador
+        let quitados = if nombre == "opus" { a.retardo_codificador.unwrap() as u64 } else { 0 };
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!(a.info.duracion_frames.map(|d| d - quitados), Some(c.frames() as u64), "{nombre}: la duración");
+        if nombre == "flac" {
+            assert_eq!(c.frames(), 441_000 - 30 * 4_608);
+        }
+        for ms in (0..3_000).step_by(250) {
+            let d = correr(&mut abrir_bytes(b.clone(), ext), ms);
+            assert_eq!((d.frames(), d.ms), (c.frames() - ms as usize * hz / 1000, Some(ms)), "{nombre} a {ms}");
+            if nombre == "flac" {
+                assert!(d.salida[..] == c.salida[ms as usize * hz / 1000 * c.canales..], "{nombre} a {ms}: no es el mismo audio");
+            }
+        }
+    }
 }

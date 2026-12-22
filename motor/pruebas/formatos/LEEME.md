@@ -44,3 +44,5 @@
 - `fragmentado.m4a` (0.22.0): `fuente16.wav` en AAC con ffmpeg (`-movflags frag_keyframe+empty_moov -frag_duration 500000`):
   un M4A por partes, que lleva su duración en 0.
 - `opus6s.opus` (0.22.0): los primeros 6 s de `flac10s.flac` con ffmpeg (`libopus -b:a 48k`).
+- `vorbis_recortado.ogg`, `opus_recortado.opus` (0.22.0): `vorbis6s.ogg` y `opus6s.opus` desde el segundo 2,5 sin
+  recodificar (`ffmpeg -ss 2.5 -i ENTRADA -c copy SALIDA`).

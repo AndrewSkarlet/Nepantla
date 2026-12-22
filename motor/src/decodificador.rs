@@ -178,6 +178,8 @@ pub struct Abierto {
     pub largo: Option<u64>,
     /// Opus en Matroska: el retardo exacto (sus marcas lo llevan redondeado al ms)
     retardo_opus: Option<u64>,
+    /// El primer paquete, si se leyó al abrir para saber en qué marca empieza (FLAC)
+    primero: Option<symphonia::core::packet::Packet>,
     /// La que dio la app, para reabrir el lector
     extension: String,
     /// El lector llegó al final del archivo
@@ -341,8 +343,16 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         _ => Vec::new(),
     };
     let frecuencia = p.sample_rate;
+    // Un FLAC recortado sin recodificar conserva la numeración y la duración del original: su primer
+    // bloque dice dónde empieza
+    let primero = if codec.as_deref() == Some("flac") && marcas_exactas(elegida.time_base, frecuencia.unwrap_or(0) as u64) {
+        formato.next_packet().ok().flatten().filter(|p| p.track_id == elegida.id)
+    } else {
+        None
+    };
+    let empieza_en = primero.as_ref().map_or(0, |p| p.pts.get().max(0) as u64);
     // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
-    let duracion_frames = elegida.num_frames.filter(|n| *n > 0);
+    let duracion_frames = elegida.num_frames.map(|n| n.saturating_sub(empieza_en)).filter(|n| *n > 0);
     let biblioteca = biblioteca_de(codec.as_deref());
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { nombre_contenedor(formato.format_info().short_name) } else { extension.to_uppercase() }),
@@ -381,14 +391,14 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         _ => (elegida.delay, elegida.padding),
     };
     let origen = match contenedor {
-        "ogg" => retardo_opus.unwrap_or(0),
-        _ => recorte_mp4.map_or(0, |r| r.0 as u64),
+        "ogg" => retardo_opus.unwrap_or(empieza_en),
+        _ => recorte_mp4.map_or(empieza_en, |r| r.0 as u64),
     };
     let largo = recorte_mp4.zip(duracion_frames).map(|((d, r), n)| n - d as u64 - r as u64);
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, origen, largo, extension: extension.to_string(), al_final: false,
+        retardo_codificador, relleno_codificador, origen, largo, primero, extension: extension.to_string(), al_final: false,
         retardo_opus: retardo_opus.filter(|_| contenedor == "matroska"),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -457,7 +467,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, extension: String::new(), al_final: false,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false,
     })
 }
 
@@ -1235,8 +1245,9 @@ fn decodificar_en_linea(
             abierto.esperado = None;
             abierto.marcas_dudosas = !marcas_exactas(abierto.base_tiempo, frecuencia);
             abierto.marca = None;
+            abierto.primero = None;
             let (pista, base, origen) = (abierto.pista, abierto.base_tiempo, abierto.origen);
-            let mut intento = |formato: &mut Box<dyn FormatReader + 'static>| buscar_symphonia(formato, pista, objetivo, base, frecuencia, origen);
+            let intento = |formato: &mut Box<dyn FormatReader + 'static>| buscar_symphonia(formato, pista, objetivo, base, frecuencia, origen);
             // Con el lector en el final, MP4 da por buena la búsqueda y no entrega nada: se reabre antes
             let mut reabierto = false;
             if std::mem::take(&mut abierto.al_final) && NO_VUELVEN_DEL_FINAL.contains(&formato.format_info().short_name) {
@@ -1338,7 +1349,7 @@ fn decodificar_en_linea(
             continue;
         }
         let t_lectura = Instant::now();
-        let paquete = match formato.next_packet() {
+        let paquete = match abierto.primero.take().map_or_else(|| formato.next_packet(), |p| Ok(Some(p))) {
             Ok(Some(p)) => p,
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
