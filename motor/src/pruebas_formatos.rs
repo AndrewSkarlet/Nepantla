@@ -1761,3 +1761,23 @@ fn m4a_fragmentado_sin_el_retardo_del_codificador() {
     let sin = abrir("fragmentado.m4a");
     assert_eq!((sin.retardo_codificador, sin.origen), (None, 0));
 }
+
+/// 0.24.0: buscar en un códec con pérdida da lo mismo que llegar ahí sonando. El decodificador necesita lo
+/// anterior: sin ello los primeros 20 a 80 ms salían con un error del tamaño de la señal
+#[test]
+fn buscar_con_perdida_suena_igual_que_llegar_sonando() {
+    for (nombre, tolera) in [("aac_lc.m4a", 1e-3), ("fragmentado_con_retardo.m4a", 1e-3), ("aac_lc.aac", 1e-3), ("aac_lc_22050.aac", 1e-3),
+        ("vbr_sin_xing_fuerte.mp3", 0.0), ("vbr_sin_xing_silencio.mp3", 0.0), ("vorbis6s.ogg", 0.0), ("opus6s.opus", 1e-3), ("opus.opus", 1e-3)] {
+        let mut a = abrir(nombre);
+        let hz = a.info.frecuencia.unwrap() as usize;
+        let entero = correr(&mut a, SIN_BUSQUEDA);
+        for ms in [0, 50, 130, 300, 500, 700, 950] {
+            let c = correr(&mut abrir(nombre), ms as u64);
+            let resto = &entero.salida[ms * hz / 1000 * entero.canales..];
+            assert_eq!((c.salida.len(), &c.fin), (resto.len(), &entero.fin), "{nombre} a {ms}");
+            assert!(c.ms.unwrap().abs_diff(ms as u64) <= 1, "{nombre} a {ms}: {:?}", c.ms);
+            let peor = c.salida.iter().zip(resto).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+            assert!(peor <= tolera, "{nombre} a {ms}: difiere en {peor}");
+        }
+    }
+}

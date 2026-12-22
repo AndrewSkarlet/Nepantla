@@ -1253,6 +1253,15 @@ fn fin_de_los_datos(formato: &mut Box<dyn FormatReader + 'static>, decodificador
     hay.min(hasta)
 }
 
+/// Con pérdida, cada paquete se completa con los anteriores (el solape de AAC y MP3, el depósito de bits de
+/// MP3, la predicción de Opus): recién buscado, los primeros 20 a 80 ms salían mal. Se decodifica desde
+/// 200 ms antes y se tiran. Vorbis no lo necesita (Symphonia ya empieza un paquete antes), y más allá del
+/// final no hay nada que preparar. (200 ms son frames exactos a cualquier frecuencia)
+fn previo_al_buscar(info: &InfoOrigen, objetivo: u64) -> u64 {
+    let codec = info.codec.as_deref().unwrap_or("");
+    if codec_con_perdida(codec) && codec != "vorbis" && info.duracion_ms.is_none_or(|d| objetivo < d) { 200 } else { 0 }
+}
+
 /// Busca `objetivo` ms en la pista y devuelve la búsqueda, el frame pedido y el frame donde
 /// quedó el contenedor (los dos en frames, no en la base de tiempo de la pista).
 ///
@@ -1262,26 +1271,33 @@ fn fin_de_los_datos(formato: &mut Box<dyn FormatReader + 'static>, decodificador
 /// vuelve a dar en la búsqueda siguiente) y se busca un poco antes; lo que sobra se recorta.
 ///
 /// `origen`: la marca donde empieza la canción. Lo pedido y lo que se devuelve se cuentan desde ella.
-fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, objetivo: u64, base: Option<TimeBase>, frecuencia: u64, origen: u64)
+/// `previo`: cuántos ms antes de lo pedido se empieza a decodificar (ver `previo_al_buscar`); se recortan.
+fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, objetivo: u64, base: Option<TimeBase>, frecuencia: u64, origen: u64, previo: u64)
     -> Result<(symphonia::core::formats::SeekedTo, u64, u64), ErrorSym> {
-    let mut ms = objetivo;
+    let en_frames = |ms: u64| ms.saturating_mul(frecuencia) / 1000;
+    let mut antes = previo;
     let mut pedido = None;
     for intento in 0.. {
-        // Con origen, por marca (solo lo llevan contenedores que cuentan frames exactos)
+        let ms = objetivo.saturating_sub(antes);
+        // Con origen, por marca (solo lo llevan contenedores que cuentan frames exactos): lo previo puede
+        // caer antes de la canción, en el retardo del codificador
+        let marca = (en_frames(objetivo).saturating_add(origen)).saturating_sub(en_frames(antes));
         let destino = if origen > 0 {
-            SeekTo::Timestamp { ts: symphonia::core::units::Timestamp::new((ms.saturating_mul(frecuencia) / 1000 + origen) as i64), track_id: pista }
+            SeekTo::Timestamp { ts: symphonia::core::units::Timestamp::new(marca.min(i64::MAX as u64) as i64), track_id: pista }
         } else {
             SeekTo::Time { time: Time::from_millis_u64(ms), track_id: Some(pista) }
         };
         let s = formato.seek(SeekMode::Accurate, destino)?;
-        let req = *pedido.get_or_insert(ts_a_frames(s.required_ts.get().max(0) as u64, base, frecuencia));
+        let req = *pedido.get_or_insert_with(|| if origen > 0 { en_frames(objetivo).saturating_add(origen) } else {
+            ts_a_frames(s.required_ts.get().max(0) as u64, base, frecuencia).saturating_add(en_frames(objetivo - ms))
+        });
         let act = ts_a_frames(s.actual_ts.get().max(0) as u64, base, frecuencia);
         if act <= req || ms == 0 || frecuencia == 0 || intento == 7 {
             return Ok((s, req.saturating_sub(origen), act.saturating_sub(origen)));
         }
         // Cayó `act − req` frames tarde: se pide antes, con 50 ms de margen
         let _ = formato.next_packet();
-        ms = ms.saturating_sub((act - req) * 1000 / frecuencia + 50);
+        antes = antes.saturating_add((act - req) * 1000 / frecuencia + 50);
     }
     unreachable!()
 }
@@ -1416,7 +1432,8 @@ fn decodificar_en_linea(
             abierto.marca = None;
             abierto.primero = None;
             let (pista, base, origen) = (abierto.pista, abierto.base_tiempo, abierto.origen);
-            let intento = |formato: &mut Box<dyn FormatReader + 'static>| buscar_symphonia(formato, pista, objetivo, base, frecuencia, origen);
+            let previo = previo_al_buscar(&abierto.info, objetivo);
+            let intento = |formato: &mut Box<dyn FormatReader + 'static>| buscar_symphonia(formato, pista, objetivo, base, frecuencia, origen, previo);
             // Con el lector en el final, MP4 da por buena la búsqueda y no entrega nada: se reabre antes
             let mut reabierto = false;
             if std::mem::take(&mut abierto.al_final) && NO_VUELVEN_DEL_FINAL.contains(&formato.format_info().short_name) {
@@ -1478,7 +1495,7 @@ fn decodificar_en_linea(
                     let en_decodificador = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
                     let mut ms = donde_se_oia(&abierto.oida_ms, en_decodificador);
                     pedido = None;
-                    if let Ok((_, req, act)) = buscar_symphonia(formato, abierto.pista, ms, abierto.base_tiempo, frecuencia, abierto.origen) {
+                    if let Ok((_, req, act)) = buscar_symphonia(formato, abierto.pista, ms, abierto.base_tiempo, frecuencia, abierto.origen, previo_al_buscar(&abierto.info, ms)) {
                         recortar = req.saturating_sub(act);
                         abierto.posicion = req;
                         pedido = con_perdida.then_some(req as i64);
