@@ -8,7 +8,8 @@ import org.json.JSONObject
 //
 // Android no publica el formato de su mezclador ni otras cosas que solo se saben midiendo con
 // la Sonda. Lo medido va en assets/perfiles_audio.json, un perfil por teléfono (y ROM, si
-// cambia algo). Sin perfil, la regla general: el mezclador se trata como float.
+// cambia algo). Sin perfil, la regla general: el mezclador se trata como float. Desde 0.26.0 el formato
+// se lee de cada salida (PerfilSalida.kt): `mezclador_bits` solo cuenta si Android no lo dice.
 //
 // Un perfil aplica si Build.MODEL empieza con `modelo_empieza_con` y, si lo pide,
 // Build.DISPLAY contiene `rom_contiene` (sin distinguir mayúsculas). Gana el primero que aplique.

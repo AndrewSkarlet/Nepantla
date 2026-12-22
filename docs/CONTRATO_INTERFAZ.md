@@ -197,7 +197,8 @@ Sin pantalla. Prepara lo que mostrarán los modos de salida (#5 y #6).
 
 ### Formato de salida: el del mezclador de Android
 
-Regla (`docs/Propuesta-ModosSalida-0.13.0.md`): Core entrega en el formato del mezclador.
+Regla (`docs/Propuesta-ModosSalida-0.13.0.md`): Core entrega en el formato del mezclador. Desde 0.26.0 ese
+formato se lee de cada salida (sección «Motor 0.26.0»); lo de abajo vale cuando Android no lo dice.
 
 | Mezclador | Core entrega | Dither |
 |---|---|---|
@@ -419,7 +420,7 @@ Android.
 | Dato de la derecha | Fuente | Marca |
 |---|---|---|
 | Frecuencia del mezclador | Propiedad y sondeo AAudio (detector) | **detectado** |
-| Formato del mezclador | Solo con perfil medido (G8 con LineageOS: 16 bits) | **detectado**; si no: «No se puede leer sin Shizuku o root» |
+| Formato del mezclador | Leído del hardware (Android 14, 0.26.0) o con perfil medido (G8 con LineageOS: 16 bits) | **detectado**; si no: «No se puede leer sin Shizuku o root» |
 | Dispositivo | `AudioDeviceInfo` (detector) | — |
 
 Avisos: frecuencia distinta («44.1 kHz → 48 kHz: Android reconvierte la frecuencia»), float o 32
@@ -439,7 +440,7 @@ funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracio
 
 | Opción | Qué entrega Core | Estado |
 |---|---|---|
-| Automático | El formato del mezclador (16 con dither en el G8 con LineageOS, float en los demás) | ✓ |
+| Automático | El de la salida: 16 con dither si trabaja a 16, float en las demás (0.26.0) | ✓ |
 | Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
 | 16 bits | Entero 16 con dither TPDF | ✓ |
 | 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), sin dither. Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
@@ -1284,3 +1285,32 @@ Fase 1: solo se lee y se muestra. No cambia el plan de salida ni cómo suena.
 - **Cuándo cambia**: Android lo fija al abrir cada flujo. Al conectar o quitar un dispositivo se vuelve a sondear y se
   reabre la salida, también en pausa; sin sesión, lo sondea el panel mientras está abierto.
 - Cómo compararlo con `dumpsys`: `motor/ESQUEMA_DIAGNOSTICO.md`.
+
+# Motor 0.26.0
+
+Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no cambia.
+
+| Hardware leído | Core entrega |
+|---|---|
+| 16 bits | Entero 16 con dither TPDF (exacto si la pista ya es de 16 y no se procesa) |
+| 24, 32 o float | Float 32: Android mezcla en float |
+| Sin dato (Android 13 o anterior, o formato que AAudio no reconoce) | Lo del perfil medido del teléfono; si no hay, float |
+
+- **Quién decide**, en orden: lo elegido en Avanzado; el perfil de la salida; el sondeo; el perfil medido del teléfono
+  (`perfiles_audio.json`); float. Un DAC USB que abre a 24 o 32 en el G8 ya no sale a 16.
+- **Perfil de la salida** (`PerfilSalida.kt`): por tipo y nombre (en altavoz, auricular y cable, solo el tipo; los tipos
+  USB cuentan como uno). Guarda el formato y los canales que dijo el flujo que suena, lo que decía el sondeo, la versión de
+  Android y la fecha. **No guarda la frecuencia**: es la del sondeo, que se repite en cada cambio de salida.
+- **Si el flujo y el sondeo no coinciden**, manda el flujo, desde la siguiente vez que se abre la salida (evento
+  `PERFIL_SALIDA`). Si el sondeo dice otra cosa que cuando se aprendió, lo aprendido no vale. Con otra versión de Android se
+  aprende de nuevo.
+- **Privacidad**: el archivo no entra en la copia de seguridad; al compartir un informe, los nombres Bluetooth se ocultan.
+- **Quién baja los bits** (`quienBajaLosBits`): con salida de 16 y Core entregando 16, Core con dither; si en Avanzado se
+  eligió otra cosa, Android, que redondea sin dither. El volumen lo aplica Android después y vuelve a redondear a 16: la
+  ventaja del dither de Core es completa solo con el volumen al máximo.
+- **Con el ecualizador** el dither va una sola vez, lo pida la pista, el EQ o los dos.
+- **Interfaz**: fila «Perfil de la salida» en la pestaña Audio (temporal, sin diseño); sección `perfil_salida` en la
+  instantánea, la grabación y el informe: `{"salida", "formato", "origen", "formato_flujo", "formato_sondeo",
+  "formato_entregado", "baja_los_bits"}`.
+- **Motor**: `nativeSondearSalida()` (JSON de `ultimo_sondeo`, `{}` si no se pudo) sustituye a `nativeSondearMezclador()`.
+  `ruta_salida` lleva `hardware`, también en la foto ligera (null si no hay flujo abierto).

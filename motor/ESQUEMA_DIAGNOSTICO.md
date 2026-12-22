@@ -130,6 +130,8 @@ espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de a
 `salida.hardware` y `ultimo_sondeo.hardware` salen de `AAudioStream_getHardwareSampleRate`, `getHardwareFormat` y
 `getHardwareChannelCount`, buscadas con `dlsym` (Android 14 en adelante; antes, null). Se añaden campos: `version_esquema` no cambia.
 
+Desde 0.26.0 `ruta_salida.hardware` repite el del flujo que suena (foto y foto ligera).
+
 ### Compararlo con `dumpsys media.audio_flinger`
 
 Con una canción sonando, la pantalla encendida y el panel de diagnóstico abierto:
