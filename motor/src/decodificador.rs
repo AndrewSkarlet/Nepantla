@@ -55,6 +55,73 @@ impl<R: Read + Seek + Send + Sync> MediaSource for LectorContado<R> {
     fn byte_len(&self) -> Option<u64> { self.tamano }
 }
 
+/// Un archivo que se lee solo hasta `fin`: lo de después (etiquetas al final) no existe para quien lo lee
+struct Recortado {
+    interno: Box<dyn MediaSource>,
+    pos: u64,
+    fin: u64,
+}
+
+impl Read for Recortado {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let quedan = self.fin.saturating_sub(self.pos).min(buf.len() as u64) as usize;
+        if quedan == 0 {
+            return Ok(0);
+        }
+        let n = self.interno.read(&mut buf[..quedan])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Recortado {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        // Desde el final: desde el recortado
+        let pos = match pos {
+            SeekFrom::End(d) => SeekFrom::Start(self.fin.checked_add_signed(d).ok_or(ErrorKind::InvalidInput)?),
+            // Con la posición propia: el interno puede haber quedado en otra tras una lectura fallida
+            SeekFrom::Current(d) => SeekFrom::Start(self.pos.checked_add_signed(d).ok_or(ErrorKind::InvalidInput)?),
+            otro => otro,
+        };
+        self.pos = self.interno.seek(pos)?;
+        Ok(self.pos)
+    }
+}
+
+impl MediaSource for Recortado {
+    fn is_seekable(&self) -> bool { self.interno.is_seekable() }
+    fn byte_len(&self) -> Option<u64> { Some(self.fin) }
+}
+
+/// FLAC con ID3v1 o APEv2 al final: Symphonia lee la etiqueta como parte del último frame, falla su
+/// CRC y lo descarta (73 ms menos y un aviso de archivo incompleto). Se le da el archivo sin ella.
+fn flac_sin_etiquetas_al_final(mut fuente: Box<dyn MediaSource>) -> std::io::Result<Box<dyn MediaSource>> {
+    let fin = if es_flac(&mut *fuente)? { crate::metadatos::fin_sin_etiquetas(&mut *fuente)? } else { None };
+    fuente.seek(SeekFrom::Start(0))?;
+    Ok(match fin {
+        Some(fin) => Box::new(Recortado { interno: fuente, pos: 0, fin }),
+        None => fuente,
+    })
+}
+
+/// La firma «fLaC», al principio o después de un ID3v2
+fn es_flac(f: &mut dyn MediaSource) -> std::io::Result<bool> {
+    let mut b = [0u8; 10];
+    f.seek(SeekFrom::Start(0))?;
+    if f.read_exact(&mut b).is_err() {
+        return Ok(false); // no hay ni 10 bytes: lo dirá el contenedor
+    }
+    if &b[..3] == b"ID3" {
+        // El tamaño va en 4 bytes de 7 bits, sin la cabecera de 10
+        let largo = b[6..10].iter().fold(0u64, |s, x| s << 7 | (x & 0x7f) as u64);
+        f.seek(SeekFrom::Start(10 + largo))?;
+        if f.read_exact(&mut b[..4]).is_err() {
+            return Ok(false);
+        }
+    }
+    Ok(&b[..4] == b"fLaC")
+}
+
 pub struct Abierto {
     /// ReplayGain que declara el archivo (0.12.0, bloque 4)
     pub replaygain: crate::replaygain::EtiquetasRg,
@@ -170,6 +237,8 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
         return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
     }
+    let fuente = flac_sin_etiquetas_al_final(fuente)
+        .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     let flujo = MediaSourceStream::new(fuente, Default::default());
     let mut pista = Hint::new();
     if !extension.is_empty() {

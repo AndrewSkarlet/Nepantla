@@ -971,3 +971,60 @@ fn flac_y_alac_son_enteros_y_opus_en_matroska_es_float() {
         assert_eq!(perdida, formato.is_none(), "{nombre}: {:?}", i.codec);
     }
 }
+
+fn id3v1(titulo: &str) -> Vec<u8> {
+    let mut v = b"TAG".to_vec();
+    v.extend_from_slice(titulo.as_bytes());
+    v.resize(128, 0);
+    v
+}
+
+/// APEv2 con un título; `cabecera`: con la cabecera opcional de 32 bytes
+fn apev2_con_titulo(titulo: &str, cabecera: bool) -> Vec<u8> {
+    let mut item = (titulo.len() as u32).to_le_bytes().to_vec();
+    item.extend_from_slice(&[0; 4]);
+    item.extend_from_slice(b"Title\0");
+    item.extend_from_slice(titulo.as_bytes());
+    let extremo = |es_cabecera: bool| {
+        let mut v = b"APETAGEX".to_vec();
+        v.extend_from_slice(&2000u32.to_le_bytes());
+        v.extend_from_slice(&(item.len() as u32 + 32).to_le_bytes());
+        v.extend_from_slice(&1u32.to_le_bytes());
+        let banderas = if cabecera { 1u32 << 31 } else { 0 } | if es_cabecera { 1 << 29 } else { 0 };
+        v.extend_from_slice(&banderas.to_le_bytes());
+        v.extend_from_slice(&[0; 8]);
+        v
+    };
+    let mut v = if cabecera { extremo(true) } else { Vec::new() };
+    v.extend_from_slice(&item);
+    v.extend_from_slice(&extremo(false));
+    v
+}
+
+/// Un FLAC con etiquetas de otros formatos al final entrega todo su audio, igual que sin ellas, y
+/// se busca igual (antes: el último bloque se perdía y salía ARCHIVO_INCOMPLETO)
+#[test]
+fn flac_con_etiquetas_al_final_entrega_todo() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let flac = bytes_de("flac10s.flac");
+    let limpio = correr(&mut abrir_bytes(flac.clone(), "flac"), SIN_BUSQUEDA);
+    let casos = [
+        ("ID3v1", vec![id3v1("Uno")]),
+        ("APEv2", vec![apev2_con_titulo("Dos", false)]),
+        ("APEv2 con cabecera", vec![apev2_con_titulo("Tres", true)]),
+        ("APEv2 + ID3v1", vec![apev2_con_titulo("Cuatro", true), id3v1("Cuatro")]),
+    ];
+    for (nombre, etiquetas) in casos {
+        let mut bytes = flac.clone();
+        bytes.extend(etiquetas.concat());
+        // También con un ID3v2 delante (13 bytes: la cabecera y 3 de relleno)
+        let con_id3v2 = [&b"ID3\x04\0\0\0\0\0\x03\0\0\0"[..], &bytes].concat();
+        for bytes in [bytes, con_id3v2] {
+            let c = correr(&mut abrir_bytes(bytes.clone(), "flac"), SIN_BUSQUEDA);
+            assert_eq!((c.frames(), &c.fin), (441_000, &FinNormal), "{nombre}");
+            assert!(c.salida == limpio.salida, "{nombre}: el mismo audio");
+            let c = correr(&mut abrir_bytes(bytes, "flac"), 9_950);
+            assert_eq!((c.frames(), &c.fin), (2_205, &FinNormal), "{nombre}: tras buscar");
+        }
+    }
+}

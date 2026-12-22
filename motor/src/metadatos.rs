@@ -224,6 +224,41 @@ pub fn apev2<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, ItemApe)
     None
 }
 
+/// Dónde acaba el archivo sin las etiquetas que otros programas agregan al final: ID3v1 (128 bytes)
+/// y APEv2 (con o sin cabecera), en cualquier orden. None = no trae.
+pub fn fin_sin_etiquetas<R: Read + Seek + ?Sized>(f: &mut R) -> std::io::Result<Option<u64>> {
+    let largo = f.seek(SeekFrom::End(0))?;
+    let mut fin = largo;
+    for _ in 0..4 {
+        let antes = fin;
+        if fin >= 128 {
+            let mut tag = [0u8; 3];
+            f.seek(SeekFrom::Start(fin - 128))?;
+            f.read_exact(&mut tag)?;
+            if &tag == b"TAG" {
+                fin -= 128;
+            }
+        }
+        if fin >= 32 {
+            let mut pie = [0u8; 32];
+            f.seek(SeekFrom::Start(fin - 32))?;
+            f.read_exact(&mut pie)?;
+            if &pie[..8] == b"APETAGEX" {
+                // Ítems + pie; la cabecera (bit 31 de las banderas) no se cuenta en el tamaño
+                let tamano = u32::from_le_bytes([pie[12], pie[13], pie[14], pie[15]]) as u64;
+                let cabecera = if pie[23] & 0x80 != 0 { 32 } else { 0 };
+                if tamano >= 32 && tamano + cabecera <= fin {
+                    fin -= tamano + cabecera;
+                }
+            }
+        }
+        if fin == antes {
+            break;
+        }
+    }
+    Ok((fin < largo).then_some(fin))
+}
+
 /// «3/12» → 3
 fn numero(s: &str) -> Option<u32> {
     s.split('/').next()?.trim().parse().ok()
