@@ -1498,3 +1498,37 @@ fn cortado_y_buscar_mas_alla_dice_donde_acaban_los_datos() {
         }
     }
 }
+
+/// Si el almacenamiento se pierde a media canción (una tarjeta que se desconecta), es un error de lectura,
+/// no un archivo incompleto: DSD, APE y WavPack como los demás. Lo leído antes suena
+#[test]
+fn perder_el_almacenamiento_es_un_error_de_lectura() {
+    struct SePierde(std::io::Cursor<Vec<u8>>, std::sync::Arc<AtomicBool>);
+    impl std::io::Read for SePierde {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            // Ya abierto, el último tercio no se puede leer
+            let quedan = (self.0.get_ref().len() as u64 * 2 / 3).saturating_sub(self.0.position()) as usize;
+            if !self.1.load(std::sync::atomic::Ordering::Relaxed) { return self.0.read(b); }
+            if quedan == 0 { return Err(std::io::Error::other("tarjeta fuera")); }
+            let n = b.len().min(quedan);
+            self.0.read(&mut b[..n])
+        }
+    }
+    impl std::io::Seek for SePierde {
+        fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+    }
+    impl symphonia::core::io::MediaSource for SePierde {
+        fn is_seekable(&self) -> bool { true }
+        fn byte_len(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+    }
+    use crate::dsd::pruebas as dsd;
+    let s = dsd::senal(2_822_400, 1.0, [1_000.0, 300.0], 0.3);
+    for (ext, bytes) in [("dsf", dsd::dsf(2_822_400, &s)), ("dff", dsd::dff(2_822_400, &s)), ("ape", ape_de_bloques(4).0), ("wv", bytes_de("wavpack24.wv"))] {
+        let fuera = std::sync::Arc::new(AtomicBool::new(false));
+        let mut a = decodificador::abrir(Box::new(SePierde(std::io::Cursor::new(bytes), fuera.clone())), ext).unwrap();
+        fuera.store(true, std::sync::atomic::Ordering::Relaxed);
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert!(matches!(c.fin, decodificador::FinDecodificacion::ErrorLectura(_)), "{ext}: {:?}", c.fin);
+        assert!(c.frames() > 0 && (c.frames() as u64) < a.info.duracion_frames.unwrap(), "{ext}: {} frames", c.frames());
+    }
+}

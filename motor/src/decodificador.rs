@@ -1417,6 +1417,11 @@ fn decodificar_propio(
                 };
             }
             Err(e) => {
+                if fuente.error_de_lectura() {
+                    // Si ya había salido todo, no se perdió nada
+                    let completa = declarados.is_some_and(|d| abierto.posicion >= d);
+                    return if completa { FinDecodificacion::FinNormal } else { FinDecodificacion::ErrorLectura(e) };
+                }
                 // Dañado, pero se puede seguir con el que va detrás: su sitio va en silencio
                 if let Some(frames) = fuente.saltar_danado() {
                     metricas.paquetes_danados.fetch_add(1, Relaxed);

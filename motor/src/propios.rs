@@ -30,6 +30,10 @@ pub trait FuentePropia: Send {
     fn fin_real(&self) -> Option<u64> {
         None
     }
+    /// El último error de `siguiente` fue del almacenamiento (se desconectó, no se pudo leer) y no de los datos
+    fn error_de_lectura(&self) -> bool {
+        false
+    }
     /// Tras un error de `siguiente`: los frames del bloque dañado, si la fuente puede seguir con el que va
     /// detrás (APE: cada bloque se decodifica solo). None = no hay más que leer
     fn saltar_danado(&mut self) -> Option<u64> {
@@ -153,6 +157,7 @@ struct Ape {
     danado: Option<u32>,
     danados_seguidos: u32,
     alguno_bien: bool,
+    fallo_lectura: bool,
 }
 
 impl Ape {
@@ -183,7 +188,7 @@ impl Ape {
         };
         let bytes = (i.bytes_per_sample as usize).max(1);
         Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize,
-            danado: None, danados_seguidos: 0, alguno_bien: false }), desc))
+            danado: None, danados_seguidos: 0, alguno_bien: false, fallo_lectura: false }), desc))
     }
 }
 
@@ -229,7 +234,8 @@ impl FuentePropia for Ape {
             Ok(datos) => datos,
             Err(e) => {
                 // Dañado (entero en el archivo) es distinto de cortado o ilegible
-                self.danado = (!matches!(e, ape_decoder::ApeError::Io(_)) && self.fin_bloque(bloque) <= self.d.file_info().file_bytes)
+                self.fallo_lectura = matches!(e, ape_decoder::ApeError::Io(_));
+                self.danado = (!self.fallo_lectura && self.fin_bloque(bloque) <= self.d.file_info().file_bytes)
                     .then_some(bloque);
                 return Err(e.to_string());
             }
@@ -253,6 +259,10 @@ impl FuentePropia for Ape {
 
     fn truncada(&self) -> bool {
         self.fin_real().is_some()
+    }
+
+    fn error_de_lectura(&self) -> bool {
+        self.fallo_lectura
     }
 
     /// Hasta el último bloque que está entero en el archivo
@@ -324,6 +334,8 @@ const MODE_FLOAT: c_int = 0x8;
 struct EstadoLector {
     fuente: Box<dyn MediaSource>,
     devuelto: Option<u8>,
+    /// Lo que dijo el almacenamiento si una lectura falló (libwavpack solo ve que faltan datos)
+    fallo: Option<String>,
 }
 
 unsafe fn estado<'a>(id: *mut c_void) -> &'a mut EstadoLector {
@@ -346,7 +358,10 @@ unsafe extern "C" fn wv_leer(id: *mut c_void, datos: *mut c_void, cuantos: i32) 
             Ok(0) => break,
             Ok(k) => n += k,
             Err(ref x) if x.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(x) => {
+                e.fallo = Some(x.to_string());
+                break;
+            }
         }
     }
     n as i32
@@ -433,7 +448,7 @@ impl WavPack {
             set_pos_rel: wv_ir_relativo, push_back_byte: wv_devolver, get_length: wv_largo,
             can_seek: wv_se_puede_buscar, truncate_here: wv_nada, close: wv_nada,
         });
-        let mut estado = Box::new(EstadoLector { fuente, devuelto: None });
+        let mut estado = Box::new(EstadoLector { fuente, devuelto: None, fallo: None });
         let mut error = [0 as c_char; 80];
         let ctx = unsafe {
             WavpackOpenFileInputEx64(&mut *lector, &mut *estado as *mut EstadoLector as *mut c_void,
@@ -484,6 +499,9 @@ impl FuentePropia for WavPack {
         let n = unsafe { WavpackUnpackSamples(self.ctx, self.bufer.as_mut_ptr(), pedidos) } as usize;
         if n == 0 {
             let error = unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned();
+            if let Some(fallo) = &self._estado.fallo {
+                return Err(fallo.clone());
+            }
             return if error.is_empty() { Ok(false) } else { Err(error) };
         }
         let datos = &self.bufer[..n * self.canales];
@@ -501,6 +519,10 @@ impl FuentePropia for WavPack {
         } else {
             Err(unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned())
         }
+    }
+
+    fn error_de_lectura(&self) -> bool {
+        self._estado.fallo.is_some()
     }
 }
 
