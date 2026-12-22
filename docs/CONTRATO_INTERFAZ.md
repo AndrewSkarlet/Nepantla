@@ -1210,20 +1210,20 @@ mezcla va el limitador y, a 16 bits, el dither; los dos salen al terminar si la 
 # Motor 0.23.0 — Velocidad y tono
 
 Con Signalsmith Stretch 1.3.2 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
-etapa **no existe**: la salida es la de siempre, bit a bit. Las filas de Ajustes son **temporales** (sección
-«Velocidad y tono (temporal)»).
+etapa **no existe**: la salida es la de siempre, bit a bit. Se usa desde el **reproductor**: menú de la canción →
+«Velocidad y tono» (`HojaVelocidadTono`); si hay algo puesto, el menú lo dice («1.25x · +2 semitonos»). Queda
+guardado aunque se cierre la app.
 
 ## Ajustes (`nepantla_ajustes`)
 
-| Fila | Clave | Por defecto | Rango |
+| Control | Clave | Por defecto | Rango |
 |---|---|---|---|
 | Velocidad | `velocidad` | `1.0` | 0.5 a 2 (suena mejor entre 0.75 y 1.5) |
 | Tono | `tono_semitonos` | `0` | −12 a 12 semitonos |
 | Mantener el tono | `mantener_tono` | `true` | `false`: el tono sigue a la velocidad, como un disco |
 
-Todo pasa por `AjustesAudio.cambiarTempo(AjusteTempo(...))`. Para conectar la hoja «Velocidad y tono» del
-reproductor basta quitar su `bloqueado`: ya usa `setPlaybackParameters`, que ahora funciona
-(`COMMAND_SET_SPEED_AND_PITCH`, `handleSetPlaybackParameters`).
+Todo pasa por `AjustesAudio.cambiarTempo(AjusteTempo(...))`. Otros controles pueden usar `setPlaybackParameters`
+de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
 
 ## Lo que ve la interfaz
 
@@ -1235,8 +1235,8 @@ reproductor basta quitar su `bloqueado`: ya usa `setPlaybackParameters`, que aho
 
 ## Reglas
 
-- **En vivo**: cambia sin cortes, con rampa. Tarda lo que haya en el búfer (1 s); mientras el control está a la
-  vista, 0.2 s (0.4 con APE y DSD), con el mismo aviso de la pantalla del EQ: `pantallaEcualizador(true)` cada
+- **En vivo**: cambia sin cortes, con rampa. Tarda lo que haya en el búfer (1 s); mientras la hoja está
+  abierta, 0.2 s (0.4 con APE y DSD), con el mismo aviso de la pantalla del EQ: `pantallaEcualizador(true)` cada
   10 s y `false` al salir.
 - **Orden**: después del remuestreo y antes del ecualizador, así el EQ actúa sobre lo que se oye. Va el
   limitador y, a 16 bits, el dither.

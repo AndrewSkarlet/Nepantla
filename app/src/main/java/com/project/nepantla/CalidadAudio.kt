@@ -268,7 +268,7 @@ object AjustesAudio {
 
     fun aplicarCrossfade() = MotorNepantla.crossfade(crossfadeMs, crossfadeLineal)
 
-    // ----- TEMPORAL (0.23.0): velocidad y tono, para probarlos en el teléfono (Andrew los rediseña) -----
+    // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
         private set
     // Lo que rige ahora (con BitPerfect, normal)
@@ -509,7 +509,7 @@ object AjustesAudio {
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
     const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
     const val CLAVE_BITPERFECT_PRUEBA = "bitperfect_prueba"
-    // TEMPORAL (0.23.0): velocidad y tono
+    // Velocidad y tono (0.23.0)
     const val CLAVE_VELOCIDAD = "velocidad"
     const val CLAVE_SEMITONOS = "tono_semitonos"
     const val CLAVE_MANTENER_TONO = "mantener_tono"

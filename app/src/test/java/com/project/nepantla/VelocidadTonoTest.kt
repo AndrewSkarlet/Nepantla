@@ -43,6 +43,16 @@ class VelocidadTonoTest {
     }
 
     @Test
+    fun elMenuDiceLoQueHayPuesto() {
+        assertEquals("normal: sin subtítulo", null, textoResumenTempo(AjusteTempo()))
+        assertEquals("1.25x", textoResumenTempo(AjusteTempo(1.25f)))
+        assertEquals("−3 semitonos", textoResumenTempo(AjusteTempo(semitonos = -3f)))
+        assertEquals("0.75x · +1 semitono", textoResumenTempo(AjusteTempo(0.75f, 1f)))
+        assertEquals("con BitPerfect no rige nada", null, textoResumenTempo(tempoVigente(AjusteTempo(1.25f), bitPerfect = true)))
+        assertEquals(listOf("+2", "−3", "0", "+0.5"), listOf(2f, -3f, 0f, 0.5f).map(::textoTono))
+    }
+
+    @Test
     fun textos() {
         assertEquals("Normal", textoSemitonos(0f))
         assertEquals("+1 semitono", textoSemitonos(1f))

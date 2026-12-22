@@ -77,7 +77,7 @@ class OrigenColaTest {
         reproducirSiguienteDesde = { l, p -> registro += "siguiente ${l.size} $p" },
         agregarAFilaDesde = { l, p -> registro += "fila ${l.size} $p" },
         cerrar = {}, alternarAleatorio = {}, cambiarRepeticion = {}, pausar = {}, saltarA = {},
-        moverEnCola = { _, _ -> }, fijarVelocidadTono = { _, _ -> }
+        moverEnCola = { _, _ -> }
     )
 
     @Test

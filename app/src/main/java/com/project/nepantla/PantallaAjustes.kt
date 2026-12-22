@@ -326,49 +326,6 @@ private fun AjustesSonido() {
         }
     }
 
-    // ----- TEMPORAL (0.23.0): velocidad y tono, para probarlos en el teléfono (Andrew los rediseña) -----
-    // Mientras se ven, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en 1 s
-    // (el mismo aviso que la pantalla del ecualizador; vale 30 s)
-    LaunchedEffect(Unit) { while (true) { MotorNepantla.pantallaEcualizador(true); kotlinx.coroutines.delay(10_000) } }
-    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
-    SeccionDeFilas("Velocidad y tono (temporal)") {
-        val t = AjustesAudio.tempoPedido
-        fila("velocidad") {
-            FilaControl("Velocidad", "Sin cambiar el tono. Entre 0.75× y 1.5× es donde mejor suena") {
-                Text(textoVelocidad(t.velocidad), style = MaterialTheme.typography.labelLarge)
-                Slider(
-                    value = t.velocidad,
-                    onValueChange = { val v = Math.round(it * 20) / 20f; if (v != t.velocidad) AjustesAudio.cambiarTempo(t.copy(velocidad = v)) },
-                    valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
-                    steps = 29 // de 0.05 en 0.05
-                )
-            }
-        }
-        fila("tono") {
-            FilaControl("Tono", "Sin cambiar la velocidad") {
-                Text(textoSemitonos(t.semitonos), style = MaterialTheme.typography.labelLarge)
-                Slider(
-                    value = t.semitonos,
-                    onValueChange = { val s = Math.round(it).toFloat(); if (s != t.semitonos) AjustesAudio.cambiarTempo(t.copy(semitonos = s)) },
-                    valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
-                    steps = 2 * SEMITONOS_MAXIMO - 1
-                )
-            }
-        }
-        fila("mantener_tono") {
-            FilaInterruptor("Mantener el tono", "Apagado, el tono sube y baja con la velocidad, como un disco", t.mantenerTono) {
-                AjustesAudio.cambiarTempo(t.copy(mantenerTono = it))
-            }
-        }
-        if (!t.neutro) fila("tempo_normal") {
-            FilaAjuste(
-                "Volver a lo normal",
-                if (AjustesAudio.bitPerfectPrueba) "Con BitPerfect no se aplican" else "La música vuelve a salir sin tocar",
-                icono = R.drawable.ic_restablecer, onClick = { AjustesAudio.cambiarTempo(AjusteTempo()) }
-            )
-        }
-    }
-
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     SeccionDeFilas("Margen y limitador") {
         fila("margen") {

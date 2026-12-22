@@ -23,7 +23,7 @@ import com.google.common.util.concurrent.ListenableFuture
 //
 // Implementa la interfaz Player de Media3 sobre el motor en Rust, para que la
 // sesión, la notificación, la pantalla de bloqueo y la app funcionen con él.
-// Velocidad y tono (0.23.0): los hace Core; se piden con setPlaybackParameters o desde Ajustes.
+// Velocidad y tono (0.23.0): los hace Core; se piden desde el reproductor (AjustesAudio) o con setPlaybackParameters.
 //
 // Gapless: mientras suena una canción, el motor prepara la siguiente en segundo
 // plano y la encadena en la MISMA salida, sin cerrarla. Cada pista lleva un token;

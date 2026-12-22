@@ -1,6 +1,5 @@
 package com.project.nepantla
 
-import androidx.media3.common.PlaybackParameters
 import androidx.activity.SystemBarStyle
 import android.content.ComponentName
 import android.os.Bundle
@@ -98,11 +97,6 @@ class MainActivity : ComponentActivity() {
             }
         },
         moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
-        fijarVelocidadTono = { v, t ->
-            controller?.setPlaybackParameters(PlaybackParameters(v, t))
-            estado.velocidad = v
-            estado.tono = t
-        },
         cambiarRepeticion = {
             controller?.let {
                 it.repeatMode = when (it.repeatMode) {

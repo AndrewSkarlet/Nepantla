@@ -41,6 +41,14 @@ fun tempoDeMedia3(velocidad: Float, factorTono: Float): AjusteTempo =
 fun planConTempo(plan: ReglaSalida.Plan, tempo: AjusteTempo): ReglaSalida.Plan =
     if (tempo.neutro) plan else plan.copy(frecuenciaPista = false, bitsPista = false)
 
+// «+2», «−3», «0»
+fun textoTono(s: Float): String = if (s == 0f) "0" else textoSemitonos(s).substringBefore(' ')
+
+// Para el menú del reproductor: «1.25x · +2 semitonos»; null = normal
+fun textoResumenTempo(a: AjusteTempo): String? =
+    listOfNotNull(textoVelocidad(a.velocidad).takeIf { a.velocidad != 1f }, textoSemitonos(a.semitonos).takeIf { a.semitonos != 0f })
+        .joinToString(" · ").ifEmpty { null }
+
 fun textoSemitonos(s: Float): String {
     val n = if (s == s.toInt().toFloat()) "${kotlin.math.abs(s.toInt())}" else String.format(java.util.Locale.US, "%.1f", kotlin.math.abs(s))
     return when {
