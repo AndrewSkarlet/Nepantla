@@ -178,6 +178,10 @@ pub struct Abierto {
     pub largo: Option<u64>,
     /// Opus en Matroska: el retardo exacto (sus marcas lo llevan redondeado al ms)
     retardo_opus: Option<u64>,
+    /// La que dio la app, para reabrir el lector
+    extension: String,
+    /// El lector llegó al final del archivo
+    al_final: bool,
 }
 
 #[derive(Default)]
@@ -384,7 +388,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, origen, largo,
+        retardo_codificador, relleno_codificador, origen, largo, extension: extension.to_string(), al_final: false,
         retardo_opus: retardo_opus.filter(|_| contenedor == "matroska"),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -453,7 +457,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, extension: String::new(), al_final: false,
     })
 }
 
@@ -1012,6 +1016,58 @@ fn recortar_inicio(recortar: &mut u64, frames: u64, tras_buscar: bool, metricas:
     quitar
 }
 
+/// Contenedores en los que Symphonia no sabe volver atrás cuando su lector ya llegó al final: o la búsqueda
+/// falla, o no llega más audio. Pasa en los últimos segundos de una canción, con todo ya decodificado
+const NO_VUELVEN_DEL_FINAL: [&str; 3] = ["isomp4", "caf", "matroska"];
+
+/// Vuelve a abrir el contenedor sobre el mismo archivo, desde el principio. El decodificador sigue siendo
+/// el mismo
+fn reabrir(formato: &mut Box<dyn FormatReader + 'static>, extension: &str) -> Result<(), String> {
+    let mut flujo = std::mem::replace(formato, Box::new(SinLector::default())).into_inner();
+    flujo.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    let mut pista = Hint::new();
+    if !extension.is_empty() {
+        pista.with_extension(extension);
+    }
+    *formato = symphonia::default::get_probe()
+        .probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Ocupa el lugar del lector mientras se reabre (y si no se pudo): no tiene nada
+#[derive(Default)]
+struct SinLector {
+    info: symphonia::core::formats::MediaInfo,
+    metadatos: symphonia::core::meta::MetadataLog,
+}
+
+impl FormatReader for SinLector {
+    fn format_info(&self) -> &symphonia::core::formats::FormatInfo {
+        static NINGUNO: symphonia::core::formats::FormatInfo = symphonia::core::formats::FormatInfo {
+            format: symphonia::core::formats::FORMAT_ID_NULL, short_name: "", long_name: "",
+        };
+        &NINGUNO
+    }
+    fn media_info(&self) -> &symphonia::core::formats::MediaInfo {
+        &self.info
+    }
+    fn metadata(&mut self) -> symphonia::core::meta::Metadata<'_> {
+        self.metadatos.metadata()
+    }
+    fn seek(&mut self, _modo: SeekMode, _a: SeekTo) -> Result<symphonia::core::formats::SeekedTo, ErrorSym> {
+        Err(ErrorSym::SeekError(SeekErrorKind::Unseekable))
+    }
+    fn tracks(&self) -> &[symphonia::core::formats::Track] {
+        &[]
+    }
+    fn next_packet(&mut self) -> Result<Option<symphonia::core::packet::Packet>, ErrorSym> {
+        Ok(None)
+    }
+    fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s> where Self: 's {
+        MediaSourceStream::new(Box::new(std::io::Cursor::new(Vec::new())), Default::default())
+    }
+}
+
 /// A dónde se vuelve si una búsqueda falla: a lo que se oía, o donde va el decodificador si no se sabe
 fn donde_se_oia(oida: &Option<Arc<AtomicU64>>, en_decodificador: u64) -> u64 {
     oida.as_ref().map_or(en_decodificador, |o| o.load(Relaxed).min(en_decodificador))
@@ -1179,7 +1235,28 @@ fn decodificar_en_linea(
             abierto.esperado = None;
             abierto.marcas_dudosas = !marcas_exactas(abierto.base_tiempo, frecuencia);
             abierto.marca = None;
-            match buscar_symphonia(formato, abierto.pista, objetivo, abierto.base_tiempo, frecuencia, abierto.origen) {
+            let (pista, base, origen) = (abierto.pista, abierto.base_tiempo, abierto.origen);
+            let mut intento = |formato: &mut Box<dyn FormatReader + 'static>| buscar_symphonia(formato, pista, objetivo, base, frecuencia, origen);
+            // Con el lector en el final, MP4 da por buena la búsqueda y no entrega nada: se reabre antes
+            let mut reabierto = false;
+            if std::mem::take(&mut abierto.al_final) && NO_VUELVEN_DEL_FINAL.contains(&formato.format_info().short_name) {
+                reabierto = true;
+                if let Err(e) = reabrir(formato, &abierto.extension) {
+                    return FinDecodificacion::ErrorLectura(e);
+                }
+            }
+            let mut resultado = intento(formato);
+            // Falló, o cayó después de lo pedido (un Matroska sin índice no puede volver atrás): desde el
+            // principio del archivo. Si es más allá del final no hay nada que buscar
+            let tarde = resultado.as_ref().is_ok_and(|(_, req, act)| *act > *req + frecuencia / 10);
+            let antes_del_final = abierto.info.duracion_ms.is_none_or(|ms| objetivo < ms);
+            if (tarde || resultado.is_err() && antes_del_final) && !reabierto && NO_VUELVEN_DEL_FINAL.contains(&formato.format_info().short_name) {
+                if let Err(e) = reabrir(formato, &abierto.extension) {
+                    return FinDecodificacion::ErrorLectura(e);
+                }
+                resultado = intento(formato);
+            }
+            match resultado {
                 Ok((s, req, act)) => {
                     decodificador.reset();
                     sin_audio_tras_buscar = true;
@@ -1265,6 +1342,7 @@ fn decodificar_en_linea(
             Ok(Some(p)) => p,
             // 0.6: el final normal del archivo es Ok(None)
             Ok(None) => {
+                abierto.al_final = true;
                 if sin_audio_tras_buscar && abierto.info.duracion_frames.is_some_and(|d| abierto.posicion < d) {
                     abierto.posicion = fin_de_los_datos(formato, decodificador, abierto.pista, abierto.base_tiempo, frecuencia, abierto.posicion);
                 }
@@ -1288,6 +1366,7 @@ fn decodificar_en_linea(
             // 0.6: un fin de archivo inesperado es un archivo cortado... si falta algo. Un MKA o WebM
             // escrito de corrido (sin índice ni tamaños) también termina así con todo su audio
             Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
+                abierto.al_final = true;
                 if sin_audio_tras_buscar && abierto.info.duracion_frames.is_some_and(|d| abierto.posicion < d) {
                     abierto.posicion = fin_de_los_datos(formato, decodificador, abierto.pista, abierto.base_tiempo, frecuencia, abierto.posicion);
                 }

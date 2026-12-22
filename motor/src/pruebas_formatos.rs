@@ -914,7 +914,10 @@ impl Corrida {
 fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
     let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(buscar));
     let (mut salida, mut canales, mut ms_busqueda, mut avisos) = (Vec::new(), 0, None, Vec::new());
-    let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
+    // Si el archivo se acaba antes de atender la búsqueda (uno muy corto), queda pendiente y se vuelve a
+    // decodificar, como hace la sesión
+    let fin = loop {
+        let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
         match e {
             Entrega::Audio(x, c) => { canales = c; salida.extend_from_slice(x); }
             Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
@@ -922,6 +925,10 @@ fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
         }
         true
     }, |c, _, t| avisos.push((c, t)));
+        if buscar.load(std::sync::atomic::Ordering::Relaxed) == SIN_BUSQUEDA {
+            break fin;
+        }
+    };
     Corrida { salida, canales, ms: ms_busqueda, fin, avisos, posicion: a.posicion, danados: m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed) }
 }
 
@@ -1588,4 +1595,36 @@ fn gapless_exacto_en_aac_de_mp4_y_opus_de_matroska() {
             assert!(b.frames().abs_diff(hz - hz * ms as usize / 1000) <= margen, "{nombre} a {ms}: {} frames", b.frames());
         }
     }
+}
+/// Buscar cuando el decodificador ya leyó todo el archivo (los últimos segundos de una canción: va por
+/// delante) da lo mismo que recién abierto. En M4A no llegaba más audio, y en CAF y Matroska fallaba
+#[test]
+fn buscar_con_todo_decodificado_da_lo_mismo_que_recien_abierto() {
+    for nombre in ["flac10s.flac", "wavpack16.wv", "ape16.ape", "fuente16.wav", "adpcm_ima.wav", "aiff16.aiff", "alac16.m4a", "alac16.caf", "aac_lc.m4a",
+        "fragmentado.m4a", "aac_lc.aac", "vbr_sin_xing_fuerte.mp3", "vorbis6s.ogg", "opus6s.opus", "opus.mka", "flac12s.mka", "flac10s_mkvmerge.mka",
+        "aac_mkvmerge.mka", "opus_mkvmerge.webm", "opus_sin_cues.webm", "flac_sin_cues.mka", "pcm44.mka"] {
+        let mut a = abrir(nombre);
+        let entero = correr(&mut a, SIN_BUSQUEDA);
+        for ms in [300, 0, 100] {
+            let bien = correr(&mut abrir(nombre), ms);
+            let c = correr(&mut a, ms);
+            assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "{nombre} a {ms}: {:?}", c.avisos);
+            assert_eq!((c.frames(), c.posicion, c.ms, &c.fin), (bien.frames(), bien.posicion, bien.ms, &bien.fin), "{nombre} a {ms}");
+            assert!(c.frames() > entero.frames() / 2, "{nombre} a {ms}: {} frames", c.frames());
+        }
+    }
+}
+
+/// Un Matroska sin índice solo sabe buscar hacia adelante: para volver atrás se reabre. Antes sonaba lo
+/// de después como si fuera lo pedido
+#[test]
+fn matroska_sin_indice_puede_volver_atras() {
+    let entero = correr(&mut abrir("flac_sin_cues.mka"), SIN_BUSQUEDA);
+    // Se decodifican 0,5 s y se pide volver a 0,1 s
+    let mut a = abrir("flac_sin_cues.mka");
+    decodificador::predecodificar(&mut a, 22_050, &AtomicBool::new(false), || true);
+    a.preludio = None;
+    let c = correr(&mut a, 100);
+    assert_eq!((c.ms, c.frames()), (Some(100), 44_100 - 4_410));
+    assert!(c.salida[..] == entero.salida[4_410 * entero.canales..]);
 }
