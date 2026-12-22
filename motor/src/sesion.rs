@@ -1108,7 +1108,6 @@ impl Sesion {
         let (origen, remuestreo, salida) = self
             .con_datos(|d| (d.origen.clone(), d.remuestreo.clone(), d.salida.clone()))
             .unwrap_or_default();
-        let formato_muestra = origen.as_ref().and_then(|o| o.formato_muestra.clone());
         json!({
             // Todo el procesado de Core es f64; la excepción (SoXR por debajo de Muy alta) va en el remuestreo
             "proceso_bits": 64,
@@ -1117,8 +1116,8 @@ impl Sesion {
                 "bits": o.bits,
                 "frecuencia": o.frecuencia,
                 "codec": o.codec,
-                // Sin formato declarado: un códec con pérdida, que entrega float de 32 bits
-                "codec_float32": formato_muestra.is_none(),
+                // Un códec con pérdida, que entrega float de 32 bits
+                "codec_float32": o.codec.as_deref().is_some_and(decodificador::codec_con_perdida),
             })),
             "remuestreo": remuestreo.as_ref().map(|r| json!({
                 "estado": r.estado,

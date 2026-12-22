@@ -373,6 +373,32 @@ fn dsd_cortado_a_la_mitad_entrega_la_mitad_y_avisa() {
     }
 }
 
+/// Buscar más allá de donde acaban los datos de un DSD cortado: el informe dice hasta dónde hay
+/// audio (5 s), no la posición pedida (8 s). También con el DSD ligero
+#[test]
+fn dsd_cortado_buscar_mas_alla_dice_donde_acaban_los_datos() {
+    let f = 2_822_400usize;
+    let bits = vec![(0..f * 10).map(|i| 0x69u8 >> (7 - i % 8) & 1 == 1).collect::<Vec<bool>>(); 2];
+    for (bytes, ext, cabecera, grupo) in [(crate::dsd::pruebas::dsf(f as u32, &bits), "dsf", 92, 4096), (crate::dsd::pruebas::dff(f as u32, &bits), "dff", 0, 1)] {
+        // DSF: hasta el último grupo de bloques completo antes de 5 s; DFF: 5 s (menos lo que ocupa la cabecera)
+        let por_canal = f * 5 / 8 / grupo * grupo;
+        let cortado = bytes[..cabecera + por_canal * 2].to_vec();
+        for (ligero, por_segundo) in [(false, 352_800u64), (true, 176_400)] {
+            let o = crate::dsd::OpcionesDsd { ligero, ..Default::default() };
+            // Dentro de lo que hay, justo después y mucho después
+            for ms in [2_000, 5_001, 8_000] {
+                let mut a = decodificador::abrir_con(lector(cortado.clone()), ext, o).unwrap();
+                let c = correr(&mut a, ms);
+                let decodificador::FinDecodificacion::ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{ext} a {ms}: {:?}", c.fin) };
+                assert_eq!(esperados, por_segundo * 10, "{ext}");
+                let segundos = obtenidos as f64 / por_segundo as f64;
+                assert!((4.98..=5.0).contains(&segundos), "{ext} ligero={ligero} a {ms} ms: el informe dice {segundos} s");
+                assert_eq!(c.frames() as u64, obtenidos.saturating_sub(por_segundo * ms / 1000), "{ext} a {ms}");
+            }
+        }
+    }
+}
+
 /// El corte usa el silencio del formato: lo que se entrega antes del corte es idéntico a lo que
 /// se entrega del archivo completo (salvo la cola de los filtros, que se vacía con silencio)
 #[test]
@@ -860,4 +886,326 @@ fn dsd_modulador_estable_a_nivel_alto() {
     assert!(desde + largo <= y.len());
     let nivel = 20.0 * (componente(&y, 352_800.0, 1_000.0, desde, largo) / 0.4).log10();
     assert!(nivel.abs() < 0.001, "nivel tras la sobrecarga {nivel:+.5} dB");
+}
+
+// ---------- 0.21.0: búsquedas que fallan, etiquetas al final, daños y contenedores sin índice ----------
+
+/// Lo que salió de una pista: muestras después de la última búsqueda, cómo terminó y sus avisos
+struct Corrida {
+    salida: Vec<f64>,
+    canales: usize,
+    ms: Option<u64>,
+    fin: decodificador::FinDecodificacion,
+    avisos: Vec<(&'static str, String)>,
+    posicion: u64,
+    danados: u64,
+}
+
+impl Corrida {
+    fn frames(&self) -> usize {
+        self.salida.len() / self.canales.max(1)
+    }
+    fn avisos_de(&self, codigo: &str) -> Vec<&str> {
+        self.avisos.iter().filter(|(c, _)| *c == codigo).map(|(_, t)| t.as_str()).collect()
+    }
+}
+
+/// Decodifica con la búsqueda pedida (SIN_BUSQUEDA = ninguna), como la sesión
+fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(buscar));
+    let (mut salida, mut canales, mut ms_busqueda, mut avisos) = (Vec::new(), 0, None, Vec::new());
+    let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
+        match e {
+            Entrega::Audio(x, c) => { canales = c; salida.extend_from_slice(x); }
+            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Convertido(_) => {}
+        }
+        true
+    }, |c, _, t| avisos.push((c, t)));
+    Corrida { salida, canales, ms: ms_busqueda, fin, avisos, posicion: a.posicion, danados: m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed) }
+}
+
+fn bytes_de(nombre: &str) -> Vec<u8> {
+    std::fs::read(ruta(nombre)).unwrap_or_else(|e| panic!("falta {nombre}: {e}"))
+}
+
+/// Buscar más allá del final (o justo en él, como al arrastrar la barra hasta el tope): la marca de
+/// la búsqueda llega siempre y la pista termina limpia. Antes solo quedaba BUSQUEDA_FALLIDA, la
+/// sesión esperaba una marca que no llegaba y la pista seguía en silencio hasta el final.
+#[test]
+fn buscar_mas_alla_del_final_termina_la_pista() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, pedidos, final_ms) in [
+        ("flac10s.flac", [10_000, 12_000], Some(10_000)),
+        ("wavpack16.wv", [1_000, 99_000], Some(1_000)),
+        ("fuente16.wav", [9_000, 99_000], Some(1_000)),
+        ("alac16.m4a", [9_000, 99_000], Some(1_000)),
+        ("vorbis6s.ogg", [6_000, 99_000], Some(6_000)),
+        ("aac_lc.aac", [9_000, 99_000], None),
+        ("corto.mp3", [9_000, 99_000], None), // no declara duración
+        ("flac48.mka", [9_000, 99_000], None),
+    ] {
+        for ms in pedidos {
+            let c = correr(&mut abrir(nombre), ms);
+            assert!(c.ms.is_some(), "{nombre} a {ms} ms: la marca de la búsqueda no llegó");
+            if final_ms.is_some() {
+                assert_eq!(c.ms, final_ms, "{nombre} a {ms} ms: queda en el final");
+            }
+            assert_eq!(c.fin, FinNormal, "{nombre} a {ms} ms");
+            assert_eq!(c.frames(), 0, "{nombre} a {ms} ms: no hay nada después del final");
+        }
+    }
+}
+
+/// Un archivo cortado no llega a la posición pedida aunque la duración declarada la incluya: la
+/// pista sigue donde iba (aquí, el principio), suena hasta el corte y avisa con lo que faltó
+#[test]
+fn buscar_despues_del_corte_sigue_donde_iba() {
+    let bytes = bytes_de("flac10s.flac");
+    let mitad = bytes[..bytes.len() / 2].to_vec();
+    let sin_buscar = correr(&mut abrir_bytes(mitad.clone(), "flac"), SIN_BUSQUEDA);
+    assert!(sin_buscar.frames() > 200_000);
+    let c = correr(&mut abrir_bytes(mitad, "flac"), 8_000);
+    assert_eq!(c.avisos_de("BUSQUEDA_FALLIDA").len(), 1);
+    assert_eq!(c.ms, Some(0));
+    assert_eq!(c.frames(), sin_buscar.frames());
+    assert_eq!(c.fin, sin_buscar.fin);
+}
+
+/// FLAC y ALAC son enteros de los bits que declaran, no «códec con pérdida»: con «seguir pista» la
+/// salida va en entero. Opus en Matroska, que trae BitDepth 16, es float como cualquier otro Opus
+#[test]
+fn flac_y_alac_son_enteros_y_opus_en_matroska_es_float() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    let plan = crate::salida::plan::PlanSalida { bits_pista: true, ..Default::default() };
+    for (nombre, formato, bits, salida) in [
+        ("flac10s.flac", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("flac24.flac", Some("ENTERO_24"), Some(24), FORMATO_I32),
+        ("alac16.m4a", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("alac24.m4a", Some("ENTERO_24"), Some(24), FORMATO_I32),
+        ("alac16.caf", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("flac48.mka", Some("ENTERO_16"), Some(16), FORMATO_I16),
+        ("fuente24.wav", Some("ENTERO_24"), Some(24), FORMATO_I32),
+        ("opus.mka", None, None, FORMATO_FLOTANTE),
+        ("opus.opus", None, None, FORMATO_FLOTANTE),
+        ("vorbis.ogg", None, None, FORMATO_FLOTANTE),
+        ("aac_lc.m4a", None, None, FORMATO_FLOTANTE),
+        ("corto.mp3", None, None, FORMATO_FLOTANTE),
+    ] {
+        let i = abrir(nombre).info;
+        assert_eq!((i.formato_muestra.as_deref(), i.bits), (formato, bits), "{nombre}");
+        assert_eq!(plan.formato_para(i.formato_muestra.as_deref()), salida, "{nombre}");
+        let perdida = decodificador::codec_con_perdida(i.codec.as_deref().unwrap());
+        assert_eq!(perdida, formato.is_none(), "{nombre}: {:?}", i.codec);
+    }
+}
+
+fn id3v1(titulo: &str) -> Vec<u8> {
+    let mut v = b"TAG".to_vec();
+    v.extend_from_slice(titulo.as_bytes());
+    v.resize(128, 0);
+    v
+}
+
+/// APEv2 con un título; `cabecera`: con la cabecera opcional de 32 bytes
+fn apev2_con_titulo(titulo: &str, cabecera: bool) -> Vec<u8> {
+    let mut item = (titulo.len() as u32).to_le_bytes().to_vec();
+    item.extend_from_slice(&[0; 4]);
+    item.extend_from_slice(b"Title\0");
+    item.extend_from_slice(titulo.as_bytes());
+    let extremo = |es_cabecera: bool| {
+        let mut v = b"APETAGEX".to_vec();
+        v.extend_from_slice(&2000u32.to_le_bytes());
+        v.extend_from_slice(&(item.len() as u32 + 32).to_le_bytes());
+        v.extend_from_slice(&1u32.to_le_bytes());
+        let banderas = if cabecera { 1u32 << 31 } else { 0 } | if es_cabecera { 1 << 29 } else { 0 };
+        v.extend_from_slice(&banderas.to_le_bytes());
+        v.extend_from_slice(&[0; 8]);
+        v
+    };
+    let mut v = if cabecera { extremo(true) } else { Vec::new() };
+    v.extend_from_slice(&item);
+    v.extend_from_slice(&extremo(false));
+    v
+}
+
+/// Un FLAC con etiquetas de otros formatos al final entrega todo su audio, igual que sin ellas, y
+/// se busca igual (antes: el último bloque se perdía y salía ARCHIVO_INCOMPLETO)
+#[test]
+fn flac_con_etiquetas_al_final_entrega_todo() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let flac = bytes_de("flac10s.flac");
+    let limpio = correr(&mut abrir_bytes(flac.clone(), "flac"), SIN_BUSQUEDA);
+    let casos = [
+        ("ID3v1", vec![id3v1("Uno")]),
+        ("APEv2", vec![apev2_con_titulo("Dos", false)]),
+        ("APEv2 con cabecera", vec![apev2_con_titulo("Tres", true)]),
+        ("APEv2 + ID3v1", vec![apev2_con_titulo("Cuatro", true), id3v1("Cuatro")]),
+    ];
+    for (nombre, etiquetas) in casos {
+        let mut bytes = flac.clone();
+        bytes.extend(etiquetas.concat());
+        // También con un ID3v2 delante (13 bytes: la cabecera y 3 de relleno)
+        let con_id3v2 = [&b"ID3\x04\0\0\0\0\0\x03\0\0\0"[..], &bytes].concat();
+        for bytes in [bytes, con_id3v2] {
+            let c = correr(&mut abrir_bytes(bytes.clone(), "flac"), SIN_BUSQUEDA);
+            assert_eq!((c.frames(), &c.fin), (441_000, &FinNormal), "{nombre}");
+            assert!(c.salida == limpio.salida, "{nombre}: el mismo audio");
+            let c = correr(&mut abrir_bytes(bytes, "flac"), 9_950);
+            assert_eq!((c.frames(), &c.fin), (2_205, &FinNormal), "{nombre}: tras buscar");
+        }
+    }
+}
+
+/// 200 bytes dañados a la mitad de un FLAC: se avisa con lo que se perdió, ese tramo va en silencio y
+/// lo demás suena en su sitio, idéntico. Antes el bloque desaparecía sin aviso, lo que seguía se
+/// adelantaba y el final parecía un archivo incompleto
+#[test]
+fn flac_con_un_bloque_danado_avisa_y_conserva_la_posicion() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let flac = bytes_de("flac10s.flac");
+    let limpio = correr(&mut abrir_bytes(flac.clone(), "flac"), SIN_BUSQUEDA);
+    assert_eq!((limpio.danados, limpio.avisos_de("PAQUETE_DANADO").len()), (0, 0), "sano: sin avisos");
+    let mut danado = flac;
+    let mitad = danado.len() / 2;
+    danado[mitad..mitad + 200].iter_mut().for_each(|b| *b ^= 0x5a);
+
+    let c = correr(&mut abrir_bytes(danado.clone(), "flac"), SIN_BUSQUEDA);
+    let avisos = c.avisos_de("PAQUETE_DANADO");
+    assert_eq!((avisos.len(), c.danados), (1, 1), "{avisos:?}");
+    assert!(avisos[0].contains("se perdieron 105 ms"), "un bloque de 4608 frames: {}", avisos[0]);
+    assert_eq!((c.frames(), c.posicion, &c.fin), (441_000, 441_000, &FinNormal));
+    let distintas: Vec<usize> = (0..441_000).filter(|i| c.salida[i * 2..i * 2 + 2] != limpio.salida[i * 2..i * 2 + 2]).collect();
+    let (desde, hasta) = (distintas[0], distintas[distintas.len() - 1]);
+    assert!(hasta - desde < 4_608, "solo cambia el bloque dañado: {desde}..{hasta}");
+    let bloque = desde / 4_608 * 4_608;
+    assert!(c.salida[bloque * 2..(bloque + 4_608) * 2].iter().all(|x| *x == 0.0), "va en silencio");
+
+    // Buscar antes del daño, dentro de él y después: desde lo pedido, sin correrse
+    for frame in [bloque - 10_000, bloque + 2_000, bloque + 20_000] {
+        let ms = frame as u64 * 1000 / 44_100;
+        let f = ms as usize * 44_100 / 1000;
+        let b = correr(&mut abrir_bytes(danado.clone(), "flac"), ms);
+        assert_eq!((b.frames(), &b.fin), (441_000 - f, &FinNormal), "a {ms} ms");
+        assert!(b.salida[..] == c.salida[f * 2..], "a {ms} ms: lo mismo que sin buscar");
+    }
+
+    // La predecodificación (la pista preparada para el gapless) puede parar en medio del hueco
+    let mut a = abrir_bytes(danado, "flac");
+    decodificador::predecodificar(&mut a, bloque as u64 + 1, &AtomicBool::new(false), || true);
+    let p = correr(&mut a, SIN_BUSQUEDA);
+    assert!(p.salida == c.salida, "con el primer tramo predecodificado, lo mismo");
+}
+
+/// ID3v1 sin número de pista (o con 0): no es la pista 0
+#[test]
+fn id3v1_con_pista_0_no_tiene_pista() {
+    let con_pista = |n: u8| {
+        let mut tag = id3v1("Titulo");
+        tag[126] = n; // ID3v1.1: un cero en 125 y el número en 126
+        [bytes_de("corto.mp3"), tag].concat()
+    };
+    for (n, esperada) in [(0, None), (7, Some(7))] {
+        let m = crate::metadatos::leer(lector(con_pista(n)), "mp3");
+        assert_eq!((m.titulo.as_deref(), m.pista), (Some("Titulo"), esperada));
+    }
+}
+
+/// Los archivos sanos no dan avisos de datos dañados, en todos los contenedores y tras buscar
+#[test]
+fn los_archivos_sanos_no_avisan_de_danos() {
+    for nombre in ["flac10s.flac", "flac24.flac", "cinco1.flac", "flac48.mka", "pcm44.mka", "pcm44_paquetes1024.mka", "alac16.m4a", "alac24.m4a",
+        "aac_lc.m4a", "aac_lc.aac", "aiff16.aiff", "fuente16.wav", "vorbis.ogg", "vorbis6s.ogg", "cinco1.ogg", "opus.opus", "opus.mka", "corto.mp3"] {
+        for ms in [SIN_BUSQUEDA, 100, 500] {
+            let c = correr(&mut abrir(nombre), ms);
+            assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "{nombre} a {ms}: {:?}", c.avisos);
+        }
+    }
+}
+
+/// Un FLAC recortado sin recodificar (ffmpeg -c copy) conserva la numeración del original: su
+/// primer bloque no está en 0. No es un hueco: ni al empezar ni al buscar se rellena con silencio
+#[test]
+fn flac_recortado_con_la_numeracion_del_original_no_es_un_hueco() {
+    let flac = bytes_de("flac10s.flac");
+    // La cabecera (hasta el último bloque de metadatos) y los frames desde el 30 (3.1 s)
+    let mut inicio = 4;
+    loop {
+        let ultimo = flac[inicio] & 0x80 != 0;
+        inicio += 4 + u32::from_be_bytes([0, flac[inicio + 1], flac[inicio + 2], flac[inicio + 3]]) as usize;
+        if ultimo {
+            break;
+        }
+    }
+    // Bloque fijo, 44.1 kHz: sincronía ff f8, y el número del frame en el quinto byte
+    let frame_30 = (inicio..flac.len() - 5).find(|&i| flac[i..i + 2] == [0xff, 0xf8] && flac[i + 4] == 30).unwrap();
+    let recortado = [&flac[..inicio], &flac[frame_30..]].concat();
+    let quedan = 441_000 - 30 * 4_608;
+    for ms in [SIN_BUSQUEDA, 1_000] {
+        let c = correr(&mut abrir_bytes(recortado.clone(), "flac"), ms);
+        assert_eq!((c.frames(), c.danados), (quedan, 0), "a {ms}: {:?}", c.avisos);
+        assert!(c.salida[..4_608 * 2].iter().any(|x| *x != 0.0), "a {ms}: suena desde el principio");
+    }
+}
+
+/// Buscar en un MKA con índice, a cualquier punto: el salto de marcas entre grupos no son datos
+/// dañados, y no se mete silencio
+#[test]
+fn buscar_en_matroska_con_indice_no_inventa_huecos() {
+    for ms in (0..12_000).step_by(500) {
+        let c = correr(&mut abrir("flac12s.mka"), ms);
+        assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "a {ms}: {:?}", c.avisos);
+    }
+}
+
+/// Tras buscar, el primer paquete de Vorbis no da audio. El recorte lo contaba como si sí y la pista
+/// empezaba 23 ms tarde. Buscar tiene que dar lo mismo que decodificar todo y quitar el principio
+#[test]
+fn vorbis_busca_exacto() {
+    let (todo, c, _) = todo("vorbis6s.ogg");
+    assert_eq!(todo.len() / c, 264_600);
+    for s in [0, 1, 3, 5] {
+        let b = correr(&mut abrir("vorbis6s.ogg"), s * 1000);
+        let desde = s as usize * 44_100;
+        assert_eq!((b.ms, b.frames(), b.posicion), (Some(s * 1000), 264_600 - desde, 264_600), "a {s} s");
+        // El primer bloque se suma con el anterior, que tras buscar también se decodificó
+        assert!(b.salida[..] == todo[desde * c..], "a {s} s: lo mismo que sin buscar");
+    }
+}
+
+/// Un MKA o WebM escrito de corrido (sin índice, duración ni tamaños) acaba donde acaban sus datos:
+/// no es un archivo incompleto
+#[test]
+fn matroska_sin_indice_termina_normal() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, frames) in [("flac_sin_cues.mka", 44_100), ("opus_sin_cues.webm", 48_648)] {
+        let c = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!((c.frames(), &c.fin), (frames, &FinNormal), "{nombre}");
+        let c = correr(&mut abrir(nombre), 500);
+        assert_eq!(&c.fin, &FinNormal, "{nombre}: tras buscar");
+    }
+}
+
+/// Un MKA que sí declara su duración y está cortado sigue siendo incompleto, con los frames que
+/// faltan. Y buscar donde Symphonia no encuentra el punto (los últimos segundos de un archivo con
+/// índice) no termina la pista: sigue donde iba
+#[test]
+fn matroska_con_duracion_cortado_o_sin_encontrar_el_punto() {
+    use decodificador::FinDecodificacion::{ArchivoIncompleto, FinNormal};
+    let mut bytes = bytes_de("flac12s.mka");
+    let c = correr(&mut abrir_bytes(bytes.clone(), "mka"), 11_500);
+    assert_eq!(c.fin, FinNormal);
+    assert!(c.frames() > 0, "no se queda sin audio");
+    // El segmento, de tamaño desconocido, y la lista que apunta al índice del final, de relleno: con
+    // ellos Symphonia ni abre el archivo cortado
+    let donde = |id: [u8; 4]| bytes.windows(4).position(|v| v == id).unwrap();
+    let (segmento, lista) = (donde([0x18, 0x53, 0x80, 0x67]) + 4, donde([0x11, 0x4d, 0x9b, 0x74]));
+    bytes[segmento..segmento + 8].copy_from_slice(&[1, 255, 255, 255, 255, 255, 255, 255]);
+    let largo = bytes[lista + 4] & 0x7f;
+    bytes[lista..lista + 5].copy_from_slice(&[0xec, 0x10, 0, 0, largo]);
+    bytes.truncate(bytes.len() / 2);
+    let c = correr(&mut abrir_bytes(bytes, "mka"), SIN_BUSQUEDA);
+    let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{:?}", c.fin) };
+    assert_eq!((esperados, obtenidos), (529_200, c.frames() as u64));
+    assert!((200_000..330_000).contains(&obtenidos), "cerca de la mitad: {obtenidos}");
 }

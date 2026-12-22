@@ -63,6 +63,21 @@ class PerfilesAudioTest {
     }
 
     @Test
+    fun los_hilos_dsd_del_perfil_llegan_al_motor() {
+        val lista = PerfilesAudio.leer(
+            """{"perfiles":[
+                {"modelo_empieza_con":"UNO","hilos_dsd":1},
+                {"modelo_empieza_con":"NULO","hilos_dsd":null},
+                {"modelo_empieza_con":"MAL","hilos_dsd":-3}
+            ]}"""
+        )
+        fun hilos(modelo: String) = PerfilesAudio.hilosDsdParaElMotor(PerfilesAudio.buscar(lista, modelo, null))
+        assertEquals(1, hilos("UNO"))
+        // 0 = los elige el motor
+        assertEquals(listOf(0, 0, 0), listOf("NULO", "MAL", "SIN-PERFIL").map(::hilos))
+    }
+
+    @Test
     fun json_invalido_no_da_perfiles() {
         assertTrue(PerfilesAudio.leer("no es json").isEmpty())
         assertTrue(PerfilesAudio.leer("{}").isEmpty())

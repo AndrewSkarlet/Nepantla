@@ -16,6 +16,8 @@
 //! - DST (DSD comprimido) no se soporta; DoP queda para después.
 
 use std::io::{Seek, SeekFrom};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::Arc;
 
 use symphonia::core::io::MediaSource;
 
@@ -437,6 +439,24 @@ fn tablas(h: &[f64], lsb_primero: bool) -> Vec<[f64; 256]> {
     }).collect()
 }
 
+/// Hilos por pista que pide el perfil del teléfono (`hilos_dsd` de perfiles_audio.json); 0 = sin valor
+static HILOS_DEL_PERFIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Vale para las pistas que se abran desde ahora. 0 = sin valor en el perfil
+pub fn fijar_hilos_del_perfil(hilos: usize) {
+    HILOS_DEL_PERFIL.store(hilos, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Cuántos hilos usa una pista: los del perfil, sin pasar de uno por canal. Sin perfil, dos si hay
+/// más de un canal y al menos 2 núcleos
+fn hilos_para(canales: usize, nucleos: usize, perfil: usize) -> usize {
+    match perfil {
+        0 if canales > 1 && nucleos >= 2 => 2,
+        0 => 1,
+        n => n.min(canales).max(1),
+    }
+}
+
 /// Los extremos de una pista DSD (0.20.0), para que un gapless entre dos sea continuo. Los filtros
 /// necesitan lo que hay a los dos lados: si cada pista los llena con silencio, en la frontera
 /// quedan ~80 µs a medio nivel, un clic donde la música no está en silencio (discos en vivo).
@@ -491,11 +511,14 @@ pub struct Dsd<T: Muestra = f64> {
     /// Bytes de entrada por salida de la etapa A
     paso_a: usize,
     /// Los filtros de las tres etapas (de solo lectura: los comparten los hilos)
-    filtros: Filtros<T>,
-    /// Estado de cada canal (colas y memoria de trabajo): cada uno puede ir en su hilo
-    estados: Vec<Canal<T>>,
+    filtros: Arc<Filtros<T>>,
+    /// Estado de cada canal (colas y memoria de trabajo), repartidos en grupos: uno por hilo
+    grupos: Vec<Grupo<T>>,
     /// Hilos para los canales (bloque 7, punto 4): 1 = todo en el hilo del decodificador
     pub hilos: usize,
+    /// Los hilos fijos, uno por grupo menos el último, y el hilo que los abrió
+    obreros: Vec<Obrero<T>>,
+    dueno: Option<std::thread::ThreadId>,
     /// Salidas de la etapa A desde el inicio del archivo (fase del diezmado ×2 de B)
     indice_a: u64,
     /// Siguiente byte por canal que se leerá
@@ -559,8 +582,8 @@ impl<T: Muestra> Dsd<T> {
             fase_c: p.ligero.then_some(retardo % 2),
             ..Default::default()
         };
-        // Un hilo más (uno por canal) si hay más de un canal y al menos 2 núcleos
-        let hilos = if canales > 1 && std::thread::available_parallelism().map(|n| n.get() >= 2).unwrap_or(false) { 2 } else { 1 };
+        let nucleos = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let hilos = hilos_para(canales, nucleos, HILOS_DEL_PERFIL.load(std::sync::atomic::Ordering::Relaxed));
         // Frames de C: bits entre los bits por frame del modo normal
         let razon_c = if p.ligero { p.razon / 2 } else { p.razon };
         let frames_c = bits_canal / razon_c as u64;
@@ -571,9 +594,9 @@ impl<T: Muestra> Dsd<T> {
         let (descartar, frames_total) = if p.ligero { (retardo / 2, frames_c.div_ceil(2)) } else { (retardo, frames_c) };
         let mut d = Self {
             fuente, datos, disposicion, canales, bytes_canal, paso: (razon_c / 8) as usize, paso_a: (p.razon_a / 8) as usize,
-            filtros: Filtros { tablas, b, c },
-            estados: vec![canal; canales],
-            hilos,
+            filtros: Arc::new(Filtros { tablas, b, c }),
+            grupos: vec![Grupo { canales: vec![canal; canales], entrada: vec![Vec::new(); canales] }],
+            hilos, obreros: Vec::new(), dueno: None,
             indice_a: 0,
             siguiente_byte: 0, fuera_de_lugar: false, descartar, frames_total, frames_entregados: 0,
             retardo, lectura: Vec::new(), por_canal: vec![Vec::new(); canales], cuenta: 0, silencio, truncada: false,
@@ -581,6 +604,7 @@ impl<T: Muestra> Dsd<T> {
             ligero: p.ligero,
             largo_a: p.a.len(), largo_b: p.b.as_ref().map(|b| b.len()), largo_c: p.c.len(), razon_a: p.razon_a,
         };
+        d.repartir(hilos);
         d.ir_a_byte(0)?;
         Ok((d, p.salida, p.razon))
     }
@@ -600,7 +624,7 @@ impl<T: Muestra> Dsd<T> {
     /// `leer`, con un reintento si falla el almacenamiento. Una lectura que falla puede haber
     /// avanzado el archivo: siempre se vuelve antes al byte que toca (si no, lo que sigue sale
     /// corrido: canales cambiados y ruido hasta el final de la pista).
-    fn leer_o_reintentar(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
+    fn leer_o_reintentar(&mut self, por_canal: &mut [Vec<u8>], tope: usize) -> Result<usize, String> {
         let mut error = String::new();
         for _ in 0..2 {
             if self.fuera_de_lugar {
@@ -609,7 +633,7 @@ impl<T: Muestra> Dsd<T> {
                     continue;
                 }
             }
-            match self.leer(por_canal) {
+            match self.leer(por_canal, tope) {
                 Ok(n) => return Ok(n),
                 Err(e) => {
                     self.fuera_de_lugar = true;
@@ -641,7 +665,8 @@ impl<T: Muestra> Dsd<T> {
         let mut v = vec![Vec::new(); self.canales];
         let mut bien = self.ir_a_byte(desde).is_ok();
         while bien && v[0].len() < n {
-            bien = matches!(self.leer(&mut v), Ok(k) if k > 0);
+            let faltan = n - v[0].len();
+            bien = matches!(self.leer(&mut v, faltan), Ok(k) if k > 0);
         }
         // Un final que falta no se da por visto aquí: el corte se descubre al decodificar
         (self.bytes_canal, self.frames_total, self.truncada) = antes;
@@ -656,10 +681,11 @@ impl<T: Muestra> Dsd<T> {
         Some(self.cambiar_orden(&v))
     }
 
-    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal.
+    /// Lee el siguiente tramo desde `siguiente_byte` y lo AGREGA por canal: un grupo de bloques (DSF)
+    /// o hasta `tope` bytes por canal (DFF: una vuelta entera de una vez, no de a 4 KB).
     /// Si el archivo se acaba antes de lo declarado, usa solo lo que llegó completo en todos los
     /// canales y termina ahí (`cortar_en`).
-    fn leer(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
+    fn leer(&mut self, por_canal: &mut [Vec<u8>], tope: usize) -> Result<usize, String> {
         let restantes = self.bytes_canal.saturating_sub(self.siguiente_byte);
         if restantes == 0 {
             return Ok(0);
@@ -669,7 +695,10 @@ impl<T: Muestra> Dsd<T> {
                 // Un grupo de bloques completo (todos los canales); se usa desde el desplazamiento
                 let (bloque, desde) = (bloque as usize, (self.siguiente_byte % bloque) as usize);
                 self.lectura.resize(bloque * self.canales, self.silencio);
-                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let (leidos, error) = leer_todo(&mut *self.fuente, &mut self.lectura);
+                if let Some(e) = error {
+                    return Err(e.to_string());
+                }
                 self.lectura[leidos..].fill(self.silencio);
                 let pedidos = ((bloque - desde) as u64).min(restantes) as usize;
                 // Bytes de cada canal que de verdad llegaron (el último canal se corta primero)
@@ -682,28 +711,53 @@ impl<T: Muestra> Dsd<T> {
                     v.extend_from_slice(&self.lectura[base..base + n]);
                 }
                 if n < pedidos {
-                    self.cortar_en(self.siguiente_byte + n as u64);
+                    self.cortar_tras_leer(n);
                 }
                 n
             }
             Disposicion::Entrelazada => {
-                let pedidos = restantes.min(4096) as usize;
+                let pedidos = restantes.min(tope as u64) as usize;
                 self.lectura.resize(pedidos * self.canales, self.silencio);
-                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let (leidos, error) = leer_todo(&mut *self.fuente, &mut self.lectura);
                 self.lectura[leidos..].fill(self.silencio);
                 // Solo los frames completos (un byte de cada canal)
                 let n = pedidos.min(leidos / self.canales);
-                for (c, v) in por_canal.iter_mut().enumerate() {
-                    v.extend(self.lectura[..n * self.canales].chunks_exact(self.canales).map(|f| f[c]));
+                // Falló el almacenamiento: lo que llegó antes suena, y la lectura siguiente reintenta
+                // desde ahí
+                if let Some(e) = &error {
+                    if n == 0 {
+                        return Err(e.to_string());
+                    }
+                    self.fuera_de_lugar = true;
                 }
-                if n < pedidos {
-                    self.cortar_en(self.siguiente_byte + n as u64);
+                separar_canales(&self.lectura[..n * self.canales], por_canal);
+                if n < pedidos && error.is_none() {
+                    self.cortar_tras_leer(n);
                 }
                 n
             }
         };
         self.siguiente_byte += n as u64;
         Ok(n)
+    }
+
+    /// Llegaron `n` bytes por canal y no los pedidos: el archivo se acaba ahí. Si no llegó ninguno
+    /// (se buscó más allá del corte), donde acaban sus datos, no en la posición buscada.
+    fn cortar_tras_leer(&mut self, n: usize) {
+        let mut fin = self.siguiente_byte + n as u64;
+        if let (0, Some(largo)) = (n, self.fuente.byte_len()) {
+            let (hay, canales) = (largo.saturating_sub(self.datos), self.canales as u64);
+            let reales = match self.disposicion {
+                // Grupos completos y, del último, lo que llegó del último canal
+                Disposicion::Bloques { bloque } => {
+                    let grupo = bloque * canales;
+                    hay / grupo * bloque + (hay % grupo).saturating_sub(grupo - bloque)
+                }
+                Disposicion::Entrelazada => hay / canales,
+            };
+            fin = fin.min(reales);
+        }
+        self.cortar_en(fin);
     }
 
     /// El archivo se acaba en el byte `byte` de cada canal: lo que queda se entrega hasta ahí
@@ -717,47 +771,68 @@ impl<T: Muestra> Dsd<T> {
         }
     }
 
-    /// Procesa `n` bytes por canal (`bytes(c)` da los del canal c) por las tres etapas y
-    /// agrega los frames que salen. Todo por bloques y sobre memoria continua. Con dos
-    /// hilos, la mitad de los canales va en un hilo aparte (cada canal es independiente).
-    fn procesar(&mut self, n: usize, bytes: impl Fn(usize) -> std::ops::Range<usize> + Sync, origen: &[Vec<u8>], salida: &mut Vec<f64>) {
-        let (cuenta0, indice0, paso_a, silencio) = (self.cuenta, self.indice_a, self.paso_a, self.silencio);
-        let filtros = &self.filtros;
-        let uno = |c: usize, e: &mut Canal<T>| {
-            let entrada = origen.get(c).map(|o| &o[bytes(c)]);
-            e.procesar(filtros, entrada, n, paso_a, silencio, cuenta0, indice0)
-        };
-        let (cuenta, indice) = if self.hilos > 1 && self.estados.len() > 1 {
-            let k = self.estados.len() / 2;
-            let (primeros, resto) = self.estados.split_at_mut(k);
-            std::thread::scope(|ambito| {
-                let h = ambito.spawn(|| {
-                    for (c, e) in primeros.iter_mut().enumerate() {
-                        uno(c, e);
-                    }
-                });
-                let mut r = (cuenta0, indice0);
-                for (j, e) in resto.iter_mut().enumerate() {
-                    r = uno(k + j, e);
-                }
-                // Un pánico en el otro hilo se propaga (el decodificador lo vuelve error)
-                if let Err(p) = h.join() {
-                    std::panic::resume_unwind(p);
-                }
-                r
-            })
-        } else {
-            let mut r = (cuenta0, indice0);
-            for (c, e) in self.estados.iter_mut().enumerate() {
-                r = uno(c, e);
+    /// Reparte los canales en grupos seguidos, uno por hilo. El último va en el hilo que llama; los
+    /// demás hilos se abren con la primera vuelta y viven hasta que se cierra la pista.
+    fn repartir(&mut self, hilos: usize) {
+        self.obreros.clear();
+        self.dueno = None;
+        self.hilos = hilos.max(1);
+        let canales: Vec<Canal<T>> = self.grupos.drain(..).flat_map(|g| g.canales).collect();
+        let (total, cuantos) = (canales.len(), self.hilos.min(canales.len()).max(1));
+        let mut canales = canales.into_iter();
+        self.grupos = (0..cuantos).map(|i| {
+            let n = total * (i + 1) / cuantos - total * i / cuantos;
+            Grupo { canales: canales.by_ref().take(n).collect(), entrada: vec![Vec::new(); n] }
+        }).collect();
+    }
+
+    fn estados_mut(&mut self) -> impl Iterator<Item = &mut Canal<T>> {
+        self.grupos.iter_mut().flat_map(|g| g.canales.iter_mut())
+    }
+
+    /// Los hilos fijos que faltan. Los abre el hilo que decodifica, para que tengan su prioridad: la
+    /// pista siguiente se prepara en uno de prioridad baja, y al sonar pasa a otro.
+    fn abrir_obreros(&mut self) {
+        let quien = std::thread::current().id();
+        if self.dueno != Some(quien) {
+            self.obreros.clear();
+            self.dueno = Some(quien);
+            for _ in 1..self.grupos.len() {
+                // Si el sistema no da más hilos, esos canales van en este
+                let Ok(o) = Obrero::abrir(self.filtros.clone()) else { break };
+                self.obreros.push(o);
             }
-            r
-        };
-        self.cuenta = cuenta;
-        if self.filtros.b.is_some() {
-            self.indice_a = indice;
         }
-        let salidas = self.estados.first().map_or(0, |e| e.salida.len());
+    }
+
+    /// Procesa `n` bytes por canal de `origen` (vacío = silencio) por las tres etapas y agrega los
+    /// frames que salen. Todo por bloques y sobre memoria continua. Con más de un hilo, cada grupo
+    /// de canales va en el suyo (cada canal es independiente).
+    fn procesar(&mut self, n: usize, origen: &mut [Vec<u8>], salida: &mut Vec<f64>) {
+        let vuelta = Vuelta { n, silencio: origen.is_empty().then_some(self.silencio), paso_a: self.paso_a, cuenta: self.cuenta, indice: self.indice_a };
+        // Los bytes se prestan a los grupos (cambian de dueño, no se copian)
+        for (v, e) in origen.iter_mut().zip(self.grupos.iter_mut().flat_map(|g| g.entrada.iter_mut())) {
+            std::mem::swap(v, e);
+        }
+        if self.grupos.len() > 1 {
+            self.abrir_obreros();
+        }
+        let fuera = self.obreros.len();
+        for (o, g) in self.obreros.iter_mut().zip(&mut self.grupos) {
+            o.mandar(std::mem::take(g), vuelta);
+        }
+        let mut r = (self.cuenta, self.indice_a);
+        for g in &mut self.grupos[fuera..] {
+            r = g.procesar(&self.filtros, &vuelta);
+        }
+        for (o, g) in self.obreros.iter_mut().zip(&mut self.grupos) {
+            *g = o.recoger();
+        }
+        for (v, e) in origen.iter_mut().zip(self.grupos.iter_mut().flat_map(|g| g.entrada.iter_mut())) {
+            std::mem::swap(v, e);
+        }
+        (self.cuenta, self.indice_a) = (r.0, if self.filtros.b.is_some() { r.1 } else { self.indice_a });
+        let salidas = self.grupos.iter().flat_map(|g| &g.canales).next().map_or(0, |e| e.salida.len());
         // Entrelazado, descontando el retardo (o lo anterior al destino de una búsqueda)
         for i in 0..salidas {
             if self.descartar > 0 {
@@ -767,10 +842,100 @@ impl<T: Muestra> Dsd<T> {
             if self.frames_entregados >= self.frames_total {
                 break;
             }
-            for e in &self.estados {
+            for e in self.grupos.iter().flat_map(|g| &g.canales) {
                 salida.push(e.salida[i]);
             }
             self.frames_entregados += 1;
+        }
+    }
+}
+
+/// Los canales que van en un mismo hilo, con sus bytes de la vuelta
+struct Grupo<T: Muestra> {
+    canales: Vec<Canal<T>>,
+    entrada: Vec<Vec<u8>>,
+}
+
+impl<T: Muestra> Default for Grupo<T> {
+    fn default() -> Self {
+        Self { canales: Vec::new(), entrada: Vec::new() }
+    }
+}
+
+/// Lo que comparten todos los canales en una vuelta
+#[derive(Clone, Copy)]
+struct Vuelta {
+    n: usize,
+    /// Some = no hay bytes del archivo: silencio con este byte
+    silencio: Option<u8>,
+    paso_a: usize,
+    cuenta: usize,
+    indice: u64,
+}
+
+impl<T: Muestra> Grupo<T> {
+    fn procesar(&mut self, filtros: &Filtros<T>, v: &Vuelta) -> (usize, u64) {
+        let mut r = (v.cuenta, v.indice);
+        for (e, entrada) in self.canales.iter_mut().zip(&self.entrada) {
+            let entrada = v.silencio.is_none().then(|| &entrada[..v.n]);
+            r = e.procesar(filtros, entrada, v.n, v.paso_a, v.silencio.unwrap_or(SILENCIO_DSD), v.cuenta, v.indice);
+        }
+        r
+    }
+}
+
+/// Un hilo fijo: recibe un grupo de canales por vuelta y lo devuelve procesado. Antes se abría y
+/// cerraba un hilo en cada vuelta (cada ~23 a 186 ms).
+struct Obrero<T: Muestra> {
+    trabajo: Option<SyncSender<(Grupo<T>, Vuelta)>>,
+    hecho: Receiver<Grupo<T>>,
+    hilo: Option<std::thread::JoinHandle<()>>,
+}
+
+impl<T: Muestra> Obrero<T> {
+    fn abrir(filtros: Arc<Filtros<T>>) -> std::io::Result<Self> {
+        let (trabajo, pedidos) = sync_channel::<(Grupo<T>, Vuelta)>(1);
+        let (listo, hecho) = sync_channel(1);
+        let hilo = std::thread::Builder::new().name("nepantla-dsd".into()).spawn(move || {
+            // Termina cuando se cierra la pista (se suelta `trabajo`)
+            while let Ok((mut grupo, vuelta)) = pedidos.recv() {
+                grupo.procesar(&filtros, &vuelta);
+                if listo.send(grupo).is_err() {
+                    break;
+                }
+            }
+        })?;
+        Ok(Self { trabajo: Some(trabajo), hecho, hilo: Some(hilo) })
+    }
+
+    fn mandar(&mut self, grupo: Grupo<T>, vuelta: Vuelta) {
+        if self.trabajo.as_ref().is_none_or(|t| t.send((grupo, vuelta)).is_err()) {
+            self.propagar_panico();
+        }
+    }
+
+    fn recoger(&mut self) -> Grupo<T> {
+        match self.hecho.recv() {
+            Ok(g) => g,
+            Err(_) => self.propagar_panico(),
+        }
+    }
+
+    /// El hilo solo se acaba antes de tiempo por un pánico: sigue en el del decodificador, que lo
+    /// vuelve error
+    fn propagar_panico(&mut self) -> ! {
+        match self.hilo.take().map(|h| h.join()) {
+            Some(Err(p)) => std::panic::resume_unwind(p),
+            _ => panic!("el hilo del DSD terminó antes de tiempo"),
+        }
+    }
+}
+
+impl<T: Muestra> Drop for Obrero<T> {
+    fn drop(&mut self) {
+        self.trabajo = None;
+        if let Some(h) = self.hilo.take() {
+            let _ = h.join();
         }
     }
 }
@@ -876,19 +1041,42 @@ impl<T: Muestra> Canal<T> {
     }
 }
 
+/// Un byte de cada canal por turno → AGREGA a cada canal los suyos, en una sola pasada
+fn separar_canales(entrelazado: &[u8], por_canal: &mut [Vec<u8>]) {
+    let n = entrelazado.len() / por_canal.len();
+    if let [a, b] = por_canal {
+        let (desde_a, desde_b) = (a.len(), b.len());
+        a.resize(desde_a + n, 0);
+        b.resize(desde_b + n, 0);
+        for ((f, x), y) in entrelazado.chunks_exact(2).zip(&mut a[desde_a..]).zip(&mut b[desde_b..]) {
+            (*x, *y) = (f[0], f[1]);
+        }
+        return;
+    }
+    for v in por_canal.iter_mut() {
+        v.reserve(n);
+    }
+    for f in entrelazado.chunks_exact(por_canal.len()) {
+        for (v, x) in por_canal.iter_mut().zip(f) {
+            v.push(*x);
+        }
+    }
+}
+
 /// Llena `b` con lo que haya y devuelve cuántos bytes leyó (menos que `b.len()` si el archivo
-/// se acaba). Dsd::leer rellena lo que no se leyó con el silencio del formato (self.silencio).
-fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<usize> {
+/// se acaba o la lectura falla: entonces va también el error). Dsd::leer rellena lo que no
+/// se leyó con el silencio del formato (self.silencio).
+fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> (usize, Option<std::io::Error>) {
     let mut n = 0;
     while n < b.len() {
         match r.read(&mut b[n..]) {
             Ok(0) => break,
             Ok(k) => n += k,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
+            Err(e) => return (n, Some(e)),
         }
     }
-    Ok(n)
+    (n, None)
 }
 
 /// Frecuencia PCM de salida y razón de diezmado
@@ -916,11 +1104,15 @@ pub fn nombre_dsd(frecuencia_dsd: u32) -> String {
 #[allow(private_bounds)]
 impl<T: Muestra> FuentePropia for Dsd<T> {
     fn fijar_hilos(&mut self, hilos: usize) {
-        self.hilos = hilos.max(1);
+        self.repartir(hilos);
     }
 
     fn truncada(&self) -> bool {
         self.truncada
+    }
+
+    fn fin_real(&self) -> Option<u64> {
+        self.truncada.then_some(self.frames_total)
     }
 
     fn empalme(&mut self) -> Option<Empalme> {
@@ -941,14 +1133,14 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         }
         // La primera entrada de C es la del frame −previos: solo importa su paridad (modo ligero).
         // La de B es par (2 entradas por frame de C) y la cuenta de A empieza igual
-        for e in &mut self.estados {
+        for e in self.estados_mut() {
             e.indice_c = previos % 2;
         }
         let antes = previos + self.retardo;
         self.descartar = if self.ligero { antes / 2 } else { antes };
-        let bytes = self.cambiar_orden(&anterior.final_);
+        let mut bytes = self.cambiar_orden(&anterior.final_);
         let mut nada = Vec::new();
-        self.procesar(n, |_| 0..n, &bytes, &mut nada);
+        self.procesar(n, &mut bytes, &mut nada);
         debug_assert!(nada.is_empty());
     }
 
@@ -964,7 +1156,7 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         // Varios bloques por vez (~32 KB por canal): así el hilo por canal compensa
         let mut n = 0;
         while n < BYTES_POR_VUELTA {
-            match self.leer_o_reintentar(&mut por_canal) {
+            match self.leer_o_reintentar(&mut por_canal, BYTES_POR_VUELTA - n) {
                 Ok(0) => break,
                 Ok(k) => n += k,
                 Err(e) if n == 0 => {
@@ -977,7 +1169,7 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         }
         if n > 0 {
             salida.reserve(n / self.paso * self.canales);
-            self.procesar(n, |_| 0..n, &por_canal, salida);
+            self.procesar(n, &mut por_canal, salida);
             self.por_canal = por_canal;
         } else {
             self.por_canal = por_canal;
@@ -985,12 +1177,12 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
             // (si es DSD y ya está lista) o silencio
             let relevo = if self.truncada { None } else { self.relevo.lock().unwrap_or_else(|p| p.into_inner()).clone() };
             if let Some(r) = relevo {
-                let r = self.cambiar_orden(&r);
-                self.procesar(r[0].len(), |_| 0..r[0].len(), &r, salida);
+                let mut r = self.cambiar_orden(&r);
+                self.procesar(r[0].len(), &mut r, salida);
             }
             let mut vueltas = 0;
             while self.frames_entregados < self.frames_total && vueltas < 64 {
-                self.procesar(self.paso * 1024, |_| 0..0, &[], salida);
+                self.procesar(self.paso * 1024, &mut [], salida);
                 vueltas += 1;
             }
         }
@@ -1005,7 +1197,7 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         let desde_frame = destino.saturating_sub(self.frames_previos());
         let byte = desde_frame * self.paso as u64;
         let s = self.silencio;
-        for e in &mut self.estados {
+        for e in self.estados_mut() {
             e.cola_a.fill(s);
             e.cola_b.fill(T::default());
             e.cola_c.fill(T::default());
@@ -1221,6 +1413,7 @@ pub fn cabecera_dff(f: &mut dyn MediaSource) -> Result<(CabeceraDsd, Option<(u64
                         // Un sub-bloque más corto que su valor leería el bloque siguiente
                         b"FS  " if stam < 4 => return Err(corrupto("DSDIFF con el bloque FS más corto que su valor")),
                         b"CHNL" if stam < 2 => return Err(corrupto("DSDIFF con el bloque CHNL más corto que su valor")),
+                        b"CMPR" if stam < 4 => return Err(corrupto("DSDIFF con el bloque CMPR más corto que su valor")),
                         b"FS  " => frecuencia = u32_be(f)?,
                         b"CHNL" => {
                             let mut b = [0u8; 2];
@@ -1633,8 +1826,178 @@ mod pruebas_hilos {
 }
 
 #[cfg(test)]
+mod pruebas_hilo_fijo {
+    use super::*;
+
+    fn pista(canales: usize) -> Dsd {
+        let f = 2_822_400u32;
+        let mut x = 0x1234_5678u32;
+        let n = f as usize / 2 / 8 * canales;
+        let datos: Vec<u8> = (0..n).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x as u8 }).collect();
+        Dsd::nuevo(Box::new(std::io::Cursor::new(datos)), 0, Disposicion::Entrelazada, canales, f, f as u64 / 2, OpcionesDsd::default()).unwrap().0
+    }
+
+    fn todo(d: &mut Dsd) -> Vec<f64> {
+        let (mut todo, mut v) = (Vec::new(), Vec::new());
+        while d.siguiente(&mut v).unwrap() {
+            todo.extend_from_slice(&v);
+        }
+        todo
+    }
+
+    /// Los hilos los decide el perfil, sin pasar de uno por canal; sin valor, como siempre
+    #[test]
+    fn los_hilos_salen_del_perfil() {
+        for (canales, nucleos, perfil, esperado) in [
+            (2, 8, 0, 2), (2, 1, 0, 1), (1, 8, 0, 1), (6, 8, 0, 2), // sin valor
+            (2, 8, 1, 1), (2, 8, 2, 2), (2, 1, 2, 2), (2, 8, 4, 2), (6, 8, 3, 3), (6, 8, 99, 6), (1, 8, 2, 1),
+        ] {
+            assert_eq!(hilos_para(canales, nucleos, perfil), esperado, "{canales} canales, {nucleos} núcleos, perfil {perfil}");
+        }
+    }
+
+    /// Cualquier reparto da el mismo PCM, también cambiándolo entre búsquedas
+    #[test]
+    fn cualquier_numero_de_hilos_da_lo_mismo() {
+        for canales in [1usize, 2, 5, 6] {
+            let uno = { let mut d = pista(canales); d.fijar_hilos(1); todo(&mut d) };
+            let mut d = pista(canales);
+            for hilos in [2usize, 3, 4, 6, 9] {
+                d.fijar_hilos(hilos);
+                d.buscar(0).unwrap();
+                assert!(todo(&mut d) == uno, "{canales} canales, {hilos} hilos");
+                assert_eq!(d.obreros.len(), hilos.min(canales) - 1);
+            }
+        }
+    }
+
+    /// El hilo es el mismo en todas las vueltas y tras buscar. Si la pista pasa a otro hilo (la
+    /// prepara uno de prioridad baja y la decodifica otro), se abre desde ese, sin cambiar el audio
+    #[test]
+    fn el_hilo_vive_con_la_pista_y_sigue_a_quien_la_decodifica() {
+        let ids = |d: &Dsd| d.obreros.iter().map(|o| o.hilo.as_ref().unwrap().thread().id()).collect::<Vec<_>>();
+        let uno = { let mut d = pista(2); d.fijar_hilos(1); todo(&mut d) };
+        let mut d = pista(2);
+        d.fijar_hilos(2);
+        assert!(d.obreros.is_empty(), "abrir la pista no abre hilos");
+        let mut v = Vec::new();
+        d.siguiente(&mut v).unwrap();
+        let (primero, mut audio) = (ids(&d), v.clone());
+        d.siguiente(&mut v).unwrap();
+        audio.extend_from_slice(&v);
+        assert_eq!((ids(&d), primero.len()), (primero.clone(), 1));
+        let (segundo, resto) = std::thread::scope(|a| a.spawn(|| {
+            let resto = todo(&mut d);
+            (ids(&d), resto)
+        }).join().unwrap());
+        audio.extend(resto);
+        assert!(segundo.len() == 1 && segundo != primero, "lo abre el hilo que decodifica");
+        assert!(audio == uno);
+    }
+
+    /// Un pánico en el hilo llega al del decodificador (que lo vuelve error) y cerrar la pista no
+    /// se queda esperando
+    #[test]
+    fn un_panico_en_el_hilo_se_propaga() {
+        let mut d = pista(2);
+        d.fijar_hilos(2);
+        // Una cola más corta de lo que debe: la etapa A se sale de su bloque
+        d.grupos[0].canales[0].cola_a.clear();
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| d.siguiente(&mut Vec::new())));
+        assert!(r.is_err());
+        drop(d);
+    }
+}
+
+#[cfg(test)]
 mod perfil {
     use super::*;
+
+    /// Cuenta las lecturas que se le piden al archivo
+    struct Contada(std::io::Cursor<Vec<u8>>, std::sync::Arc<std::sync::atomic::AtomicU64>);
+    impl std::io::Read for Contada {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.read(b)
+        }
+    }
+    impl std::io::Seek for Contada {
+        fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+    }
+    impl MediaSource for Contada {
+        fn is_seekable(&self) -> bool { true }
+        fn byte_len(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+    }
+
+    /// DFF en lecturas de una vuelta entera: lo mismo que el DSF de los mismos bits (que se lee como
+    /// siempre) con DSD64 y DSD256, 1, 2 y 6 canales, entero, tras buscar y cortado; y con 16 veces
+    /// menos lecturas que de a 4 KB por canal
+    #[test]
+    fn dff_leido_por_vueltas_da_lo_mismo() {
+        for (f, canales) in [(2_822_400u32, 2usize), (11_289_600, 2), (2_822_400, 1), (2_822_400, 6)] {
+            let mut x = 0x1234_5678u32;
+            // 0.4 s y pico: la última vuelta no está completa
+            let n = (f as usize * 2 / 5 + 7_777) / 128 * 128;
+            let bits: Vec<Vec<bool>> = (0..canales).map(|_| (0..n).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x & 1 == 1 }).collect()).collect();
+            let (dsf, dff) = (super::pruebas::dsf(f, &bits), super::pruebas::dff(f, &bits));
+            let correr = |tipo: Tipo, bytes: &[u8], buscar: Option<u64>| {
+                let cuenta = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                let mut d = abrir(tipo, Box::new(Contada(std::io::Cursor::new(bytes.to_vec()), cuenta.clone()))).unwrap().0;
+                if let Some(frame) = buscar {
+                    d.buscar(frame).unwrap();
+                }
+                cuenta.store(0, std::sync::atomic::Ordering::Relaxed);
+                let (mut todo, mut v) = (Vec::new(), Vec::new());
+                while d.siguiente(&mut v).unwrap() {
+                    todo.extend_from_slice(&v);
+                }
+                (todo, cuenta.load(std::sync::atomic::Ordering::Relaxed), d.truncada())
+            };
+            for buscar in [None, Some(1), Some(50_001)] {
+                let (esperado, _, _) = correr(Tipo::Dsf, &dsf, buscar);
+                let (salida, lecturas, truncada) = correr(Tipo::Dff, &dff, buscar);
+                assert!(!esperado.is_empty() && salida == esperado && !truncada, "{f} Hz, {canales} canales, {buscar:?}");
+                assert!(lecturas <= (n / 8).div_ceil(BYTES_POR_VUELTA) as u64, "{lecturas} lecturas");
+            }
+            // Cortado a media vuelta y a medio frame: lo mismo hasta el corte (menos la cola de los filtros)
+            let (entero, _, _) = correr(Tipo::Dff, &dff, None);
+            let (cortado, _, truncada) = correr(Tipo::Dff, &dff[..dff.len() * 2 / 3 + 1], None);
+            let seguro = cortado.len() - 2_000 * canales;
+            assert!(truncada && seguro > entero.len() / 2 && cortado[..seguro] == entero[..seguro], "{f} Hz, {canales} canales: cortado");
+        }
+    }
+
+    /// La pista entera, como la lee el decodificador: archivo, canales y etapas, con 1 y 2 hilos (la
+    /// mejor de 5 vueltas). Sale con el mismo filtro: cargo test --release perfil_etapas -- --nocapture --ignored
+    #[test]
+    #[ignore]
+    fn perfil_etapas_pista() {
+        for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD256", 11_289_600)] {
+            let segundos = 5u32;
+            let mut x = 0x1234_5678u32;
+            let bits: Vec<Vec<bool>> = (0..2).map(|_| (0..f * segundos).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x & 1 == 1 }).collect()).collect();
+            for (tipo, bytes) in [(Tipo::Dsf, super::pruebas::dsf(f, &bits)), (Tipo::Dff, super::pruebas::dff(f, &bits))] {
+                let mut fila = format!("{nombre} {tipo:?} ({segundos} s, 2 canales):");
+                for hilos in [1usize, 2] {
+                    let (mut mejor, mut lecturas) = (f64::MAX, 0);
+                    for _ in 0..5 {
+                        let cuenta = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        let mut d = abrir(tipo, Box::new(Contada(std::io::Cursor::new(bytes.clone()), cuenta.clone()))).unwrap().0;
+                        d.fijar_hilos(hilos);
+                        cuenta.store(0, std::sync::atomic::Ordering::Relaxed);
+                        let mut v = Vec::new();
+                        let t = std::time::Instant::now();
+                        while d.siguiente(&mut v).unwrap() {}
+                        mejor = mejor.min(t.elapsed().as_secs_f64());
+                        lecturas = cuenta.load(std::sync::atomic::Ordering::Relaxed);
+                    }
+                    fila += &format!(" {hilos} hilo(s) {:.1} ms ({:.0}× tiempo real), {lecturas} lecturas ·", mejor * 1e3, segundos as f64 / mejor);
+                }
+                println!("{}", fila.trim_end_matches('·'));
+            }
+        }
+    }
+
     /// cargo test --release perfil_etapas -- --nocapture --ignored
     #[test]
     #[ignore]
@@ -1821,6 +2184,9 @@ pub mod pruebas_hostiles {
             ("DFF bloque de u64::MAX − 11", dff_con(prop(f, 2, 4, &[]), &bloque_dff(b"XTRA", u64::MAX - 11, &[]), &datos, None, None), "dff", C),
             ("DFF bloque de datos de longitud cero", dff_con(prop(f, 2, 4, &[]), &[], &[], None, None), "dff", C),
             ("DFF FS de longitud cero", dff_con(prop(f, 2, 0, &[]), &[], &datos, None, None), "dff", C),
+            // El segundo CMPR leería el bloque siguiente (aquí, justo un «DSD »)
+            ("DFF CMPR de longitud cero", dff_con(prop(f, 2, 4, &bloque_dff(b"CMPR", 0, &[])), &[], &datos, None, None), "dff", C),
+            ("DFF CMPR de 2 bytes", dff_con(prop(f, 2, 4, &bloque_dff(b"CMPR", 2, b"DS")), &[], &datos, None, None), "dff", C),
             ("DFF 0 canales", dff_con(prop(f, 0, 4, &[]), &[], &datos, None, None), "dff", C),
             ("DFF 9 canales", dff_con(prop(f, 9, 4, &[]), &[], &vec![0x69; 9 * 4096], None, None), "dff", C),
             ("DFF datos más largos que el FRM8 declarado", dff_con(prop(f, 2, 4, &[]), &[], &datos, Some(1 << 40), None), "dff", C),
@@ -2002,6 +2368,9 @@ mod pruebas_lectura {
 
     impl Read for Tropieza {
         fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            // De a 8 KB como mucho: así los fallos caen también a media vuelta de un DFF (0.21.0)
+            let tope = b.len().min(8192);
+            let b = &mut b[..tope];
             self.lecturas += 1;
             if let (true, Some(n)) = (self.lecturas == self.en, self.parcial) {
                 let n = n.min(b.len());

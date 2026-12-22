@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
-use symphonia::core::errors::Error as ErrorSym;
+use symphonia::core::errors::{Error as ErrorSym, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::units::{Time, TimeBase};
@@ -55,6 +55,73 @@ impl<R: Read + Seek + Send + Sync> MediaSource for LectorContado<R> {
     fn byte_len(&self) -> Option<u64> { self.tamano }
 }
 
+/// Un archivo que se lee solo hasta `fin`: lo de después (etiquetas al final) no existe para quien lo lee
+struct Recortado {
+    interno: Box<dyn MediaSource>,
+    pos: u64,
+    fin: u64,
+}
+
+impl Read for Recortado {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let quedan = self.fin.saturating_sub(self.pos).min(buf.len() as u64) as usize;
+        if quedan == 0 {
+            return Ok(0);
+        }
+        let n = self.interno.read(&mut buf[..quedan])?;
+        self.pos += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Recortado {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        // Desde el final: desde el recortado
+        let pos = match pos {
+            SeekFrom::End(d) => SeekFrom::Start(self.fin.checked_add_signed(d).ok_or(ErrorKind::InvalidInput)?),
+            // Con la posición propia: el interno puede haber quedado en otra tras una lectura fallida
+            SeekFrom::Current(d) => SeekFrom::Start(self.pos.checked_add_signed(d).ok_or(ErrorKind::InvalidInput)?),
+            otro => otro,
+        };
+        self.pos = self.interno.seek(pos)?;
+        Ok(self.pos)
+    }
+}
+
+impl MediaSource for Recortado {
+    fn is_seekable(&self) -> bool { self.interno.is_seekable() }
+    fn byte_len(&self) -> Option<u64> { Some(self.fin) }
+}
+
+/// FLAC con ID3v1 o APEv2 al final: Symphonia lee la etiqueta como parte del último frame, falla su
+/// CRC y lo descarta (73 ms menos y un aviso de archivo incompleto). Se le da el archivo sin ella.
+fn flac_sin_etiquetas_al_final(mut fuente: Box<dyn MediaSource>) -> std::io::Result<Box<dyn MediaSource>> {
+    let fin = if es_flac(&mut *fuente)? { crate::metadatos::fin_sin_etiquetas(&mut *fuente)? } else { None };
+    fuente.seek(SeekFrom::Start(0))?;
+    Ok(match fin {
+        Some(fin) => Box::new(Recortado { interno: fuente, pos: 0, fin }),
+        None => fuente,
+    })
+}
+
+/// La firma «fLaC», al principio o después de un ID3v2
+fn es_flac(f: &mut dyn MediaSource) -> std::io::Result<bool> {
+    let mut b = [0u8; 10];
+    f.seek(SeekFrom::Start(0))?;
+    if f.read_exact(&mut b).is_err() {
+        return Ok(false); // no hay ni 10 bytes: lo dirá el contenedor
+    }
+    if &b[..3] == b"ID3" {
+        // El tamaño va en 4 bytes de 7 bits, sin la cabecera de 10
+        let largo = b[6..10].iter().fold(0u64, |s, x| s << 7 | (x & 0x7f) as u64);
+        f.seek(SeekFrom::Start(10 + largo))?;
+        if f.read_exact(&mut b[..4]).is_err() {
+            return Ok(false);
+        }
+    }
+    Ok(&b[..4] == b"fLaC")
+}
+
 pub struct Abierto {
     /// ReplayGain que declara el archivo (0.12.0, bloque 4)
     pub replaygain: crate::replaygain::EtiquetasRg,
@@ -75,6 +142,15 @@ pub struct Abierto {
     /// Frames del archivo ya entregados (sigue contando entre la predecodificación y la
     /// decodificación: el aviso de archivo truncado los necesita todos)
     pub posicion: u64,
+    /// Donde tiene que empezar el paquete que sigue, en frames según las marcas del contenedor
+    /// (None = no se sabe). Si empieza después, en medio había datos dañados
+    pub esperado: Option<i64>,
+    /// Tras buscar en Matroska, Symphonia 0.6.1 marca mal los bloques del grupo donde cae (convierte
+    /// mal el tiempo del índice): con el salto al grupo siguiente no se puede saber si hay un hueco
+    pub marcas_dudosas: bool,
+    /// El hueco de unos datos dañados que falta entregar como silencio, y el paquete que va detrás
+    /// (la predecodificación puede parar en medio)
+    pub hueco: Hueco,
     /// Primer tramo ya decodificado al preparar la pista (bloque 7, punto 2)
     pub preludio: Option<Preludio>,
     /// Nombre del archivo para los avisos (la ruta del descriptor; None = no se sabe)
@@ -88,6 +164,13 @@ pub struct Abierto {
     pub ritmo: Arc<RitmoPista>,
     /// DSD: los extremos de la pista, para el gapless (los pone la sesión al abrir)
     pub empalme: Option<Arc<crate::dsd::Empalme>>,
+}
+
+#[derive(Default)]
+pub struct Hueco {
+    frames: u64,
+    paquete: Vec<f64>,
+    canales: usize,
 }
 
 /// Lo que el hilo de preparación ya decodificó de una pista: sale antes que lo demás
@@ -170,6 +253,8 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
         return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
     }
+    let fuente = flac_sin_etiquetas_al_final(fuente)
+        .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     let flujo = MediaSourceStream::new(fuente, Default::default());
     let mut pista = Hint::new();
     if !extension.is_empty() {
@@ -220,8 +305,17 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC {
         revisar_he_aac(&mut formato, &mut decodificador, elegida.id)?;
     }
-    let bits = p.bits_per_sample.or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm));
-    let formato_archivo = p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm));
+    // Un códec con pérdida no tiene bits: entrega float (Matroska puede declarar 16 para un Opus)
+    let (bits, formato_archivo) = if codec.as_deref().is_some_and(codec_con_perdida) {
+        (None, None)
+    } else {
+        // (un CAF comprimido declara 0 bits)
+        let bits = p.bits_per_sample.filter(|b| *b > 0).or_else(|| codec.as_deref().and_then(bits_por_nombre_pcm))
+            .or_else(|| if codec.as_deref() == Some("alac") { bits_alac(p.extra_data.as_deref()) } else { None });
+        // FLAC y ALAC: Symphonia no dice el formato de muestra, sale de sus bits
+        let por_bits = || bits.filter(|_| matches!(codec.as_deref(), Some("flac" | "alac"))).map(formato_por_bits);
+        (bits, p.sample_format.or_else(|| codec.as_deref().and_then(formato_por_nombre_pcm)).or_else(por_bits))
+    };
     let (formato_muestra, conversion_pcm) = describir_formato(formato_archivo, bits);
     let canales = p.channels.as_ref().map(|c| c.count() as u16);
     let posiciones = match &p.channels {
@@ -257,7 +351,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None,
+        posiciones, posicion: 0, esperado: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None,
     })
 }
 
@@ -324,7 +418,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None,
     })
 }
 
@@ -425,6 +519,34 @@ pub fn formato_por_nombre_pcm(nombre: &str) -> Option<symphonia::core::audio::sa
 pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
     let resto = nombre.strip_prefix("pcm_")?;
     resto[1..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
+}
+
+/// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
+pub fn codec_con_perdida(codec: &str) -> bool {
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus")
+}
+
+/// Entero con signo donde caben `bits` (FLAC y ALAC)
+fn formato_por_bits(bits: u32) -> symphonia::core::audio::sample::SampleFormat {
+    use symphonia::core::audio::sample::SampleFormat as F;
+    match bits {
+        0..=8 => F::S8,
+        9..=16 => F::S16,
+        17..=24 => F::S24,
+        _ => F::S32,
+    }
+}
+
+/// Bits de un ALAC: el byte bitDepth de su configuración (ALACSpecificConfig: frameLength de 4
+/// bytes, compatibleVersion y bitDepth), que puede venir detrás de los átomos «frma» y «alac»
+fn bits_alac(extra: Option<&[u8]>) -> Option<u32> {
+    let mut b = extra?;
+    for atomo in [b"frma", b"alac"] {
+        if b.get(4..8) == Some(&atomo[..]) {
+            b = b.get(12..)?;
+        }
+    }
+    b.get(5).map(|x| *x as u32).filter(|x| (1..=32).contains(x))
 }
 
 /// Formato de las muestras que entregó el decodificador (según el tipo de búfer)
@@ -770,6 +892,33 @@ fn ts_a_frames(ts: u64, base: Option<TimeBase>, frecuencia: u64) -> u64 {
     }
 }
 
+/// `ts_a_frames` con signo: las marcas empiezan antes de 0 si el códec tiene retardo (Opus)
+fn ts_a_frames_con_signo(ts: i64, base: Option<TimeBase>, frecuencia: u64) -> i64 {
+    let f = ts_a_frames(ts.unsigned_abs(), base, frecuencia).min(i64::MAX as u64) as i64;
+    if ts < 0 { -f } else { f }
+}
+
+/// Cuánto puede adelantarse la marca de un paquete sin que sea un hueco. Si la base de tiempo es más
+/// gruesa que un frame (Matroska: 1 ms), lo que redondean dos marcas. Un códec con pérdida puede
+/// declarar duraciones un poco distintas de las que entrega: 50 ms.
+fn tolerancia_hueco(base: Option<TimeBase>, frecuencia: u64, con_perdida: bool) -> i64 {
+    let por_marca = ts_a_frames(1, base, frecuencia) as i64;
+    let redondeo = if por_marca > 1 { 2 * por_marca + 2 } else { 0 };
+    if con_perdida { redondeo.max(frecuencia as i64 / 20) } else { redondeo }
+}
+
+/// Lo más largo que se rellena con silencio si el archivo no dice cuánto dura (segundos): una marca
+/// disparatada no debe volverse horas de silencio
+const HUECO_MAXIMO_S: u64 = 10;
+
+/// Quita del inicio de un bloque lo que falta recortar tras una búsqueda; devuelve cuántos frames
+fn recortar_inicio(recortar: &mut u64, frames: u64, metricas: &Metricas) -> u64 {
+    let quitar = (*recortar).min(frames);
+    *recortar -= quitar;
+    metricas.frames_recortados_busqueda.fetch_add(quitar, Relaxed);
+    quitar
+}
+
 /// Busca `objetivo` ms en la pista y devuelve la búsqueda, el frame pedido y el frame donde
 /// quedó el contenedor (los dos en frames, no en la base de tiempo de la pista).
 ///
@@ -794,6 +943,26 @@ fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, o
         ms = ms.saturating_sub((act - req) * 1000 / frecuencia + 50);
     }
     unreachable!()
+}
+
+/// La duración que declara el contenedor, en frames: Matroska no la da por pista
+fn duracion_del_contenedor(formato: &dyn FormatReader, frecuencia: u64) -> Option<u64> {
+    let info = formato.media_info();
+    info.duration.map(|d| ts_a_frames(d.get(), info.time_base, frecuencia)).filter(|n| *n > 0 && info.time_base.is_some())
+}
+
+/// Una búsqueda que falló, ¿pedía ir más allá del final? Entonces la pista termina ahí. Si no, el
+/// fallo es otro (archivo cortado, lectura) y sigue donde iba. `sin_datos`: el contenedor dijo «fuera
+/// de rango» o se acabó el archivo; con la duración conocida solo cuenta en su último 0.5 % (la
+/// tolerancia de siempre), porque un archivo cortado dice lo mismo antes de su final declarado.
+fn pasa_del_final(objetivo_ms: u64, frecuencia: u64, total: Option<u64>, sin_datos: bool) -> bool {
+    match total.filter(|_| frecuencia > 0) {
+        Some(n) => {
+            let pedido = objetivo_ms.saturating_mul(frecuencia) / 1000;
+            pedido >= n || (sin_datos && pedido + n / 200 >= n)
+        }
+        None => sin_datos,
+    }
 }
 
 /// NaN e infinito no pueden seguir por la cadena (el RMS, el remuestreo, el limitador y la salida
@@ -833,12 +1002,18 @@ fn decodificar_en_linea(
         return decodificar_propio(abierto, metricas, parar, buscar, entregar, aviso);
     }
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
+    let con_perdida = abierto.info.codec.as_deref().is_some_and(codec_con_perdida);
+    let tolerancia = tolerancia_hueco(abierto.base_tiempo, frecuencia, con_perdida);
+    // El último paquete no se pudo decodificar y ya se avisó: el hueco que deja no se cuenta otra vez
+    let mut ya_avisado = false;
     let Lector::Symphonia { formato, decodificador } = &mut abierto.lector else { unreachable!() };
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
     // Posición (en frames del archivo) del siguiente frame que se entregará: abierto.posicion
     // Frames a recortar al inicio tras una búsqueda precisa
     let mut recortar: u64 = 0;
+    // El frame pedido, hasta que llega el primer paquete con audio (solo códecs con pérdida)
+    let mut pedido: Option<i64> = None;
     let mut ventana_frames = 0u64;
     let mut ventana_ns = 0u64;
 
@@ -848,11 +1023,18 @@ fn decodificar_en_linea(
         }
         let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
         if objetivo != SIN_BUSQUEDA {
+            abierto.hueco = Hueco::default();
+            abierto.esperado = None;
+            abierto.marcas_dudosas = ts_a_frames(1, abierto.base_tiempo, frecuencia) > 1;
             match buscar_symphonia(formato, abierto.pista, objetivo, abierto.base_tiempo, frecuencia) {
                 Ok((s, req, act)) => {
                     decodificador.reset();
                     recortar = req.saturating_sub(act);
                     abierto.posicion = req;
+                    pedido = con_perdida.then_some(req as i64);
+                    // Si lo pedido estaba en unos datos dañados, cae después: ese hueco también va. Más de
+                    // 1 s no es eso: un FLAC recortado sin recodificar conserva la numeración del original
+                    abierto.esperado = (act <= req + frecuencia && !abierto.marcas_dudosas).then_some(act.min(req) as i64);
                     // El ms del frame pedido (no el del último intento, que pudo ser antes)
                     let ms = match (abierto.base_tiempo, frecuencia) {
                         (_, f) if f > 0 => req * 1000 / f,
@@ -864,7 +1046,59 @@ fn decodificar_en_linea(
                         return FinDecodificacion::Detenido;
                     }
                 }
-                Err(e) => aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}")),
+                // La sesión espera la marca de la búsqueda para volver a sonar: aunque falle, se manda
+                Err(e) => {
+                    aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}"));
+                    let total = abierto.info.duracion_frames.or_else(|| duracion_del_contenedor(&**formato, frecuencia));
+                    let sin_datos = match &e {
+                        ErrorSym::SeekError(SeekErrorKind::OutOfRange) => true,
+                        ErrorSym::IoError(io) => io.kind() == ErrorKind::UnexpectedEof,
+                        _ => false,
+                    };
+                    if pasa_del_final(objetivo, frecuencia, total, sin_datos) {
+                        abierto.posicion = total.unwrap_or(abierto.posicion);
+                        let ms = total.and_then(|n| (n * 1000).checked_div(frecuencia)).unwrap_or(objetivo);
+                        return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
+                    }
+                    // Sigue donde iba. La búsqueda fallida pudo mover el archivo: se vuelve a ese punto
+                    // (si tampoco se puede, la lectura que sigue dirá qué pasa con el archivo)
+                    decodificador.reset();
+                    recortar = 0;
+                    let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    pedido = None;
+                    if let Ok((_, req, act)) = buscar_symphonia(formato, abierto.pista, ms, abierto.base_tiempo, frecuencia) {
+                        recortar = req.saturating_sub(act);
+                        abierto.posicion = req;
+                        pedido = con_perdida.then_some(req as i64);
+                    }
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        return FinDecodificacion::Detenido;
+                    }
+                }
+            }
+            continue;
+        }
+        // Datos dañados: primero su silencio (por trozos, para atender buscar y detener) y luego el
+        // paquete que ya se había decodificado
+        if abierto.hueco.canales > 0 {
+            let h = &mut abierto.hueco;
+            let canales = h.canales;
+            let frames = if h.frames > 0 {
+                let n = h.frames.min(FRAMES_POR_TROZO as u64);
+                h.frames -= n;
+                muestras.clear();
+                muestras.resize(n as usize * canales, 0.0);
+                metricas.frames_decodificados.fetch_add(n, Relaxed);
+                n
+            } else {
+                muestras = std::mem::take(&mut h.paquete);
+                h.canales = 0;
+                (muestras.len() / canales) as u64
+            };
+            let quitar = recortar_inicio(&mut recortar, frames, metricas);
+            abierto.posicion += frames - quitar;
+            if quitar < frames && !entregar(Entrega::Audio(&muestras[quitar as usize * canales..], canales)) {
+                return FinDecodificacion::Detenido;
             }
             continue;
         }
@@ -877,20 +1111,30 @@ fn decodificar_en_linea(
                 // La duración del contenedor incluye el retardo y el relleno del codificador
                 // (p. ej. el pre-skip de Opus), que se recortan al decodificar
                 let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
+                // Hasta dónde llegó el último paquete: si es el final, lo que falta se perdió en medio
+                let llego = abierto.esperado.unwrap_or(0).max(0) as u64;
                 return match abierto.info.duracion_frames.map(|d| d.saturating_sub(recortados)) {
                     // Faltan más de 0.5 % de los frames declarados: archivo truncado
-                    Some(esperados) if obtenidos + esperados / 200 < esperados => {
+                    Some(esperados) if obtenidos.max(llego) + esperados / 200 < esperados => {
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos }
                     }
                     _ => FinDecodificacion::FinNormal,
                 };
             }
-            // 0.6: un fin de archivo inesperado es un archivo cortado
+            // 0.6: un fin de archivo inesperado es un archivo cortado... si falta algo. Un MKA o WebM
+            // escrito de corrido (sin índice ni tamaños) también termina así con todo su audio
             Err(ErrorSym::IoError(e)) if e.kind() == ErrorKind::UnexpectedEof => {
                 let obtenidos = abierto.posicion;
-                return FinDecodificacion::ArchivoIncompleto {
-                    esperados: abierto.info.duracion_frames.unwrap_or(obtenidos),
-                    obtenidos,
+                let recortados = abierto.retardo_codificador.unwrap_or(0) as u64 + abierto.relleno_codificador.unwrap_or(0) as u64;
+                let llego = abierto.esperado.unwrap_or(0).max(0) as u64;
+                // La de la pista es exacta; la del contenedor va redondeada: 100 ms
+                let (total, margen) = match abierto.info.duracion_frames {
+                    Some(d) => (Some(d.saturating_sub(recortados)), 0),
+                    None => (duracion_del_contenedor(&**formato, frecuencia), frecuencia / 10),
+                };
+                return match total {
+                    Some(esperados) if obtenidos.max(llego) + margen < esperados => FinDecodificacion::ArchivoIncompleto { esperados, obtenidos },
+                    _ => FinDecodificacion::FinNormal,
                 };
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
@@ -914,12 +1158,14 @@ fn decodificar_en_linea(
                 metricas.paquetes_danados.fetch_add(1, Relaxed);
                 metricas.errores_recuperables.fetch_add(1, Relaxed);
                 aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Paquete dañado, se salta: {m}"));
+                ya_avisado = true;
                 continue;
             }
             Err(ErrorSym::IoError(e)) => {
                 metricas.paquetes_danados.fetch_add(1, Relaxed);
                 metricas.errores_recuperables.fetch_add(1, Relaxed);
                 aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Paquete ilegible, se salta: {e}"));
+                ya_avisado = true;
                 continue;
             }
             Err(ErrorSym::ResetRequired) => {
@@ -957,14 +1203,47 @@ fn decodificar_en_linea(
             ventana_ns = 0;
         }
 
-        // Tras una búsqueda precisa: quitar los frames anteriores a la posición pedida
-        let mut inicio = 0usize;
-        if recortar > 0 {
-            let quitar = recortar.min(frames);
-            recortar -= quitar;
-            inicio = quitar as usize * canales;
-            metricas.frames_recortados_busqueda.fetch_add(quitar, Relaxed);
+        // Tras buscar, el primer paquete puede no dar audio (Vorbis): se recorta desde donde empieza el
+        // primero que sí, no desde donde cayó la búsqueda
+        if let Some(p) = pedido.filter(|_| frames > 0) {
+            let audio = paquete.pts.get().saturating_add(paquete.trim_start.get() as i64);
+            recortar = p.saturating_sub(ts_a_frames_con_signo(audio, abierto.base_tiempo, frecuencia)).max(0) as u64;
+            pedido = None;
         }
+
+        // ¿Empieza donde terminó el anterior? Un bloque de FLAC dañado no llega hasta aquí (el
+        // demultiplexor lo descarta por su CRC): solo se nota en la marca del siguiente
+        if frecuencia > 0 && abierto.base_tiempo.is_some() && !abierto.marcas_dudosas {
+            let ts = ts_a_frames_con_signo(paquete.pts.get(), abierto.base_tiempo, frecuencia);
+            let hueco = abierto.esperado.map_or(0, |e| ts.saturating_sub(e));
+            // Lo que ocupa: lo que entregó, o lo que declara (Vorbis: el primero tras buscar no entrega)
+            let ocupa = if con_perdida { ts_a_frames(paquete.block_dur().get(), abierto.base_tiempo, frecuencia) } else { frames };
+            abierto.esperado = Some(ts.saturating_add(ocupa as i64));
+            if hueco > tolerancia {
+                let hueco = hueco as u64;
+                // Sin pérdida se rellena, para que lo que sigue suene en su sitio
+                let cabe = abierto.info.duracion_frames.map_or(HUECO_MAXIMO_S * frecuencia, |d| d.saturating_sub(abierto.posicion));
+                let rellenar = !con_perdida && hueco <= cabe + recortar;
+                if !ya_avisado {
+                    metricas.paquetes_danados.fetch_add(1, Relaxed);
+                    metricas.errores_recuperables.fetch_add(1, Relaxed);
+                }
+                aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Datos dañados en {} ms: se perdieron {} ms{}",
+                    abierto.posicion * 1000 / frecuencia, (hueco * 1000).div_ceil(frecuencia), if rellenar { ", van en silencio" } else { "" }));
+                if rellenar {
+                    abierto.hueco = Hueco { frames: hueco, paquete: std::mem::take(&mut muestras), canales };
+                    ya_avisado = false;
+                    continue;
+                }
+                if con_perdida {
+                    abierto.posicion += hueco;
+                }
+            }
+            ya_avisado = false;
+        }
+
+        // Tras una búsqueda precisa: quitar los frames anteriores a la posición pedida
+        let inicio = recortar_inicio(&mut recortar, frames, metricas) as usize * canales;
         abierto.posicion += frames - (inicio / canales) as u64;
         if inicio < muestras.len() && !entregar(Entrega::Audio(&muestras[inicio..], canales)) {
             return FinDecodificacion::Detenido;
@@ -1006,7 +1285,22 @@ fn decodificar_propio(
                         return FinDecodificacion::Detenido;
                     }
                 }
-                Err(e) => aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}")),
+                // Como con Symphonia: la marca se manda aunque falle
+                Err(e) => {
+                    aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}"));
+                    if pasa_del_final(objetivo, frecuencia, declarados, false) {
+                        abierto.posicion = declarados.unwrap_or(abierto.posicion);
+                        let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(objetivo);
+                        return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
+                    }
+                    if let Ok(real) = fuente.buscar(abierto.posicion) {
+                        abierto.posicion = real;
+                    }
+                    let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        return FinDecodificacion::Detenido;
+                    }
+                }
             }
             continue;
         }
@@ -1014,7 +1308,7 @@ fn decodificar_propio(
         match fuente.siguiente(&mut muestras) {
             Ok(true) => {}
             Ok(false) => {
-                let posicion = abierto.posicion;
+                let posicion = abierto.posicion.min(fuente.fin_real().unwrap_or(u64::MAX));
                 return match declarados {
                     // La fuente sabe que el archivo se cortó (DSD), o faltan más del 0.5 %
                     Some(esperados) if posicion < esperados && (fuente.truncada() || posicion + esperados / 200 < esperados) => {

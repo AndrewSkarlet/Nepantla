@@ -95,7 +95,7 @@ object MotorNepantla {
             val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: return "Android no pudo abrir el archivo"
             val extension = extensionDeUri(context, uri)
-            mandarOpcionesDsd()
+            mandarOpcionesDsd(context)
             // detachFd: el motor se queda con el archivo y lo cierra al terminar
             val r = JSONObject(nativeReproducir(descriptor.detachFd(), extension, remuestreo.aJson(), plan, ganancia, token, fundidoEntrada))
             if (r.has("sesion")) ultimaSesion = r.optLong("sesion")
@@ -120,7 +120,7 @@ object MotorNepantla {
         return try {
             val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
                 ?: return "Android no pudo abrir el archivo"
-            mandarOpcionesDsd()
+            mandarOpcionesDsd(context)
             val r = JSONObject(nativePrepararSiguiente(descriptor.detachFd(), extensionDeUri(context, uri), ganancia, token))
             r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
         } catch (e: Throwable) {
@@ -128,9 +128,11 @@ object MotorNepantla {
         }
     }
 
-    // TEMPORAL (0.20.0): los ajustes DSD (ligero, f32) que se usan al abrir la pista que se pide
-    private fun mandarOpcionesDsd() {
+    // TEMPORAL (0.20.0): los ajustes DSD (ligero, f32) que se usan al abrir la pista que se pide.
+    // Los hilos (0.21.0) no son un ajuste: salen del perfil del teléfono.
+    private fun mandarOpcionesDsd(context: Context) {
         runCatching { nativeOpcionesDsd(AjustesAudio.dsdLigero, AjustesAudio.dsdF32) }
+        runCatching { nativeHilosDsd(PerfilesAudio.hilosDsdParaElMotor(PerfilesAudio.delDispositivo(context))) }
     }
 
     // false = el decodificador ya entró en la pista siguiente (hay que reiniciar la sesión)
@@ -297,6 +299,7 @@ object MotorNepantla {
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean) // TEMPORAL (0.20.0)
+    @Keep private external fun nativeHilosDsd(hilos: Int)
     @Keep private external fun nativeFijarEcualizador(perfil: String): String
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)
     @Keep private external fun nativeRespuestaEcualizador(perfil: String, frecuencia: Int, puntos: Int): String

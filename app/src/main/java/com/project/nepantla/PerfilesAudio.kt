@@ -12,7 +12,8 @@ import org.json.JSONObject
 //
 // Un perfil aplica si Build.MODEL empieza con `modelo_empieza_con` y, si lo pide,
 // Build.DISPLAY contiene `rom_contiene` (sin distinguir mayúsculas). Gana el primero que aplique.
-// `rendimiento` e `hilos_dsd` tienen su lugar en el archivo pero todavía no se usan.
+// `hilos_dsd`: hilos para convertir una pista DSD (null: los elige el motor, dos si hay más de un
+// canal). `rendimiento` tiene su lugar en el archivo pero todavía no se usa.
 
 data class PerfilAudio(
     val id: String,
@@ -22,8 +23,9 @@ data class PerfilAudio(
     val romContiene: String? = null,
     // Bits del mezclador medidos (null: no se midió, regla general)
     val mezcladorBits: Int? = null,
-    // Reservados: aún no se usan
+    // Reservado: aún no se usa
     val rendimiento: String? = null,
+    // Hilos para convertir una pista DSD (null: los elige el motor)
     val hilosDsd: Int? = null
 ) {
     val mezcladorDe16Bits: Boolean get() = mezcladorBits == 16
@@ -69,6 +71,9 @@ object PerfilesAudio {
 
     // El perfil de este teléfono (el archivo se lee una vez)
     fun delDispositivo(context: Context): PerfilAudio? = buscar(cargar(context), Build.MODEL, Build.DISPLAY)
+
+    // Lo que recibe el motor: 0 = sin valor (sin perfil, sin el campo o con uno que no sirve)
+    fun hilosDsdParaElMotor(perfil: PerfilAudio?): Int = perfil?.hilosDsd?.coerceAtLeast(0) ?: 0
 
     private fun JSONObject.enteroONulo(clave: String): Int? =
         if (isNull(clave)) null else (opt(clave) as? Number)?.toInt()
