@@ -197,4 +197,13 @@ class ModosAudioTest {
         assertNull(ModoAudio.desdeClave("OTRO"))
         assertEquals(listOf("Automático", "Manual", "Avanzado"), ModoAudio.entries.map { it.titulo })
     }
+
+    // 0.22.0: sin esto un MKA de MediaStore llegaba al motor sin extensión («contenedor desconocido»)
+    @Test
+    fun matroska_y_webm_tienen_extension() {
+        assertEquals("mka", MotorNepantla.extensionDe("x-matroska"))
+        assertEquals("webm", MotorNepantla.extensionDe("webm"))
+        assertEquals("flac", MotorNepantla.extensionDe("flac"))
+        assertEquals("", MotorNepantla.extensionDe("octet-stream"))
+    }
 }

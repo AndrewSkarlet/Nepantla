@@ -1361,3 +1361,17 @@ fn matroska_dice_cuanto_dura() {
         assert_eq!(a.info.duracion_frames, None, "{nombre}");
     }
 }
+
+/// Sin extensión (un archivo de MediaStore cuyo tipo no se conoce) el contenedor es el que reconoce
+/// Symphonia, no «desconocido»
+#[test]
+fn el_contenedor_se_sabe_sin_extension() {
+    for (nombre, contenedor) in [("flac12s.mka", "MATROSKA"), ("opus_mkvmerge.webm", "MATROSKA"), ("aac_lc.m4a", "MP4"),
+        ("fuente16.wav", "WAV"), ("vorbis.ogg", "OGG"), ("flac10s.flac", "FLAC"), ("aiff16.aiff", "AIFF"), ("alac16.caf", "CAF")] {
+        let a = decodificador::abrir(lector(bytes_de(nombre)), "").unwrap();
+        assert_eq!(a.info.contenedor.as_deref(), Some(contenedor), "{nombre}");
+        // Con extensión, la del archivo
+        let ext = nombre.rsplit('.').next().unwrap();
+        assert_eq!(abrir(nombre).info.contenedor, Some(ext.to_uppercase()), "{nombre}");
+    }
+}

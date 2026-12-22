@@ -328,7 +328,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     let duracion_frames = elegida.num_frames;
     let biblioteca = biblioteca_de(codec.as_deref());
     let info = InfoOrigen {
-        contenedor: if extension.is_empty() { None } else { Some(extension.to_uppercase()) },
+        contenedor: Some(if extension.is_empty() { nombre_contenedor(formato.format_info().short_name) } else { extension.to_uppercase() }),
         codec,
         formato_muestra,
         conversion_pcm,
@@ -482,6 +482,16 @@ pub(crate) fn nombre_aac(asc: Option<&[u8]>) -> &'static str {
         Some(5) => "HE-AAC (SBR)",
         Some(29) => "HE-AACv2 (PS)",
         _ => "variante de AAC que Core no lee (HE-AAC u otra)",
+    }
+}
+
+/// El contenedor que reconoció Symphonia, cuando la app no pudo dar la extensión del archivo
+fn nombre_contenedor(corto: &str) -> String {
+    match corto {
+        "matroska" => "MATROSKA".into(), // no dice si es MKA o WebM
+        "isomp4" => "MP4".into(),
+        "wave" => "WAV".into(),
+        otro => otro.to_uppercase(),
     }
 }
 
