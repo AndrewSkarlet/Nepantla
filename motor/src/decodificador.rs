@@ -145,6 +145,8 @@ pub struct Abierto {
     /// Donde tiene que empezar el paquete que sigue, en frames según las marcas del contenedor
     /// (None = no se sabe). Si empieza después, en medio había datos dañados
     pub esperado: Option<i64>,
+    /// La marca del último paquete, como la da el contenedor
+    pub marca: Option<i64>,
     /// Tras buscar en Matroska, Symphonia 0.6.1 marca mal los bloques del grupo donde cae (convierte
     /// mal el tiempo del índice): con el salto al grupo siguiente no se puede saber si hay un hueco
     pub marcas_dudosas: bool,
@@ -351,7 +353,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador: elegida.delay, relleno_codificador: elegida.padding,
-        posiciones, posicion: 0, esperado: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None,
+        posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None,
     })
 }
 
@@ -418,7 +420,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None,
     })
 }
 
@@ -898,12 +900,18 @@ fn ts_a_frames_con_signo(ts: i64, base: Option<TimeBase>, frecuencia: u64) -> i6
     if ts < 0 { -f } else { f }
 }
 
-/// Cuánto puede adelantarse la marca de un paquete sin que sea un hueco. Si la base de tiempo es más
-/// gruesa que un frame (Matroska: 1 ms), lo que redondean dos marcas. Un códec con pérdida puede
-/// declarar duraciones un poco distintas de las que entrega: 50 ms.
+/// ¿Las marcas cuentan frames exactos? Las de Matroska no: van en ms, o en una escala de casi un
+/// frame (mkvmerge), y se redondean
+fn marcas_exactas(base: Option<TimeBase>, frecuencia: u64) -> bool {
+    base.is_none_or(|tb| tb.numer.get() == 1 && tb.denom.get() as u64 == frecuencia)
+}
+
+/// Cuánto puede adelantarse la marca de un paquete sin que sea un hueco: lo que redondean dos marcas,
+/// si no cuentan frames exactos. Un códec con pérdida puede declarar duraciones un poco distintas de
+/// las que entrega: 50 ms.
 fn tolerancia_hueco(base: Option<TimeBase>, frecuencia: u64, con_perdida: bool) -> i64 {
-    let por_marca = ts_a_frames(1, base, frecuencia) as i64;
-    let redondeo = if por_marca > 1 { 2 * por_marca + 2 } else { 0 };
+    let por_marca = ts_a_frames(1, base, frecuencia).max(1) as i64;
+    let redondeo = if marcas_exactas(base, frecuencia) { 0 } else { 2 * por_marca + 2 };
     if con_perdida { redondeo.max(frecuencia as i64 / 20) } else { redondeo }
 }
 
@@ -1025,7 +1033,8 @@ fn decodificar_en_linea(
         if objetivo != SIN_BUSQUEDA {
             abierto.hueco = Hueco::default();
             abierto.esperado = None;
-            abierto.marcas_dudosas = ts_a_frames(1, abierto.base_tiempo, frecuencia) > 1;
+            abierto.marcas_dudosas = !marcas_exactas(abierto.base_tiempo, frecuencia);
+            abierto.marca = None;
             match buscar_symphonia(formato, abierto.pista, objetivo, abierto.base_tiempo, frecuencia) {
                 Ok((s, req, act)) => {
                     decodificador.reset();
@@ -1214,10 +1223,17 @@ fn decodificar_en_linea(
         // ¿Empieza donde terminó el anterior? Un bloque de FLAC dañado no llega hasta aquí (el
         // demultiplexor lo descarta por su CRC): solo se nota en la marca del siguiente
         if frecuencia > 0 && abierto.base_tiempo.is_some() && !abierto.marcas_dudosas {
-            let ts = ts_a_frames_con_signo(paquete.pts.get(), abierto.base_tiempo, frecuencia);
+            let duracion = ts_a_frames(paquete.block_dur().get(), abierto.base_tiempo, frecuencia);
+            let ts = match abierto.esperado {
+                // Varios paquetes de un bloque de Matroska que no dicen cuánto duran: todos llevan la
+                // marca del primero, y cada uno sigue al anterior
+                Some(e) if duracion == 0 && abierto.marca == Some(paquete.pts.get()) => e,
+                _ => ts_a_frames_con_signo(paquete.pts.get(), abierto.base_tiempo, frecuencia),
+            };
+            abierto.marca = Some(paquete.pts.get());
             let hueco = abierto.esperado.map_or(0, |e| ts.saturating_sub(e));
             // Lo que ocupa: lo que entregó, o lo que declara (Vorbis: el primero tras buscar no entrega)
-            let ocupa = if con_perdida { ts_a_frames(paquete.block_dur().get(), abierto.base_tiempo, frecuencia) } else { frames };
+            let ocupa = if con_perdida && duracion > 0 { duracion } else { frames };
             abierto.esperado = Some(ts.saturating_add(ocupa as i64));
             if hueco > tolerancia {
                 let hueco = hueco as u64;

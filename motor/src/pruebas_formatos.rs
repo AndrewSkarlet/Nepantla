@@ -1158,6 +1158,51 @@ fn buscar_en_matroska_con_indice_no_inventa_huecos() {
     }
 }
 
+/// Un MKA de mkvmerge guarda las marcas en una escala de casi una muestra (22 674 ns), redondeadas: la
+/// 0.21.0 tomaba ese redondeo por datos dañados y metía muestras de silencio. El audio tiene que ser
+/// idéntico al del FLAC del que salió
+#[test]
+fn matroska_de_mkvmerge_es_identico_al_original() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let original = correr(&mut abrir("flac10s.flac"), SIN_BUSQUEDA);
+    assert_eq!(original.frames(), 441_000);
+    let c = correr(&mut abrir("flac10s_mkvmerge.mka"), SIN_BUSQUEDA);
+    assert_eq!((c.frames(), c.posicion, c.danados, &c.fin), (441_000, 441_000, 0, &FinNormal), "{:?}", c.avisos);
+    assert!(c.salida == original.salida, "el audio no es idéntico");
+    // Buscar (aunque hoy caiga en otro sitio) tampoco inventa huecos
+    for ms in (0..10_000).step_by(500) {
+        let c = correr(&mut abrir("flac10s_mkvmerge.mka"), ms);
+        assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "a {ms}: {:?}", c.avisos);
+    }
+}
+
+/// Con varios paquetes por bloque y sin duración (Opus y Vorbis de mkvmerge), Symphonia les pone a todos
+/// la hora del primero: el salto al bloque siguiente no son datos dañados
+#[test]
+fn matroska_con_varios_paquetes_por_bloque_no_inventa_huecos() {
+    for (nombre, original) in [("vorbis6s_mkvmerge.mka", "vorbis6s.ogg"), ("opus_mkvmerge.webm", "opus.opus")] {
+        let c = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len(), c.posicion), (0, 0, c.frames() as u64), "{nombre}: {:?}", c.avisos);
+        // El mismo audio (el contenedor no dice cuánto relleno quitar al final)
+        let o = correr(&mut abrir(original), SIN_BUSQUEDA);
+        assert!(c.salida.len() >= o.salida.len() && c.salida[..o.salida.len()] == o.salida[..], "{nombre}: {} y {} frames", c.frames(), o.frames());
+    }
+}
+
+/// Un bloque dañado de verdad en un MKA de mkvmerge se sigue notando, y lo que sigue suena en su sitio
+#[test]
+fn matroska_de_mkvmerge_con_un_bloque_danado() {
+    let original = correr(&mut abrir("flac10s.flac"), SIN_BUSQUEDA);
+    let mut b = bytes_de("flac10s_mkvmerge.mka");
+    let m = b.len() / 2;
+    b[m..m + 200].iter_mut().for_each(|x| *x ^= 0x5a);
+    let c = correr(&mut decodificador::abrir(lector(b), "mka").unwrap(), SIN_BUSQUEDA);
+    assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").is_empty()), (1, false));
+    assert!(c.frames().abs_diff(441_000) <= 2, "{} frames", c.frames());
+    let cola = 100_000 * c.canales;
+    assert!(c.salida[c.salida.len() - cola..] == original.salida[original.salida.len() - cola..]);
+}
+
 /// Tras buscar, el primer paquete de Vorbis no da audio. El recorte lo contaba como si sí y la pista
 /// empezaba 23 ms tarde. Buscar tiene que dar lo mismo que decodificar todo y quitar el principio
 #[test]

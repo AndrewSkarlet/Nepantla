@@ -34,3 +34,6 @@
 - `flac24.flac` (0,2 s de `fuente24.wav`), `alac16.caf` y `opus.mka` (0.21.0): FLAC de 24 bits, ALAC en CAF
   (que declara 0 bits) y Opus en Matroska con `BitDepth` 16, hechos con ffmpeg, para el formato de
   muestra que dice el motor.
+- `flac10s_mkvmerge.mka`, `vorbis6s_mkvmerge.mka`, `opus_mkvmerge.webm` (0.22.0): `flac10s.flac`, `vorbis6s.ogg` y
+  `opus.opus` metidos en Matroska con `mkvmerge` 82.0 (`mkvmerge -o SALIDA ENTRADA`; el último con `--webm`). Guarda las
+  marcas en una escala de casi una muestra y junta varios paquetes de Vorbis u Opus en cada bloque.
