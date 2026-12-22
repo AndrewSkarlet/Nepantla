@@ -1117,3 +1117,18 @@ fn buscar_en_matroska_con_indice_no_inventa_huecos() {
         assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "a {ms}: {:?}", c.avisos);
     }
 }
+
+/// Tras buscar, el primer paquete de Vorbis no da audio. El recorte lo contaba como si sí y la pista
+/// empezaba 23 ms tarde. Buscar tiene que dar lo mismo que decodificar todo y quitar el principio
+#[test]
+fn vorbis_busca_exacto() {
+    let (todo, c, _) = todo("vorbis6s.ogg");
+    assert_eq!(todo.len() / c, 264_600);
+    for s in [0, 1, 3, 5] {
+        let b = correr(&mut abrir("vorbis6s.ogg"), s * 1000);
+        let desde = s as usize * 44_100;
+        assert_eq!((b.ms, b.frames(), b.posicion), (Some(s * 1000), 264_600 - desde, 264_600), "a {s} s");
+        // El primer bloque se suma con el anterior, que tras buscar también se decodificó
+        assert!(b.salida[..] == todo[desde * c..], "a {s} s: lo mismo que sin buscar");
+    }
+}

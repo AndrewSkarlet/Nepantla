@@ -1006,6 +1006,8 @@ fn decodificar_en_linea(
     // Posición (en frames del archivo) del siguiente frame que se entregará: abierto.posicion
     // Frames a recortar al inicio tras una búsqueda precisa
     let mut recortar: u64 = 0;
+    // El frame pedido, hasta que llega el primer paquete con audio (solo códecs con pérdida)
+    let mut pedido: Option<i64> = None;
     let mut ventana_frames = 0u64;
     let mut ventana_ns = 0u64;
 
@@ -1023,6 +1025,7 @@ fn decodificar_en_linea(
                     decodificador.reset();
                     recortar = req.saturating_sub(act);
                     abierto.posicion = req;
+                    pedido = con_perdida.then_some(req as i64);
                     // Si lo pedido estaba en unos datos dañados, cae después: ese hueco también va. Más de
                     // 1 s no es eso: un FLAC recortado sin recodificar conserva la numeración del original
                     abierto.esperado = (act <= req + frecuencia && !abierto.marcas_dudosas).then_some(act.min(req) as i64);
@@ -1056,9 +1059,11 @@ fn decodificar_en_linea(
                     decodificador.reset();
                     recortar = 0;
                     let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    pedido = None;
                     if let Ok((_, req, act)) = buscar_symphonia(formato, abierto.pista, ms, abierto.base_tiempo, frecuencia) {
                         recortar = req.saturating_sub(act);
                         abierto.posicion = req;
+                        pedido = con_perdida.then_some(req as i64);
                     }
                     if !entregar(Entrega::Busqueda { ms }) {
                         return FinDecodificacion::Detenido;
@@ -1182,6 +1187,14 @@ fn decodificar_en_linea(
             }
             ventana_frames = 0;
             ventana_ns = 0;
+        }
+
+        // Tras buscar, el primer paquete puede no dar audio (Vorbis): se recorta desde donde empieza el
+        // primero que sí, no desde donde cayó la búsqueda
+        if let Some(p) = pedido.filter(|_| frames > 0) {
+            let audio = paquete.pts.get().saturating_add(paquete.trim_start.get() as i64);
+            recortar = p.saturating_sub(ts_a_frames_con_signo(audio, abierto.base_tiempo, frecuencia)).max(0) as u64;
+            pedido = None;
         }
 
         // ¿Empieza donde terminó el anterior? Un bloque de FLAC dañado no llega hasta aquí (el
