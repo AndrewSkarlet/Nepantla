@@ -78,15 +78,15 @@ object ReglaSalida {
     // ---------- Plan para el motor (bloque 3; desde 0.13.0 solo el mezclador) ----------
     // Core sale por el mezclador a su frecuencia y remuestrea a esa frecuencia exacta.
     // El dispositivo cuenta: Core solo reutiliza un flujo suyo si es el mismo dispositivo.
-    // Formato (0.15.0 #4): el del mezclador. Android no lo publica: solo se sabe por un perfil
-    // medido (PerfilesAudio). 16 bits → entero de 16 con dither TPDF; sin perfil, float.
+    // Formato (0.26.0): el de la salida, leído del hardware o de un perfil medido (formatoDelHardware).
+    // 16 bits → entero de 16 con dither TPDF; cualquier otro, o si no se sabe, float.
     data class Plan(
         val mezcladorHz: Int?,
         val dispositivo: String?,
         val motivo: String,
         // Id de Android del dispositivo al que va MEDIA (Core solo reutiliza un flujo suyo)
         val dispositivoId: Int? = null,
-        // El mezclador es de 16 bits: Core entrega entero de 16 con dither TPDF
+        // La salida es de 16 bits: Core entrega entero de 16 con dither TPDF
         val bits16: Boolean = false,
         // Si no: float de 32 bits sin dither
         val flotante: Boolean = !bits16,
@@ -124,11 +124,12 @@ object ReglaSalida {
         }.toString()
     }
 
-    fun plan(mezcladorHz: Int?, tipoDispositivo: Int?, nombreDispositivo: String? = null, dispositivoId: Int? = null, mezclador16: Boolean = false): Plan =
+    fun plan(mezcladorHz: Int?, tipoDispositivo: Int?, nombreDispositivo: String? = null, dispositivoId: Int? = null, mezclador16: Boolean = false,
+             origen: OrigenFormato = OrigenFormato.PERFIL_TELEFONO): Plan =
         Plan(mezcladorHz, nombreDispositivo,
             "Mezclador de Android " + (mezcladorHz?.let { "a ${textoKhz(it)}" } ?: "(frecuencia desconocida: la del sondeo de Core o 48 kHz)") +
                 " en ${nombreDispositivo(tipoDispositivo)}" +
-                if (mezclador16) " · mezclador de 16 bits (perfil medido): entero 16 con dither" else " · float 32",
+                if (mezclador16) " · salida de 16 bits (${origen.texto}): entero 16 con dither" else " · float 32",
             dispositivoId, bits16 = mezclador16)
 }
 
@@ -142,9 +143,14 @@ object DetectorSalida {
         val mezcladorSondeoHz: Int?,
         val framesPorBufer: Int?,
         // Perfil medido de este teléfono (assets/perfiles_audio.json); null: regla general
-        val perfil: PerfilAudio? = null
+        val perfil: PerfilAudio? = null,
+        // Lo que el sondeo leyó del hardware (Android 14 o posterior)
+        val sondeo: LecturaHardware? = null
     ) {
         val mezcladorHz: Int? get() = mezcladorSondeoHz ?: mezcladorPropiedadHz
+        val dispositivoId: Int? get() = dispositivo?.takeIf { it.has("id") }?.optInt("id")
+        // El del sondeo, si de verdad pasó por esta salida (al cambiar de dispositivo pudo ir a la anterior)
+        val formatoSondeo: String? get() = sondeo?.takeIf { it.esDe(dispositivoId) }?.formato
     }
 
     private fun atributos() = AudioAttributes.Builder()
@@ -177,7 +183,8 @@ object DetectorSalida {
             mezcladorPropiedadHz = mezclador.hz,
             mezcladorSondeoHz = sondeo?.optInt("frecuencia")?.takeIf { it > 0 },
             framesPorBufer = mezclador.framesPorBufer,
-            perfil = PerfilesAudio.delDispositivo(context)
+            perfil = PerfilesAudio.delDispositivo(context),
+            sondeo = leerHardware(sondeo)
         )
     }
 
@@ -185,10 +192,13 @@ object DetectorSalida {
     fun planEnCache(): ReglaSalida.Plan? =
         PropiedadesAudio.enCache<Deteccion>("deteccion")?.let(::planDe)
 
-    private fun planDe(d: Deteccion) = ReglaSalida.plan(d.mezcladorHz, d.tipoDispositivo, nombreMostrado(d), idDispositivo(d),
-        mezclador16 = d.perfil?.mezcladorDe16Bits == true)
+    internal fun planDe(d: Deteccion): ReglaSalida.Plan {
+        val f = formatoDe(d)
+        return ReglaSalida.plan(d.mezcladorHz, d.tipoDispositivo, nombreMostrado(d), d.dispositivoId, mezclador16 = f.bits16, origen = f.origen)
+    }
 
-    private fun idDispositivo(d: Deteccion): Int? = d.dispositivo?.takeIf { it.has("id") }?.optInt("id")
+    // El formato de la salida detectada y de dónde se sabe
+    fun formatoDe(d: Deteccion): FormatoHardware = formatoDelHardware(d.formatoSondeo, d.perfil)
 
     // Nombre del dispositivo actual para la interfaz (null = no se sabe)
     fun nombreMostrado(d: Deteccion?): String? = d?.dispositivo?.textoONulo("nombre_mostrado")
