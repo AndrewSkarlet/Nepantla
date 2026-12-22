@@ -1223,7 +1223,7 @@ fn vorbis_busca_exacto() {
 #[test]
 fn matroska_sin_indice_termina_normal() {
     use decodificador::FinDecodificacion::FinNormal;
-    for (nombre, frames) in [("flac_sin_cues.mka", 44_100), ("opus_sin_cues.webm", 48_648)] {
+    for (nombre, frames) in [("flac_sin_cues.mka", 44_100), ("opus_sin_cues.webm", 48_000)] {
         let c = correr(&mut abrir(nombre), SIN_BUSQUEDA);
         assert_eq!((c.frames(), &c.fin), (frames, &FinNormal), "{nombre}");
         let c = correr(&mut abrir(nombre), 500);
@@ -1554,5 +1554,38 @@ fn opus_aplica_la_ganancia_de_su_cabecera() {
         let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
         let g = 10f64.powf(-12.0 / 20.0);
         assert!(c.salida.len() == normal.salida.len() && c.salida.iter().zip(&normal.salida).all(|(a, b)| *a == b * g), "{nombre}");
+    }
+}
+
+/// Gapless exacto: sin el retardo ni el relleno del codificador. AAC en MP4 (lista de edición) y Opus en
+/// Matroska (de ffmpeg y de mkvmerge) dan justo los frames del original, en su sitio, también al buscar
+#[test]
+fn gapless_exacto_en_aac_de_mp4_y_opus_de_matroska() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let original = correr(&mut abrir("fuente16.wav"), SIN_BUSQUEDA);
+    for (nombre, retardo) in [("aac_lc.m4a", 1024), ("opus.opus", 312), ("opus.mka", 312), ("opus_mkvmerge.webm", 312), ("opus_sin_cues.webm", 312)] {
+        let mut a = abrir(nombre);
+        assert_eq!(a.retardo_codificador, Some(retardo), "{nombre}");
+        let hz = a.info.frecuencia.unwrap() as usize;
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.posicion, &c.fin), (hz, hz as u64, &FinNormal), "{nombre}");
+        // En su sitio: 440 Hz a la izquierda, en fase con el original (0,1 rad son 1,6 muestras a 44,1 kHz)
+        let fase = |x: &[f64], canales: usize, hz: usize| {
+            let (mut sen, mut cos) = (0.0, 0.0);
+            for i in hz / 4..hz * 3 / 4 {
+                let w = 2.0 * std::f64::consts::PI * 440.0 * i as f64 / hz as f64;
+                sen += x[i * canales] * w.sin();
+                cos += x[i * canales] * w.cos();
+            }
+            f64::atan2(cos, sen)
+        };
+        let dif = fase(&c.salida, c.canales, hz) - fase(&original.salida, original.canales, 44_100);
+        assert!(dif.abs() < 0.1, "{nombre}: {dif} rad");
+        for ms in [0, 100, 500, 900] {
+            let b = correr(&mut abrir(nombre), ms);
+            // Matroska de ffmpeg redondea al ms sus marcas y el retardo
+            let margen = if ["opus.mka", "opus_sin_cues.webm"].contains(&nombre) { 96 } else { 1 };
+            assert!(b.frames().abs_diff(hz - hz * ms as usize / 1000) <= margen, "{nombre} a {ms}: {} frames", b.frames());
+        }
     }
 }
