@@ -11,9 +11,10 @@
 //! - «Siguiente» y «anterior»: el búfer ya lleva ~1 s de la que suena. Se vuelve a mezclar desde
 //!   lo que está por oírse (con el historial) y el callback se salta la versión vieja
 //!   (`Compartido::corte_en`): el fundido empieza al momento y sin costura.
-//! - Buscar durante el fundido: igual. La que sale sigue bajando y la que entra pasa a la posición
-//!   nueva con su misma subida; entre sus dos posiciones va un cruce corto. La mezcla no se da por
-//!   terminada hasta que el fundido se OYE entero, no solo hasta que está escrito.
+//! - Buscar durante el fundido: igual. La que sale sigue bajando como iba y la que entra vuelve a entrar
+//!   desde abajo en la posición nueva, en 2 s y siempre por debajo de su curva normal; lo de la posición
+//!   vieja se apaga en 50 ms. Si la otra ya acabó, termina de subir igual. La mezcla no se da por
+//!   terminada hasta que todo eso se OYE, no solo hasta que está escrito.
 
 use super::*;
 
@@ -31,8 +32,11 @@ const CALENTAR_LIMITADOR_MS: u64 = 300;
 const ADELANTO_VOZ_MS: u64 = 2_000;
 /// Lo que se recuerda de lo ya mezclado: el búfer (1 s), el margen y el calentamiento
 const HISTORIAL_MS: u64 = 1_700;
-/// Al buscar durante el fundido: el cruce entre la posición vieja y la nueva de la misma canción
+/// Al buscar durante el fundido: en cuánto se apaga la posición vieja de la misma canción
 const RELEVO_MS: u64 = 50;
+/// ...y en cuánto vuelve a subir en la nueva. Con su misma subida aparecía de golpe, casi al nivel de la
+/// que sale, y sonaba cargado
+const SUBIDA_TRAS_BUSCAR_MS: u64 = 2_000;
 
 /// Por qué se dejó de decodificar la pista: empieza una mezcla
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,8 +69,8 @@ pub(super) fn ganancias(t: f64, lineal: bool) -> (f64, f64) {
 pub(super) struct Fundidos {
     pub entrada: Option<(u64, u64)>,
     pub salida: Option<(u64, u64)>,
-    /// Entró por una búsqueda: releva a la misma canción en su posición vieja (además de `entrada`,
-    /// que sigue donde iba)
+    /// Entró por una búsqueda: sube otra vez desde cero, sobre `entrada`, que sigue donde iba (así nunca
+    /// pasa de su curva normal)
     pub relevo: Option<(u64, u64)>,
 }
 
@@ -75,7 +79,8 @@ impl Fundidos {
         let t = |(desde, largo): (u64, u64)| (n as f64 - desde as f64) / largo.max(1) as f64;
         let entra = self.entrada.map_or(1.0, |f| ganancias(t(f), lineal).1);
         let sale = self.salida.map_or(1.0, |f| ganancias(t(f), lineal).0);
-        entra * sale * self.relevo.map_or(1.0, |f| ganancias(t(f), lineal).1)
+        // Empieza y termina suave: al principio sube poco
+        entra * sale * self.relevo.map_or(1.0, |f| (t(f).clamp(0.0, 1.0) * std::f64::consts::FRAC_PI_2).sin().powi(2))
     }
     /// El frame donde acaba el último de sus fundidos
     fn fin(&self) -> u64 {
@@ -467,6 +472,18 @@ impl Voz {
         e.terminada || self.historial.fin() + self.tempo.as_ref().map_or(0, |t| t.pendientes()) + en_cola as u64 >= n
     }
 
+    /// Frames de salida que le quedan desde `n`, si ya se decodificó entera (None = aún no se sabe)
+    fn quedan(&self, n: u64) -> Option<u64> {
+        let e = self.linea.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+        e.terminada.then(|| {
+            let sin_salir = match &self.tempo {
+                Some(t) => t.pendientes() + ((e.cola.len() / 2) as f64 / t.velocidad()) as u64,
+                None => (e.cola.len() / 2) as u64,
+            };
+            (self.historial.fin() + sin_salir).saturating_sub(n)
+        })
+    }
+
     /// Su frame que toca en `historial.fin()`
     fn posicion(&self) -> i64 { self.entrada - self.tempo.as_ref().map_or(0, |t| t.en_camino() as i64) }
 
@@ -587,7 +604,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             let hace_falta = s.compartido.posicion_frames.load(Relaxed) + en_frames(MARGEN_SALTO_MS + RELEVO_MS);
             if let Some(ms) = buscada.take_if(|_| voces.last().is_some_and(|v| v.alcanza(hace_falta))) {
                 n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), en_frames(MARGEN_SALTO_MS));
-                relevar(s, &mut voces, token, ms, n, en_frames(RELEVO_MS), fs);
+                relevar(s, &mut voces, token, ms, n, fs);
                 buscado = (n, en_frames(ms));
                 s.anclar_busqueda(token, n, buscado.1 as f64);
                 por_oirse = Some((Instant::now(), ms, n));
@@ -626,6 +643,17 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
                 break;
             }
         }
+        // La que entró se acaba antes de terminar de subir (se buscó cerca de su final) y ya no hay otra
+        // sonando: solo lo que le queda, sin silencio detrás
+        let ultima = voces.len() - 1;
+        if voces[ultima].fundidos.relevo.is_some() && voces[..ultima].iter().all(|v| v.fundidos.callada(n)) {
+            if let Some(quedan) = voces[ultima].quedan(n) {
+                if quedan == 0 {
+                    break;
+                }
+                hasta = hasta.min(n + quedan);
+            }
+        }
         // Un bloque, sin pasarse del final de ningún fundido
         for (d, l) in voces.iter().flat_map(|v| [v.fundidos.entrada, v.fundidos.salida, v.fundidos.relevo]).flatten() {
             if d + l > n { hasta = hasta.min(d + l); }
@@ -633,7 +661,6 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
         let frames = (hasta - n) as usize;
         let mut esperando = false;
         let (mut ecualizado, mut con_tempo) = (false, false);
-        let ultima = voces.len() - 1;
         for (k, v) in voces.iter_mut().enumerate().filter(|(_, v)| !v.fundidos.callada(n)) {
             con_tempo |= v.tempo.is_some();
             match v.traer(s, hasta, k == ultima, &mut trozo) {
@@ -656,7 +683,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             let total = pedida.elapsed().as_millis() as u64;
             s.metricas.registrar_busqueda(total);
             s.evento_pista(token, Modulo::Motor, Nivel::Info, codigo::BUSQUEDA_COMPLETADA,
-                format!("Búsqueda a {ms} ms lista en {total} ms sin cortar el crossfade: la anterior sigue saliendo y la nueva sigue subiendo"),
+                format!("Búsqueda a {ms} ms lista en {total} ms sin cortar el crossfade: la anterior sigue saliendo y la nueva vuelve a entrar"),
                 Some(json!({"token": token, "ms": ms, "ms_total": total, "en_crossfade": true, "desde_frame": desde})));
         }
     }
@@ -695,10 +722,16 @@ fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, v
     desde
 }
 
-/// La que entra pasa a `ms` en el frame `n`: su posición vieja se apaga en un cruce corto y la nueva
-/// sigue con la misma subida. Las demás no se tocan.
-fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, corto: u64, fs: u32) {
+/// La que entra pasa a `ms` en el frame `n`: su posición vieja se apaga enseguida y la nueva vuelve a
+/// subir desde cero, sin pasar de su curva. Otra búsqueda empieza la subida de nuevo. Las demás no se
+/// tocan.
+fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u32) {
     let k = voces.len() - 1;
+    let corto = fs as u64 * RELEVO_MS / 1000;
+    // Ya sola y a su volumen (el fundido acaba de terminar): basta el cruce corto, como en una búsqueda
+    // normal
+    let sola = voces[k].fundidos.ganancia(n, false) >= 0.999 && voces[..k].iter().all(|v| v.token == token || v.fundidos.callada(n));
+    let subida = if sola { corto } else { fs as u64 * SUBIDA_TRAS_BUSCAR_MS / 1000 };
     if k > 0 && voces[k].fundidos.relevo.is_some_and(|(desde, _)| desde >= n) {
         // La búsqueda anterior no llegó a oírse (en pausa): esta la sustituye, y releva a la misma
         voces[k - 1].fundidos.salida = Some((n, corto));
@@ -706,7 +739,7 @@ fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, corto:
         (voces[k].tempo, voces[k].entrada, voces[k].sonaba) = (None, (ms * fs as u64 / 1000) as i64, false);
         voces[k].eq.reiniciar();
         voces[k].historial.reiniciar(n);
-        voces[k].fundidos.relevo = Some((n, corto));
+        voces[k].fundidos.relevo = Some((n, subida));
         avisar_relevo(s, token, ms, n);
         return;
     }
@@ -728,7 +761,7 @@ fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, corto:
         fundidos: Fundidos { salida: Some((n, corto)), ..v.fundidos },
     };
     (v.entrada, v.sonaba) = ((ms * fs as u64 / 1000) as i64, false);
-    v.fundidos.relevo = Some((n, corto));
+    v.fundidos.relevo = Some((n, subida));
     voces.insert(k, vieja);
     avisar_relevo(s, token, ms, n);
 }

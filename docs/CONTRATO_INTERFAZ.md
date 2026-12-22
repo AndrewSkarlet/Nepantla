@@ -1179,8 +1179,9 @@ El motor mezcla el final de una canción con el principio de la otra **en la mis
 ## Lo que ve la interfaz
 
 - `pista_actual` pasa a la nueva **cuando empieza el fundido**, y `posicion_ms` cuenta desde su principio.
-- **Buscar durante el fundido no lo corta**: la que sale sigue bajando y la que entra pasa a la posición
-  nueva con su misma subida (entre sus dos posiciones, un cruce de 50 ms). Vale hasta que el fundido se
+- **Buscar durante el fundido no lo corta**: la que sale sigue bajando y la que entra vuelve a entrar desde
+  abajo en la posición nueva, en 2 s y sin pasar de su curva normal (la posición vieja se apaga en 50 ms).
+  Cada búsqueda empieza la subida de nuevo; si la otra ya acabó, termina de subir igual. Vale hasta que el fundido se
   oye entero, también en pausa y varias veces seguidas. Sus eventos `BUSQUEDA` y `BUSQUEDA_COMPLETADA`
   llevan `en_crossfade: true` y el `token`.
 - Con «siguiente» y «anterior» la interfaz cambia al tocar; el motor empieza la mezcla unos 60 ms después

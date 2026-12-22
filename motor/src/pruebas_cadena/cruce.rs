@@ -403,7 +403,8 @@ fn saltos_que_no_van() {
 // ---------- Buscar, pausar, detener y archivos raros ----------
 
 /// Lo que tiene que sonar con `buscadas` = (desde qué frame de salida, a qué frame de B): A sigue
-/// saliendo y B sigue subiendo como si nada; entre dos posiciones de B, un cruce de 50 ms
+/// saliendo como si nada; la posición vieja de B se apaga en 50 ms y la nueva sube desde cero en 2 s
+/// sobre la curva de siempre
 fn mezcla_con_busquedas(a: &[f64], b: &[f64], inicio: usize, largo: usize, buscadas: &[(usize, usize)], hasta: usize) -> Vec<f64> {
     const CORTO: usize = 2_400;
     let en = |v: &[f64], k: usize| v.get(k).copied().unwrap_or(0.0);
@@ -421,7 +422,7 @@ fn mezcla_con_busquedas(a: &[f64], b: &[f64], inicio: usize, largo: usize, busca
         [0, 1].map(|c| {
             let mut x = en(a, n * 2 + c) * baja;
             for (k, &(desde, frame)) in tramos.iter().enumerate().filter(|(_, t)| t.0 <= n) {
-                let entra = if k == 0 { 1.0 } else { curva(n, desde, CORTO).0 };
+                let entra = if k == 0 { 1.0 } else { curva(n, desde, 2 * FS).0.powi(2) };
                 let sale = match tramos.get(k + 1) { Some(s) if n >= s.0 + CORTO => 0.0, Some(s) if n >= s.0 => curva(n, s.0, CORTO).1, _ => 1.0 };
                 x += en(b, (frame + n - desde) * 2 + c) * sube * entra * sale;
             }
@@ -446,7 +447,7 @@ fn iguales(sono: &[f64], esperado: &[f64], que: &str) {
     assert!(peor < 1e-8, "{que}: difiere en {peor} en el frame {}", i / 2);
 }
 
-/// Buscar durante el fundido no lo corta: A termina de bajar y B sigue subiendo desde la otra posición.
+/// Buscar durante el fundido no lo corta: A termina de bajar y B vuelve a entrar en la otra posición.
 /// Muestra por muestra, así que ni un salto de volumen. También cuando la mezcla ya está escrita
 /// entera pero aún se oye.
 #[test]
@@ -475,6 +476,46 @@ fn buscar_durante_el_fundido_no_lo_corta() {
         assert_eq!(s.posicion_ms(), 10_000);
         assert_eq!(s.metricas.busquedas.load(Relaxed), 1);
         cuadra(&s);
+    }
+}
+
+/// Tras buscar, B vuelve a entrar desde abajo y sube en 2 s, sin pasar nunca de su curva normal; otra
+/// búsqueda empieza la subida de nuevo, y si A ya acabó B termina de subir igual. (A es silencio y B un
+/// nivel constante: lo que suena ES la ganancia de B)
+#[test]
+fn tras_buscar_la_nueva_vuelve_a_subir_desde_abajo() {
+    let nivel = |x: f64, frames: usize| wav_24(48_000, &vec![x; frames]);
+    let (inicio, largo) = (240_000 - 96_000, 96_000);
+    let normal = |n: usize| (((n - inicio) as f64 / largo as f64).min(1.0) * std::f64::consts::FRAC_PI_2).sin();
+    // Una sola, con el fundido avanzado (a A le queda poco), y tres seguidas
+    for (espera, busquedas) in [(60_000, vec![5_000u64]), (24_000, vec![3_000, 8_000, 1_000])] {
+        let s = con_cruce(2000);
+        let (reg, h) = arrancar_con_lista(&s, fuente(1, nivel(0.0, 240_000), "wav"), entra(2, nivel(0.25, 960_000), "wav", 2000));
+        esperar(|| s.compartido.posicion_frames.load(Relaxed) >= (inicio + espera) as u64, "a medio fundido");
+        for (k, ms) in busquedas.iter().enumerate() {
+            s.revisar_frontera();
+            assert!(s.buscar(*ms));
+            esperar(|| buscadas(&s).len() == k + 1, "que la atienda la mezcla");
+            let oirla = buscadas(&s)[k].0 as u64 + 7_200;
+            esperar(|| s.compartido.posicion_frames.load(Relaxed) >= oirla, "que se oiga un poco");
+        }
+        esperar_fin(&s, h);
+        let g: Vec<f64> = a_f64(&sonado(&reg)).chunks_exact(2).map(|f| f[0] / 0.25).collect();
+        let cayeron = buscadas(&s);
+        for n in inicio..cayeron[0].0 { assert!((g[n] - normal(n)).abs() < 1e-6, "antes de buscar no cambia nada: frame {n}"); }
+        for n in inicio..g.len() - 10 { assert!(g[n] <= normal(n) + 1e-6, "nunca pasa de su curva: {} en el frame {n}, no más de {}", g[n], normal(n)); }
+        for (k, &(desde, _)) in cayeron.iter().enumerate() {
+            // Apagada la posición vieja, la nueva va muy baja; un cuarto de la subida después, aún baja
+            assert!(g[desde + 2_400] < 0.01, "búsqueda {k}: empieza en {}", g[desde + 2_400]);
+            let hasta = cayeron.get(k + 1).map_or(desde + 96_000, |c| c.0);
+            assert!(g[desde + 2_400..hasta].windows(2).all(|w| w[1] >= w[0] - 1e-7), "búsqueda {k}: siempre sube");
+        }
+        let ultima = cayeron.last().unwrap().0;
+        assert!(g[ultima + 24_000] < 0.16 && g[ultima + 48_000] < 0.51, "sube despacio: {} y {}", g[ultima + 24_000], g[ultima + 48_000]);
+        assert!(ultima + 96_000 > 240_000, "A acaba antes que la subida de B");
+        assert!((g[240_000] - 1.0).abs() > 0.05, "cuando A acaba, B aún va subiendo: {}", g[240_000]);
+        for n in ultima + 96_000..g.len() - 10 { assert!((g[n] - 1.0).abs() < 1e-6, "y llega a su volumen"); }
+        assert_eq!(subdesbordamientos(&s), 0);
     }
 }
 
