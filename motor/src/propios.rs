@@ -30,6 +30,15 @@ pub trait FuentePropia: Send {
     fn fin_real(&self) -> Option<u64> {
         None
     }
+    /// El último error de `siguiente` fue del almacenamiento (se desconectó, no se pudo leer) y no de los datos
+    fn error_de_lectura(&self) -> bool {
+        false
+    }
+    /// Tras un error de `siguiente`: los frames del bloque dañado, si la fuente puede seguir con el que va
+    /// detrás (APE: cada bloque se decodifica solo). None = no hay más que leer
+    fn saltar_danado(&mut self) -> Option<u64> {
+        None
+    }
     /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
     /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
     fn empalme(&mut self) -> Option<crate::dsd::Empalme> {
@@ -144,6 +153,11 @@ struct Ape {
     bytes: usize,
     flotante: bool,
     canales: usize,
+    /// El último bloque que falló, si está dañado (no cortado) y se puede saltar
+    danado: Option<u32>,
+    danados_seguidos: u32,
+    alguno_bien: bool,
+    fallo_lectura: bool,
 }
 
 impl Ape {
@@ -173,7 +187,23 @@ impl Ape {
             diagnostico: None,
         };
         let bytes = (i.bytes_per_sample as usize).max(1);
-        Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize }), desc))
+        Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize,
+            danado: None, danados_seguidos: 0, alguno_bien: false, fallo_lectura: false }), desc))
+    }
+}
+
+/// Bloques de APE dañados uno tras otro que se saltan antes de rendirse
+const DANADOS_SEGUIDOS_MAX: u32 = 3;
+
+impl Ape {
+    /// Dónde acaba un bloque en el archivo, según su cabecera
+    fn fin_bloque(&self, bloque: u32) -> u64 {
+        let f = self.d.file_info();
+        if bloque + 1 < self.d.total_frames() {
+            f.seek_byte(bloque + 1)
+        } else {
+            f.seek_byte(0) + f.descriptor.frame_data_bytes as u64 + ((f.descriptor.frame_data_bytes_high as u64) << 32)
+        }
     }
 }
 
@@ -199,7 +229,19 @@ impl FuentePropia for Ape {
         if self.siguiente_frame >= self.d.total_frames() {
             return Ok(false);
         }
-        let datos = self.d.decode_frame(self.siguiente_frame).map_err(|e| e.to_string())?;
+        let bloque = self.siguiente_frame;
+        let datos = match self.d.decode_frame(bloque) {
+            Ok(datos) => datos,
+            Err(e) => {
+                // Dañado (entero en el archivo) es distinto de cortado o ilegible
+                self.fallo_lectura = matches!(e, ape_decoder::ApeError::Io(_));
+                self.danado = (!self.fallo_lectura && self.fin_bloque(bloque) <= self.d.file_info().file_bytes)
+                    .then_some(bloque);
+                return Err(e.to_string());
+            }
+        };
+        self.danados_seguidos = 0;
+        self.alguno_bien = true;
         self.siguiente_frame += 1;
         let saltar = (self.saltar as usize * self.canales * self.bytes).min(datos.len());
         self.saltar = 0;
@@ -211,7 +253,39 @@ impl FuentePropia for Ape {
         let r = self.d.seek(frame).map_err(|e| e.to_string())?;
         self.siguiente_frame = r.frame_index;
         self.saltar = r.skip_samples;
+        self.danados_seguidos = 0;
         Ok(r.actual_sample)
+    }
+
+    fn truncada(&self) -> bool {
+        self.fin_real().is_some()
+    }
+
+    fn error_de_lectura(&self) -> bool {
+        self.fallo_lectura
+    }
+
+    /// Hasta el último bloque que está entero en el archivo
+    fn fin_real(&self) -> Option<u64> {
+        let (largo, total) = (self.d.file_info().file_bytes, self.d.total_frames());
+        if total == 0 || self.fin_bloque(total - 1) <= largo {
+            return None;
+        }
+        let enteros = (0..total).take_while(|i| self.fin_bloque(*i) <= largo).count() as u64;
+        Some(enteros * self.d.info().frame_samples(0) as u64)
+    }
+
+    fn saltar_danado(&mut self) -> Option<u64> {
+        let bloque = self.danado.take()?;
+        self.danados_seguidos += 1;
+        // Muchos seguidos, o todos: no es un daño, es un archivo que no se puede decodificar
+        let ultimo = bloque + 1 >= self.d.total_frames();
+        if self.danados_seguidos > DANADOS_SEGUIDOS_MAX || ultimo && !self.alguno_bien {
+            return None;
+        }
+        let frames = self.d.info().frame_samples(bloque).saturating_sub(std::mem::take(&mut self.saltar) as u32);
+        self.siguiente_frame += 1;
+        Some(frames as u64)
     }
 }
 
@@ -260,6 +334,8 @@ const MODE_FLOAT: c_int = 0x8;
 struct EstadoLector {
     fuente: Box<dyn MediaSource>,
     devuelto: Option<u8>,
+    /// Lo que dijo el almacenamiento si una lectura falló (libwavpack solo ve que faltan datos)
+    fallo: Option<String>,
 }
 
 unsafe fn estado<'a>(id: *mut c_void) -> &'a mut EstadoLector {
@@ -282,7 +358,10 @@ unsafe extern "C" fn wv_leer(id: *mut c_void, datos: *mut c_void, cuantos: i32) 
             Ok(0) => break,
             Ok(k) => n += k,
             Err(ref x) if x.kind() == std::io::ErrorKind::Interrupted => continue,
-            Err(_) => break,
+            Err(x) => {
+                e.fallo = Some(x.to_string());
+                break;
+            }
         }
     }
     n as i32
@@ -369,7 +448,7 @@ impl WavPack {
             set_pos_rel: wv_ir_relativo, push_back_byte: wv_devolver, get_length: wv_largo,
             can_seek: wv_se_puede_buscar, truncate_here: wv_nada, close: wv_nada,
         });
-        let mut estado = Box::new(EstadoLector { fuente, devuelto: None });
+        let mut estado = Box::new(EstadoLector { fuente, devuelto: None, fallo: None });
         let mut error = [0 as c_char; 80];
         let ctx = unsafe {
             WavpackOpenFileInputEx64(&mut *lector, &mut *estado as *mut EstadoLector as *mut c_void,
@@ -420,6 +499,9 @@ impl FuentePropia for WavPack {
         let n = unsafe { WavpackUnpackSamples(self.ctx, self.bufer.as_mut_ptr(), pedidos) } as usize;
         if n == 0 {
             let error = unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned();
+            if let Some(fallo) = &self._estado.fallo {
+                return Err(fallo.clone());
+            }
             return if error.is_empty() { Ok(false) } else { Err(error) };
         }
         let datos = &self.bufer[..n * self.canales];
@@ -437,6 +519,10 @@ impl FuentePropia for WavPack {
         } else {
             Err(unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned())
         }
+    }
+
+    fn error_de_lectura(&self) -> bool {
+        self._estado.fallo.is_some()
     }
 }
 

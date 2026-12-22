@@ -318,6 +318,8 @@ pub struct Sesion {
     pub parar: AtomicBool,
     /// Búsqueda pendiente en ms (decodificador::SIN_BUSQUEDA = ninguna)
     pub buscar_ms: AtomicU64,
+    /// Lo que se oía (ms) al pedir la última búsqueda: ahí se vuelve si falla
+    oida_ms: Arc<AtomicU64>,
     pub compartido: Arc<Compartido>,
     pub metricas: Arc<Metricas>,
     pub datos: Mutex<Datos>,
@@ -473,6 +475,7 @@ impl Sesion {
             estado: AtomicU8::new(EstadoPipeline::Inactivo as u8),
             parar: AtomicBool::new(false),
             buscar_ms: AtomicU64::new(decodificador::SIN_BUSQUEDA),
+            oida_ms: Arc::new(AtomicU64::new(u64::MAX)),
             compartido: Arc::new(Compartido::nuevo(metricas.clone())),
             metricas,
             datos: Mutex::new(Datos::default()),
@@ -907,6 +910,7 @@ impl Sesion {
             *t = Some(TiemposBusqueda { inicio: Instant::now(), posicionada: None, ms, sonando });
         }
         self.busqueda_estado.store(BUSQUEDA_PEDIDA, Relaxed);
+        self.oida_ms.store(self.posicion_ms(), Relaxed);
         self.buscar_ms.store(ms, Relaxed);
         self.compartido.descartar.store(true, Relaxed);
         self.despertar();
@@ -2335,6 +2339,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let productor = &mut salida.productor;
     let flujo = salida.flujo.as_ref();
     let eq = &mut salida.eq;
+    p.abierto.oida_ms = Some(s.oida_ms.clone());
     let fin = decodificador::decodificar(
         &mut p.abierto,
         &s.metricas,
@@ -2707,10 +2712,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 // Frames del origen decodificado (DSD: a 352.8 o 384 kHz): en ms para la interfaz
                 let ms_faltan = pista.abierto.info.frecuencia.filter(|f| *f > 0).map(|f| faltan * 1000 / f as u64);
                 s.evento(Modulo::Lector, Nivel::Advertencia, codigo::ARCHIVO_INCOMPLETO,
-                    format!("{archivo}: declara {esperados} frames pero solo se pudieron leer {obtenidos} (faltaron {faltan}): parece cortado"),
+                    if faltan == 0 { format!("{archivo}: le falta el final (no se sabe cuánto): parece cortado") }
+                    else { format!("{archivo}: declara {esperados} frames pero solo se pudieron leer {obtenidos} (faltaron {faltan}): parece cortado") },
                     Some(json!({"archivo": archivo, "esperados": esperados, "obtenidos": obtenidos, "faltan": faltan, "ms_faltan": ms_faltan})));
                 s.error_de_pista(pista.token, "ARCHIVO_INCOMPLETO",
-                    format!("{archivo}: se reprodujeron {obtenidos} de {esperados} frames (faltaron {faltan})"), "DECODIFICACION", Nivel::Advertencia);
+                    if faltan == 0 { format!("{archivo}: se reprodujeron {obtenidos} frames; le falta el final") }
+                    else { format!("{archivo}: se reprodujeron {obtenidos} de {esperados} frames (faltaron {faltan})") }, "DECODIFICACION", Nivel::Advertencia);
             }
             FinDecodificacion::ErrorLectura(m) => {
                 s.evento(Modulo::Lector, Nivel::Error, codigo::ERROR_LECTURA, format!("Error al leer el archivo: {m}"), None);

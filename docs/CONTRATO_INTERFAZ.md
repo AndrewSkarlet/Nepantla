@@ -1120,7 +1120,7 @@ Sin códigos ni pantallas nuevas:
 - **Fallo del almacenamiento al abrir un DSD**: `ERROR_LECTURA` (la app reintenta una vez). Antes,
   `ARCHIVO_CORRUPTO`.
 - **Fallo pasajero al leer mientras suena**: se reintenta y no se nota. Si el almacenamiento se
-  perdió, la pista termina como antes (`ARCHIVO_INCOMPLETO`).
+  perdió, la pista termina como antes (`ARCHIVO_INCOMPLETO`; desde la 0.22.0, `ERROR_LECTURA`).
 - **Gapless entre dos DSD de la misma tasa y canales**: continuo también en los filtros de la
   conversión (discos en vivo). Vale entre DSF y DFF. Si la siguiente se prepara cuando la actual ya
   se decodificó entera, la actual termina en silencio, como antes.
@@ -1135,3 +1135,17 @@ Sin códigos ni pantallas nuevas:
 - El número que se usa sale en la conversión del origen («…; 2 hilos»). El audio es el mismo, bit a
   bit, con cualquier número.
 - Los hilos viven mientras la pista está abierta (antes se abría uno en cada vuelta).
+
+# Motor 0.22.0 — Duración, contenedor y archivos dañados
+
+Sin funciones nativas nuevas. Lo que cambia para la app:
+
+- **`duracion_ms`** ya viene en MKA, WebM y MP3 sin Xing. En ellos es aproximada: sirve para mostrarla y para la barra. Si el archivo no
+  la dice (un WebM escrito de corrido, un M4A fragmentado) va vacía, nunca 0; la app conserva la de Android.
+- **`contenedor`**: sin extensión, el que reconoció el motor (`MATROSKA`, `MP4`, `WAV`…), y ya no vacío.
+- **Una búsqueda que falla** sigue en lo que se oía, no donde iba el decodificador.
+- **`ARCHIVO_INCOMPLETO`** sale también en MKA y WebM dañados, y en AIFF, CAF, MKA, WebM y Ogg cortados. En un Ogg no se sabe cuánto falta:
+  `esperados` es igual a `obtenidos` y `faltan` es 0.
+- **`ERROR_LECTURA`** si el almacenamiento se pierde a media canción en DSD, APE o WavPack (antes, `ARCHIVO_INCOMPLETO`).
+- **`PAQUETE_DANADO`** en APE, y en Vorbis y Opus, va acompañado de silencio en el lugar de lo perdido: la posición no se corre.
+- **`retardo_codificador_frames` y `relleno_codificador_frames`** vienen también en AAC de MP4 y, el retardo, en Opus de Matroska.

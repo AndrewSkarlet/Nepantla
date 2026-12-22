@@ -153,7 +153,7 @@ object MotorNepantla {
         return extensionDe(mime).ifEmpty { uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }
     }
 
-    private fun extensionDe(mime: String) = when (mime) {
+    internal fun extensionDe(mime: String) = when (mime) {
         "flac", "x-flac" -> "flac"
         "mpeg", "mp3" -> "mp3"
         "mp4", "x-m4a", "aac", "m4a" -> "m4a"
@@ -161,6 +161,8 @@ object MotorNepantla {
         "ogg", "vorbis" -> "ogg"
         "opus" -> "opus"
         "aiff", "x-aiff" -> "aiff"
+        "x-matroska", "matroska" -> "mka"
+        "webm" -> "webm"
         // Revisión del motor: también los formatos propios (Core además los reconoce por firma)
         "ape", "x-ape", "x-monkeys-audio" -> "ape"
         "wavpack", "x-wavpack" -> "wv"

@@ -35,6 +35,11 @@ data class Cancion(
     val artistaAlbum: String? = null
 )
 
+// Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no
+// puede avanzar, pero el tiempo sí.
+internal fun tiempoTranscurrido(duracionMs: Long, fraccion: Float, posicionMs: Long): Long =
+    if (duracionMs > 0) (duracionMs * fraccion).toLong() else posicionMs.coerceAtLeast(0)
+
 // Lo que la interfaz necesita saber del reproductor.
 // MainActivity lo mantiene actualizado escuchando al servicio.
 class EstadoReproductor {
@@ -48,6 +53,7 @@ class EstadoReproductor {
     var claveAlbum by mutableStateOf<String?>(null) // Identidad del álbum que suena
     var progreso by mutableStateOf(0f)          // De 0 a 1
     var duracionMs by mutableStateOf(0L)        // Duración de la canción actual
+    var posicionMs by mutableStateOf(0L)        // Posición (solo se usa si no se sabe la duración)
     var aleatorio by mutableStateOf(false)      // Reproducción mixta activa
     var repeticion by mutableStateOf(0)         // 0 = no, 1 = toda la cola, 2 = una canción
     var velocidad by mutableStateOf(1f)

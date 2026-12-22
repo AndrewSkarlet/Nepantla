@@ -914,7 +914,10 @@ impl Corrida {
 fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
     let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(buscar));
     let (mut salida, mut canales, mut ms_busqueda, mut avisos) = (Vec::new(), 0, None, Vec::new());
-    let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
+    // Si el archivo se acaba antes de atender la búsqueda (uno muy corto), queda pendiente y se vuelve a
+    // decodificar, como hace la sesión
+    let fin = loop {
+        let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
         match e {
             Entrega::Audio(x, c) => { canales = c; salida.extend_from_slice(x); }
             Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
@@ -922,6 +925,10 @@ fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
         }
         true
     }, |c, _, t| avisos.push((c, t)));
+        if buscar.load(std::sync::atomic::Ordering::Relaxed) == SIN_BUSQUEDA {
+            break fin;
+        }
+    };
     Corrida { salida, canales, ms: ms_busqueda, fin, avisos, posicion: a.posicion, danados: m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed) }
 }
 
@@ -1143,6 +1150,8 @@ fn flac_recortado_con_la_numeracion_del_original_no_es_un_hueco() {
     let quedan = 441_000 - 30 * 4_608;
     for ms in [SIN_BUSQUEDA, 1_000] {
         let c = correr(&mut abrir_bytes(recortado.clone(), "flac"), ms);
+        // 0.22.0: buscar a 1 s cae en el segundo 1 del recorte (antes, en su principio)
+        let quedan = if ms == SIN_BUSQUEDA { quedan } else { quedan - 44_100 };
         assert_eq!((c.frames(), c.danados), (quedan, 0), "a {ms}: {:?}", c.avisos);
         assert!(c.salida[..4_608 * 2].iter().any(|x| *x != 0.0), "a {ms}: suena desde el principio");
     }
@@ -1156,6 +1165,51 @@ fn buscar_en_matroska_con_indice_no_inventa_huecos() {
         let c = correr(&mut abrir("flac12s.mka"), ms);
         assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "a {ms}: {:?}", c.avisos);
     }
+}
+
+/// Un MKA de mkvmerge guarda las marcas en una escala de casi una muestra (22 674 ns), redondeadas: la
+/// 0.21.0 tomaba ese redondeo por datos dañados y metía muestras de silencio. El audio tiene que ser
+/// idéntico al del FLAC del que salió
+#[test]
+fn matroska_de_mkvmerge_es_identico_al_original() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let original = correr(&mut abrir("flac10s.flac"), SIN_BUSQUEDA);
+    assert_eq!(original.frames(), 441_000);
+    let c = correr(&mut abrir("flac10s_mkvmerge.mka"), SIN_BUSQUEDA);
+    assert_eq!((c.frames(), c.posicion, c.danados, &c.fin), (441_000, 441_000, 0, &FinNormal), "{:?}", c.avisos);
+    assert!(c.salida == original.salida, "el audio no es idéntico");
+    // Buscar (aunque hoy caiga en otro sitio) tampoco inventa huecos
+    for ms in (0..10_000).step_by(500) {
+        let c = correr(&mut abrir("flac10s_mkvmerge.mka"), ms);
+        assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "a {ms}: {:?}", c.avisos);
+    }
+}
+
+/// Con varios paquetes por bloque y sin duración (Opus y Vorbis de mkvmerge), Symphonia les pone a todos
+/// la hora del primero: el salto al bloque siguiente no son datos dañados
+#[test]
+fn matroska_con_varios_paquetes_por_bloque_no_inventa_huecos() {
+    for (nombre, original) in [("vorbis6s_mkvmerge.mka", "vorbis6s.ogg"), ("opus_mkvmerge.webm", "opus.opus")] {
+        let c = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len(), c.posicion), (0, 0, c.frames() as u64), "{nombre}: {:?}", c.avisos);
+        // El mismo audio (el contenedor no dice cuánto relleno quitar al final)
+        let o = correr(&mut abrir(original), SIN_BUSQUEDA);
+        assert!(c.salida.len() >= o.salida.len() && c.salida[..o.salida.len()] == o.salida[..], "{nombre}: {} y {} frames", c.frames(), o.frames());
+    }
+}
+
+/// Un bloque dañado de verdad en un MKA de mkvmerge se sigue notando, y lo que sigue suena en su sitio
+#[test]
+fn matroska_de_mkvmerge_con_un_bloque_danado() {
+    let original = correr(&mut abrir("flac10s.flac"), SIN_BUSQUEDA);
+    let mut b = bytes_de("flac10s_mkvmerge.mka");
+    let m = b.len() / 2;
+    b[m..m + 200].iter_mut().for_each(|x| *x ^= 0x5a);
+    let c = correr(&mut decodificador::abrir(lector(b), "mka").unwrap(), SIN_BUSQUEDA);
+    assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").is_empty()), (1, false));
+    assert!(c.frames().abs_diff(441_000) <= 2, "{} frames", c.frames());
+    let cola = 100_000 * c.canales;
+    assert!(c.salida[c.salida.len() - cola..] == original.salida[original.salida.len() - cola..]);
 }
 
 /// Tras buscar, el primer paquete de Vorbis no da audio. El recorte lo contaba como si sí y la pista
@@ -1178,7 +1232,7 @@ fn vorbis_busca_exacto() {
 #[test]
 fn matroska_sin_indice_termina_normal() {
     use decodificador::FinDecodificacion::FinNormal;
-    for (nombre, frames) in [("flac_sin_cues.mka", 44_100), ("opus_sin_cues.webm", 48_648)] {
+    for (nombre, frames) in [("flac_sin_cues.mka", 44_100), ("opus_sin_cues.webm", 48_000)] {
         let c = correr(&mut abrir(nombre), SIN_BUSQUEDA);
         assert_eq!((c.frames(), &c.fin), (frames, &FinNormal), "{nombre}");
         let c = correr(&mut abrir(nombre), 500);
@@ -1208,4 +1262,438 @@ fn matroska_con_duracion_cortado_o_sin_encontrar_el_punto() {
     let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{:?}", c.fin) };
     assert_eq!((esperados, obtenidos), (529_200, c.frames() as u64));
     assert!((200_000..330_000).contains(&obtenidos), "cerca de la mitad: {obtenidos}");
+}
+
+/// Buscar en un Matroska con índice cae en su sitio, en toda la pista, con archivos de ffmpeg y de
+/// mkvmerge (parche de Matroska del fork de Symphonia). Antes unas búsquedas caían hasta 0,5 s tarde
+/// y otras fallaban; con mkvmerge, casi todas
+#[test]
+fn matroska_con_indice_busca_en_su_sitio() {
+    // Lo que redondea el contenedor: 1 ms con ffmpeg, una muestra con mkvmerge
+    for (nombre, segundos, margen) in [("flac12s.mka", 12, 45), ("flac10s_mkvmerge.mka", 10, 2)] {
+        let (todo, canales, _) = todo(nombre);
+        for ms in (0..segundos * 1000).step_by(100) {
+            let c = correr(&mut abrir(nombre), ms);
+            assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "{nombre} a {ms}: {:?}", c.avisos);
+            let faltan = todo.len() / canales - ms as usize * 441 / 10;
+            assert!(c.frames().abs_diff(faltan) <= margen, "{nombre} a {ms}: {} frames, se esperaban {faltan}", c.frames());
+            assert!(c.salida[..] == todo[todo.len() - c.salida.len()..], "{nombre} a {ms}: no es el mismo audio");
+        }
+    }
+}
+
+/// Buscar en un WAV ADPCM (IMA y MS) da lo mismo que decodificar entero desde ahí (parche de WAV del
+/// fork de Symphonia). Antes la lectura saltaba más allá del final: no había más audio
+#[test]
+fn wav_adpcm_busca_en_su_sitio() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, frames) in [("adpcm_ima.wav", 32_656), ("adpcm_ms.wav", 32_576)] {
+        let (todo, canales, _) = todo(nombre);
+        assert_eq!((todo.len(), canales), (frames, 1), "{nombre}");
+        for ms in (0..4000).step_by(250) {
+            let c = correr(&mut abrir(nombre), ms);
+            assert_eq!((c.ms, &c.fin), (Some(ms), &FinNormal), "{nombre} a {ms}");
+            assert!(c.salida[..] == todo[ms as usize * 8..], "{nombre} a {ms}: {} frames", c.frames());
+        }
+    }
+}
+
+/// Un MP3 VBR sin Xing entrega todo su audio y termina normal, empiece fuerte o en silencio (parche de
+/// MP3 del fork de Symphonia): su duración es una estimación. Se muestra, pero no recorta la pista ni
+/// la da por incompleta. Antes se perdía el final, o salía como archivo cortado
+#[test]
+fn mp3_vbr_sin_xing_suena_entero() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for nombre in ["vbr_sin_xing_fuerte.mp3", "vbr_sin_xing_silencio.mp3"] {
+        let mut a = abrir(nombre);
+        assert_eq!(a.info.duracion_frames, None, "{nombre}");
+        let ms = a.info.duracion_ms.expect(nombre);
+        assert!(ms > 5_000, "{nombre}: {ms} ms");
+        assert_eq!(crate::metadatos::leer(lector(bytes_de(nombre)), "mp3").duracion_ms, Some(ms), "{nombre}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.frames(), &c.fin), (155_520, &FinNormal), "{nombre}");
+        // Cerca del final, más allá de lo que se estimaba para el que empieza fuerte
+        let b = correr(&mut abrir(nombre), 6_500);
+        assert_eq!((b.ms, b.frames(), &b.fin), (Some(6_500), 155_520 - 143_325, &FinNormal), "{nombre}");
+    }
+}
+
+/// Con varios paquetes por bloque (AAC, Opus y Vorbis de mkvmerge), buscar, también al inicio, no repite
+/// audio que esperaba en la cola de Symphonia (parche 5 del fork)
+#[test]
+fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
+    // Lo que se puede adelantar o atrasar, en frames: el redondeo del contenedor (AAC y Vorbis)
+    for (nombre, segundos) in [("aac_mkvmerge.mka", 1), ("vorbis6s_mkvmerge.mka", 6)] {
+        let (todo, canales, _) = todo(nombre);
+        for ms in (0..segundos * 1000).step_by(50) {
+            let c = correr(&mut abrir(nombre), ms);
+            assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "{nombre} a {ms}: {:?}", c.avisos);
+            let faltan = todo.len() / canales - ms as usize * 441 / 10;
+            assert!(c.frames().abs_diff(faltan) <= 1024, "{nombre} a {ms}: {} frames, se esperaban {faltan}", c.frames());
+        }
+    }
+}
+
+/// Buscar en un Matroska cae en el bloque que contiene lo pedido, no en el siguiente (parche 6 del fork):
+/// volver al inicio de un Opus de mkvmerge no pierde sus primeros 160 ms, y el último bloque se encuentra
+#[test]
+fn matroska_busca_en_el_bloque_que_contiene_lo_pedido() {
+    let (todo, canales, _) = todo("opus_mkvmerge.webm");
+    for ms in (0..1000).step_by(20) {
+        let c = correr(&mut abrir("opus_mkvmerge.webm"), ms);
+        let faltan = todo.len() / canales - ms as usize * 48;
+        assert!(c.frames().abs_diff(faltan) <= 1000, "a {ms}: {} frames, se esperaban {faltan}", c.frames());
+    }
+    for ms in [11_900, 11_950, 11_990] {
+        let c = correr(&mut abrir("flac12s.mka"), ms);
+        assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "a {ms}: {:?}", c.avisos);
+        assert!(c.frames().abs_diff((12_000 - ms as usize) * 441 / 10) <= 45, "a {ms}: {} frames", c.frames());
+    }
+}
+
+/// Matroska dice cuánto dura en el contenedor, no en la pista: la app la necesita para el tiempo, la
+/// barra y la búsqueda. Un MKA o WebM escrito de corrido no la dice
+#[test]
+fn matroska_dice_cuanto_dura() {
+    for (nombre, ms) in [("flac12s.mka", Some(12_000)), ("flac10s_mkvmerge.mka", Some(10_000)), ("opus.mka", None),
+        ("opus_mkvmerge.webm", None), ("flac_sin_cues.mka", Some(0)), ("opus_sin_cues.webm", Some(0))] {
+        let a = abrir(nombre);
+        let m = crate::metadatos::leer(lector(bytes_de(nombre)), nombre.rsplit('.').next().unwrap());
+        assert_eq!(a.info.duracion_ms, m.duracion_ms, "{nombre}");
+        match ms {
+            Some(0) => assert_eq!(a.info.duracion_ms, None, "{nombre}"),
+            Some(ms) => assert!(a.info.duracion_ms.unwrap().abs_diff(ms) <= 1, "{nombre}: {:?}", a.info.duracion_ms),
+            // Opus: 1 s, más el retardo y el relleno del codificador
+            None => assert!((1_000..1_040).contains(&a.info.duracion_ms.unwrap()), "{nombre}: {:?}", a.info.duracion_ms),
+        }
+        // Es redondeada: no decide si el archivo está incompleto
+        assert_eq!(a.info.duracion_frames, None, "{nombre}");
+    }
+}
+
+/// Sin extensión (un archivo de MediaStore cuyo tipo no se conoce) el contenedor es el que reconoce
+/// Symphonia, no «desconocido»
+#[test]
+fn el_contenedor_se_sabe_sin_extension() {
+    for (nombre, contenedor) in [("flac12s.mka", "MATROSKA"), ("opus_mkvmerge.webm", "MATROSKA"), ("aac_lc.m4a", "MP4"),
+        ("fuente16.wav", "WAV"), ("vorbis.ogg", "OGG"), ("flac10s.flac", "FLAC"), ("aiff16.aiff", "AIFF"), ("alac16.caf", "CAF")] {
+        let a = decodificador::abrir(lector(bytes_de(nombre)), "").unwrap();
+        assert_eq!(a.info.contenedor.as_deref(), Some(contenedor), "{nombre}");
+        // Con extensión, la del archivo
+        let ext = nombre.rsplit('.').next().unwrap();
+        assert_eq!(abrir(nombre).info.contenedor, Some(ext.to_uppercase()), "{nombre}");
+    }
+}
+
+/// Un M4A fragmentado lleva la duración en 0: es que no la dice. Antes el motor informaba 0 y la app
+/// cambiaba por eso la que ya tenía
+#[test]
+fn m4a_fragmentado_no_dura_cero() {
+    let a = abrir("fragmentado.m4a");
+    assert_eq!((a.info.duracion_frames, a.info.duracion_ms), (None, None));
+    assert_eq!(crate::metadatos::leer(lector(bytes_de("fragmentado.m4a")), "m4a").duracion_ms, None);
+    let (todo, c, _) = todo("fragmentado.m4a");
+    assert!(todo.len() / c >= 44_100, "{} frames", todo.len() / c);
+}
+
+/// Un MKA o WebM dañado a la mitad se acaba en el daño (Symphonia pierde la estructura): se avisa que está
+/// incompleto. Antes parecía un final normal. Uno sano termina normal, sin duración o con ella
+#[test]
+fn matroska_danado_a_la_mitad_avisa_que_esta_incompleto() {
+    use decodificador::FinDecodificacion::{ArchivoIncompleto, FinNormal};
+    // Bloques de un paquete: 200 bytes dañados se llevan la cabecera del siguiente
+    for nombre in ["opus.mka"] {
+        let sano = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!(sano.fin, FinNormal, "{nombre}");
+        let mut b = bytes_de(nombre);
+        let m = b.len() / 2;
+        b[m..m + 200].iter_mut().for_each(|x| *x ^= 0x5a);
+        let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
+        let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{nombre}: {:?}, {} de {} frames", c.fin, c.frames(), sano.frames()) };
+        assert!(obtenidos == c.frames() as u64 && obtenidos < esperados && esperados.abs_diff(sano.frames() as u64) < 5_600, "{nombre}: {obtenidos} de {esperados}");
+    }
+}
+
+/// Una página de Ogg dañada se lleva 1 o 2 s de Vorbis u Opus: van en silencio, y lo que sigue suena en su
+/// sitio. Antes se avisaba, pero lo que seguía sonaba adelantado
+#[test]
+fn ogg_con_una_pagina_danada_conserva_la_posicion() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, frames) in [("vorbis6s.ogg", 264_600), ("opus6s.opus", 288_000)] {
+        let sano = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!((sano.frames(), sano.danados), (frames, 0), "{nombre}");
+        let mut b = bytes_de(nombre);
+        let m = b.len() / 2;
+        b[m..m + 200].iter_mut().for_each(|x| *x ^= 0x5a);
+        let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.posicion, &c.fin), (frames, frames as u64, &FinNormal), "{nombre}: {:?}", c.avisos);
+        assert!(c.danados > 0 && c.avisos_de("PAQUETE_DANADO").iter().any(|t| t.contains("van en silencio")), "{nombre}: {:?}", c.avisos);
+        // El último segundo es el mismo audio, en el mismo sitio
+        let cola = (frames - 44_100) * c.canales;
+        let dif = c.salida[cola..].iter().zip(&sano.salida[cola..]).fold(0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(dif < 1e-3, "{nombre}: difiere {dif}");
+    }
+}
+
+/// Un APE de `n` bloques de 1 s, repitiendo el único de ape16.ape, y dónde empieza y cuánto mide cada uno
+fn ape_de_bloques(n: u32) -> (Vec<u8>, usize, usize) {
+    let b = bytes_de("ape16.ape");
+    let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
+    let (descriptor, cabecera, indice, wav, audio) = (u(8), u(12), u(16), u(20), u(24));
+    let inicio = descriptor + cabecera + indice + wav;
+    let mut bloque = b[inicio..inicio + audio].to_vec();
+    bloque.resize(audio.next_multiple_of(4), 0);
+    let (total, largo) = (descriptor + cabecera + 4 * n as usize + wav, bloque.len());
+    let mut v = b[..descriptor + cabecera].to_vec();
+    let mut pon = |i: usize, x: u32| v[i..i + 4].copy_from_slice(&x.to_le_bytes());
+    pon(16, 4 * n);
+    pon(24, n * largo as u32);
+    pon(descriptor + 4, 44_100);
+    pon(descriptor + 12, n);
+    (0..n as usize).for_each(|i| v.extend_from_slice(&((total + i * largo) as u32).to_le_bytes()));
+    v.extend_from_slice(&b[descriptor + cabecera + indice..inicio]);
+    (0..n).for_each(|_| v.extend_from_slice(&bloque));
+    v.extend_from_slice(&b[inicio + audio..]);
+    (v, total, largo)
+}
+
+/// Un APE con un bloque dañado pierde ese bloque (en silencio), no todo lo que sigue. Con todos dañados
+/// es un error, no silencio
+#[test]
+fn ape_con_un_bloque_danado_sigue_con_los_demas() {
+    use decodificador::FinDecodificacion::{ErrorFatal, FinNormal};
+    let (sano, inicio, largo) = ape_de_bloques(4);
+    let abrir = |b: &[u8]| decodificador::abrir(lector(b.to_vec()), "ape").unwrap();
+    let bien = correr(&mut abrir(&sano), SIN_BUSQUEDA);
+    assert_eq!((bien.frames(), &bien.fin, bien.danados), (176_400, &FinNormal, 0));
+    let danar = |bloques: &[usize]| {
+        let mut b = sano.clone();
+        for i in bloques { b[inicio + i * largo + 5000..][..200].iter_mut().for_each(|x| *x ^= 0x5a); }
+        b
+    };
+    let segundo = 44_100 * bien.canales;
+    for malo in 0..4 {
+        let c = correr(&mut abrir(&danar(&[malo])), SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.posicion, &c.fin, c.danados), (176_400, 176_400, &FinNormal, 1), "bloque {malo}: {:?}", c.avisos);
+        for i in 0..4 {
+            let trozo = &c.salida[i * segundo..(i + 1) * segundo];
+            if i == malo { assert!(trozo.iter().all(|x| *x == 0.0), "el {i} va en silencio"); }
+            else { assert!(trozo == &bien.salida[i * segundo..(i + 1) * segundo], "bloque {i} con el {malo} dañado"); }
+        }
+    }
+    // Buscar dentro del dañado: solo falta lo que quedaba de él
+    let c = correr(&mut abrir(&danar(&[1])), 1_500);
+    assert_eq!((c.frames(), c.posicion), (176_400 - 66_150, 176_400));
+    let c = correr(&mut abrir(&danar(&[0, 1, 2, 3])), SIN_BUSQUEDA);
+    assert!(matches!(c.fin, ErrorFatal(_)) || matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }), "{:?}", c.fin);
+}
+
+/// Buscar más allá de donde se corta un WAV o un APE: el informe dice dónde acaban los datos, no la
+/// posición pedida
+#[test]
+fn cortado_y_buscar_mas_alla_dice_donde_acaban_los_datos() {
+    use decodificador::FinDecodificacion::ArchivoIncompleto;
+    let ima = bytes_de("adpcm_ima.wav");
+    let wav = bytes_de("fuente16.wav");
+    let ape = ape_de_bloques(4).0;
+    for (nombre, b, ext, pedidos) in [("wav", &wav[..wav.len() * 6 / 10], "wav", [620, 800, 990]), ("adpcm", &ima[..ima.len() * 6 / 10], "wav", [2_500, 3_000, 3_900]),
+        ("wav casi vacío", &wav[..200], "wav", [10, 500, 990]), ("ape", &ape[..ape.len() * 6 / 10], "ape", [2_100, 3_000, 3_900])] {
+        let entero = correr(&mut decodificador::abrir(lector(b.to_vec()), ext).unwrap(), SIN_BUSQUEDA);
+        let ArchivoIncompleto { esperados, obtenidos } = entero.fin else { panic!("{nombre}: {:?}", entero.fin) };
+        assert_eq!(obtenidos, entero.frames() as u64, "{nombre}");
+        for ms in pedidos {
+            let c = correr(&mut decodificador::abrir(lector(b.to_vec()), ext).unwrap(), ms);
+            assert_eq!((c.frames(), &c.fin), (0, &ArchivoIncompleto { esperados, obtenidos }), "{nombre} a {ms}");
+        }
+    }
+}
+
+/// Si el almacenamiento se pierde a media canción (una tarjeta que se desconecta), es un error de lectura,
+/// no un archivo incompleto: DSD, APE y WavPack como los demás. Lo leído antes suena
+#[test]
+fn perder_el_almacenamiento_es_un_error_de_lectura() {
+    struct SePierde(std::io::Cursor<Vec<u8>>, std::sync::Arc<AtomicBool>);
+    impl std::io::Read for SePierde {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            // Ya abierto, el último tercio no se puede leer
+            let quedan = (self.0.get_ref().len() as u64 * 2 / 3).saturating_sub(self.0.position()) as usize;
+            if !self.1.load(std::sync::atomic::Ordering::Relaxed) { return self.0.read(b); }
+            if quedan == 0 { return Err(std::io::Error::other("tarjeta fuera")); }
+            let n = b.len().min(quedan);
+            self.0.read(&mut b[..n])
+        }
+    }
+    impl std::io::Seek for SePierde {
+        fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+    }
+    impl symphonia::core::io::MediaSource for SePierde {
+        fn is_seekable(&self) -> bool { true }
+        fn byte_len(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+    }
+    use crate::dsd::pruebas as dsd;
+    let s = dsd::senal(2_822_400, 1.0, [1_000.0, 300.0], 0.3);
+    for (ext, bytes) in [("dsf", dsd::dsf(2_822_400, &s)), ("dff", dsd::dff(2_822_400, &s)), ("ape", ape_de_bloques(4).0), ("wv", bytes_de("wavpack24.wv"))] {
+        let fuera = std::sync::Arc::new(AtomicBool::new(false));
+        let mut a = decodificador::abrir(Box::new(SePierde(std::io::Cursor::new(bytes), fuera.clone())), ext).unwrap();
+        fuera.store(true, std::sync::atomic::Ordering::Relaxed);
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert!(matches!(c.fin, decodificador::FinDecodificacion::ErrorLectura(_)), "{ext}: {:?}", c.fin);
+        assert!(c.frames() > 0 && (c.frames() as u64) < a.info.duracion_frames.unwrap(), "{ext}: {} frames", c.frames());
+    }
+}
+
+/// La cabecera de Opus puede traer una ganancia que se aplica siempre, aparte de ReplayGain: con −12 dB en
+/// ella, el mismo audio sale 12 dB más bajo (en Ogg y en Matroska). Con 0 dB no se toca
+#[test]
+fn opus_aplica_la_ganancia_de_su_cabecera() {
+    fn crc_ogg(d: &[u8]) -> u32 {
+        d.iter().fold(0, |r, x| (0..8).fold(r ^ (*x as u32) << 24, |r, _| if r >> 31 != 0 { r << 1 ^ 0x04c1_1db7 } else { r << 1 }))
+    }
+    for nombre in ["opus.opus", "opus_mkvmerge.webm"] {
+        let mut b = bytes_de(nombre);
+        let normal = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        assert_eq!(abrir(nombre).ganancia_cabecera, 1.0);
+        let i = b.windows(8).position(|v| v == b"OpusHead").unwrap();
+        b[i + 16..i + 18].copy_from_slice(&(-12i16 * 256).to_le_bytes());
+        if nombre.ends_with("opus") {
+            b[22..26].fill(0);
+            let crc = crc_ogg(&b[..28 + b[27] as usize]);
+            b[22..26].copy_from_slice(&crc.to_le_bytes());
+        }
+        let c = correr(&mut decodificador::abrir(lector(b), nombre.rsplit('.').next().unwrap()).unwrap(), SIN_BUSQUEDA);
+        let g = 10f64.powf(-12.0 / 20.0);
+        assert!(c.salida.len() == normal.salida.len() && c.salida.iter().zip(&normal.salida).all(|(a, b)| *a == b * g), "{nombre}");
+    }
+}
+
+/// Gapless exacto: sin el retardo ni el relleno del codificador. AAC en MP4 (lista de edición) y Opus en
+/// Matroska (de ffmpeg y de mkvmerge) dan justo los frames del original, en su sitio, también al buscar
+#[test]
+fn gapless_exacto_en_aac_de_mp4_y_opus_de_matroska() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let original = correr(&mut abrir("fuente16.wav"), SIN_BUSQUEDA);
+    for (nombre, retardo) in [("aac_lc.m4a", 1024), ("opus.opus", 312), ("opus.mka", 312), ("opus_mkvmerge.webm", 312), ("opus_sin_cues.webm", 312)] {
+        let mut a = abrir(nombre);
+        assert_eq!(a.retardo_codificador, Some(retardo), "{nombre}");
+        let hz = a.info.frecuencia.unwrap() as usize;
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.posicion, &c.fin), (hz, hz as u64, &FinNormal), "{nombre}");
+        // En su sitio: 440 Hz a la izquierda, en fase con el original (0,1 rad son 1,6 muestras a 44,1 kHz)
+        let fase = |x: &[f64], canales: usize, hz: usize| {
+            let (mut sen, mut cos) = (0.0, 0.0);
+            for i in hz / 4..hz * 3 / 4 {
+                let w = 2.0 * std::f64::consts::PI * 440.0 * i as f64 / hz as f64;
+                sen += x[i * canales] * w.sin();
+                cos += x[i * canales] * w.cos();
+            }
+            f64::atan2(cos, sen)
+        };
+        let dif = fase(&c.salida, c.canales, hz) - fase(&original.salida, original.canales, 44_100);
+        assert!(dif.abs() < 0.1, "{nombre}: {dif} rad");
+        for ms in [0, 100, 500, 900] {
+            let b = correr(&mut abrir(nombre), ms);
+            // Matroska de ffmpeg redondea al ms sus marcas y el retardo
+            let margen = if ["opus.mka", "opus_sin_cues.webm"].contains(&nombre) { 96 } else { 1 };
+            assert!(b.frames().abs_diff(hz - hz * ms as usize / 1000) <= margen, "{nombre} a {ms}: {} frames", b.frames());
+        }
+    }
+}
+/// Buscar cuando el decodificador ya leyó todo el archivo (los últimos segundos de una canción: va por
+/// delante) da lo mismo que recién abierto. En M4A no llegaba más audio, y en CAF y Matroska fallaba
+#[test]
+fn buscar_con_todo_decodificado_da_lo_mismo_que_recien_abierto() {
+    for nombre in ["flac10s.flac", "wavpack16.wv", "ape16.ape", "fuente16.wav", "adpcm_ima.wav", "aiff16.aiff", "alac16.m4a", "alac16.caf", "aac_lc.m4a",
+        "fragmentado.m4a", "aac_lc.aac", "vbr_sin_xing_fuerte.mp3", "vorbis6s.ogg", "opus6s.opus", "opus.mka", "flac12s.mka", "flac10s_mkvmerge.mka",
+        "aac_mkvmerge.mka", "opus_mkvmerge.webm", "opus_sin_cues.webm", "flac_sin_cues.mka", "pcm44.mka"] {
+        let mut a = abrir(nombre);
+        let entero = correr(&mut a, SIN_BUSQUEDA);
+        for ms in [300, 0, 100] {
+            let bien = correr(&mut abrir(nombre), ms);
+            let c = correr(&mut a, ms);
+            assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "{nombre} a {ms}: {:?}", c.avisos);
+            assert_eq!((c.frames(), c.posicion, c.ms, &c.fin), (bien.frames(), bien.posicion, bien.ms, &bien.fin), "{nombre} a {ms}");
+            assert!(c.frames() > entero.frames() / 2, "{nombre} a {ms}: {} frames", c.frames());
+        }
+    }
+}
+
+/// Un Matroska sin índice solo sabe buscar hacia adelante: para volver atrás se reabre. Antes sonaba lo
+/// de después como si fuera lo pedido
+#[test]
+fn matroska_sin_indice_puede_volver_atras() {
+    let entero = correr(&mut abrir("flac_sin_cues.mka"), SIN_BUSQUEDA);
+    // Se decodifican 0,5 s y se pide volver a 0,1 s
+    let mut a = abrir("flac_sin_cues.mka");
+    decodificador::predecodificar(&mut a, 22_050, &AtomicBool::new(false), || true);
+    a.preludio = None;
+    let c = correr(&mut a, 100);
+    assert_eq!((c.ms, c.frames()), (Some(100), 44_100 - 4_410));
+    assert!(c.salida[..] == entero.salida[4_410 * entero.canales..]);
+}
+
+/// Archivos recortados sin recodificar: la duración es la que queda, y buscar cae en su sitio. Un FLAC
+/// conserva la numeración del original (la búsqueda caía segundos antes); un Ogg trae al principio un
+/// trozo que hay que descartar (caía tarde)
+#[test]
+fn recortado_sin_recodificar_busca_en_su_sitio() {
+    let flac = bytes_de("flac10s.flac");
+    let mut inicio = 4;
+    loop {
+        let ultimo = flac[inicio] & 0x80 != 0;
+        inicio += 4 + u32::from_be_bytes([0, flac[inicio + 1], flac[inicio + 2], flac[inicio + 3]]) as usize;
+        if ultimo { break; }
+    }
+    let bloque_30 = (inicio..flac.len() - 5).find(|&i| flac[i..i + 2] == [0xff, 0xf8] && flac[i + 4] == 30).unwrap();
+    let recortado = [&flac[..inicio], &flac[bloque_30..]].concat();
+    for (nombre, b, ext) in [("flac", recortado, "flac"), ("vorbis", bytes_de("vorbis_recortado.ogg"), "ogg"), ("opus", bytes_de("opus_recortado.opus"), "opus")] {
+        let mut a = abrir_bytes(b.clone(), ext);
+        let hz = a.info.frecuencia.unwrap() as usize;
+        // En Opus la duración declarada cuenta el retardo del codificador
+        let quitados = if nombre == "opus" { a.retardo_codificador.unwrap() as u64 } else { 0 };
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!(a.info.duracion_frames.map(|d| d - quitados), Some(c.frames() as u64), "{nombre}: la duración");
+        if nombre == "flac" {
+            assert_eq!(c.frames(), 441_000 - 30 * 4_608);
+        }
+        for ms in (0..3_000).step_by(250) {
+            let d = correr(&mut abrir_bytes(b.clone(), ext), ms);
+            assert_eq!((d.frames(), d.ms), (c.frames() - ms as usize * hz / 1000, Some(ms)), "{nombre} a {ms}");
+            if nombre == "flac" {
+                assert!(d.salida[..] == c.salida[ms as usize * hz / 1000 * c.canales..], "{nombre} a {ms}: no es el mismo audio");
+            }
+        }
+    }
+}
+
+/// Una descarga a medias suena hasta donde llega y avisa que está incompleta, en cualquier contenedor.
+/// MKA, WebM, AIFF, CAF y FLAC en Ogg ni abrían; Vorbis y Opus en Ogg terminaban como si nada
+#[test]
+fn cortado_suena_hasta_donde_llega_y_avisa() {
+    use decodificador::FinDecodificacion::ArchivoIncompleto;
+    for (nombre, sin_perdida) in [("flac12s.mka", true), ("flac10s_mkvmerge.mka", true), ("opus.mka", false), ("pcm44.mka", true),
+        ("aiff16.aiff", true), ("aiff24.aiff", true), ("pcm16.caf", true), ("flac.ogg", true), ("vorbis6s.ogg", false), ("opus6s.opus", false),
+        ("fuente16.wav", true), ("flac10s.flac", true)] {
+        let entero = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        let b = bytes_de(nombre);
+        let ext = nombre.rsplit('.').next().unwrap();
+        for por_ciento in [30, 60, 95] {
+            // La duración de Matroska va redondeada: que falten menos de 100 ms no se nota (estos duran 1 y 1,5 s)
+            if por_ciento == 95 && ["opus.mka", "pcm44.mka"].contains(&nombre) { continue; }
+            // En los pequeños, el 30 % puede ser casi todo cabeceras
+            if por_ciento == 30 && b.len() < 100_000 { continue; }
+            let corte = b[..b.len() * por_ciento / 100].to_vec();
+            let mut a = decodificador::abrir(lector(corte.clone()), ext).unwrap_or_else(|e| panic!("{nombre} al {por_ciento} %: {}", e.mensaje));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{nombre} al {por_ciento} %: {:?} con {} de {}", c.fin, c.frames(), entero.frames()) };
+            assert!(obtenidos == c.frames() as u64 && obtenidos <= esperados, "{nombre} al {por_ciento} %: {obtenidos} de {esperados}, salen {}", c.frames());
+            let parte = c.frames() * 100 / entero.frames();
+            assert!((por_ciento.saturating_sub(30)..=por_ciento + 6).contains(&parte), "{nombre} al {por_ciento} %: sale el {parte} %");
+            if sin_perdida {
+                assert!(c.salida[..] == entero.salida[..c.salida.len()], "{nombre} al {por_ciento} %: no es el mismo audio");
+            }
+            // También se puede buscar dentro de lo que hay
+            let d = correr(&mut decodificador::abrir(lector(corte), ext).unwrap(), 100);
+            assert!(c.frames().saturating_sub(d.frames()).abs_diff(a.info.frecuencia.unwrap() as usize / 10) <= 100, "{nombre} al {por_ciento} %: buscar da {} de {}", d.frames(), c.frames());
+        }
+    }
 }

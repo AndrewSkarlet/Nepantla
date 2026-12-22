@@ -511,7 +511,7 @@ fun PantallaReproductor(
                 ) {
                     val fraccion = arrastreProgreso ?: estado.progreso
                     Text(
-                        textoDuracion((estado.duracionMs * fraccion).toLong()),
+                        textoDuracion(tiempoTranscurrido(estado.duracionMs, fraccion, estado.posicionMs)),
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.width(52.dp)
@@ -524,7 +524,7 @@ fun PantallaReproductor(
                         }
                     }
                     Text(
-                        textoDuracion(estado.duracionMs),
+                        if (estado.duracionMs > 0) textoDuracion(estado.duracionMs) else "–:––",
                         style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = androidx.compose.ui.text.style.TextAlign.End,

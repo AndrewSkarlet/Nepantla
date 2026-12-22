@@ -34,3 +34,17 @@
 - `flac24.flac` (0,2 s de `fuente24.wav`), `alac16.caf` y `opus.mka` (0.21.0): FLAC de 24 bits, ALAC en CAF
   (que declara 0 bits) y Opus en Matroska con `BitDepth` 16, hechos con ffmpeg, para el formato de
   muestra que dice el motor.
+- `flac10s_mkvmerge.mka`, `vorbis6s_mkvmerge.mka`, `aac_mkvmerge.mka`, `opus_mkvmerge.webm` (0.22.0): `flac10s.flac`,
+  `vorbis6s.ogg`, `aac_lc.m4a` y `opus.opus` metidos en Matroska con `mkvmerge` 82.0 (`mkvmerge -o SALIDA ENTRADA`; el último con `--webm`). Guarda las
+  marcas en una escala de casi una muestra y junta varios paquetes de AAC, Vorbis u Opus en cada bloque.
+- `adpcm_ima.wav`, `adpcm_ms.wav` (0.22.0): 4 s de ruido a 8 kHz mono (`anoisesrc=r=8000:d=4:a=0.1:seed=3`) en ADPCM IMA
+  y MS con ffmpeg.
+- `vbr_sin_xing_fuerte.mp3`, `vbr_sin_xing_silencio.mp3` (0.22.0): 7 s de ruido suave que empiezan con 1 s fuerte o con 2 s
+  de silencio, a 22,05 kHz mono, con ffmpeg (`libmp3lame -q:a 4 -write_xing 0`). Comandos en `docs/PARCHES_SYMPHONIA.md`.
+- `fragmentado.m4a` (0.22.0): `fuente16.wav` en AAC con ffmpeg (`-movflags frag_keyframe+empty_moov -frag_duration 500000`):
+  un M4A por partes, que lleva su duración en 0.
+- `opus6s.opus` (0.22.0): los primeros 6 s de `flac10s.flac` con ffmpeg (`libopus -b:a 48k`).
+- `vorbis_recortado.ogg`, `opus_recortado.opus` (0.22.0): `vorbis6s.ogg` y `opus6s.opus` desde el segundo 2,5 sin
+  recodificar (`ffmpeg -ss 2.5 -i ENTRADA -c copy SALIDA`).
+- `pcm16.caf` y `flac.ogg` (0.22.0), con ffmpeg: `fuente16.wav` en CAF, y 2 s de ruido (`anoisesrc=r=44100:d=2:a=0.1:seed=3`)
+  en FLAC dentro de Ogg. Con ruido las páginas son de casi 64 KB, que es lo que hacía fallar un archivo cortado.

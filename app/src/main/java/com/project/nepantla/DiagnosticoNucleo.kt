@@ -143,6 +143,16 @@ object PoliticaErrores {
         }
         return null
     }
+
+    // Falló una pista a la que se llegó con «anterior»: se sigue hacia atrás. Si atrás ya no hay
+    // ninguna que sirva (la dañada era la primera de la cola), una sola vez hacia adelante: el
+    // sentido no vuelve a cambiar, así que no puede quedar en bucle. Devuelve el índice y si se
+    // sigue yendo hacia atrás; null = ninguna sirve.
+    fun trasFallarHaciaAtras(
+        desde: Int, total: Int, fallidas: Set<Int>, anteriorDe: (Int) -> Int?, siguienteDe: (Int) -> Int?
+    ): Pair<Int, Boolean>? =
+        siguienteSinFallar(desde, total, fallidas, anteriorDe)?.let { it to true }
+            ?: siguienteSinFallar(desde, total, fallidas, siguienteDe)?.let { it to false }
 }
 
 // Cola acotada entre quien produce eventos (hilo principal / reproductor) y el

@@ -1,69 +1,60 @@
 # Pendientes de la 0.22.0
 
-Nada de esto está corregido. Los dos primeros salieron al probar la 0.21.0 (commit 3c85ee7) en un Motorola
-edge 60 fusion con Android 17. **Ninguno es nuevo de la 0.21.0**: en `main` (6d8a37d, motor 0.20.0) los mismos
-archivos de prueba dan el mismo resultado.
+**Todos están corregidos en `motor/0.22.0`**, un commit por fallo, con su prueba. Falta probarla en un teléfono.
 
-## 1. MKA y WebM sin duración: el WebM queda sin barra ni búsqueda
+## Los que salieron al probar la 0.21.0
 
-**Lo que pasa.** El WebM con Opus suena, pero sin tiempo, sin barra que avance y sin poder buscar. El MKA con
-FLAC sí marca tiempo y busca bien. En los dos, el motor informa `duracion_ms` vacío.
-
-**Causa.** El motor toma la duración de la pista, y Matroska solo la trae en el contenedor. Falta en los dos
-sitios donde se publica:
-
-| Dónde | Para qué la usa la app |
+| Fallo | Commit |
 |---|---|
-| `decodificador::abrir` (`InfoOrigen.duracion_ms`) | La canción que suena (`revisarMotor`) |
-| `metadatos::de_symphonia` (`Metadatos.duracion_ms`) | La biblioteca propia (`BibliotecaPropia.kt`) |
+| Regresión de la 0.21.0: silencios en los MKA de `mkvmerge` | `dd94fb8` |
+| MKA y WebM sin duración: el WebM quedaba sin tiempo, barra ni búsqueda | `d53a7fd` |
+| Un MKA salía como «contenedor desconocido» | `bd100cb` |
+| «Anterior» se atoraba con una pista dañada | `971c306` |
+| Búsqueda en AAC, Opus y Vorbis de `mkvmerge` | `2947d3b`, `f1d97e1` |
 
-**Por qué el MKA sí funciona.** En ese teléfono, Android tenía el MKA en su biblioteca (MediaStore) y la app usó esa
-duración. El WebM no estaba ahí: entró por la biblioteca propia, que depende solo del motor. Sin duración, la app
-guarda 0; el tiempo y el punto de la barra se calculan con ella, así que se quedan en 0:00.
+## Los 14 de la revisión de la 0.21.0
 
-**Qué hacer.**
+Detalle y recetas en [Fallos-por-corregir-0.21.0.md](Fallos-por-corregir-0.21.0.md).
 
-1. Publicar `duracion_del_contenedor` (ya existe en `decodificador.rs`) cuando la pista no traiga duración, en
-   los dos sitios de la tabla. Es redondeada, al milisegundo en los archivos de `ffmpeg`: sirve para mostrar y buscar, no
-   para decidir si el archivo está incompleto con el margen de siempre. Conviene dejar `duracion_frames` vacío.
-2. **Renovar la caché de la biblioteca propia** (`nepantla_archivos.db`, tabla `archivos`). Guarda lo que leyó
-   el motor y solo lo vuelve a leer si el archivo cambia: sin esto, un WebM ya escaneado seguiría sin duración
-   en la biblioteca aunque el motor la dé.
-3. Decidir qué muestra la app cuando de verdad no hay duración (un WebM o MKA escrito de corrido, sin índice): al
-   menos el tiempo transcurrido.
+| # | Fallo | Commit |
+|---|---|---|
+| 1 | MP3 sin Xing | `a2a0b2b` |
+| 2 | Búsqueda en MKA/WebM | `1976ea9` |
+| 3 | MKA/WebM dañado a la mitad | `5580a88` |
+| 4 | APE con un bloque dañado | `217b743` |
+| 5 | ReplayGain con portada grande | `83b9095` |
+| 6 | M4A que dura 0 | `f396101` |
+| 7 | Búsqueda en WAV ADPCM | `e0276e3` |
+| 8 | Ganancia de la cabecera de Opus | `b47e962` |
+| 9 | Ogg con una página dañada | `dd4ab5c` |
+| 10 | Archivos cortados que no abren o no avisan | `374cf45` |
+| 11 | Gapless en AAC y Opus | `4533803` |
+| 12 | Archivos recortados sin recodificar | `4c0a392` |
+| 13 | Dónde acaban los datos de un WAV o APE cortado | `2c3995f` |
+| 14 | Detalles | `d53a7fd`, `cc5515e`, `0c7ecb4`, `505839d` |
 
-**Cómo reproducir.** En el teléfono: poner un `.webm` con Opus en una carpeta agregada a la app y reproducirlo. En la
-PC, con `r.mka` y `o.webm` de [Fallos-por-corregir-0.21.0.md](Fallos-por-corregir-0.21.0.md) (preparación y
-fallos 2 y 3):
+## Uno más, encontrado al corregirlos
 
-```bash
-REPRO=r.mka,o.webm cargo test --release --lib pruebas_formatos::repro -- --nocapture
-```
+**Buscar en los últimos segundos dejaba la canción sin audio** en M4A (AAC y ALAC), CAF y Matroska (`4839d56`). El
+decodificador va por delante: cerca del final ya leyó todo, y Symphonia no sabe volver atrás desde ahí. Venía de antes de la 0.20.0.
 
-Los dos salen con `declara None frames (None ms)`. Con el arreglo deben dar unos 20 000 ms.
+## El audio, comparado con la 0.20.0
 
-**Al terminar:** quitar el detalle 14 a) de la lista de la 0.21.0, que es este mismo fallo.
+Se decodificaron 252 archivos con las dos versiones: todos los formatos, de 8 a 96 kHz, mono a 7.1, y DSD64 a DSD256.
 
-## 2. Un MKA sale como «contenedor desconocido»
+- **214 dan exactamente las mismas muestras.** Entre ellos están todos los formatos sin pérdida.
+- **38 cambian, y solo en dónde empieza o termina.** Las muestras que quedan son idénticas bit a bit:
 
-**Lo que pasa.** El informe dice `contenedor desconocido · flac` y `contenedor` queda vacío. El audio no se afecta.
+| Archivos | Diferencia | Por qué |
+|---|---|---|
+| AAC en M4A | 1024 frames menos al principio (394 en los recortados) y de 342 a 960 al final | Retardo y relleno del codificador (fallo 11) |
+| Opus, Vorbis y MP3 en MKA o WebM | De 44 a 648 frames menos al final | Relleno del codificador (fallo 11) |
+| MP3 VBR sin Xing que empieza fuerte | Entre 18 432 y 93 312 frames **más** al final | El final que se perdía (fallo 1) |
+| Ogg recortado sin recodificar | Entre 5 834 y 24 000 frames menos al principio | Lo que hay antes de su principio (fallo 12) |
 
-**Causa.** El motor no mira el contenedor: pone la extensión que le manda la app en mayúsculas
-(`InfoOrigen.contenedor`). Con un archivo de MediaStore la app la saca del tipo MIME, `extensionDe`
-(`MotorNepantla.kt`) no conoce el de Matroska, y la dirección (`content://…/22117`) no lleva extensión: manda un
-texto vacío. El WebM salió bien (`WEBM`) porque su dirección sí terminaba en `.webm`.
+## Qué probar en el teléfono
 
-**Qué hacer.**
-
-1. En el motor, si no hay extensión, usar el contenedor que Symphonia reconoció (`format_info()`). Para
-   Matroska da `matroska`, sin distinguir MKA de WebM.
-2. En la app, agregar a `extensionDe` los tipos de Matroska y WebM. Hay que confirmar en el teléfono cuál da
-   Android para un `.mka`; el informe no lo trae.
-
-**Cómo reproducir.** En el teléfono: reproducir un `.mka` que Android tenga en su biblioteca y exportar el
-informe. En la PC: `decodificador::abrir` con cualquier `.mka` y la extensión `""` deja `contenedor` en `None`.
-
-## Lo demás
-
-Los 14 fallos de [Fallos-por-corregir-0.21.0.md](Fallos-por-corregir-0.21.0.md) siguen abiertos. Falta decidir
-cuáles entran en la 0.22.0.
+1. Un WebM con Opus de la biblioteca propia: tiempo, barra y búsqueda. La primera vez se vuelve a leer.
+2. Un M4A: buscar hacia atrás en los últimos 3 segundos, y el paso a la canción siguiente.
+3. «Anterior» con una pista dañada en medio, y con ella de primera en la cola; también desde la notificación.
+4. Un M4A fragmentado: la duración no debe cambiar a 0.

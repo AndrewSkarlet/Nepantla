@@ -56,6 +56,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Errores de pista ya atendidos (por token) y estado de la vuelta actual
     private val erroresAtendidos = mutableSetOf<Long>()
     private val fallidas = mutableSetOf<Elemento>()       // fallaron desde la última que sonó bien
+    // A la pista que se abre se llegó con «anterior»: si falla, se sigue hacia atrás. Deja de valer
+    // en cuanto suena (o queda lista en pausa)
+    private var haciaAtras = false
     private val intentos = mutableMapOf<Elemento, Int>() // reintentos por pista
     // Motivo del último cambio de playWhenReady (para no atribuirle al usuario una pausa del sistema)
     private var motivoPlayWhenReady = Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST
@@ -459,6 +462,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             return
         }
         estadoMotor = e.optString("estado").ifEmpty { null }
+        if (estadoMotor == "REPRODUCIENDO" || estadoMotor == "EN_PAUSA") haciaAtras = false
         // 1) ¿Lo que se oye ya es otra pista? (transición gapless hecha por el motor)
         val oida = e.optLong("pista_actual", 0)
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
@@ -506,7 +510,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
         }
         val dur = e.largoONulo("duracion_ms")
-        lista.getOrNull(indice)?.let { if (dur != null && it.duracionMs != dur) it.duracionMs = dur }
+        lista.getOrNull(indice)?.let { it.duracionMs = duracionConocida(it.duracionMs, dur) }
         // 2) Errores de pista nuevos (preparación o decodificación)
         atenderErrores(e)
         // 3) Fin de la sesión o pista siguiente
@@ -529,6 +533,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // El motor encadenó sin cortes la pista `token`: avanzar el índice sin tocar la sesión
     private fun avanzarPorMotor(token: Long) {
         val anterior = tokens[tokenActual]
+        haciaAtras = false
         if (anterior != null && anterior !in fallidas) { fallidas.clear(); intentos.clear() }
         tokenActual = token
         sincronizador.olvidar()
@@ -595,6 +600,20 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return PoliticaErrores.siguienteSinFallar(desde, lista.size, fallidasIdx) { i ->
             t.getNextWindowIndex(i, repeticion, aleatorio).takeIf { it != C.INDEX_UNSET }
         }
+    }
+
+    // Falló una pista a la que se llegó con «anterior»: la que toca (y desde ahí, en qué sentido).
+    // «Repetir una» no cuenta, igual que al tocar «anterior» o «siguiente»
+    private fun trasFallarHaciaAtras(desde: Int): Int? {
+        val t = currentTimeline
+        if (t.isEmpty || desde >= t.windowCount) return null
+        val modo = if (repeticion == Player.REPEAT_MODE_ONE) Player.REPEAT_MODE_OFF else repeticion
+        val fallidasIdx = fallidas.mapNotNull { lista.indexOf(it).takeIf { i -> i >= 0 } }.toSet()
+        val r = PoliticaErrores.trasFallarHaciaAtras(desde, lista.size, fallidasIdx,
+            anteriorDe = { i -> t.getPreviousWindowIndex(i, modo, aleatorio).takeIf { it != C.INDEX_UNSET } },
+            siguienteDe = { i -> t.getNextWindowIndex(i, modo, aleatorio).takeIf { it != C.INDEX_UNSET } })
+        haciaAtras = r?.second ?: false
+        return r?.first
     }
 
     // ¿La cola terminó porque todas las que quedan fallaron (y no por llegar al final)?
@@ -686,7 +705,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                     principal.post { revisarSiguiente() } // prepara la que sigue a la mala
                 } else {
                     val desde = lista.indexOf(el).coerceAtLeast(0)
-                    val n = siguienteSinFallar(desde)
+                    val n = if (haciaAtras) trasFallarHaciaAtras(desde) else siguienteSinFallar(desde)
                     if (n == null) {
                         detenerCola(desde)
                     } else {
@@ -895,6 +914,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // La sesión terminó sin pista encadenada (fin de la cola, o la siguiente no llegó a tiempo)
     private fun avanzar() {
+        haciaAtras = false
         sesionPropia = -1
         siguientePedido = null
         tokens[tokenActual]?.let { if (it !in fallidas) { fallidas.clear(); intentos.clear() } }
@@ -1181,6 +1201,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return MedidorHiloPrincipal.medir("cola_nueva") {
             pausaPorFoco.cancelar()
             cerrarSesion("COLA_NUEVA")
+            haciaAtras = false
             fallidas.clear(); intentos.clear()
             lista.clear()
             lista.addAll(mediaItems.map { Elemento(it) })
@@ -1277,6 +1298,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 if (!MotorNepantla.buscar(destino)) reiniciarActual("BUSQUEDA_DURANTE_TRANSICION")
             } else {
                 cerrarSesion("CAMBIO_DE_CANCION")
+                haciaAtras = esOrdenAnterior(seekCommand)
                 indice = mediaItemIndex.coerceIn(0, (lista.size - 1).coerceAtLeast(0))
                 posicionMs = destino
                 if (preparado) arrancar(destino)
@@ -1340,6 +1362,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         return Futures.immediateVoidFuture()
     }
 }
+
+// La duración que da el motor manda; sin ella (o con 0: el archivo no la dice) se queda la de Android
+internal fun duracionConocida(actual: Long, motor: Long?): Long = if (motor != null && motor > 0) motor else actual
+
+// ¿La orden de Media3 es «anterior»? (la app, la notificación, los audífonos)
+internal fun esOrdenAnterior(seekCommand: Int): Boolean =
+    seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS || seekCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
 
 // Qué hacer con un estado que trajo el hilo de sondeo: (procesarlo, seguir la cadena). Un
 // resultado de una cadena vieja no hace nada; si la sesión cambió, no se procesa pero la

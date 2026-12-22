@@ -1107,6 +1107,11 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         self.repartir(hilos);
     }
 
+    // `siguiente` solo falla si no pudo leer; unos datos cortados terminan con `truncada`
+    fn error_de_lectura(&self) -> bool {
+        true
+    }
+
     fn truncada(&self) -> bool {
         self.truncada
     }

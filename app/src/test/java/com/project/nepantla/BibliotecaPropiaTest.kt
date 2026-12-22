@@ -78,6 +78,36 @@ class BibliotecaPropiaTest {
     }
 }
 
+// 0.22.0: Core ya da la duración de MKA y WebM; lo que se guardó sin ella se vuelve a leer
+class DuracionSinSaberTest {
+    @Test
+    fun se_olvida_solo_lo_que_no_tenia_duracion() {
+        BaseSqlPrueba().use { b ->
+            b.ejecutar("CREATE TABLE archivos (uri TEXT PRIMARY KEY, tamano INTEGER NOT NULL, modificado INTEGER NOT NULL, meta TEXT)")
+            fun meta(duracion: Any?) = org.json.JSONObject().put("titulo", "t").put("duracion_ms", duracion ?: org.json.JSONObject.NULL).put("pista", 1).toString()
+            listOf("buena.dsf" to meta(200_000), "sin.webm" to meta(null), "cero.m4a" to meta(0), "corta.wv" to meta(10),
+                "solo.mka" to org.json.JSONObject().put("duracion_ms", 0).toString(), "nada.ape" to null)
+                .forEach { (uri, m) -> b.ejecutar("INSERT INTO archivos VALUES (?, 1, 1, ?)", uri, m) }
+            b.ejecutar(OLVIDAR_SIN_DURACION)
+            assertEquals(listOf(listOf<Any?>("buena.dsf"), listOf<Any?>("corta.wv")), b.consultar("SELECT uri FROM archivos ORDER BY uri"))
+        }
+    }
+
+    @Test
+    fun sin_duracion_el_tiempo_sigue_avanzando() {
+        assertEquals(30_000L, tiempoTranscurrido(60_000, 0.5f, 12_345))
+        assertEquals(12_345L, tiempoTranscurrido(0, 0f, 12_345))
+        assertEquals(0L, tiempoTranscurrido(0, 0f, -1))
+    }
+
+    @Test
+    fun una_duracion_de_cero_no_borra_la_de_android() {
+        assertEquals(200_000L, duracionConocida(200_000, 0))
+        assertEquals(200_000L, duracionConocida(200_000, null))
+        assertEquals(180_000L, duracionConocida(200_000, 180_000))
+    }
+}
+
 // Bloque 6, punto 6: «Solo estas carpetas»
 class CarpetasTest {
     @Test

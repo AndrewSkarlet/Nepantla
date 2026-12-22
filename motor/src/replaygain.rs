@@ -54,19 +54,22 @@ impl EtiquetasRg {
     }
 }
 
+/// La coma decimal («-6,20 dB», «0,98») pasa a punto
+fn con_punto(v: &str) -> String {
+    let v = v.trim();
+    if v.contains('.') { v.to_string() } else { v.replace(',', ".") }
+}
+
 /// "−6.20 dB", "-6,2", "+1.5 dB" → dB
 pub fn texto_a_db(v: &str) -> Option<f64> {
-    let mut limpio = v.trim().replace('−', "-");
-    if !limpio.contains('.') {
-        limpio = limpio.replace(',', "."); // «-6,20 dB»
-    }
+    let limpio = con_punto(v).replace('−', "-");
     let numero = limpio.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace());
     numero.trim().parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
-/// "0.988" → pico lineal (1.0 = escala completa)
+/// "0.988", "0,988" → pico lineal (1.0 = escala completa)
 pub fn texto_a_pico(v: &str) -> Option<f64> {
-    v.trim().parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0)
+    con_punto(v).parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0)
 }
 
 /// R128_*_GAIN: entero Q7.8 (dB × 256)
@@ -191,39 +194,45 @@ fn leer_apev2<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)
         }
         let tamano = u32le(&pie[12..16]) as u64; // ítems + pie
         let cuantos = u32le(&pie[16..20]);
-        if tamano < 32 || tamano > fin || tamano > 1 << 20 {
+        if tamano < 32 || tamano > fin {
             return None;
         }
-        let mut items = vec![0u8; (tamano - 32) as usize];
-        f.seek(SeekFrom::Start(fin - tamano)).ok()?;
-        f.read_exact(&mut items).ok()?;
+        // Ítem por ítem, sin leer los que no son texto corto: una portada pesa varios MB
+        let fin_items = fin - 32;
+        let mut pos = fin - tamano;
         let mut pares = Vec::new();
-        let mut i = 0usize;
         for _ in 0..cuantos.min(1000) {
-            if i + 8 > items.len() {
+            // Largo del valor, banderas y la clave (255 bytes como mucho) con su 0
+            let mut cab = [0u8; 8 + 256];
+            let n = (fin_items.saturating_sub(pos)).min(cab.len() as u64) as usize;
+            if n < 8 {
                 break;
             }
-            let tam_valor = u32le(&items[i..i + 4]) as usize;
-            let banderas = u32le(&items[i + 4..i + 8]);
-            i += 8;
-            let fin_clave = items[i..].iter().position(|&b| b == 0)? + i;
-            let clave = String::from_utf8_lossy(&items[i..fin_clave]).into_owned();
-            i = fin_clave + 1;
-            if i + tam_valor > items.len() {
+            f.seek(SeekFrom::Start(pos)).ok()?;
+            f.read_exact(&mut cab[..n]).ok()?;
+            let tam_valor = u32le(&cab[..4]) as u64;
+            let banderas = u32le(&cab[4..8]);
+            let largo_clave = cab[8..n].iter().position(|&b| b == 0)?;
+            pos += 8 + largo_clave as u64 + 1;
+            if pos + tam_valor > fin_items {
                 break;
             }
             // Solo texto UTF-8 (bits 1-2 de las banderas en 0)
-            if banderas & 0x6 == 0 {
-                pares.push((clave, String::from_utf8_lossy(&items[i..i + tam_valor]).trim_end_matches('\0').to_string()));
+            if banderas & 0x6 == 0 && tam_valor <= TEXTO_MAX {
+                let mut valor = vec![0u8; tam_valor as usize];
+                f.seek(SeekFrom::Start(pos)).ok()?;
+                f.read_exact(&mut valor).ok()?;
+                pares.push((String::from_utf8_lossy(&cab[8..8 + largo_clave]).into_owned(), String::from_utf8_lossy(&valor).trim_end_matches('\0').to_string()));
             }
-            i += tam_valor;
+            pos += tam_valor;
         }
         return Some(pares);
     }
     None
 }
 
-/// Lee una etiqueta ID3v2 completa que empieza en `pos`
+/// Los TXXX de la etiqueta ID3v2.3 / v2.4 que empieza en `pos`. Va de marco en marco sin leer los demás:
+/// con una portada, la etiqueta pesa varios MB
 fn leer_id3_en<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, limite: Option<u64>) -> Option<Vec<(String, String)>> {
     let mut cab = [0u8; 10];
     f.seek(SeekFrom::Start(pos)).ok()?;
@@ -231,16 +240,40 @@ fn leer_id3_en<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, limite: Option<u64>
     if &cab[..3] != b"ID3" {
         return None;
     }
-    let tam = ((cab[6] as u64 & 0x7f) << 21) | ((cab[7] as u64 & 0x7f) << 14) | ((cab[8] as u64 & 0x7f) << 7) | (cab[9] as u64 & 0x7f);
+    let version = cab[3];
+    let sincro = |b: &[u8]| ((b[0] as u64 & 0x7f) << 21) | ((b[1] as u64 & 0x7f) << 14) | ((b[2] as u64 & 0x7f) << 7) | (b[3] as u64 & 0x7f);
+    let tam = sincro(&cab[6..10]);
     let tam = limite.map(|l| tam.min(l.saturating_sub(10))).unwrap_or(tam);
-    if tam > 1 << 20 {
-        return None;
+    let fin = pos.checked_add(10)?.checked_add(tam)?;
+    let mut i = pos + 10;
+    let mut pares = Vec::new();
+    for _ in 0..MARCOS_MAX {
+        if i + 10 > fin {
+            break;
+        }
+        let mut marco = [0u8; 10];
+        f.seek(SeekFrom::Start(i)).ok()?;
+        if f.read_exact(&mut marco).is_err() || marco[0] == 0 {
+            break;
+        }
+        let tamano = if version >= 4 { sincro(&marco[4..8]) } else { u32::from_be_bytes([marco[4], marco[5], marco[6], marco[7]]) as u64 };
+        let largo = tamano.min(fin - i - 10);
+        if &marco[..4] == b"TXXX" && (1..=TEXTO_MAX).contains(&largo) {
+            let mut datos = vec![0u8; largo as usize];
+            if f.read_exact(&mut datos).is_err() {
+                break;
+            }
+            pares.extend(texto_txxx(&datos));
+        }
+        i += 10 + tamano;
     }
-    let mut todo = cab.to_vec();
-    todo.resize(10 + tam as usize, 0);
-    f.read_exact(&mut todo[10..]).ok()?;
-    Some(txxx_de_id3(&todo))
+    Some(pares)
 }
+
+/// Un texto más largo que esto no es ReplayGain: no se lee
+const TEXTO_MAX: u64 = 64 << 10;
+/// Tope de marcos de una etiqueta ID3 (una hostil podría traer millones vacíos)
+const MARCOS_MAX: usize = 4096;
 
 /// DSF: la cabecera «DSD » dice dónde está el ID3v2 (0 = sin etiquetas)
 fn leer_dsf_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
@@ -301,44 +334,17 @@ fn leer_wav_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, Strin
         }
         let tamano = u32le(&c[4..8]) as u64;
         if c[..4].eq_ignore_ascii_case(b"id3 ") {
-            if tamano > 1 << 20 {
-                return None;
-            }
-            let mut datos = vec![0u8; tamano as usize];
-            f.read_exact(&mut datos).ok()?;
-            return Some(txxx_de_id3(&datos));
+            return leer_id3_en(f, pos + 8, Some(tamano));
         }
         pos += 8 + tamano + (tamano & 1);
     }
     None
 }
 
-/// Marcos TXXX de una etiqueta ID3v2.3 / v2.4
+/// Marcos TXXX de una etiqueta ID3v2.3 / v2.4 completa
+#[cfg(test)]
 fn txxx_de_id3(d: &[u8]) -> Vec<(String, String)> {
-    let mut pares = Vec::new();
-    if d.len() < 10 || &d[..3] != b"ID3" {
-        return pares;
-    }
-    let version = d[3];
-    let sincro = |b: &[u8]| ((b[0] as usize) << 21) | ((b[1] as usize) << 14) | ((b[2] as usize) << 7) | b[3] as usize;
-    let total = (10 + sincro(&d[6..10])).min(d.len());
-    let mut i = 10;
-    while i + 10 <= total {
-        let id = &d[i..i + 4];
-        if id[0] == 0 {
-            break;
-        }
-        let tamano = if version >= 4 { sincro(&d[i + 4..i + 8]) } else { u32::from_be_bytes([d[i + 4], d[i + 5], d[i + 6], d[i + 7]]) as usize };
-        let ini = i + 10;
-        let fin = (ini + tamano).min(total);
-        if id == b"TXXX" && fin > ini {
-            if let Some(par) = texto_txxx(&d[ini..fin]) {
-                pares.push(par);
-            }
-        }
-        i = ini + tamano;
-    }
-    pares
+    leer_id3_en(&mut std::io::Cursor::new(d), 0, None).unwrap_or_default()
 }
 
 fn texto_txxx(m: &[u8]) -> Option<(String, String)> {
@@ -776,7 +782,44 @@ mod pruebas {
         assert_eq!(r128_a_db("-1280"), Some(-5.0));
     }
 
+    /// Con una portada grande la etiqueta pasa de 1 MiB: el ReplayGain se lee igual, y la portada no se
+    /// lee (APE, WavPack, WAV, DSF y DFF). Antes se ignoraba la etiqueta entera
+    #[test]
+    fn rg_con_una_portada_de_varios_mb() {
+        struct Cuenta(Cursor<Vec<u8>>, usize);
+        impl Read for Cuenta {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> { let n = self.0.read(b)?; self.1 += n; Ok(n) }
+        }
+        impl Seek for Cuenta {
+            fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+        }
+        let portada = vec![0x11u8; 3 << 20];
+        let item = |k: &str, v: &[u8], b: u32| [&(v.len() as u32).to_le_bytes()[..], &b.to_le_bytes(), k.as_bytes(), &[0], v].concat();
+        let items = [item("Cover Art (Front)", &portada, 2), item("REPLAYGAIN_TRACK_GAIN", b"-6.20 dB", 0)].concat();
+        let ape = [&items[..], b"APETAGEX", &2000u32.to_le_bytes(), &(items.len() as u32 + 32).to_le_bytes(), &2u32.to_le_bytes(), &[0; 12]].concat();
+        let sincro = |n: usize| [(n >> 21) as u8 & 0x7f, (n >> 14) as u8 & 0x7f, (n >> 7) as u8 & 0x7f, n as u8 & 0x7f];
+        let marco = |id: &[u8], d: &[u8]| [id, &sincro(d.len()), &[0, 0], d].concat();
+        let marcos = [marco(b"APIC", &portada), marco(b"TXXX", b"\x03REPLAYGAIN_TRACK_GAIN\0-6.20 dB")].concat();
+        let id3 = [b"ID3\x04\0\0", &sincro(marcos.len())[..], &marcos].concat();
+        let par = [&id3[..], &vec![0; id3.len() & 1]].concat();
+        let wav = [b"RIFF\0\0\0\0WAVEid3 ", &(id3.len() as u32).to_le_bytes()[..], &par].concat();
+        let dsf = [b"DSD ", &28u64.to_le_bytes()[..], &(28 + id3.len() as u64).to_le_bytes(), &28u64.to_le_bytes(), &id3].concat();
+        let dff = [b"FRM8", &(4 + 12 + par.len() as u64).to_be_bytes()[..], b"DSD ID3 ", &(id3.len() as u64).to_be_bytes(), &par].concat();
+        for (nombre, bytes) in [("ape", [b"MAC ............", &ape[..]].concat()), ("wv", [b"wvpk............", &ape[..]].concat()), ("wav", wav), ("dsf", dsf), ("dff", dff)] {
+            let mut f = Cuenta(Cursor::new(bytes), 0);
+            assert_eq!(leer_extra(&mut f, "").pista_db, Some(-6.2), "{nombre}");
+            assert!(f.1 < 4096, "{nombre}: leyó {} bytes", f.1);
+        }
+    }
+
     /// Con coma decimal, como la escriben algunos programas en español
+    #[test]
+    fn texto_a_pico_con_coma_decimal() {
+        for (texto, pico) in [("0,98", Some(0.98)), (" 1,000000 ", Some(1.0)), ("0.988", Some(0.988)), ("0,0", None), ("1,234.5", None)] {
+            assert_eq!(texto_a_pico(texto), pico, "{texto}");
+        }
+    }
+
     #[test]
     fn texto_a_db_con_coma_decimal() {
         for (texto, db) in [("-6,20 dB", Some(-6.2)), ("-6.20 dB", Some(-6.2)), ("+1,5", Some(1.5)), ("1,234.5 dB", None), ("1,2,3 dB", None)] {

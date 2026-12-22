@@ -380,6 +380,58 @@ class PoliticaErroresTest {
         assertEquals(0, PoliticaErrores.siguienteSinFallar(3, 5, setOf(1, 2, 4), circular(5)))
     }
 
+    // 0.22.0: «anterior» con una pista dañada sigue hacia atrás
+    private val atras: (Int) -> Int? = { i -> (i - 1).takeIf { it >= 0 } }
+    private fun atrasCircular(n: Int): (Int) -> Int? = { i -> (i - 1 + n) % n }
+
+    @Test
+    fun anterior_con_una_o_varias_danadas_sigue_hacia_atras() {
+        // Se venía de la 3; la 2 está dañada: suena la 1
+        assertEquals(1 to true, PoliticaErrores.trasFallarHaciaAtras(2, 4, setOf(2), atras, lineal(4)))
+        // La 2 y la 1 dañadas: la 0
+        assertEquals(0 to true, PoliticaErrores.trasFallarHaciaAtras(2, 4, setOf(2, 1), atras, lineal(4)))
+    }
+
+    @Test
+    fun anterior_con_la_primera_danada_vuelve_una_vez_hacia_adelante() {
+        // La 0 dañada, se venía de la 1: vuelve a la 1, ya hacia adelante
+        assertEquals(1 to false, PoliticaErrores.trasFallarHaciaAtras(0, 3, setOf(0), atras, lineal(3)))
+        // Si esa también falla, se sigue hacia adelante (no se regresa a la 0)
+        assertEquals(2, PoliticaErrores.siguienteSinFallar(1, 3, setOf(0, 1), lineal(3)))
+        // Repetir todo: antes de la primera va la última
+        assertEquals(2 to true, PoliticaErrores.trasFallarHaciaAtras(0, 3, setOf(0), atrasCircular(3), circular(3)))
+    }
+
+    @Test
+    fun anterior_con_todas_danadas_termina_sin_bucle() {
+        assertEquals(null, PoliticaErrores.trasFallarHaciaAtras(1, 3, setOf(0, 1, 2), atras, lineal(3)))
+        assertEquals(null, PoliticaErrores.trasFallarHaciaAtras(1, 3, setOf(0, 1, 2), atrasCircular(3), circular(3)))
+        // Simulación entera: cada falla se apunta y se pide la que toca; cada pista se intenta una vez
+        for (circular in listOf(false, true)) for (buenas in listOf(emptySet(), setOf(0), setOf(3), setOf(4))) {
+            val fallidas = mutableSetOf<Int>()
+            var i: Int? = 2
+            var haciaAtras = true
+            var intentos = 0
+            while (i != null && i !in buenas) {
+                assertTrue("la $i se intentó dos veces", fallidas.add(i))
+                assertTrue(++intentos <= 5)
+                val siguiente = if (circular) circular(5) else lineal(5)
+                i = if (haciaAtras) PoliticaErrores.trasFallarHaciaAtras(i, 5, fallidas, if (circular) atrasCircular(5) else atras, siguiente)
+                    ?.also { haciaAtras = it.second }?.first
+                else PoliticaErrores.siguienteSinFallar(i, 5, fallidas, siguiente)
+            }
+            assertEquals(buenas.firstOrNull(), i)
+        }
+    }
+
+    @Test
+    fun solo_anterior_va_hacia_atras() {
+        assertTrue(esOrdenAnterior(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS))
+        assertTrue(esOrdenAnterior(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM))
+        assertFalse(esOrdenAnterior(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT))
+        assertFalse(esOrdenAnterior(androidx.media3.common.Player.COMMAND_SEEK_TO_MEDIA_ITEM))
+    }
+
 }
 
 class InstantaneaTransicionesTest {
