@@ -226,6 +226,16 @@ object InstantaneaAudio {
         val siguiente = foto?.optJSONObject("siguiente")
         val ultima = foto?.optJSONArray("transiciones")?.let { t -> if (t.length() > 0) t.optJSONObject(t.length() - 1) else null }
         val gapless = foto?.optJSONObject("gapless_pista")
+        val sondeo = foto?.optJSONObject("ultimo_sondeo")
+        fun dispositivo(id: Int?) = n(id?.let { nombreDispositivo(it)?.let { nombre -> "$nombre (id $it)" } ?: "id $it" })
+        // Lo que usa el hardware según Android 14 o posterior, y con qué modo se abrió el flujo que lo dijo
+        fun hardware(h: JSONObject?, flujo: JSONObject?) = JSONObject().apply {
+            put("frecuencia_hz", n(h?.largoONulo("frecuencia")))
+            put("formato", n(h?.textoONulo("formato")))
+            put("canales", n(h?.largoONulo("canales")))
+            put("modo_rendimiento", n(flujo?.textoONulo("modo_rendimiento")))
+            put("dispositivo", dispositivo(flujo?.largoONulo("dispositivo_id")?.toInt()))
+        }
         return JSONObject().apply {
             put("motor_activo", MOTOR_NEPANTLA)
             // Gapless: lo que informa el motor de la pista siguiente y de la última transición
@@ -281,7 +291,7 @@ object InstantaneaAudio {
             })
             put("salida", JSONObject().apply {
                 put("backend", n(sal?.textoONulo("backend")))
-                put("dispositivo", n(dispositivoId?.let { id -> nombreDispositivo(id)?.let { "$it (id $id)" } ?: "id $id" }))
+                put("dispositivo", dispositivo(dispositivoId))
                 put("frecuencia_solicitada_hz", n(sal?.largoONulo("frecuencia_solicitada")))
                 put("frecuencia_aceptada_hz", n(sal?.largoONulo("frecuencia_aceptada")))
                 put("formato_solicitado", n(sal?.textoONulo("formato_solicitado")))
@@ -295,6 +305,10 @@ object InstantaneaAudio {
                 put("latencia_estimada_ms", n(sal?.decimalONulo("latencia_estimada_ms")))
                 put("modo_rendimiento", n(sal?.textoONulo("modo_rendimiento")))
             })
+            // 0.25.0: aparte de lo pedido y lo aceptado. El del flujo que suena y el del sondeo, que va sin
+            // baja latencia y puede pasar por otro mezclador
+            put("hardware", hardware(sal?.optJSONObject("hardware"), sal))
+            put("hardware_sondeo", hardware(sondeo?.optJSONObject("hardware"), sondeo))
             // 0.20.0: solo si la pista que suena es DSD. Tal cual la da el motor (cifras de la pista)
             foto?.optJSONObject("dsd")?.let { put("dsd", it) }
             // 0.23.0: velocidad y tono, y lo que cuestan en este teléfono (solo si están puestos)
@@ -447,7 +461,7 @@ object InformeReproduccion {
         listOf("instantanea_inicial" to "Al empezar", "instantanea_final" to "Al terminar").forEach { (clave, titulo) ->
             val i = j.optJSONObject(clave) ?: return@forEach
             appendLine("== $titulo (${i.optString("motor_activo")}) ==")
-            listOf("archivo", "decodificador", "motor", "remuestreador", "salida", "transiciones").forEach { s ->
+            listOf("archivo", "decodificador", "motor", "remuestreador", "salida", "hardware", "hardware_sondeo", "transiciones").forEach { s ->
                 i.optJSONObject(s)?.let { o ->
                     append("$s: ")
                     appendLine(o.keys().asSequence().joinToString(" · ") { k -> "$k=${if (o.isNull(k)) "No disponible" else o.opt(k)}" })
