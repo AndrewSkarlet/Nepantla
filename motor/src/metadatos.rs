@@ -125,6 +125,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
                     m.duracion_ms = Some(n.saturating_sub(t.delay.unwrap_or(0) as u64 + t.padding.unwrap_or(0) as u64) * 1000 / f as u64);
                 }
             }
+            m.duracion_ms = m.duracion_ms.or_else(|| crate::decodificador::duracion_aproximada_ms(t));
         }
     }
     let mut meta = formato.metadata();

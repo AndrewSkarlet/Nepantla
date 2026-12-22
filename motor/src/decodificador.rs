@@ -341,7 +341,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         posiciones_canales: texto_posiciones(&posiciones),
         duracion_ms: match (duracion_frames, frecuencia) {
             (Some(n), Some(f)) if f > 0 => Some(n * 1000 / f as u64),
-            _ => None,
+            _ => duracion_aproximada_ms(&elegida),
         },
         duracion_frames,
         pista_seleccionada: Some(elegida.id),
@@ -951,6 +951,13 @@ fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, o
         ms = ms.saturating_sub((act - req) * 1000 / frecuencia + 50);
     }
     unreachable!()
+}
+
+/// La duración que Symphonia estima para la pista (MP3 sin Xing), en ms. Sirve para mostrarla y para
+/// la barra; nunca para decidir si el archivo está incompleto ni dónde termina
+pub(crate) fn duracion_aproximada_ms(pista: &symphonia::core::formats::Track) -> Option<u64> {
+    let frames = pista.duration.filter(|_| pista.num_frames.is_none())?;
+    Some(ts_a_frames(frames.get(), pista.time_base, 1000)).filter(|ms| *ms > 0)
 }
 
 /// La duración que declara el contenedor, en frames: Matroska no la da por pista

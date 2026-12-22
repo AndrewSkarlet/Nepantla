@@ -39,3 +39,5 @@
   marcas en una escala de casi una muestra y junta varios paquetes de Vorbis u Opus en cada bloque.
 - `adpcm_ima.wav`, `adpcm_ms.wav` (0.22.0): 4 s de ruido a 8 kHz mono (`anoisesrc=r=8000:d=4:a=0.1:seed=3`) en ADPCM IMA
   y MS con ffmpeg.
+- `vbr_sin_xing_fuerte.mp3`, `vbr_sin_xing_silencio.mp3` (0.22.0): 7 s de ruido suave que empiezan con 1 s fuerte o con 2 s
+  de silencio, a 22,05 kHz mono, con ffmpeg (`libmp3lame -q:a 4 -write_xing 0`). Comandos en `docs/PARCHES_SYMPHONIA.md`.

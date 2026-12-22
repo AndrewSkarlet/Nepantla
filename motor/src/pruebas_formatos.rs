@@ -1288,3 +1288,23 @@ fn wav_adpcm_busca_en_su_sitio() {
         }
     }
 }
+
+/// Un MP3 VBR sin Xing entrega todo su audio y termina normal, empiece fuerte o en silencio (parche de
+/// MP3 del fork de Symphonia): su duración es una estimación. Se muestra, pero no recorta la pista ni
+/// la da por incompleta. Antes se perdía el final, o salía como archivo cortado
+#[test]
+fn mp3_vbr_sin_xing_suena_entero() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for nombre in ["vbr_sin_xing_fuerte.mp3", "vbr_sin_xing_silencio.mp3"] {
+        let mut a = abrir(nombre);
+        assert_eq!(a.info.duracion_frames, None, "{nombre}");
+        let ms = a.info.duracion_ms.expect(nombre);
+        assert!(ms > 5_000, "{nombre}: {ms} ms");
+        assert_eq!(crate::metadatos::leer(lector(bytes_de(nombre)), "mp3").duracion_ms, Some(ms), "{nombre}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.frames(), &c.fin), (155_520, &FinNormal), "{nombre}");
+        // Cerca del final, más allá de lo que se estimaba para el que empieza fuerte
+        let b = correr(&mut abrir(nombre), 6_500);
+        assert_eq!((b.ms, b.frames(), &b.fin), (Some(6_500), 155_520 - 143_325, &FinNormal), "{nombre}");
+    }
+}
