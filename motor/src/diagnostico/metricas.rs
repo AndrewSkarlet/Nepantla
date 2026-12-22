@@ -132,6 +132,9 @@ pub struct Metricas {
     /// 0.23.0: frames del búfer que se volvieron a mezclar antes de oírse (crossfade al saltar): el
     /// callback se salta la versión vieja
     pub frames_rehechos: AtomicU64,
+    /// 0.24.0: lo más tarde (en frames) que el callback cambió a la versión nueva de una mezcla rehecha.
+    /// 0 = siempre a tiempo
+    pub corte_tarde_max: AtomicU64,
     /// Frames decodificados antes de la posición pedida (búsqueda precisa)
     pub frames_recortados_busqueda: AtomicU64,
     /// Frames ya convertidos de la posición anterior que no entraron al búfer porque
@@ -212,7 +215,7 @@ impl Metricas {
             capacidad_frames: z(), ocupacion_frames: z(), ocupacion_max: z(),
             suma_ocupacion: z(), muestras_ocupacion: z(),
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
-            frames_descartados_busqueda: z(), frames_rehechos: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(), frames_adelanto_descartados: z(),
+            frames_descartados_busqueda: z(), frames_rehechos: z(), corte_tarde_max: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(), frames_adelanto_descartados: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
             base_conversion_entrada: z(), base_conversion_salida: z(), base_previa: std::sync::Mutex::new((0, 0, u64::MAX)),
             con_tempo: std::sync::atomic::AtomicBool::new(false), ns_tempo: z(), frames_tempo: z(),
@@ -465,6 +468,7 @@ impl Metricas {
                 frames_descartados_busqueda: desc_busq,
                 frames_omitidos_busqueda: omit_busq,
                 frames_rehechos: rehechos,
+                corte_tarde_max_frames: self.corte_tarde_max.load(Relaxed),
                 frames_adelanto_descartados: adelanto,
                 frames_recortados_busqueda: recort,
                 // Búfer SPSC: todo lo escrito se consumió, se tiró al buscar o quedó pendiente
@@ -639,6 +643,8 @@ pub struct FotoCierre {
     pub frames_omitidos_busqueda: u64,
     /// 0.23.0: vueltos a mezclar antes de oírse (crossfade al saltar)
     pub frames_rehechos: u64,
+    /// Lo más tarde que se oyó una mezcla rehecha (0 = a tiempo)
+    pub corte_tarde_max_frames: u64,
     /// Decodificados por adelantado que se tiraron al detener o buscar (no llegaron a convertirse)
     pub frames_adelanto_descartados: u64,
     pub cuadra_bufer: Option<bool>,

@@ -780,3 +780,32 @@ fn un_panico_en_la_que_sale_no_corta_a_la_que_entra() {
     let (sono, b) = (sonado(&reg), decodificado(&b, "wav"));
     comparar(&sono[sono.len() - 96_000 * 2..], &b[48_000 * 2..], "la que entra, tras el fundido");
 }
+
+/// 0.24.0: buscar en la que entra cuando decodificar la posición nueva tarda (un bloque de APE: ~1 s). La
+/// vieja sigue hasta que la nueva está lista, y el cambio cae en su frame. Antes el cambio llegaba tarde lo
+/// que tardara en decodificarse (aquí ~32 000 frames), de golpe
+#[test]
+fn buscar_en_una_lenta_durante_el_fundido_llega_a_tiempo() {
+    for en_pausa in [false, true] {
+        let s = con_cruce(4_000);
+        // Bloques de 4 s que tardan 150 ms: 750 ms de audio, con la salida simulada a 5 veces el tiempo real
+        let b = crate::propios::pruebas::archivo_lento(48_000, 192_000, 5, 150);
+        let (_, h) = arrancar_con_lista(&s, fuente(1, suave(240_000, 1), "wav"), entra(2, b, "prueba", 2_000));
+        esperar(|| s.compartido.posicion_frames.load(Relaxed) >= 144_000, "que se oiga el fundido");
+        s.revisar_frontera();
+        if en_pausa { pausar(&s, true); }
+        // Dos seguidas: vale la última
+        assert!(s.buscar(6_000));
+        std::thread::sleep(Duration::from_millis(20));
+        assert!(s.buscar(9_000));
+        esperar(|| !buscadas(&s).is_empty(), "que la atienda la mezcla");
+        if en_pausa { pausar(&s, false); }
+        esperar(|| s.compartido.corte_frames.load(Relaxed) == 0, "que se oiga la nueva");
+        let tarde = s.metricas.corte_tarde_max.load(Relaxed);
+        assert!(tarde < 12_000, "tarde {tarde} frames (en pausa: {en_pausa})");
+        assert_eq!(buscadas(&s).last().unwrap().1, 9 * FS);
+        esperar_fin(&s, h);
+        assert_eq!((s.estado(), s.posicion_ms()), (EstadoPipeline::Completado, 20_000));
+        cuadra(&s);
+    }
+}

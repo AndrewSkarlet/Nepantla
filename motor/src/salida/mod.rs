@@ -88,6 +88,8 @@ pub trait MuestraSalida: Copy {
     fn desde_i32(v: i32) -> Self;
     /// Multiplica por una ganancia entre 0 y 1 (fundidos de una búsqueda)
     fn escalar(self, g: f64) -> Self;
+    /// De esta (g = 0) a `otra` (g = 1)
+    fn hacia(self, otra: Self, g: f64) -> Self;
     /// Saca del búfer y convierte; devuelve las muestras copiadas
     #[inline]
     fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
@@ -101,6 +103,8 @@ impl MuestraSalida for i32 {
     fn desde_i32(v: i32) -> Self { v }
     #[inline]
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as i32 }
+    #[inline]
+    fn hacia(self, otra: Self, g: f64) -> Self { (self as f64 * (1.0 - g) + otra as f64 * g) as i32 }
     /// Mismo formato que el búfer: directo, sin tramo intermedio
     #[inline]
     fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
@@ -115,6 +119,8 @@ impl MuestraSalida for i16 {
     fn desde_i32(v: i32) -> Self { ((v as i64 + 0x8000) >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16 }
     #[inline]
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as i16 }
+    #[inline]
+    fn hacia(self, otra: Self, g: f64) -> Self { (self as f64 * (1.0 - g) + otra as f64 * g) as i16 }
 }
 
 /// 0.24.0: entero de 24 bits en 3 bytes seguidos, el menos significativo primero (así lo pide AAudio en
@@ -143,6 +149,8 @@ impl MuestraSalida for I24Empacado {
     fn desde_i32(v: i32) -> Self { Self::nuevo(((v as i64 + 0x80) >> 8).min(0x7f_ffff) as i32) }
     #[inline]
     fn escalar(self, g: f64) -> Self { Self::nuevo((self.valor() as f64 * g) as i32) }
+    #[inline]
+    fn hacia(self, otra: Self, g: f64) -> Self { Self::nuevo((self.valor() as f64 * (1.0 - g) + otra.valor() as f64 * g) as i32) }
 }
 
 /// 0.15.0 #4: muestra float de la salida AAudio PCM_FLOAT cuando el búfer lleva los bits del
@@ -158,6 +166,8 @@ impl MuestraSalida for F32Crudo {
     fn desde_i32(v: i32) -> Self { F32Crudo(f32::from_bits(v as u32)) }
     #[inline]
     fn escalar(self, g: f64) -> Self { F32Crudo((self.0 as f64 * g) as f32) }
+    #[inline]
+    fn hacia(self, otra: Self, g: f64) -> Self { F32Crudo((self.0 as f64 * (1.0 - g) + otra.0 as f64 * g) as f32) }
 }
 
 /// Fundido lineal sobre frames estéreo: el frame `i` (de `total`) lleva `ganancia(i)`
@@ -262,8 +272,21 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
         // haya: no va a llegar más
         let detras = if c.sin_mas_audio.load(Relaxed) { faltan } else { pedidos.max(c.fundido_frames.load(Relaxed) as usize * 5) };
         if faltan <= pedidos && consumidor.occupied_len() / 2 >= corte + detras {
-            antes = T::copiar_desde(&mut destino[..faltan * 2], consumidor);
-            consumidor.skip(corte * 2);
+            m.corte_tarde_max.fetch_max(c.posicion_frames.load(Relaxed).saturating_sub(c.corte_en.load(Relaxed)), Relaxed);
+            // Tarde: la versión nueva ya no va por donde iba la vieja, así que se pasa de una a otra con el
+            // fundido corto de una búsqueda (0.24.0)
+            let cruzar = if faltan > 0 || c.posicion_frames.load(Relaxed) == c.corte_en.load(Relaxed) { 0 } else {
+                (c.fundido_frames.load(Relaxed) as usize).min(pedidos).min(corte).min(consumidor.occupied_len() / 2 - corte)
+            };
+            antes = T::copiar_desde(&mut destino[..(faltan + cruzar) * 2], consumidor);
+            consumidor.skip((corte - cruzar) * 2);
+            let mut nuevas = [T::SILENCIO; 256];
+            for (k, tramo) in destino[..cruzar * 2].chunks_mut(256).enumerate() {
+                T::copiar_desde(&mut nuevas[..tramo.len()], consumidor);
+                for (i, (x, y)) in tramo.iter_mut().zip(&nuevas).enumerate() {
+                    *x = x.hacia(*y, (k * 128 + i / 2 + 1) as f64 / cruzar as f64);
+                }
+            }
             c.corte_frames.store(0, Release);
         }
     }
@@ -607,6 +630,30 @@ mod pruebas {
             assert_eq!(sono, (0..11).map(|n| if n < cambio { 1000 + n } else { 2000 + n }).collect::<Vec<_>>(), "visto en {leidos_antes}");
             assert_eq!((comp.corte_frames.load(Relaxed), comp.posicion_frames.load(Relaxed), c.occupied_len()), (0, 11, 0));
         }
+    }
+
+    /// 0.24.0: si el cambio llega tarde, lo viejo y lo nuevo ya no van por el mismo sitio: se cruza en vez de
+    /// saltar. Lo que suena después está en su frame
+    #[test]
+    fn el_corte_tarde_cruza_sin_escalon() {
+        let (mut p, mut c, comp) = preparar(4096);
+        comp.listo.store(true, Relaxed);
+        comp.fundido_frames.store(200, Relaxed);
+        p.push_slice(&[1_000_000; 700 * 2]);
+        let mut d = [0i32; 110 * 2];
+        llenar(&mut d, &mut c, &comp);
+        // El corte era en el 100: se ve en el 110. Nuevo: 3 000 000 + su frame
+        p.push_slice(&(100..1_400).flat_map(|n| [3_000_000 + n; 2]).collect::<Vec<i32>>());
+        comp.corte_en.store(100, Relaxed);
+        comp.corte_frames.store(600, Relaxed);
+        let mut d = [0i32; 300 * 2];
+        llenar(&mut d, &mut c, &comp);
+        let izq: Vec<i32> = d.iter().step_by(2).copied().collect();
+        assert!(izq[..200].windows(2).all(|w| (1..=10_100).contains(&(w[1] - w[0]))), "sube parejo");
+        assert!(izq[0] < 1_020_000);
+        assert_eq!(izq[199..], (309..410).map(|n| 3_000_000 + n).collect::<Vec<i32>>(), "y sigue en su frame");
+        assert_eq!((comp.posicion_frames.load(Relaxed), comp.metricas.corte_tarde_max.load(Relaxed)), (410, 10));
+        assert_eq!(c.occupied_len() / 2, 1_400 - 410);
     }
 
     #[test]

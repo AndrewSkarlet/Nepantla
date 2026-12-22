@@ -13,7 +13,7 @@
 //!   (`Compartido::corte_en`): el fundido empieza al momento y sin costura.
 //! - Buscar durante el fundido: igual. La que sale sigue bajando como iba y la que entra vuelve a entrar
 //!   desde abajo en la posición nueva, en 2 s y siempre por debajo de su curva normal; lo de la posición
-//!   vieja se apaga en 50 ms. Si la otra ya acabó, termina de subir igual. La mezcla no se da por
+//!   vieja se apaga en 50 ms. Mientras la nueva se decodifica sigue sonando la vieja (0.24.0). Si la otra ya acabó, termina de subir igual. La mezcla no se da por
 //!   terminada hasta que todo eso se OYE, no solo hasta que está escrito.
 
 use super::*;
@@ -26,6 +26,12 @@ pub const CRUCE_MAXIMO_MS: u32 = 12_000;
 const BLOQUE_MS: u64 = 20;
 /// Al saltar, la mezcla nueva empieza esto después de lo que se oye (que dé tiempo a escribirla)
 const MARGEN_SALTO_MS: u64 = 60;
+/// Si en esta sesión alguna mezcla rehecha llegó tarde, el margen crece lo que faltó, hasta esto
+const MARGEN_EXTRA_MAX_MS: u64 = 300;
+/// Al buscar en la que entra, la mezcla se rehace cuando la posición nueva ya tiene este audio listo
+const LISTO_AL_BUSCAR_MS: u64 = 400;
+/// Lo que se deja en el búfer mientras tanto: lo escrito se va a volver a mezclar
+const BUFER_AL_BUSCAR_MS: u64 = 300;
 /// Lo que oye el limitador antes del corte, para llegar a él con la ganancia que ya llevaba
 const CALENTAR_LIMITADOR_MS: u64 = 300;
 /// Audio que cada voz tiene convertido por adelantado (ms)
@@ -206,6 +212,18 @@ impl Linea {
         let canal = Canal { estado: Mutex::new(EstadoLinea { cola, terminada: true, ..Default::default() }), senal: Condvar::new(), parar: AtomicBool::new(true),
             vaciar: AtomicBool::new(false), descartada: AtomicBool::new(false) };
         Linea { canal: Arc::new(canal), hilo: None }
+    }
+
+    /// ¿Tiene listos `frames` frames, o ya no llegará más?
+    fn lista(&self, frames: u64) -> bool {
+        let e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+        e.buscar.is_none() && (e.terminada || (e.cola.len() / 2) as u64 >= frames)
+    }
+
+    /// Duerme hasta que el hilo entregue algo (o 10 ms)
+    fn esperar(&self) {
+        let e = self.canal.estado.lock().unwrap_or_else(|p| p.into_inner());
+        let _ = self.canal.senal.wait_timeout(e, Duration::from_millis(10));
     }
 
     fn cayo_en(&self) -> Option<u64> {
@@ -619,13 +637,16 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
     // Búsqueda pedida, y la que está por oírse (cuándo se pidió, a qué ms, desde qué frame)
     let mut buscada: Option<u64> = None;
     let mut por_oirse: Option<(Instant, u64, u64)> = None;
+    // Se buscó en la que entra y su posición nueva aún se decodifica (un bloque de APE tarda ~1 s): sigue
+    // sonando la vieja. (Cuándo se pidió, a qué ms, su hilo)
+    let mut buscando: Option<(Instant, u64, Linea)> = None;
     let (mut mezcla, mut trozo) = (Vec::new(), Vec::new());
     loop {
         if let Some((mut preparada, automatico)) = pendiente.take() {
             let largo = match automatico {
                 Some(l) => l,
                 None => {
-                    n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), en_frames(MARGEN_SALTO_MS));
+                    n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), margen(s, fs));
                     let pedido = en_frames(preparada.salto_ms.min(CRUCE_MAXIMO_MS) as u64);
                     let velocidad = s.ajuste_tempo().velocidad;
                     largo_de_salida(&preparada.abierto, fs).map_or(pedido, |t| pedido.min((t as f64 / velocidad) as u64 / 2)).max(en_frames(100))
@@ -650,14 +671,39 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
         // ---- Buscar en la que entra: la otra ni se entera ----
         if s.puede_rehacer() {
             buscada = s.tomar_busqueda_cruce().or(buscada);
+            let oido = s.compartido.posicion_frames.load(Relaxed);
             // De la posición vieja tiene que haber para el cruce corto (casi siempre ya lo hay)
-            let hace_falta = s.compartido.posicion_frames.load(Relaxed) + en_frames(MARGEN_SALTO_MS + RELEVO_MS);
-            if let Some(ms) = buscada.take_if(|_| voces.last().is_some_and(|v| v.alcanza(hace_falta))) {
-                n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), en_frames(MARGEN_SALTO_MS));
-                relevar(s, &mut voces, token, ms, n, fs);
+            let hace_falta = margen(s, fs) + en_frames(RELEVO_MS);
+            if let Some(b) = buscando.as_mut() {
+                // Otra búsqueda antes de que empezara a oírse la anterior: la sustituye
+                if let Some(ms) = buscada.take() {
+                    b.2.buscar(ms);
+                    (b.0, b.1) = (Instant::now(), ms);
+                }
+            } else if let Some(ms) = buscada.take_if(|_| voces.last().is_some_and(|v| v.alcanza(oido + hace_falta))) {
+                // La voz se queda con lo que ya tenía convertido, y su hilo se va a la posición nueva
+                buscando = voces.last_mut().map(|v| {
+                    let resto = v.linea.buscar(ms);
+                    (Instant::now(), ms, std::mem::replace(&mut v.linea, resto))
+                });
+            }
+            // En cuanto la nueva tiene audio se rehace la mezcla; o si a la vieja ya casi no le queda
+            let lista = |b: &mut (Instant, u64, Linea)| b.2.lista(en_frames(LISTO_AL_BUSCAR_MS))
+                || voces.last().and_then(|v| v.quedan(oido)).is_none_or(|q| q < hace_falta + en_frames(BLOQUE_MS));
+            if let Some((pedida, ms, linea)) = buscando.take_if(lista) {
+                n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), margen(s, fs));
+                relevar(s, &mut voces, token, ms, n, fs, linea);
                 buscado = (n, en_frames(ms));
                 s.anclar_busqueda(token, n, buscado.1 as f64);
-                por_oirse = Some((Instant::now(), ms, n));
+                por_oirse = Some((pedida, ms, n));
+            }
+        }
+        if let Some((_, _, linea)) = &buscando {
+            // Sin escribir de más, y nunca en pausa (el búfer no baja y la búsqueda se quedaría esperando)
+            let sin_oir = s.final_escrito().saturating_sub(s.compartido.posicion_frames.load(Relaxed));
+            if s.compartido.pausa.load(Relaxed) || sin_oir >= en_frames(BUFER_AL_BUSCAR_MS) || voces.last().and_then(|v| v.quedan(n)) == Some(0) {
+                linea.esperar();
+                continue;
             }
         }
         if let Some(ms) = voces.last().and_then(|v| v.linea.cayo_en()) {
@@ -670,11 +716,12 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             }
         }
         // ---- Otro salto: lo que se mezcla ahora pasa a salir junto (en cuanto se oiga la que entró) ----
-        if let Some(p) = s.tomar_salto(fs, salida.formato) {
+        // (tras la búsqueda, si hay una a medias: la voz tiene solo lo que le quedaba)
+        if let Some(p) = buscando.is_none().then(|| s.tomar_salto(fs, salida.formato)).flatten() {
             pendiente = Some((p, None));
             continue;
         }
-        if s.salto_listo().is_some() && !busqueda_pendiente(s) {
+        if buscando.is_none() && s.salto_listo().is_some() && !busqueda_pendiente(s) {
             // Pide otra salida: esta mezcla se corta y la cadena la abre
             break;
         }
@@ -689,7 +736,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             // acabe o le toque ya su propio crossfade
             let pos = voces.last().map_or(0, |v| v.posicion());
             let le_toca = empieza_automatico(s, pos, (hasta - n) as usize, total, fs, salida.formato).is_some();
-            if oido >= fin || le_toca || voces.last().is_none_or(|v| v.linea.terminada()) {
+            if buscando.is_none() && (oido >= fin || le_toca || voces.last().is_none_or(|v| v.linea.terminada())) {
                 break;
             }
         }
@@ -752,6 +799,14 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
     Some(p)
 }
 
+/// Cuánto después de lo que se oye empieza una mezcla rehecha: 60 ms, y más si en esta sesión ya llegó
+/// tarde alguna
+fn margen(s: &Sesion, fs: u32) -> u64 {
+    let ms = |x: u64| fs as u64 * x / 1000;
+    let tarde = s.metricas.corte_tarde_max.load(Relaxed);
+    ms(MARGEN_SALTO_MS) + (tarde + tarde / 2).min(ms(MARGEN_EXTRA_MAX_MS))
+}
+
 /// Se vuelve a mezclar lo que aún no se oye. Devuelve desde qué frame.
 fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, vigia: &mut Vigia, flujo: &dyn FlujoActivo, margen: u64) -> u64 {
     if s.compartido.corte_frames.load(Relaxed) > 0 {
@@ -774,8 +829,8 @@ fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, v
 
 /// La que entra pasa a `ms` en el frame `n`: su posición vieja se apaga enseguida y la nueva vuelve a
 /// subir desde cero, sin pasar de su curva. Otra búsqueda empieza la subida de nuevo. Las demás no se
-/// tocan.
-fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u32) {
+/// tocan. `nueva`: su hilo, que ya está en la posición pedida.
+fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u32, nueva: Linea) {
     let k = voces.len() - 1;
     let corto = fs as u64 * RELEVO_MS / 1000;
     // Ya sola y a su volumen (el fundido acaba de terminar): basta el cruce corto, como en una búsqueda
@@ -785,7 +840,7 @@ fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u3
     if k > 0 && voces[k].fundidos.relevo.is_some_and(|(desde, _)| desde >= n) {
         // La búsqueda anterior no llegó a oírse (en pausa): esta la sustituye, y releva a la misma
         voces[k - 1].fundidos.salida = Some((n, corto));
-        voces[k].linea.buscar(ms);
+        voces[k].linea = nueva;
         voces[k].tempo = None;
         voces[k].mover((ms * fs as u64 / 1000) as i64);
         voces[k].eq.reiniciar();
@@ -808,7 +863,7 @@ fn relevar(s: &Sesion, voces: &mut Vec<Voz>, token: u64, ms: u64, n: u64, fs: u3
         silencio: v.silencio,
         parada: v.parada,
         sonaba: v.sonaba,
-        linea: v.linea.buscar(ms),
+        linea: std::mem::replace(&mut v.linea, nueva),
         eq: std::mem::replace(&mut v.eq, eq),
         historial: std::mem::replace(&mut v.historial, Historial::nuevo(n, fs)),
         fundidos: Fundidos { salida: Some((n, corto)), ..v.fundidos },
