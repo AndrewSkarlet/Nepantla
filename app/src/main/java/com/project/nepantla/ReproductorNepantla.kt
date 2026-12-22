@@ -447,6 +447,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AlmacenEq.alCambiar(oyenteEq)
         // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir
         AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) repedirSiguiente() } }
+        Temporizador.alCambiarFinal = { principal.post { if (!liberado) repedirSiguiente() } }
         // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
         // vuelve), la salida es otra: se reabre
         AjustesAudio.alCambiarTempo = { antes, ahora -> principal.post { if (!liberado) alCambiarTempo(antes, ahora) } }
@@ -650,10 +651,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun crossfadeHacia(el: Elemento): Int {
         val actual = lista.getOrNull(indice)
         return crossfadeAutomaticoMs(AjustesAudio.crossfadeMs, laMisma = actual === el,
-            AjustesAudio.crossfadeRespetaAlbumes, actual?.item?.lugarEnAlbum, el.item.lugarEnAlbum)
+            AjustesAudio.crossfadeRespetaAlbumes, actual?.item?.lugarEnAlbum, el.item.lugarEnAlbum,
+            terminaAqui = Temporizador.alTerminarCancion.let { it != null && it == actual?.item?.mediaId?.toLongOrNull() })
     }
 
-    // Cambió el crossfade en Ajustes: la siguiente se pide otra vez. Si el motor ya entró en ella se
+    // Cambió el crossfade en Ajustes, o el temporizador se para al final de esta: la siguiente se pide otra vez. Si el motor ya entró en ella se
     // queda como iba
     private fun repedirSiguiente() {
         if (siguientePedido == null || saltoPendiente != 0L || sesionPropia < 0) return
@@ -1478,6 +1480,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarRemuestreo = null
         AjustesAudio.alCambiarSalida = null
         AjustesAudio.alCambiarCrossfade = null
+        Temporizador.alCambiarFinal = null
         AjustesAudio.alCambiarTempo = null
         AlmacenEq.quitarOyente(oyenteEq)
         principal.removeCallbacks(recalculoEq)

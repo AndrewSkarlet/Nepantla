@@ -101,4 +101,24 @@ class CrossfadeTest {
         trasElSaltoFallido(PasoSalto.FALLO_LA_PISTA, { hecho += "cerrar" }, { false }, { hecho += "arrancar" })
         assertEquals(listOf("cerrar", "arrancar"), hecho)
     }
+
+    // 0.24.0: con el temporizador en «Fin de la canción», la que sigue entra sin crossfade: si no, se paraba al
+    // empezar el fundido, con el final sin oír
+    @Test
+    fun conElTemporizadorAlFinalNoHayCrossfade() {
+        val (a, b) = lugar("id:7", 1003) to lugar("id:9", 1001)
+        assertEquals(0, crossfadeAutomaticoMs(6_000, false, true, a, b, terminaAqui = true))
+        assertEquals(6_000, crossfadeAutomaticoMs(6_000, false, true, a, b, terminaAqui = false))
+        // Al ponerlo y al quitarlo se vuelve a pedir la siguiente, una vez cada cambio
+        val vistos = mutableListOf<Long?>()
+        Temporizador.alCambiarFinal = { vistos += Temporizador.alTerminarCancion }
+        try {
+            Temporizador.alFinal(7)
+            Temporizador.alFinal(7)
+            Temporizador.alFinal(8)
+            Temporizador.cancelar()
+            Temporizador.cancelar()
+        } finally { Temporizador.alCambiarFinal = null }
+        assertEquals(listOf(7L, 8L, null), vistos)
+    }
 }

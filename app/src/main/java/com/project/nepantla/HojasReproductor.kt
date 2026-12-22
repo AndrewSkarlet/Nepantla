@@ -181,8 +181,16 @@ object Temporizador {
     // Id de la canción que sonaba al elegir "Fin de la canción" (null = no aplica)
     var alTerminarCancion by mutableStateOf<Long?>(null)
         private set
+    // El reproductor: la siguiente entra sin crossfade mientras esté puesto (y con él al quitarlo)
+    var alCambiarFinal: (() -> Unit)? = null
     private var trabajo: Job? = null
     private val alcance = CoroutineScope(Dispatchers.Main)
+
+    private fun marcar(id: Long?) {
+        if (id == alTerminarCancion) return
+        alTerminarCancion = id
+        alCambiarFinal?.invoke()
+    }
 
     fun programar(minutos: Int, pausar: () -> Unit) {
         cancelar()
@@ -195,15 +203,12 @@ object Temporizador {
     }
 
     fun alFinal(idActual: Long?) {
-        cancelar()
-        alTerminarCancion = idActual
-    }
-
-    fun cancelar() {
         trabajo?.cancel()
         finEnMs = null
-        alTerminarCancion = null
+        marcar(idActual)
     }
+
+    fun cancelar() = alFinal(null)
 
     fun descripcion(): String? {
         val fin = finEnMs

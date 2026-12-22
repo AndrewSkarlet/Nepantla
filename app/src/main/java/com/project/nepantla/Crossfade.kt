@@ -23,10 +23,11 @@ fun sonSeguidasDeAlbum(a: LugarEnAlbum?, b: LugarEnAlbum?): Boolean =
 fun crossfadeVigenteMs(segundos: Int, bitPerfect: Boolean): Int =
     if (bitPerfect) 0 else segundos.coerceIn(0, CROSSFADE_MAXIMO_S) * 1000
 
-// Paso automático de una canción a la siguiente: gapless al repetir la misma y, si se respetan los
-// álbumes, entre sus pistas seguidas
-fun crossfadeAutomaticoMs(vigenteMs: Int, laMisma: Boolean, respetarAlbumes: Boolean, a: LugarEnAlbum?, b: LugarEnAlbum?): Int =
-    if (laMisma || respetarAlbumes && sonSeguidasDeAlbum(a, b)) 0 else vigenteMs
+// Paso automático de una canción a la siguiente: gapless al repetir la misma, si se respetan los álbumes
+// entre sus pistas seguidas, y si la música se para al terminar esta (`terminaAqui`: con el temporizador en
+// «Fin de la canción», la siguiente empezaba a entrar y se paraba con el final sin oír)
+fun crossfadeAutomaticoMs(vigenteMs: Int, laMisma: Boolean, respetarAlbumes: Boolean, a: LugarEnAlbum?, b: LugarEnAlbum?, terminaAqui: Boolean = false): Int =
+    if (laMisma || terminaAqui || respetarAlbumes && sonSeguidasDeAlbum(a, b)) 0 else vigenteMs
 
 // ¿La orden es «siguiente» o «anterior» (la app, la notificación, los audífonos)? Elegir otra canción
 // de la cola no lleva crossfade
