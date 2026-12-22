@@ -63,6 +63,15 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
             value = withContext(Dispatchers.IO) { DiagnosticoReproduccion.instantanea(context) }
         }
     }
+    // Al cambiar de dispositivo el reproductor vuelve a sondear y a abrir su salida, también en pausa. Si no
+    // hay sesión que lo haga (la cola terminó), se sondea desde aquí
+    val generacion by PropiedadesAudio.generacion.collectAsState()
+    LaunchedEffect(generacion) {
+        delay(2000)
+        if (PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion") == null) withContext(Dispatchers.IO) {
+            runCatching { DetectorSalida.detectar(context) }
+        }
+    }
     // Nombre del archivo (sin carpeta): solo para mostrarlo aquí
     val nombreArchivo by produceState<String?>(initialValue = null, cancion?.id) {
         value = cancion?.let { c ->
@@ -145,6 +154,10 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                     "Capacidad del búfer" to texto(sal, "capacidad_bufer_frames", " frames"),
                     "Latencia (estimación)" to latencia(sal)
                 ))
+                BloqueDiagnostico("Hardware (flujo que suena)", filasHardware(i.optJSONObject("hardware")),
+                    nota = "Lo que Android entrega al controlador de audio del dispositivo; lo que recibe el DAC no se puede leer. Desde Android 14.")
+                BloqueDiagnostico("Hardware (sondeo)", filasHardware(i.optJSONObject("hardware_sondeo")),
+                    nota = "Un flujo aparte que se abre al cambiar de dispositivo, sin baja latencia: puede ir por otro mezclador.")
                 val tr = i.optJSONObject("transiciones")
                 BloqueDiagnostico("Transición entre pistas", listOf(
                     "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
@@ -167,6 +180,15 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
     }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 }
+
+// Lo que usa el hardware (secciones «hardware» y «hardware_sondeo» de la instantánea)
+internal fun filasHardware(h: JSONObject?): List<Pair<String, String>> = listOf(
+    "Frecuencia" to hz(h, "frecuencia_hz"),
+    "Formato" to texto(h, "formato"),
+    "Canales" to texto(h, "canales"),
+    "Rendimiento del flujo" to texto(h, "modo_rendimiento"),
+    "Dispositivo" to texto(h, "dispositivo")
+)
 
 // Cómo se pasó a la pista que suena (sección «transiciones» de la instantánea); null = no hubo o no se sabe
 internal fun textoUltimaTransicion(tr: JSONObject?): String? = when (tr?.textoONulo("ultima_tipo")) {

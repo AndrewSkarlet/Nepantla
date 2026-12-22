@@ -592,7 +592,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeDetener(mut
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeEstado(mut env: EnvUnowned, _yo: JObject) -> jstring {
     nativa_texto(&mut env, "nativeEstado", "{}".to_string(), |_| protegido("nativeEstado", "{}".to_string(), || match sesion_actual() {
         Some(s) => s.foto().to_string(),
-        None => json!({"estado": EstadoPipeline::Inactivo}).to_string(),
+        None => json!({"estado": EstadoPipeline::Inactivo, "ultimo_sondeo": salida::sondeo_en_cache().map(|x| x.a_json())}).to_string(),
     }))
 }
 

@@ -143,6 +143,16 @@ pub struct InfoOrigen {
     pub decodificador: String,
 }
 
+/// 0.25.0: con qué trabaja el hardware según Android (AAudioStream_getHardware*, Android 14 en
+/// adelante): lo que su mezclador le entrega al HAL del dispositivo, no lo que recibe el DAC. Es de
+/// cuando se abrió el flujo. Lo que Android no informa es null. Solo se muestra: no decide nada.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct InfoHardware {
+    pub frecuencia: Option<u32>,
+    pub formato: Option<String>,
+    pub canales: Option<u32>,
+}
+
 /// Lo que se pidió a la salida y lo que (si se sabe) aceptó de verdad
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct InfoSalida {
@@ -155,6 +165,8 @@ pub struct InfoSalida {
     pub canales_aceptados: Option<u16>,
     pub formato_solicitado: Option<String>,
     pub formato_aceptado: Option<String>,
+    /// Aparte de lo pedido y lo aceptado: lo que usa el hardware (0.25.0)
+    pub hardware: InfoHardware,
     /// AAudio: EXCLUSIVO / COMPARTIDO (compartido = pasa por el mezclador de Android)
     pub modo_compartido: Option<String>,
     pub modo_rendimiento: Option<String>,

@@ -33,6 +33,8 @@ pub struct InformeMotor {
     /// (null si aún no se sabe)
     pub bit_perfecta: Option<bool>,
     pub salida: Option<InfoSalida>,
+    /// Último sondeo del mezclador (0.25.0): el flujo aparte que se abre al cambiar de dispositivo
+    pub ultimo_sondeo: Option<serde_json::Value>,
     pub metricas: FotoMetricas,
     pub eventos: Vec<Evento>,
     pub errores: Vec<ErrorMotor>,
@@ -167,6 +169,7 @@ mod pruebas {
             ecualizador: None,
             bit_perfecta: None,
             salida: None,
+            ultimo_sondeo: None,
             metricas: Metricas::nuevas().foto(None, None, crate::diagnostico::metricas::CapacidadBackend::Ninguno),
             eventos: vec![],
             errores: vec![],

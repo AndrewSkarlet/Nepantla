@@ -190,6 +190,7 @@ fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compar
     let mut info = crudo.info.clone();
     info.reutilizado = true;
     info.dispositivo_id = Some(real);
+    info.hardware = unsafe { af::hardware(crudo.flujo) }.info();
     info.notas.push("Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)".into());
     Ok((crudo, info))
 }
@@ -346,6 +347,7 @@ pub fn abrir(
             canales_aceptados: Some(canales_aceptados),
             formato_solicitado: Some(texto_formato(formato_pedido)),
             formato_aceptado: Some(texto_formato(formato)),
+            hardware: af::hardware(flujo).info(),
             modo_compartido: Some(texto_compartido(modo)),
             modo_rendimiento: Some(texto_rendimiento(ffi::AAudioStream_getPerformanceMode(flujo))),
             frames_por_rafaga: Some(rafaga),
@@ -396,7 +398,10 @@ pub fn sondear_mezclador() -> Option<super::Sondeo> {
         }
         let f = ffi::AAudioStream_getSampleRate(flujo);
         let (uso, contenido) = af::uso_y_contenido(flujo);
+        let rendimiento = ffi::AAudioStream_getPerformanceMode(flujo);
+        let dispositivo_id = ffi::AAudioStream_getDeviceId(flujo);
+        let hardware = af::hardware(flujo);
         ffi::AAudioStream_close(flujo);
-        if f > 0 { Some(super::Sondeo { frecuencia: f as u32, uso, contenido }) } else { None }
+        if f > 0 { Some(super::Sondeo { frecuencia: f as u32, uso, contenido, rendimiento, dispositivo_id, hardware }) } else { None }
     }
 }

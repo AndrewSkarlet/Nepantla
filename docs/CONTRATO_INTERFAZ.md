@@ -1269,3 +1269,18 @@ de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
   buscar durante un crossfade. 0 = siempre a tiempo.
 - **BitPerfect** quita `COMMAND_SET_SPEED_AND_PITCH`. `setPlaybackSpeed` conserva los semitonos y el modo («Mantener tono»).
 - **Temporizador en «Fin de la canción»**: la siguiente entra sin crossfade.
+
+# Motor 0.25.0
+
+Fase 1: solo se lee y se muestra. No cambia el plan de salida ni cómo suena.
+
+- **`salida.hardware`** (foto, informe y evento `FLUJO_SALIDA_ABIERTO`): `{"frecuencia", "formato", "canales"}` que usa el
+  hardware según Android 14 o posterior, del flujo que suena. Es lo que Android entrega al HAL, no lo que recibe el DAC.
+  Antes de Android 14, los tres son null: la interfaz dice «No disponible».
+- **`ultimo_sondeo`** (foto, también sin sesión, e informe): `{"frecuencia", "uso", "contenido", "modo_rendimiento",
+  "dispositivo_id", "hardware"}`. El sondeo va sin baja latencia y puede pasar por otro mezclador que el flujo que suena.
+- **`formato`**: los códigos de siempre, más `ENTERO_24_O_8_24` (AAudio no los distingue) y `NO_RECONOCIDO_POR_AAUDIO`.
+- En la instantánea del panel son las secciones `hardware` y `hardware_sondeo`, aparte de `salida`.
+- **Cuándo cambia**: Android lo fija al abrir cada flujo. Al conectar o quitar un dispositivo se vuelve a sondear y se
+  reabre la salida, también en pausa; sin sesión, lo sondea el panel mientras está abierto.
+- Cómo compararlo con `dumpsys`: `motor/ESQUEMA_DIAGNOSTICO.md`.

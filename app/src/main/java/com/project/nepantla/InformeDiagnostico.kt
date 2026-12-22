@@ -177,6 +177,9 @@ object InformeDiagnostico {
         appendLine("  Modo ${v(salida, "modo_compartido")} · rendimiento ${v(salida, "modo_rendimiento")} · ráfaga ${v(salida, "frames_por_rafaga")} frames")
         appendLine("  Mezclador (sondeo) ${v(salida, "frecuencia_mezclador_sondeo", " Hz")} · latencia ${v(salida, "latencia_estimada_ms", " ms")} [estimado]")
         appendLine("  Dispositivo AAudio (id) ${v(salida, "dispositivo_id")}")
+        appendLine("Hardware según Android (lo que recibe el HAL, no el DAC):")
+        appendLine("  Flujo que suena: ${textoHardware(salida)}")
+        appendLine("  Sondeo: ${textoHardware(motor.optJSONObject("ultimo_sondeo"))}")
         salida?.optJSONArray("notas")?.let { n -> for (i in 0 until n.length()) appendLine("  Nota: ${n.getString(i)}") }
         motor.optJSONArray("conversiones_aplicadas")?.let { c ->
             appendLine("Conversiones:")
@@ -241,6 +244,14 @@ object InformeDiagnostico {
                 appendLine("${it.optLong("t_ms").toString().padStart(7)} ms  ${it.optString("nivel").padEnd(11)} ${it.optString("modulo").padEnd(13)} ${it.optString("codigo")}: ${it.optString("descripcion")}")
             }
         }
+    }
+
+    // 0.25.0: lo que usa el hardware del flujo `flujo` (el que suena o el del sondeo) y con qué modo se abrió
+    internal fun textoHardware(flujo: JSONObject?): String {
+        val h = flujo?.optJSONObject("hardware")
+        val datos = listOfNotNull(h?.largoONulo("frecuencia")?.let { "$it Hz" }, h?.textoONulo("formato"), h?.largoONulo("canales")?.let { "$it canales" })
+        if (datos.isEmpty()) return "No disponible"
+        return datos.joinToString(" · ") + " (rendimiento ${v(flujo, "modo_rendimiento")}, dispositivo ${v(flujo, "dispositivo_id")})"
     }
 
     private fun cuadra(o: JSONObject?, clave: String) = when {
