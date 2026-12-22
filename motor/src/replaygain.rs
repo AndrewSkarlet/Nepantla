@@ -54,19 +54,22 @@ impl EtiquetasRg {
     }
 }
 
+/// La coma decimal («-6,20 dB», «0,98») pasa a punto
+fn con_punto(v: &str) -> String {
+    let v = v.trim();
+    if v.contains('.') { v.to_string() } else { v.replace(',', ".") }
+}
+
 /// "−6.20 dB", "-6,2", "+1.5 dB" → dB
 pub fn texto_a_db(v: &str) -> Option<f64> {
-    let mut limpio = v.trim().replace('−', "-");
-    if !limpio.contains('.') {
-        limpio = limpio.replace(',', "."); // «-6,20 dB»
-    }
+    let limpio = con_punto(v).replace('−', "-");
     let numero = limpio.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace());
     numero.trim().parse::<f64>().ok().filter(|x| x.is_finite())
 }
 
-/// "0.988" → pico lineal (1.0 = escala completa)
+/// "0.988", "0,988" → pico lineal (1.0 = escala completa)
 pub fn texto_a_pico(v: &str) -> Option<f64> {
-    v.trim().parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0)
+    con_punto(v).parse::<f64>().ok().filter(|x| x.is_finite() && *x > 0.0)
 }
 
 /// R128_*_GAIN: entero Q7.8 (dB × 256)
@@ -777,6 +780,13 @@ mod pruebas {
     }
 
     /// Con coma decimal, como la escriben algunos programas en español
+    #[test]
+    fn texto_a_pico_con_coma_decimal() {
+        for (texto, pico) in [("0,98", Some(0.98)), (" 1,000000 ", Some(1.0)), ("0.988", Some(0.988)), ("0,0", None), ("1,234.5", None)] {
+            assert_eq!(texto_a_pico(texto), pico, "{texto}");
+        }
+    }
+
     #[test]
     fn texto_a_db_con_coma_decimal() {
         for (texto, db) in [("-6,20 dB", Some(-6.2)), ("-6.20 dB", Some(-6.2)), ("+1,5", Some(1.5)), ("1,234.5 dB", None), ("1,2,3 dB", None)] {
