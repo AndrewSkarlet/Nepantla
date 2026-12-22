@@ -1097,6 +1097,20 @@ fn flac_con_un_bloque_danado_avisa_y_conserva_la_posicion() {
     assert!(p.salida == c.salida, "con el primer tramo predecodificado, lo mismo");
 }
 
+/// ID3v1 sin número de pista (o con 0): no es la pista 0
+#[test]
+fn id3v1_con_pista_0_no_tiene_pista() {
+    let con_pista = |n: u8| {
+        let mut tag = id3v1("Titulo");
+        tag[126] = n; // ID3v1.1: un cero en 125 y el número en 126
+        [bytes_de("corto.mp3"), tag].concat()
+    };
+    for (n, esperada) in [(0, None), (7, Some(7))] {
+        let m = crate::metadatos::leer(lector(con_pista(n)), "mp3");
+        assert_eq!((m.titulo.as_deref(), m.pista), (Some("Titulo"), esperada));
+    }
+}
+
 /// Los archivos sanos no dan avisos de datos dañados, en todos los contenedores y tras buscar
 #[test]
 fn los_archivos_sanos_no_avisan_de_danos() {

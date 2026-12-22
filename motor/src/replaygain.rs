@@ -54,9 +54,12 @@ impl EtiquetasRg {
     }
 }
 
-/// "−6.20 dB", "-6.2", "+1.5 dB" → dB
+/// "−6.20 dB", "-6,2", "+1.5 dB" → dB
 pub fn texto_a_db(v: &str) -> Option<f64> {
-    let limpio = v.trim().replace('−', "-");
+    let mut limpio = v.trim().replace('−', "-");
+    if !limpio.contains('.') {
+        limpio = limpio.replace(',', "."); // «-6,20 dB»
+    }
     let numero = limpio.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c.is_whitespace());
     numero.trim().parse::<f64>().ok().filter(|x| x.is_finite())
 }
@@ -771,6 +774,14 @@ mod pruebas {
         assert_eq!(texto_a_pico("0.98"), Some(0.98));
         assert_eq!(texto_a_pico("0"), None);
         assert_eq!(r128_a_db("-1280"), Some(-5.0));
+    }
+
+    /// Con coma decimal, como la escriben algunos programas en español
+    #[test]
+    fn texto_a_db_con_coma_decimal() {
+        for (texto, db) in [("-6,20 dB", Some(-6.2)), ("-6.20 dB", Some(-6.2)), ("+1,5", Some(1.5)), ("1,234.5 dB", None), ("1,2,3 dB", None)] {
+            assert_eq!(texto_a_db(texto), db, "{texto}");
+        }
     }
 
     fn pedir(modo: ModoRg) -> PeticionGanancia {

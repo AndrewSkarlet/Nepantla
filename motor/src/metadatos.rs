@@ -139,7 +139,8 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
                     StandardTag::Artist(s) if m.artista.is_none() => m.artista = texto(s),
                     StandardTag::Album(s) if m.album.is_none() => m.album = texto(s),
                     StandardTag::AlbumArtist(s) if m.artista_album.is_none() => m.artista_album = texto(s),
-                    StandardTag::TrackNumber(n) if m.pista.is_none() => m.pista = Some(*n as u32),
+                    // 0 = sin número (así lo deja un ID3v1)
+                    StandardTag::TrackNumber(n) if m.pista.is_none() && *n > 0 => m.pista = Some(*n as u32),
                     StandardTag::DiscNumber(n) if m.disco.is_none() => m.disco = Some(*n as u32),
                     StandardTag::Genre(s) if m.genero.is_none() => m.genero = texto(s),
                     StandardTag::RecordingDate(s) | StandardTag::ReleaseDate(s) if m.anio.is_none() => m.anio = texto(s),
