@@ -1308,3 +1308,19 @@ fn mp3_vbr_sin_xing_suena_entero() {
         assert_eq!((b.ms, b.frames(), &b.fin), (Some(6_500), 155_520 - 143_325, &FinNormal), "{nombre}");
     }
 }
+
+/// Con varios paquetes por bloque (AAC, Opus y Vorbis de mkvmerge), buscar, también al inicio, no repite
+/// audio que esperaba en la cola de Symphonia (parche 5 del fork)
+#[test]
+fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
+    // Lo que se puede adelantar o atrasar, en frames: el redondeo del contenedor (AAC y Vorbis)
+    for (nombre, segundos) in [("aac_mkvmerge.mka", 1), ("vorbis6s_mkvmerge.mka", 6)] {
+        let (todo, canales, _) = todo(nombre);
+        for ms in (0..segundos * 1000).step_by(50) {
+            let c = correr(&mut abrir(nombre), ms);
+            assert!(c.avisos_de("BUSQUEDA_FALLIDA").is_empty(), "{nombre} a {ms}: {:?}", c.avisos);
+            let faltan = todo.len() / canales - ms as usize * 441 / 10;
+            assert!(c.frames().abs_diff(faltan) <= 1024, "{nombre} a {ms}: {} frames, se esperaban {faltan}", c.frames());
+        }
+    }
+}

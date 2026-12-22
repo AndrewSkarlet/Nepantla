@@ -30,8 +30,8 @@ ape-decoder = "0.3"
 # por hash (ver docs/PARCHES_SYMPHONIA.md). Las dos líneas llevan siempre el mismo rev: los demás
 # crates de Symphonia salen del fork solos, y symphonia-core es también el del adaptador de Opus
 [patch.crates-io]
-symphonia = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "f76d5fbb5ae54865c41eba315717ed716605f7df" }
-symphonia-core = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "f76d5fbb5ae54865c41eba315717ed716605f7df" }
+symphonia = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "8ebd8a9b9b5514914da403c6539613c8f64d8116" }
+symphonia-core = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "8ebd8a9b9b5514914da403c6539613c8f64d8116" }
 
 [build-dependencies]
 cc = "1"

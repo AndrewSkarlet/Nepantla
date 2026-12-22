@@ -34,9 +34,9 @@
 - `flac24.flac` (0,2 s de `fuente24.wav`), `alac16.caf` y `opus.mka` (0.21.0): FLAC de 24 bits, ALAC en CAF
   (que declara 0 bits) y Opus en Matroska con `BitDepth` 16, hechos con ffmpeg, para el formato de
   muestra que dice el motor.
-- `flac10s_mkvmerge.mka`, `vorbis6s_mkvmerge.mka`, `opus_mkvmerge.webm` (0.22.0): `flac10s.flac`, `vorbis6s.ogg` y
-  `opus.opus` metidos en Matroska con `mkvmerge` 82.0 (`mkvmerge -o SALIDA ENTRADA`; el último con `--webm`). Guarda las
-  marcas en una escala de casi una muestra y junta varios paquetes de Vorbis u Opus en cada bloque.
+- `flac10s_mkvmerge.mka`, `vorbis6s_mkvmerge.mka`, `aac_mkvmerge.mka`, `opus_mkvmerge.webm` (0.22.0): `flac10s.flac`,
+  `vorbis6s.ogg`, `aac_lc.m4a` y `opus.opus` metidos en Matroska con `mkvmerge` 82.0 (`mkvmerge -o SALIDA ENTRADA`; el último con `--webm`). Guarda las
+  marcas en una escala de casi una muestra y junta varios paquetes de AAC, Vorbis u Opus en cada bloque.
 - `adpcm_ima.wav`, `adpcm_ms.wav` (0.22.0): 4 s de ruido a 8 kHz mono (`anoisesrc=r=8000:d=4:a=0.1:seed=3`) en ADPCM IMA
   y MS con ffmpeg.
 - `vbr_sin_xing_fuerte.mp3`, `vbr_sin_xing_silencio.mp3` (0.22.0): 7 s de ruido suave que empiezan con 1 s fuerte o con 2 s
