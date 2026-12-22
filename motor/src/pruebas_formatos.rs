@@ -861,3 +861,85 @@ fn dsd_modulador_estable_a_nivel_alto() {
     let nivel = 20.0 * (componente(&y, 352_800.0, 1_000.0, desde, largo) / 0.4).log10();
     assert!(nivel.abs() < 0.001, "nivel tras la sobrecarga {nivel:+.5} dB");
 }
+
+// ---------- 0.21.0: búsquedas que fallan, etiquetas al final, daños y contenedores sin índice ----------
+
+/// Lo que salió de una pista: muestras después de la última búsqueda, cómo terminó y sus avisos
+struct Corrida {
+    salida: Vec<f64>,
+    canales: usize,
+    ms: Option<u64>,
+    fin: decodificador::FinDecodificacion,
+    avisos: Vec<(&'static str, String)>,
+}
+
+impl Corrida {
+    fn frames(&self) -> usize {
+        self.salida.len() / self.canales.max(1)
+    }
+    fn avisos_de(&self, codigo: &str) -> Vec<&str> {
+        self.avisos.iter().filter(|(c, _)| *c == codigo).map(|(_, t)| t.as_str()).collect()
+    }
+}
+
+/// Decodifica con la búsqueda pedida (SIN_BUSQUEDA = ninguna), como la sesión
+fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
+    let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(buscar));
+    let (mut salida, mut canales, mut ms_busqueda, mut avisos) = (Vec::new(), 0, None, Vec::new());
+    let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
+        match e {
+            Entrega::Audio(x, c) => { canales = c; salida.extend_from_slice(x); }
+            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Convertido(_) => {}
+        }
+        true
+    }, |c, _, t| avisos.push((c, t)));
+    Corrida { salida, canales, ms: ms_busqueda, fin, avisos }
+}
+
+fn bytes_de(nombre: &str) -> Vec<u8> {
+    std::fs::read(ruta(nombre)).unwrap_or_else(|e| panic!("falta {nombre}: {e}"))
+}
+
+/// Buscar más allá del final (o justo en él, como al arrastrar la barra hasta el tope): la marca de
+/// la búsqueda llega siempre y la pista termina limpia. Antes solo quedaba BUSQUEDA_FALLIDA, la
+/// sesión esperaba una marca que no llegaba y la pista seguía en silencio hasta el final.
+#[test]
+fn buscar_mas_alla_del_final_termina_la_pista() {
+    use decodificador::FinDecodificacion::FinNormal;
+    for (nombre, pedidos, final_ms) in [
+        ("flac10s.flac", [10_000, 12_000], Some(10_000)),
+        ("wavpack16.wv", [1_000, 99_000], Some(1_000)),
+        ("fuente16.wav", [9_000, 99_000], Some(1_000)),
+        ("alac16.m4a", [9_000, 99_000], Some(1_000)),
+        ("vorbis6s.ogg", [6_000, 99_000], Some(6_000)),
+        ("aac_lc.aac", [9_000, 99_000], None),
+        ("corto.mp3", [9_000, 99_000], None), // no declara duración
+        ("flac48.mka", [9_000, 99_000], None),
+    ] {
+        for ms in pedidos {
+            let c = correr(&mut abrir(nombre), ms);
+            assert!(c.ms.is_some(), "{nombre} a {ms} ms: la marca de la búsqueda no llegó");
+            if final_ms.is_some() {
+                assert_eq!(c.ms, final_ms, "{nombre} a {ms} ms: queda en el final");
+            }
+            assert_eq!(c.fin, FinNormal, "{nombre} a {ms} ms");
+            assert_eq!(c.frames(), 0, "{nombre} a {ms} ms: no hay nada después del final");
+        }
+    }
+}
+
+/// Un archivo cortado no llega a la posición pedida aunque la duración declarada la incluya: la
+/// pista sigue donde iba (aquí, el principio), suena hasta el corte y avisa con lo que faltó
+#[test]
+fn buscar_despues_del_corte_sigue_donde_iba() {
+    let bytes = bytes_de("flac10s.flac");
+    let mitad = bytes[..bytes.len() / 2].to_vec();
+    let sin_buscar = correr(&mut abrir_bytes(mitad.clone(), "flac"), SIN_BUSQUEDA);
+    assert!(sin_buscar.frames() > 200_000);
+    let c = correr(&mut abrir_bytes(mitad, "flac"), 8_000);
+    assert_eq!(c.avisos_de("BUSQUEDA_FALLIDA").len(), 1);
+    assert_eq!(c.ms, Some(0));
+    assert_eq!(c.frames(), sin_buscar.frames());
+    assert_eq!(c.fin, sin_buscar.fin);
+}

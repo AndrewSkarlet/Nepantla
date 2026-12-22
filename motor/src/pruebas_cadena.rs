@@ -652,6 +652,35 @@ fn busqueda_reproduciendo_sigue_igual() {
 }
 
 
+/// 0.21.0: una búsqueda más allá del final no deja la sesión muda esperando una marca: la pista
+/// termina ahí y la siguiente suena completa; sin siguiente, la sesión se completa
+#[test]
+fn busqueda_mas_alla_del_final_pasa_a_la_siguiente() {
+    let flac = std::fs::read(crate::pruebas_formatos::ruta("flac10s.flac")).unwrap();
+    let b = wav(44_100, 44_100, 12, None);
+    let ref_b = decodificado(&b, "wav");
+    for con_siguiente in [true, false] {
+        let s = sin_remuestreo();
+        let (reg, h) = arrancar(&s, fuente(1, flac.clone(), "flac"), Some(44_100));
+        esperar(|| s.compartido.listo.load(Relaxed), "empieza a sonar");
+        if con_siguiente {
+            s.preparar_siguiente(fuente(2, b.clone(), "wav"));
+        }
+        assert!(s.buscar(12_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        assert!(codigos(&s).contains(&"BUSQUEDA_FALLIDA"));
+        assert!(codigos(&s).contains(&"BUSQUEDA_COMPLETADA"), "la búsqueda no queda pendiente");
+        if con_siguiente {
+            assert_eq!(s.token_actual.load(Relaxed), 2);
+            let r = reg.lock().unwrap();
+            let cola = &r[0].consumido[r[0].consumido.len() - ref_b.len()..];
+            let fundido = 352 * 2; // entra con el fundido de una búsqueda sonando
+            comparar(&cola[fundido..], &ref_b[fundido..], "la siguiente suena completa");
+        }
+    }
+}
+
 // ---------- Pausa larga (0.4.2): esperas con condición y salida en reposo ----------
 
 /// Pausa como lo hace la app (nativePausar): marca y despierta al hilo

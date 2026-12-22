@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
-use symphonia::core::errors::Error as ErrorSym;
+use symphonia::core::errors::{Error as ErrorSym, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::units::{Time, TimeBase};
@@ -796,6 +796,20 @@ fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pista: u32, o
     unreachable!()
 }
 
+/// Una búsqueda que falló, ¿pedía ir más allá del final? Entonces la pista termina ahí. Si no, el
+/// fallo es otro (archivo cortado, lectura) y sigue donde iba. `sin_datos`: el contenedor dijo «fuera
+/// de rango» o se acabó el archivo; con la duración conocida solo cuenta en su último 0.5 % (la
+/// tolerancia de siempre), porque un archivo cortado dice lo mismo antes de su final declarado.
+fn pasa_del_final(objetivo_ms: u64, frecuencia: u64, total: Option<u64>, sin_datos: bool) -> bool {
+    match total.filter(|_| frecuencia > 0) {
+        Some(n) => {
+            let pedido = objetivo_ms.saturating_mul(frecuencia) / 1000;
+            pedido >= n || (sin_datos && pedido + n / 200 >= n)
+        }
+        None => sin_datos,
+    }
+}
+
 /// NaN e infinito no pueden seguir por la cadena (el RMS, el remuestreo, el limitador y la salida
 /// float los propagan): NaN → 0.0, ±infinito → ±1.0. Devuelve cuántas cambió.
 fn limpiar_no_finitas(muestras: &mut [f64]) -> u64 {
@@ -864,7 +878,33 @@ fn decodificar_en_linea(
                         return FinDecodificacion::Detenido;
                     }
                 }
-                Err(e) => aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}")),
+                // La sesión espera la marca de la búsqueda para volver a sonar: aunque falle, se manda
+                Err(e) => {
+                    aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}"));
+                    let total = abierto.info.duracion_frames;
+                    let sin_datos = match &e {
+                        ErrorSym::SeekError(SeekErrorKind::OutOfRange) => true,
+                        ErrorSym::IoError(io) => io.kind() == ErrorKind::UnexpectedEof,
+                        _ => false,
+                    };
+                    if pasa_del_final(objetivo, frecuencia, total, sin_datos) {
+                        abierto.posicion = total.unwrap_or(abierto.posicion);
+                        let ms = total.and_then(|n| (n * 1000).checked_div(frecuencia)).unwrap_or(objetivo);
+                        return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
+                    }
+                    // Sigue donde iba. La búsqueda fallida pudo mover el archivo: se vuelve a ese punto
+                    // (si tampoco se puede, la lectura que sigue dirá qué pasa con el archivo)
+                    decodificador.reset();
+                    recortar = 0;
+                    let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    if let Ok((_, req, act)) = buscar_symphonia(formato, abierto.pista, ms, abierto.base_tiempo, frecuencia) {
+                        recortar = req.saturating_sub(act);
+                        abierto.posicion = req;
+                    }
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        return FinDecodificacion::Detenido;
+                    }
+                }
             }
             continue;
         }
@@ -1006,7 +1046,22 @@ fn decodificar_propio(
                         return FinDecodificacion::Detenido;
                     }
                 }
-                Err(e) => aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}")),
+                // Como con Symphonia: la marca se manda aunque falle
+                Err(e) => {
+                    aviso(codigo::BUSQUEDA_FALLIDA, Nivel::Advertencia, format!("No se pudo buscar {objetivo} ms: {e}"));
+                    if pasa_del_final(objetivo, frecuencia, declarados, false) {
+                        abierto.posicion = declarados.unwrap_or(abierto.posicion);
+                        let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(objetivo);
+                        return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
+                    }
+                    if let Ok(real) = fuente.buscar(abierto.posicion) {
+                        abierto.posicion = real;
+                    }
+                    let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
+                    if !entregar(Entrega::Busqueda { ms }) {
+                        return FinDecodificacion::Detenido;
+                    }
+                }
             }
             continue;
         }
