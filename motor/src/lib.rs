@@ -23,6 +23,7 @@ pub mod limitador;
 pub mod metadatos;
 pub mod salida;
 pub mod sesion;
+pub mod tempo;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]
@@ -36,7 +37,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use jni::objects::{JObject, JString};
-use jni::sys::{jboolean, jbyteArray, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jstring, JNI_FALSE, JNI_TRUE};
 use jni::{Env, EnvUnowned, Outcome};
 use serde_json::json;
 
@@ -312,6 +313,8 @@ fn reproducir(
     arrancar_vigilante();
     let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
     sesion.fijar_plan(plan);
+    aplicar_crossfade(&sesion);
+    if let Some(a) = TEMPO.lock().ok().and_then(|g| *g) { sesion.fijar_tempo(a); }
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
         sesion.entrar_con_fundido();
@@ -415,6 +418,16 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscar(mut 
     if ok { JNI_TRUE } else { JNI_FALSE }
 }
 
+/// Como nativeBuscar, en la pista `token`: la que se oye o la que está entrando con crossfade (o a la
+/// que se saltó) y aún no se oye. false: no es ninguna de ellas.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeBuscarEn(mut env: EnvUnowned, _yo: JObject, token: jlong, ms: jlong) -> jboolean {
+    let ok = nativa(&mut env, "nativeBuscarEn", || false, |_| {
+        protegido("nativeBuscarEn", false, || sesion_actual().is_some_and(|s| s.buscar_en(token.max(0) as u64, ms.max(0) as u64)))
+    });
+    if ok { JNI_TRUE } else { JNI_FALSE }
+}
+
 /// Prepara en segundo plano la pista que sigue a la actual (gapless). El motor se
 /// queda con `fd`. Devuelve {"ok": true} o {"error": …}.
 #[no_mangle]
@@ -468,6 +481,55 @@ fn opciones_dsd() -> dsd::OpcionesDsd {
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeOpcionesDsd(mut env: EnvUnowned, _yo: JObject, ligero: jboolean, en_f32: jboolean) {
     nativa(&mut env, "nativeOpcionesDsd", || (), |_| fijar_opciones_dsd(dsd::OpcionesDsd { ligero, en_f32 }))
+}
+
+/// Crossfade de Ajustes (0.23.0): los ms en los bits bajos y la curva lineal en el más alto. Lo toman
+/// la sesión que suena y las que vengan.
+static CROSSFADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+const CURVA_LINEAL: u32 = 1 << 31;
+
+fn aplicar_crossfade(s: &Sesion) {
+    let v = CROSSFADE.load(Relaxed);
+    s.crossfade_ms.store(v & !CURVA_LINEAL, Relaxed);
+    s.crossfade_lineal.store(v & CURVA_LINEAL != 0, Relaxed);
+}
+
+/// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la
+/// curva es lineal (si no, potencia constante). El automático lo pide además cada pista en su petición
+/// (`crossfade_ms`): así la app decide entre qué pistas va.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfade(mut env: EnvUnowned, _yo: JObject, ms: jint, lineal: jboolean) {
+    nativa(&mut env, "nativeCrossfade", || (), |_| {
+        let ms = (ms.max(0) as u32).min(sesion::CRUCE_MAXIMO_MS);
+        CROSSFADE.store(ms | if lineal == JNI_TRUE { CURVA_LINEAL } else { 0 }, Relaxed);
+        if let Some(s) = sesion_actual() { aplicar_crossfade(&s); }
+    })
+}
+
+/// Velocidad y tono (0.23.0): lo toman la sesión que suena, ya y con rampa, y las que vengan
+static TEMPO: Mutex<Option<tempo::Ajuste>> = Mutex::new(None);
+
+/// `velocidad`: 0.5 a 2. `semitonos`: −12 a 12. `mantener_tono`: false = el tono sube y baja con la
+/// velocidad, como un disco. A 1 y 0 la etapa se quita y la pista vuelve a salir tal cual.
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeVelocidadTono(mut env: EnvUnowned, _yo: JObject, velocidad: jfloat, semitonos: jfloat, mantener_tono: jboolean) {
+    nativa(&mut env, "nativeVelocidadTono", || (), |_| protegido("nativeVelocidadTono", (), || {
+        let a = tempo::Ajuste::valido(velocidad as f64, semitonos as f64, mantener_tono == JNI_TRUE);
+        if let Ok(mut g) = TEMPO.lock() { *g = Some(a); }
+        if let Some(s) = sesion_actual() { s.fijar_tempo(a); }
+    }))
+}
+
+/// «Siguiente» o «anterior» con crossfade: pasa a la pista `token`, que tiene que ser la que se pidió
+/// con nativePrepararSiguiente (lista o preparándose), mezclándola con lo que suena durante `ms`. El
+/// cambio se ve en la foto (`pista_actual`) cuando empieza a oírse. false: no se puede (la app abre
+/// una sesión nueva, como siempre).
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeSaltar(mut env: EnvUnowned, _yo: JObject, token: jlong, ms: jint) -> jboolean {
+    let ok = nativa(&mut env, "nativeSaltar", || false, |_| {
+        protegido("nativeSaltar", false, || sesion_actual().is_some_and(|s| s.saltar(token.max(0) as u64, ms.max(0) as u32)))
+    });
+    if ok { JNI_TRUE } else { JNI_FALSE }
 }
 
 /// Hilos por pista DSD que pide el perfil del teléfono (0.21.0; `hilos_dsd` de perfiles_audio.json).

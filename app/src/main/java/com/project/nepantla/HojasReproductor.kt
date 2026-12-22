@@ -48,7 +48,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import kotlin.math.pow
 import kotlin.math.roundToInt
 
 // ---------- Piezas comunes de los submenús ----------
@@ -479,44 +478,7 @@ fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerra
 
 // ---------- Velocidad y tono ----------
 
-// Ajustes de velocidad y tono (se conservan mientras la app está abierta)
-object AjusteVelocidad {
-    var velocidad by mutableFloatStateOf(1f)
-    var semitonos by mutableIntStateOf(0)
-    var mantenerTono by mutableStateOf(true)
-
-    // Valores que suenan en este momento (la rampa parte de aquí)
-    private var velocidadActual = 1f
-    private var tonoActual = 1f
-    private var rampa: Job? = null
-    private val alcance = CoroutineScope(Dispatchers.Main)
-
-    // Tono final: con "Mantener tono" solo cuentan los semitonos; sin él, el tono
-    // además sigue a la velocidad (como un disco más rápido o más lento).
-    // El cambio no es de golpe: se recorre poco a poco en ~0.5 s.
-    fun aplicar(acciones: AccionesReproductor) {
-        val factorSemitonos = 2.0.pow(semitonos / 12.0).toFloat()
-        val tonoMeta = if (mantenerTono) factorSemitonos else velocidad * factorSemitonos
-        val velocidadMeta = velocidad
-        val desdeV = velocidadActual
-        val desdeT = tonoActual
-        rampa?.cancel()
-        rampa = alcance.launch {
-            val pasos = 16
-            for (i in 1..pasos) {
-                // Suavizado: arranca y termina despacio
-                val f = i / pasos.toFloat()
-                val suave = f * f * (3f - 2f * f)
-                velocidadActual = desdeV + (velocidadMeta - desdeV) * suave
-                tonoActual = desdeT + (tonoMeta - desdeT) * suave
-                acciones.fijarVelocidadTono(velocidadActual, tonoActual)
-                delay(30)
-            }
-        }
-    }
-}
-
-private fun textoVelocidad(v: Float): String {
+internal fun textoVelocidad(v: Float): String {
     val r = (v * 100).roundToInt() / 100f
     val t = if (r == r.toInt().toFloat()) "${r.toInt()}" else String.format(Locale.US, "%.2f", r).trimEnd('0').trimEnd('.')
     return "${t}x"
@@ -535,9 +497,15 @@ private fun ChipValor(texto: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
-    val ajuste = AjusteVelocidad
+fun HojaVelocidadTono(onCerrar: () -> Unit) {
+    // El motor cambia al momento, con su propia rampa, y queda guardado (AjustesAudio)
+    val ajuste = AjustesAudio.tempoPedido
+    val cambiar = AjustesAudio::cambiarTempo
     val predefinidas = listOf(0.75f, 1f, 1.25f, 1.5f)
+    // Mientras está abierta, el motor deja menos audio en el búfer: un cambio se oye en ~0.2 s y no en
+    // 1 s (el mismo aviso que la pantalla del ecualizador; vale 30 s)
+    LaunchedEffect(Unit) { while (true) { MotorNepantla.pantallaEcualizador(true); delay(10_000) } }
+    DisposableEffect(Unit) { onDispose { MotorNepantla.pantallaEcualizador(false) } }
     Solapa(onCerrar) {
         Column(
             Modifier
@@ -546,13 +514,11 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
                 .padding(bottom = 12.dp)
         ) {
             TituloHoja("Velocidad y tono")
-            // Nepantla Core todavía no cambia velocidad ni tono (solo existía con ExoPlayer, que ya no
-            // está): la opción del reproductor dice «Próximamente» y, si se llega aquí, los controles
-            // se ven atenuados y no responden
-            val bloqueado = true
+            // Con BitPerfect las muestras no se tocan: los controles se ven atenuados y no responden
+            val bloqueado = AjustesAudio.bitPerfectPrueba
             if (bloqueado) {
                 Text(
-                    "Próximamente: Nepantla Core aún no ajusta velocidad ni tono.",
+                    "Con BitPerfect la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier
@@ -582,20 +548,17 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
                         Slider(
                             value = ajuste.velocidad,
                             onValueChange = {
-                                ajuste.velocidad = (it * 20).roundToInt() / 20f
-                                ajuste.aplicar(acciones)
+                                val v = (it * 20).roundToInt() / 20f
+                                if (v != ajuste.velocidad) cambiar(ajuste.copy(velocidad = v))
                             },
-                            valueRange = 0.5f..2f,
-                            steps = 14
+                            valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
+                            steps = 29 // de 0.05 en 0.05
                         )
                         Spacer(Modifier.height(8.dp))
                         GrupoConectado(
                             opciones = predefinidas.map { textoVelocidad(it) },
                             seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
-                            onSeleccion = {
-                                ajuste.velocidad = predefinidas[it]
-                                ajuste.aplicar(acciones)
-                            },
+                            onSeleccion = { cambiar(ajuste.copy(velocidad = predefinidas[it])) },
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -624,10 +587,7 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
                             Spacer(Modifier.width(12.dp))
                             Switch(
                                 checked = ajuste.mantenerTono,
-                                onCheckedChange = {
-                                    ajuste.mantenerTono = it
-                                    ajuste.aplicar(acciones)
-                                },
+                                onCheckedChange = { cambiar(ajuste.copy(mantenerTono = it)) },
                                 thumbContent = if (ajuste.mantenerTono) {
                                     { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
                                 } else null
@@ -642,31 +602,25 @@ fun HojaVelocidadTono(acciones: AccionesReproductor, onCerrar: () -> Unit) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                ChipValor(if (ajuste.semitonos > 0) "+${ajuste.semitonos}" else "${ajuste.semitonos}")
+                                ChipValor(textoTono(ajuste.semitonos))
                             }
                             Spacer(Modifier.height(8.dp))
                             Slider(
-                                value = ajuste.semitonos.toFloat(),
+                                value = ajuste.semitonos,
                                 onValueChange = {
-                                    ajuste.semitonos = it.roundToInt()
-                                    ajuste.aplicar(acciones)
+                                    val s = it.roundToInt().toFloat()
+                                    if (s != ajuste.semitonos) cambiar(ajuste.copy(semitonos = s))
                                 },
-                                valueRange = -12f..12f,
-                                steps = 23
+                                valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
+                                steps = 2 * SEMITONOS_MAXIMO - 1
                             )
                         }
                     }
 
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                        val porDefecto = ajuste.velocidad == 1f && ajuste.semitonos == 0 && ajuste.mantenerTono
                         TextButton(
-                            enabled = !porDefecto,
-                            onClick = {
-                                ajuste.velocidad = 1f
-                                ajuste.semitonos = 0
-                                ajuste.mantenerTono = true
-                                ajuste.aplicar(acciones)
-                            }
+                            enabled = ajuste != AjusteTempo(),
+                            onClick = { cambiar(AjusteTempo()) }
                         ) {
                             Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))

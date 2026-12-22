@@ -75,6 +75,8 @@ pub mod codigo {
     /// 0.16.0 #4D: un cambio en vivo del EQ de la pista que se decodifica ya se aplicó (o quedó
     /// para su frontera)
     pub const EQ_PISTA_EN_VIVO: &str = "EQ_PISTA_EN_VIVO";
+    /// 0.23.0: la app cambió la velocidad o el tono
+    pub const TEMPO_CAMBIADO: &str = "TEMPO_CAMBIADO";
     pub const FORMATO_PCM_ELEGIDO: &str = "FORMATO_PCM_ELEGIDO";
     /// Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (bloque 5a)
     pub const DOWNMIX_MULTICANAL: &str = "DOWNMIX_MULTICANAL";

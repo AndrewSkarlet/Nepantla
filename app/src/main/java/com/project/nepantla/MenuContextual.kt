@@ -71,8 +71,8 @@ fun HojaOpcionesPista(
         if (enReproductor) {
             add(tarjeta("Temporizador de apagado", R.drawable.ic_timer, OpcionPista.TEMPORIZADOR, Temporizador.descripcion()))
             add(tarjeta("Ecualizador", R.drawable.ic_equalizer, OpcionPista.ECUALIZADOR))
-            // Solo existía con ExoPlayer: vuelve cuando Nepantla Core ajuste velocidad y tono
-            add(TarjetaOpcion("Velocidad y tono", R.drawable.ic_speed, subtitulo = "Próximamente", iconoFinal = null, habilitada = false) {})
+            // Con algo puesto dice qué (lo que rige: con BitPerfect, nada)
+            add(tarjeta("Velocidad y tono", R.drawable.ic_speed, OpcionPista.VELOCIDAD, textoResumenTempo(AjustesAudio.tempo)))
             add(
                 tarjeta(
                     if (AjustesAudio.volumenVisible) "Ocultar volumen" else "Mostrar volumen",

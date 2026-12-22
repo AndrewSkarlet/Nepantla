@@ -1,0 +1,63 @@
+package com.project.nepantla
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// Velocidad y tono (0.23.0): límites, BitPerfect, plan de salida y lo que ve Media3
+class VelocidadTonoTest {
+    @Test
+    fun conBitPerfectNoSeAplican() {
+        val pedido = AjusteTempo(1.5f, 2f)
+        assertEquals(pedido, tempoVigente(pedido, bitPerfect = false))
+        assertTrue(tempoVigente(pedido, bitPerfect = true).neutro)
+    }
+
+    @Test
+    fun seAcotan() {
+        assertEquals(AjusteTempo(2f, -12f), AjusteTempo(9f, -40f).acotado())
+        assertEquals(AjusteTempo(), AjusteTempo(Float.NaN, Float.POSITIVE_INFINITY).acotado())
+        assertEquals("sin decimales de más", 1.1f, AjusteTempo(1.1000001f).acotado().velocidad)
+        assertFalse(AjusteTempo(semitonos = 1f).neutro)
+        assertTrue("mantener el tono no cambia nada por sí solo", AjusteTempo(mantenerTono = false).neutro)
+    }
+
+    @Test
+    fun loQueVeMedia3YLoQuePide() {
+        assertEquals(2f, AjusteTempo(1f, 12f).factorTono, 1e-5f)
+        assertEquals("como un disco", 1.5f, AjusteTempo(1.5f, 0f, mantenerTono = false).factorTono, 1e-5f)
+        assertEquals(AjusteTempo(1.25f, 12f), tempoDeMedia3(1.25f, 2f))
+        assertEquals(AjusteTempo(1.25f, 0f), tempoDeMedia3(1.25f, 1f))
+        assertEquals("un tono imposible no rompe nada", AjusteTempo(1.25f, 0f), tempoDeMedia3(1.25f, 0f))
+    }
+
+    @Test
+    fun seguirPistaPasaAlMezclador() {
+        val plan = ReglaSalida.plan(48_000, ReglaSalida.ALTAVOZ).copy(frecuenciaPista = true, bitsPista = true)
+        assertEquals("a 1× no se toca", plan, planConTempo(plan, AjusteTempo()))
+        val p = planConTempo(plan, AjusteTempo(1.25f))
+        assertFalse(p.frecuenciaPista || p.bitsPista)
+        val fija = plan.copy(frecuenciaPista = false, bitsPista = false, frecuenciaFija = 96_000)
+        assertEquals("una frecuencia fija la eligió la persona", fija, planConTempo(fija, AjusteTempo(1.25f)))
+    }
+
+    @Test
+    fun elMenuDiceLoQueHayPuesto() {
+        assertEquals("normal: sin subtítulo", null, textoResumenTempo(AjusteTempo()))
+        assertEquals("1.25x", textoResumenTempo(AjusteTempo(1.25f)))
+        assertEquals("−3 semitonos", textoResumenTempo(AjusteTempo(semitonos = -3f)))
+        assertEquals("0.75x · +1 semitono", textoResumenTempo(AjusteTempo(0.75f, 1f)))
+        assertEquals("con BitPerfect no rige nada", null, textoResumenTempo(tempoVigente(AjusteTempo(1.25f), bitPerfect = true)))
+        assertEquals(listOf("+2", "−3", "0", "+0.5"), listOf(2f, -3f, 0f, 0.5f).map(::textoTono))
+    }
+
+    @Test
+    fun textos() {
+        assertEquals("Normal", textoSemitonos(0f))
+        assertEquals("+1 semitono", textoSemitonos(1f))
+        assertEquals("−3 semitonos", textoSemitonos(-3f))
+        val j = org.json.JSONObject("""{"velocidad":1.25,"tono":2,"mantener_tono":true,"activo":true,"veces_tiempo_real":24.5}""")
+        assertEquals("velocidad_y_tono: 1.25x · tono +2 semitonos · Signalsmith Stretch · 24.5 veces el tiempo real", textoTempo(j))
+    }
+}

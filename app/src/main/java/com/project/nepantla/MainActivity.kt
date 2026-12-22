@@ -1,6 +1,5 @@
 package com.project.nepantla
 
-import androidx.media3.common.PlaybackParameters
 import androidx.activity.SystemBarStyle
 import android.content.ComponentName
 import android.os.Bundle
@@ -98,11 +97,6 @@ class MainActivity : ComponentActivity() {
             }
         },
         moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
-        fijarVelocidadTono = { v, t ->
-            controller?.setPlaybackParameters(PlaybackParameters(v, t))
-            estado.velocidad = v
-            estado.tono = t
-        },
         cambiarRepeticion = {
             controller?.let {
                 it.repeatMode = when (it.repeatMode) {
@@ -200,6 +194,9 @@ class MainActivity : ComponentActivity() {
     private fun actualizarEstado(player: Player) {
         estado.titulo = player.mediaMetadata.title?.toString()
         estado.artista = player.mediaMetadata.artist?.toString()
+        // Las letras avanzan a la velocidad que suena
+        estado.velocidad = player.playbackParameters.speed
+        estado.tono = player.playbackParameters.pitch
         estado.reproduciendo = sonandoOCargando(player.isPlaying, player.playWhenReady, player.playbackState)
         val idNuevo = player.currentMediaItem?.mediaId?.toLongOrNull()
         if (idNuevo != estado.idActual) sincronizador.olvidar()

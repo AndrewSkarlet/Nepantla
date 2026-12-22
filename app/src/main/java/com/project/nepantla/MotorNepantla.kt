@@ -68,7 +68,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) AjustesAudio.aplicarEcualizador()
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarTempo() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -137,6 +137,18 @@ object MotorNepantla {
 
     // false = el decodificador ya entró en la pista siguiente (hay que reiniciar la sesión)
     fun cancelarSiguiente(): Boolean = !disponible || runCatching { nativeCancelarSiguiente() }.getOrDefault(true)
+
+    // Crossfade de Ajustes (0.23.0): ms (0 = apagado) y si la curva es lineal. Vale para lo que suena y
+    // para las sesiones que vengan
+    fun crossfade(ms: Int, lineal: Boolean) { if (disponible) runCatching { nativeCrossfade(ms, lineal) } }
+
+    // Velocidad (0.5 a 2) y tono (−12 a 12 semitonos). Lo que suena cambia ya, con rampa; a 1 y 0 vuelve
+    // a salir tal cual (0.23.0)
+    fun velocidadTono(a: AjusteTempo) { if (disponible) runCatching { nativeVelocidadTono(a.velocidad, a.semitonos, a.mantenerTono) } }
+
+    // «Siguiente» o «anterior» con crossfade a la pista `token`, ya pedida con prepararSiguiente (no
+    // hace falta que esté lista). false = no se puede: abrir una sesión nueva
+    fun saltar(token: Long, ms: Int): Boolean = disponible && runCatching { nativeSaltar(token, ms) }.getOrDefault(false)
 
     // Análisis EBU R128 de un archivo sin etiquetas (llamar en un hilo de fondo: decodifica
     // todo el archivo). JSON de replaygain::ResultadoAnalisis o {"error": …}. Nunca escribe.
@@ -211,6 +223,10 @@ object MotorNepantla {
     fun detener() { if (disponible) runCatching { nativeDetener() } }
     // false = no se pudo (el decodificador ya va en la pista siguiente)
     fun buscar(ms: Long): Boolean = disponible && runCatching { nativeBuscar(ms) }.getOrDefault(false)
+
+    // Lo mismo en la pista `token`, que puede ser la que está entrando con crossfade y aún no se oye
+    // (0.23.0). false = no es ella ni la que suena
+    fun buscarEn(token: Long, ms: Long): Boolean = disponible && runCatching { nativeBuscarEn(token, ms) }.getOrDefault(false)
 
     // 0.15.0 #3: cierra la sesión `sesion` (si es la actual) con el fundido de salida de una
     // búsqueda, para reabrir la canción con otra configuración. Devuelve dónde debe seguir la
@@ -300,6 +316,9 @@ object MotorNepantla {
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
+    @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
+    @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
+    @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean) // TEMPORAL (0.20.0)
     @Keep private external fun nativeHilosDsd(hilos: Int)
     @Keep private external fun nativeFijarEcualizador(perfil: String): String
@@ -309,6 +328,7 @@ object MotorNepantla {
     @Keep private external fun nativePausar(pausa: Boolean)
     @Keep private external fun nativeDetener()
     @Keep private external fun nativeBuscar(ms: Long): Boolean
+    @Keep private external fun nativeBuscarEn(token: Long, ms: Long): Boolean
     @Keep private external fun nativeEstado(): String
     @Keep private external fun nativeEstadoLigero(): String
     @Keep private external fun nativeCancelarAnalisis()

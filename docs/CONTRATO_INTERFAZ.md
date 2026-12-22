@@ -1149,3 +1149,106 @@ Sin funciones nativas nuevas. Lo que cambia para la app:
 - **`ERROR_LECTURA`** si el almacenamiento se pierde a media canción en DSD, APE o WavPack (antes, `ARCHIVO_INCOMPLETO`).
 - **`PAQUETE_DANADO`** en APE, y en Vorbis y Opus, va acompañado de silencio en el lugar de lo perdido: la posición no se corre.
 - **`retardo_codificador_frames` y `relleno_codificador_frames`** vienen también en AAC de MP4 y, el retardo, en Opus de Matroska.
+
+# Motor 0.23.0 — Crossfade
+
+El motor mezcla el final de una canción con el principio de la otra **en la misma salida**. Apagado
+(por defecto) todo es como antes, bit a bit. Las filas de Ajustes son **temporales** (sección
+«Crossfade (temporal)»): se rediseñan después.
+
+## Ajustes (`nepantla_ajustes`)
+
+| Fila | Clave | Por defecto | Qué hace |
+|---|---|---|---|
+| Duración | `crossfade_s` | `0` | Segundos, de 0 (gapless) a 12 |
+| Curva | `crossfade_lineal` | `false` | `false`: potencia constante (el volumen se mantiene). `true`: lineal (a la mitad baja 3 dB) |
+| Respetar álbumes | `crossfade_respeta_albumes` | `true` | Gapless entre pistas seguidas de un álbum (mismo álbum y número siguiente) |
+| Regla de BitPerfect (prueba) | `bitperfect_prueba` | `false` | Anula el crossfade. La app no tiene un modo BitPerfect: cuando exista, su valor entra en `AjustesAudio.crossfadeMs` |
+
+## Entre qué canciones
+
+- **Paso automático**: sí, salvo al repetir una, entre pistas seguidas de un álbum y con BitPerfect.
+- **«Siguiente» y «anterior»** (app, notificación, audífonos): sí, con los mismos segundos, también dentro de
+  un álbum. En pausa o eligiendo otra canción de la cola, como siempre.
+- Dura como mucho **la mitad de la canción más corta**; si quedan menos de 0.5 s, gapless.
+- **Gapless** también si el archivo no dice cuánto dura (MP3 sin Xing, WebM escrito de corrido) o la
+  siguiente no está lista a tiempo.
+- **«Seguir pista»**: hay crossfade si las dos salen con la misma frecuencia y formato. Si no, por ahora se
+  reabre la salida como antes; cómo se haría está en [Pendientes-0.23.0.md](Pendientes-0.23.0.md).
+
+## Lo que ve la interfaz
+
+- `pista_actual` pasa a la nueva **cuando empieza el fundido**, y `posicion_ms` cuenta desde su principio.
+- **Buscar durante el fundido no lo corta**: la que sale sigue bajando y la que entra vuelve a entrar desde
+  abajo en la posición nueva, en 2 s y sin pasar de su curva normal (la posición vieja se apaga en 50 ms).
+  Cada búsqueda empieza la subida de nuevo; si la otra ya acabó, termina de subir igual. Vale hasta que el fundido se
+  oye entero, también en pausa y varias veces seguidas. Sus eventos `BUSQUEDA` y `BUSQUEDA_COMPLETADA`
+  llevan `en_crossfade: true` y el `token`.
+- Con «siguiente» y «anterior» la interfaz cambia al tocar; el motor empieza la mezcla unos 60 ms después
+  de tener lista la pista. Hasta que se oye, la posición se queda en 0:00.
+- `transiciones` y `TRANSICION_COMPLETADA`: `tipo` = `CROSSFADE`, con `crossfade: {"ms", "salto"}`
+  (`salto`: con «siguiente» o «anterior»). En gapless, `crossfade` es `null`.
+- La lista de conversiones de la nueva dice «Crossfade de N s con la pista anterior». `bit_perfecta` es
+  `false` en esa pista: su principio sonó mezclado. Fuera del fundido las muestras no se tocan.
+- `metricas.cierre.frames_rehechos`: lo que se volvió a mezclar antes de oírse, al saltar.
+
+## Funciones nativas nuevas
+
+- `nativeCrossfade(ms, lineal)`: los segundos de Ajustes (0 apaga). Vale para lo que suena y lo que venga.
+- `crossfade_ms` en la petición de la pista (la de ReplayGain y EQ): los ms del paso automático entre la que
+  suena y ESA. 0 o ausente = gapless.
+- `nativeSaltar(token, ms)`: pasa con crossfade a la pista ya pedida con `nativePrepararSiguiente` (no
+  hace falta que esté lista). `false` = no se puede: abrir una sesión nueva.
+
+- `nativeBuscarEn(token, ms)`: como `nativeBuscar`, en la pista `token`, que puede ser la que está entrando
+  y aún no se oye. `false` = no es ella ni la que suena.
+
+## En la mezcla
+
+Cada canción lleva su ReplayGain, su remuestreo y su ecualizador. La suma puede pasar de 0 dBFS: durante la
+mezcla va el limitador y, a 16 bits, el dither; los dos salen al terminar si la pista no los pedía.
+
+# Motor 0.23.0 — Velocidad y tono
+
+Con Signalsmith Stretch 1.3.2 (MIT), en su configuración normal (`presetDefault`) y en 64 bits. A 1× y tono 0 la
+etapa **no existe**: la salida es la de siempre, bit a bit. Se usa desde el **reproductor**: menú de la canción →
+«Velocidad y tono» (`HojaVelocidadTono`); si hay algo puesto, el menú lo dice («1.25x · +2 semitonos»). Queda
+guardado aunque se cierre la app.
+
+## Ajustes (`nepantla_ajustes`)
+
+| Control | Clave | Por defecto | Rango |
+|---|---|---|---|
+| Velocidad | `velocidad` | `1.0` | 0.5 a 2 (suena mejor entre 0.75 y 1.5) |
+| Tono | `tono_semitonos` | `0` | −12 a 12 semitonos |
+| Mantener el tono | `mantener_tono` | `true` | `false`: el tono sigue a la velocidad, como un disco |
+
+Todo pasa por `AjustesAudio.cambiarTempo(AjusteTempo(...))`. Otros controles pueden usar `setPlaybackParameters`
+de Media3 (`COMMAND_SET_SPEED_AND_PITCH`): llega al mismo sitio.
+
+## Lo que ve la interfaz
+
+- `posicion_ms` y `duracion_ms` son **de la canción**, no del reloj: a 1.5× la posición avanza 1.5 s por segundo.
+  Media3 ya lo sabe (`playbackParameters`), y `EstadoReproductor.velocidad` lo lleva a las letras.
+- `tempo` en las dos fotos: `{"velocidad", "tono", "mantener_tono", "activo", "veces_tiempo_real"}` (la última, lo que cuesta en ese teléfono; sale en el informe).
+- La lista de conversiones dice «Signalsmith Stretch 1.3.2 en f64: …» y `bit_perfecta` es `false`.
+- Evento `TEMPO_CAMBIADO` con cada cambio.
+
+## Reglas
+
+- **En vivo**: cambia sin cortes, con rampa. Tarda lo que haya en el búfer (1 s); mientras la hoja está
+  abierta, 0.2 s (0.4 con APE y DSD), con el mismo aviso de la pantalla del EQ: `pantallaEcualizador(true)` cada
+  10 s y `false` al salir.
+- **Orden**: después del remuestreo y antes del ecualizador, así el EQ actúa sobre lo que se oye. Va el
+  limitador y, a 16 bits, el dither.
+- **Gapless** sigue sin corte y con la frontera en su sitio. **Crossfade**: dura los segundos pedidos, los que se
+  oyen, a cualquier velocidad.
+- **DSD**: igual que el resto; ya es PCM cuando llega aquí.
+- **BitPerfect** los anula, como al crossfade.
+- **«Seguir pista»**: con velocidad o tono se sale a la frecuencia y formato del mezclador; al volver a lo normal,
+  la salida se reabre como la pista. Una frecuencia fija se respeta: a 192 kHz o más, estirar cuesta mucho.
+
+## Función nativa nueva
+
+- `nativeVelocidadTono(velocidad, semitonos, mantenerTono)`: vale para lo que suena y lo que venga. Fuera de rango,
+  se acota.

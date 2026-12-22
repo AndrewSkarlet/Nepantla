@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import com.google.common.util.concurrent.Futures
@@ -22,7 +23,7 @@ import com.google.common.util.concurrent.ListenableFuture
 //
 // Implementa la interfaz Player de Media3 sobre el motor en Rust, para que la
 // sesión, la notificación, la pantalla de bloqueo y la app funcionen con él.
-// Velocidad y tono todavía no existen en Core (la opción dice «Próximamente»).
+// Velocidad y tono (0.23.0): los hace Core; se piden desde el reproductor (AjustesAudio) o con setPlaybackParameters.
 //
 // Gapless: mientras suena una canción, el motor prepara la siguiente en segundo
 // plano y la encadena en la MISMA salida, sin cerrarla. Cada pista lleva un token;
@@ -122,6 +123,12 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
         }
     }
+
+    // ----- «Siguiente» y «anterior» con crossfade (0.23.0) -----
+    // Token de la pista a la que se saltó, mientras aún se oye la anterior (el motor tarda décimas de
+    // segundo en mezclarla). La interfaz ya está en ella, en 0:00; 0 = ninguno.
+    @Volatile private var saltoPendiente = 0L
+    private var saltoDesde = 0L
 
     // ----- Configuración del motor (Ajustes) -----
     private fun configRemuestreo() = AjustesAudio.remuestreo
@@ -438,6 +445,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarSalida = { principal.post { if (!liberado) reaplicarConfiguracion("AJUSTE_SALIDA") } }
         // 0.16.0 #4D: perfiles o asignaciones de EQ cambiaron: la actual y la siguiente se recalculan
         AlmacenEq.alCambiar(oyenteEq)
+        // 0.23.0: el crossfade va en la petición de la siguiente: se vuelve a pedir
+        AjustesAudio.alCambiarCrossfade = { principal.post { if (!liberado) repedirSiguiente() } }
+        // 0.23.0: el motor ya cambió; aquí, la velocidad que ve Media3. Si «Seguir pista» deja de valer (o
+        // vuelve), la salida es otra: se reabre
+        AjustesAudio.alCambiarTempo = { antes, ahora -> principal.post { if (!liberado) alCambiarTempo(antes, ahora) } }
         activo = java.lang.ref.WeakReference(this)
     }
 
@@ -445,6 +457,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // El reproductor vivo (el del servicio), para renombrar playlists en la cola y la fila
         // temporal del EQ en Ajustes. Solo hilo principal.
         @Volatile internal var activo: java.lang.ref.WeakReference<ReproductorNepantla>? = null
+    }
+
+    private fun alCambiarTempo(antes: AjusteTempo, ahora: AjusteTempo) {
+        invalidateState()
+        if (antes.neutro == ahora.neutro || planSesion == null) return
+        val conPlan = DetectorSalida.planEnCache()?.let(AjustesAudio::planConAjustes) ?: return
+        if (!conPlan.mismaSalidaQue(planSesion)) reaplicarConfiguracion("VELOCIDAD_Y_TONO")
+    }
+
+    // La app, la notificación u otro control piden velocidad y tono
+    override fun handleSetPlaybackParameters(playbackParameters: PlaybackParameters): ListenableFuture<*> {
+        AjustesAudio.cambiarTempo(tempoDeMedia3(playbackParameters.speed, playbackParameters.pitch))
+        return Futures.immediateVoidFuture()
     }
 
     // En el hilo principal, con el estado que trajo el hilo de sondeo
@@ -462,9 +487,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             return
         }
         estadoMotor = e.optString("estado").ifEmpty { null }
-        if (estadoMotor == "REPRODUCIENDO" || estadoMotor == "EN_PAUSA") haciaAtras = false
+        if (saltoPendiente == 0L && (estadoMotor == "REPRODUCIENDO" || estadoMotor == "EN_PAUSA")) haciaAtras = false
         // 1) ¿Lo que se oye ya es otra pista? (transición gapless hecha por el motor)
         val oida = e.optLong("pista_actual", 0)
+        if (saltoPendiente != 0L && !revisarSalto(e, oida)) return
         if (oida != 0L && oida != tokenActual) avanzarPorMotor(oida)
         posicionMs = sincronizador.posicionVisible(e.optLong("posicion_ms", posicionMs), ahora())
         val nombreSalida = DetectorSalida.nombreEnCache()
@@ -530,6 +556,35 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         invalidateState()
     }
 
+    // Se pidió «siguiente» o «anterior» con crossfade y aún no se oye. true = ya suena (el estado que
+    // trae es de ella); false = no hay más que mirar en este sondeo
+    private fun revisarSalto(e: org.json.JSONObject, oida: Long): Boolean {
+        val token = saltoPendiente
+        val errores = e.optJSONArray("errores_pistas")
+        val err = (0 until (errores?.length() ?: 0)).mapNotNull { errores?.optJSONObject(it) }.lastOrNull { it.optLong("token") == token }
+        if (!playWhenReady) saltoDesde = ahora() // en pausa no se oye nada: no es que tarde
+        val paso = pasoDelSalto(token, oida, e.textoONulo("estado"), err != null, e.optBoolean("salida_desconectada"), ahora() - saltoDesde)
+        if (paso == PasoSalto.ESPERAR) return false
+        saltoPendiente = 0
+        when (paso) {
+            PasoSalto.YA_SUENA -> return true
+            PasoSalto.FALLO_LA_PISTA -> {
+                // Como si fallara al abrirla: se salta y se sigue en el sentido en que se iba
+                erroresAtendidos += token
+                siguientePedido = null
+                val el = tokens[token]
+                if (el != null && err != null) {
+                    registrarCausa(el, token, err)
+                    decidirTrasError(el, CausasError.de(err), err.optString("fase"), err.optString("mensaje"), enPreparacion = false)
+                }
+            }
+            else -> arrancar(0)
+        }
+        actualizarWakeLock()
+        invalidateState()
+        return false
+    }
+
     // El motor encadenó sin cortes la pista `token`: avanzar el índice sin tocar la sesión
     private fun avanzarPorMotor(token: Long) {
         val anterior = tokens[tokenActual]
@@ -541,10 +596,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val el = tokens[token] ?: return
         val i = lista.indexOf(el)
         if (i < 0) return
-        DiagnosticoReproduccion.marcarTransicionInterna(
-            if (el === anterior) "REPETICION_GAPLESS" else "TRANSICION_DEL_MOTOR",
-            if (el === anterior) "REPETICION_AUTOMATICA" else "CAMBIO_PISTA_AUTOMATICO"
-        )
+        // Tras «siguiente» o «anterior» con crossfade la interfaz ya estaba en ella: no hay cambio que
+        // explicar. La marca se quedaba puesta y la búsqueda o el salto que hiciera la persona en el
+        // siguiente segundo y medio salía como automático
+        marcaDelMotor(cambiaDeIndice = i != indice, esLaMisma = el === anterior)
+            ?.let { (motivo, codigo) -> DiagnosticoReproduccion.marcarTransicionInterna(motivo, codigo) }
         indice = i
         terminado = false
         registrarEqAplicado(token, "FRONTERA")
@@ -552,7 +608,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // Pide al motor la pista que sigue (o cancela la pedida si la cola cambió)
     private fun revisarSiguiente() {
-        if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty()) return
+        if (sesionPropia < 0 || terminado || !preparado || lista.isEmpty() || saltoPendiente != 0L) return
         val esperado = siguienteSinFallar()?.let { lista[it] }
         val pedido = siguientePedido
         if (pedido != null && pedido.second === esperado) return
@@ -572,7 +628,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         siguientePedido = token to esperado
         tokenSiguienteVigente = token
         val sesion = sesionPropia
-        val gan = ganancia(esperado)
+        val gan = peticionConCrossfade(ganancia(esperado), crossfadeHacia(esperado))
         val item = esperado.item
         // Abrir el archivo (ContentResolver) y pasárselo a Core, en hiloMotor (con su EQ, #4D)
         enHiloMotor {
@@ -587,6 +643,68 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 decidirTrasError(esperado, CausasError.ERROR_LECTURA, "PREPARACION", error, enPreparacion = true)
             }
         }
+    }
+
+    // Crossfade automático entre la que suena y `el` (0 = gapless)
+    private fun crossfadeHacia(el: Elemento): Int {
+        val actual = lista.getOrNull(indice)
+        return crossfadeAutomaticoMs(AjustesAudio.crossfadeMs, laMisma = actual === el,
+            AjustesAudio.crossfadeRespetaAlbumes, actual?.item?.lugarEnAlbum, el.item.lugarEnAlbum)
+    }
+
+    // Cambió el crossfade en Ajustes: la siguiente se pide otra vez. Si el motor ya entró en ella se
+    // queda como iba
+    private fun repedirSiguiente() {
+        if (siguientePedido == null || saltoPendiente != 0L || sesionPropia < 0) return
+        enHiloMotor {
+            if (!MotorNepantla.cancelarSiguiente()) return@enHiloMotor
+            principal.post {
+                if (liberado || saltoPendiente != 0L) return@post
+                siguientePedido = null
+                tokenSiguienteVigente = 0
+                revisarSiguiente()
+            }
+        }
+    }
+
+    // «Siguiente» o «anterior» con crossfade: el motor mezcla la nueva con lo que suena, en la misma
+    // sesión. false = no toca (apagado, en pausa, sin sesión sonando…): sesión nueva, como siempre
+    private fun saltarConCrossfade(destino: Int, seekCommand: Int): Boolean {
+        val ms = AjustesAudio.crossfadeMs
+        if (ms == 0 || !esOrdenDeSalto(seekCommand) || !playWhenReady || !preparado || arrancando || terminado || sesionPropia < 0) return false
+        if (estadoMotor != "REPRODUCIENDO" && saltoPendiente == 0L) return false
+        val el = lista.getOrNull(destino) ?: return false
+        val uri = el.item.localConfiguration?.uri ?: return false
+        haciaAtras = esOrdenAnterior(seekCommand)
+        indice = destino
+        posicionMs = 0
+        sincronizador.olvidar()
+        // Si es la que ya se preparaba, no se abre otra vez
+        val pedida = siguientePedido?.takeIf { it.second === el && saltoPendiente == 0L }?.first
+        val token = pedida ?: nuevoToken(el)
+        siguientePedido = token to el
+        tokenSiguienteVigente = token
+        saltoPendiente = token
+        saltoDesde = ahora()
+        val sesion = sesionPropia
+        val gan = ganancia(el)
+        enHiloMotor {
+            if (saltoPendiente != token || sesionEnMotor != sesion) return@enHiloMotor
+            val lista = pedida != null || run {
+                MotorNepantla.cancelarSiguiente()
+                MotorNepantla.prepararSiguiente(context, uri, token, conEqDePista(gan, el.item, token)) == null
+            }
+            if (lista && MotorNepantla.saltar(token, ms)) return@enHiloMotor
+            principal.post {
+                // Ya pasaba a otra, o Android no abrió el archivo: por el camino de siempre
+                if (!liberado && saltoPendiente == token) { arrancar(0); invalidateState() }
+            }
+        }
+        DiagnosticoReproduccion.registrar("MOTOR", NivelDiag.INFO, "SALTO_CON_CROSSFADE",
+            "${if (haciaAtras) "Anterior" else "Siguiente"} con crossfade de ${ms / 1000} s", OrigenDiag.USUARIO,
+            org.json.JSONObject().put("ms", ms).put("token", token).put("ya_preparada", pedida != null), pista = el.item.mediaId)
+        activarSondeo()
+        return true
     }
 
     // Índice de la siguiente pista según la cola, saltando las que ya fallaron en esta vuelta
@@ -825,7 +943,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun reabrirSesion() {
         val vieja = sesionPropia
         // Con una búsqueda que Core aún no confirma, la posición buena es la pedida
-        val buscando = sincronizador.pendiente
+        // (y si se saltó a otra que aún no se oye, su principio)
+        val buscando = sincronizador.pendiente || saltoPendiente != 0L
+        saltoPendiente = 0
         val orden = ordenMotor.incrementAndGet()
         arrancando = true
         sesionPropia = -1
@@ -901,6 +1021,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         estadoMotor = null
         siguientePedido = null
         tokenSiguienteVigente = 0
+        saltoPendiente = 0
         actualizarWakeLock()
         enHiloMotor {
             val sesion = sesionEnMotor
@@ -944,6 +1065,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         terminado = false
         siguientePedido = null
         tokenSiguienteVigente = 0
+        saltoPendiente = 0
         val token = nuevoToken(el)
         // Plan de salida del detector: el mezclador a su frecuencia, en el dispositivo actual.
         // Si la detección está en caché va ya; si no, la sesión arranca (abre el archivo) y lo
@@ -1103,7 +1225,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             Player.COMMAND_SEEK_TO_DEFAULT_POSITION, Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
             Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, Player.COMMAND_SEEK_TO_PREVIOUS,
             Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_MEDIA_ITEM,
-            Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE,
+            Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_SPEED_AND_PITCH,
             Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE, Player.COMMAND_GET_METADATA,
             Player.COMMAND_SET_MEDIA_ITEM, Player.COMMAND_CHANGE_MEDIA_ITEMS, Player.COMMAND_GET_AUDIO_ATTRIBUTES
         ).build()
@@ -1120,6 +1242,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             busquedaPendiente = sesionPropia >= 0 && sincronizador.pendiente
         )
         val sonando = playWhenReady && estado == Player.STATE_READY
+        val tempo = AjustesAudio.tempo
         return State.Builder()
             .setAvailableCommands(comandos)
             .setPlaylist(playlist)
@@ -1128,9 +1251,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setPlaybackState(estado)
             .setRepeatMode(repeticion)
             .setShuffleModeEnabled(aleatorio)
+            .setPlaybackParameters(PlaybackParameters(tempo.velocidad, tempo.factorTono))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build())
             .setContentPositionMs(
-                if (sonando) PositionSupplier.getExtrapolating(posicionMs, 1f) else PositionSupplier.getConstant(posicionMs)
+                // Recién saltada con crossfade, no avanza hasta que se oye
+                if (sonando && saltoPendiente == 0L) PositionSupplier.getExtrapolating(posicionMs, tempo.velocidad) else PositionSupplier.getConstant(posicionMs)
             )
             .build()
     }
@@ -1287,7 +1412,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> {
         return MedidorHiloPrincipal.medir("cambio_de_pista") {
             val destino = if (positionMs == C.TIME_UNSET) 0 else positionMs
-            if (mediaItemIndex == indice && arrancando) {
+            if (mediaItemIndex == indice && saltoPendiente != 0L) {
+                // Se saltó a ella y aún no se oye: entra desde ahí, con su fundido. (Si el motor todavía
+                // no la tiene, se abre directamente en la posición pedida)
+                if (MotorNepantla.buscarEn(saltoPendiente, destino)) posicionMs = destino else arrancar(destino)
+            } else if (mediaItemIndex == indice && arrancando) {
                 // La sesión todavía arranca en hiloMotor: se vuelve a pedir desde la posición nueva
                 arrancar(destino)
             } else if (mediaItemIndex == indice && sesionViva()) {
@@ -1296,6 +1425,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 // El motor atiende la búsqueda aunque esté en pausa (Core 0.4.1); si el
                 // decodificador ya va en la siguiente pista no puede buscar: se reinicia
                 if (!MotorNepantla.buscar(destino)) reiniciarActual("BUSQUEDA_DURANTE_TRANSICION")
+            } else if (destino == 0L && saltarConCrossfade(mediaItemIndex, seekCommand)) {
+                // El motor hace el resto; la interfaz ya está en la nueva
             } else {
                 cerrarSesion("CAMBIO_DE_CANCION")
                 haciaAtras = esOrdenAnterior(seekCommand)
@@ -1345,6 +1476,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         AjustesAudio.alCambiarGanancia = null
         AjustesAudio.alCambiarRemuestreo = null
         AjustesAudio.alCambiarSalida = null
+        AjustesAudio.alCambiarCrossfade = null
+        AjustesAudio.alCambiarTempo = null
         AlmacenEq.quitarOyente(oyenteEq)
         principal.removeCallbacks(recalculoEq)
         if (activo?.get() === this) activo = null
@@ -1365,6 +1498,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
 // La duración que da el motor manda; sin ella (o con 0: el archivo no la dice) se queda la de Android
 internal fun duracionConocida(actual: Long, motor: Long?): Long = if (motor != null && motor > 0) motor else actual
+
+// El motor pasó solo a otra pista: motivo y código del cambio que va a ver Media3. null = no va a ver
+// ninguno (la interfaz ya estaba en ella)
+internal fun marcaDelMotor(cambiaDeIndice: Boolean, esLaMisma: Boolean): Pair<String, String>? = when {
+    esLaMisma -> "REPETICION_GAPLESS" to "REPETICION_AUTOMATICA"
+    cambiaDeIndice -> "TRANSICION_DEL_MOTOR" to "CAMBIO_PISTA_AUTOMATICO"
+    else -> null
+}
 
 // ¿La orden de Media3 es «anterior»? (la app, la notificación, los audífonos)
 internal fun esOrdenAnterior(seekCommand: Int): Boolean =

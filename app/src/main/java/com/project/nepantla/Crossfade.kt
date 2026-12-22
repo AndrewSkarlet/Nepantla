@@ -1,0 +1,59 @@
+package com.project.nepantla
+
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import org.json.JSONObject
+
+// ---------- Crossfade (0.23.0) ----------
+//
+// El motor mezcla (motor/src/sesion/cruce.rs); aquí se decide entre qué canciones y cuánto. Lógica
+// pura: la prueban las pruebas unitarias.
+
+const val CROSSFADE_MAXIMO_S = 12
+
+// Una canción dentro de su álbum. `pista`: el número de MediaStore (disco · 1000 + pista); 0 = sin número
+data class LugarEnAlbum(val album: String?, val pista: Int)
+
+// ¿`b` es la que va justo después de `a` en su álbum? Entre ellas no hay crossfade automático: en un
+// disco en vivo o conceptual la música pasa de una a otra
+fun sonSeguidasDeAlbum(a: LugarEnAlbum?, b: LugarEnAlbum?): Boolean =
+    a?.album != null && a.album == b?.album && a.pista > 0 && b.pista == a.pista + 1
+
+// Los ms que rigen: con BitPerfect no hay crossfade (mezclar cambia las muestras), solo gapless
+fun crossfadeVigenteMs(segundos: Int, bitPerfect: Boolean): Int =
+    if (bitPerfect) 0 else segundos.coerceIn(0, CROSSFADE_MAXIMO_S) * 1000
+
+// Paso automático de una canción a la siguiente: gapless al repetir la misma y, si se respetan los
+// álbumes, entre sus pistas seguidas
+fun crossfadeAutomaticoMs(vigenteMs: Int, laMisma: Boolean, respetarAlbumes: Boolean, a: LugarEnAlbum?, b: LugarEnAlbum?): Int =
+    if (laMisma || respetarAlbumes && sonSeguidasDeAlbum(a, b)) 0 else vigenteMs
+
+// ¿La orden es «siguiente» o «anterior» (la app, la notificación, los audífonos)? Elegir otra canción
+// de la cola no lleva crossfade
+fun esOrdenDeSalto(seekCommand: Int): Boolean = esOrdenAnterior(seekCommand) ||
+    seekCommand == Player.COMMAND_SEEK_TO_NEXT || seekCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
+
+// La petición de la pista con su crossfade automático (campo `crossfade_ms` del motor)
+fun peticionConCrossfade(peticion: String, ms: Int): String {
+    if (ms <= 0) return peticion
+    return (runCatching { JSONObject(peticion) }.getOrNull() ?: JSONObject()).put("crossfade_ms", ms).toString()
+}
+
+// Extra del MediaItem con el número de pista
+const val EXTRA_PISTA = "nepantla.pista"
+
+val MediaItem.lugarEnAlbum: LugarEnAlbum
+    get() = LugarEnAlbum(mediaMetadata.extras?.getString(EXTRA_ALBUM), mediaMetadata.extras?.getInt(EXTRA_PISTA, 0) ?: 0)
+
+// Lo que dice el motor mientras se espera a que empiece a oírse la pista a la que se saltó
+enum class PasoSalto { ESPERAR, YA_SUENA, FALLO_LA_PISTA, ABRIR_DE_NUEVO }
+
+fun pasoDelSalto(pedido: Long, oida: Long, estadoMotor: String?, conError: Boolean, desconectada: Boolean, esperandoMs: Long): PasoSalto = when {
+    oida == pedido -> PasoSalto.YA_SUENA
+    conError -> PasoSalto.FALLO_LA_PISTA
+    // La sesión terminó o la salida murió antes de llegar, o tarda demasiado: como sin crossfade
+    desconectada || estadoMotor in setOf("COMPLETADO", "ERROR_FATAL", "DETENIDO") || esperandoMs > ESPERA_SALTO_MS -> PasoSalto.ABRIR_DE_NUEVO
+    else -> PasoSalto.ESPERAR
+}
+
+const val ESPERA_SALTO_MS = 4_000L

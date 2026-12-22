@@ -283,6 +283,49 @@ private fun AjustesSonido() {
 
     // El remuestreo está en la pestaña Audio (0.15.0 #5, PestanaAudio.kt)
 
+    // ----- TEMPORAL (0.23.0): crossfade, para probarlo en el teléfono (Andrew lo rediseña) -----
+    SeccionDeFilas("Crossfade (temporal)") {
+        fila("crossfade") {
+            FilaControl(
+                "Duración",
+                "Mezcla el final de una canción con el principio de la otra, también con «siguiente» y «anterior». " +
+                    "En 0 s, gapless. Como mucho dura la mitad de la canción más corta."
+            ) {
+                Text(if (AjustesAudio.crossfadeS == 0) "Apagado" else "${AjustesAudio.crossfadeS} s", style = MaterialTheme.typography.labelLarge)
+                Slider(
+                    value = AjustesAudio.crossfadeS.toFloat(),
+                    onValueChange = { val s = Math.round(it); if (s != AjustesAudio.crossfadeS) AjustesAudio.cambiarCrossfade(segundos = s) },
+                    valueRange = 0f..CROSSFADE_MAXIMO_S.toFloat(),
+                    steps = CROSSFADE_MAXIMO_S - 1
+                )
+            }
+        }
+        fila("crossfade_curva") {
+            FilaControl("Curva", "Natural mantiene el volumen durante la mezcla. Lineal lo baja un poco a la mitad.") {
+                GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(),
+                    opciones = listOf("Natural", "Lineal"),
+                    seleccion = if (AjustesAudio.crossfadeLineal) 1 else 0,
+                    onSeleccion = { AjustesAudio.cambiarCrossfade(lineal = it == 1) }
+                )
+            }
+        }
+        fila("crossfade_albumes") {
+            FilaInterruptor(
+                "Respetar álbumes",
+                "Entre pistas seguidas de un mismo álbum, gapless. Con «siguiente» y «anterior» sí hay crossfade",
+                AjustesAudio.crossfadeRespetaAlbumes
+            ) { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) }
+        }
+        fila("bitperfect_prueba") {
+            FilaInterruptor(
+                "Regla de BitPerfect (prueba)",
+                "Anula el crossfade (solo gapless), la velocidad y el tono. No cambia nada más de la salida",
+                AjustesAudio.bitPerfectPrueba
+            ) { AjustesAudio.cambiarCrossfade(bitPerfect = it) }
+        }
+    }
+
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     SeccionDeFilas("Margen y limitador") {
         fila("margen") {

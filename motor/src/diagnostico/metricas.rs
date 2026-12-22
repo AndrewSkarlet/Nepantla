@@ -129,6 +129,9 @@ pub struct Metricas {
     pub recuperaciones: AtomicU64,
     /// Frames que el callback tiró del búfer al buscar otra posición
     pub frames_descartados_busqueda: AtomicU64,
+    /// 0.23.0: frames del búfer que se volvieron a mezclar antes de oírse (crossfade al saltar): el
+    /// callback se salta la versión vieja
+    pub frames_rehechos: AtomicU64,
     /// Frames decodificados antes de la posición pedida (búsqueda precisa)
     pub frames_recortados_busqueda: AtomicU64,
     /// Frames ya convertidos de la posición anterior que no entraron al búfer porque
@@ -151,6 +154,12 @@ pub struct Metricas {
     base_conversion_salida: AtomicU64,
     /// La base y la razón de antes de la última `nueva_pista_conversion`
     base_previa: std::sync::Mutex<(u64, u64, u64)>,
+    /// Alguna pista pasó por la etapa de velocidad y tono: salen más o menos frames de los que entran
+    /// y la desviación del remuestreo no dice nada
+    pub con_tempo: std::sync::atomic::AtomicBool,
+    /// Lo que costó esa etapa y los frames que entregó
+    pub ns_tempo: AtomicU64,
+    pub frames_tempo: AtomicU64,
     // Callback de salida (contado por el motor en cada llamada)
     pub callbacks: AtomicU64,
     pub callbacks_en_silencio: AtomicU64,
@@ -203,9 +212,10 @@ impl Metricas {
             capacidad_frames: z(), ocupacion_frames: z(), ocupacion_max: z(),
             suma_ocupacion: z(), muestras_ocupacion: z(),
             frames_escritos_bufer: z(), frames_no_escritos: z(), esperas_bufer_lleno: z(), recuperaciones: z(),
-            frames_descartados_busqueda: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(), frames_adelanto_descartados: z(),
+            frames_descartados_busqueda: z(), frames_rehechos: z(), frames_recortados_busqueda: z(), frames_omitidos_busqueda: z(), frames_adelanto_descartados: z(),
             conversion_entrada: z(), conversion_salida: z(), ns_conversion: z(), razon_conversion: desconocido(),
             base_conversion_entrada: z(), base_conversion_salida: z(), base_previa: std::sync::Mutex::new((0, 0, u64::MAX)),
+            con_tempo: std::sync::atomic::AtomicBool::new(false), ns_tempo: z(), frames_tempo: z(),
             callbacks: z(), callbacks_en_silencio: z(), frames_solicitados: z(), frames_consumidos: z(),
             callback_min: desconocido(), callback_max: z(),
             subdesbordamientos_motor: z(), errores_salida: z(),
@@ -307,6 +317,13 @@ impl Metricas {
         }
     }
 
+    /// 0.23.0: terminó un crossfade y la pista sigue sola: su desviación cuenta desde aquí. Tiene
+    /// `adelantados` frames ya convertidos (contados en la entrada) que aún no salen.
+    pub fn conversion_desde_aqui(&self, razon: Option<f64>, adelantados: u64) {
+        self.nueva_pista_conversion(razon);
+        self.base_conversion_salida.fetch_add(adelantados, Relaxed);
+    }
+
     /// Ocupación actual (se actualiza en cada escritura; no entra al promedio)
     pub fn actualizar_ocupacion(&self, frames: u64) {
         self.ocupacion_frames.store(frames, Relaxed);
@@ -353,6 +370,7 @@ impl Metricas {
         let ns_conv = self.ns_conversion.load(Relaxed);
         let razon = leer_f64(&self.razon_conversion);
         let desc_busq = self.frames_descartados_busqueda.load(Relaxed);
+        let rehechos = self.frames_rehechos.load(Relaxed);
         let recort = self.frames_recortados_busqueda.load(Relaxed);
         let omit_busq = self.frames_omitidos_busqueda.load(Relaxed);
         let adelanto = self.frames_adelanto_descartados.load(Relaxed);
@@ -434,7 +452,7 @@ impl Metricas {
                 factor_tiempo_real: if razon.is_some() { audio_salida_ns.and_then(|a| factor_tiempo_real(a, ns_conv)) } else { None },
                 // Diferencia entre lo producido y lo ideal (entrada × razón) en la pista que se
                 // convierte; útil al terminarla (a media pista falta el retardo del filtro)
-                desviacion_frames: razon.map(|r| {
+                desviacion_frames: razon.filter(|_| !self.con_tempo.load(Relaxed)).map(|r| {
                     let (e, s) = (conv_in.saturating_sub(self.base_conversion_entrada.load(Relaxed)), conv_out.saturating_sub(self.base_conversion_salida.load(Relaxed)));
                     s as i64 - (e as f64 * r).round() as i64
                 }),
@@ -446,10 +464,11 @@ impl Metricas {
                 frames_descartados: pendientes.map(|p| p + no_escritos + desc_busq + omit_busq),
                 frames_descartados_busqueda: desc_busq,
                 frames_omitidos_busqueda: omit_busq,
+                frames_rehechos: rehechos,
                 frames_adelanto_descartados: adelanto,
                 frames_recortados_busqueda: recort,
                 // Búfer SPSC: todo lo escrito se consumió, se tiró al buscar o quedó pendiente
-                cuadra_bufer: pendientes.map(|p| escritos_bufer == consumidos + p + desc_busq),
+                cuadra_bufer: pendientes.map(|p| escritos_bufer == consumidos + p + desc_busq + rehechos),
                 // Todo lo decodificado (menos lo recortado al buscar y el adelanto que se tiró al
                 // detener o buscar) pasó por la conversión, y lo convertido entró al búfer o se
                 // descartó antes
@@ -618,6 +637,8 @@ pub struct FotoCierre {
     pub frames_descartados_busqueda: u64,
     pub frames_recortados_busqueda: u64,
     pub frames_omitidos_busqueda: u64,
+    /// 0.23.0: vueltos a mezclar antes de oírse (crossfade al saltar)
+    pub frames_rehechos: u64,
     /// Decodificados por adelantado que se tiraron al detener o buscar (no llegaron a convertirse)
     pub frames_adelanto_descartados: u64,
     pub cuadra_bufer: Option<bool>,

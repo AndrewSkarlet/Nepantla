@@ -3,7 +3,7 @@
 //! Su callback de tiempo real usa `llenar()`: sin bloqueos, sin asignar memoria, sin
 //! registrar, sin JNI. Solo atómicos y el búfer SPSC.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::Arc;
 
 use ringbuf::traits::{Consumer, Observer};
@@ -54,6 +54,12 @@ pub struct Compartido {
     pub fundido_frames: AtomicU32,
     /// Frames que faltan del fundido de entrada tras una búsqueda (solo lo baja el callback)
     pub rampa_entrada: AtomicU32,
+    /// 0.23.0: la sesión rehízo lo que faltaba por sonar desde la posición `corte_en` (un crossfade
+    /// que empieza ya): al llegar ahí el callback se salta los `corte_frames` de la versión vieja y
+    /// sigue con la nueva, que va detrás en el mismo búfer. 0 = nada pendiente. Lo pone la sesión
+    /// (corte_en primero) y lo baja el callback.
+    pub corte_en: AtomicU64,
+    pub corte_frames: AtomicU64,
 }
 
 impl Compartido {
@@ -69,6 +75,8 @@ impl Compartido {
             posicion_frames: AtomicU64::new(0),
             fundido_frames: AtomicU32::new(0),
             rampa_entrada: AtomicU32::new(0),
+            corte_en: AtomicU64::new(0),
+            corte_frames: AtomicU64::new(0),
         }
     }
 }
@@ -172,13 +180,16 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
         }
         destino[fundidos * 2..].fill(T::SILENCIO);
         let tirados = consumidor.skip(consumidor.occupied_len() & !1);
-        m.frames_descartados_busqueda.fetch_add((tirados / 2) as u64, Relaxed);
+        // Lo que se iba a saltar ya lo contó la sesión (frames_rehechos)
+        let corte = c.corte_frames.swap(0, Relaxed);
+        m.frames_descartados_busqueda.fetch_add(((tirados / 2) as u64).saturating_sub(corte), Relaxed);
         c.rampa_entrada.store(0, Relaxed);
         // Hasta que la sesión vuelva a llenar el búfer: silencio que no cuenta como corte
         c.listo.store(false, Relaxed);
-        c.descartar.store(false, Relaxed);
         m.registrar_callback(solicitados, fundidos as u64);
         c.posicion_frames.fetch_add(fundidos as u64, Relaxed);
+        // Lo último: quien espera a que se tire el búfer ya ve la posición con el fundido contado
+        c.descartar.store(false, Release);
         return;
     }
     if c.pausa.load(Relaxed) || !c.listo.load(Relaxed) {
@@ -187,10 +198,26 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
         m.registrar_callback(solicitados, 0);
         return;
     }
+    // 0.23.0: hasta el corte suena lo que había; ahí se salta lo que se rehízo, si la versión nueva ya
+    // llegó. Si no, sigue la vieja: más tarde se salta lo mismo (lo viejo que quede más lo nuevo que
+    // ya sonó en su versión vieja), así que la posición siempre cuadra
+    let mut antes = 0;
+    let corte = c.corte_frames.load(Acquire) as usize;
+    if corte > 0 {
+        let faltan = c.corte_en.load(Relaxed).saturating_sub(c.posicion_frames.load(Relaxed)) as usize;
+        let pedidos = destino.len() / 2;
+        // Con ~40 ms de lo nuevo detrás (salvo al final): si no, el cambio dejaría el búfer casi vacío
+        let colchon = if c.sin_mas_audio.load(Relaxed) { pedidos } else { pedidos.max(c.fundido_frames.load(Relaxed) as usize * 5) };
+        if faltan <= pedidos && consumidor.occupied_len() / 2 >= corte + colchon {
+            antes = T::copiar_desde(&mut destino[..faltan * 2], consumidor);
+            consumidor.skip(corte * 2);
+            c.corte_frames.store(0, Release);
+        }
+    }
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
-    let a_leer = disponibles.min(destino.len() & !1);
-    let leidos = T::copiar_desde(&mut destino[..a_leer], consumidor);
+    let a_leer = disponibles.min(destino.len() - antes & !1);
+    let leidos = antes + T::copiar_desde(&mut destino[antes..antes + a_leer], consumidor);
     // Fundido de entrada tras una búsqueda
     let rampa = c.rampa_entrada.load(Relaxed) as usize;
     if rampa > 0 && leidos > 0 {
@@ -464,6 +491,40 @@ mod pruebas {
         llenar(&mut d, &mut c, &comp);
         assert_eq!(comp.metricas.subdesbordamientos_motor.load(Relaxed), 0);
         assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 1);
+    }
+
+    /// 0.23.0: lo rehecho sustituye a lo viejo justo en su frame, y la posición no se entera. Vale
+    /// también si el callback ya pasó del corte cuando lo ve o si lo nuevo aún no llega
+    #[test]
+    fn el_corte_cambia_lo_viejo_por_lo_nuevo_en_su_frame() {
+        // Viejo: frames 0..20 con valor 1000 + n; nuevo desde el 8: 2000 + n
+        let probar = |leidos_antes: usize, nuevos_a_tiempo: bool| -> Vec<i32> {
+            let (mut p, mut c, comp) = preparar(256);
+            comp.listo.store(true, Relaxed);
+            let frames = |desde: i32, hasta: i32, base: i32| (desde..hasta).flat_map(|n| [base + n; 2]).collect::<Vec<_>>();
+            p.push_slice(&frames(0, 20, 1000));
+            let mut sono = Vec::new();
+            let mut pedir = |n: usize, c: &mut HeapCons<i32>| {
+                let mut d = vec![0i32; n * 2];
+                llenar(&mut d, c, &comp);
+                sono.extend(d.chunks(2).map(|f| f[0]));
+            };
+            pedir(leidos_antes, &mut c);
+            if nuevos_a_tiempo { p.push_slice(&frames(8, 30, 2000)); }
+            comp.corte_en.store(8, Relaxed);
+            comp.corte_frames.store(12, Relaxed);
+            pedir(6, &mut c);
+            if !nuevos_a_tiempo { p.push_slice(&frames(8, 30, 2000)); }
+            for _ in 0..2 { pedir(6, &mut c); }
+            assert_eq!(comp.corte_frames.load(Relaxed), 0);
+            assert_eq!(comp.posicion_frames.load(Relaxed) as usize, leidos_antes + 18);
+            sono
+        };
+        let numeros = |cambio: i32, hasta: i32| (0..hasta).map(|n| if n < cambio { 1000 + n } else { 2000 + n }).collect::<Vec<_>>();
+        assert_eq!(probar(4, true), numeros(8, 22), "a tiempo: en su frame");
+        assert_eq!(probar(8, true), numeros(8, 26));
+        assert_eq!(probar(11, true), numeros(11, 29), "tarde: desde donde va, sin perder ni repetir");
+        assert_eq!(probar(6, false), numeros(12, 24), "sin lo nuevo detrás sigue lo viejo");
     }
 
     #[test]

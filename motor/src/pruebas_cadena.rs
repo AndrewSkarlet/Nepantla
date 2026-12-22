@@ -23,6 +23,9 @@ use crate::remuestreo::{CalidadSoxr, FaseSoxr, Remuestreador};
 use crate::salida::{llenar, Backend, Compartido, FlujoActivo, Peticion};
 use crate::sesion::{correr_cadena, Fuente, Sesion};
 
+mod cruce;
+mod tempo;
+
 // ---------- Archivos de prueba ----------
 
 /// WAV PCM 16 bits estéreo. Cada frame es distinto (patrón con semilla) para que
@@ -1106,7 +1109,7 @@ fn archivo_rg(nombre: &str) -> Vec<u8> {
 }
 
 fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
-    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None })
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0 })
 }
 
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
@@ -2255,7 +2258,7 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     let mut f = fuente(1, a, "wav");
     f.ganancia = Some(crate::replaygain::PeticionGanancia {
         modo: crate::replaygain::ModoRg::Apagado, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None,
-        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()), eq: None,
+        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()), eq: None, crossfade_ms: 0,
     });
     let (_reg, h) = arrancar(&s, f, Some(48_000));
     esperar_fin(&s, h);
