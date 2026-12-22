@@ -1101,10 +1101,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         enHiloMotor {
             // Con saltos rápidos solo arranca la última pedida (las de en medio ni se abren)
             if (ordenMotor.get() != orden) return@enHiloMotor
+            val vieja = sesionEnMotor
             val error = MotorNepantla.reproducirUri(context, uri,
                 remuestreo = remuestreo, token = token, plan = plan, ganancia = conEqDePista(gan, item, token),
                 fundidoEntrada = fundidoEntrada && !pausada)
-            val sesion = if (error == null) MotorNepantla.ultimaSesion else -1L
+            val sesion = sesionTrasArrancar(error, MotorNepantla.ultimaSesion) { MotorNepantla.detenerSi(vieja) }
             sesionEnMotor = sesion
             if (error == null) {
                 if (desdeMs > 0) MotorNepantla.buscar(desdeMs)
@@ -1508,6 +1509,15 @@ internal fun marcaDelMotor(cambiaDeIndice: Boolean, esLaMisma: Boolean): Pair<St
     esLaMisma -> "REPETICION_GAPLESS" to "REPETICION_AUTOMATICA"
     cambiaDeIndice -> "TRANSICION_DEL_MOTOR" to "CAMBIO_PISTA_AUTOMATICO"
     else -> null
+}
+
+// La sesión que queda en el motor tras pedir otra (-1 = ninguna). Si la nueva no arrancó, la que sonaba
+// sigue: la detiene quien arranca otra, y Android puede no dar el archivo (la canción quitada de la cola
+// seguía sonando). `detenerVieja` no hace nada si ya no es la del motor
+internal inline fun sesionTrasArrancar(error: String?, nueva: Long, detenerVieja: () -> Unit): Long {
+    if (error == null) return nueva
+    detenerVieja()
+    return -1L
 }
 
 // Lo que se le puede pedir. Con BitPerfect, ni velocidad ni tono: la petición se guardaba sin verse y

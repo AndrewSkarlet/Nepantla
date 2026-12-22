@@ -149,4 +149,14 @@ class CrossfadeTest {
         assertFalse(sigueEnPreparacion(JSONObject("""{"siguiente":{"estado":"LISTA","token":4}}"""), 4))
         assertFalse(sigueEnPreparacion(JSONObject("{}"), 4))
     }
+
+    // 0.24.0: se quita de la cola la que suena y Android no da el archivo de la siguiente
+    @Test
+    fun siLaNuevaNoArrancaLaQueSonabaSeDetiene() {
+        var detenida = 0
+        assertEquals(-1L, sesionTrasArrancar("Android no pudo abrir el archivo", nueva = 7) { detenida++ })
+        assertEquals(1, detenida)
+        assertEquals("arrancó: la vieja ya la detuvo el motor", 8L, sesionTrasArrancar(null, nueva = 8) { detenida++ })
+        assertEquals(1, detenida)
+    }
 }
