@@ -600,7 +600,7 @@ impl<T: Muestra> Dsd<T> {
     /// `leer`, con un reintento si falla el almacenamiento. Una lectura que falla puede haber
     /// avanzado el archivo: siempre se vuelve antes al byte que toca (si no, lo que sigue sale
     /// corrido: canales cambiados y ruido hasta el final de la pista).
-    fn leer_o_reintentar(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
+    fn leer_o_reintentar(&mut self, por_canal: &mut [Vec<u8>], tope: usize) -> Result<usize, String> {
         let mut error = String::new();
         for _ in 0..2 {
             if self.fuera_de_lugar {
@@ -609,7 +609,7 @@ impl<T: Muestra> Dsd<T> {
                     continue;
                 }
             }
-            match self.leer(por_canal) {
+            match self.leer(por_canal, tope) {
                 Ok(n) => return Ok(n),
                 Err(e) => {
                     self.fuera_de_lugar = true;
@@ -641,7 +641,8 @@ impl<T: Muestra> Dsd<T> {
         let mut v = vec![Vec::new(); self.canales];
         let mut bien = self.ir_a_byte(desde).is_ok();
         while bien && v[0].len() < n {
-            bien = matches!(self.leer(&mut v), Ok(k) if k > 0);
+            let faltan = n - v[0].len();
+            bien = matches!(self.leer(&mut v, faltan), Ok(k) if k > 0);
         }
         // Un final que falta no se da por visto aquí: el corte se descubre al decodificar
         (self.bytes_canal, self.frames_total, self.truncada) = antes;
@@ -656,10 +657,11 @@ impl<T: Muestra> Dsd<T> {
         Some(self.cambiar_orden(&v))
     }
 
-    /// Lee el siguiente tramo (un grupo de bloques) desde `siguiente_byte` y lo AGREGA por canal.
+    /// Lee el siguiente tramo desde `siguiente_byte` y lo AGREGA por canal: un grupo de bloques (DSF)
+    /// o hasta `tope` bytes por canal (DFF: una vuelta entera de una vez, no de a 4 KB).
     /// Si el archivo se acaba antes de lo declarado, usa solo lo que llegó completo en todos los
     /// canales y termina ahí (`cortar_en`).
-    fn leer(&mut self, por_canal: &mut [Vec<u8>]) -> Result<usize, String> {
+    fn leer(&mut self, por_canal: &mut [Vec<u8>], tope: usize) -> Result<usize, String> {
         let restantes = self.bytes_canal.saturating_sub(self.siguiente_byte);
         if restantes == 0 {
             return Ok(0);
@@ -669,7 +671,10 @@ impl<T: Muestra> Dsd<T> {
                 // Un grupo de bloques completo (todos los canales); se usa desde el desplazamiento
                 let (bloque, desde) = (bloque as usize, (self.siguiente_byte % bloque) as usize);
                 self.lectura.resize(bloque * self.canales, self.silencio);
-                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let (leidos, error) = leer_todo(&mut *self.fuente, &mut self.lectura);
+                if let Some(e) = error {
+                    return Err(e.to_string());
+                }
                 self.lectura[leidos..].fill(self.silencio);
                 let pedidos = ((bloque - desde) as u64).min(restantes) as usize;
                 // Bytes de cada canal que de verdad llegaron (el último canal se corta primero)
@@ -687,16 +692,22 @@ impl<T: Muestra> Dsd<T> {
                 n
             }
             Disposicion::Entrelazada => {
-                let pedidos = restantes.min(4096) as usize;
+                let pedidos = restantes.min(tope as u64) as usize;
                 self.lectura.resize(pedidos * self.canales, self.silencio);
-                let leidos = leer_todo(&mut *self.fuente, &mut self.lectura).map_err(|e| e.to_string())?;
+                let (leidos, error) = leer_todo(&mut *self.fuente, &mut self.lectura);
                 self.lectura[leidos..].fill(self.silencio);
                 // Solo los frames completos (un byte de cada canal)
                 let n = pedidos.min(leidos / self.canales);
-                for (c, v) in por_canal.iter_mut().enumerate() {
-                    v.extend(self.lectura[..n * self.canales].chunks_exact(self.canales).map(|f| f[c]));
+                // Falló el almacenamiento: lo que llegó antes suena, y la lectura siguiente reintenta
+                // desde ahí
+                if let Some(e) = &error {
+                    if n == 0 {
+                        return Err(e.to_string());
+                    }
+                    self.fuera_de_lugar = true;
                 }
-                if n < pedidos {
+                separar_canales(&self.lectura[..n * self.canales], por_canal);
+                if n < pedidos && error.is_none() {
                     self.cortar_tras_leer(n);
                 }
                 n
@@ -895,19 +906,42 @@ impl<T: Muestra> Canal<T> {
     }
 }
 
+/// Un byte de cada canal por turno → AGREGA a cada canal los suyos, en una sola pasada
+fn separar_canales(entrelazado: &[u8], por_canal: &mut [Vec<u8>]) {
+    let n = entrelazado.len() / por_canal.len();
+    if let [a, b] = por_canal {
+        let (desde_a, desde_b) = (a.len(), b.len());
+        a.resize(desde_a + n, 0);
+        b.resize(desde_b + n, 0);
+        for ((f, x), y) in entrelazado.chunks_exact(2).zip(&mut a[desde_a..]).zip(&mut b[desde_b..]) {
+            (*x, *y) = (f[0], f[1]);
+        }
+        return;
+    }
+    for v in por_canal.iter_mut() {
+        v.reserve(n);
+    }
+    for f in entrelazado.chunks_exact(por_canal.len()) {
+        for (v, x) in por_canal.iter_mut().zip(f) {
+            v.push(*x);
+        }
+    }
+}
+
 /// Llena `b` con lo que haya y devuelve cuántos bytes leyó (menos que `b.len()` si el archivo
-/// se acaba). Dsd::leer rellena lo que no se leyó con el silencio del formato (self.silencio).
-fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> std::io::Result<usize> {
+/// se acaba o la lectura falla: entonces va también el error). Dsd::leer rellena lo que no
+/// se leyó con el silencio del formato (self.silencio).
+fn leer_todo(r: &mut dyn MediaSource, b: &mut [u8]) -> (usize, Option<std::io::Error>) {
     let mut n = 0;
     while n < b.len() {
         match r.read(&mut b[n..]) {
             Ok(0) => break,
             Ok(k) => n += k,
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(e) => return Err(e),
+            Err(e) => return (n, Some(e)),
         }
     }
-    Ok(n)
+    (n, None)
 }
 
 /// Frecuencia PCM de salida y razón de diezmado
@@ -987,7 +1021,7 @@ impl<T: Muestra> FuentePropia for Dsd<T> {
         // Varios bloques por vez (~32 KB por canal): así el hilo por canal compensa
         let mut n = 0;
         while n < BYTES_POR_VUELTA {
-            match self.leer_o_reintentar(&mut por_canal) {
+            match self.leer_o_reintentar(&mut por_canal, BYTES_POR_VUELTA - n) {
                 Ok(0) => break,
                 Ok(k) => n += k,
                 Err(e) if n == 0 => {
@@ -1659,6 +1693,92 @@ mod pruebas_hilos {
 #[cfg(test)]
 mod perfil {
     use super::*;
+
+    /// Cuenta las lecturas que se le piden al archivo
+    struct Contada(std::io::Cursor<Vec<u8>>, std::sync::Arc<std::sync::atomic::AtomicU64>);
+    impl std::io::Read for Contada {
+        fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.0.read(b)
+        }
+    }
+    impl std::io::Seek for Contada {
+        fn seek(&mut self, p: SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+    }
+    impl MediaSource for Contada {
+        fn is_seekable(&self) -> bool { true }
+        fn byte_len(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+    }
+
+    /// DFF en lecturas de una vuelta entera: lo mismo que el DSF de los mismos bits (que se lee como
+    /// siempre) con DSD64 y DSD256, 1, 2 y 6 canales, entero, tras buscar y cortado; y con 16 veces
+    /// menos lecturas que de a 4 KB por canal
+    #[test]
+    fn dff_leido_por_vueltas_da_lo_mismo() {
+        for (f, canales) in [(2_822_400u32, 2usize), (11_289_600, 2), (2_822_400, 1), (2_822_400, 6)] {
+            let mut x = 0x1234_5678u32;
+            // 0.4 s y pico: la última vuelta no está completa
+            let n = (f as usize * 2 / 5 + 7_777) / 128 * 128;
+            let bits: Vec<Vec<bool>> = (0..canales).map(|_| (0..n).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x & 1 == 1 }).collect()).collect();
+            let (dsf, dff) = (super::pruebas::dsf(f, &bits), super::pruebas::dff(f, &bits));
+            let correr = |tipo: Tipo, bytes: &[u8], buscar: Option<u64>| {
+                let cuenta = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                let mut d = abrir(tipo, Box::new(Contada(std::io::Cursor::new(bytes.to_vec()), cuenta.clone()))).unwrap().0;
+                if let Some(frame) = buscar {
+                    d.buscar(frame).unwrap();
+                }
+                cuenta.store(0, std::sync::atomic::Ordering::Relaxed);
+                let (mut todo, mut v) = (Vec::new(), Vec::new());
+                while d.siguiente(&mut v).unwrap() {
+                    todo.extend_from_slice(&v);
+                }
+                (todo, cuenta.load(std::sync::atomic::Ordering::Relaxed), d.truncada())
+            };
+            for buscar in [None, Some(1), Some(50_001)] {
+                let (esperado, _, _) = correr(Tipo::Dsf, &dsf, buscar);
+                let (salida, lecturas, truncada) = correr(Tipo::Dff, &dff, buscar);
+                assert!(!esperado.is_empty() && salida == esperado && !truncada, "{f} Hz, {canales} canales, {buscar:?}");
+                assert!(lecturas <= (n / 8).div_ceil(BYTES_POR_VUELTA) as u64, "{lecturas} lecturas");
+            }
+            // Cortado a media vuelta y a medio frame: lo mismo hasta el corte (menos la cola de los filtros)
+            let (entero, _, _) = correr(Tipo::Dff, &dff, None);
+            let (cortado, _, truncada) = correr(Tipo::Dff, &dff[..dff.len() * 2 / 3 + 1], None);
+            let seguro = cortado.len() - 2_000 * canales;
+            assert!(truncada && seguro > entero.len() / 2 && cortado[..seguro] == entero[..seguro], "{f} Hz, {canales} canales: cortado");
+        }
+    }
+
+    /// La pista entera, como la lee el decodificador: archivo, canales y etapas, con 1 y 2 hilos (la
+    /// mejor de 5 vueltas). Sale con el mismo filtro: cargo test --release perfil_etapas -- --nocapture --ignored
+    #[test]
+    #[ignore]
+    fn perfil_etapas_pista() {
+        for (nombre, f) in [("DSD64", 2_822_400u32), ("DSD256", 11_289_600)] {
+            let segundos = 5u32;
+            let mut x = 0x1234_5678u32;
+            let bits: Vec<Vec<bool>> = (0..2).map(|_| (0..f * segundos).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x & 1 == 1 }).collect()).collect();
+            for (tipo, bytes) in [(Tipo::Dsf, super::pruebas::dsf(f, &bits)), (Tipo::Dff, super::pruebas::dff(f, &bits))] {
+                let mut fila = format!("{nombre} {tipo:?} ({segundos} s, 2 canales):");
+                for hilos in [1usize, 2] {
+                    let (mut mejor, mut lecturas) = (f64::MAX, 0);
+                    for _ in 0..5 {
+                        let cuenta = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+                        let mut d = abrir(tipo, Box::new(Contada(std::io::Cursor::new(bytes.clone()), cuenta.clone()))).unwrap().0;
+                        d.fijar_hilos(hilos);
+                        cuenta.store(0, std::sync::atomic::Ordering::Relaxed);
+                        let mut v = Vec::new();
+                        let t = std::time::Instant::now();
+                        while d.siguiente(&mut v).unwrap() {}
+                        mejor = mejor.min(t.elapsed().as_secs_f64());
+                        lecturas = cuenta.load(std::sync::atomic::Ordering::Relaxed);
+                    }
+                    fila += &format!(" {hilos} hilo(s) {:.1} ms ({:.0}× tiempo real), {lecturas} lecturas ·", mejor * 1e3, segundos as f64 / mejor);
+                }
+                println!("{}", fila.trim_end_matches('·'));
+            }
+        }
+    }
+
     /// cargo test --release perfil_etapas -- --nocapture --ignored
     #[test]
     #[ignore]
@@ -2029,6 +2149,9 @@ mod pruebas_lectura {
 
     impl Read for Tropieza {
         fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+            // De a 8 KB como mucho: así los fallos caen también a media vuelta de un DFF (0.21.0)
+            let tope = b.len().min(8192);
+            let b = &mut b[..tope];
             self.lecturas += 1;
             if let (true, Some(n)) = (self.lecturas == self.en, self.parcial) {
                 let n = n.min(b.len());
