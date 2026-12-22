@@ -2282,6 +2282,68 @@ fn con_el_eq_activo_un_archivo_de_16_bits_lleva_dither() {
     assert!(conv.contains("Ecualizador v1"), "{conv}");
 }
 
+/// Error de una salida de 16 bits frente a la misma cadena en 32 (sin dither), en LSB de 16: (máximo, varianza)
+fn error_en_lsb(de_16: &[i32], de_32: &[i32]) -> (f64, f64) {
+    assert_eq!(de_16.len(), de_32.len());
+    let e: Vec<f64> = de_16.iter().zip(de_32).map(|(a, b)| (*a as f64 - *b as f64) / 65_536.0).collect();
+    let media = e.iter().sum::<f64>() / e.len() as f64;
+    (e.iter().fold(0f64, |m, v| m.max(v.abs())), e.iter().map(|v| (v - media).powi(2)).sum::<f64>() / e.len() as f64)
+}
+
+/// 0.26.0: con el EQ activo y salida de 16 bits el dither se aplica una sola vez, lo pida la pista (24
+/// bits o remuestreo), el EQ (16 bits) o los dos. Un TPDF y su redondeo dan un error de ¼ LSB² y nunca
+/// más de 1.5 LSB. Con dos, la varianza sería de 0.42 (sumados antes de redondear) o 0.5 (uno tras otro)
+#[test]
+fn con_el_eq_activo_el_dither_se_aplica_una_sola_vez() {
+    let una_vez = |de_16: &[i32], de_32: &[i32], que: &str| {
+        let (maximo, varianza) = error_en_lsb(de_16, de_32);
+        assert!(maximo <= 1.5 + 1e-3, "{que}: error máximo {maximo} LSB");
+        assert!((0.24..0.26).contains(&varianza), "{que}: varianza {varianza} LSB²");
+    };
+    let tono: Vec<f64> = (0..60_000).map(|i| 0.4 * (i as f64 * 0.0517).sin()).collect();
+    let casos = [
+        ("24 bits: lo piden la pista y el EQ", wav_24(48_000, &tono)),
+        ("24 bits remuestreada", wav_24(44_100, &tono)),
+        ("16 bits: solo lo pide el EQ", wav(48_000, 60_000, 7, None)),
+    ];
+    for (que, archivo) in casos {
+        let correr = |plan: PlanSalida| {
+            let (s, _eq) = con_ecualizador(EQ_CORTE);
+            s.fijar_plan(Some(plan));
+            let (reg, h) = arrancar(&s, fuente(1, archivo.clone(), "wav"), Some(48_000));
+            esperar_fin(&s, h);
+            let conv = s.foto()["conversiones"].to_string();
+            let salida = reg.lock().unwrap()[0].consumido.clone();
+            (salida, conv.matches("dither TPDF").count())
+        };
+        let (de_16, veces) = correr(plan_16());
+        let (de_32, _) = correr(plan_mezclador());
+        una_vez(&de_16, &de_32, que);
+        assert_eq!(veces, 1, "{que}: la lista de conversiones lo dice una vez");
+        // El último paso (el callback, a entero de 16) no agrega nada: solo quita los 16 bits bajos, que son 0
+        assert!(de_16.iter().all(|v| (<i16 as crate::salida::MuestraSalida>::desde_i32(*v) as i32) << 16 == *v), "{que}");
+    }
+    // El EQ se enciende a mitad de una pista de 24 bits, que ya llevaba dither: sigue siendo uno
+    let archivo = wav_24(48_000, &(0..480_000).map(|i| 0.4 * (i as f64 * 0.0517).sin()).collect::<Vec<f64>>());
+    let correr = |plan: PlanSalida, desde_el_principio: bool| {
+        let (s, eq) = con_ecualizador(EQ_CORTE);
+        if !desde_el_principio { eq.fijar(None); }
+        s.fijar_plan(Some(plan));
+        let (reg, h) = arrancar(&s, fuente(1, archivo.clone(), "wav"), Some(48_000));
+        if !desde_el_principio {
+            esperar(|| s.metricas.frames_escritos_bufer.load(Relaxed) > 60_000, "decodificación a medias");
+            eq.fijar(crate::ecualizador::leer_perfil(EQ_CORTE).unwrap());
+        }
+        esperar_fin(&s, h);
+        let salida = reg.lock().unwrap()[0].consumido.clone();
+        salida
+    };
+    let (de_16, de_32) = (correr(plan_16(), false), correr(plan_mezclador(), true));
+    // El final, cuando el filtro recién encendido ya da lo mismo que el que venía desde el principio
+    let n = de_16.len() - 200_000;
+    una_vez(&de_16[n..], &de_32[n..], "24 bits, EQ encendido a mitad");
+}
+
 /// El EQ se enciende a mitad de una pista que empezó «16 bits exacto»: desde ahí va con dither
 /// y la lista de conversiones se corrige
 #[test]
