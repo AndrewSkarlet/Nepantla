@@ -371,6 +371,7 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
                 // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
                 .setExtras(android.os.Bundle().apply {
                     putString(EXTRA_ALBUM, cancion.identidadAlbum)
+                    putInt(EXTRA_PISTA, cancion.pista)
                     playlist?.let { putString(EXTRA_PLAYLIST, it) }
                 })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)

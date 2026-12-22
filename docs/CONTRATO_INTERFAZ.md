@@ -1149,3 +1149,54 @@ Sin funciones nativas nuevas. Lo que cambia para la app:
 - **`ERROR_LECTURA`** si el almacenamiento se pierde a media canción en DSD, APE o WavPack (antes, `ARCHIVO_INCOMPLETO`).
 - **`PAQUETE_DANADO`** en APE, y en Vorbis y Opus, va acompañado de silencio en el lugar de lo perdido: la posición no se corre.
 - **`retardo_codificador_frames` y `relleno_codificador_frames`** vienen también en AAC de MP4 y, el retardo, en Opus de Matroska.
+
+# Motor 0.23.0 — Crossfade
+
+El motor mezcla el final de una canción con el principio de la otra **en la misma salida**. Apagado
+(por defecto) todo es como antes, bit a bit. Las filas de Ajustes son **temporales** (sección
+«Crossfade (temporal)»): se rediseñan después.
+
+## Ajustes (`nepantla_ajustes`)
+
+| Fila | Clave | Por defecto | Qué hace |
+|---|---|---|---|
+| Duración | `crossfade_s` | `0` | Segundos, de 0 (gapless) a 12 |
+| Curva | `crossfade_lineal` | `false` | `false`: potencia constante (el volumen se mantiene). `true`: lineal (a la mitad baja 3 dB) |
+| Respetar álbumes | `crossfade_respeta_albumes` | `true` | Gapless entre pistas seguidas de un álbum (mismo álbum y número siguiente) |
+| Regla de BitPerfect (prueba) | `bitperfect_prueba` | `false` | Anula el crossfade. La app no tiene un modo BitPerfect: cuando exista, su valor entra en `AjustesAudio.crossfadeMs` |
+
+## Entre qué canciones
+
+- **Paso automático**: sí, salvo al repetir una, entre pistas seguidas de un álbum y con BitPerfect.
+- **«Siguiente» y «anterior»** (app, notificación, audífonos): sí, con los mismos segundos, también dentro de
+  un álbum. En pausa o eligiendo otra canción de la cola, como siempre.
+- Dura como mucho **la mitad de la canción más corta**; si quedan menos de 0.5 s, gapless.
+- **Gapless** también si el archivo no dice cuánto dura (MP3 sin Xing, WebM escrito de corrido) o la
+  siguiente no está lista a tiempo.
+- **«Seguir pista»**: hay crossfade si las dos salen con la misma frecuencia y formato. Si no, por ahora se
+  reabre la salida como antes (por decidir).
+
+## Lo que ve la interfaz
+
+- `pista_actual` pasa a la nueva **cuando empieza el fundido**, y `posicion_ms` cuenta desde su principio.
+  Buscar durante la mezcla busca en la nueva; la otra se calla.
+- Con «siguiente» y «anterior» la interfaz cambia al tocar; el motor empieza la mezcla unos 60 ms después
+  de tener lista la pista. Hasta que se oye, la posición se queda en 0:00.
+- `transiciones` y `TRANSICION_COMPLETADA`: `tipo` = `CROSSFADE`, con `crossfade: {"ms", "salto"}`
+  (`salto`: con «siguiente» o «anterior»). En gapless, `crossfade` es `null`.
+- La lista de conversiones de la nueva dice «Crossfade de N s con la pista anterior». `bit_perfecta` es
+  `false` en esa pista: su principio sonó mezclado. Fuera del fundido las muestras no se tocan.
+- `metricas.cierre.frames_rehechos`: lo que se volvió a mezclar antes de oírse, al saltar.
+
+## Funciones nativas nuevas
+
+- `nativeCrossfade(ms, lineal)`: los segundos de Ajustes (0 apaga). Vale para lo que suena y lo que venga.
+- `crossfade_ms` en la petición de la pista (la de ReplayGain y EQ): los ms del paso automático entre la que
+  suena y ESA. 0 o ausente = gapless.
+- `nativeSaltar(token, ms)`: pasa con crossfade a la pista ya pedida con `nativePrepararSiguiente` (no
+  hace falta que esté lista). `false` = no se puede: abrir una sesión nueva.
+
+## En la mezcla
+
+Cada canción lleva su ReplayGain, su remuestreo y su ecualizador. La suma puede pasar de 0 dBFS: durante la
+mezcla va el limitador y, a 16 bits, el dither; los dos salen al terminar si la pista no los pedía.

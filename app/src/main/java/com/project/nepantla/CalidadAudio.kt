@@ -236,6 +236,36 @@ object AjustesAudio {
         prefs?.edit()?.putBoolean(CLAVE_DSD_F32, valor)?.apply()
     }
 
+    // ----- TEMPORAL (0.23.0): crossfade, para probarlo en el teléfono (Andrew lo rediseña) -----
+    // Segundos de 0 (apagado) a 12; curva; y si se respetan las pistas seguidas de un álbum
+    var crossfadeS by mutableStateOf(0)
+        private set
+    var crossfadeLineal by mutableStateOf(false)
+        private set
+    var crossfadeRespetaAlbumes by mutableStateOf(true)
+        private set
+    // TEMPORAL: la app aún no tiene un modo BitPerfect. Este interruptor solo prueba su regla: con él no
+    // hay crossfade (solo gapless). El día que exista el modo, su valor sale de ahí (crossfadeMs)
+    var bitPerfectPrueba by mutableStateOf(false)
+        private set
+    // Lo que rige ahora, en ms
+    val crossfadeMs: Int get() = crossfadeVigenteMs(crossfadeS, bitPerfectPrueba)
+    // El reproductor vuelve a pedir la siguiente (su crossfade va en la petición)
+    var alCambiarCrossfade: (() -> Unit)? = null
+
+    fun cambiarCrossfade(segundos: Int = crossfadeS, lineal: Boolean = crossfadeLineal, respetaAlbumes: Boolean = crossfadeRespetaAlbumes, bitPerfect: Boolean = bitPerfectPrueba) {
+        crossfadeS = segundos.coerceIn(0, CROSSFADE_MAXIMO_S)
+        crossfadeLineal = lineal
+        crossfadeRespetaAlbumes = respetaAlbumes
+        bitPerfectPrueba = bitPerfect
+        prefs?.edit()?.putInt(CLAVE_CROSSFADE, crossfadeS)?.putBoolean(CLAVE_CROSSFADE_LINEAL, lineal)
+            ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.putBoolean(CLAVE_BITPERFECT_PRUEBA, bitPerfect)?.apply()
+        aplicarCrossfade()
+        alCambiarCrossfade?.invoke()
+    }
+
+    fun aplicarCrossfade() = MotorNepantla.crossfade(crossfadeMs, crossfadeLineal)
+
     // ----- Margen antes de remuestrear y limitador (corrección 3) -----
     var margenRemuestreo by mutableStateOf(MARGEN_PREDETERMINADO_DB)
         private set
@@ -433,14 +463,24 @@ object AjustesAudio {
         limitadorSuave = p.getBoolean("limitador_suave", true)
         dsdLigero = p.getBoolean(CLAVE_DSD_LIGERO, false) // TEMPORAL (0.20.0)
         dsdF32 = p.getBoolean(CLAVE_DSD_F32, false) // TEMPORAL (0.20.0)
+        crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
+        crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
+        crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
+        bitPerfectPrueba = p.getBoolean(CLAVE_BITPERFECT_PRUEBA, false)
         perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
         aplicarEcualizador()
+        aplicarCrossfade()
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
     // TEMPORAL (0.20.0): claves de los ajustes DSD (docs/CONTRATO_INTERFAZ.md)
     const val CLAVE_DSD_LIGERO = "dsd_ligero"
     const val CLAVE_DSD_F32 = "dsd_f32"
+    // TEMPORAL (0.23.0): crossfade
+    const val CLAVE_CROSSFADE = "crossfade_s"
+    const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
+    const val CLAVE_CROSSFADE_ALBUMES = "crossfade_respeta_albumes"
+    const val CLAVE_BITPERFECT_PRUEBA = "bitperfect_prueba"
 
     fun cambiarVolumenVisible(valor: Boolean) {
         volumenVisible = valor

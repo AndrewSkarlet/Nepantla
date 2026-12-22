@@ -68,7 +68,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) AjustesAudio.aplicarEcualizador()
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -137,6 +137,14 @@ object MotorNepantla {
 
     // false = el decodificador ya entró en la pista siguiente (hay que reiniciar la sesión)
     fun cancelarSiguiente(): Boolean = !disponible || runCatching { nativeCancelarSiguiente() }.getOrDefault(true)
+
+    // Crossfade de Ajustes (0.23.0): ms (0 = apagado) y si la curva es lineal. Vale para lo que suena y
+    // para las sesiones que vengan
+    fun crossfade(ms: Int, lineal: Boolean) { if (disponible) runCatching { nativeCrossfade(ms, lineal) } }
+
+    // «Siguiente» o «anterior» con crossfade a la pista `token`, ya pedida con prepararSiguiente (no
+    // hace falta que esté lista). false = no se puede: abrir una sesión nueva
+    fun saltar(token: Long, ms: Int): Boolean = disponible && runCatching { nativeSaltar(token, ms) }.getOrDefault(false)
 
     // Análisis EBU R128 de un archivo sin etiquetas (llamar en un hilo de fondo: decodifica
     // todo el archivo). JSON de replaygain::ResultadoAnalisis o {"error": …}. Nunca escribe.
@@ -300,6 +308,8 @@ object MotorNepantla {
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
+    @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
+    @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean) // TEMPORAL (0.20.0)
     @Keep private external fun nativeHilosDsd(hilos: Int)
     @Keep private external fun nativeFijarEcualizador(perfil: String): String

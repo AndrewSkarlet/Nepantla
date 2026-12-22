@@ -956,6 +956,10 @@ impl Sesion {
             return false;
         }
         let en_cruce = self.en_cruce.lock().map(|e| *e).unwrap_or(false);
+        if self.transicion_pendiente() && self.token_decodificando.load(Relaxed) == token {
+            // Ya está pasando a ella (el paso automático acaba de empezar): se oye en menos de 1 s
+            return true;
+        }
         if self.transicion_pendiente() && !en_cruce {
             return false;
         }
