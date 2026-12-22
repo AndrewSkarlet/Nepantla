@@ -1664,3 +1664,36 @@ fn recortado_sin_recodificar_busca_en_su_sitio() {
         }
     }
 }
+
+/// Una descarga a medias suena hasta donde llega y avisa que está incompleta, en cualquier contenedor.
+/// MKA, WebM, AIFF, CAF y FLAC en Ogg ni abrían; Vorbis y Opus en Ogg terminaban como si nada
+#[test]
+fn cortado_suena_hasta_donde_llega_y_avisa() {
+    use decodificador::FinDecodificacion::ArchivoIncompleto;
+    for (nombre, sin_perdida) in [("flac12s.mka", true), ("flac10s_mkvmerge.mka", true), ("opus.mka", false), ("pcm44.mka", true),
+        ("aiff16.aiff", true), ("aiff24.aiff", true), ("pcm16.caf", true), ("flac.ogg", true), ("vorbis6s.ogg", false), ("opus6s.opus", false),
+        ("fuente16.wav", true), ("flac10s.flac", true)] {
+        let entero = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        let b = bytes_de(nombre);
+        let ext = nombre.rsplit('.').next().unwrap();
+        for por_ciento in [30, 60, 95] {
+            // La duración de Matroska va redondeada: que falten menos de 100 ms no se nota (estos duran 1 y 1,5 s)
+            if por_ciento == 95 && ["opus.mka", "pcm44.mka"].contains(&nombre) { continue; }
+            // En los pequeños, el 30 % puede ser casi todo cabeceras
+            if por_ciento == 30 && b.len() < 100_000 { continue; }
+            let corte = b[..b.len() * por_ciento / 100].to_vec();
+            let mut a = decodificador::abrir(lector(corte.clone()), ext).unwrap_or_else(|e| panic!("{nombre} al {por_ciento} %: {}", e.mensaje));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            let ArchivoIncompleto { esperados, obtenidos } = c.fin else { panic!("{nombre} al {por_ciento} %: {:?} con {} de {}", c.fin, c.frames(), entero.frames()) };
+            assert!(obtenidos == c.frames() as u64 && obtenidos <= esperados, "{nombre} al {por_ciento} %: {obtenidos} de {esperados}, salen {}", c.frames());
+            let parte = c.frames() * 100 / entero.frames();
+            assert!((por_ciento.saturating_sub(30)..=por_ciento + 6).contains(&parte), "{nombre} al {por_ciento} %: sale el {parte} %");
+            if sin_perdida {
+                assert!(c.salida[..] == entero.salida[..c.salida.len()], "{nombre} al {por_ciento} %: no es el mismo audio");
+            }
+            // También se puede buscar dentro de lo que hay
+            let d = correr(&mut decodificador::abrir(lector(corte), ext).unwrap(), 100);
+            assert!(c.frames().saturating_sub(d.frames()).abs_diff(a.info.frecuencia.unwrap() as usize / 10) <= 100, "{nombre} al {por_ciento} %: buscar da {} de {}", d.frames(), c.frames());
+        }
+    }
+}

@@ -46,3 +46,5 @@
 - `opus6s.opus` (0.22.0): los primeros 6 s de `flac10s.flac` con ffmpeg (`libopus -b:a 48k`).
 - `vorbis_recortado.ogg`, `opus_recortado.opus` (0.22.0): `vorbis6s.ogg` y `opus6s.opus` desde el segundo 2,5 sin
   recodificar (`ffmpeg -ss 2.5 -i ENTRADA -c copy SALIDA`).
+- `pcm16.caf` y `flac.ogg` (0.22.0), con ffmpeg: `fuente16.wav` en CAF, y 2 s de ruido (`anoisesrc=r=44100:d=2:a=0.1:seed=3`)
+  en FLAC dentro de Ogg. Con ruido las páginas son de casi 64 KB, que es lo que hacía fallar un archivo cortado.

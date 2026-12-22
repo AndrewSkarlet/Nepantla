@@ -2712,10 +2712,12 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 // Frames del origen decodificado (DSD: a 352.8 o 384 kHz): en ms para la interfaz
                 let ms_faltan = pista.abierto.info.frecuencia.filter(|f| *f > 0).map(|f| faltan * 1000 / f as u64);
                 s.evento(Modulo::Lector, Nivel::Advertencia, codigo::ARCHIVO_INCOMPLETO,
-                    format!("{archivo}: declara {esperados} frames pero solo se pudieron leer {obtenidos} (faltaron {faltan}): parece cortado"),
+                    if faltan == 0 { format!("{archivo}: le falta el final (no se sabe cuánto): parece cortado") }
+                    else { format!("{archivo}: declara {esperados} frames pero solo se pudieron leer {obtenidos} (faltaron {faltan}): parece cortado") },
                     Some(json!({"archivo": archivo, "esperados": esperados, "obtenidos": obtenidos, "faltan": faltan, "ms_faltan": ms_faltan})));
                 s.error_de_pista(pista.token, "ARCHIVO_INCOMPLETO",
-                    format!("{archivo}: se reprodujeron {obtenidos} de {esperados} frames (faltaron {faltan})"), "DECODIFICACION", Nivel::Advertencia);
+                    if faltan == 0 { format!("{archivo}: se reprodujeron {obtenidos} frames; le falta el final") }
+                    else { format!("{archivo}: se reprodujeron {obtenidos} de {esperados} frames (faltaron {faltan})") }, "DECODIFICACION", Nivel::Advertencia);
             }
             FinDecodificacion::ErrorLectura(m) => {
                 s.evento(Modulo::Lector, Nivel::Error, codigo::ERROR_LECTURA, format!("Error al leer el archivo: {m}"), None);

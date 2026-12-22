@@ -182,6 +182,8 @@ pub struct Abierto {
     primero: Option<symphonia::core::packet::Packet>,
     /// La que dio la app, para reabrir el lector
     extension: String,
+    /// Un Ogg sin su última página: está cortado (nada más lo dice, porque la duración va en ella)
+    sin_final: bool,
     /// El lector llegó al final del archivo
     al_final: bool,
 }
@@ -273,6 +275,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
         return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
     }
+    let sin_final = ogg_sin_final(&mut *fuente);
     let fuente = flac_sin_etiquetas_al_final(fuente)
         .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     let flujo = MediaSourceStream::new(fuente, Default::default());
@@ -398,7 +401,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, origen, largo, primero, extension: extension.to_string(), al_final: false,
+        retardo_codificador, relleno_codificador, origen, largo, primero, extension: extension.to_string(), al_final: false, sin_final,
         retardo_opus: retardo_opus.filter(|_| contenedor == "matroska"),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -467,7 +470,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false, sin_final: false,
     })
 }
 
@@ -530,6 +533,36 @@ pub(crate) fn nombre_aac(asc: Option<&[u8]>) -> &'static str {
         Some(29) => "HE-AACv2 (PS)",
         _ => "variante de AAC que Core no lee (HE-AAC u otra)",
     }
+}
+
+/// ¿Es un Ogg cuya última página entera no lleva la marca de fin? Así queda una descarga a medias. Se
+/// miran los últimos 128 KB, donde siempre cabe una página entera (65 KB como mucho). Vuelve al inicio
+fn ogg_sin_final(f: &mut dyn MediaSource) -> bool {
+    let mirar = |f: &mut dyn MediaSource| -> std::io::Result<bool> {
+        let mut firma = [0u8; 4];
+        f.seek(SeekFrom::Start(0))?;
+        f.read_exact(&mut firma)?;
+        if &firma != b"OggS" {
+            return Ok(false);
+        }
+        let largo = f.seek(SeekFrom::End(0))?;
+        f.seek(SeekFrom::Start(largo.saturating_sub(128 << 10)))?;
+        let mut cola = Vec::new();
+        f.take(128 << 10).read_to_end(&mut cola)?;
+        // De atrás hacia adelante, la primera que esté entera: 27 bytes, su tabla y lo que suma la tabla
+        for i in (0..cola.len().saturating_sub(26)).rev().filter(|i| cola[*i..].starts_with(b"OggS\0")) {
+            let tabla = i + 27..i + 27 + cola[i + 26] as usize;
+            if let Some(t) = cola.get(tabla.clone()) {
+                if tabla.end + t.iter().map(|x| *x as usize).sum::<usize>() <= cola.len() {
+                    return Ok(cola[i + 5] & 4 == 0);
+                }
+            }
+        }
+        Ok(false)
+    };
+    let r = mirar(f).unwrap_or(false);
+    let _ = f.seek(SeekFrom::Start(0));
+    r
 }
 
 /// Más que esto no es el retardo de un codificador AAC (1024 a 2624), sino un recorte hecho a mano
@@ -1371,6 +1404,8 @@ fn decodificar_en_linea(
                     Some(esperados) if obtenidos.max(llego) + esperados / 200 < esperados => {
                         FinDecodificacion::ArchivoIncompleto { esperados, obtenidos }
                     }
+                    // Cortado, pero no se sabe cuánto falta
+                    _ if abierto.sin_final => FinDecodificacion::ArchivoIncompleto { esperados: obtenidos, obtenidos },
                     _ => FinDecodificacion::FinNormal,
                 };
             }
@@ -1391,6 +1426,7 @@ fn decodificar_en_linea(
                 };
                 return match total {
                     Some(esperados) if obtenidos.max(llego) + margen < esperados => FinDecodificacion::ArchivoIncompleto { esperados, obtenidos },
+                    _ if abierto.sin_final => FinDecodificacion::ArchivoIncompleto { esperados: obtenidos, obtenidos },
                     _ => FinDecodificacion::FinNormal,
                 };
             }
