@@ -1316,6 +1316,8 @@ fn decodificar_propio(
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);
     let mut formato_avisado = false;
     let (mut ventana_frames, mut ventana_ns) = (0u64, 0u64);
+    // Lo que falta del silencio de un bloque dañado
+    let mut silencio = 0u64;
     loop {
         if parar.load(Relaxed) {
             return FinDecodificacion::Detenido;
@@ -1323,6 +1325,7 @@ fn decodificar_propio(
         let objetivo = buscar.swap(SIN_BUSQUEDA, Relaxed);
         if objetivo != SIN_BUSQUEDA {
             let frame = if frecuencia > 0 { objetivo * frecuencia / 1000 } else { 0 };
+            silencio = 0;
             match fuente.buscar(frame) {
                 Ok(real) => {
                     abierto.posicion = real;
@@ -1351,6 +1354,19 @@ fn decodificar_propio(
             }
             continue;
         }
+        if silencio > 0 {
+            // Por trozos, para atender buscar y detener
+            let n = silencio.min(FRAMES_POR_TROZO as u64);
+            silencio -= n;
+            muestras.clear();
+            muestras.resize(n as usize * canales, 0.0);
+            metricas.frames_decodificados.fetch_add(n, Relaxed);
+            abierto.posicion += n;
+            if !entregar(Entrega::Audio(&muestras, canales)) {
+                return FinDecodificacion::Detenido;
+            }
+            continue;
+        }
         let t = Instant::now();
         match fuente.siguiente(&mut muestras) {
             Ok(true) => {}
@@ -1365,6 +1381,15 @@ fn decodificar_propio(
                 };
             }
             Err(e) => {
+                // Dañado, pero se puede seguir con el que va detrás: su sitio va en silencio
+                if let Some(frames) = fuente.saltar_danado() {
+                    metricas.paquetes_danados.fetch_add(1, Relaxed);
+                    metricas.errores_recuperables.fetch_add(1, Relaxed);
+                    aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Bloque dañado en {} ms: se perdieron {} ms, van en silencio ({e})",
+                        (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0), (frames * 1000).checked_div(frecuencia).unwrap_or(0)));
+                    silencio = frames;
+                    continue;
+                }
                 // Un bloque ilegible al final se trata como archivo cortado; antes, como error
                 let posicion = abierto.posicion;
                 return match declarados {

@@ -1425,3 +1425,56 @@ fn ogg_con_una_pagina_danada_conserva_la_posicion() {
         assert!(dif < 1e-3, "{nombre}: difiere {dif}");
     }
 }
+
+/// Un APE de `n` bloques de 1 s, repitiendo el único de ape16.ape, y dónde empieza y cuánto mide cada uno
+fn ape_de_bloques(n: u32) -> (Vec<u8>, usize, usize) {
+    let b = bytes_de("ape16.ape");
+    let u = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
+    let (descriptor, cabecera, indice, wav, audio) = (u(8), u(12), u(16), u(20), u(24));
+    let inicio = descriptor + cabecera + indice + wav;
+    let mut bloque = b[inicio..inicio + audio].to_vec();
+    bloque.resize(audio.next_multiple_of(4), 0);
+    let (total, largo) = (descriptor + cabecera + 4 * n as usize + wav, bloque.len());
+    let mut v = b[..descriptor + cabecera].to_vec();
+    let mut pon = |i: usize, x: u32| v[i..i + 4].copy_from_slice(&x.to_le_bytes());
+    pon(16, 4 * n);
+    pon(24, n * largo as u32);
+    pon(descriptor + 4, 44_100);
+    pon(descriptor + 12, n);
+    (0..n as usize).for_each(|i| v.extend_from_slice(&((total + i * largo) as u32).to_le_bytes()));
+    v.extend_from_slice(&b[descriptor + cabecera + indice..inicio]);
+    (0..n).for_each(|_| v.extend_from_slice(&bloque));
+    v.extend_from_slice(&b[inicio + audio..]);
+    (v, total, largo)
+}
+
+/// Un APE con un bloque dañado pierde ese bloque (en silencio), no todo lo que sigue. Con todos dañados
+/// es un error, no silencio
+#[test]
+fn ape_con_un_bloque_danado_sigue_con_los_demas() {
+    use decodificador::FinDecodificacion::{ErrorFatal, FinNormal};
+    let (sano, inicio, largo) = ape_de_bloques(4);
+    let abrir = |b: &[u8]| decodificador::abrir(lector(b.to_vec()), "ape").unwrap();
+    let bien = correr(&mut abrir(&sano), SIN_BUSQUEDA);
+    assert_eq!((bien.frames(), &bien.fin, bien.danados), (176_400, &FinNormal, 0));
+    let danar = |bloques: &[usize]| {
+        let mut b = sano.clone();
+        for i in bloques { b[inicio + i * largo + 5000..][..200].iter_mut().for_each(|x| *x ^= 0x5a); }
+        b
+    };
+    let segundo = 44_100 * bien.canales;
+    for malo in 0..4 {
+        let c = correr(&mut abrir(&danar(&[malo])), SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.posicion, &c.fin, c.danados), (176_400, 176_400, &FinNormal, 1), "bloque {malo}: {:?}", c.avisos);
+        for i in 0..4 {
+            let trozo = &c.salida[i * segundo..(i + 1) * segundo];
+            if i == malo { assert!(trozo.iter().all(|x| *x == 0.0), "el {i} va en silencio"); }
+            else { assert!(trozo == &bien.salida[i * segundo..(i + 1) * segundo], "bloque {i} con el {malo} dañado"); }
+        }
+    }
+    // Buscar dentro del dañado: solo falta lo que quedaba de él
+    let c = correr(&mut abrir(&danar(&[1])), 1_500);
+    assert_eq!((c.frames(), c.posicion), (176_400 - 66_150, 176_400));
+    let c = correr(&mut abrir(&danar(&[0, 1, 2, 3])), SIN_BUSQUEDA);
+    assert!(matches!(c.fin, ErrorFatal(_)) || matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }), "{:?}", c.fin);
+}

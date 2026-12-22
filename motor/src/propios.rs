@@ -30,6 +30,11 @@ pub trait FuentePropia: Send {
     fn fin_real(&self) -> Option<u64> {
         None
     }
+    /// Tras un error de `siguiente`: los frames del bloque dañado, si la fuente puede seguir con el que va
+    /// detrás (APE: cada bloque se decodifica solo). None = no hay más que leer
+    fn saltar_danado(&mut self) -> Option<u64> {
+        None
+    }
     /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
     /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
     fn empalme(&mut self) -> Option<crate::dsd::Empalme> {
@@ -144,6 +149,10 @@ struct Ape {
     bytes: usize,
     flotante: bool,
     canales: usize,
+    /// El último bloque que falló, si está dañado (no cortado) y se puede saltar
+    danado: Option<u32>,
+    danados_seguidos: u32,
+    alguno_bien: bool,
 }
 
 impl Ape {
@@ -173,7 +182,23 @@ impl Ape {
             diagnostico: None,
         };
         let bytes = (i.bytes_per_sample as usize).max(1);
-        Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize }), desc))
+        Ok((Box::new(Ape { d, siguiente_frame: 0, saltar: 0, bytes, flotante: i.is_floating_point, canales: i.channels.max(1) as usize,
+            danado: None, danados_seguidos: 0, alguno_bien: false }), desc))
+    }
+}
+
+/// Bloques de APE dañados uno tras otro que se saltan antes de rendirse
+const DANADOS_SEGUIDOS_MAX: u32 = 3;
+
+impl Ape {
+    /// Dónde acaba un bloque en el archivo, según su cabecera
+    fn fin_bloque(&self, bloque: u32) -> u64 {
+        let f = self.d.file_info();
+        if bloque + 1 < self.d.total_frames() {
+            f.seek_byte(bloque + 1)
+        } else {
+            f.seek_byte(0) + f.descriptor.frame_data_bytes as u64 + ((f.descriptor.frame_data_bytes_high as u64) << 32)
+        }
     }
 }
 
@@ -199,7 +224,18 @@ impl FuentePropia for Ape {
         if self.siguiente_frame >= self.d.total_frames() {
             return Ok(false);
         }
-        let datos = self.d.decode_frame(self.siguiente_frame).map_err(|e| e.to_string())?;
+        let bloque = self.siguiente_frame;
+        let datos = match self.d.decode_frame(bloque) {
+            Ok(datos) => datos,
+            Err(e) => {
+                // Dañado (entero en el archivo) es distinto de cortado o ilegible
+                self.danado = (!matches!(e, ape_decoder::ApeError::Io(_)) && self.fin_bloque(bloque) <= self.d.file_info().file_bytes)
+                    .then_some(bloque);
+                return Err(e.to_string());
+            }
+        };
+        self.danados_seguidos = 0;
+        self.alguno_bien = true;
         self.siguiente_frame += 1;
         let saltar = (self.saltar as usize * self.canales * self.bytes).min(datos.len());
         self.saltar = 0;
@@ -211,7 +247,21 @@ impl FuentePropia for Ape {
         let r = self.d.seek(frame).map_err(|e| e.to_string())?;
         self.siguiente_frame = r.frame_index;
         self.saltar = r.skip_samples;
+        self.danados_seguidos = 0;
         Ok(r.actual_sample)
+    }
+
+    fn saltar_danado(&mut self) -> Option<u64> {
+        let bloque = self.danado.take()?;
+        self.danados_seguidos += 1;
+        // Muchos seguidos, o todos: no es un daño, es un archivo que no se puede decodificar
+        let ultimo = bloque + 1 >= self.d.total_frames();
+        if self.danados_seguidos > DANADOS_SEGUIDOS_MAX || ultimo && !self.alguno_bien {
+            return None;
+        }
+        let frames = self.d.info().frame_samples(bloque).saturating_sub(std::mem::take(&mut self.saltar) as u32);
+        self.siguiente_frame += 1;
+        Some(frames as u64)
     }
 }
 
