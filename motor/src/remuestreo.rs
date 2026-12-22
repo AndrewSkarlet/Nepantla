@@ -297,6 +297,8 @@ mod rubato_conv {
         /// Entrada pendiente (aún no completa un bloque)
         pendiente: Vec<f64>,
         temporal: Vec<f64>,
+        /// Bloque con el que se vacía al final (el resto y silencio): se reusa entre vueltas
+        final_: Vec<f64>,
         /// Frames de salida que hay que descartar al inicio (retardo del filtro)
         por_descartar: usize,
         entrada_total: u64,
@@ -331,7 +333,7 @@ mod rubato_conv {
         fn armar(r: Box<dyn Resampler<f64> + Send>, nombre: &'static str, entrada: u32, salida: u32) -> Self {
             let por_descartar = r.output_delay();
             Self {
-                r, nombre, pendiente: Vec::with_capacity(BLOQUE * CANALES * 2), temporal: Vec::new(),
+                r, nombre, pendiente: Vec::with_capacity(BLOQUE * CANALES * 2), temporal: Vec::new(), final_: Vec::new(),
                 por_descartar, entrada_total: 0, salida_total: 0, razon: salida as f64 / entrada as f64,
             }
         }
@@ -380,11 +382,13 @@ mod rubato_conv {
             // Lo esperado exacto: entrada × razón. Se alimenta silencio hasta alcanzarlo y se recorta.
             let esperado = (self.entrada_total as f64 * self.razon).round() as u64;
             let mut resto = std::mem::take(&mut self.pendiente);
+            let mut bloque = std::mem::take(&mut self.final_);
             let mut vueltas = 0;
             while self.salida_total < esperado && vueltas < 64 {
                 let n_in = self.r.input_frames_next();
                 let reales = (resto.len() / CANALES).min(n_in);
-                let mut bloque = resto[..reales * CANALES].to_vec();
+                bloque.clear();
+                bloque.extend_from_slice(&resto[..reales * CANALES]);
                 resto.drain(..reales * CANALES);
                 bloque.resize(n_in * CANALES, 0.0);
                 let antes = salida.len();
@@ -397,6 +401,7 @@ mod rubato_conv {
                 }
                 vueltas += 1;
             }
+            self.final_ = bloque;
             Ok(())
         }
 
@@ -432,6 +437,28 @@ mod pruebas {
         }
         c.vaciar(&mut salida).unwrap();
         (salida, c.motor())
+    }
+
+    /// Vaciar con el búfer guardado no deja restos de una vuelta en la siguiente: el final es el
+    /// mismo que alimentando a mano el silencio que hace falta y recortando a lo esperado
+    #[test]
+    fn vaciar_da_lo_mismo_que_alimentar_silencio() {
+        for r in [Remuestreador::RubatoFft, Remuestreador::RubatoSinc { longitud: 256, calidad: CalidadSoxr::MuyAlta }] {
+            for (de, a) in [(44_100, 48_000), (96_000, 44_100)] {
+                // Con y sin un resto que no llena un bloque
+                for frames in [1usize, 700, 4_096, 30_011] {
+                    let mut entrada = seno(997.0, de, 1.0);
+                    entrada.truncate(frames * 2);
+                    let (vaciado, _) = convertir(r, de, a, &entrada);
+                    entrada.resize(entrada.len() + de as usize * 2, 0.0);
+                    let mut c = crear(r, de, a).unwrap().unwrap();
+                    let mut a_mano = Vec::new();
+                    c.procesar(&entrada, &mut a_mano).unwrap();
+                    assert_eq!(vaciado.len(), (frames as f64 * a as f64 / de as f64).round() as usize * 2);
+                    assert!(vaciado[..] == a_mano[..vaciado.len()], "{r:?} {de} → {a}, {frames} frames");
+                }
+            }
+        }
     }
 
     fn rms(v: &[f64]) -> f64 {
