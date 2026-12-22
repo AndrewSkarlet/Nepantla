@@ -182,6 +182,9 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
         let hilo = std::thread::spawn(move || {
             let mut d = vec![0i32; 480 * 2];
             let mut f = vec![crate::salida::F32Crudo(0.0); 480 * 2];
+            // A 24 bits (0.24.0), los bytes que recibe AAudio; se guardan en los 24 altos de cada i32
+            let en_24 = p.formato == crate::salida::codigos::FORMATO_I24;
+            let mut crudo = vec![0u8; 480 * 2 * 3];
             while !parar_h.load(Relaxed) {
                 if pausada_h.load(Relaxed) {
                     std::thread::sleep(Duration::from_millis(2));
@@ -191,6 +194,10 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
                 if flotante {
                     llenar(&mut f, &mut cons, &comp);
                     for (x, y) in d.iter_mut().zip(&f) { *x = y.0.to_bits() as i32; }
+                } else if en_24 {
+                    // SAFETY: caben 960 muestras de 3 bytes
+                    unsafe { crate::salida::llenar_crudo(crudo.as_mut_ptr(), d.len(), p.formato, Some((&mut cons, &comp))) };
+                    for (x, b) in d.iter_mut().zip(crudo.chunks_exact(3)) { *x = i32::from_le_bytes([0, b[0], b[1], b[2]]); }
                 } else {
                     llenar(&mut d, &mut cons, &comp);
                 }
@@ -2823,6 +2830,88 @@ fn entero_32_con_float_no_es_bit_perfect() {
     let (_reg, h) = arrancar(&s, fuente(1, v, "wav"), Some(48_000));
     esperar_fin(&s, h);
     assert_eq!(s.informe().bit_perfecta, Some(true));
+}
+
+// ---------- Salida de 24 bits (0.24.0) ----------
+
+fn plan_24() -> PlanSalida {
+    PlanSalida { bits_24: true, ..plan_mezclador() }
+}
+
+/// Un i32 llevado a 24 bits como lo entrega la salida
+fn a_24(v: &[i32]) -> Vec<i32> {
+    v.iter().map(|&x| ((((x as i64 + 0x80) >> 8).min(0x7f_ffff)) << 8) as i32).collect()
+}
+
+/// Los archivos de 24 y de 16 bits llegan a la salida exactos, con la pista siguiente pegada; un float
+/// se redondea y no se dice exacto
+#[test]
+fn a_24_bits_los_archivos_de_24_y_16_salen_exactos() {
+    let de_24 = wav_24(48_000, &(0..60_000).map(|i| ((i * 7_919) % 16_777_216) as f64 / 8_388_608.0 - 1.0).collect::<Vec<_>>());
+    let de_16 = wav(48_000, 48_000, 77, None);
+    let (r24, r16) = (decodificado(&de_24, "wav"), decodificado(&de_16, "wav"));
+    assert!(r24.iter().any(|x| x & 0xFF00 != 0) && r24.iter().all(|x| x & 0xFF == 0), "de verdad son 24 bits");
+    let s = con_plan(plan_24());
+    s.preparar_siguiente(fuente(2, de_16, "wav"));
+    let (reg, h) = arrancar(&s, fuente(1, de_24, "wav"), Some(48_000));
+    esperar_fin(&s, h);
+    let r = reg.lock().unwrap();
+    assert_eq!((r.len(), r[0].formato), (1, crate::salida::codigos::FORMATO_I24));
+    comparar(&r[0].consumido, &[r24, r16].concat(), "exacto y gapless");
+    let i = serde_json::to_value(s.informe()).unwrap();
+    assert_eq!(i["bit_perfecta"], true);
+    let foto = s.foto();
+    assert_eq!((foto["cadena"]["formato_pedido"].as_str(), foto["cadena"]["formato_entregado"].as_str()), (Some("ENTERO_24_EMPACADO"), Some("ENTERO_24_EMPACADO")));
+    assert!(foto["conversiones"].to_string().contains("Entero 24"), "{}", foto["conversiones"]);
+    assert_eq!(subdesbordamientos(&s), 0);
+
+    use crate::sesion::exacta_en_formato;
+    let en_24 = |f: Option<&str>, bits| exacta_en_formato(f, bits, crate::salida::codigos::FORMATO_I24);
+    assert!(en_24(Some("ENTERO_24"), Some(24)) && en_24(Some("SIN_SIGNO_8"), Some(8)) && en_24(None, Some(16)));
+    assert!(!en_24(Some("ENTERO_32"), Some(32)) && !en_24(Some("FLOTANTE_32"), Some(32)) && !en_24(None, None) && !en_24(None, Some(32)));
+}
+
+/// Remuestreada (y con la siguiente, otra familia), sale lo mismo que a 32 bits redondeado a 24. La mezcla
+/// de un crossfade también
+#[test]
+fn a_24_bits_lo_procesado_sale_redondeado() {
+    let (a, b) = (wav(44_100, 60_000, 5, None), wav(88_200, 60_000, 9, None));
+    let sonar = |plan: PlanSalida, crossfade: u32| {
+        let s = con_plan(plan);
+        s.crossfade_ms.store(crossfade, Relaxed);
+        s.preparar_siguiente(if crossfade > 0 { cruce::entra(2, b.clone(), "wav", crossfade) } else { fuente(2, b.clone(), "wav") });
+        esperar(|| s.foto()["siguiente"]["estado"] == "LISTA", "la siguiente lista");
+        let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(subdesbordamientos(&s), 0);
+        let c = reg.lock().unwrap()[0].consumido.clone();
+        c
+    };
+    for crossfade in [0, 500] {
+        let (en_24, en_32) = (sonar(plan_24(), crossfade), sonar(plan_mezclador(), crossfade));
+        comparar(&en_24, &a_24(&en_32), "24 bits = 32 redondeado");
+        assert!(en_32.iter().any(|x| x & 0xFF != 0), "la de 32 llevaba más");
+    }
+}
+
+/// Antes de Android 12 no hay salida de 24 ni de 32: suena en float. Si solo falta la de 24, en 32, exacto
+#[test]
+fn si_android_rechaza_24_bits() {
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I24, FORMATO_I32};
+    let a = wav(48_000, 20_000, 3, None);
+    for (rechazar, queda, texto) in [
+        ((|p| p.formato == FORMATO_I24) as fn(&Peticion) -> bool, FORMATO_I32, "ENTERO_32"),
+        (|p| p.formato == FORMATO_I24 || p.formato == FORMATO_I32, FORMATO_FLOTANTE, "FLOTANTE_32"),
+    ] {
+        let s = con_plan(plan_24());
+        let (reg, h) = arrancar_rechazando(&s, fuente(1, a.clone(), "wav"), Some(48_000), rechazar);
+        esperar_fin(&s, h);
+        assert_eq!((s.estado(), reg.lock().unwrap()[0].formato), (EstadoPipeline::Completado, queda));
+        let ev = registro().de_sesion(s.id);
+        let d = ev.iter().find(|e| e.codigo == "FORMATO_SALIDA_DEGRADADO").unwrap().datos.clone().unwrap();
+        assert_eq!((d["pedido"].as_str(), d["entregado"].as_str()), (Some("ENTERO_24_EMPACADO"), Some(texto)));
+        assert_eq!(serde_json::to_value(s.informe()).unwrap()["bit_perfecta"], true, "{texto}: un archivo de 16 cabe exacto");
+    }
 }
 
 // ---------- Respaldo de formato (0.15.0 #4.1) ----------

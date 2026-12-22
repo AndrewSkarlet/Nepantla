@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32, RENDIMIENTO_BAJA_LATENCIA};
+use super::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24, FORMATO_I32, RENDIMIENTO_BAJA_LATENCIA};
 
 /// Si no se conoce el mezclador
 pub const MEZCLADOR_POR_DEFECTO: u32 = 48_000;
@@ -45,6 +45,9 @@ pub struct PlanSalida {
     /// Gana sobre `flotante`.
     #[serde(default)]
     pub bits_16: bool,
+    /// 0.24.0 (Avanzado): salida en entero de 24 bits empacado, sin dither. Gana sobre `flotante`.
+    #[serde(default)]
+    pub bits_24: bool,
     /// 0.15.0 #4: salida en float de 32 bits (AAudio PCM_FLOAT), sin dither: el formato del
     /// mezclador cuando no es de 16 bits (regla de salida, docs/Propuesta-ModosSalida-0.13.0.md).
     /// La app lo manda siempre: sin él, el plan no es válido.
@@ -58,7 +61,7 @@ pub struct PlanSalida {
     pub frecuencia_pista: bool,
     /// 0.15.0 #6 (Avanzado): el formato sigue al de cada pista: enteros de hasta 16 bits →
     /// entero 16; de 24 y 32 → entero 32; float, DSD o códecs con pérdida → float. Gana sobre
-    /// `bits_16` y `flotante`.
+    /// `bits_16`, `bits_24` y `flotante`.
     #[serde(default)]
     pub bits_pista: bool,
 }
@@ -112,9 +115,9 @@ impl PlanSalida {
         RENDIMIENTO_BAJA_LATENCIA
     }
 
-    /// 16 bits si el plan lo pide; si no, float si lo pide; si no, entero de 32 bits
+    /// 16 bits si el plan lo pide; si no, 24; si no, float; y si no pide nada, entero de 32 bits
     pub fn formato(&self) -> i32 {
-        if self.bits_16 { FORMATO_I16 } else if self.flotante { FORMATO_FLOTANTE } else { FORMATO_I32 }
+        if self.bits_16 { FORMATO_I16 } else if self.bits_24 { FORMATO_I24 } else if self.flotante { FORMATO_FLOTANTE } else { FORMATO_I32 }
     }
 
     /// El volumen lo aplica Android en el mezclador; Core no aplica volumen digital
@@ -157,6 +160,16 @@ mod pruebas {
         assert_eq!(PlanSalida { bits_16: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_I16);
         // 16 bits gana sobre float
         assert_eq!(PlanSalida { bits_16: true, flotante: true, ..mezclador(Some(48_000)) }.formato(), FORMATO_I16);
+    }
+
+    #[test]
+    fn veinticuatro_bits_si_el_plan_lo_pide() {
+        let p: PlanSalida = serde_json::from_str(r#"{"mezclador_hz":48000,"bits_24":true,"flotante":false}"#).unwrap();
+        assert_eq!(p.formato(), FORMATO_I24);
+        assert_eq!(p.formato_para(Some("ENTERO_16")), FORMATO_I24, "para todas las pistas");
+        assert_eq!(PlanSalida { flotante: true, ..p.clone() }.formato(), FORMATO_I24, "gana sobre float");
+        assert_eq!(PlanSalida { bits_16: true, ..p.clone() }.formato(), FORMATO_I16, "el mezclador de 16 bits gana");
+        assert_eq!(PlanSalida { bits_pista: true, ..p }.formato_para(Some("ENTERO_16")), FORMATO_I16, "seguir pista gana");
     }
 
     #[test]

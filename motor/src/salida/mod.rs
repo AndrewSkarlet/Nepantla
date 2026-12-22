@@ -82,7 +82,7 @@ impl Compartido {
 }
 
 /// Tipo de muestra que pide la salida. El búfer del motor lleva entero de 32 bits (0.12.0) o,
-/// con salida float, los bits del f32: AAudio recibe i32, i16 o F32Crudo.
+/// con salida float, los bits del f32: AAudio recibe i32, I24Empacado, i16 o F32Crudo.
 pub trait MuestraSalida: Copy {
     const SILENCIO: Self;
     fn desde_i32(v: i32) -> Self;
@@ -115,6 +115,34 @@ impl MuestraSalida for i16 {
     fn desde_i32(v: i32) -> Self { ((v as i64 + 0x8000) >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16 }
     #[inline]
     fn escalar(self, g: f64) -> Self { (self as f64 * g) as i16 }
+}
+
+/// 0.24.0: entero de 24 bits en 3 bytes seguidos, el menos significativo primero (así lo pide AAudio en
+/// PCM_I24_PACKED). Redondeo de los 24 bits altos, con saturación: lo que ya es de 24 pasa exacto.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct I24Empacado(pub [u8; 3]);
+
+impl I24Empacado {
+    #[inline]
+    fn nuevo(v: i32) -> Self {
+        let [a, b, c, _] = v.to_le_bytes();
+        Self([a, b, c])
+    }
+    /// Su valor, de −8 388 608 a 8 388 607
+    #[inline]
+    pub fn valor(self) -> i32 {
+        let [a, b, c] = self.0;
+        i32::from_le_bytes([0, a, b, c]) >> 8
+    }
+}
+
+impl MuestraSalida for I24Empacado {
+    const SILENCIO: Self = Self([0; 3]);
+    #[inline]
+    fn desde_i32(v: i32) -> Self { Self::nuevo(((v as i64 + 0x80) >> 8).min(0x7f_ffff) as i32) }
+    #[inline]
+    fn escalar(self, g: f64) -> Self { Self::nuevo((self.valor() as f64 * g) as i32) }
 }
 
 /// 0.15.0 #4: muestra float de la salida AAudio PCM_FLOAT cuando el búfer lleva los bits del
@@ -159,6 +187,30 @@ fn copiar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>) -
         }
     }
     hechas
+}
+
+/// Llena el búfer que entrega AAudio (`n` muestras en `formato`) desde el de la sesión; sin fuente
+/// (estacionado, o la sesión la está cambiando), silencio. Seguro para tiempo real.
+///
+/// # Safety
+/// `audio` debe apuntar a `n` muestras escribibles de `formato`, alineadas para su tipo.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente: Option<(&mut HeapCons<i32>, &Compartido)>) {
+    // SAFETY: lo garantiza quien llama
+    unsafe fn como<T: MuestraSalida>(audio: *mut u8, n: usize, fuente: Option<(&mut HeapCons<i32>, &Compartido)>) {
+        let destino = std::slice::from_raw_parts_mut(audio as *mut T, n);
+        match fuente {
+            Some((consumidor, compartido)) => llenar(destino, consumidor, compartido),
+            None => destino.fill(T::SILENCIO),
+        }
+    }
+    match formato {
+        codigos::FORMATO_I16 => como::<i16>(audio, n, fuente),
+        codigos::FORMATO_I24 => como::<I24Empacado>(audio, n, fuente),
+        // El búfer lleva los bits del f32 (la sesión ya convirtió): solo se reinterpretan
+        codigos::FORMATO_FLOTANTE => como::<F32Crudo>(audio, n, fuente),
+        _ => como::<i32>(audio, n, fuente),
+    }
 }
 
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
@@ -245,7 +297,7 @@ pub struct Peticion {
     pub canales: u16,
     /// Solo AAudio: AAUDIO_PERFORMANCE_MODE_* (lo decide el plan de salida)
     pub rendimiento: i32,
-    /// Solo AAudio: AAUDIO_FORMAT_PCM_I32, I16 (mezclador de 16 bits) o FLOAT (0.15.0 #4)
+    /// Solo AAudio: AAUDIO_FORMAT_PCM_I32, I24_PACKED (0.24.0), I16 (mezclador de 16 bits) o FLOAT
     pub formato: i32,
     /// Id de Android del dispositivo al que debe ir (del plan); None = no se sabe
     pub dispositivo: Option<i32>,
@@ -680,6 +732,48 @@ mod pruebas {
         let mut d = [9i16; 6];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d, [2, -1, i16::MAX, i16::MIN, i16::MAX, 0]);
+    }
+
+    /// 0.24.0: a 24 bits se escriben 3 bytes por muestra, seguidos y con el menos significativo primero.
+    /// Lo que ya es de 24 bits (o de 16) pasa exacto; lo demás se redondea sin desbordar
+    #[test]
+    fn a_24_bits_empacado_byte_por_byte() {
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[0x123456 << 8, -1 << 8, i32::MIN, 0x7f_ffff << 8, i32::MAX, 0x0000_0180, 0x0000_017f, -0x0000_0180, 0x0102 << 16, 0]);
+        // Un byte de más a cada lado: ni se corre ni se pasa
+        let mut d = [0xaau8; 2 + 12 * 3];
+        unsafe { llenar_crudo(d.as_mut_ptr().add(1), 12, codigos::FORMATO_I24, Some((&mut c, &comp))) };
+        assert_eq!(d[1..37], [
+            0x56, 0x34, 0x12, 0xff, 0xff, 0xff,
+            0x00, 0x00, 0x80, 0xff, 0xff, 0x7f,
+            0xff, 0xff, 0x7f, 0x02, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0xff, 0xff, 0xff,
+            0x00, 0x02, 0x01, 0x00, 0x00, 0x00,
+            0, 0, 0, 0, 0, 0, // lo que faltó, en silencio
+        ]);
+        assert_eq!((d[0], d[37]), (0xaa, 0xaa));
+        assert_eq!(comp.metricas.frames_consumidos.load(Relaxed), 5);
+        // Sin fuente, silencio
+        unsafe { llenar_crudo(d.as_mut_ptr().add(1), 12, codigos::FORMATO_I24, None) };
+        assert!(d[1..37].iter().all(|b| *b == 0));
+    }
+
+    /// Los 65 536 valores de 16 bits y una muestra de los de 24, ida y vuelta; y el fundido de una
+    /// búsqueda, que escala con su signo
+    #[test]
+    fn a_24_bits_exacto_y_con_fundido() {
+        for v in (-8_388_608..=8_388_607).step_by(101).chain((-32_768..=32_767).map(|x| x << 8)).chain([8_388_607, -8_388_608]) {
+            assert_eq!(I24Empacado::desde_i32(v << 8).valor(), v);
+        }
+        let (mut p, mut c, comp) = preparar(64);
+        comp.listo.store(true, Relaxed);
+        p.push_slice(&[1_000_000 << 8, -1_000_000 << 8, 1_000_000 << 8, -1_000_000 << 8]);
+        comp.fundido_frames.store(2, Relaxed);
+        comp.descartar.store(true, Relaxed);
+        let mut d = [I24Empacado([7; 3]); 6];
+        llenar(&mut d, &mut c, &comp);
+        assert_eq!(d.map(|x| x.valor()), [500_000, -500_000, 0, 0, 0, 0]);
     }
 
     /// 0.15.0 #4: con salida float el búfer lleva los bits del f32: se reinterpretan tal cual

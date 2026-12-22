@@ -442,7 +442,7 @@ funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracio
 | Automático | El formato del mezclador (16 con dither en el G8 con LineageOS, float en los demás) | ✓ |
 | Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
 | 16 bits | Entero 16 con dither TPDF | ✓ |
-| 24 bits | — | **Próximamente** (el motor no entrega I24) |
+| 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), sin dither. Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
 | 32 bits | Entero 32 | ✓ |
 | 32 float | Float 32, sin dither | ✓ |
 
@@ -484,7 +484,7 @@ Rubato convierten).
 
 ### Motor
 
-- Plan (`PlanSalida`): `frecuencia_fija`, `frecuencia_pista`, `bits_pista` (además de `bits_16`
+- Plan (`PlanSalida`): `frecuencia_fija`, `frecuencia_pista`, `bits_pista`, `bits_24` (además de `bits_16`
   y `flotante`). `destino_para(frecuencia, mezclador)` y `formato_para(formato_muestra)`.
 - La salida se reabre entre canciones si cambia la frecuencia **o el formato**.
 - `cadena` lleva además `frecuencia_pedida` y el `formato_pedido` de cada pista.

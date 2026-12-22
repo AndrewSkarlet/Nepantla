@@ -3,6 +3,8 @@
 
 pub const FORMATO_I16: i32 = 1;
 pub const FORMATO_FLOTANTE: i32 = 2;
+/// Entero de 24 bits en 3 bytes (Android 12 en adelante, como el de 32)
+pub const FORMATO_I24: i32 = 3;
 pub const FORMATO_I32: i32 = 4;
 pub const RENDIMIENTO_NINGUNO: i32 = 10;
 pub const RENDIMIENTO_AHORRO: i32 = 11;
@@ -17,11 +19,20 @@ pub fn texto_formato(f: i32) -> String {
     match f {
         FORMATO_I16 => "ENTERO_16".into(),
         FORMATO_FLOTANTE => "FLOTANTE_32".into(),
-        3 => "ENTERO_24_EMPACADO".into(),
+        FORMATO_I24 => "ENTERO_24_EMPACADO".into(),
         FORMATO_I32 => "ENTERO_32".into(),
         5 => "IEC61937".into(),
         0 => "SIN_ESPECIFICAR".into(),
         otro => format!("DESCONOCIDO_{otro}"),
+    }
+}
+
+/// Bytes de cada muestra en el búfer de AAudio
+pub fn bytes_por_muestra(formato: i32) -> usize {
+    match formato {
+        FORMATO_I16 => 2,
+        FORMATO_I24 => 3,
+        _ => 4,
     }
 }
 

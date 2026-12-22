@@ -113,10 +113,11 @@ pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
 
 /// 0.15.0 #4: ¿las muestras del archivo caben exactas en el formato de salida? Float de 32 bits:
 /// enteros hasta 24 bits y float de 32 (los códecs con pérdida entregan f32). Entero de 16: solo
-/// archivos de 16 bits o menos. Entero de 32: solo enteros (0.19.0: un float de 32 o lo que
+/// archivos de 16 bits o menos. Entero de 24: solo enteros de hasta 24. Entero de 32: solo enteros (0.19.0: un float de 32 o lo que
 /// entrega un códec con pérdida se redondea al pasar a entero, no es exacto).
 pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, formato_salida: i32) -> bool {
-    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16};
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24};
+    let flotante = formato_muestra.is_some_and(|f| f.starts_with("FLOTANTE"));
     let hasta = |max: u32| match formato_muestra {
         Some(f) if f.starts_with("FLOTANTE") => f == "FLOTANTE_32" && max >= 24,
         Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).map_or(false, |b| b <= max),
@@ -126,8 +127,10 @@ pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, forma
     match formato_salida {
         FORMATO_FLOTANTE => hasta(24),
         FORMATO_I16 => hasta(16),
+        // Sin formato ni bits declarados es un códec con pérdida: llega en float
+        FORMATO_I24 => !flotante && (formato_muestra.is_some() || bits.is_some()) && hasta(24),
         _ => match formato_muestra {
-            Some(f) => !f.starts_with("FLOTANTE"),
+            Some(_) => !flotante,
             // Sin formato declarado: con los bits del archivo es entero; sin ellos, con pérdida
             None => bits.is_some_and(|b| b <= 32),
         },
@@ -441,7 +444,7 @@ const FUNDIDO_BUSQUEDA_MS: u32 = 8;
 /// Hasta dónde se puede buscar en una pista que no dice cuánto dura (1 000 h)
 const BUSQUEDA_MAXIMA_MS: u64 = 3_600_000_000;
 
-/// 0.15.0 #4/#6: formato que el plan pide para una pista (16 bits, float, entero de 32, o el de la
+/// 0.15.0 #4/#6: formato que el plan pide para una pista (16 o 24 bits, float, entero de 32, o el de la
 /// pista en Avanzado); sin plan, entero de 32.
 pub fn formato_pedido(s: &Sesion, formato_muestra: Option<&str>) -> i32 {
     match (s.backend, s.plan()) {
@@ -466,17 +469,20 @@ fn destino_de(s: &Sesion, plan: &PlanSalida, frecuencia: u32, mezclador: Option<
 }
 
 /// 0.15.0 #4.1: formatos que se intentan, en orden, si Android rechaza el pedido: float →
-/// entero 32 → entero 16. La sesión solo falla si ninguno abre.
+/// entero 32 → entero 16. El de 24 baja al de 32, donde cabe exacto, y al float, que también lleva 24
+/// bits (antes de Android 12 no hay ninguno de los dos enteros). La sesión solo falla si ninguno abre.
 pub fn cadena_formatos(pedido: i32) -> &'static [i32] {
-    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I32};
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24, FORMATO_I32};
     match pedido {
         FORMATO_FLOTANTE => &[FORMATO_FLOTANTE, FORMATO_I32, FORMATO_I16],
         FORMATO_I16 => &[FORMATO_I16],
+        FORMATO_I24 => &[FORMATO_I24, FORMATO_I32, FORMATO_FLOTANTE, FORMATO_I16],
         _ => &[FORMATO_I32, FORMATO_I16],
     }
 }
 
-/// Texto de la conversión final a float (lista de conversiones de la pista)
+/// Textos de la conversión final a 24 bits y a float (lista de conversiones de la pista)
+pub const CONVERSION_24: &str = "Float64 → Entero 24 (sin dither: error de redondeo ~−149 dBFS)";
 pub const CONVERSION_FLOTANTE: &str = "Float64 → Float 32 (sin dither: 24 bits de mantisa, el formato del mezclador)";
 
 /// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
@@ -2009,6 +2015,7 @@ fn fijar_formato(_s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     }
     p.conversiones.push(match (salida_16, dither_16, salida_flotante) {
         (false, _, true) => CONVERSION_FLOTANTE.into(),
+        _ if formato == crate::salida::codigos::FORMATO_I24 => CONVERSION_24.into(),
         (false, _, false) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
         (true, true, _) => CONVERSION_16_DITHER.into(),
         (true, false, _) => CONVERSION_16_EXACTO.into(),
