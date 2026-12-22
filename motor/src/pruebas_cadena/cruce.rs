@@ -495,5 +495,12 @@ fn dsd_wavpack_y_ape() {
     let frames = sonado(&reg).len() / 2;
     assert!(frames.abs_diff(72_000 + 48_000 + 48_000 - 2 * 24_000) <= 8, "{frames}");
     assert_eq!((s.token_actual.load(Relaxed), s.estado()), (3, EstadoPipeline::Completado));
-    cuadra(&s);
+    // Sin optimizar (cargo test), convertir DSD no alcanza a la salida simulada, que va a 5 veces el
+    // tiempo real: tampoco sola. Los cortes solo se miran con el motor optimizado
+    if cfg!(debug_assertions) {
+        let c = s.foto()["metricas"]["cierre"].clone();
+        assert_eq!((&c["cuadra_bufer"], &c["cuadra_decodificacion"]), (&true.into(), &true.into()), "{c}");
+    } else {
+        cuadra(&s);
+    }
 }
