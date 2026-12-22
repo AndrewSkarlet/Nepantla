@@ -139,6 +139,51 @@ class PerfilSalidaTest {
         assertEquals("ENTERO_24_O_8_24", l.de(ReglaSalida.USB_DIADEMA, "DAC ${LibretaSalidas.MAXIMO}")!!.formato)
     }
 
+    // ----- Lo que se muestra -----
+
+    @Test
+    fun dice_quien_baja_los_bits() {
+        fun h(f: String?) = FormatoHardware(f, OrigenFormato.FLUJO)
+        assertTrue(quienBajaLosBits("ENTERO_16", h("ENTERO_16"))!!.startsWith("Core, a 16 bits: con dither"))
+        for (f in listOf("FLOTANTE_32", "ENTERO_32", "ENTERO_24_EMPACADO")) assertEquals("Android, a 16 bits y sin dither", quienBajaLosBits(f, h("ENTERO_16")))
+        assertEquals("Android, a 24 bits", quienBajaLosBits("FLOTANTE_32", h("ENTERO_24_O_8_24")))
+        assertEquals("Nadie: la salida es de 24 bits", quienBajaLosBits("ENTERO_24_EMPACADO", h("ENTERO_24_O_8_24")))
+        assertEquals("Nadie: la salida es de 32 bits", quienBajaLosBits("FLOTANTE_32", h("ENTERO_32")))
+        assertNull("no se inventa", quienBajaLosBits("FLOTANTE_32", h(null)))
+        assertNull("nada suena", quienBajaLosBits(null, h("ENTERO_16")))
+    }
+
+    @Test
+    fun la_pestana_audio_muestra_lo_leido() {
+        val p = panelSalida(null, 48_000, false, "FiiO KA3", leido = "ENTERO_24_O_8_24")
+        assertEquals(ValorPanel("24 bits", detectado = true), p.filas[0].salida)
+        // Avanzado con float en una salida de 16: se respeta y se avisa
+        val cadena = leerCadena(JSONObject("""{"formato_pedido": "FLOTANTE_32", "formato_entregado": "FLOTANTE_32"}"""))
+        assertTrue(panelSalida(cadena, 48_000, true, null, leido = "ENTERO_16").avisos.single().startsWith("32 float → 16 bits: Android reduce los bits sin el dither"))
+        assertEquals("16 bits con dither: la salida es de 16 bits (leído del flujo que suena)",
+            detalleBits(BitsSalida.AUTOMATICO, null, FormatoHardware("ENTERO_16", OrigenFormato.FLUJO)))
+        assertEquals("32 float: la salida es de 32 bits (leído del sondeo)",
+            detalleBits(BitsSalida.AUTOMATICO, g8, FormatoHardware("ENTERO_32", OrigenFormato.SONDEO)))
+        assertEquals("Altavoz · 16 bits, leído del sondeo", textoPerfilSalida("Altavoz", FormatoHardware("ENTERO_16", OrigenFormato.SONDEO)))
+        assertEquals("Altavoz · formato desconocido: Android no lo dice", textoPerfilSalida("Altavoz", FormatoHardware(null, OrigenFormato.SIN_DATO)))
+    }
+
+    @Test
+    fun el_panel_y_los_informes_llevan_el_perfil() {
+        val d = deteccion(hardware("ENTERO_32"), tipo = 8, nombre = "Audífonos de Ana")
+        val p = jsonPerfilSalida(d, LibretaSalidas(sistema).aprender(d, hardware("ENTERO_16"), 1), "ENTERO_16")
+        assertEquals(listOf("Bluetooth · Audífonos de Ana", "ENTERO_16", "leído del flujo que suena", "ENTERO_16", "ENTERO_32", "ENTERO_16"),
+            filasPerfilSalida(p).take(6).map { it.second })
+        assertTrue(filasPerfilSalida(null).all { it.second == "No disponible" })
+        assertTrue(filasPerfilSalida(jsonPerfilSalida(null, null, null)).all { it.second == "No disponible" })
+        val informe = InformeDiagnostico.aTexto(JSONObject().put("motor", JSONObject()).put("perfil_salida", p))
+        assertTrue(informe, "Perfil de la salida: Bluetooth · Audífonos de Ana · ENTERO_16 (leído del flujo que suena)" in informe)
+        assertTrue(informe, "  Baja los bits: Core, a 16 bits" in informe)
+        // Al compartir, el nombre Bluetooth se cambia como en el resto del informe
+        val oculto = anonimizarNombres(p.toString(), mapOf("Audífonos de Ana" to "Bluetooth"))
+        assertFalse(oculto, "ana" in oculto.lowercase())
+    }
+
     // Lo elegido en Avanzado manda, y la frecuencia es siempre la del sondeo
     @Test
     fun avanzado_manda_y_la_frecuencia_es_la_leida() {

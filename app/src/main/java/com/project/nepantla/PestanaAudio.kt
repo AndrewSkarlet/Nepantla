@@ -37,15 +37,22 @@ fun AjustesAudioPestana() {
     val modo = AjustesAudio.modoAudio
     // Lo detectado de Android (del caché del detector; se vuelve a leer al cambiar de dispositivo)
     var mezcladorHz by remember { mutableStateOf<Int?>(null) }
+    val contexto = LocalContext.current
+    val perfil = remember { PerfilesAudio.delDispositivo(contexto) }
+    // Formato de la salida actual y su nombre («Audífonos USB · FiiO KA3»)
+    var formato by remember { mutableStateOf(formatoDelHardware(null, null, perfil)) }
+    var salida by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         while (true) {
-            mezcladorHz = PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.mezcladorHz
+            PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion").let { d ->
+                mezcladorHz = d?.mezcladorHz
+                if (d != null) formato = DetectorSalida.formatoDe(d)
+                salida = d?.takeIf { it.tipoDispositivo != null }?.let { nombreDeSalida(it.tipoDispositivo, DetectorSalida.nombreMostrado(it)) }
+            }
             delay(1_000)
         }
     }
-    val contexto = LocalContext.current
-    val perfil = remember { PerfilesAudio.delDispositivo(contexto) }
-    val mezclador16 = perfil?.mezcladorDe16Bits == true
+    val leido = formato.formato.takeIf { formato.origen == OrigenFormato.FLUJO || formato.origen == OrigenFormato.SONDEO }
     val cadena = RutaSalidaActual.cadena
 
     SeccionDeFilas("Modo de salida") {
@@ -68,7 +75,14 @@ fun AjustesAudioPestana() {
                 textoResumenCadena(modo, cadena) ?: "Reproduce una canción para ver la cadena real"
             )
         }
-        fila("panel") { PanelCoreSalida(panelSalida(cadena, mezcladorHz, mezclador16, RutaSalidaActual.dispositivo)) }
+        fila("panel") { PanelCoreSalida(panelSalida(cadena, mezcladorHz, formato.bits16, RutaSalidaActual.dispositivo, leido)) }
+        fila("perfil_salida") {
+            FilaAjuste(
+                "Perfil de la salida",
+                textoPerfilSalida(salida ?: "Salida actual", formato) +
+                    (quienBajaLosBits(cadena?.formatoEntregado, formato)?.let { "\nBaja los bits: $it" } ?: "")
+            )
+        }
     }
 
     if (!MotorNepantla.disponible || modo == ModoAudio.AUTOMATICO) return
@@ -191,7 +205,7 @@ fun AjustesAudioPestana() {
     val hz = AjustesAudio.frecuenciaSalida
     SeccionDeFilas("Salida · Avanzado") {
         fila("bits") {
-            FilaControl("Bits del motor", detalleBits(bits, perfil)) {
+            FilaControl("Bits del motor", detalleBits(bits, perfil, formato)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BitsSalida.entries.forEach { b ->
                         FilterChip(

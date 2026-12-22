@@ -50,6 +50,43 @@ fun formatoDelHardware(aprendido: PerfilSalida?, sondeo: String?, telefono: Perf
     else -> FormatoHardware(null, OrigenFormato.SIN_DATO)
 }
 
+// «16 bits», «24 bits», «32 float»
+fun textoFormatoHardware(clave: String?): String? = when (clave) {
+    // AAudio no distingue el entero de 24 empacado del de 24 en 32
+    "ENTERO_24_O_8_24" -> "24 bits"
+    else -> textoFormatoCorto(clave)
+}
+
+// Quién baja los bits de la pista, según lo que Core entrega (formato_entregado) y lo que usa la salida.
+// null = no se sabe
+fun quienBajaLosBits(entregado: String?, hardware: FormatoHardware): String? {
+    val salida = textoFormatoHardware(hardware.formato) ?: return null
+    return when {
+        entregado == null -> null
+        hardware.bits16 && entregado == "ENTERO_16" -> "Core, a 16 bits: con dither, o exacto si la pista ya es de 16 y no se procesa"
+        hardware.bits16 -> "Android, a 16 bits y sin dither"
+        salida == "24 bits" && entregado in setOf("ENTERO_32", "FLOTANTE_32") -> "Android, a 24 bits"
+        else -> "Nadie: la salida es de $salida"
+    }
+}
+
+// «Altavoz · 16 bits, leído del flujo que suena»
+fun textoPerfilSalida(nombre: String, f: FormatoHardware): String =
+    "$nombre · " + (textoFormatoHardware(f.formato)?.let { "$it, ${f.origen.texto}" } ?: "formato desconocido: ${f.origen.texto}")
+
+// Para el panel de diagnóstico y los informes
+fun jsonPerfilSalida(d: DetectorSalida.Deteccion?, aprendido: PerfilSalida?, entregado: String?): JSONObject = JSONObject().apply {
+    val f = d?.let { formatoDelHardware(aprendido, it.formatoSondeo, it.perfil) }
+    fun poner(clave: String, valor: Any?) = put(clave, valor ?: JSONObject.NULL)
+    poner("salida", d?.takeIf { it.tipoDispositivo != null }?.let { nombreDeSalida(it.tipoDispositivo, DetectorSalida.nombreMostrado(it)) })
+    poner("formato", f?.formato)
+    poner("origen", f?.origen?.texto)
+    poner("formato_flujo", aprendido?.formato)
+    poner("formato_sondeo", d?.formatoSondeo)
+    poner("formato_entregado", entregado)
+    poner("baja_los_bits", f?.let { quienBajaLosBits(entregado, it) })
+}
+
 // ---------- Perfil por salida ----------
 //
 // El sondeo va sin baja latencia y puede pasar por otro mezclador que el flujo que suena. Por cada salida
@@ -166,6 +203,12 @@ object PerfilesSalida {
     }
 
     fun de(d: DetectorSalida.Deteccion): PerfilSalida? = libreta?.de(d.tipoDispositivo, DetectorSalida.nombreMostrado(d))
+
+    // Lo de la salida detectada ahora; `entregado`: lo que AAudio aceptó de Core (null = nada suena)
+    fun aJson(entregado: String?): JSONObject {
+        val d = PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")
+        return jsonPerfilSalida(d, d?.let(::de), entregado)
+    }
 
     fun aprender(d: DetectorSalida.Deteccion, flujo: LecturaHardware?): PerfilSalida? =
         libreta?.aprender(d, flujo, System.currentTimeMillis())

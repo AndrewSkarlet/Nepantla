@@ -142,14 +142,15 @@ data class PanelSalida(val filas: List<FilaPanel>, val avisos: List<String>)
 /**
  * Izquierda: lo que entrega Nepantla Core (lo aceptó AAudio: verificado). Derecha: lo que reporta
  * Android de su salida. La frecuencia del mezclador la reporta Android (propiedad y sondeo de
- * AAudio), pero el hilo real no se puede leer sin Shizuku o root: «detectado». El formato del
- * mezclador solo se conoce si el teléfono tiene un perfil medido con la Sonda
- * (assets/perfiles_audio.json, ver PerfilesAudio); si no, no se inventa.
+ * AAudio), pero el hilo real no se puede leer sin Shizuku o root: «detectado». El formato se lee
+ * desde Android 14 (`leido`, 0.26.0) o sale del perfil medido del teléfono (assets/perfiles_audio.json,
+ * ver PerfilesAudio); si no, no se inventa.
  */
-fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, dispositivo: String?): PanelSalida {
+fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, dispositivo: String?, leido: String? = null): PanelSalida {
     val formatoCore = textoFormatoCorto(c?.formatoEntregado)?.let { ValorPanel(it) }
     val hzCore = c?.frecuenciaEntregada?.takeIf { it > 0 }
-    val formatoMezclador = if (mezclador16) ValorPanel("16 bits (perfil medido)", detectado = true)
+    val formatoMezclador = if (leido != null) ValorPanel(textoFormatoHardware(leido) ?: leido, detectado = true)
+    else if (mezclador16) ValorPanel("16 bits (perfil medido)", detectado = true)
     else ValorPanel("No se puede leer sin Shizuku o root")
     val filas = listOf(
         FilaPanel("Formato", formatoCore, formatoMezclador),
@@ -179,7 +180,7 @@ fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, disposi
 // Solo cambian algo en Avanzado. Lo que el motor no hace todavía se ve como «Próximamente».
 
 enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val detalle: String) {
-    AUTOMATICO("Automático", detalle = "El formato del mezclador: el del perfil medido del teléfono; sin perfil, float"),
+    AUTOMATICO("Automático", detalle = "El de la salida: 16 bits con dither si trabaja a 16; si no, float"),
     PISTA("Seguir pista", detalle = "16 bits para archivos de 16; 32 bits para 24 y 32; float para float, DSD y MP3/AAC/Opus. Si cambia entre canciones, la salida se reabre (sin gapless)"),
     B16("16 bits", detalle = "Entero de 16 bits con dither TPDF (exacto, sin dither, para archivos de 16 bits sin procesar)"),
     B24("24 bits", detalle = "Entero de 24 bits, sin dither (exacto para archivos de 16 y 24 bits sin procesar). Desde Android 12; antes, Core entrega 32 float"),
@@ -191,9 +192,13 @@ enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val de
     }
 }
 
-// El detalle de los bits elegidos. «Automático» depende del perfil que aplique a este teléfono.
-fun detalleBits(bits: BitsSalida, perfil: PerfilAudio?): String = when {
+// El detalle de los bits elegidos. «Automático» depende de lo leído de la salida (0.26.0) y, si Android no
+// lo dice, del perfil que aplique a este teléfono.
+fun detalleBits(bits: BitsSalida, perfil: PerfilAudio?, salida: FormatoHardware? = null): String = when {
     bits != BitsSalida.AUTOMATICO -> bits.detalle
+    salida?.origen == OrigenFormato.FLUJO || salida?.origen == OrigenFormato.SONDEO ->
+        if (salida.bits16) "16 bits con dither: la salida es de 16 bits (${salida.origen.texto})"
+        else "32 float: la salida es de ${textoFormatoHardware(salida.formato)} (${salida.origen.texto})"
     perfil?.mezcladorDe16Bits == true -> "El formato del mezclador: 16 bits con dither (perfil medido: ${perfil.nombre})"
     perfil?.mezcladorBits != null -> "El formato del mezclador: ${perfil.mezcladorBits} bits (perfil medido: ${perfil.nombre}); Core entrega float"
     else -> "El formato del mezclador: float (sin perfil medido para este teléfono)"

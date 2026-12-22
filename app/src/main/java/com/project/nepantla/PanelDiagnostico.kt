@@ -158,6 +158,8 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                     nota = "Lo que Android entrega al controlador de audio del dispositivo; lo que recibe el DAC no se puede leer. Desde Android 14.")
                 BloqueDiagnostico("Hardware (sondeo)", filasHardware(i.optJSONObject("hardware_sondeo")),
                     nota = "Un flujo aparte que se abre al cambiar de dispositivo, sin baja latencia: puede ir por otro mezclador.")
+                BloqueDiagnostico("Perfil de la salida", filasPerfilSalida(i.optJSONObject("perfil_salida")),
+                    nota = "Si el flujo y el sondeo no coinciden manda el flujo, desde la siguiente vez que se abre la salida.")
                 val tr = i.optJSONObject("transiciones")
                 BloqueDiagnostico("Transición entre pistas", listOf(
                     "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
@@ -188,6 +190,17 @@ internal fun filasHardware(h: JSONObject?): List<Pair<String, String>> = listOf(
     "Canales" to texto(h, "canales"),
     "Rendimiento del flujo" to texto(h, "modo_rendimiento"),
     "Dispositivo" to texto(h, "dispositivo")
+)
+
+// Con qué formato se trata la salida, de dónde se sabe y quién baja los bits (sección «perfil_salida»)
+internal fun filasPerfilSalida(p: JSONObject?): List<Pair<String, String>> = listOf(
+    "Salida" to texto(p, "salida"),
+    "Formato" to texto(p, "formato"),
+    "De dónde se sabe" to texto(p, "origen"),
+    "Aprendido del flujo" to texto(p, "formato_flujo"),
+    "Sondeo" to texto(p, "formato_sondeo"),
+    "Core entrega" to texto(p, "formato_entregado"),
+    "Baja los bits" to texto(p, "baja_los_bits")
 )
 
 // Cómo se pasó a la pista que suena (sección «transiciones» de la instantánea); null = no hubo o no se sabe
