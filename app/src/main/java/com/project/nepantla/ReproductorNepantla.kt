@@ -579,10 +579,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val el = tokens[token] ?: return
         val i = lista.indexOf(el)
         if (i < 0) return
-        DiagnosticoReproduccion.marcarTransicionInterna(
-            if (el === anterior) "REPETICION_GAPLESS" else "TRANSICION_DEL_MOTOR",
-            if (el === anterior) "REPETICION_AUTOMATICA" else "CAMBIO_PISTA_AUTOMATICO"
-        )
+        // Tras «siguiente» o «anterior» con crossfade la interfaz ya estaba en ella: no hay cambio que
+        // explicar. La marca se quedaba puesta y la búsqueda o el salto que hiciera la persona en el
+        // siguiente segundo y medio salía como automático
+        marcaDelMotor(cambiaDeIndice = i != indice, esLaMisma = el === anterior)
+            ?.let { (motivo, codigo) -> DiagnosticoReproduccion.marcarTransicionInterna(motivo, codigo) }
         indice = i
         terminado = false
         registrarEqAplicado(token, "FRONTERA")
@@ -1477,6 +1478,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
 // La duración que da el motor manda; sin ella (o con 0: el archivo no la dice) se queda la de Android
 internal fun duracionConocida(actual: Long, motor: Long?): Long = if (motor != null && motor > 0) motor else actual
+
+// El motor pasó solo a otra pista: motivo y código del cambio que va a ver Media3. null = no va a ver
+// ninguno (la interfaz ya estaba en ella)
+internal fun marcaDelMotor(cambiaDeIndice: Boolean, esLaMisma: Boolean): Pair<String, String>? = when {
+    esLaMisma -> "REPETICION_GAPLESS" to "REPETICION_AUTOMATICA"
+    cambiaDeIndice -> "TRANSICION_DEL_MOTOR" to "CAMBIO_PISTA_AUTOMATICO"
+    else -> null
+}
 
 // ¿La orden de Media3 es «anterior»? (la app, la notificación, los audífonos)
 internal fun esOrdenAnterior(seekCommand: Int): Boolean =

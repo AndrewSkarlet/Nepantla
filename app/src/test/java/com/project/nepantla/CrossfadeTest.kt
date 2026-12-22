@@ -57,6 +57,18 @@ class CrossfadeTest {
         assertEquals(4_000, JSONObject(peticionConCrossfade("", 4_000)).getInt("crossfade_ms"))
     }
 
+    // Informe del Motorola: las búsquedas hechas justo después de «siguiente» salían como automáticas
+    @Test
+    fun buscarDespuesDeSaltarEsDelUsuario() {
+        assertEquals("la interfaz ya estaba en ella: nada que marcar", null, marcaDelMotor(cambiaDeIndice = false, esLaMisma = false))
+        val marca = marcaDelMotor(cambiaDeIndice = false, esLaMisma = false)?.let { (m, c) -> TransicionInterna(m, c, OrigenDiag.AUTOMATICO) }
+        assertEquals(Atribucion("SEEK_USUARIO", OrigenDiag.USUARIO, "USUARIO"), AtribucionEventos.busqueda(1, true, marca))
+        assertEquals("y el salto que sigue, también", Atribucion("CAMBIO_PISTA_USUARIO", OrigenDiag.USUARIO, "SALTO_PEDIDO"), AtribucionEventos.cambioDePista(2, marca))
+        // Lo que hace el motor solo sigue marcándose
+        assertEquals("TRANSICION_DEL_MOTOR" to "CAMBIO_PISTA_AUTOMATICO", marcaDelMotor(cambiaDeIndice = true, esLaMisma = false))
+        assertEquals("REPETICION_GAPLESS" to "REPETICION_AUTOMATICA", marcaDelMotor(cambiaDeIndice = false, esLaMisma = true))
+    }
+
     @Test
     fun mientrasSeEsperaElSalto() {
         fun paso(oida: Long = 3, estado: String? = "REPRODUCIENDO", error: Boolean = false, sinSalida: Boolean = false, ms: Long = 200) =
