@@ -18,6 +18,7 @@ principal se revisó en `a0fded4` (5 de diciembre de 2026). Revisado el 22 de di
 | 10 | CAF cortado | [`3c1a747`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/3c1a7473af9a0dbfb4c9424f2e83a3cf1e2c523c) | `374cf45` |
 | 11 | FLAC en Ogg cortado | [`d1c2c9c`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/d1c2c9c77d4f5350e4e4895a518b155060f8ecb0) | `374cf45` |
 | 12 | MKA y WebM cortados | [`c91a3e5`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/c91a3e589e755b1f7b3a5143a42388aa79cfb52e) | `374cf45` |
+| 13 | MP4 por fragmentos: retardo del codificador | [`71ee8f9`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d) | 0.24.0 #12 |
 
 Todos están en uso.
 
@@ -25,7 +26,7 @@ Todos están en uso.
 rama `nepantla/0.6.1`, que sale del commit de `v0.6.1`, en ese orden. El `main` del fork no se toca. **La etiqueta `v0.6.1`
 todavía no está en el fork**: no se pudo subir desde la sesión. No afecta a la compilación, que usa los hashes.
 `motor/Cargo.toml` los fija por hash en `[patch.crates-io]`, con dos líneas (`symphonia` y `symphonia-core`) que llevan siempre
-el mismo `rev`: hoy `c91a3e589e755b1f7b3a5143a42388aa79cfb52e`.
+el mismo `rev`: hoy `71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d`.
 
 **Licencia.** Symphonia es MPL-2.0, y los archivos que cambian los parches siguen bajo ella: su código tiene que estar disponible
 para quien reciba la app. Por eso el fork es público.
@@ -277,6 +278,18 @@ silencio generado, sin música, y pesan 330 KB o menos.
   Sin los parches, los cuatro dan `NO ABRE`. Con ellos suenan hasta el corte y terminan como `ArchivoIncompleto`.
 - **Prueba.** `cortado_suena_hasta_donde_llega_y_avisa`: 12 archivos cortados al 30, 60 y 95 %. Falla sin los parches.
 - **Commits en el fork.** AIFF [`5d9ce6b`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/5d9ce6b5a7aa6a92149af99afd43ebbc86d2415e), CAF [`3c1a747`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/3c1a7473af9a0dbfb4c9424f2e83a3cf1e2c523c), FLAC en Ogg [`d1c2c9c`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/d1c2c9c77d4f5350e4e4895a518b155060f8ecb0), MKA y WebM [`c91a3e5`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/c91a3e589e755b1f7b3a5143a42388aa79cfb52e).
+
+## 13. MP4 por fragmentos: retardo del codificador
+
+- **Fallo y efecto.** Un M4A por fragmentos (descargas por partes, DASH) lleva la duración en 0, y el parche 7 solo miraba la lista de
+  edición si el retardo era menor que la duración: el retardo del codificador (1024 frames, 23 ms) quedaba al principio.
+- **Versiones.** Las del parche 7: es el mismo código.
+- **Dónde.** `symphonia-format-isomp4/src/demuxer.rs`, `TrackState::make`.
+- **Reproducir.** `fragmentado_con_retardo.m4a` (en `motor/pruebas/formatos`): daba 46 080 frames, 1024 de ellos antes del principio.
+- **Qué cambia.** Con la duración en 0, el retardo de la lista sale como `delay`. El relleno no: sin duración no se sabe dónde empieza.
+- **Límite.** Si el archivo no trae lista de edición ni `iTunSMPB` (`fragmentado.m4a`), nada dice cuál es el retardo y no se inventa.
+- **Prueba.** `m4a_fragmentado_sin_el_retardo_del_codificador`. Falla sin el parche.
+- **Commit en el fork.** [`71ee8f9`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d).
 
 ---
 

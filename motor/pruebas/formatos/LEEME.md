@@ -50,3 +50,6 @@
   en FLAC dentro de Ogg. Con ruido las páginas son de casi 64 KB, que es lo que hacía fallar un archivo cortado.
 - `aac_con_cues.mka`, `aac_sin_cues.mka` (0.24.0): `aac_lc.m4a` en Matroska sin recodificar, con índice (`ffmpeg -i ENTRADA -c copy
   SALIDA`) y sin él (escrito a una tubería: `ffmpeg -i ENTRADA -c copy -f matroska - > SALIDA`).
+- `fragmentado_con_retardo.m4a` (0.24.0): `aac_lc.m4a` por fragmentos sin recodificar, con el retardo del codificador en su
+  lista de edición (`ffmpeg -i ENTRADA -c copy -movflags frag_keyframe+delay_moov -frag_duration 500000 SALIDA`).
+  `fragmentado.m4a` no lo declara.

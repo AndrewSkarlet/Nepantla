@@ -401,9 +401,11 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
     // iTunes lo dice en su propia etiqueta; los demás, en la lista de edición (parche de Symphonia)
     let recorte_mp4 = (contenedor == "isomp4" && p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC)
         .then(|| itunsmpb(&etiquetas).or(elegida.delay.map(|d| (d, elegida.padding.unwrap_or(0))))).flatten()
-        .filter(|(d, r)| *d <= RETARDO_AAC_MAX && duracion_frames.is_some_and(|n| n > *d as u64 + *r as u64));
+        .filter(|(d, r)| *d <= RETARDO_AAC_MAX && duracion_frames.is_none_or(|n| n > *d as u64 + *r as u64))
+        // Por fragmentos no dice cuánto dura: el retardo se quita igual, y el relleno no se sabe dónde empieza
+        .map(|(d, r)| (d, duracion_frames.map(|_| r)));
     let (retardo_codificador, relleno_codificador) = match (contenedor, retardo_opus, recorte_mp4) {
-        ("isomp4", _, r) => (r.map(|r| r.0), r.map(|r| r.1)),
+        ("isomp4", _, r) => (r.map(|r| r.0), r.and_then(|r| r.1)),
         ("matroska", Some(r), _) => (Some(r as u32), elegida.padding),
         _ => (elegida.delay, elegida.padding),
     };
@@ -411,7 +413,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
         "ogg" => retardo_opus.unwrap_or(empieza_en),
         _ => recorte_mp4.map_or(empieza_en, |r| r.0 as u64),
     };
-    let largo = recorte_mp4.zip(duracion_frames).map(|((d, r), n)| n - d as u64 - r as u64);
+    let largo = recorte_mp4.zip(duracion_frames).map(|((d, r), n)| n - d as u64 - r.unwrap_or(0) as u64);
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,

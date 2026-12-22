@@ -1736,3 +1736,28 @@ fn buscar_un_ms_enorme_no_desborda() {
         assert_eq!((&c.fin, c.frames() <= 1), (&FinNormal, true), "dsf a {ms}: {} frames", c.frames());
     }
 }
+
+/// Un M4A por fragmentos no dice cuánto dura, pero su lista de edición trae el retardo del codificador:
+/// también se quita (parche 13 de Symphonia). Antes empezaba con 1024 frames de más
+#[test]
+fn m4a_fragmentado_sin_el_retardo_del_codificador() {
+    let normal = correr(&mut abrir("aac_lc.m4a"), SIN_BUSQUEDA);
+    let mut a = abrir("fragmentado_con_retardo.m4a");
+    assert_eq!((a.retardo_codificador, a.relleno_codificador, a.info.duracion_frames, a.frames_totales()), (Some(1024), None, None, None));
+    let partes = correr(&mut a, SIN_BUSQUEDA);
+    assert_eq!(partes.fin, decodificador::FinDecodificacion::FinNormal);
+    // El relleno del final no se sabe: como mucho un paquete de más
+    assert!((normal.frames()..=normal.frames() + 1024).contains(&partes.frames()), "{} frames", partes.frames());
+    assert!(partes.salida[..normal.salida.len()] == normal.salida[..], "no es el mismo audio desde el principio");
+    // Al buscar, en el mismo sitio
+    for ms in [0, 100, 500] {
+        let (n, p) = (correr(&mut abrir("aac_lc.m4a"), ms), correr(&mut abrir("fragmentado_con_retardo.m4a"), ms));
+        assert_eq!(p.frames() - n.frames(), partes.frames() - normal.frames(), "a {ms} ms");
+        // (el decodificador rellena algunas bandas con ruido propio, que tras buscar es otro)
+        let peor = n.salida.iter().zip(&p.salida).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+        assert!(peor < 1e-3, "a {ms} ms: difiere en {peor}");
+    }
+    // Si el archivo no declara el retardo no se inventa: se entrega todo
+    let sin = abrir("fragmentado.m4a");
+    assert_eq!((sin.retardo_codificador, sin.origen), (None, 0));
+}
