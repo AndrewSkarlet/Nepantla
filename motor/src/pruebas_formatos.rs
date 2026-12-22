@@ -871,6 +871,8 @@ struct Corrida {
     ms: Option<u64>,
     fin: decodificador::FinDecodificacion,
     avisos: Vec<(&'static str, String)>,
+    posicion: u64,
+    danados: u64,
 }
 
 impl Corrida {
@@ -894,7 +896,7 @@ fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
         }
         true
     }, |c, _, t| avisos.push((c, t)));
-    Corrida { salida, canales, ms: ms_busqueda, fin, avisos }
+    Corrida { salida, canales, ms: ms_busqueda, fin, avisos, posicion: a.posicion, danados: m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed) }
 }
 
 fn bytes_de(nombre: &str) -> Vec<u8> {
@@ -1026,5 +1028,92 @@ fn flac_con_etiquetas_al_final_entrega_todo() {
             let c = correr(&mut abrir_bytes(bytes, "flac"), 9_950);
             assert_eq!((c.frames(), &c.fin), (2_205, &FinNormal), "{nombre}: tras buscar");
         }
+    }
+}
+
+/// 200 bytes dañados a la mitad de un FLAC: se avisa con lo que se perdió, ese tramo va en silencio y
+/// lo demás suena en su sitio, idéntico. Antes el bloque desaparecía sin aviso, lo que seguía se
+/// adelantaba y el final parecía un archivo incompleto
+#[test]
+fn flac_con_un_bloque_danado_avisa_y_conserva_la_posicion() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let flac = bytes_de("flac10s.flac");
+    let limpio = correr(&mut abrir_bytes(flac.clone(), "flac"), SIN_BUSQUEDA);
+    assert_eq!((limpio.danados, limpio.avisos_de("PAQUETE_DANADO").len()), (0, 0), "sano: sin avisos");
+    let mut danado = flac;
+    let mitad = danado.len() / 2;
+    danado[mitad..mitad + 200].iter_mut().for_each(|b| *b ^= 0x5a);
+
+    let c = correr(&mut abrir_bytes(danado.clone(), "flac"), SIN_BUSQUEDA);
+    let avisos = c.avisos_de("PAQUETE_DANADO");
+    assert_eq!((avisos.len(), c.danados), (1, 1), "{avisos:?}");
+    assert!(avisos[0].contains("se perdieron 105 ms"), "un bloque de 4608 frames: {}", avisos[0]);
+    assert_eq!((c.frames(), c.posicion, &c.fin), (441_000, 441_000, &FinNormal));
+    let distintas: Vec<usize> = (0..441_000).filter(|i| c.salida[i * 2..i * 2 + 2] != limpio.salida[i * 2..i * 2 + 2]).collect();
+    let (desde, hasta) = (distintas[0], distintas[distintas.len() - 1]);
+    assert!(hasta - desde < 4_608, "solo cambia el bloque dañado: {desde}..{hasta}");
+    let bloque = desde / 4_608 * 4_608;
+    assert!(c.salida[bloque * 2..(bloque + 4_608) * 2].iter().all(|x| *x == 0.0), "va en silencio");
+
+    // Buscar antes del daño, dentro de él y después: desde lo pedido, sin correrse
+    for frame in [bloque - 10_000, bloque + 2_000, bloque + 20_000] {
+        let ms = frame as u64 * 1000 / 44_100;
+        let f = ms as usize * 44_100 / 1000;
+        let b = correr(&mut abrir_bytes(danado.clone(), "flac"), ms);
+        assert_eq!((b.frames(), &b.fin), (441_000 - f, &FinNormal), "a {ms} ms");
+        assert!(b.salida[..] == c.salida[f * 2..], "a {ms} ms: lo mismo que sin buscar");
+    }
+
+    // La predecodificación (la pista preparada para el gapless) puede parar en medio del hueco
+    let mut a = abrir_bytes(danado, "flac");
+    decodificador::predecodificar(&mut a, bloque as u64 + 1, &AtomicBool::new(false), || true);
+    let p = correr(&mut a, SIN_BUSQUEDA);
+    assert!(p.salida == c.salida, "con el primer tramo predecodificado, lo mismo");
+}
+
+/// Los archivos sanos no dan avisos de datos dañados, en todos los contenedores y tras buscar
+#[test]
+fn los_archivos_sanos_no_avisan_de_danos() {
+    for nombre in ["flac10s.flac", "flac24.flac", "cinco1.flac", "flac48.mka", "pcm44.mka", "pcm44_paquetes1024.mka", "alac16.m4a", "alac24.m4a",
+        "aac_lc.m4a", "aac_lc.aac", "aiff16.aiff", "fuente16.wav", "vorbis.ogg", "vorbis6s.ogg", "cinco1.ogg", "opus.opus", "opus.mka", "corto.mp3"] {
+        for ms in [SIN_BUSQUEDA, 100, 500] {
+            let c = correr(&mut abrir(nombre), ms);
+            assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "{nombre} a {ms}: {:?}", c.avisos);
+        }
+    }
+}
+
+/// Un FLAC recortado sin recodificar (ffmpeg -c copy) conserva la numeración del original: su
+/// primer bloque no está en 0. No es un hueco: ni al empezar ni al buscar se rellena con silencio
+#[test]
+fn flac_recortado_con_la_numeracion_del_original_no_es_un_hueco() {
+    let flac = bytes_de("flac10s.flac");
+    // La cabecera (hasta el último bloque de metadatos) y los frames desde el 30 (3.1 s)
+    let mut inicio = 4;
+    loop {
+        let ultimo = flac[inicio] & 0x80 != 0;
+        inicio += 4 + u32::from_be_bytes([0, flac[inicio + 1], flac[inicio + 2], flac[inicio + 3]]) as usize;
+        if ultimo {
+            break;
+        }
+    }
+    // Bloque fijo, 44.1 kHz: sincronía ff f8, y el número del frame en el quinto byte
+    let frame_30 = (inicio..flac.len() - 5).find(|&i| flac[i..i + 2] == [0xff, 0xf8] && flac[i + 4] == 30).unwrap();
+    let recortado = [&flac[..inicio], &flac[frame_30..]].concat();
+    let quedan = 441_000 - 30 * 4_608;
+    for ms in [SIN_BUSQUEDA, 1_000] {
+        let c = correr(&mut abrir_bytes(recortado.clone(), "flac"), ms);
+        assert_eq!((c.frames(), c.danados), (quedan, 0), "a {ms}: {:?}", c.avisos);
+        assert!(c.salida[..4_608 * 2].iter().any(|x| *x != 0.0), "a {ms}: suena desde el principio");
+    }
+}
+
+/// Buscar en un MKA con índice, a cualquier punto: el salto de marcas entre grupos no son datos
+/// dañados, y no se mete silencio
+#[test]
+fn buscar_en_matroska_con_indice_no_inventa_huecos() {
+    for ms in (0..12_000).step_by(500) {
+        let c = correr(&mut abrir("flac12s.mka"), ms);
+        assert_eq!((c.danados, c.avisos_de("PAQUETE_DANADO").len()), (0, 0), "a {ms}: {:?}", c.avisos);
     }
 }

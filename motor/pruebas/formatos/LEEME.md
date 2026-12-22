@@ -27,7 +27,8 @@
   (`libmp3lame`). La prueba de portadas le pone delante un ID3v2 con un APIC del tamaño que necesita.
 - `flac10s.flac`, `vorbis6s.ogg` (0.21.0): 440 Hz izquierda y 660 Hz derecha a 44,1 kHz con ffmpeg (`sine` +
   `amerge`), 10 s con `volume=0.05` (441 000 frames, 16 bits) y 6 s con `volume=0.5` (`libvorbis -q:a 0`).
-  Las pruebas les agregan etiquetas al final, los dañan o los cortan en memoria.
+  Las pruebas les agregan etiquetas al final, los dañan o los cortan en memoria. `flac12s.mka`: la misma
+  señal en FLAC durante 12 s, en Matroska con índice (tres grupos).
 - `flac24.flac` (0,2 s de `fuente24.wav`), `alac16.caf` y `opus.mka` (0.21.0): FLAC de 24 bits, ALAC en CAF
   (que declara 0 bits) y Opus en Matroska con `BitDepth` 16, hechos con ffmpeg, para el formato de
   muestra que dice el motor.
