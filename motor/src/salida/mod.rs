@@ -10,6 +10,7 @@ use ringbuf::traits::{Consumer, Observer};
 use ringbuf::HeapCons;
 use serde::Serialize;
 
+use crate::contratos::InfoHardware;
 #[cfg(target_os = "android")]
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
@@ -412,21 +413,57 @@ pub fn abrir(
 /// pide al detectar) y no en cada canción. Cada sondeo abre un flujo que nunca arranca.
 static MEZCLADOR_EN_CACHE: std::sync::Mutex<Option<Sondeo>> = std::sync::Mutex::new(None);
 
-/// Resultado de un sondeo: frecuencia y el uso / contenido con que quedó el flujo
+/// 0.25.0: lo que devuelven AAudioStream_getHardware*, tal cual. None = este Android no la tiene.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Hardware {
+    pub frecuencia: Option<i32>,
+    pub formato: Option<i32>,
+    pub canales: Option<i32>,
+}
+
+impl Hardware {
+    /// `leer` llama a la función de AAudio con ese nombre, si existe
+    pub fn leer(leer: impl Fn(&std::ffi::CStr) -> Option<i32>) -> Self {
+        Self {
+            frecuencia: leer(c"AAudioStream_getHardwareSampleRate"),
+            formato: leer(c"AAudioStream_getHardwareFormat"),
+            canales: leer(c"AAudioStream_getHardwareChannelCount"),
+        }
+    }
+
+    /// Para mostrar: 0 o un error de AAudio no son un dato
+    pub fn info(&self) -> InfoHardware {
+        let positivo = |v: Option<i32>| v.and_then(|v| u32::try_from(v).ok()).filter(|v| *v > 0);
+        InfoHardware {
+            frecuencia: positivo(self.frecuencia),
+            formato: self.formato.and_then(codigos::texto_formato_hardware),
+            canales: positivo(self.canales),
+        }
+    }
+}
+
+/// Resultado de un sondeo: frecuencia y con qué quedó el flujo
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sondeo {
     pub frecuencia: u32,
     pub uso: Option<i32>,
     pub contenido: Option<i32>,
+    /// El sondeo va sin baja latencia: Android puede mandarlo por otro mezclador que al flujo que suena
+    pub rendimiento: i32,
+    pub dispositivo_id: i32,
+    pub hardware: Hardware,
 }
 
 impl Sondeo {
-    /// Para la bitácora: confirma que el sondeo también fue MEDIA / MÚSICA
+    /// Para la bitácora (confirma que el sondeo también fue MEDIA / MÚSICA) y el diagnóstico
     pub fn a_json(&self) -> serde_json::Value {
         serde_json::json!({
             "frecuencia": self.frecuencia,
             "uso": self.uso.map(codigos::texto_uso),
             "contenido": self.contenido.map(codigos::texto_contenido),
+            "modo_rendimiento": codigos::texto_rendimiento(self.rendimiento),
+            "dispositivo_id": self.dispositivo_id,
+            "hardware": self.hardware.info(),
         })
     }
 }
@@ -463,6 +500,44 @@ mod pruebas {
     use super::*;
     use ringbuf::traits::{Producer, Split};
     use ringbuf::HeapRb;
+
+    /// 0.25.0: Android 14 da los tres; en uno anterior dlsym no los encuentra y no hay dato
+    #[test]
+    fn lo_que_usa_el_hardware() {
+        let h = Hardware::leer(|n| match n.to_str().unwrap() {
+            "AAudioStream_getHardwareSampleRate" => Some(48_000),
+            "AAudioStream_getHardwareFormat" => Some(codigos::FORMATO_I16),
+            "AAudioStream_getHardwareChannelCount" => Some(2),
+            otra => panic!("{otra} no es de AAudio"),
+        });
+        assert_eq!(h.info(), InfoHardware { frecuencia: Some(48_000), formato: Some("ENTERO_16".into()), canales: Some(2) });
+
+        let antes_del_14 = Hardware::leer(|_| None);
+        assert_eq!(serde_json::to_value(antes_del_14.info()).unwrap(),
+            serde_json::json!({"frecuencia": null, "formato": null, "canales": null}));
+        // 0 (sin especificar) o un código de error tampoco se muestran como dato
+        let raro = |v| Hardware { frecuencia: Some(v), formato: Some(0), canales: Some(v) }.info();
+        assert_eq!(raro(0), InfoHardware::default());
+        assert_eq!(raro(-899), InfoHardware::default());
+        // AAudio contesta I24 también si el hardware usa 8.24, y −1 si no conoce el formato
+        let formato = |f| Hardware { formato: Some(f), ..Default::default() }.info().formato.unwrap();
+        assert_eq!(formato(codigos::FORMATO_I24), "ENTERO_24_O_8_24");
+        assert_eq!(formato(codigos::FORMATO_I32), "ENTERO_32");
+        assert_eq!(formato(-1), "NO_RECONOCIDO_POR_AAUDIO");
+    }
+
+    /// 0.25.0: el sondeo dice también con qué modo y por qué dispositivo leyó el hardware
+    #[test]
+    fn el_sondeo_lleva_el_hardware() {
+        let s = Sondeo {
+            frecuencia: 48_000, uso: Some(1), contenido: Some(2), rendimiento: codigos::RENDIMIENTO_NINGUNO, dispositivo_id: 22,
+            hardware: Hardware { frecuencia: Some(96_000), formato: Some(4), canales: Some(2) },
+        };
+        assert_eq!(s.a_json(), serde_json::json!({
+            "frecuencia": 48_000, "uso": "MEDIA", "contenido": "MUSICA", "modo_rendimiento": "NINGUNO", "dispositivo_id": 22,
+            "hardware": {"frecuencia": 96_000, "formato": "ENTERO_32", "canales": 2},
+        }));
+    }
 
     /// 0.19.0 #12: un pánico en el cuerpo del callback no cruza a AAudio; el búfer queda en
     /// silencio aunque el cuerpo ya hubiera escrito una parte, y se avisa para marcar el fallo

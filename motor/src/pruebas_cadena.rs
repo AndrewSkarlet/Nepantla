@@ -216,6 +216,7 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
             formato_solicitado: Some(crate::salida::codigos::texto_formato(p.formato)),
             formato_aceptado: Some(crate::salida::codigos::texto_formato(p.formato)),
             modo_compartido: Some("COMPARTIDO".into()),
+            hardware: crate::contratos::InfoHardware { frecuencia: Some(48_000), formato: Some("ENTERO_16".into()), canales: Some(2) },
             ..Default::default()
         };
         let flujo = FlujoSimulado { parar, hilo: Some(hilo), pausada, fallar_reanudar: fallar_reanudar.clone(), reg: reg.clone(), indice };
@@ -2150,6 +2151,28 @@ fn cambios_de_perfil_seguidos_con_senal_fuerte_no_saturan() {
     assert!(pico_previo <= 0.0, "pico antes del limitador {pico_previo:+.2} dBFS: {r}");
     assert_eq!(s.metricas.muestras_limitadas.load(Relaxed), 0);
     assert!(!codigos(&s).contains(&"MUESTRAS_SATURADAS"));
+}
+
+// ---------- Lo que usa el hardware (0.25.0) ----------
+
+/// Va aparte de lo pedido y lo aceptado, en la foto y en el informe, y no cambia la salida: la pista
+/// sigue saliendo a los 44.1 kHz y en los 32 bits del plan aunque el hardware vaya a 48 y a 16
+#[test]
+fn la_foto_y_el_informe_dicen_lo_que_usa_el_hardware() {
+    let a = wav(44_100, 30_000, 7, None);
+    let s = sin_remuestreo();
+    let (reg, h) = arrancar(&s, fuente(1, a, "wav"), None);
+    esperar_fin(&s, h);
+    let hardware = serde_json::json!({"frecuencia": 48_000, "formato": "ENTERO_16", "canales": 2});
+    for salida in [&s.foto()["salida"], &serde_json::to_value(s.informe()).unwrap()["salida"]] {
+        assert_eq!(salida["hardware"], hardware);
+        assert_eq!(salida["frecuencia_solicitada"], 44_100);
+        assert_eq!(salida["frecuencia_aceptada"], 44_100);
+        assert_eq!(salida["formato_solicitado"], "ENTERO_32");
+        assert_eq!(salida["formato_aceptado"], "ENTERO_32");
+    }
+    let r = reg.lock().unwrap();
+    assert_eq!((r.len(), r[0].frecuencia, r[0].formato), (1, 44_100, crate::salida::codigos::FORMATO_I32));
 }
 
 // ---------- Informe del motor con el ecualizador (0.13.0, #2.11) ----------

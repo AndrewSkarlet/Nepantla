@@ -72,6 +72,14 @@ pub unsafe fn leer(flujo: *mut ffi::AAudioStream, nombre: &CStr) -> Option<i32> 
     Some(f(flujo))
 }
 
+/// 0.25.0: lo que usa el hardware de este flujo. None en lo que este Android no tenga (antes del 14)
+///
+/// # Safety
+/// `flujo` debe ser válido.
+pub unsafe fn hardware(flujo: *mut ffi::AAudioStream) -> super::Hardware {
+    super::Hardware::leer(|nombre| leer(flujo, nombre))
+}
+
 /// Regla 1: siempre USAGE_MEDIA + CONTENT_TYPE_MUSIC. Devuelve (uso fijado, contenido fijado).
 ///
 /// # Safety

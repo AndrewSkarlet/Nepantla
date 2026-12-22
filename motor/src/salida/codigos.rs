@@ -27,6 +27,17 @@ pub fn texto_formato(f: i32) -> String {
     }
 }
 
+/// 0.25.0: formato del hardware (AAudioStream_getHardwareFormat). AAudio dice lo mismo para 24
+/// empacado que para 8.24, y −1 para los que no tiene (p. ej. comprimido).
+pub fn texto_formato_hardware(f: i32) -> Option<String> {
+    match f {
+        0 => None,
+        -1 => Some("NO_RECONOCIDO_POR_AAUDIO".into()),
+        FORMATO_I24 => Some("ENTERO_24_O_8_24".into()),
+        otro => Some(texto_formato(otro)),
+    }
+}
+
 /// Bytes de cada muestra en el búfer de AAudio
 pub fn bytes_por_muestra(formato: i32) -> usize {
     match formato {

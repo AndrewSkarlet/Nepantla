@@ -124,3 +124,35 @@ espera de liberación y los reintentos por `AAUDIO_ERROR_INVALID_STATE`. Lo de a
   gapless: el ritmo cuenta lo decodificado de ella (el mínimo, por ventanas de 1 s de audio: null
   hasta el primer segundo) y los subdesbordamientos, desde que empieza a oírse. Los campos son
   contrato con la app: `pruebas/diagnostico/foto_dsd.json`.
+
+## Hardware de la salida (0.25.0)
+
+`salida.hardware` y `ultimo_sondeo.hardware` salen de `AAudioStream_getHardwareSampleRate`, `getHardwareFormat` y
+`getHardwareChannelCount`, buscadas con `dlsym` (Android 14 en adelante; antes, null). Se añaden campos: `version_esquema` no cambia.
+
+### Compararlo con `dumpsys media.audio_flinger`
+
+Con una canción sonando, la pantalla encendida y el panel de diagnóstico abierto:
+
+```bash
+adb shell 'P=$(pidof com.project.nepantla); echo "pid $P"; dumpsys media.audio_flinger | grep -E "^Output thread|^  (Standby|Sample rate|HAL format|Channel count|Haptic channel mask|Output devices|AudioStreamOut):| yes +$P |^ +$P +[0-9]+ +[0-9]+ +[0-9A-F]{8} "'
+```
+
+El hilo que cuenta es el que tiene debajo una línea con el pid de la app (`yes` = pista activa; con `MMAP_PLAYBACK`
+la línea empieza por el pid). Los demás son otros mezcladores.
+
+| Panel | `dumpsys`, en ese hilo |
+|---|---|
+| Frecuencia | `Sample rate` |
+| Formato | `HAL format` (no `Processing format`, que es el interno del mezclador) |
+| Canales | `Channel count`, más los de `Haptic channel mask` si aparece |
+
+| `HAL format` | Panel |
+|---|---|
+| `AUDIO_FORMAT_PCM_16_BIT` (0x1) | `ENTERO_16` |
+| `AUDIO_FORMAT_PCM_32_BIT` (0x3) | `ENTERO_32` |
+| `AUDIO_FORMAT_PCM_8_24_BIT` (0x4) y `AUDIO_FORMAT_PCM_24_BIT_PACKED` (0x6) | `ENTERO_24_O_8_24` |
+| `AUDIO_FORMAT_PCM_FLOAT` (0x5) | `FLOTANTE_32` |
+
+El sondeo se cierra enseguida, así que no sale en `dumpsys`. Si su hardware no coincide con el del flujo que suena, búscalo
+entre los otros hilos con el mismo `Output devices`: suele ser el que dice `DEEP_BUFFER` en `AudioStreamOut`, o el mezclador principal.

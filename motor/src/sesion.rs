@@ -1496,6 +1496,8 @@ impl Sesion {
             "tempo": self.tempo_json(),
             "bufer_objetivo_ms": if self.ecualizador.pantalla_abierta() { self.bufer_bajo_ms.load(Relaxed) } else { 1000 },
             "salida": salida,
+            // Del momento, no de cuando se abrió la salida: se repite al cambiar de dispositivo (0.25.0)
+            "ultimo_sondeo": crate::salida::sondeo_en_cache().map(|x| x.a_json()),
             "ruta_salida": self.ruta_salida(),
             "cadena": self.cadena(),
             // 0.16.0 #4B: el ecualizador pedido para cada pista reciente (por token)
@@ -1544,6 +1546,7 @@ impl Sesion {
             ecualizador,
             bit_perfecta,
             salida,
+            ultimo_sondeo: crate::salida::sondeo_en_cache().map(|x| x.a_json()),
             metricas,
             eventos: registro().de_sesion(self.id),
             errores,
@@ -2183,11 +2186,17 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
 fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mut info_salida: InfoSalida) {
     info_salida.frecuencia_mezclador_sondeo = mezclador;
     let aceptada = info_salida.frecuencia_aceptada.map(|f| format!("{f} Hz")).unwrap_or_else(|| "desconocido".into());
+    // 0.25.0: lo que usa el hardware, si Android lo dice: así un informe muestra cada cambio de dispositivo
+    let h = &info_salida.hardware;
+    let hardware = match (h.frecuencia, &h.formato, h.canales) {
+        (Some(f), Some(formato), Some(c)) => format!("; hardware: {f} Hz, {formato}, {c} canales"),
+        _ => String::new(),
+    };
     s.evento(Modulo::Salida, Nivel::Info, codigo::FLUJO_SALIDA_ABIERTO,
         if info_salida.reutilizado {
-            format!("Flujo reutilizado de la sesión anterior: {aceptada} (sin cerrar ni esperar a Android)")
+            format!("Flujo reutilizado de la sesión anterior: {aceptada} (sin cerrar ni esperar a Android){hardware}")
         } else {
-            format!("Flujo abierto: pedido {} Hz, aceptado {aceptada}", destino)
+            format!("Flujo abierto: pedido {} Hz, aceptado {aceptada}{hardware}", destino)
         },
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
