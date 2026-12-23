@@ -77,6 +77,9 @@ class AnalisisBibliotecaTest {
         tablas.guardarAnalisis(fila(1), filasDeInforme(nada), 9)
         tablas.guardarAnalisis(fila(2), filasSinAnalizar(), 9)
         assertEquals(0, tablas.cuantasPorAnalizar())
+        // La que se dejó sin analizar no cuenta como buena
+        assertEquals(1, tablas.cuantasEnEstado(EstadoArchivo.SIN_ANALIZAR))
+        assertTrue(tablas.cuantasEnEstado(EstadoArchivo.BIEN) <= 1)
         assertEquals(setOf(ClaseAnalisis.DANADO), tablas.analisisDe(1).filterKeys { it !in setOf(ClaseAnalisis.SONORIDAD, ClaseAnalisis.BPM, ClaseAnalisis.TONALIDAD) }.keys)
         assertEquals(EstadoArchivo.NO_COMPATIBLE, leerRevision(tablas.analisisDe(1).getValue(ClaseAnalisis.DANADO))?.estado)
         assertEquals(EstadoArchivo.SIN_ANALIZAR, leerRevision(tablas.analisisDe(2).getValue(ClaseAnalisis.DANADO))?.estado)

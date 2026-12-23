@@ -193,7 +193,7 @@ fun PantallaAjustes(
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
-                    SeccionAjustes.ANALIZADOR -> AnalisisTemporal()
+                    SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
                     SeccionAjustes.ACERCA -> AjustesAcercaDe(acciones, canciones)
                     SeccionAjustes.NOVEDADES, SeccionAjustes.DESARROLLO, SeccionAjustes.REPORTAR -> {}
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {

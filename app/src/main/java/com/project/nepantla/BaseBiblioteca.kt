@@ -258,6 +258,12 @@ class TablasBiblioteca(private val base: BaseSql) {
         "SELECT COUNT(*) FROM analisis WHERE clase = ? AND valor LIKE '${EstadoArchivo.DANADO};%'", ClaseAnalisis.DANADO.name
     ).single()[0].largo().toInt()
 
+    // De la música que hay ahora: las que ya no están, o cambiaron y faltan de revisar, no cuentan
+    fun cuantasEnEstado(estado: EstadoArchivo): Int = base.consultar(
+        "SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA AND $AL_DIA = ${ClaseAnalisis.entries.size} AND id IN " +
+            "(SELECT id FROM analisis WHERE clase = ? AND valor LIKE '$estado;%')", ClaseAnalisis.DANADO.name
+    ).single()[0].largo().toInt()
+
     // De cada canción analizada, ese dato. Con la versión que sea: uno anterior vale hasta que se rehaga
     fun analisis(clase: ClaseAnalisis): Map<Long, String> = buildMap {
         base.recorrer("SELECT id, valor FROM analisis WHERE clase = ? AND valor <> ''", clase.name) { r -> put(r.largo(0), r.texto(1)!!) }
