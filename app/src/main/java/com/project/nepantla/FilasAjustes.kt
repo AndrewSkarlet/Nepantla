@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -94,11 +96,8 @@ fun FilaAjuste(
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         if (icono != null) {
-            Icon(
-                painterResource(icono), contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp)
-            )
-            Spacer(Modifier.width(18.dp))
+            IconoEnContenedor(icono)
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(titulo, style = MaterialTheme.typography.bodyLarge)
@@ -134,17 +133,18 @@ fun FilaInterruptor(
 
 // Un control que ocupa todo el ancho (selector, deslizador): título, control y explicación
 @Composable
-fun FilaControl(titulo: String, detalle: String? = null, control: @Composable ColumnScope.() -> Unit) {
+fun FilaControl(
+    titulo: String, detalle: String? = null,
+    // Lo elegido, a la derecha del título (un deslizador)
+    valor: String? = null, control: @Composable ColumnScope.() -> Unit
+) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(titulo, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
-        control()
-        detalle?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
-            )
+        Row(Modifier.fillMaxWidth()) {
+            Text(titulo, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            valor?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         }
+        detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Spacer(Modifier.height(10.dp))
+        control()
     }
 }

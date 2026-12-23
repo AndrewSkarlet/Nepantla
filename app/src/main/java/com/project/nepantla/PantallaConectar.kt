@@ -235,6 +235,8 @@ private fun ParaConectar(estado: EstadoTelefonos, tituloHoja: String, onConectar
 @Composable
 private fun FilaTelefono(nombre: String, detalle: String, accion: String, onAccion: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+        IconoEnContenedor(R.drawable.ic_smartphone)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(nombre, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

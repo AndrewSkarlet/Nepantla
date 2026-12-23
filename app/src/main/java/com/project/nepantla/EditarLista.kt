@@ -285,8 +285,8 @@ fun EditarLista(
                             .clickable { eligiendoOrden = true }
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Icon(painterResource(R.drawable.ic_sort), null)
-                        Spacer(Modifier.width(12.dp))
+                        IconoEnContenedor(R.drawable.ic_sort, tamano = 40.dp)
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Orden", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(

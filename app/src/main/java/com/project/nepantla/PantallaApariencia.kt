@@ -61,13 +61,13 @@ internal fun AjustesApariencia() {
     GrupoDeFilas {
         // De día no cambia nada
         if (visuales.tema != ModoTema.DIA) fila("negro") {
-            FilaInterruptor("Negro AMOLED", detalleNegroAmoled(visuales.fondoConPortada), visuales.amoled) { visuales.cambiarAmoled(it) }
+            FilaInterruptor("Negro AMOLED", detalleNegroAmoled(visuales.fondoConPortada), visuales.amoled, icono = R.drawable.ic_moon) { visuales.cambiarAmoled(it) }
         }
         fila("fondo") {
             FilaInterruptor(
                 "Portada de fondo",
                 if (visuales.fondoConPortada) "La portada de lo que suena, difuminada detrás de la app" else "Apagada: un fondo liso",
-                visuales.fondoConPortada
+                visuales.fondoConPortada, icono = R.drawable.ic_image
             ) { visuales.cambiarFondoConPortada(it) }
         }
     }
@@ -92,7 +92,7 @@ internal fun AjustesApariencia() {
         }
         // Los seis de siempre: Clásico, Contenido y Expresivo no son ninguna de las tres intensidades
         fila("estilo") {
-            FilaAjuste("Estilo de color", visuales.estilo.titulo, onClick = { eligiendoEstilo = true }) {
+            FilaAjuste("Estilo de color", visuales.estilo.titulo, icono = R.drawable.ic_palette, onClick = { eligiendoEstilo = true }) {
                 Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -100,22 +100,23 @@ internal fun AjustesApariencia() {
 
     SeccionDeFilas("Reproductor y movimiento") {
         fila("ligera") {
-            FilaInterruptor("Portada ligera", "En el reproductor, una sola imagen con degradados, sin desenfoque. Para teléfonos modestos", AjustesAudio.portadaLigera) {
+            FilaInterruptor("Portada ligera", "En el reproductor, una sola imagen con degradados, sin desenfoque. Para teléfonos modestos", AjustesAudio.portadaLigera, icono = R.drawable.ic_speed) {
                 AjustesAudio.cambiarPortadaLigera(it)
             }
         }
         fila("animaciones") {
-            FilaInterruptor("Animaciones", "Apágalas para ahorrar batería", visuales.animaciones) { visuales.cambiarAnimaciones(it) }
+            FilaInterruptor("Animaciones", "Apágalas para ahorrar batería", visuales.animaciones, icono = R.drawable.ic_sparkle) { visuales.cambiarAnimaciones(it) }
         }
         // Solo mientras falte el permiso: sin él se ven los de las carpetas elegidas, y en lo demás la portada normal
         if (visuales.animaciones && sinPermisoDeVideo) fila("video") {
             FilaAjuste(
                 "Permitir portadas animadas", "Muestra el cover.mp4 que haya junto a tu música. Android pide un permiso para ver los videos",
+                icono = R.drawable.ic_movie,
                 onClick = { pedirVideo.launch(android.Manifest.permission.READ_MEDIA_VIDEO) }
             ) { Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         fila("ajolote") {
-            FilaInterruptor("Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", visuales.ajolote) { visuales.cambiarAjolote(it) }
+            FilaInterruptor("Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", visuales.ajolote, icono = R.drawable.ic_ajolote) { visuales.cambiarAjolote(it) }
         }
     }
     if (eligiendoEstilo) HojaEstiloDeColor { eligiendoEstilo = false }

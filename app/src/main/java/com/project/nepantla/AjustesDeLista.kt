@@ -115,8 +115,8 @@ private fun FilaDeLista(i: Int, titulo: String, valor: String, @DrawableRes icon
             .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
         val tenue = MaterialTheme.colorScheme.onSurfaceVariant
-        Icon(painterResource(icono), null)
-        Spacer(Modifier.width(12.dp))
+        IconoEnContenedor(icono, redondo = i % 2 == 1, tamano = 40.dp)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(titulo, style = MaterialTheme.typography.labelMedium, color = tenue)
             Text(valor, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
