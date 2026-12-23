@@ -143,6 +143,8 @@ fun PantallaReproductor(
         } else null
     }
     val semillaPortada = rememberSemillaPortada(idPortada)
+    // cover.mp4, si el álbum lo trae
+    val video = rememberVideoPortada(idPortada)
     val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled) {
@@ -256,6 +258,7 @@ fun PantallaReproductor(
                         colorSuperior = colorSuperior,
                         colorFondo = fondoReproductor,
                         respaldo = marcador,
+                        video = video,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.80f)
@@ -270,7 +273,7 @@ fun PantallaReproductor(
                         .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
+                if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador, conMovimiento = video != null)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -306,13 +309,10 @@ fun PantallaReproductor(
                     visible = !verLetras, enter = entraPortada, exit = salePortada,
                     modifier = Modifier.align(Alignment.TopCenter)
                 ) {
-                    PortadaBordeABorde(
-                        idPortada,
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.80f),
-                        respaldo = marcador
-                    )
+                    Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
+                        PortadaBordeABorde(idPortada, Modifier.fillMaxSize(), respaldo = marcador)
+                        video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) }
+                    }
                 }
 
                 // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
@@ -983,7 +983,7 @@ internal fun ControlVolumen() {
 //    centrada debajo del encabezado, sobre el tono superior de la propia portada.
 //  · Degradado de arriba (encabezado legible) y de abajo (se funde con el fondo).
 @Composable
-private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null) {
+private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null, video: android.net.Uri? = null) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         value = id?.let { Caratulas.cargarGrande(context, it) } // Alta resolución, caché propia
@@ -1012,6 +1012,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
                 }
             }
         }
+        video?.let { VideoDePortada(it, Modifier.fillMaxSize()) }
         // Degradado superior: del tono del encabezado (opaco) a transparente
         Box(
             Modifier
@@ -1092,7 +1093,7 @@ private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
 
 // Portada grande arriba, con fundido hacia abajo (máscara DstIn)
 @Composable
-private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
+internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         if (id == null) { value = null; return@produceState }
@@ -1113,18 +1114,7 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBit
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Black,
-                                0.62f to Color.Black,
-                                1f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
+                    .desvanecerAbajo()
             )
         }
     }
@@ -1134,10 +1124,14 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBit
 // 1.25× para que el blur no deje bordes oscuros en las esquinas. En Android 11
 // o menos (sin blur por GPU) se reduce aún más y se estira: se ve borrosa igual.
 @Composable
-fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp, respaldo: ImageBitmap? = null) {
+fun PortadaDesenfocada(
+    idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp, respaldo: ImageBitmap? = null,
+    // Con algo moviéndose encima (cover.mp4), el desenfoque de la GPU se repetiría en cada cuadro
+    conMovimiento: Boolean = false
+) {
     val context = LocalContext.current
-    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
-    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
+    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31 && !conMovimiento
+    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada, desenfoqueNativo) {
         val mini = idPortada?.let { Caratulas.cargarMiniatura(context, it) }
         value = if (mini == null || desenfoqueNativo) mini else withContext(Dispatchers.Default) {
             try {

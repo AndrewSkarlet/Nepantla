@@ -133,6 +133,9 @@ fun PantallaAlbum(
     // Si el álbum se quedó sin canciones, no hay nada que mostrar: volver
     LaunchedEffect(pistas.isEmpty()) { if (pistas.isEmpty()) onAtras() }
 
+    // cover.mp4, si el álbum lo trae: va arriba, de borde a borde, en lugar de la portada
+    val video = rememberVideoPortada(if (subtituloLista == null) primera?.id else null)
+
     // ----- Colores del álbum -----
     val base = MaterialTheme.colorScheme
     val oscuro = base.onSurface.luminance() > 0.5f
@@ -159,7 +162,7 @@ fun PantallaAlbum(
     // desenfocada con el velo de 28 % negro. Si es oscura → íconos blancos (también
     // en modo claro); si es clara → oscuros. Al salir se regresa a los del tema.
     val conPortada = PreferenciasVisuales.fondoConPortada
-    val colorArriba = if (conPortada) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo
+    val colorArriba = if (conPortada || video != null) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo
     val iconosClaros = colorArriba.luminance() <= 0.5f
     // Solo con la pestaña activa: al salir de Biblioteca (o durante la transición hacia
     // otra pestaña) se devuelven los íconos del tema
@@ -172,11 +175,25 @@ fun PantallaAlbum(
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
         Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-            FondoAlbumDesenfocado(idPortada = if (portadaPropia != null) null else primera?.id, superficie = fondo, respaldo = portadaPropia)
+            FondoAlbumDesenfocado(idPortada = if (portadaPropia != null) null else primera?.id, superficie = fondo, respaldo = portadaPropia, conMovimiento = video != null)
 
             // El panel de pistas se pinta de forma continua hasta abajo (aunque el
             // álbum tenga una sola pista no queda hueco antes de la barra inferior)
             val estadoLista = rememberLazyListState()
+            val anchoVentana = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+            video?.let { v ->
+                Box(
+                    Modifier.fillMaxWidth().aspectRatio(PROPORCION_VIDEO).graphicsLayer {
+                        // Sube con el encabezado
+                        val alto = if (estadoLista.firstVisibleItemIndex == 0) estadoLista.firstVisibleItemScrollOffset.toFloat() else size.height
+                        translationY = -alto
+                    }.desvanecerAbajo(0.45f, 0.84f) // termina donde empieza el nombre: también se lee de día
+                ) {
+                    // La portada, hasta que se ve el primer cuadro
+                    PortadaBordeABorde(primera?.id, Modifier.fillMaxSize())
+                    VideoDePortada(v, Modifier.fillMaxSize())
+                }
+            }
             LazyColumn(
                 state = estadoLista,
                 contentPadding = PaddingValues(
@@ -207,7 +224,10 @@ fun PantallaAlbum(
                             // Deja libre la fila de botones (Atrás / Compartir / ⋯)
                             .padding(top = 84.dp, start = 24.dp, end = 24.dp)
                     ) {
-                        Box(
+                        // El nombre empieza donde el video ya se desvanece
+                        if (video != null) Spacer(
+                            Modifier.height((anchoVentana / PROPORCION_VIDEO * 0.76f - 84.dp - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).coerceAtLeast(0.dp))
+                        ) else Box(
                             Modifier
                                 .fillMaxWidth(0.72f)
                                 .aspectRatio(1f)
@@ -349,7 +369,7 @@ fun PantallaAlbum(
             // ----- Velo superior: garantiza que la hora/batería (íconos blancos)
             // siempre se lean, aunque la portada sea muy clara -----
             val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            if (conPortada) Box(
+            if (conPortada || video != null) Box(
                 Modifier
                     .fillMaxWidth()
                     .height(altoBarraEstado + 48.dp)
@@ -460,6 +480,9 @@ fun PantallaAlbum(
         }
     }
 }
+
+// La misma que la portada del reproductor
+private const val PROPORCION_VIDEO = 0.80f
 
 // «Disco 2», «Lado B»: chico y a la derecha, para no competir con las pistas
 @Composable
@@ -727,7 +750,7 @@ private fun FilaPistaAlbum(
 // oscuros en las esquinas) y muy desenfocada, con un degradado encima que pasa de
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
-internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
+internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null, conMovimiento: Boolean = false) {
     if (!PreferenciasVisuales.fondoConPortada) {
         Box(Modifier.fillMaxSize().background(superficie))
         return
@@ -744,7 +767,8 @@ internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo
             Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.75f),
-            respaldo = respaldo
+            respaldo = respaldo,
+            conMovimiento = conMovimiento
         )
         Box(
             Modifier

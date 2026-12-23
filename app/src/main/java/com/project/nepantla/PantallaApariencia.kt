@@ -1,5 +1,9 @@
 package com.project.nepantla
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.widget.Toast
 import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +42,14 @@ import androidx.compose.ui.unit.dp
 internal fun AjustesApariencia() {
     val visuales = PreferenciasVisuales
     var eligiendoEstilo by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    var sinPermisoDeVideo by remember(VideosPortada.version) { mutableStateOf(faltaPermisoDeVideo(context)) }
+    val pedirVideo = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        VideosPortada.alAbrir(context)
+        sinPermisoDeVideo = faltaPermisoDeVideo(context)
+        if (sinPermisoDeVideo) Toast.makeText(context, "Sin el permiso se verá la portada normal", Toast.LENGTH_SHORT).show()
+    }
 
     VistaPrevia()
 
@@ -94,6 +106,13 @@ internal fun AjustesApariencia() {
         }
         fila("animaciones") {
             FilaInterruptor("Animaciones", "Apágalas para ahorrar batería", visuales.animaciones) { visuales.cambiarAnimaciones(it) }
+        }
+        // Solo mientras falte el permiso: sin él se ven los de las carpetas elegidas, y en lo demás la portada normal
+        if (visuales.animaciones && sinPermisoDeVideo) fila("video") {
+            FilaAjuste(
+                "Permitir portadas animadas", "Muestra el cover.mp4 que haya junto a tu música. Android pide un permiso para ver los videos",
+                onClick = { pedirVideo.launch(android.Manifest.permission.READ_MEDIA_VIDEO) }
+            ) { Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         fila("ajolote") {
             FilaInterruptor("Mostrar al ajolote", "La mascota en Ajustes y Biblioteca", visuales.ajolote) { visuales.cambiarAjolote(it) }

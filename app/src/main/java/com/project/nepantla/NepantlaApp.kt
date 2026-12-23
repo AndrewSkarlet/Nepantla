@@ -211,6 +211,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 repositorio.actualizar().join()
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
                 ContenidoExplicito.olvidar()
+                VideosPortada.olvidar()
                 if (pedida) {
                     // La estrella se ve al menos un momento (el escaneo suele ser instantáneo)
                     val resto = 600 - (android.os.SystemClock.elapsedRealtime() - inicio)

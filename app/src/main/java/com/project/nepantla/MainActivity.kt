@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         EscalaAnimaciones.leerSistema(this)
+        VideosPortada.alAbrir(this)
         AnalizadorBiblioteca.alAbrir(this) // si se pidió y falta algo, sigue
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()

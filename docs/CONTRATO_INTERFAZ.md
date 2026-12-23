@@ -1505,3 +1505,12 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
 - **Animaciones** (`EscalaAnimaciones`): apagadas, la escala de duración de Compose es 0 en toda la app y `RelojAnimacion` no avanza. Encendidas, se
   respeta la del sistema. Una animación nueva hecha con Compose no necesita nada más.
 - **Mostrar al ajolote** (`PreferenciasVisuales.ajolote`): todo dibujo de la mascota debe mirarlo.
+
+## Portada animada (`cover.mp4`)
+
+- `rememberVideoPortada(id)` da el video de la carpeta de la canción, o `null` si no hay, si no se puede ver o con «Animaciones» apagadas (también con
+  «Quitar animaciones» de Android). Álbum y Reproductor ponen encima `VideoDePortada`; sin video, la portada normal.
+- **Alcance**: las carpetas elegidas en Ajustes y, fuera de ellas, lo que Android indexó junto a la canción. Eso último pide `READ_MEDIA_VIDEO` desde
+  Android 13. No se pide al abrir la app: solo con «Permitir portadas animadas», en Apariencia.
+- **Un solo decodificador** (`MotorVideoPortada`), solo con la pista de video: nunca abre una salida de audio. Dibuja en la última pantalla que lo pidió y
+  conserva el punto al cambiar de una a otra. Con la app fuera de la vista no decodifica.
