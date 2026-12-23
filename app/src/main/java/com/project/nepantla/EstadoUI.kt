@@ -60,6 +60,9 @@ object EstadoUI {
     // La notificación pidió abrir el reproductor principal (NepantlaApp lo abre y lo baja)
     var abrirReproductorPedido by mutableStateOf(false)
 
+    // La estación cuyo reproductor está abierto (Radio)
+    var estacionAbierta by mutableStateOf<Estacion?>(null)
+
     // Se tocó reproducir sin motor (sin la librería nativa): NepantlaApp muestra el diálogo
     var avisoMotorNoDisponible by mutableStateOf(false)
 

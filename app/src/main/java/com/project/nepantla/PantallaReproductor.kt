@@ -840,7 +840,7 @@ private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: ()
 // Botón grande de control. Al presionarlo sus esquinas se aprietan (Expressive);
 // el de play/pausa se vuelve píldora mientras suena.
 @Composable
-private fun BotonControl(
+internal fun BotonControl(
     @DrawableRes icono: Int,
     descripcion: String,
     primario: Boolean,
@@ -879,7 +879,7 @@ private fun BotonControl(
 }
 
 @Composable
-private fun BotonCuadro(
+internal fun BotonCuadro(
     @DrawableRes icono: Int,
     descripcion: String,
     activo: Boolean,
@@ -910,7 +910,7 @@ private fun BotonCuadro(
 
 // Volumen de música del teléfono, con la misma barra (sin onda) que el progreso
 @Composable
-private fun ControlVolumen() {
+internal fun ControlVolumen() {
     val context = LocalContext.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maximo = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }

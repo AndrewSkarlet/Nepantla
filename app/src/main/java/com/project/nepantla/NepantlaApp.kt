@@ -172,6 +172,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     val iconosClaros = when {
         reproductorAbierto && estado.titulo != null -> !EstadoUI.reproductorIconosOscuros
+        EstadoUI.estacionAbierta != null -> true // El color de la estación, siempre oscuro
         else -> EstadoUI.iconosClarosPedidos ?: temaOscuro // La pantalla actual puede pedir otros
     }
     if (!vista.isInEditMode) {
@@ -289,7 +290,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // se esconden hacia abajo para dejarle lugar al panel de acciones
             // También con el reproductor principal abierto: queda tapado por completo y
             // así no se calcula el blur del vidrio (Haze) detrás de él
-            val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null)
+            val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
             AnimatedVisibility(
                 visible = !ocultarBarras,
                 enter = slideInVertically { it } + fadeIn(),
@@ -412,6 +413,20 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     )
                 }
             }
+            }
+
+            // ----- Reproductor de radio: sube igual que el principal -----
+            // La última se conserva para verla mientras baja
+            var estacion by remember { mutableStateOf(EstadoUI.estacionAbierta) }
+            LaunchedEffect(EstadoUI.estacionAbierta) { EstadoUI.estacionAbierta?.let { estacion = it } }
+            AnimatedVisibility(
+                visible = EstadoUI.estacionAbierta != null,
+                enter = slideInVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { it },
+                exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
+            ) {
+                (EstadoUI.estacionAbierta ?: estacion)?.let { e ->
+                    PantallaReproductorRadio(e, onEstacion = { EstadoUI.estacionAbierta = it }, onCerrar = { EstadoUI.estacionAbierta = null })
+                }
             }
 
             // ----- Reproductor principal: sube desde abajo sobre toda la app -----

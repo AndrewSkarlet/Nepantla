@@ -178,64 +178,50 @@ fun PantallaPlaylist(
     }
 }
 
-// Diseño de la radio. Todavía no reproduce: las estaciones son de ejemplo y lo dicen.
-private val ESTACIONES_EJEMPLO = listOf(
-    Triple("Radio Bosque", "Indie en español", Color(0xFF5B8C3E)),
-    Triple("Jazz de Medianoche", "Jazz", Color(0xFF3A6BB0)),
-    Triple("Onda Tropical", "Cumbia y salsa", Color(0xFFC4492F))
-)
+// La radio todavía no suena (Radio.kt): las estaciones son de ejemplo y lo dicen. Tocar una abre su reproductor
 private val GENEROS_RADIO = listOf("Noticias", "Rock", "Jazz", "Clásica", "Regional", "Electrónica")
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun PantallaRadio() {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val scroll = rememberScrollState()
     AlReseleccionar { scroll.animateScrollTo(0) }
-    var fuente by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
-    fun pronto() = android.widget.Toast.makeText(context, "La radio llegará pronto", android.widget.Toast.LENGTH_SHORT).show()
     Box(Modifier.fillMaxSize()) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = EspacioFinal)
-    ) {
-        Text(
-            "Radio", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(start = 4.dp)
-        )
-        GrupoConectado(
-            opciones = listOf("Internet", "FM"),
-            seleccion = fuente,
-            onSeleccion = { fuente = it },
-            modifier = Modifier.padding(top = 16.dp, bottom = 20.dp)
-        )
-        if (fuente == 0) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(scroll)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = EspacioFinal)
+        ) {
+            Text(
+                "Radio", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 4.dp, bottom = 20.dp)
+            )
             Text(
                 "Tus estaciones", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
             )
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                ESTACIONES_EJEMPLO.forEachIndexed { i, (nombre, genero, color) ->
+                Radio.estaciones.forEachIndexed { i, e ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(formaEnGrupo(i, ESTACIONES_EJEMPLO.size))
+                            .clip(formaEnGrupo(i, Radio.estaciones.size))
                             .background(colorTarjeta())
-                            .clickable { pronto() }
+                            .clickable { EstadoUI.estacionAbierta = e }
                             .padding(12.dp)
                     ) {
                         Box(
-                            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(color),
+                            Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(e.color),
                             contentAlignment = Alignment.Center
-                        ) { Text(nombre.take(1), color = Color.White, fontWeight = FontWeight.Bold) }
+                        ) { Text(e.letra, color = Color.White, fontWeight = FontWeight.Bold) }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(nombre, style = MaterialTheme.typography.titleMedium)
-                            Text("$genero · ejemplo", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(e.nombre, style = MaterialTheme.typography.titleMedium)
+                            Text(e.detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Icon(painterResource(R.drawable.ic_play), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -246,35 +232,15 @@ fun PantallaRadio() {
                 modifier = Modifier.padding(start = 4.dp, top = 24.dp, bottom = 6.dp)
             )
             androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                GENEROS_RADIO.forEach { g -> FilledTonalButton(onClick = { pronto() }) { Text(g) } }
-            }
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth().padding(top = 48.dp, start = 24.dp, end = 24.dp)
-            ) {
-                Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.graphicsLayer(scaleX = 3f, scaleY = 3f)) {
-                        IconoRadioAnimado(seleccionado = true, color = MaterialTheme.colorScheme.primary)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Text("FM próximamente", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                Text(
-                    "Depende de que el teléfono tenga receptor FM y deje usarlo a las apps",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                )
+                GENEROS_RADIO.forEach { g -> FilledTonalButton(onClick = { avisarProximamente(context) }) { Text(g) } }
             }
         }
-    }
-    androidx.compose.material3.FloatingActionButton(
-        onClick = { pronto() },
-        shape = androidx.compose.foundation.shape.CircleShape,
-        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
-    ) {
-        Icon(painterResource(R.drawable.ic_add), contentDescription = "Agregar estación")
-    }
+        androidx.compose.material3.FloatingActionButton(
+            onClick = { avisarProximamente(context) },
+            shape = androidx.compose.foundation.shape.CircleShape,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = EspacioFinal + 8.dp)
+        ) {
+            Icon(painterResource(R.drawable.ic_add), contentDescription = "Agregar estación")
+        }
     }
 }
