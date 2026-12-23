@@ -111,9 +111,7 @@ fun PantallaAlbum(
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
     val ordenadas = remember(pistas, orden) {
         when (orden) {
-            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else pistas.sortedWith(
-                compareBy<Cancion> { if (it.pista > 0) it.pista else Int.MAX_VALUE }.thenBy { it.titulo.lowercase() }
-            )
+            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else ordenarPistasDeAlbum(pistas)
             OrdenPistas.TITULO -> pistas.sortedBy { it.titulo.lowercase() }
             OrdenPistas.DURACION -> pistas.sortedBy { it.duracionMs }
         }

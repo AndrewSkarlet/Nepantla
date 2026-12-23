@@ -32,7 +32,11 @@ data class Cancion(
     val duracionMs: Long = 0L,
     val pista: Int = 0,       // Número de pista dentro del álbum (0 = sin número)
     val albumId: Long = 0L,   // ALBUM_ID de MediaStore (≤ 0 = no se sabe); ver IdentidadAlbum.kt
-    val artistaAlbum: String? = null
+    val artistaAlbum: String? = null,
+    // 0.27.0: 0 = no se sabe (en un álbum de un disco, lo normal)
+    val disco: Int = 0,
+    val tipoLanzamiento: String? = null, // RELEASETYPE del archivo: «album; live»
+    val medio: String? = null            // MEDIA: «CD»
 )
 
 // Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no
@@ -370,7 +374,7 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
                 // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
                 .setExtras(android.os.Bundle().apply {
                     putString(EXTRA_ALBUM, cancion.identidadAlbum)
-                    putInt(EXTRA_PISTA, cancion.pista)
+                    putInt(EXTRA_PISTA, lugarEnDisco(cancion.disco, cancion.pista))
                     playlist?.let { putString(EXTRA_PLAYLIST, it) }
                 })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
@@ -447,6 +451,7 @@ private fun escanear(context: Context, filtro: String, conArtistaAlbum: Boolean)
                     duracionMs = cursor.getLong(colDuracion),
                     // Android guarda disco*1000 + pista (ej. 1003 = disco 1, pista 3)
                     pista = cursor.getInt(colPista) % 1000,
+                    disco = cursor.getInt(colPista) / 1000,
                     albumId = if (colAlbumId >= 0 && !cursor.isNull(colAlbumId)) cursor.getLong(colAlbumId) else 0L,
                     artistaAlbum = if (colArtistaAlbum >= 0) cursor.getString(colArtistaAlbum)?.takeIf { it.isNotBlank() && it != "<unknown>" } else null
                 )

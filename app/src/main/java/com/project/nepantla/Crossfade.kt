@@ -11,13 +11,22 @@ import org.json.JSONObject
 
 const val CROSSFADE_MAXIMO_S = 12
 
-// Una canción dentro de su álbum. `pista`: el número de MediaStore (disco · 1000 + pista); 0 = sin número
+// Una canción dentro de su álbum. `pista`: como la numera MediaStore (disco · 1000 + pista; sin disco, solo la
+// pista); 0 = sin número
 data class LugarEnAlbum(val album: String?, val pista: Int)
 
+fun lugarEnDisco(disco: Int, pista: Int): Int = if (pista > 0) disco.coerceAtLeast(0) * 1000 + pista else 0
+
 // ¿`b` es la que va justo después de `a` en su álbum? Entre ellas no hay crossfade automático: en un
-// disco en vivo o conceptual la música pasa de una a otra
-fun sonSeguidasDeAlbum(a: LugarEnAlbum?, b: LugarEnAlbum?): Boolean =
-    a?.album != null && a.album == b?.album && a.pista > 0 && b.pista == a.pista + 1
+// disco en vivo o conceptual la música pasa de una a otra. También al pasar a la primera del disco siguiente
+fun sonSeguidasDeAlbum(a: LugarEnAlbum?, b: LugarEnAlbum?): Boolean {
+    if (a?.album == null || a.album != b?.album || a.pista <= 0 || b.pista <= 0) return false
+    val (discoA, discoB) = a.pista / 1000 to b.pista / 1000
+    val (pistaA, pistaB) = a.pista % 1000 to b.pista % 1000
+    // Si a una le falta el disco, se toma por el mismo
+    if (discoA == discoB || discoA == 0 || discoB == 0) return pistaB == pistaA + 1
+    return discoB == discoA + 1 && pistaB == 1
+}
 
 // Los ms que rigen: con BitPerfect no hay crossfade (mezclar cambia las muestras), solo gapless
 fun crossfadeVigenteMs(segundos: Int, bitPerfect: Boolean): Int =
