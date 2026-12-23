@@ -548,9 +548,9 @@ private fun BotonTipo(t: TipoFiltroEq, elegido: Boolean, modifier: Modifier, onC
 @Composable
 private fun Deslizador(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, habilitado: Boolean = true, onCambio: (Float) -> Unit) {
     Column(Modifier.alpha(if (habilitado) 1f else 0.4f)) {
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(valor, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            ValorEnPastilla(valor)
         }
         Slider(posicion.coerceIn(rango), onCambio, Modifier.semantics { contentDescription = "$titulo: $valor" }, enabled = habilitado, valueRange = rango)
     }

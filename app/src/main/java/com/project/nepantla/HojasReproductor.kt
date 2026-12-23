@@ -457,17 +457,6 @@ internal fun textoVelocidad(v: Float): String {
     return "${t}x"
 }
 
-@Composable
-private fun ChipValor(texto: String) {
-    Box(
-        Modifier
-            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
-            .padding(horizontal = 14.dp, vertical = 6.dp)
-    ) {
-        Text(texto, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
-    }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HojaVelocidadTono(onCerrar: () -> Unit) {
@@ -510,7 +499,7 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                        ChipValor(textoVelocidad(ajuste.velocidad))
+                        ValorEnPastilla(textoVelocidad(ajuste.velocidad))
                     }
                     Spacer(Modifier.height(8.dp))
                     Slider(
@@ -564,7 +553,7 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            ChipValor(textoTono(ajuste.semitonos))
+                            ValorEnPastilla(textoTono(ajuste.semitonos))
                         }
                         Spacer(Modifier.height(8.dp))
                         Slider(

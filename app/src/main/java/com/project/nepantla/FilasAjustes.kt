@@ -6,6 +6,8 @@ import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -149,12 +151,25 @@ fun FilaControl(
     valor: String? = null, control: @Composable ColumnScope.() -> Unit
 ) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            valor?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            valor?.let { ValorEnPastilla(it) }
         }
         detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(10.dp))
         control()
+    }
+}
+
+// El valor de una barra que se arrastra, en una pastilla a la derecha del título (como en Velocidad y tono).
+// Todas las barras de la app lo muestran así
+@Composable
+fun ValorEnPastilla(texto: String) {
+    Box(
+        Modifier
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Text(texto, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
