@@ -267,3 +267,17 @@ fn las_etiquetas_del_archivo_van_en_el_informe() {
         assert!(i.duracion_ms.unwrap() >= 200, "{n}: se decodifica desde el principio");
     }
 }
+
+#[test]
+fn dsd_se_mide_y_se_nota_si_esta_cortado() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 1.0, [1_000.0, 1_000.0], 0.4);
+    for (v, ext) in [(crate::dsd::pruebas::dsf(f, &bits), "dsf"), (crate::dsd::pruebas::dff(f, &bits), "dff")] {
+        let i = informe(v.clone(), ext);
+        assert_eq!((i.estado, i.duracion_ms), (EstadoArchivo::Bien, Some(1_000)), "{ext}: {:?}", i.detalles);
+        assert!((i.pico_real.unwrap() - 0.4).abs() < 0.02, "{ext}: {:?}", i.pico_real);
+        assert_eq!(i.muestras_recortadas, Some(0));
+        let i = informe(v[..v.len() / 2].to_vec(), ext);
+        assert_eq!((i.estado, i.motivo, i.parcial), (EstadoArchivo::Danado, Some(MotivoDano::Incompleto), true), "{ext}");
+    }
+}

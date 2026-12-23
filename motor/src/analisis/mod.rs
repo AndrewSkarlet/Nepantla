@@ -162,7 +162,8 @@ fn detectar_musica(tramo: &[f32], i: &mut InformeArchivo) {
 
 fn bits_enteros(a: &Abierto) -> Option<u32> {
     let entero = a.info.formato_muestra.as_deref().is_some_and(|f| !f.starts_with("FLOTANTE"));
-    a.info.bits.filter(|_| entero)
+    // DSD es de 1 bit: lo que se mide es su conversión, en flotante
+    a.info.bits.filter(|b| entero && *b >= 8)
 }
 
 /// Un error al abrir: del archivo, del formato, o de quien lo lee (ese no dice nada del archivo: es un Err)
