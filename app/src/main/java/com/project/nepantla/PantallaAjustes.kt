@@ -194,8 +194,10 @@ fun PantallaAjustes(
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
                     SeccionAjustes.ANALIZADOR -> AjustesAnalizador()
-                    SeccionAjustes.ACERCA -> AjustesAcercaDe(acciones, canciones)
-                    SeccionAjustes.NOVEDADES, SeccionAjustes.DESARROLLO, SeccionAjustes.REPORTAR -> {}
+                    SeccionAjustes.ACERCA -> AjustesAcercaDe { abierta = it }
+                    SeccionAjustes.NOVEDADES -> AjustesNovedades()
+                    SeccionAjustes.DESARROLLO -> AjustesDesarrollo()
+                    SeccionAjustes.REPORTAR -> AjustesReportar()
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {
                         fila("pronto") { FilaAjuste("Temas y complementos", "Aquí aparecerán tus extensiones.", icono = R.drawable.ic_add) }
                     }
@@ -308,88 +310,6 @@ internal fun AjustesSalidas() {
             )
         }
     }
-}
-
-@Composable
-private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Cancion>) {
-    val context = LocalContext.current
-    var historialDiagnostico by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
-    var viendoError by remember { mutableStateOf(false) }
-
-    SeccionDeFilas("Diagnóstico") {
-        fila("informes") {
-            FilaAjuste(
-                "Diagnóstico de reproducción",
-                "Las sesiones grabadas",
-                onClick = { historialDiagnostico = true }
-            )
-        }
-        fila("error") {
-            FilaAjuste(
-                "Último error",
-                error?.lineSequence()?.drop(4)?.firstOrNull { it.isNotBlank() } ?: "Sin errores registrados",
-                onClick = if (error != null) ({ viendoError = true }) else null
-            )
-        }
-    }
-    if (historialDiagnostico) HistorialDiagnostico(onCerrar = { historialDiagnostico = false })
-    if (viendoError && error != null) {
-        val portapapeles = LocalClipboard.current
-        val alcance = rememberCoroutineScope()
-        AlertDialog(
-            onDismissRequest = { viendoError = false },
-            title = { BarrasDeHoja(ajustarBordes = false); Text("Último error") },
-            text = {
-                Text(
-                    error ?: "",
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 18,
-                    overflow = TextOverflow.Ellipsis
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val texto = error ?: ""
-                    alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Error de Nepantla", texto))) }
-                    Toast.makeText(context, "Error copiado", Toast.LENGTH_SHORT).show()
-                }) { Text("Copiar") }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    RegistroErrores.borrar(context)
-                    error = null
-                    viendoError = false
-                }) { Text("Borrar") }
-            }
-        )
-    }
-
-    // Llamada al motor (JNI): una sola vez, no en cada recomposición
-    val versionMotor = remember { MotorNepantla.version() }
-    SeccionDeFilas("Versiones") {
-        fila("app") {
-            // 7 toques seguidos: Nepantla Depuración
-            var toques by remember { mutableIntStateOf(0) }
-            val aviso = remember { arrayOfNulls<Toast>(1) }
-            fun avisar(texto: String) {
-                aviso[0]?.cancel()
-                aviso[0] = Toast.makeText(context, texto, Toast.LENGTH_SHORT).also { it.show() }
-            }
-            LaunchedEffect(toques) { if (toques > 0) { delay(3_000); toques = 0 } }
-            FilaAjuste("Versión de la app", BuildConfig.VERSION_NAME, onClick = {
-                if (Depuracion.activa) avisar("Nepantla Depuración ya está activada")
-                else {
-                    toques++
-                    avisoDeToques(toques)?.let(::avisar)
-                    if (toques >= TOQUES_PARA_DEPURAR) { toques = 0; Depuracion.activar(context) }
-                }
-            })
-        }
-        fila("motor") { FilaAjuste("Versión del motor", versionMotor ?: "No incluido en esta compilación") }
-        fila("interfaz") { FilaAjuste("Versión de la interfaz", BuildConfig.VERSION_INTERFAZ) }
-    }
-    CreadorYCreditos()
 }
 
 // ---------- Biblioteca → Artistas ----------
@@ -569,43 +489,5 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
                 icono = R.drawable.ic_artist
             )
         }
-    }
-}
-
-// ---------- Creador y créditos ----------
-
-private const val GITHUB_CREADOR = "https://github.com/AndrewSkarlet"
-
-// Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí.
-private val CREDITOS = listOf(
-    "Kotlin y Jetpack Compose (Material 3)" to "Interfaz · Apache 2.0",
-    "AndroidX (Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer)" to "Apache 2.0",
-    "Media3 Session" to "Sesión multimedia y notificación · Apache 2.0",
-    "Material Components for Android" to "Esquemas de color HCT · Apache 2.0",
-    "Haze, de Chris Banes" to "Efecto de vidrio · Apache 2.0",
-    "Rust" to "Lenguaje de Nepantla Core · MIT / Apache 2.0",
-    "Symphonia" to "Decodificación de audio · MPL 2.0",
-    "libopus" to "Decodificación de Opus · BSD",
-    "WavPack" to "Decodificación de WavPack · BSD",
-    "ape-decoder" to "Monkey's Audio · MIT / Apache 2.0",
-    "libsoxr" to "Remuestreo · LGPL 2.1",
-    "Rubato y audioadapter" to "Remuestreo · MIT / Apache 2.0",
-    "ebur128" to "Sonoridad para ReplayGain · MIT",
-    "AAudio" to "Salida de audio · Apache 2.0",
-    "jni, ndk-sys, serde, ringbuf, log, android_logger, libc, cc" to "Piezas del motor · MIT / Apache 2.0"
-)
-
-@Composable
-private fun CreadorYCreditos() {
-    val enlaces = androidx.compose.ui.platform.LocalUriHandler.current
-    SeccionDeFilas("Creador") {
-        fila("creador") {
-            FilaAjuste("AndrewSkarlet", "github.com/AndrewSkarlet", onClick = { runCatching { enlaces.openUri(GITHUB_CREADOR) } }) {
-                Icon(painterResource(R.drawable.ic_chevron_right), null)
-            }
-        }
-    }
-    SeccionDeFilas("Créditos") {
-        CREDITOS.forEach { (nombre, detalle) -> fila(nombre) { FilaAjuste(nombre, detalle) } }
     }
 }
