@@ -1,0 +1,87 @@
+# Estado de las funciones de motor/0.30.0
+
+La lógica de las cuatro está hecha y probada en la PC. **Nada se ha probado en un teléfono.** En la interfaz solo se
+agregaron el candado y ∞, en «A continuación».
+
+| # | Función | Lógica | Interfaz |
+|---|---|---|---|
+| 1 | Bloquear las siguientes | Lista | Conectada |
+| 2 | ∞: seguir con parecidas | Lista | Conectada |
+| 3 | Playlists automáticas | Lista | **Falta conectar** |
+| 4 | Hojas `.cue` | Lista | **Falta conectar** |
+
+## Qué debes conectar
+
+### 3 · Playlists automáticas
+
+- [ ] Llamar a `PlaylistsAutomaticas.actualizar(context)` (es `suspend`) al abrir Listas, y otra vez cuando termine el
+      análisis. Lee toda la base: una vez al entrar basta.
+- [ ] Mostrar `PlaylistsAutomaticas.listas` (estado de Compose: playlist → canciones) en `VistaListas`, junto a Favoritas y
+      Más escuchadas. Cada una trae `clave`, `titulo` y `detalle`; faltan sus iconos. Solo están las que tienen al menos 8
+      canciones: si falta una, no hay que mostrarla vacía.
+- [ ] Al tocarla, abrir `VistaDeLista(clave)`: el título y las canciones ya salen. Ahí, `ordenAuto` debe empezar en
+      `PERSONALIZADO` para estas claves; hoy empieza por título y se pierde el orden.
+- [ ] Quitar «Próximamente» de «Playlists por ritmo» (`PantallaAnalizador.kt`).
+- [ ] Si quieres que salgan al buscar: agregarlas en `BusquedaLocal.kt`, donde están las otras dos.
+
+| Playlist | De dónde sale |
+|---|---|
+| Tu mezcla | Análisis e historial: lo parecido a las 5 que más escuchas, sin ellas |
+| En repetición | Historial: 2 veces o más entre este mes y el anterior |
+| Redescubre | Historial: 3 veces o más, y ninguna en esos dos meses |
+| Sin escuchar | Historial: nunca, las más nuevas primero |
+| Con energía / Tranquilas | Análisis: el tercio más intenso o más suave **de tu biblioteca** |
+| Para correr | Análisis: 150 a 185 BPM, o la mitad |
+
+Las del análisis cambian cada día y van encadenadas por ritmo y tonalidad. Sin «Analizar mi música», no salen.
+
+### 4 · Hojas `.cue`
+
+- [ ] **Mostrar las pistas en la biblioteca.** Ya se leen y están en `DatosBiblioteca.cue`, pero las listas siguen
+      enseñando el archivo entero. En `DatosBiblioteca.desde` (`RepositorioBiblioteca.kt`), usar
+      `conPistasDeCue(canciones, cue)` en lugar de `canciones`: cada disco cambia por sus pistas, también en Álbumes,
+      Artistas y la búsqueda. `cue` y `porId` no cambian.
+- [ ] Avisar que hay que elegir la carpeta en Ajustes › Biblioteca: Android no deja ver los `.cue` de otra forma (igual que
+      los `.lrc`).
+- [ ] «Eliminar» en una pista no borra nada, y dice que los archivos de las carpetas elegidas no se borran. Conviene un
+      aviso propio, u ocultarlo cuando `cancion.tramo != null`.
+- [ ] «Compartir» y «Detalles» usan el archivo entero: ocultarlos o decirlo.
+
+Una pista ya es una `Cancion` normal (con `tramo`): reproducirla, encolarla, favoritas, listas y el EQ por canción
+funcionan sin cambios.
+
+## Ya conectado, para revisar en el teléfono
+
+### 1 · Candado
+
+- Al cerrarlo, las que siguen quedan fijas: no las cambian el aleatorio, arrastrar ni tocar otra canción. Esa suena ya y
+  después siguen las bloqueadas.
+- «Reproducir siguiente» y «Agregar a la fila» ponen lo nuevo **detrás de las bloqueadas**. El aviso lo dice:
+  «Sonarán después de las bloqueadas».
+- Se abre solo al llegar a la última bloqueada. Se guarda con la fila.
+- Está en el encabezado, primero de los cinco botones (40 dp cada uno). Si no caben junto al título, bajan los cinco a un
+  renglón propio.
+
+### 2 · ∞
+
+- Al sonar la última, agrega 10 parecidas, y así sin fin. No repite lo de la fila hasta que haya sonado media biblioteca.
+- Si la canción no está analizada, sigue con el mismo artista y luego al azar.
+- Es aparte del modo de repetición: solo actúa con «Hasta el final» y «Continua». Con los demás, el aviso lo dice.
+- Después de un audiolibro no agrega nada.
+
+## Límites conocidos
+
+- **`.cue` dentro del FLAC** (etiqueta CUESHEET): no se lee, solo el archivo aparte.
+- **ReplayGain de un `.cue`**: todas las pistas usan el del archivo entero, como un álbum. No se leen los `REM REPLAYGAIN`.
+- **Análisis de un `.cue`**: el BPM, la tonalidad y la energía son del archivo entero, así que sus pistas no salen en las
+  playlists automáticas ni como parecidas.
+- **Letra**: una pista muestra la del archivo entero, si trae.
+- **Exportar a `.m3u8`** una lista con pistas de `.cue` escribe la ruta del archivo entero.
+- **MKA con `.cue`**: entre dos pistas se puede perder o repetir hasta 1 ms (Matroska redondea sus tiempos). En los demás
+  formatos sin pérdida la unión es exacta.
+
+## Al unir
+
+- `motor/0.29.0` **no está en main**, y esta rama tampoco lo trae. Al unir las dos hay conflictos en tres archivos:
+  `Cargo.toml` y `Cargo.lock` (la versión: queda 0.30.0) y `decodificador.rs`, donde se conservan los campos de las dos
+  en `Abierto`.

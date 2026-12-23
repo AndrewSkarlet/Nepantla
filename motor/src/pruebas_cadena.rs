@@ -25,6 +25,7 @@ use crate::sesion::{correr_cadena, Fuente, Sesion};
 
 mod cruce;
 mod tempo;
+mod virtuales;
 
 // ---------- Archivos de prueba ----------
 
@@ -1131,7 +1132,7 @@ fn archivo_rg(nombre: &str) -> Vec<u8> {
 }
 
 fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia> {
-    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0 })
+    Some(PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0, tramo: None })
 }
 
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
@@ -2388,7 +2389,7 @@ fn con_memoria_la_pista_arranca_ya_con_el_preamp_recordado() {
     let mut f = fuente(1, a, "wav");
     f.ganancia = Some(crate::replaygain::PeticionGanancia {
         modo: crate::replaygain::ModoRg::Apagado, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None,
-        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()), eq: None, crossfade_ms: 0,
+        margen_db: -3.0, limitador: true, eq_adaptativo_db: Some(-2.5), eq_perfil: Some(hash.clone()), eq: None, crossfade_ms: 0, tramo: None,
     });
     let (_reg, h) = arrancar(&s, f, Some(48_000));
     esperar_fin(&s, h);

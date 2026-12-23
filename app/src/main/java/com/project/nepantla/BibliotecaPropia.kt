@@ -90,6 +90,14 @@ object UrisCanciones {
         if (id < 0) propios[id] ?: Uri.EMPTY
         else ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
+    // Las pistas de una hoja .cue: su id y el de la canción que es el archivo entero
+    private val virtuales = ConcurrentHashMap<Long, Long>()
+
+    fun registrarVirtual(id: Long, archivo: Long, uri: Uri) { virtuales[id] = archivo; registrar(id, uri) }
+
+    // La misma, salvo en una pista virtual: ahí, la del archivo (su portada, su sonoridad)
+    fun archivoDe(id: Long): Long = virtuales[id] ?: id
+
     fun esPropia(id: Long) = id < 0
     fun conoce(id: Long) = propios.containsKey(id)
 }

@@ -14,6 +14,7 @@ import org.json.JSONObject
 //   vista      qué se veía la última vez y en qué orden: al abrir no se vuelve a decidir
 //   letras     la incrustada y la de un .ttml o .lrc, cada una en su fila
 //   analisis   si está dañado, sonoridad, huella, BPM, tonalidad…: una fila por dato (0.28.0, ver ClaseAnalisis)
+//   hojas      los .cue de las carpetas, con su texto (0.30.0, ver Cue.kt)
 //   estado     por dónde va la lectura de MediaStore
 
 // ---------- Leer muchas filas ----------
@@ -145,6 +146,7 @@ class TablasBiblioteca(private val base: BaseSql) {
             )
             base.ejecutar("CREATE TABLE IF NOT EXISTS vista (orden INTEGER PRIMARY KEY, id INTEGER NOT NULL, libro INTEGER NOT NULL)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS estado (clave TEXT PRIMARY KEY, valor TEXT)")
+            base.ejecutar("CREATE TABLE IF NOT EXISTS hojas (uri TEXT PRIMARY KEY, ruta TEXT NOT NULL, arbol TEXT NOT NULL, firma TEXT NOT NULL, texto TEXT NOT NULL)")
         }
 
         private const val COLUMNAS = "id, origen, uri, ruta, volumen, ruta_relativa, arbol, nombre, tamano, modificado, agregado, musica, " +
@@ -414,6 +416,18 @@ class TablasBiblioteca(private val base: BaseSql) {
         }
     }
 
+    // ---------- Hojas .cue ----------
+
+    fun hojas(): List<HojaGuardada> = base.consultar("SELECT uri, ruta, arbol, firma, texto FROM hojas ORDER BY ruta").map { r ->
+        HojaGuardada(r[0] as String, r[1] as String, r[2] as String, r[3] as String, r[4] as String)
+    }
+
+    // Deja solo estas
+    fun ponerHojas(hojas: List<HojaGuardada>) = base.transaccion {
+        base.ejecutar("DELETE FROM hojas")
+        for (h in hojas) base.ejecutar("INSERT OR REPLACE INTO hojas (uri, ruta, arbol, firma, texto) VALUES (?, ?, ?, ?, ?)", h.uri, h.ruta, h.arbol, h.firma, h.texto)
+    }
+
     // ---------- Estado y reconstrucción ----------
 
     fun estado(clave: String): String? = base.consultar("SELECT valor FROM estado WHERE clave = ?", clave).firstOrNull()?.get(0) as String?
@@ -426,7 +440,7 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     // Olvida lo leído para volver a leerlo todo. Los análisis se quedan: cuestan mucho, y al volver cada
     // archivo se tiran los que ya no le corresponden (aplicar y olvidarAnalisisSueltos)
-    fun vaciar() = base.transaccion { for (t in listOf("archivos", "etiquetas", "vista", "letras", "estado")) base.ejecutar("DELETE FROM $t") }
+    fun vaciar() = base.transaccion { for (t in listOf("archivos", "etiquetas", "vista", "letras", "hojas", "estado")) base.ejecutar("DELETE FROM $t") }
 
     // Tras una lectura completa: los análisis de archivos que ya no existen
     fun olvidarAnalisisSueltos() = base.ejecutar("DELETE FROM analisis WHERE id NOT IN (SELECT id FROM archivos)")

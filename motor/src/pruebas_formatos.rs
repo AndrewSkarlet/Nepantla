@@ -152,7 +152,7 @@ fn busqueda_exacta(nombre: &str, referencia: &str) {
     decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
         match e {
             Entrega::Audio(x, _) => salida.extend_from_slice(x),
-            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Busqueda { ms, .. } => { ms_busqueda = Some(ms); salida.clear(); }
             Entrega::Convertido(_) => {}
         }
         true
@@ -172,7 +172,7 @@ fn tras_buscar(nombre: &str, ms: u64) -> (Vec<f64>, Option<u64>) {
     decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
         match e {
             Entrega::Audio(x, _) => salida.extend_from_slice(x),
-            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Busqueda { ms, .. } => { ms_busqueda = Some(ms); salida.clear(); }
             Entrega::Convertido(_) => {}
         }
         true
@@ -1072,7 +1072,7 @@ fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
         let fin = decodificador::decodificar(a, &m, &parar, &buscar, |e| {
         match e {
             Entrega::Audio(x, c) => { canales = c; salida.extend_from_slice(x); }
-            Entrega::Busqueda { ms } => { ms_busqueda = Some(ms); salida.clear(); }
+            Entrega::Busqueda { ms, .. } => { ms_busqueda = Some(ms); salida.clear(); }
             Entrega::Convertido(_) => {}
         }
         true

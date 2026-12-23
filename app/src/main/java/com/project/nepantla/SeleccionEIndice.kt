@@ -366,7 +366,7 @@ fun BoxScope.PanelSeleccionCanciones(
             },
             onReproducirSiguiente = {
                 acciones.reproducirSiguiente(elegidas())
-                Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
             onAgregarAFila = {

@@ -20,6 +20,8 @@ import kotlin.random.Random
 // - Mover: solo cambia el orden en que suena; el original no se toca.
 // - Cola nueva con el aleatorio encendido: es el orden original y se baraja (la que empieza, primero).
 //
+// - `fijas` (0.30.0 #1): las siguientes que el candado no deja mover; van siempre detrás de la actual.
+//
 // Lógica pura (sin Android). Los elementos se comparan por identidad: una canción repetida en la
 // cola son dos elementos distintos.
 class OrdenMezcla<T : Any>(private val azar: Random = Random.Default) {
@@ -32,30 +34,34 @@ class OrdenMezcla<T : Any>(private val azar: Random = Random.Default) {
     fun ordenOriginal(): List<T>? = original?.toList()
 
     // Enciende el aleatorio sobre `lista` (se reordena ahí mismo). Devuelve el índice nuevo de la actual.
-    fun activar(lista: MutableList<T>, indice: Int): Int {
+    fun activar(lista: MutableList<T>, indice: Int, fijas: Int = 0): Int {
         if (original != null) return indice
         original = lista.toMutableList()
-        return barajar(lista, indice)
+        return barajar(lista, indice, fijas)
     }
 
     // Apaga el aleatorio: `lista` vuelve al orden original. Devuelve el índice nuevo de la actual.
-    fun desactivar(lista: MutableList<T>, indice: Int): Int {
+    fun desactivar(lista: MutableList<T>, indice: Int, fijas: Int = 0): Int {
         val o = original ?: return indice
         original = null
         // Red de seguridad: si por algo no tuvieran los mismos elementos, se queda el orden que suena
         if (!mismosElementos(o, lista)) return indice
         val actual = lista.getOrNull(indice)
+        val bloqueadas = lista.drop(indice + 1).take(fijas)
         lista.clear()
         lista.addAll(o)
-        return actual?.let { a -> lista.indexOfFirst { it === a } }?.takeIf { it >= 0 } ?: 0
+        if (bloqueadas.isNotEmpty()) conjuntoPorIdentidad(bloqueadas).let { b -> lista.removeAll { it in b } }
+        val i = actual?.let { a -> lista.indexOfFirst { it === a } }?.takeIf { it >= 0 } ?: 0
+        lista.addAll((i + 1).coerceAtMost(lista.size), bloqueadas)
+        return i
     }
 
     // Cola nueva (`lista` ya tiene los elementos en el orden pedido). Con el aleatorio encendido
     // ese es el orden original y la lista se baraja con la de `inicio` primero. Devuelve el índice.
-    fun alFijar(lista: MutableList<T>, inicio: Int): Int {
+    fun alFijar(lista: MutableList<T>, inicio: Int, fijas: Int = 0): Int {
         if (original == null) return inicio
         original = lista.toMutableList()
-        return barajar(lista, inicio)
+        return barajar(lista, inicio, fijas)
     }
 
     // Cola restaurada (0.14.0 #4): `lista` ya está en el orden en que sonaba y `original` es el
@@ -85,16 +91,18 @@ class OrdenMezcla<T : Any>(private val azar: Random = Random.Default) {
         o.removeAll { it in fuera }
     }
 
-    // La actual primero y el resto barajado; sin actual válida, todo barajado. Siempre queda en 0.
-    private fun barajar(lista: MutableList<T>, indice: Int): Int {
+    // La actual primero, las fijas detrás y el resto barajado; sin actual válida, todo barajado. Siempre queda en 0.
+    private fun barajar(lista: MutableList<T>, indice: Int, fijas: Int): Int {
         val actual = lista.getOrNull(indice)
         if (actual == null) {
             lista.shuffle(azar)
             return 0
         }
-        val resto = lista.filterIndexed { i, _ -> i != indice }.shuffled(azar)
+        val bloqueadas = lista.drop(indice + 1).take(fijas)
+        val resto = lista.filterIndexed { i, _ -> i !in indice..indice + bloqueadas.size }.shuffled(azar)
         lista.clear()
         lista.add(actual)
+        lista.addAll(bloqueadas)
         lista.addAll(resto)
         return 0
     }

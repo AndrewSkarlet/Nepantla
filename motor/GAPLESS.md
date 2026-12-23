@@ -49,6 +49,14 @@ final (como mucho, 23 ms). Si tampoco declara el retardo, se quita el mínimo de
 frames, que nunca es música (`SUPUESTOS_AAC`, 0.24.0). Es exacto con los de ffmpeg; uno hecho con el codificador de Apple
 (2112) conserva 1088 frames, unos 25 ms: el archivo no trae con qué saberlo.
 
+### Pistas virtuales (0.30.0, hojas `.cue`)
+
+Una pista puede ser un trozo de un archivo: la app manda `tramo` (`inicio` y `fin`, en cuadros de 1/75 s) en la petición
+de la pista, y `src/virtuales.rs` lo cumple por encima del decodificador, en todos los formatos. Se busca un poco antes
+del principio y se recorta por frames; al llegar al final se deja de leer. Dos trozos seguidos dan el archivo **bit a
+bit** en los formatos sin pérdida. Excepción: en Matroska las marcas van redondeadas al ms, y la unión puede perder o
+repetir hasta 1 ms.
+
 ## Casos y qué pasa
 
 | Caso | Resultado |

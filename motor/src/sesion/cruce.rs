@@ -377,7 +377,7 @@ fn trabajar(s: &Arc<Sesion>, p: &mut PistaConfigurada, canal: &Canal, mut decodi
             fin = catch_unwind(AssertUnwindSafe(|| decodificador::avanzar(&mut p.abierto, trozo, buscar, &s.metricas, &canal.parar,
                 |e| match e {
                     Entrega::Audio(m, c) => bloques.push((m.to_vec(), c)),
-                    Entrega::Busqueda { ms } => {
+                    Entrega::Busqueda { ms, .. } => {
                         let mut e = canal.estado.lock().unwrap_or_else(|p| p.into_inner());
                         // (si ya se pidió otra, esa manda)
                         if e.buscar.is_none() { e.cayo_en = Some(ms); }

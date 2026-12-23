@@ -16,11 +16,11 @@ import java.util.concurrent.Executors
 // `codigo`: el que se guarda con la cola. 0, 1 y 2 son los de Media3 que ya guardaban las colas de antes
 enum class ModoRepeticion(val titulo: String, val detalle: String, @param:DrawableRes val icono: Int, val media3: Int, val codigo: Int) {
     HASTA_EL_FINAL("Hasta el final", "Al terminar la última de la fila, se detiene", R.drawable.ic_keyboard_tab, Player.REPEAT_MODE_OFF, 0),
-    UNA_Y_PARAR("Una y parar", "Termina esta canción y deja lista la siguiente", R.drawable.ic_stop_circle, Player.REPEAT_MODE_OFF, 3),
+    UNA_Y_PARAR("Una y parar", "Termina esta canción y deja lista la siguiente", R.drawable.ic_una_y_parar, Player.REPEAT_MODE_OFF, 3),
     REPETIR_LISTA("Repetir lista", "Al terminar la última, vuelve a la primera", R.drawable.ic_repeat, Player.REPEAT_MODE_ALL, 2),
     CONTINUA("Continua", "Sigue con el siguiente álbum de tu biblioteca, hasta el último", R.drawable.ic_playlist_play, Player.REPEAT_MODE_OFF, 4),
     REPETIR_CANCION("Repetir canción", "La misma, sin fin", R.drawable.ic_repeat_one, Player.REPEAT_MODE_ONE, 1),
-    BUCLE("Bucle", "Toda tu biblioteca, y vuelve a empezar", R.drawable.ic_all_inclusive, Player.REPEAT_MODE_ALL, 5);
+    BUCLE("Bucle", "Toda tu biblioteca, y vuelve a empezar", R.drawable.ic_loop, Player.REPEAT_MODE_ALL, 5);
 
     fun siguiente(): ModoRepeticion = entries[(ordinal + 1) % entries.size]
 
@@ -89,18 +89,15 @@ fun continuacion(modo: ModoRepeticion, origen: OrigenFila, album: String?, enLaF
 object ContinuacionCola {
     private val hilo = Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-continua") }
 
-    fun pedir(context: Context, conocido: OrdenDeBiblioteca?, calcular: (OrdenDeBiblioteca) -> Unit) {
-        val app = context.applicationContext
-        hilo.execute {
-            runCatching { calcular(conocido ?: leerOrden(app)) }.onFailure { Log.w("NepantlaCola", "No se pudo continuar la fila", it) }
-        }
+    fun enSuHilo(tarea: () -> Unit) = hilo.execute {
+        runCatching(tarea).onFailure { Log.w("NepantlaCola", "No se pudo continuar la fila", it) }
     }
 
-    private fun leerOrden(app: Context): OrdenDeBiblioteca {
+    // Solo en su hilo
+    fun leerOrden(context: Context): OrdenDeBiblioteca {
+        val app = context.applicationContext
         PreferenciasBiblioteca.iniciar(app)
-        val repositorio = BibliotecaCompartida.de(app)
-        if (!repositorio.estado.value.cargada) runBlocking { repositorio.cargarSiHaceFalta()?.join() }
-        val datos = repositorio.estado.value.datos
+        val datos = runBlocking { bibliotecaCargada(app) }
         val porAlbum = PreferenciasBiblioteca.orden(SeccionBiblioteca.ALBUMES)
         val porCancion = PreferenciasBiblioteca.orden(SeccionBiblioteca.CANCIONES)
         val extras = if (porAlbum.criterio.necesitaExtras || porCancion.criterio.necesitaExtras) runBlocking { leerExtras(app, datos.unicas.map { it.id }) } else emptyMap()
@@ -110,4 +107,11 @@ object ContinuacionCola {
             ordenarBiblioteca(datos.unicas, porCancion) { metricasCancion(it, extras, veces, recientes) }
         )
     }
+}
+
+// La biblioteca, aunque la app esté cerrada y nadie la haya leído todavía
+suspend fun bibliotecaCargada(context: Context): DatosBiblioteca {
+    val repositorio = BibliotecaCompartida.de(context)
+    if (!repositorio.estado.value.cargada) repositorio.cargarSiHaceFalta()?.join()
+    return repositorio.estado.value.datos
 }

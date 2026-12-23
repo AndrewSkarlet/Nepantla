@@ -42,7 +42,10 @@ fun parecidoBpm(a: Double, b: Double): Double {
     return maxOf(cerca(d), 0.8 * cerca(d - 1), 0.8 * cerca(d + 1))
 }
 
-fun parecidas(de: DatosParecido, candidatas: Collection<DatosParecido>, limite: Int = 30, porArtista: Int = 3): List<Parecida> {
+// `fuera`: las que no pueden salir, ni en otro disco
+fun parecidas(
+    de: DatosParecido, candidatas: Collection<DatosParecido>, limite: Int = 30, porArtista: Int = 3, fuera: Set<Long> = emptySet()
+): List<Parecida> {
     val maxVeces = candidatas.maxOfOrNull { it.veces } ?: 0
     fun clave(c: Cancion) = Normalizacion.normalizar(c.titulo) to Normalizacion.normalizar(c.artista)
     val suClave = clave(de.cancion)
@@ -77,27 +80,40 @@ fun parecidas(de: DatosParecido, candidatas: Collection<DatosParecido>, limite: 
 
     val artistas = HashMap<String, Int>()
     val vistas = hashSetOf(suClave)
-    return candidatas.asSequence().filter { it.cancion.id != de.cancion.id }.mapNotNull(::comparar)
+    if (fuera.isNotEmpty()) candidatas.forEach { if (it.cancion.id in fuera) vistas += clave(it.cancion) }
+    return candidatas.asSequence().filter { it.cancion.id != de.cancion.id && it.cancion.id !in fuera }.mapNotNull(::comparar)
         .sortedWith(compareByDescending<Parecida> { it.puntos }.thenBy { it.cancion.id })
         // La misma canción en otro disco no es «parecida», y un artista no llena la lista
         .filter { p -> clave(p.cancion).let { k -> vistas.add(k) && artistas.merge(k.second, 1, Int::plus)!! <= porArtista } }
         .take(limite).toList()
 }
 
-// Las más parecidas a la canción `id`, de más a menos. Vacía si no está en la biblioteca o no se sabe nada de ella.
-// Las que no se pueden abrir no salen
-suspend fun cancionesParecidas(context: Context, id: Long, limite: Int = 30, porArtista: Int = 3): List<Parecida> = withContext(Dispatchers.IO) {
-    val canciones = BibliotecaCompartida.de(context).estado.value.datos.unicas
+// Lo que se sabe de cada canción de la biblioteca, para compararlas. Sin las que no se pueden abrir. En un hilo de fondo
+fun datosParaComparar(context: Context): List<DatosParecido> {
     val t = BibliotecaCompartida.fuente(context).tablas
     val perfiles = perfilesMusicales(context)
     val generos = t.generos()
     val veces = Historial.veces(context)
     val meses = HashMap<Long, MutableSet<String>>()
     Historial.porMeses(context).forEach { (mes, escuchas) -> escuchas.keys.forEach { meses.getOrPut(it) { HashSet() } += mes } }
-    val rotas = t.danados().filter { (_, r) -> r.motivo == MotivoDano.NO_ABRE || r.motivo == MotivoDano.NO_SE_DECODIFICA }.mapTo(HashSet()) { it.first.id }
-    fun datos(c: Cancion) = DatosParecido(
-        c, perfiles[c.id] ?: PerfilMusical(), generosDe(generos[c.id]).mapTo(HashSet()) { Normalizacion.normalizar(it) }, veces[c.id] ?: 0, meses[c.id].orEmpty()
-    )
-    val de = canciones.firstOrNull { it.id == id } ?: return@withContext emptyList()
-    withContext(Dispatchers.Default) { parecidas(datos(de), canciones.filter { it.id !in rotas }.map(::datos), limite, porArtista) }
+    val rotas = cancionesRotas(t)
+    return BibliotecaCompartida.de(context).estado.value.datos.unicas.filter { it.id !in rotas }.map { c ->
+        DatosParecido(
+            c, perfiles[c.id] ?: PerfilMusical(), generosDe(generos[c.id]).mapTo(HashSet()) { Normalizacion.normalizar(it) }, veces[c.id] ?: 0, meses[c.id].orEmpty()
+        )
+    }
 }
+
+// Las más parecidas a la canción `id`, de más a menos. Vacía si no está en la biblioteca, no se puede abrir o no se
+// sabe nada de ella
+suspend fun cancionesParecidas(
+    context: Context, id: Long, limite: Int = 30, porArtista: Int = 3, fuera: Set<Long> = emptySet()
+): List<Parecida> = withContext(Dispatchers.IO) {
+    val datos = datosParaComparar(context)
+    val de = datos.firstOrNull { it.cancion.id == id } ?: return@withContext emptyList()
+    withContext(Dispatchers.Default) { parecidas(de, datos, limite, porArtista, fuera) }
+}
+
+// Las que no se pueden abrir o decodificar
+fun cancionesRotas(t: TablasBiblioteca): Set<Long> =
+    t.danados().filter { (_, r) -> r.motivo == MotivoDano.NO_ABRE || r.motivo == MotivoDano.NO_SE_DECODIFICA }.mapTo(HashSet()) { it.first.id }
