@@ -128,7 +128,8 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
-        setContent {
+        EscalaAnimaciones.leerSistema(this)
+        setContent(composicionConEscala(window.decorView, lifecycle)) {
             LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled) { prepararVentana(this@MainActivity) }
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
@@ -160,6 +161,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        EscalaAnimaciones.leerSistema(this)
         AnalizadorBiblioteca.alAbrir(this) // si se pidió y falta algo, sigue
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()

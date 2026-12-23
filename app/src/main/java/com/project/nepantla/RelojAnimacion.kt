@@ -21,7 +21,9 @@ val LocalRelojAnimacion = staticCompositionLocalOf<State<Float>> { mutableFloatS
 
 // Tiempo (segundos) que solo avanza mientras `activo` es true
 @Composable
-fun rememberTiempoActivo(activo: Boolean): State<Float> {
+fun rememberTiempoActivo(pedido: Boolean): State<Float> {
+    // Con «Animaciones» apagadas no avanza
+    val activo = pedido && PreferenciasVisuales.animaciones
     val tiempo = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(activo) {
         if (!activo) return@LaunchedEffect

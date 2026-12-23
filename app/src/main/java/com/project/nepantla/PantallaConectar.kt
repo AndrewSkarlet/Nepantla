@@ -83,7 +83,7 @@ internal fun AjustesConectar() {
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(colorTarjeta()).padding(16.dp)
         ) {
-            Dibujo(if (pestana == 0) AJOLOTES_COMPARTEN else AJOLOTE_CONTROLA, Modifier.width(240.dp))
+            if (PreferenciasVisuales.ajolote) Dibujo(if (pestana == 0) AJOLOTES_COMPARTEN else AJOLOTE_CONTROLA, Modifier.width(240.dp))
             Text(
                 if (pestana == 0) "Tu música, en tus dos teléfonos" else "Un teléfono toca, el otro manda",
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center

@@ -143,7 +143,7 @@ fun PantallaReproductor(
         } else null
     }
     val semillaPortada = rememberSemillaPortada(idPortada)
-    val semilla = if (marcador != null) colorSinPortada(tituloMarcador) else semillaPortada
+    val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled) {
         esquemaDesdeSemilla(

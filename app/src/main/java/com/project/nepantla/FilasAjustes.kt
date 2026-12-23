@@ -42,14 +42,23 @@ class FilasDeSeccion {
 
 @Composable
 fun SeccionDeFilas(titulo: String, contenido: FilasDeSeccion.() -> Unit) {
+    if (FilasDeSeccion().apply(contenido).filas.isEmpty()) return
+    TituloSeccion(titulo)
+    GrupoDeFilas(contenido)
+}
+
+@Composable
+fun TituloSeccion(titulo: String) = Text(
+    titulo,
+    style = MaterialTheme.typography.titleSmall,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 32.dp, top = 17.dp, bottom = 5.dp)
+)
+
+// Las filas, sin título
+@Composable
+fun GrupoDeFilas(contenido: FilasDeSeccion.() -> Unit) {
     val filas = FilasDeSeccion().apply(contenido).filas
-    if (filas.isEmpty()) return
-    Text(
-        titulo,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 32.dp, top = 17.dp, bottom = 5.dp)
-    )
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         filas.forEachIndexed { i, (clave, fila) ->
             key(clave) {

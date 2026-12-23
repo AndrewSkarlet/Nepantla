@@ -1497,3 +1497,11 @@ Bluetooth, no pide permisos y todo avisa «Próximamente». Para conectarla se e
 `Colecciones.avanzadas` guarda cuáles son «Avanzada» (sigue a la lista al renombrarla o borrarla). También cuenta como personalizada la que ya tenía
 ecualizador (`AsignacionesEqSql.playlists()`). Editar lista solo asigna uno de los perfiles guardados con `fijarPlaylist`; al guardarla como Simple se
 quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volumen parejo por lista aún no existen: avisan «Próximamente».
+
+## Apariencia
+
+- **Color** (`OrigenColor`): de la portada, del sistema (Android 12 o más) o el ámbar de Nepantla. Los dos últimos valen en todas las pantallas
+  (`semillaFija`). La **intensidad** son tres de los `EstiloColor` que ya había; los seis siguen en «Estilo de color».
+- **Animaciones** (`EscalaAnimaciones`): apagadas, la escala de duración de Compose es 0 en toda la app y `RelojAnimacion` no avanza. Encendidas, se
+  respeta la del sistema. Una animación nueva hecha con Compose no necesita nada más.
+- **Mostrar al ajolote** (`PreferenciasVisuales.ajolote`): todo dibujo de la mascota debe mirarlo.

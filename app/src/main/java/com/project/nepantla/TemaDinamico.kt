@@ -67,6 +67,14 @@ object PreferenciasVisuales {
     var fondoConPortada by mutableStateOf(true)
         private set
 
+    var origenColor by mutableStateOf(OrigenColor.PORTADA)
+        private set
+    var animaciones by mutableStateOf(true)
+        private set
+    // La mascota
+    var ajolote by mutableStateOf(true)
+        private set
+
     private var prefs: SharedPreferences? = null
 
     fun iniciar(context: Context) {
@@ -79,6 +87,24 @@ object PreferenciasVisuales {
         tema = ModoTema.entries.firstOrNull { it.name == p.getString("tema", null) } ?: ModoTema.AUTOMATICO
         amoled = p.getBoolean("negro_amoled", false)
         fondoConPortada = p.getBoolean("fondo_con_portada", true)
+        origenColor = OrigenColor.entries.firstOrNull { it.name == p.getString("origen_color", null) } ?: OrigenColor.PORTADA
+        animaciones = p.getBoolean("animaciones", true)
+        ajolote = p.getBoolean("mostrar_ajolote", true)
+    }
+
+    fun cambiarOrigenColor(nuevo: OrigenColor) {
+        origenColor = nuevo
+        prefs?.edit()?.putString("origen_color", nuevo.name)?.apply()
+    }
+
+    fun cambiarAnimaciones(si: Boolean) {
+        animaciones = si
+        prefs?.edit()?.putBoolean("animaciones", si)?.apply()
+    }
+
+    fun cambiarAjolote(si: Boolean) {
+        ajolote = si
+        prefs?.edit()?.putBoolean("mostrar_ajolote", si)?.apply()
     }
 
     fun cambiarTema(nuevo: ModoTema) {
@@ -118,8 +144,9 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
 
     // Color "semilla" de la portada; null = usar los colores normales del tema
     val estilo = PreferenciasVisuales.estilo
-    val semilla by produceState<Color?>(initialValue = null, idCancion, estilo) {
-        value = if (idCancion != null) {
+    val origen = PreferenciasVisuales.origenColor
+    val dePortada by produceState<Color?>(initialValue = null, idCancion, estilo, origen) {
+        value = if (idCancion != null && origen == OrigenColor.PORTADA) {
             val guardado = semillasCalculadas[idCancion]
             if (guardado != null) {
                 if (guardado == SIN_COLOR) null else Color(guardado)
@@ -130,6 +157,8 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
             }
         } else null
     }
+
+    val semilla = if (origen == OrigenColor.PORTADA) dePortada else semillaFija(context, origen)
 
     // El tema cambia UNA sola vez por canción (animar los colores del tema cuadro por
     // cuadro reconstruía toda la app y la trababa).
@@ -384,6 +413,9 @@ private fun esquemaDeColor(semilla: Color, base: ColorScheme, oscuro: Boolean): 
 @Composable
 fun rememberSemillaPortada(id: Long?): Color? {
     val context = LocalContext.current
+    // Con los colores del sistema o los de Nepantla, todas las pantallas llevan el mismo
+    val origen = PreferenciasVisuales.origenColor
+    if (origen != OrigenColor.PORTADA) return semillaFija(context, origen)
     val semilla by produceState<Color?>(initialValue = id?.let { semillasCalculadas[it] }?.takeIf { it != SIN_COLOR }?.let { Color(it) }, id, PreferenciasVisuales.estilo) {
         value = if (id == null) null else {
             val guardado = semillasCalculadas[id]

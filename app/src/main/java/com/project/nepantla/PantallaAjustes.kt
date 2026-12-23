@@ -112,7 +112,7 @@ private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @Dr
     ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
     SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
     CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar),
-    APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
+    APARIENCIA("Apariencia", "Tema, colores y animaciones", R.drawable.ic_grid),
     BIBLIOTECA("Biblioteca", "Carpetas, artistas y grabaciones", R.drawable.ic_album),
     EXTENSIONES("Extensiones y temas", "Temas y complementos", R.drawable.ic_add),
     ACERCA("Acerca de", "Versiones y diagnóstico", R.drawable.ic_info),
@@ -442,62 +442,6 @@ private fun AjustesSalidas() {
                 RutaSalidaActual.texto ?: "Abre el selector de salida del sistema",
                 onClick = { abrirSalidaDeAudio(context) }
             )
-        }
-    }
-}
-
-@Composable
-private fun AjustesApariencia() {
-    // Motor y estilo de color (para comparar Clásico contra los estilos HCT)
-    var eligiendoEstilo by remember { mutableStateOf(false) }
-    SeccionDeFilas("Tema y portada") {
-        fila("estilo") {
-            FilaAjuste("Estilo de color", PreferenciasVisuales.estilo.titulo, onClick = { eligiendoEstilo = true })
-        }
-        fila("ligera") {
-            FilaInterruptor(
-                "Portada ligera en el reproductor",
-                "Una sola imagen con degradados, sin fondo desenfocado. Para teléfonos con GPU modesta",
-                AjustesAudio.portadaLigera
-            ) { AjustesAudio.cambiarPortadaLigera(it) }
-        }
-        fila("tema") {
-            FilaControl("Tema") {
-                GrupoConectado(
-                    fondoSinElegir = colorSobreTarjeta(), opciones = ModoTema.entries.map { it.titulo }, seleccion = PreferenciasVisuales.tema.ordinal,
-                    onSeleccion = { PreferenciasVisuales.cambiarTema(ModoTema.entries[it]) }
-                )
-            }
-        }
-        // De día no cambia nada
-        if (PreferenciasVisuales.tema != ModoTema.DIA) fila("negro") {
-            FilaInterruptor("Negro AMOLED", detalleNegroAmoled(PreferenciasVisuales.fondoConPortada), PreferenciasVisuales.amoled) { PreferenciasVisuales.cambiarAmoled(it) }
-        }
-        fila("fondo") {
-            FilaInterruptor(
-                "Portada de fondo",
-                if (PreferenciasVisuales.fondoConPortada) "La portada de lo que suena, difuminada detrás de la app" else "Apagada: un fondo liso",
-                PreferenciasVisuales.fondoConPortada
-            ) { PreferenciasVisuales.cambiarFondoConPortada(it) }
-        }
-    }
-    if (eligiendoEstilo) {
-        Solapa(onCerrar = { eligiendoEstilo = false }, completa = true) {
-            Column(Modifier.navigationBarsPadding().padding(bottom = 20.dp)) {
-                Box(Modifier.padding(horizontal = 16.dp)) { TituloHoja("Estilo de color") }
-                Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    val estilos = EstiloColor.entries
-                    estilos.forEachIndexed { i, e ->
-                        Column(Modifier.fillMaxWidth().clip(formaEnGrupo(i, estilos.size)).background(colorTarjeta())) {
-                            FilaAjuste(e.titulo, e.descripcion, onClick = { PreferenciasVisuales.cambiarEstilo(e) }) {
-                                if (PreferenciasVisuales.estilo == e) {
-                                    Icon(painterResource(R.drawable.ic_check), "Elegido", tint = MaterialTheme.colorScheme.primary)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
