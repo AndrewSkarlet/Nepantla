@@ -122,6 +122,7 @@ fun PantallaReproductor(
     }
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
+    var eligiendoRepeticion by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
     // Por ahora el ecualizador del reproductor es la pantalla temporal (PantallaEqPrueba.kt)
@@ -598,8 +599,10 @@ fun PantallaReproductor(
                             activo = estado.aleatorio, onClick = acciones.alternarAleatorio
                         ),
                         derecha = MitadPildora(
-                            if (estado.repeticion == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat, "Repetir",
-                            activo = estado.repeticion != 0, onClick = acciones.cambiarRepeticion
+                            estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}",
+                            activo = estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
+                            onMantener = { eligiendoRepeticion = true },
+                            onClick = { pasarRepeticion(context, estado, acciones) }
                         ),
                         anchoMitad = 72.dp, alto = 60.dp, tamanoIcono = 26.dp,
                         // Los mismos colores que los botones de letras y salida
@@ -616,6 +619,7 @@ fun PantallaReproductor(
         }
     }
 
+    if (eligiendoRepeticion) HojaRepeticion(estado.repeticion, acciones.cambiarRepeticion) { eligiendoRepeticion = false }
     if (salidaAbierta) {
         HojaSalidaAudio(onCerrar = { salidaAbierta = false })
     }

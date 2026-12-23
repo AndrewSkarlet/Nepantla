@@ -206,6 +206,8 @@ class GuardadoCola(private val context: Context, private val reproductor: Reprod
     fun activar() {
         if (activo) return
         activo = true
+        // Media3 no distingue los seis: Hasta el final → Una y parar no le cambia nada
+        reproductor.alCambiarModo = { guardarEstado() }
         if (reproductor.mediaItemCount > 0) guardarTodo()
         if (reproductor.isPlaying) programarPosicion()
     }

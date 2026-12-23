@@ -776,6 +776,8 @@ fun VistaPrincipalBiblioteca(
     estadoPlegado: MutableFloatState,
     seleccion: SeleccionBiblioteca
 ) {
+    // La fila que sale de Canciones sigue en el orden de Canciones (modos Continua y Bucle)
+    val accionesCanciones = remember(acciones) { acciones.desdePlaylist(ORIGEN_CANCIONES) }
     // Cuánto del encabezado está escondido: 0 = completo, -alto = escondido
     val alturaEncabezadoState = remember { mutableIntStateOf(0) }
     var alturaEncabezado by alturaEncabezadoState
@@ -881,8 +883,8 @@ fun VistaPrincipalBiblioteca(
                                     else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion, marcasAlbumes)
 
                                 SeccionBiblioteca.CANCIONES ->
-                                    if (cuadricula) CuadriculaCanciones(cancionesVisibles, acciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)
-                                    else ListaCanciones(cancionesVisibles, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
+                                    if (cuadricula) CuadriculaCanciones(cancionesVisibles, accionesCanciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)
+                                    else ListaCanciones(cancionesVisibles, accionesCanciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
 
                                 SeccionBiblioteca.ARTISTAS ->
                                     if (cuadricula) CuadriculaArtistas(artistasVisibles, estadosListas.gridArtistas, columnas, onAbrirArtista)
@@ -1008,7 +1010,7 @@ fun VistaPrincipalBiblioteca(
                             ),
                             derecha = MitadPildora(
                                 R.drawable.ic_shuffle, "Reproducción mixta",
-                                onClick = { acciones.mezclar(cancionesVisibles) }
+                                onClick = { accionesCanciones.mezclar(cancionesVisibles) }
                             ),
                             anchoMitad = 44.dp,
                             flotante = true

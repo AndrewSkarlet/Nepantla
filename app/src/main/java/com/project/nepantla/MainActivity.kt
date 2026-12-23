@@ -98,14 +98,10 @@ class MainActivity : ComponentActivity() {
         },
         moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
         reproducirEnDesde = { lista, i, ms, playlist -> reproducir(lista, i, playlist, ms) },
-        cambiarRepeticion = {
-            controller?.let {
-                it.repeatMode = when (it.repeatMode) {
-                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                    else -> Player.REPEAT_MODE_OFF
-                }
-            }
+        // Media3 no conoce los seis: se le dice al reproductor, que vive en este mismo proceso
+        cambiarRepeticion = { modo ->
+            ReproductorNepantla.activo?.get()?.fijarModo(modo)
+            estado.repeticion = modo
         }
     )
 
@@ -217,11 +213,7 @@ class MainActivity : ComponentActivity() {
         val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         if (ids != estado.cola) estado.cola = ids
         estado.indiceCola = player.currentMediaItemIndex
-        estado.repeticion = when (player.repeatMode) {
-            Player.REPEAT_MODE_ALL -> 1
-            Player.REPEAT_MODE_ONE -> 2
-            else -> 0
-        }
+        estado.repeticion = ReproductorNepantla.activo?.get()?.modo ?: ModoRepeticion.deMedia3(player.repeatMode, estado.repeticion)
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)

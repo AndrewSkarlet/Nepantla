@@ -23,7 +23,7 @@ const val TANDA_CONSULTA_COLA = 500
 // Una fila de la cola, en el orden en que suena. `uri` solo en las canciones propias (id < 0):
 // su id es un hash del URI y no se puede deshacer. `posOriginal`: su lugar en el orden original
 // (solo con el aleatorio encendido). `playlist` (0.16.0 #4A): la clave de la playlist desde la que se
-// eligió (para su EQ); null = no viene de una playlist (y todas las colas guardadas antes).
+// eligió (para su EQ) u ORIGEN_CANCIONES; null = de ninguna de las dos (y todas las colas guardadas antes).
 data class FilaCola(val mediaId: Long, val uri: String?, val posOriginal: Int?, val playlist: String? = null)
 
 // La fila única de estado
@@ -32,7 +32,7 @@ data class EstadoCola(
     val indice: Int,
     val mediaIdActual: Long?,
     val posicionMs: Long,
-    val repeticion: Int,
+    val repeticion: Int, // ModoRepeticion.codigo
     val aleatorio: Boolean
 )
 
@@ -66,7 +66,7 @@ fun planRestauracion(filas: List<FilaCola>, estado: EstadoCola?, existe: (Int) -
         conservadas = conservadas,
         indice = indice,
         posicionMs = posicion,
-        repeticion = estado.repeticion.takeIf { it in 0..2 } ?: 0,
+        repeticion = ModoRepeticion.deCodigo(estado.repeticion).codigo,
         ordenOriginal = if (estado.aleatorio) ordenOriginalDe(filas, conservadas) else null
     )
 }
