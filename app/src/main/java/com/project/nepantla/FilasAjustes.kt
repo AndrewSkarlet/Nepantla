@@ -51,7 +51,7 @@ class FilasDeSeccion {
 fun SeccionDeFilas(titulo: String, contenido: FilasDeSeccion.() -> Unit) {
     if (FilasDeSeccion().apply(contenido).filas.isEmpty()) return
     TituloSeccion(titulo)
-    GrupoDeFilas(arriba = 0.dp, contenido)
+    GrupoDeFilas(arriba = 0.dp, contenido = contenido)
 }
 
 @Composable
