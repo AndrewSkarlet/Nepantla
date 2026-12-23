@@ -602,7 +602,6 @@ fun HojaFila(
     onCerrar: () -> Unit
 ) {
     val cola = estado.cola
-    val context = LocalContext.current
     var eligiendoRepeticion by remember { mutableStateOf(false) }
     if (eligiendoRepeticion) HojaRepeticion(estado.repeticion, acciones.cambiarRepeticion) { eligiendoRepeticion = false }
     val densidad = LocalDensity.current
@@ -623,43 +622,11 @@ fun HojaFila(
     // La fila trae su propia lista desplazable: ocupa lo que quede dentro del tope de la solapa
     Solapa(onCerrar, desplazable = false) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            // Encabezado: título + acciones de la fila
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 12.dp)) {
-                Text("A continuación", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                IconButton(onClick = { onAnadirALista(cola.mapNotNull { porId[it] }) }) {
-                    Icon(painterResource(R.drawable.ic_playlist_add), "Guardar la fila en una lista")
-                }
-                BotonAlternable(
-                    estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}", estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
-                    onMantener = { eligiendoRepeticion = true }
-                ) { pasarRepeticion(context, estado, acciones) }
-                BotonAlternable(R.drawable.ic_shuffle, "Reproducción mixta", estado.aleatorio, onClick = acciones.alternarAleatorio)
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledTonalButton(
-                    onClick = { acciones.mezclar(canciones) },
-                    shape = CircleShape,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(56.dp)
-                ) {
-                    Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
-                }
-                Spacer(Modifier.width(8.dp))
-                val conCandado = estado.bloqueadas > 0
-                BotonAlternable(
-                    if (conCandado) R.drawable.ic_lock else R.drawable.ic_lock_open,
-                    if (conCandado) "Soltar las siguientes" else "Bloquear las siguientes", conCandado
-                ) {
-                    acciones.alternarCandado()
-                    avisarBreve(context, avisoDeCandado(if (conCandado) 1 else 0, estado.bloqueadas))
-                }
-                BotonAlternable(R.drawable.ic_all_inclusive, "Seguir con canciones parecidas", estado.infinita) {
-                    acciones.alternarInfinita()
-                    avisarBreve(context, avisoDeInfinita(estado.infinita, estado.repeticion))
-                }
+            EncabezadoFila(estado, acciones, onGuardar = { onAnadirALista(cola.mapNotNull { porId[it] }) }, onElegirRepeticion = { eligiendoRepeticion = true })
+            FilledTonalButton(onClick = { acciones.mezclar(canciones) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
+                Spacer(Modifier.width(10.dp))
+                Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
             }
             Spacer(Modifier.height(12.dp))
 
@@ -766,12 +733,45 @@ fun HojaFila(
     }
 }
 
+// El título y los cinco botones en un renglón; si no caben (pantalla angosta o letra grande), los botones bajan juntos
+@Composable
+internal fun EncabezadoFila(estado: EstadoReproductor, acciones: AccionesReproductor, onGuardar: () -> Unit, onElegirRepeticion: () -> Unit) {
+    val context = LocalContext.current
+    FlowRow(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 12.dp)) {
+        Text(
+            "A continuación", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.align(Alignment.CenterVertically)
+        )
+        Row {
+            val conCandado = estado.bloqueadas > 0
+            BotonAlternable(
+                if (conCandado) R.drawable.ic_lock else R.drawable.ic_lock_open,
+                if (conCandado) "Soltar las siguientes" else "Bloquear las siguientes", conCandado
+            ) {
+                acciones.alternarCandado()
+                avisarBreve(context, avisoDeCandado(if (conCandado) 1 else 0, estado.bloqueadas))
+            }
+            BotonAlternable(R.drawable.ic_all_inclusive, "Seguir con canciones parecidas", estado.infinita) {
+                acciones.alternarInfinita()
+                avisarBreve(context, avisoDeInfinita(estado.infinita, estado.repeticion))
+            }
+            BotonAlternable(R.drawable.ic_playlist_add, "Guardar la fila en una lista", activo = false, onClick = onGuardar)
+            BotonAlternable(
+                estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}", estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
+                onMantener = onElegirRepeticion
+            ) { pasarRepeticion(context, estado, acciones) }
+            BotonAlternable(R.drawable.ic_shuffle, "Reproducción mixta", estado.aleatorio, onClick = acciones.alternarAleatorio)
+        }
+    }
+}
+
+// De 40 dp justos, sin el margen de 48: así caben los cinco junto al título
 @Composable
 private fun BotonAlternable(@DrawableRes icono: Int, descripcion: String, activo: Boolean, onMantener: (() -> Unit)? = null, onClick: () -> Unit) {
     val fondo by animateColorAsState(if (activo) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, label = "fondoAlternable")
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.minimumInteractiveComponentSize().size(40.dp).clip(RoundedCornerShape(16.dp)).background(fondo).combinedClickable(
+        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(16.dp)).background(fondo).combinedClickable(
             role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = if (onMantener != null) "Elegir" else null, onLongClick = onMantener, onClick = onClick
         )
     ) {

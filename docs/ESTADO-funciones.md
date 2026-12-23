@@ -59,7 +59,8 @@ funcionan sin cambios.
 - «Reproducir siguiente» y «Agregar a la fila» ponen lo nuevo **detrás de las bloqueadas**. El aviso de la app sigue
   diciendo «Sonarán después de la canción actual»: cámbialo si `estado.bloqueadas > 0`.
 - Se abre solo al llegar a la última bloqueada. Se guarda con la fila.
-- Está junto a «Mezclar la biblioteca», y no arriba: con cinco botones, el título no cabía en una pantalla angosta.
+- Está en el encabezado, primero de los cinco botones (40 dp cada uno). Si no caben junto al título, bajan los cinco a un
+  renglón propio.
 
 ### 2 · ∞
 
