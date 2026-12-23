@@ -278,36 +278,15 @@ const TEXTO_MAX: u64 = 64 << 10;
 /// Tope de marcos de una etiqueta ID3 (una hostil podría traer millones vacíos)
 const MARCOS_MAX: usize = 4096;
 
-/// DSF: la cabecera «DSD » dice dónde está el ID3v2 (0 = sin etiquetas)
+// Dónde está la etiqueta lo dice metadatos.rs (el mismo lugar para los dos lectores)
 fn leer_dsf_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
-    let mut b = [0u8; 8];
-    f.seek(SeekFrom::Start(20)).ok()?;
-    f.read_exact(&mut b).ok()?;
-    let pos = u64::from_le_bytes(b);
-    if pos == 0 { None } else { leer_id3_en(f, pos, None) }
+    let (pos, limite) = crate::metadatos::donde_id3_dsf(f)?;
+    leer_id3_en(f, pos, limite)
 }
 
-/// DFF: el bloque «ID3 » (no es del estándar, pero lo usan los programas de etiquetas)
 fn leer_dff_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
-    let mut b = [0u8; 12];
-    f.seek(SeekFrom::Start(4)).ok()?;
-    f.read_exact(&mut b[..8]).ok()?;
-    // Sumas comprobadas: un tamaño hostil no desborda (en debug sería un pánico)
-    let fin = 12u64.checked_add(u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]))?;
-    let mut pos = 16u64;
-    for _ in 0..crate::dsd::MAX_BLOQUES_DFF {
-        if pos.checked_add(12)? > fin {
-            return None;
-        }
-        f.seek(SeekFrom::Start(pos)).ok()?;
-        f.read_exact(&mut b).ok()?;
-        let tam = u64::from_be_bytes([b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11]]);
-        if &b[..4] == b"ID3 " {
-            return leer_id3_en(f, pos + 12, Some(tam));
-        }
-        pos = pos.checked_add(12)?.checked_add(tam)?.checked_add(tam & 1)?;
-    }
-    None
+    let (pos, limite) = crate::metadatos::donde_id3_dff(f)?;
+    leer_id3_en(f, pos, limite)
 }
 
 /// Completa las etiquetas del contenedor con las del lector propio
@@ -320,28 +299,10 @@ fn u32le(b: &[u8]) -> u32 {
     u32::from_le_bytes([b[0], b[1], b[2], b[3]])
 }
 
-/// WAV: busca el bloque "id3 " / "ID3 " del RIFF y lee sus TXXX
+/// WAV: el bloque "id3 " / "ID3 " del RIFF, con sus TXXX
 fn leer_wav_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
-    f.seek(SeekFrom::Start(0)).ok()?;
-    let mut cab = [0u8; 12];
-    f.read_exact(&mut cab).ok()?;
-    if &cab[..4] != b"RIFF" || &cab[8..12] != b"WAVE" {
-        return None;
-    }
-    let mut pos = 12u64;
-    for _ in 0..64 {
-        let mut c = [0u8; 8];
-        f.seek(SeekFrom::Start(pos)).ok()?;
-        if f.read_exact(&mut c).is_err() {
-            return None;
-        }
-        let tamano = u32le(&c[4..8]) as u64;
-        if c[..4].eq_ignore_ascii_case(b"id3 ") {
-            return leer_id3_en(f, pos + 8, Some(tamano));
-        }
-        pos += 8 + tamano + (tamano & 1);
-    }
-    None
+    let (pos, limite) = crate::metadatos::donde_id3_wav(f)?;
+    leer_id3_en(f, pos, limite)
 }
 
 /// Marcos TXXX de una etiqueta ID3v2.3 / v2.4 completa

@@ -548,14 +548,35 @@ fn id3_en<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, limite: Option<u64>) -> 
 }
 
 fn id3_dsf<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+    let (pos, limite) = donde_id3_dsf(f)?;
+    id3_en(f, pos, limite)
+}
+
+fn id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+    let (pos, limite) = donde_id3_dff(f)?;
+    id3_en(f, pos, limite)
+}
+
+fn id3_wav<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+    let (pos, limite) = donde_id3_wav(f)?;
+    id3_en(f, pos, limite)
+}
+
+// Dónde empieza el ID3v2 de un DSF, DFF o WAV y cuánto mide su bloque (None: sin límite).
+// Los usan estos metadatos y el lector de ReplayGain (replaygain.rs): uno solo, para que los dos
+// encuentren la etiqueta en el mismo lugar.
+
+/// DSF: la cabecera «DSD » dice dónde está el ID3v2 (0 = sin etiquetas)
+pub(crate) fn donde_id3_dsf<R: Read + Seek + ?Sized>(f: &mut R) -> Option<(u64, Option<u64>)> {
     let mut b = [0u8; 8];
     f.seek(SeekFrom::Start(20)).ok()?;
     f.read_exact(&mut b).ok()?;
     let pos = u64::from_le_bytes(b);
-    if pos == 0 { None } else { id3_en(f, pos, None) }
+    if pos == 0 { None } else { Some((pos, None)) }
 }
 
-fn id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+/// DFF: el bloque «ID3 » (no es del estándar, pero lo usan los programas de etiquetas)
+pub(crate) fn donde_id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<(u64, Option<u64>)> {
     let mut b = [0u8; 12];
     f.seek(SeekFrom::Start(4)).ok()?;
     f.read_exact(&mut b[..8]).ok()?;
@@ -570,14 +591,15 @@ fn id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
         f.read_exact(&mut b).ok()?;
         let tam = u64::from_be_bytes(b[4..12].try_into().ok()?);
         if &b[..4] == b"ID3 " {
-            return id3_en(f, pos + 12, Some(tam));
+            return Some((pos + 12, Some(tam)));
         }
         pos = pos.checked_add(12)?.checked_add(tam)?.checked_add(tam & 1)?;
     }
     None
 }
 
-fn id3_wav<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
+/// WAV: el bloque «id3 » / «ID3 » del RIFF
+pub(crate) fn donde_id3_wav<R: Read + Seek + ?Sized>(f: &mut R) -> Option<(u64, Option<u64>)> {
     let mut c = [0u8; 12];
     f.seek(SeekFrom::Start(0)).ok()?;
     f.read_exact(&mut c).ok()?;
@@ -591,7 +613,7 @@ fn id3_wav<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<u8>> {
         f.read_exact(&mut h).ok()?;
         let tam = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as u64;
         if h[..4].eq_ignore_ascii_case(b"id3 ") {
-            return id3_en(f, pos + 8, Some(tam));
+            return Some((pos + 8, Some(tam)));
         }
         pos += 8 + tam + (tam & 1);
     }
