@@ -115,7 +115,8 @@ class MainActivity : ComponentActivity() {
                 it.fijarInfinita(!it.infinita)
                 estado.infinita = it.infinita
             }
-        }
+        },
+        bloqueadas = { estado.bloqueadas }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {

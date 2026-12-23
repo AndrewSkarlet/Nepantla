@@ -322,18 +322,20 @@ class AccionesReproductor(
     private val reproducirEnDesde: (lista: List<Cancion>, indice: Int, ms: Long, playlist: String?) -> Unit =
         { lista, indice, _, p -> reproducirDesde(lista, indice, p) },
     val alternarCandado: () -> Unit = {},                    // Bloquear o soltar las siguientes de la fila
-    val alternarInfinita: () -> Unit = {}
+    val alternarInfinita: () -> Unit = {},
+    private val bloqueadas: () -> Int = { 0 }
 ) {
     fun reproducir(lista: List<Cancion>, indice: Int) = reproducirDesde(lista, indice, playlist)
     fun reproducir(lista: List<Cancion>, indice: Int, desdeMs: Long) = reproducirEnDesde(lista, indice, desdeMs, playlist)
     fun mezclar(lista: List<Cancion>) = mezclarDesde(lista, playlist)
     fun reproducirSiguiente(lista: List<Cancion>) = reproducirSiguienteDesde(lista, playlist)
     fun agregarAFila(lista: List<Cancion>) = agregarAFilaDesde(lista, playlist)
+    fun avisoDeSiguiente(varias: Boolean): String = avisoDeSiguiente(varias, bloqueadas())
 
     // Las mismas acciones, con lo que encolen marcado como venido de la playlist `clave`
     fun desdePlaylist(clave: String?): AccionesReproductor = if (clave == playlist) this else AccionesReproductor(
         reproducirDesde, mezclarDesde, alternar, siguiente, anterior, buscar, reproducirSiguienteDesde, agregarAFilaDesde,
-        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde, alternarCandado, alternarInfinita
+        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde, alternarCandado, alternarInfinita, bloqueadas
     )
 }
 

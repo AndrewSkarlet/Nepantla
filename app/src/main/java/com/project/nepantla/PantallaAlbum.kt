@@ -406,7 +406,7 @@ fun PantallaAlbum(
                         onOrden = { orden = it },
                         onReproducirSiguiente = {
                             acciones.reproducirSiguiente(ordenadas)
-                            Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, acciones.avisoDeSiguiente(varias = false), Toast.LENGTH_SHORT).show()
                         },
                         onAgregarAFila = {
                             acciones.agregarAFila(ordenadas)

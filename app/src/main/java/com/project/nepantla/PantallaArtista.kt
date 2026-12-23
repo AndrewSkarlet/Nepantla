@@ -328,7 +328,7 @@ fun PantallaArtista(
                             ItemMenuFlotante(texto, icono, peligro) { menuAbierto = false; hacer() }
                         opcion("Reproducir siguiente", R.drawable.ic_play_next) {
                             acciones.reproducirSiguiente(paraReproducir)
-                            Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
                         }
                         opcion("Agregar a la fila", R.drawable.ic_queue_add) {
                             acciones.agregarAFila(paraReproducir)

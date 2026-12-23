@@ -136,7 +136,7 @@ fun MenuCancion(
                 when (opcion) {
                     OpcionPista.REPRODUCIR_SIGUIENTE -> {
                         acciones.reproducirSiguiente(listOf(cancion))
-                        aviso("Sonará después de la canción actual")
+                        aviso(acciones.avisoDeSiguiente(varias = false))
                         onCerrar()
                     }
                     OpcionPista.AGREGAR_A_FILA -> {

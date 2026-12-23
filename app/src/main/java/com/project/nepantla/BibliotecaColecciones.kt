@@ -293,7 +293,7 @@ fun VistaListas(
                 onReproducir = { cancionesElegidas().let { if (it.isNotEmpty()) acciones.desdePlaylist(elegidas.singleOrNull()).reproducir(it, 0) }; elegidas = emptySet() },
                 onReproducirSiguiente = {
                     acciones.desdePlaylist(elegidas.singleOrNull()).reproducirSiguiente(cancionesElegidas())
-                    Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
                     elegidas = emptySet()
                 },
                 onAgregarAFila = {

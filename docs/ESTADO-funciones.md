@@ -56,8 +56,8 @@ funcionan sin cambios.
 
 - Al cerrarlo, las que siguen quedan fijas: no las cambian el aleatorio, arrastrar ni tocar otra canción. Esa suena ya y
   después siguen las bloqueadas.
-- «Reproducir siguiente» y «Agregar a la fila» ponen lo nuevo **detrás de las bloqueadas**. El aviso de la app sigue
-  diciendo «Sonarán después de la canción actual»: cámbialo si `estado.bloqueadas > 0`.
+- «Reproducir siguiente» y «Agregar a la fila» ponen lo nuevo **detrás de las bloqueadas**. El aviso lo dice:
+  «Sonarán después de las bloqueadas».
 - Se abre solo al llegar a la última bloqueada. Se guarda con la fila.
 - Está en el encabezado, primero de los cinco botones (40 dp cada uno). Si no caben junto al título, bajan los cinco a un
   renglón propio.

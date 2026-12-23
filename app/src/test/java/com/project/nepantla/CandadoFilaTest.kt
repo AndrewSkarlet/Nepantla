@@ -188,4 +188,22 @@ class CandadoFilaTest {
         assertEquals("Las siguientes ya se pueden cambiar", avisoDeCandado(3, 0))
         assertEquals("No hay siguientes que bloquear", avisoDeCandado(0, 0))
     }
+
+    @Test
+    fun reproducir_siguiente_dice_donde_quedan() {
+        assertEquals("Sonarán después de las bloqueadas", avisoDeSiguiente(varias = true, bloqueadas = 3))
+        assertEquals("Sonará después de las bloqueadas", avisoDeSiguiente(varias = false, bloqueadas = 3))
+        assertEquals("Sonarán después de la canción actual", avisoDeSiguiente(varias = true, bloqueadas = 0))
+        assertEquals("Sonará después de la canción actual", avisoDeSiguiente(varias = false, bloqueadas = 0))
+    }
+
+    // Las vistas de una playlist usan una copia de las acciones: también debe saber del candado
+    @Test
+    fun el_aviso_vale_tambien_desde_una_playlist() {
+        var fijas = 2
+        val a = AccionesReproductor({ _, _, _ -> }, { _, _ -> }, {}, {}, {}, {}, { _, _ -> }, { _, _ -> }, {}, {}, {}, {}, {}, { _, _ -> }, bloqueadas = { fijas })
+        assertEquals("Sonarán después de las bloqueadas", a.desdePlaylist("x").avisoDeSiguiente(varias = true))
+        fijas = 0
+        assertEquals("Sonarán después de la canción actual", a.desdePlaylist("x").avisoDeSiguiente(varias = true))
+    }
 }

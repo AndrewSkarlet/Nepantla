@@ -64,3 +64,7 @@ fun avisoDeCandado(antes: Int, ahora: Int): String = when {
     antes > 0 -> "Las siguientes ya se pueden cambiar"
     else -> "No hay siguientes que bloquear"
 }
+
+// Lo que dice «Reproducir siguiente»: con candado, lo nuevo va detrás de las bloqueadas
+fun avisoDeSiguiente(varias: Boolean, bloqueadas: Int): String =
+    (if (varias) "Sonarán" else "Sonará") + if (bloqueadas > 0) " después de las bloqueadas" else " después de la canción actual"
