@@ -99,6 +99,8 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
                 });
             }
         }
+        // Un DTS le parece un MP3: sus datos serían inventados
+        None if crate::decodificador::sin_decodificador_por_firma(&mut *fuente, &ext).is_some() => {}
         None => m.completar(de_symphonia(fuente, &ext)),
     }
     m

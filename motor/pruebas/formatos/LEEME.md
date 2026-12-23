@@ -53,3 +53,5 @@
 - `fragmentado_con_retardo.m4a` (0.24.0): `aac_lc.m4a` por fragmentos sin recodificar, con el retardo del codificador en su
   lista de edición (`ffmpeg -i ENTRADA -c copy -movflags frag_keyframe+delay_moov -frag_duration 500000 SALIDA`).
   `fragmentado.m4a` no lo declara.
+- `dts.dts`, `speex.spx` (0.29.0): 0,2 y 0,3 s de `fuente16.wav` con ffmpeg (`-strict -2 -c:a dca -b:a 768k`, y `-ac 1 -ar 16000 -c:a libspeex`),
+  para reconocerlos por su firma.

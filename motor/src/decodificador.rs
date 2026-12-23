@@ -318,6 +318,9 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
         return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
     }
+    if let Some(nombre) = sin_decodificador_por_firma(&mut *fuente, extension) {
+        return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: {nombre}")));
+    }
     let sin_final = ogg_sin_final(&mut *fuente);
     let fuente = flac_sin_etiquetas_al_final(fuente)
         .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
@@ -547,6 +550,34 @@ fn etiquetas_de(formato: &mut Box<dyn FormatReader + 'static>) -> Vec<symphonia:
 /// Comienzo de los mensajes de formatos que Core aún no lee (los cubrirá FFmpeg). La app muestra
 /// la línea que empieza así
 pub const AUN_NO_COMPATIBLE: &str = "Formato aún no compatible";
+
+/// Hasta dónde se busca la primera trama de un archivo «.dts» (algunos llevan ceros o media trama delante)
+const PRINCIPIO_DTS: usize = 64 * 1024;
+
+/// Formatos que se reconocen por su firma y Core aún no lee. Hay que mirarlos antes que Symphonia: en un DTS
+/// encuentra tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada), y un Speex sano
+/// le parece un Ogg dañado. Vuelve al inicio.
+pub(crate) fn sin_decodificador_por_firma(f: &mut dyn MediaSource, extension: &str) -> Option<&'static str> {
+    let es_ext_dts = ["dts", "dtshd", "dtsma"].iter().any(|e| extension.eq_ignore_ascii_case(e));
+    let mut b = Vec::new();
+    let _ = f.seek(SeekFrom::Start(0));
+    let _ = f.take(if es_ext_dts { PRINCIPIO_DTS as u64 } else { 64 }).read_to_end(&mut b);
+    let _ = f.seek(SeekFrom::Start(0));
+    // La primera página de un Ogg: 27 bytes, su tabla y el principio del códec
+    if b.starts_with(b"OggS") && b.get(26).is_some_and(|n| b[27..].get(*n as usize..).is_some_and(|c| c.starts_with(b"Speex   "))) {
+        return Some("Speex");
+    }
+    (es_dts(&b) || es_ext_dts && (0..b.len()).any(|i| es_dts(&b[i..]))).then_some("DTS")
+}
+
+/// Una trama del núcleo de DTS (de 16 o de 14 bits por palabra, en los dos órdenes de bytes), una extensión
+/// suelta (DTS-HD sin núcleo) o un archivo DTS-HD
+fn es_dts(b: &[u8]) -> bool {
+    b.starts_with(&[0x7f, 0xfe, 0x80, 0x01]) || b.starts_with(&[0xfe, 0x7f, 0x01, 0x80])
+        || b.starts_with(&[0x1f, 0xff, 0xe8, 0x00]) && b.get(4) == Some(&0x07) && b.get(5).is_some_and(|x| x >> 4 == 0xf)
+        || b.starts_with(&[0xff, 0x1f, 0x00, 0xe8]) && b.get(5) == Some(&0x07) && b.get(4).is_some_and(|x| x >> 4 == 0xf)
+        || b.starts_with(&[0x64, 0x58, 0x20, 0x25]) || b.starts_with(b"DTSHDHDR")
+}
 
 /// Paquetes de una pista AAC que se miran al abrir buscando SBR (cada trama de HE-AAC lo trae)
 const PAQUETES_REVISION_AAC: usize = 8;
