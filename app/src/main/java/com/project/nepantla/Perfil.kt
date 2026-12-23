@@ -158,13 +158,13 @@ fun PantallaPerfil(
             Spacer(Modifier.width(14.dp))
             Text("Perfil", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             AvatarPerfil(76.dp, onClick = { editando = true })
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(PerfilUsuario.nombre, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "${canciones.size} canciones · $albumes álbumes", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "${contar(canciones.size, "canción", "canciones")} · ${contar(albumes, "álbum", "álbumes")}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Spacer(Modifier.width(10.dp))
@@ -239,7 +239,7 @@ private fun rememberEscuchas(periodo: Int): Map<Long, Escucha> {
 @Composable
 private fun Tarjeta(contenido: @Composable ColumnScope.() -> Unit) = Column(
     verticalArrangement = Arrangement.spacedBy(12.dp),
-    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(colorTarjeta()).padding(14.dp), content = contenido
+    modifier = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(colorTarjeta()).padding(16.dp), content = contenido
 )
 
 @Composable
@@ -251,10 +251,10 @@ private fun ResumenDeEscucha(canciones: List<Cancion>, periodo: Int, onPeriodo: 
         if (datos.isEmpty()) Text(
             "Aún no hay escuchas en este periodo.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 6.dp)
-        ) else Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        ) else Row(Modifier.fillMaxWidth()) {
             listOf("${datos.values.sumOf { it.segundos } / 60}" to "minutos", "${datos.values.sumOf { it.veces }}" to "reproducciones", "$oidas" to "canciones")
                 .forEach { (cifra, rotulo) ->
-                    Column {
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(cifra, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
                         Text(rotulo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                     }
@@ -314,6 +314,8 @@ private fun MisDispositivos() {
         }
     }
 }
+
+fun contar(n: Int, uno: String, varios: String): String = "$n ${if (n == 1) uno else varios}"
 
 // Una fila de «Lo más escuchado». `id`: de qué canción sale la portada
 data class MasEscuchado(val nombre: String, val veces: Int, val id: Long)

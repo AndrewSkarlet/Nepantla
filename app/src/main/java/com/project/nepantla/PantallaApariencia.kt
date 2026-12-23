@@ -56,7 +56,7 @@ internal fun AjustesApariencia() {
     TituloSeccion("Tema")
     GrupoConectado(
         opciones = ModoTema.entries.map { it.titulo }, seleccion = visuales.tema.ordinal, fondoSinElegir = colorTarjeta(),
-        onSeleccion = { visuales.cambiarTema(ModoTema.entries[it]) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+        onSeleccion = { visuales.cambiarTema(ModoTema.entries[it]) }, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = MARGEN_DE_BLOQUE)
     )
     GrupoDeFilas {
         // De día no cambia nada
@@ -74,16 +74,15 @@ internal fun AjustesApariencia() {
 
     SeccionDeFilas("Color") {
         fila("color") {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 GrupoConectado(
                     opciones = OrigenColor.entries.map { it.titulo }, seleccion = visuales.origenColor.ordinal, fondoSinElegir = colorSobreTarjeta(),
                     deshabilitadas = origenesNoDisponibles(Build.VERSION.SDK_INT), onSeleccion = { visuales.cambiarOrigenColor(OrigenColor.entries[it]) }
                 )
                 Text(
-                    visuales.origenColor.ayuda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp)
+                    visuales.origenColor.ayuda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Text("Intensidad", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 4.dp))
+                Text("Intensidad", style = MaterialTheme.typography.titleSmall)
                 GrupoConectado(
                     opciones = IntensidadColor.entries.map { it.titulo }, seleccion = indiceIntensidad(visuales.estilo), fondoSinElegir = colorSobreTarjeta(),
                     onSeleccion = { visuales.cambiarEstilo(IntensidadColor.entries[it].estilo) }
@@ -130,7 +129,7 @@ private fun VistaPrevia() {
     val estado = LocalEstadoReproductor.current
     val forma = RoundedCornerShape(28.dp)
     Box(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().clip(forma).background(fondo).border(2.dp, c.secondaryContainer, forma)
+        Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(forma).background(fondo).border(2.dp, c.secondaryContainer, forma)
             .clearAndSetSemantics { contentDescription = "Vista previa de los colores" }
     ) {
         Box(Modifier.matchParentSize()) { FondoDifuminado(estado?.let { it.idPortada ?: it.idActual }, fondo, c.onSurface.luminance() > 0.5f) }

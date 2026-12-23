@@ -175,7 +175,7 @@ private fun FormatoYFrecuencia(salida: SalidaDetectada) {
 
 @Composable
 private fun Cifra(titulo: String, valor: String?, detectado: String?, forma: RoundedCornerShape, modifier: Modifier) {
-    Column(modifier.background(colorTarjeta(), forma).padding(horizontal = 18.dp, vertical = 14.dp)) {
+    Column(modifier.background(colorTarjeta(), forma).padding(horizontal = 16.dp, vertical = 14.dp)) {
         Text(titulo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(valor ?: "—", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1)
         Text(if (detectado != null) "detectado: $detectado" else "sin detectar", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.tertiary)

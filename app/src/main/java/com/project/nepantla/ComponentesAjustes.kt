@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -73,17 +75,26 @@ fun repartirEnFilas(anchos: List<Int>, disponible: Int, espacio: Int): List<Int>
     return filas
 }
 
-// Cada pieza, al menos de su ancho; lo que sobra de la fila se reparte por igual (FlowRow con peso cortaba los textos)
+// El ancho de cada pieza de una fila: todas iguales si así caben; si no, cada una el suyo y se reparte lo que sobra
+fun anchosDeFila(anchos: List<Int>, disponible: Int, espacio: Int): List<Int> {
+    if (anchos.isEmpty()) return anchos
+    val libre = disponible - espacio * (anchos.size - 1)
+    val igual = libre / anchos.size
+    if (anchos.max() <= igual) return anchos.map { igual }
+    val sobra = (libre - anchos.sum()).coerceAtLeast(0) / anchos.size
+    return anchos.map { it + sobra }
+}
+
+// Llena cada fila sin cortar ningún texto (FlowRow con peso los cortaba)
 @Composable
-private fun FilasQueLlenan(espacio: Dp, contenido: @Composable () -> Unit) = Layout(contenido, Modifier.fillMaxWidth()) { piezas, limites ->
+internal fun FilasQueLlenan(espacio: Dp, contenido: @Composable () -> Unit) = Layout(contenido, Modifier.fillMaxWidth()) { piezas, limites ->
     val ancho = limites.maxWidth
     val hueco = espacio.roundToPx()
     val anchos = piezas.map { it.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(ancho) }
     val filas = repartirEnFilas(anchos, ancho, hueco)
     var i = 0
     val puestas = filas.map { n ->
-        val sobra = (ancho - anchos.subList(i, i + n).sum() - hueco * (n - 1)).coerceAtLeast(0) / n
-        List(n) { k -> piezas[i + k].measure(Constraints.fixedWidth(anchos[i + k] + sobra)) }.also { i += n }
+        anchosDeFila(anchos.subList(i, i + n), ancho, hueco).mapIndexed { k, w -> piezas[i + k].measure(Constraints.fixedWidth(w)) }.also { i += n }
     }
     layout(ancho, puestas.sumOf { f -> f.maxOf { it.height } } + hueco * (puestas.size - 1).coerceAtLeast(0)) {
         var y = 0
@@ -120,12 +131,15 @@ fun GrupoOpciones(opciones: List<Opcion>, seleccion: Int, habilitado: Boolean = 
     }
 }
 
+// Entre dos bloques de una página (tarjetas o grupos de filas): 11 dp, con los 3 que ya pone la página
+internal val MARGEN_DE_BLOQUE = 4.dp
+
 // Una función con sus opciones: título en el color principal, los controles y para qué sirve
 @Composable
 fun TarjetaFuncion(titulo: String, ayuda: String? = null, contenido: @Composable ColumnScope.() -> Unit) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(14.dp)
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(16.dp)
     ) {
         Text(titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         contenido()
@@ -146,11 +160,11 @@ fun TarjetaAjolote(
             detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = alineado) }
         }
     }
-    val base = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(colorTarjeta())
-    if (enFila) Row(base.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    val base = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(colorTarjeta())
+    if (enFila) Row(base.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         if (PreferenciasVisuales.ajolote) Dibujo(dibujo, Modifier.width(anchoDibujo))
         textos(Modifier.weight(1f))
-    } else Column(base.padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    } else Column(base.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (PreferenciasVisuales.ajolote) Dibujo(dibujo, Modifier.width(anchoDibujo))
         textos(Modifier)
         contenido?.invoke(this)
@@ -162,13 +176,15 @@ fun BotonGrande(texto: String, modifier: Modifier = Modifier, habilitado: Boolea
     Button(onClick, modifier.fillMaxWidth().height(52.dp), enabled = habilitado) { Text(texto, fontWeight = FontWeight.Bold) }
 
 @Composable
-fun BotonTonal(texto: String, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    FilledTonalButton(onClick, modifier.fillMaxWidth().height(48.dp)) { Text(texto, fontWeight = FontWeight.Bold) }
+fun BotonTonal(texto: String, modifier: Modifier = Modifier, habilitado: Boolean = true, onClick: () -> Unit) =
+    FilledTonalButton(onClick, modifier.fillMaxWidth().height(48.dp), enabled = habilitado, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        Text(texto, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 
 // Lo que deshace lo elegido
 @Composable
 fun BotonReiniciar(texto: String, onClick: () -> Unit) = Button(
-    onClick, Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(52.dp),
+    onClick, Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().height(52.dp),
     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)
 ) { Text(texto, fontWeight = FontWeight.Bold) }
 

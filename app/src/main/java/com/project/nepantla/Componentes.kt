@@ -372,7 +372,10 @@ fun GrupoConectado(
                     texto,
                     color = colorTexto,
                     fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
-                    maxLines = 1
+                    maxLines = 1,
+                    // En pantallas angostas la letra se achica: «Mes pasado» se cortaba
+                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = androidx.compose.material3.LocalTextStyle.current.fontSize),
+                    modifier = Modifier.padding(horizontal = 6.dp)
                 )
             }
         }

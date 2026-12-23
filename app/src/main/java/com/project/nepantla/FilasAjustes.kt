@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // ---------- Las páginas de Ajustes: secciones de filas agrupadas ----------
@@ -46,7 +47,7 @@ class FilasDeSeccion {
 fun SeccionDeFilas(titulo: String, contenido: FilasDeSeccion.() -> Unit) {
     if (FilasDeSeccion().apply(contenido).filas.isEmpty()) return
     TituloSeccion(titulo)
-    GrupoDeFilas(contenido)
+    GrupoDeFilas(arriba = 0.dp, contenido)
 }
 
 @Composable
@@ -54,14 +55,14 @@ fun TituloSeccion(titulo: String) = Text(
     titulo,
     style = MaterialTheme.typography.titleSmall,
     color = MaterialTheme.colorScheme.primary,
-    modifier = Modifier.padding(start = 32.dp, top = 17.dp, bottom = 5.dp)
+    modifier = Modifier.padding(start = 32.dp, top = 13.dp, bottom = 5.dp)
 )
 
-// Las filas, sin título
+// Las filas, sin título: se separan de lo de arriba y lo de abajo igual que una tarjeta
 @Composable
-fun GrupoDeFilas(contenido: FilasDeSeccion.() -> Unit) {
+fun GrupoDeFilas(arriba: Dp = MARGEN_DE_BLOQUE, contenido: FilasDeSeccion.() -> Unit) {
     val filas = FilasDeSeccion().apply(contenido).filas
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = arriba, bottom = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         filas.forEachIndexed { i, (clave, fila) ->
             key(clave) {
                 Column(
