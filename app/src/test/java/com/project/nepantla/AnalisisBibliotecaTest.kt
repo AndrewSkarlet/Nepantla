@@ -1,0 +1,161 @@
+package com.project.nepantla
+
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// 0.28.0: lo analizado de cada canción, con el SQL real
+class AnalisisBibliotecaTest {
+    private val base = BaseSqlPrueba()
+    private val tablas = TablasBiblioteca(base)
+
+    @After fun cerrar() = base.close()
+
+    private fun fila(id: Long, nombre: String = "t$id.flac", tamano: Long = 100 + id, modificado: Long = 5, agregado: Long = id) = FilaArchivo(
+        id, OrigenArchivo.MEDIASTORE, null, "/m/$nombre", "external_primary", "Music/", null, nombre, tamano, modificado, agregado, true, false, "T$id", "Ana",
+        "Álbum", null, 7, 1, 0, "Rock", 1_000
+    )
+
+    private fun guardar(vararg f: FilaArchivo) = tablas.aplicar(CambiosBiblioteca(poner = f.toList())).also {
+        tablas.ponerVista("x", tablas.archivos().filter { it.presente }.map { it.id }, emptyList())
+    }
+
+    private val informe = JSONObject(
+        """{"estado":"DANADO","motivo":"DATOS_DANADOS","detalles":["Datos dañados en 5851 ms: se perdieron 105 ms","otro"],"danos":2,"parcial":false,
+        "lufs":-9.5,"rango_sonoridad_lu":4.25,"pico_real":1.02,"pico_muestra":0.99,"muestras_recortadas":12,"rango_dinamico_db":7.5,"energia":0.81,
+        "huella":"AQAA_-","bpm":119.98,"bpm_confianza":0.42,"tonalidad":"Am","tonalidad_confianza":0.65,"detector":"stratum-dsp 2.2.0",
+        "bpm_etiqueta":null,"tonalidad_etiqueta":"C"}"""
+    )
+
+    @Test
+    fun lo_que_dice_core_se_guarda_y_se_lee_igual() {
+        guardar(fila(1), fila(2))
+        assertTrue(tablas.guardarAnalisis(fila(1), filasDeInforme(informe), 9))
+        val a = tablas.analisisDe(1)
+        assertEquals(ClaseAnalisis.entries.toSet(), a.keys)
+        assertEquals(
+            RevisionArchivo(EstadoArchivo.DANADO, MotivoDano.DATOS_DANADOS, false, 2, listOf("Datos dañados en 5851 ms: se perdieron 105 ms", "otro")),
+            leerRevision(a.getValue(ClaseAnalisis.DANADO))
+        )
+        assertEquals(SonoridadMedida(-9.5, 4.25, 1.02, 0.99), leerSonoridad(a.getValue(ClaseAnalisis.SONORIDAD)))
+        assertEquals(listOf("12", "7.5", "0.81", "AQAA_-"), listOf(ClaseAnalisis.RECORTE, ClaseAnalisis.RANGO, ClaseAnalisis.ENERGIA, ClaseAnalisis.HUELLA).map { a[it] })
+        assertEquals(Deteccion(119.98, 0.42, null, "stratum-dsp 2.2.0"), leerBpm(a.getValue(ClaseAnalisis.BPM)))
+        assertEquals(Deteccion(Tonalidad(9, true), 0.65, Tonalidad(0, false), "stratum-dsp 2.2.0"), leerTonalidad(a.getValue(ClaseAnalisis.TONALIDAD)))
+        assertEquals(listOf(1L to MotivoDano.DATOS_DANADOS), tablas.danados().map { (f, r) -> f.id to r.motivo })
+        assertEquals(mapOf(1L to "0.81"), tablas.analisis(ClaseAnalisis.ENERGIA))
+        // Cambió mientras se analizaba: no se guarda
+        assertFalse(tablas.guardarAnalisis(fila(2, tamano = 1), filasDeInforme(informe), 9))
+        assertTrue(tablas.analisisDe(2).isEmpty())
+    }
+
+    @Test
+    fun un_bpm_detectado_menor_de_70_vale_el_doble() {
+        fun bpm(s: String) = leerBpm("$s;0.3;;x").valor
+        assertEquals(listOf(93.5, 139.8, 70.0, 128.0), listOf("46.75", "69.9", "70.0", "128.0").map(::bpm))
+        assertNull(bpm(""))
+        assertEquals("la etiqueta, tal cual", Deteccion(120.0, 0.3, 60.0, "x"), leerBpm("60.0;0.3;60.0;x"))
+        // Lo corregido a mano manda y no se toca
+        assertEquals(Dato(60.0, 1.0, OrigenDato.MANO), perfilMusical(CorreccionMusical(bpm = 60.0), "46.75;0.3;;x", null, null).bpm)
+        assertEquals(Dato(93.5, 0.3, OrigenDato.DETECTADO), perfilMusical(null, "46.75;0.3;;x", null, null).bpm)
+    }
+
+    @Test
+    fun una_confianza_baja_no_descarta_el_resultado() {
+        val p = perfilMusical(null, "128.0;0.007;;x", "Am;0.0;;x", null)
+        assertEquals(Dato(128.0, 0.007, OrigenDato.DETECTADO), p.bpm)
+        assertEquals(Dato(Tonalidad(9, true), 0.0, OrigenDato.DETECTADO), p.tonalidad)
+    }
+
+    @Test
+    fun un_archivo_sin_nada_que_medir_no_se_repite() {
+        guardar(fila(1), fila(2))
+        val nada = JSONObject("""{"estado":"NO_COMPATIBLE","motivo":null,"detalles":["Formato no compatible: AC-3"],"danos":0,"parcial":false,"lufs":null}""")
+        tablas.guardarAnalisis(fila(1), filasDeInforme(nada), 9)
+        tablas.guardarAnalisis(fila(2), filasSinAnalizar(), 9)
+        assertEquals(0, tablas.cuantasPorAnalizar())
+        assertEquals(setOf(ClaseAnalisis.DANADO), tablas.analisisDe(1).filterKeys { it !in setOf(ClaseAnalisis.SONORIDAD, ClaseAnalisis.BPM, ClaseAnalisis.TONALIDAD) }.keys)
+        assertEquals(EstadoArchivo.NO_COMPATIBLE, leerRevision(tablas.analisisDe(1).getValue(ClaseAnalisis.DANADO))?.estado)
+        assertEquals(EstadoArchivo.SIN_ANALIZAR, leerRevision(tablas.analisisDe(2).getValue(ClaseAnalisis.DANADO))?.estado)
+        assertNull(leerBpm(tablas.analisisDe(1).getValue(ClaseAnalisis.BPM)).valor)
+        assertTrue(tablas.danados().isEmpty())
+    }
+
+    @Test
+    fun sigue_donde_iba_y_solo_repite_lo_que_cambio() {
+        guardar(fila(1), fila(2), fila(3))
+        tablas.ponerVista("x", listOf(1, 2), listOf(3))
+        assertEquals("lo más nuevo primero, sin audiolibros", listOf(2L, 1L), tablas.porAnalizar().map { it.id })
+        assertEquals(2 to 2, tablas.cuantasMusica() to tablas.cuantasPorAnalizar())
+        tablas.guardarAnalisis(fila(2), filasDeInforme(informe), 9)
+        assertEquals("al volver a abrir, solo falta la otra", listOf(1L), tablas.porAnalizar().map { it.id })
+        tablas.guardarAnalisis(fila(1), filasDeInforme(informe), 9)
+        assertTrue(tablas.porAnalizar().isEmpty())
+        // Otro título sin tocar el archivo: no se repite. Otra fecha: sí
+        tablas.aplicar(CambiosBiblioteca(poner = listOf(fila(1).copy(titulo = "Otro"))))
+        assertTrue(tablas.porAnalizar().isEmpty())
+        tablas.aplicar(CambiosBiblioteca(poner = listOf(fila(1, modificado = 6))))
+        assertEquals(listOf(1L), tablas.porAnalizar().map { it.id })
+        // Un dato con una versión anterior también se rehace, y mientras tanto vale
+        base.ejecutar("UPDATE analisis SET version = 0 WHERE id = 2 AND clase = 'BPM'")
+        assertEquals(listOf(2L, 1L), tablas.porAnalizar().map { it.id })
+        assertEquals(1, tablas.analisis(ClaseAnalisis.BPM).size)
+    }
+
+    @Test
+    fun el_analisis_sigue_al_archivo_si_android_le_cambia_el_id() {
+        guardar(fila(1, "a.flac", 10), fila(2, "b.flac", 20), fila(3, "c.flac", 30))
+        for ((id, n) in listOf(1L to "a.flac", 2L to "b.flac", 3L to "c.flac")) {
+            tablas.guardarAnalisis(fila(id, n, id * 10), mapOf(ClaseAnalisis.ENERGIA to "0.$id"), 9)
+        }
+        // Movido de carpeta: el 1 desaparece y es el 9. Y Android rehace su base: el 2 y el 3 se cruzan
+        val mudados = tablas.aplicar(CambiosBiblioteca(poner = listOf(fila(9, "a.flac", 10), fila(2, "c.flac", 30), fila(3, "b.flac", 20)), borrar = setOf(1)))
+        assertEquals(mapOf(1L to 9L, 2L to 3L, 3L to 2L), mudados)
+        assertEquals(mapOf(9L to "0.1", 3L to "0.2", 2L to "0.3"), tablas.analisis(ClaseAnalisis.ENERGIA))
+        // Con el mismo nombre pero otro contenido no es el mismo
+        assertTrue(tablas.aplicar(CambiosBiblioteca(poner = listOf(fila(12, "a.flac", 11)), borrar = setOf(9))).isEmpty())
+        assertEquals(setOf(2L, 3L), tablas.analisis(ClaseAnalisis.ENERGIA).keys)
+    }
+
+    @Test
+    fun tonalidades_y_rueda_camelot() {
+        for ((texto, nombre, camelot) in listOf(
+            Triple("Am", "Am", "8A"), Triple("C", "C", "8B"), Triple("8A", "Am", "8A"), Triple("1m", "Am", "8A"), Triple("1d", "C", "8B"), Triple("g#m", "G#m", "1A"),
+            Triple("Ab minor", "G#m", "1A"), Triple("B", "B", "1B"), Triple("F# major", "F#", "2B"), Triple("12a", "C#m", "12A"), Triple("G♭", "F#", "2B"), Triple(" D ", "D", "10B")
+        )) {
+            val t = Tonalidad.deTexto(texto)
+            assertEquals(texto, nombre to camelot, t?.nombre to t?.camelot)
+        }
+        for (malo in listOf("", "H", "13A", "0B", "Amarillo", "la menor", "8C")) assertNull(malo, Tonalidad.deTexto(malo))
+        for (t in Tonalidad.TODAS) { assertEquals(t, Tonalidad.deTexto(t.nombre)); assertEquals(t, Tonalidad.deTexto(t.camelot)) }
+        fun c(a: String, b: String) = Tonalidad.deTexto(a)!!.compatibleCon(Tonalidad.deTexto(b)!!)
+        assertEquals(1.0, c("Am", "Am"), 0.0)
+        assertTrue(c("Am", "C") > c("Am", "Em") && c("Am", "Em") > c("Am", "A") && c("Am", "A") > c("Am", "Eb"))
+        assertEquals("12A y 1A son vecinas", 0.8, c("12A", "1A"), 0.0)
+        assertEquals(0.0, c("Am", "Ebm"), 0.0)
+        for (a in Tonalidad.TODAS) for (b in Tonalidad.TODAS) assertEquals(a.compatibleCon(b), b.compatibleCon(a), 0.0)
+    }
+}
+
+class AvanceAnalisisTest {
+    @Test
+    fun texto_del_avance() {
+        assertEquals("0 de 0", textoAvance(AvanceAnalisis(false, 0, 0, 0)))
+        assertEquals("10 de 100 · 1 dañada", textoAvance(AvanceAnalisis(true, 10, 100, 1)))
+        assertEquals("10 de 100 · faltan unos 15 min", textoAvance(AvanceAnalisis(true, 10, 100, 0, 10_000)))
+        assertEquals("461 de 3461 · 3 dañadas · faltan unas 8 h", textoAvance(AvanceAnalisis(true, 461, 3461, 3, 10_000)))
+        assertEquals("terminado, ya no dice cuánto falta", "9 de 9", textoAvance(AvanceAnalisis(false, 9, 9, 0, 10_000)))
+    }
+
+    @Test
+    fun una_cancion_que_cierra_la_app_se_deja_a_la_tercera() {
+        assertEquals(0, AnalizadorBiblioteca.intentosDe(null, 5))
+        assertEquals(2, AnalizadorBiblioteca.intentosDe("5;2", 5))
+        assertEquals("era otra", 0, AnalizadorBiblioteca.intentosDe("5;2", 6))
+        assertEquals(0, AnalizadorBiblioteca.intentosDe("roto", 5))
+        assertEquals("un archivo propio", 1, AnalizadorBiblioteca.intentosDe("-77;1", -77))
+    }
+}

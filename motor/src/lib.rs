@@ -7,6 +7,7 @@
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda
 //! función JNI atrapa los pánicos: un error del motor nunca cierra la app.
 
+pub mod analisis;
 pub mod contratos;
 pub mod decodificador;
 pub mod dsd;
@@ -809,37 +810,87 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarSon
     })
 }
 
+/// 0.28.0: decodifica el archivo completo y lo mide todo (analisis::InformeArchivo). Con {"error": …} no se
+/// supo nada del archivo: ERROR_LECTURA (intentarlo otro día) o ANALISIS_CANCELADO
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarArchivo(mut env: EnvUnowned, _yo: JObject, fd: jint, extension: JString) -> jstring {
+    // Primero el descriptor: si la extensión no se puede leer, se cierra al regresar
+    #[cfg(unix)]
+    let archivo = tomar_descriptor(fd);
+    let interno = error_json("PANICO", "Error interno del motor");
+    nativa_texto(&mut env, "nativeAnalizarArchivo", interno.clone(), |env| {
+        let extension = argumento!(env, extension, "extension");
+        protegido("nativeAnalizarArchivo", interno, move || {
+            #[cfg(unix)]
+            {
+                let Some(archivo) = archivo else {
+                    return error_json("DESCRIPTOR_INVALIDO", "Android no entregó un descriptor de archivo válido");
+                };
+                sesion::bajar_prioridad();
+                let peticion = PeticionAnalisis::en(&ANALISIS_BIBLIOTECA);
+                let esperar = || sesion_actual().is_some_and(|s| s.necesita_la_cpu());
+                match analisis::analizar_archivo(archivo, &extension, &peticion.parar, &esperar) {
+                    Ok(r) => serde_json::to_string(&r).unwrap_or_else(|e| error_json("JSON", &e.to_string())),
+                    Err(e) => error_json(e.codigo, &e.mensaje),
+                }
+            }
+            #[cfg(not(unix))]
+            { let _ = (fd, extension); error_json("SOLO_ANDROID", "Solo en Android") }
+        })
+    })
+}
+
+/// Detiene el análisis de la biblioteca (vuelve con ANALISIS_CANCELADO); el de ReplayGain sigue
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCancelarAnalisisBiblioteca(mut env: EnvUnowned, _yo: JObject) {
+    nativa(&mut env, "nativeCancelarAnalisisBiblioteca", || (), |_| {
+        cancelar_en(&ANALISIS_BIBLIOTECA);
+    })
+}
+
 /// Análisis de sonoridad en curso o en espera: número de petición y su indicador. Antes había un
 /// solo indicador global y cada análisis nuevo lo ponía en false: deshacía la cancelación de los
 /// demás.
-static ANALISIS: Mutex<Vec<(u64, Arc<std::sync::atomic::AtomicBool>)>> = Mutex::new(Vec::new());
+static ANALISIS: Registro = Mutex::new(Vec::new());
+/// Los de la biblioteca van aparte: al cerrar el reproductor se cancela solo el de ReplayGain
+static ANALISIS_BIBLIOTECA: Registro = Mutex::new(Vec::new());
+type Registro = Mutex<Vec<(u64, Arc<std::sync::atomic::AtomicBool>)>>;
 static SIGUIENTE_ANALISIS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Un análisis registrado: su número y su indicador. Se quita del registro al soltarlo.
 struct PeticionAnalisis {
+    registro: &'static Registro,
     id: u64,
     parar: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl PeticionAnalisis {
     fn nueva() -> Self {
+        Self::en(&ANALISIS)
+    }
+
+    fn en(registro: &'static Registro) -> Self {
         let parar = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let id = SIGUIENTE_ANALISIS.fetch_add(1, Relaxed);
-        ANALISIS.lock().unwrap_or_else(|p| p.into_inner()).push((id, parar.clone()));
-        Self { id, parar }
+        registro.lock().unwrap_or_else(|p| p.into_inner()).push((id, parar.clone()));
+        Self { registro, id, parar }
     }
 }
 
 impl Drop for PeticionAnalisis {
     fn drop(&mut self) {
-        ANALISIS.lock().unwrap_or_else(|p| p.into_inner()).retain(|(id, _)| *id != self.id);
+        self.registro.lock().unwrap_or_else(|p| p.into_inner()).retain(|(id, _)| *id != self.id);
     }
 }
 
 /// Detiene el análisis que corre y los que esperan (vuelven con ANALISIS_CANCELADO). Uno que
 /// llegue después no queda cancelado. Devuelve cuántos se cancelaron.
 fn cancelar_analisis() -> usize {
-    let lista = ANALISIS.lock().unwrap_or_else(|p| p.into_inner());
+    cancelar_en(&ANALISIS)
+}
+
+fn cancelar_en(registro: &Registro) -> usize {
+    let lista = registro.lock().unwrap_or_else(|p| p.into_inner());
     for (_, parar) in lista.iter() {
         parar.store(true, Relaxed);
     }
@@ -987,6 +1038,19 @@ mod pruebas {
         let id = p.id;
         drop(p);
         assert!(ANALISIS.lock().unwrap().iter().all(|(i, _)| *i != id), "al terminar sale del registro");
+    }
+
+    /// 0.28.0: cerrar el reproductor no detiene el análisis de la biblioteca, ni al revés
+    #[test]
+    fn cada_analisis_se_cancela_por_su_lado() {
+        let biblioteca = PeticionAnalisis::en(&ANALISIS_BIBLIOTECA);
+        cancelar_analisis();
+        assert!(!biblioteca.parar.load(Relaxed));
+        let otra = PeticionAnalisis::en(&ANALISIS_BIBLIOTECA);
+        assert_eq!(cancelar_en(&ANALISIS_BIBLIOTECA), 2);
+        assert!(biblioteca.parar.load(Relaxed) && otra.parar.load(Relaxed));
+        drop((biblioteca, otra));
+        assert_eq!(cancelar_en(&ANALISIS_BIBLIOTECA), 0);
     }
 
     /// 0.20.0: los ajustes DSD que manda la app llegan tal cual a la pista que se abre

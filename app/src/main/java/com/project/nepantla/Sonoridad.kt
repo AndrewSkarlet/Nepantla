@@ -97,22 +97,35 @@ fun textoGanancia(g: JSONObject?): String {
 // sirve para esta sesión, pero no se guarda en la base (se vuelve a medir más adelante)
 fun analisisGuardable(resultado: JSONObject): Boolean = !resultado.optBoolean("parcial", false)
 
+// ¿La medida es de este archivo tal como está? Con el tamaño y la fecha que tenía al medirlo. Las de antes de
+// 0.28.0 no los guardaban (tamaño 0): valen si el archivo no se tocó después de medirlo
+fun medidaVigente(m: Sonoridad.Medida, f: FilaArchivo): Boolean =
+    if (m.tamano > 0) m.tamano == f.tamano && m.modificado == f.modificado
+    else (if (f.origen == OrigenArchivo.MEDIASTORE) f.modificado * 1000 else f.modificado) <= m.fecha
+
 fun gananciaActiva(g: JSONObject?): Boolean =
     g?.optString("origen") in setOf("ETIQUETA_ALBUM", "ETIQUETA_PISTA", "ANALISIS_ALBUM", "ANALISIS_PISTA")
 
 object Sonoridad {
-    data class Medida(val lufs: Double, val picoReal: Double?, val duracionMs: Long, val album: String?, val version: Int)
+    data class Medida(
+        val lufs: Double, val picoReal: Double?, val duracionMs: Long, val album: String?, val version: Int,
+        val fecha: Long = 0, val tamano: Long = 0, val modificado: Long = 0 // Cuándo se midió y cómo era el archivo
+    )
 
     private const val VERSION_ANALISIS = 1 // replaygain::VERSION_ANALISIS en Core
 
-    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_sonoridad.db", null, 1) {
+    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_sonoridad.db", null, 2) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 "CREATE TABLE sonoridad (media_id INTEGER PRIMARY KEY, album TEXT, lufs REAL NOT NULL, " +
                     "pico_real REAL, duracion_ms INTEGER NOT NULL, version INTEGER NOT NULL, fecha INTEGER NOT NULL)"
             )
+            onUpgrade(db, 1, 2)
         }
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {}
+        // 2 (0.28.0): con qué tamaño y fecha del archivo se midió; 0 = no se sabe
+        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
+            for (c in listOf("tamano", "modificado")) db.execSQL("ALTER TABLE sonoridad ADD COLUMN $c INTEGER NOT NULL DEFAULT 0")
+        }
     }
 
     private val medidas = ConcurrentHashMap<Long, Medida>()
@@ -146,11 +159,35 @@ object Sonoridad {
                         picoReal = c.getColumnIndexOrThrow("pico_real").let { if (c.isNull(it)) null else c.getDouble(it) },
                         duracionMs = c.getLong(c.getColumnIndexOrThrow("duracion_ms")),
                         album = c.getColumnIndexOrThrow("album").let { if (c.isNull(it)) null else c.getString(it) },
-                        version = version
+                        version = version,
+                        fecha = c.getLong(c.getColumnIndexOrThrow("fecha")),
+                        tamano = c.getLong(c.getColumnIndexOrThrow("tamano")),
+                        modificado = c.getLong(c.getColumnIndexOrThrow("modificado"))
                     )
                 }
             }
         }.onFailure { Log.w("NepantlaSonoridad", "No se pudo leer la base", it) }
+    }
+
+    // La biblioteca se acaba de leer: la medida de un archivo que cambió ya no vale, y se vuelve a medir cuando suene.
+    // Antes se guardaba solo por id, y un archivo reemplazado seguía con la ganancia del anterior
+    fun alDia(context: Context, filas: Collection<FilaArchivo>) {
+        iniciar(context)
+        hilo.execute {
+            runCatching {
+                val db = base?.writableDatabase ?: return@runCatching
+                for (f in filas) {
+                    val m = medidas[f.id] ?: continue
+                    if (!medidaVigente(m, f)) {
+                        medidas.remove(f.id); pedidas.remove(f.id)
+                        db.delete("sonoridad", "media_id = ?", arrayOf(f.id.toString()))
+                    } else if (m.tamano == 0L) {
+                        medidas[f.id] = m.copy(tamano = f.tamano, modificado = f.modificado)
+                        db.execSQL("UPDATE sonoridad SET tamano = ?, modificado = ? WHERE media_id = ?", arrayOf<Any>(f.tamano, f.modificado, f.id))
+                    }
+                }
+            }.onFailure { Log.w("NepantlaSonoridad", "No se pudo poner al día la base", it) }
+        }
     }
 
     // ---------- Para el reproductor (hilo principal: solo memoria) ----------
@@ -225,10 +262,17 @@ object Sonoridad {
     // En el hilo de fondo: Core decodifica y mide; el resultado va a la base
     private fun analizar(mediaId: Long, uri: Uri, album: String?) {
         val context = contexto ?: return
-        val resultado = runCatching {
-            val fd = context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return
-            MotorNepantla.analizarSonoridad(fd, MotorNepantla.extensionDeArchivo(context, uri))
-        }.getOrNull() ?: return
+        // Antes de leerlo: si cambia mientras se mide, la medida no valdrá
+        val archivo = BibliotecaCompartida.fuente(context).tablas.archivo(mediaId)
+        turnoDeAnalisis.acquire()
+        val resultado = try {
+            // El análisis de la biblioteca la pudo medir mientras se esperaba
+            if (medidas.containsKey(mediaId)) return
+            runCatching {
+                val fd = context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return
+                MotorNepantla.analizarSonoridad(fd, MotorNepantla.extensionDeArchivo(context, uri))
+            }.getOrNull() ?: return
+        } finally { turnoDeAnalisis.release() }
         if (resultado.has("error")) {
             Log.i("NepantlaSonoridad", "Sin análisis para $mediaId: ${resultado.optJSONObject("error")}")
             // Cancelado (la app se cerró a medias): se puede volver a pedir después
@@ -240,7 +284,10 @@ object Sonoridad {
             picoReal = resultado.optDouble("pico_real").takeIf { !it.isNaN() && it > 0 },
             duracionMs = resultado.optLong("duracion_ms"),
             album = album,
-            version = resultado.optInt("version", VERSION_ANALISIS)
+            version = resultado.optInt("version", VERSION_ANALISIS),
+            fecha = System.currentTimeMillis(),
+            tamano = archivo?.tamano ?: 0,
+            modificado = archivo?.modificado ?: 0
         )
         if (!m.lufs.isFinite()) return
         medidas[mediaId] = m
@@ -249,15 +296,37 @@ object Sonoridad {
                 "${resultado.opt("frames_esperados")} frames): no se guarda")
             return
         }
+        guardar(mediaId, m)
+    }
+
+    // El análisis de la biblioteca (0.28.0) mide lo mismo: la canción ya no se decodifica otra vez para ReplayGain
+    fun registrar(context: Context, f: FilaArchivo, informe: JSONObject) {
+        val lufs = informe.decimalONulo("lufs")
+        if (lufs == null || !analisisGuardable(informe)) return
+        iniciar(context)
+        val m = Medida(
+            lufs = lufs,
+            picoReal = informe.decimalONulo("pico_real")?.takeIf { it > 0 },
+            duracionMs = informe.optLong("duracion_ms"),
+            album = identidadAlbum(f.albumId, f.album, f.artistaAlbum, f.artista),
+            version = VERSION_ANALISIS, fecha = System.currentTimeMillis(), tamano = f.tamano, modificado = f.modificado
+        )
+        medidas[f.id] = m
+        guardar(f.id, m)
+    }
+
+    private fun guardar(mediaId: Long, m: Medida) {
         runCatching {
             base?.writableDatabase?.insertWithOnConflict("sonoridad", null, ContentValues().apply {
                 put("media_id", mediaId)
-                put("album", album)
+                put("album", m.album)
                 put("lufs", m.lufs)
                 m.picoReal?.let { put("pico_real", it) }
                 put("duracion_ms", m.duracionMs)
                 put("version", m.version)
-                put("fecha", System.currentTimeMillis())
+                put("fecha", m.fecha)
+                put("tamano", m.tamano)
+                put("modificado", m.modificado)
             }, SQLiteDatabase.CONFLICT_REPLACE)
         }
     }

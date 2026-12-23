@@ -568,6 +568,34 @@ fn metadatos_y_portada_de_flac_wavpack_y_ape() {
 }
 
 /// ID3v2.3 con marcos de texto (UTF-16 con BOM, como Mp3tag) y APIC de portada frontal
+/// 0.28.0: BPM y tonalidad con las claves de cada formato, y en el ID3 que Core lee por su cuenta
+#[test]
+fn bpm_y_tonalidad_de_las_etiquetas() {
+    for (n, bpm, tono) in [("musica.flac", 127.98, "8A"), ("musica.mp3", 174.0, "F#m"), ("musica.m4a", 98.0, "Bb"), ("musica.wv", 88.5, "1m")] {
+        let m = metadatos_de(n);
+        assert_eq!((m.bpm, m.tonalidad.as_deref()), (Some(bpm), Some(tono)), "{n}");
+    }
+    let m = metadatos_de("meta.flac");
+    assert_eq!((m.bpm, m.tonalidad), (None, None));
+    let id3 = |marcos: &[(&[u8; 4], &[u8])]| {
+        let mut cuerpo = Vec::new();
+        for (id, texto) in marcos {
+            cuerpo.extend_from_slice(*id);
+            cuerpo.extend_from_slice(&[0, 0, 0, texto.len() as u8, 0, 0]);
+            cuerpo.extend_from_slice(texto);
+        }
+        let mut tag = b"ID3\x04\0\0\0\0\0".to_vec();
+        tag.push(cuerpo.len() as u8);
+        tag.extend(cuerpo);
+        crate::metadatos::de_id3(&tag, "DSF ID3v2")
+    };
+    let m = id3(&[(b"TBPM", b"\x03124,5"), (b"TXXX", b"\x03INITIAL KEY\0Dm")]);
+    assert_eq!((m.bpm, m.tonalidad.as_deref()), (Some(124.5), Some("Dm")));
+    // 0 es «sin BPM», y un número absurdo tampoco lo es
+    assert_eq!(id3(&[(b"TBPM", b"\x030")]).bpm, None);
+    assert_eq!(id3(&[(b"TBPM", b"\x0312800")]).bpm, None);
+}
+
 fn id3_completo(jpg: &[u8]) -> Vec<u8> {
     let mut marcos = Vec::new();
     let mut marco = |id: &[u8; 4], cuerpo: Vec<u8>| {
@@ -1827,4 +1855,33 @@ fn buscar_con_perdida_suena_igual_que_llegar_sonando() {
             assert!(peor <= tolera, "{nombre} a {ms}: difiere en {peor}");
         }
     }
+}
+
+// ---------- 0.28.0: un WavPack dañado se nota ----------
+
+/// Lo que avisa el decodificador de un archivo, hasta el final: (frames, avisos de daño, contados)
+fn danos_de(bytes: Vec<u8>, ext: &str, buscar_ms: Option<u64>) -> (u64, Vec<String>, u64) {
+    let mut a = abrir_bytes(bytes, ext);
+    let m = Metricas::nuevas();
+    let buscar = AtomicU64::new(buscar_ms.unwrap_or(SIN_BUSQUEDA));
+    let (mut frames, mut avisos) = (0u64, Vec::new());
+    decodificador::decodificar(&mut a, &m, &AtomicBool::new(false), &buscar, |e| {
+        if let Entrega::Audio(x, c) = e { frames += (x.len() / c) as u64; }
+        true
+    }, |c, _, t| if c == crate::codigo::PAQUETE_DANADO { avisos.push(t) });
+    (frames, avisos, m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+#[test]
+fn wavpack_danado_avisa_y_sigue() {
+    let bueno = std::fs::read(ruta("wavpack16.wv")).unwrap();
+    assert_eq!(danos_de(bueno.clone(), "wv", None), (44_100, vec![], 0), "sano: sin avisos");
+    assert_eq!(danos_de(bueno.clone(), "wv", Some(500)).1, Vec::<String>::new(), "buscar en uno sano tampoco avisa");
+    let mut malo = bueno;
+    let k = malo.len() * 6 / 10;
+    malo[k..k + 40].iter_mut().for_each(|b| *b ^= 0x5a);
+    let (frames, avisos, contados) = danos_de(malo, "wv", None);
+    assert_eq!(frames, 44_100, "sigue sonando hasta el final");
+    assert!(!avisos.is_empty() && contados >= 1, "{avisos:?}, {contados}");
+    assert!(avisos[0].starts_with("Bloque dañado cerca de"), "{avisos:?}");
 }

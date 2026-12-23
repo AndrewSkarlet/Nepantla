@@ -340,7 +340,7 @@ dependencies = [
 
 [[package]]
 name = "nepantla_motor"
-version = "0.27.0"
+version = "0.28.0"
 dependencies = [
  "android_logger",
  "ape-decoder",
@@ -352,9 +352,11 @@ dependencies = [
  "log",
  "ndk-sys",
  "ringbuf",
- "rubato",
+ "rubato 5.1.1",
+ "rusty-chromaprint",
  "serde",
  "serde_json",
+ "stratum-dsp",
  "symphonia",
  "symphonia-adapter-libopus",
 ]
@@ -501,6 +503,18 @@ dependencies = [
 
 [[package]]
 name = "rubato"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5258099699851cfd0082aeb645feb9c084d9a5e1f1b8d5372086b989fc5e56a1"
+dependencies = [
+ "num-complex",
+ "num-integer",
+ "num-traits",
+ "realfft",
+]
+
+[[package]]
+name = "rubato"
 version = "5.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bea0c5a5abf647b38a9b1965cc00189af6a9988721a04e87a71c1721ea2ebff1"
@@ -536,6 +550,16 @@ dependencies = [
  "primal-check",
  "strength_reduce",
  "transpose",
+]
+
+[[package]]
+name = "rusty-chromaprint"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "59e4234523e38d9c12201955f8216e1a60313e64c5077f4e1cf49b0db77bd7e8"
+dependencies = [
+ "rubato 0.16.2",
+ "rustfft",
 ]
 
 [[package]]
@@ -613,6 +637,17 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
+
+[[package]]
+name = "stratum-dsp"
+version = "2.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3897af9ac19a515766f631ee5ee11d20f276408e4c2ee436838accefe5c43cd"
+dependencies = [
+ "log",
+ "rustfft",
+ "serde",
+]
 
 [[package]]
 name = "strength_reduce"

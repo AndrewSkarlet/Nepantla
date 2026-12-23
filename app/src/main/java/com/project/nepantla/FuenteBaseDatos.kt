@@ -117,7 +117,10 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             }
         }
         val lectura = if (publicada == revision to a) LecturaBiblioteca.SinCambios else armar(a)
-        if (alcance != AlcanceLectura.BASE) leerArchivosEnSegundoPlano()
+        if (alcance != AlcanceLectura.BASE) {
+            Sonoridad.alDia(app, cargadas().values.filter { it.presente })
+            leerArchivosEnSegundoPlano()
+        }
         lectura
     }
 
@@ -159,7 +162,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
 
     private fun aplicar(c: CambiosBiblioteca) {
         if (c.vacio) return
-        tablas.aplicar(c)
+        CorreccionesMusicales.mudar(app, tablas.aplicar(c))
         val m = cargadas()
         c.poner.forEach { m[it.id] = it }
         c.ocultar.forEach { id -> m[id]?.let { m[id] = it.copy(presente = false) } }
@@ -216,7 +219,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             var leidos = 0
             val actuales = encontrados.map { e ->
                 val previa = porId[idArchivoPropio(e.uri)]
-                if (previa != null && previa.tamano == e.tamano && previa.modificado == e.modificadoMs) previa.copy(arbol = e.arbol, ruta = e.documento ?: previa.ruta)
+                if (previa != null && previa.tamano == e.tamano && previa.modificado == e.modificadoMs && !faltaVerSiTieneAudio(previa)) previa.copy(arbol = e.arbol, ruta = e.documento ?: previa.ruta)
                 else {
                     leidos++
                     filaPropia(e, CachesViejas.metadatos(e) ?: MotorNepantla.metadatos(app, Uri.parse(e.uri)))

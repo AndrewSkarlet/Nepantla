@@ -558,6 +558,7 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
             )
         }
     }
+    AnalisisTemporal()
     if (confirmarReconstruir) AlertDialog(
         onDismissRequest = { confirmarReconstruir = false },
         title = { BarrasDeHoja(ajustarBordes = false); Text("¿Reconstruir la biblioteca?") },

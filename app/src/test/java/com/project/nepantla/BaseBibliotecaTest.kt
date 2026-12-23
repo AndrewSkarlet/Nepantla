@@ -27,6 +27,34 @@ class BaseBibliotecaTest {
 
     private fun aCancion(f: FilaArchivo) = cancion(f.id, f.titulo, f.artista, f.album, f.albumId, f.artistaAlbum)
 
+    // ----- Un video sin audio no es una canción (0.28.0) -----
+
+    @Test
+    fun un_video_sin_audio_no_es_cancion_ni_danado() {
+        val e = ArchivoEncontrado("content://x/cover.mp4", "cover.mp4", 50, 1_000, "primary:Hi", "primary:Hi/cover.mp4")
+        val antes = filaPropia(e, null) // como se guardaba: una canción sin duración
+        val otra = propia("content://x/a.ape", "a.ape")
+        guardar(antes, otra)
+        val danado = "${EstadoArchivo.DANADO};NO_ABRE;false;0\nEl archivo no tiene pista de audio"
+        for (f in listOf(antes, otra)) tablas.guardarAnalisis(f, mapOf(ClaseAnalisis.DANADO to danado), 9)
+        assertEquals(2, tablas.cuantasDanadas())
+
+        // Se vuelve a mirar aunque el archivo no cambiara, y solo hasta saberlo
+        assertTrue(faltaVerSiTieneAudio(antes))
+        val ahora = filaPropia(e, org.json.JSONObject("""{"sin_audio":true,"duracion_ms":null}"""))
+        assertFalse(faltaVerSiTieneAudio(ahora))
+        assertFalse("un video con audio ya leído", faltaVerSiTieneAudio(filaPropia(e, org.json.JSONObject("""{"sin_audio":false,"duracion_ms":1000}"""))))
+        assertFalse("otro formato", faltaVerSiTieneAudio(otra))
+
+        val cambios = compararBiblioteca(listOf(antes, otra), listOf(ahora, otra), setOf(ahora.id, otra.id)) { true }
+        assertEquals(listOf(ahora.id), cambios.poner.map { it.id })
+        tablas.aplicar(cambios)
+        assertEquals("solo la que sí es una canción", listOf(otra.id), tablas.danados().map { it.first.id })
+        assertEquals(1, tablas.cuantasDanadas())
+        val (musica, libros) = armarBiblioteca(tablas.archivos(), AjustesDeLectura(arboles = listOf("primary:Hi")), ::aCancion)
+        assertEquals(listOf(otra.id) to 0, musica.map { it.id } to libros.size)
+    }
+
     // ----- Guardar y leer -----
 
     @Test

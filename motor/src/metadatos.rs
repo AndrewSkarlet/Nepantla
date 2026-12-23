@@ -15,7 +15,7 @@ use serde::Serialize;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{MetadataOptions, StandardTag, StandardVisualKey};
+use symphonia::core::meta::{MetadataOptions, RawValue, StandardTag, StandardVisualKey};
 
 use crate::propios::Tipo;
 
@@ -38,8 +38,13 @@ pub struct Metadatos {
     pub tipo_lanzamiento: Option<String>,
     /// MEDIA: «CD», «Digital Media», «Vinyl»…
     pub medio: Option<String>,
+    /// BPM (0.28.0), con decimales si los trae; y la tonalidad como la escribió el archivo («Am», «8A»…)
+    pub bpm: Option<f64>,
+    pub tonalidad: Option<String>,
     /// De dónde salieron las etiquetas
     pub fuente: Option<String>,
+    /// Es un video sin audio: no es una canción (0.28.0)
+    pub sin_audio: bool,
     /// Hay portada (los bytes se piden aparte)
     pub portada: bool,
     #[serde(skip)]
@@ -50,7 +55,8 @@ impl Metadatos {
     /// Lo que falta, de otra fuente (no pisa lo que ya hay)
     fn completar(&mut self, o: Metadatos) {
         macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
-        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, fuente, imagen);
+        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, imagen);
+        self.sin_audio |= o.sin_audio;
         self.portada = self.imagen.is_some();
     }
 }
@@ -119,6 +125,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
         return m;
     };
     let Ok(contada) = crate::decodificador::contar_mp3_ms(&mut formato, ext) else { return m };
+    m.sin_audio = crate::decodificador::es_video_sin_audio(&*formato);
     if let Some(t) = formato.default_track(TrackType::Audio) {
         if let Some(a) = t.codec_params.as_ref().and_then(|c| c.audio()) {
             m.frecuencia = a.sample_rate;
@@ -139,6 +146,12 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
             let tags = r.media.tags.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.tags.iter()));
             for t in tags {
                 de_lanzamiento(&mut m, t);
+                de_musica(&mut m, t.raw.key.rsplit(':').next().unwrap_or(""), &match &t.raw.value {
+                    RawValue::String(s) => s.to_string(),
+                    RawValue::UnsignedInt(n) => n.to_string(),
+                    RawValue::SignedInt(n) => n.to_string(),
+                    _ => String::new(),
+                });
                 let Some(std) = &t.std else { continue };
                 let texto = |s: &std::sync::Arc<String>| Some(s.trim().to_string()).filter(|x| !x.is_empty());
                 match std {
@@ -214,6 +227,20 @@ fn poner_medio(m: &mut Metadatos, s: &str) {
     let s = s.split('\0').next().unwrap_or("").trim();
     if m.medio.is_none() && !s.is_empty() {
         m.medio = Some(s.to_string());
+    }
+}
+
+// ---------- BPM y tonalidad (0.28.0) ----------
+
+/// Con las claves de cada formato: BPM / TBPM / tmpo, y INITIALKEY / KEY / TKEY
+fn de_musica(m: &mut Metadatos, clave: &str, valor: &str) {
+    let clave: String = clave.chars().filter(|c| !" _".contains(*c)).collect::<String>().to_ascii_uppercase();
+    let valor = valor.split('\0').next().unwrap_or("").trim();
+    match clave.as_str() {
+        // 0 = sin BPM (iTunes lo escribe siempre). Fuera de rango no es un BPM
+        "BPM" | "TBPM" | "TMPO" if m.bpm.is_none() => m.bpm = valor.replace(',', ".").parse().ok().filter(|b| (20.0..=400.0).contains(b)),
+        "INITIALKEY" | "KEY" | "TKEY" if m.tonalidad.is_none() && !valor.is_empty() => m.tonalidad = Some(valor.to_string()),
+        _ => {}
     }
 }
 
@@ -329,6 +356,7 @@ fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
                 if t.is_empty() {
                     continue;
                 }
+                de_musica(&mut m, &k, &t);
                 match k.as_str() {
                     "title" => m.titulo = Some(t),
                     "artist" => m.artista = Some(t),
@@ -461,6 +489,7 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
                 b"TDRC" | b"TYER" => { if m.anio.is_none() { m.anio = Some(t) } }
                 b"TCON" => m.genero = Some(t),
                 b"TMED" => m.medio = Some(t),
+                b"TBPM" | b"TKEY" => de_musica(&mut m, &String::from_utf8_lossy(id), &t),
                 _ => {}
             }
         } else if id == b"TXXX" {
@@ -474,6 +503,8 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
                     if n == 0 { break; }
                     resto = &resto[n..];
                 }
+            } else {
+                de_musica(&mut m, clave.trim(), &texto_id3(d[0], &d[(1 + usado).min(d.len())..]).0);
             }
         } else if id == b"APIC" && (m.imagen.is_none() || !portada_frente) {
             let cod = d[0];

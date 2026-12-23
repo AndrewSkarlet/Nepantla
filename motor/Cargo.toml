@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.27.0"
+version = "0.28.0"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
@@ -25,6 +25,12 @@ ebur128 = "0.1"
 symphonia-adapter-libopus = { version = "0.3", features = ["bundled"] }
 # Monkey's Audio (APE): decodificador en Rust puro (MIT / Apache-2.0)
 ape-decoder = "0.3"
+# Huella de audio compatible con AcoustID (Chromaprint en Rust puro, licencia MIT). Versión fija: la huella
+# guardada de una canción tiene que poder compararse con la de otra
+rusty-chromaprint = "=0.3.0"
+# BPM y tonalidad (Rust puro, licencia MIT OR Apache-2.0). Versión fija, y solo la conoce analisis/stratum.rs:
+# otra versión puede dar otros resultados, y al subirla hay que volver a analizar
+stratum-dsp = { version = "=2.2.0", default-features = false }
 
 # Symphonia 0.6.1 con los parches de Nepantla, uno por commit: rama nepantla/0.6.1 del fork, fijada
 # por hash (ver docs/PARCHES_SYMPHONIA.md). Las dos líneas llevan siempre el mismo rev: los demás
