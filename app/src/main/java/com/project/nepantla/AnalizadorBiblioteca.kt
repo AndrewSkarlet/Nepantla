@@ -1,0 +1,189 @@
+package com.project.nepantla
+
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+
+// ---------- Análisis de la biblioteca en segundo plano (0.28.0) ----------
+//
+// Va canción por canción: Core la decodifica entera y la mide, y se guarda. Lo que falta lo dice la base, así que
+// pausar, cerrar la app o apagar el teléfono solo repite la canción que estaba a medias.
+//
+// Quién lo corre (ver ServicioAnalisis.kt):
+//  · Con «solo mientras carga», un trabajo de Android que empieza solo al conectar el cargador; y si ya está
+//    conectado al pedirlo, el servicio, que lo hace antes.
+//  · Sin esa opción, el servicio con su notificación.
+//
+// Mientras suena música, Core se espera cuando la reproducción lo necesita (Sesion::necesita_la_cpu).
+
+// De uno en uno: el de ReplayGain (Sonoridad) y el de la biblioteca decodifican canciones enteras
+val turnoDeAnalisis = Semaphore(1, true)
+
+data class AvanceAnalisis(
+    val corriendo: Boolean, val hechas: Int, val total: Int, val danadas: Int,
+    val msPorCancion: Long? = null // De las hechas en esta tanda
+) {
+    val faltan: Int get() = total - hechas
+}
+
+// «1240 de 3461 · 3 dañadas · faltan unas 4 h»
+fun textoAvance(a: AvanceAnalisis): String = buildString {
+    append("${a.hechas} de ${a.total}")
+    if (a.danadas > 0) append(if (a.danadas == 1) " · 1 dañada" else " · ${a.danadas} dañadas")
+    if (a.faltan > 0) a.msPorCancion?.let { ms ->
+        val min = (ms * a.faltan + 59_999) / 60_000
+        append(if (min < 90) " · faltan unos $min min" else " · faltan unas ${(min + 30) / 60} h")
+    }
+}
+
+object AnalizadorBiblioteca {
+    private const val TAG = "NepantlaAnalisis"
+    private const val PREFS = "nepantla_analisis"
+    private const val EN_CURSO = "analisis_en_curso"
+    private const val INTENTOS = 3
+    private const val CADA_CUANTAS = 50 // Una línea en logcat con el ritmo
+
+    var avance by mutableStateOf<AvanceAnalisis?>(null)
+        private set
+
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // Pedido y sin pausar. Al terminar se queda así: la música nueva se analiza cuando llegue
+    fun activo(c: Context): Boolean = prefs(c).getBoolean("activo", false)
+    fun soloCargando(c: Context): Boolean = prefs(c).getBoolean("solo_cargando", true)
+
+    fun iniciar(c: Context) {
+        prefs(c).edit().putBoolean("activo", true).apply()
+        arrancar(c)
+    }
+
+    fun pausar(c: Context) {
+        prefs(c).edit().putBoolean("activo", false).apply()
+        TrabajoAnalisis.quitar(c)
+        ServicioAnalisis.detener(c)
+        MotorNepantla.cancelarAnalisisBiblioteca()
+    }
+
+    fun fijarSoloCargando(c: Context, solo: Boolean) {
+        prefs(c).edit().putBoolean("solo_cargando", solo).apply()
+        if (activo(c)) arrancar(c)
+    }
+
+    // Con la app a la vista: es la única forma de que Android deje empezar el servicio
+    private fun arrancar(c: Context) {
+        val solo = soloCargando(c)
+        if (solo) TrabajoAnalisis.programar(c) else TrabajoAnalisis.quitar(c)
+        if (!solo || cargando(c)) ServicioAnalisis.empezar(c) else ServicioAnalisis.detener(c)
+    }
+
+    // Al abrir la app: si estaba pedido y falta algo, sigue
+    fun alAbrir(c: Context) = BibliotecaCompartida.fuente(c).enSegundoPlano {
+        ponerAvance(c, corriendo = false, ms = null)
+        if (activo(c) && (avance?.faltan ?: 0) > 0) android.os.Handler(c.mainLooper).post { runCatching { arrancar(c) } }
+    }
+
+    fun cargando(c: Context): Boolean = c.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+
+    // ---------- El trabajo ----------
+
+    // No puede haber dos a la vez (el trabajo de Android y el servicio)
+    private val corriendo = ReentrantLock()
+    // No se pudieron leer: no se insiste hasta que se vuelva a abrir la app
+    private val fallidas = java.util.Collections.synchronizedSet(HashSet<Long>())
+
+    // Analiza hasta terminar o hasta que `seguir` diga que no. Bloquea: en un hilo propio. true = no queda nada.
+    // `solo`: únicamente estas (para el informe); null = todas las que falten
+    fun correr(context: Context, solo: List<Long>? = null, alAvanzar: () -> Unit = {}, seguir: () -> Boolean): Boolean {
+        val c = context.applicationContext
+        // La tanda anterior puede tardar unos segundos en soltarse después de pararla
+        if (!MotorNepantla.disponible || !corriendo.tryLock(30, TimeUnit.SECONDS)) return false
+        try {
+            val tablas = BibliotecaCompartida.fuente(c).tablas
+            val lista = tablas.porAnalizar().filter { it.id !in fallidas }.let { l -> if (solo == null) l else solo.toHashSet().let { s -> l.filter { it.id in s } } }
+            ponerAvance(c, corriendo = true, ms = null); alAvanzar()
+            Log.i(TAG, "Empieza: faltan ${lista.size} canciones")
+            val t0 = System.nanoTime()
+            var hechas = 0
+            for (f in lista) {
+                var r: Resultado
+                // Cancelar es para todos: si no iba para esta tanda, la canción se repite
+                do {
+                    if (!esperarTemperatura(c, seguir) || !seguir()) return false
+                    r = analizar(c, tablas, f)
+                } while (r == Resultado.CANCELADO)
+                when (r) {
+                    Resultado.CANCELADO -> {}
+                    Resultado.FALLO -> fallidas += f.id
+                    Resultado.HECHO -> hechas++
+                }
+                val ms = if (hechas == 0) null else (System.nanoTime() - t0) / 1_000_000 / hechas
+                ponerAvance(c, corriendo = true, ms = ms); alAvanzar()
+                if (hechas > 0 && hechas % CADA_CUANTAS == 0) Log.i(TAG, "$hechas canciones, $ms ms cada una · ${avance?.let(::textoAvance)}")
+            }
+            Log.i(TAG, "Terminado: $hechas canciones en ${(System.nanoTime() - t0) / 1_000_000_000} s")
+            return true
+        } finally {
+            ponerAvance(c, corriendo = false, ms = avance?.msPorCancion)
+            corriendo.unlock()
+        }
+    }
+
+    private enum class Resultado { HECHO, FALLO, CANCELADO }
+
+    private fun analizar(c: Context, tablas: TablasBiblioteca, f: FilaArchivo): Resultado {
+        // Si con esta canción la app se cerró ya varias veces, se deja: si no, no pasaría nunca de ahí
+        val intentos = intentosDe(tablas.estado(EN_CURSO), f.id) + 1
+        if (intentos > INTENTOS) {
+            tablas.guardarAnalisis(f, filasSinAnalizar(), System.currentTimeMillis())
+            tablas.ponerEstado(mapOf(EN_CURSO to null))
+            Log.w(TAG, "«${f.nombre}» se deja: la app se cerró $INTENTOS veces con ella")
+            return Resultado.HECHO
+        }
+        tablas.ponerEstado(mapOf(EN_CURSO to "${f.id};$intentos"))
+        turnoDeAnalisis.acquire()
+        val j = try { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) } finally { turnoDeAnalisis.release() }
+        tablas.ponerEstado(mapOf(EN_CURSO to null))
+        val error = j?.optJSONObject("error")
+        return when {
+            j == null -> Resultado.FALLO
+            error?.optString("codigo") == "ANALISIS_CANCELADO" -> Resultado.CANCELADO
+            error != null -> { Log.i(TAG, "«${f.nombre}» no se pudo leer: $error"); Resultado.FALLO }
+            else -> {
+                if (tablas.guardarAnalisis(f, filasDeInforme(j), System.currentTimeMillis())) Sonoridad.registrar(c, f, j)
+                Resultado.HECHO
+            }
+        }
+    }
+
+    // El último intento anotado, si es de esta canción
+    fun intentosDe(enCurso: String?, id: Long): Int =
+        enCurso?.split(';')?.takeIf { it.size == 2 && it[0] == id.toString() }?.get(1)?.toIntOrNull() ?: 0
+
+    private fun ponerAvance(c: Context, corriendo: Boolean, ms: Long?) {
+        val t = BibliotecaCompartida.fuente(c).tablas
+        val total = t.cuantasMusica()
+        avance = AvanceAnalisis(corriendo, total - t.cuantasPorAnalizar(), total, t.cuantasDanadas(), ms)
+    }
+
+    // Con el teléfono muy caliente se espera a que baje (Android 10 o posterior lo dice). false = hay que parar
+    private fun esperarTemperatura(c: Context, seguir: () -> Boolean): Boolean {
+        if (Build.VERSION.SDK_INT < 29) return true
+        val energia = c.getSystemService(PowerManager::class.java) ?: return true
+        var avisado = false
+        while (energia.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE) {
+            if (!avisado) { avisado = true; Log.i(TAG, "Teléfono caliente: se espera") }
+            repeat(30) { if (!seguir()) return false; Thread.sleep(1_000) }
+        }
+        return true
+    }
+}
+
+fun uriDeArchivo(f: FilaArchivo): Uri = f.uri?.let(Uri::parse) ?: UrisCanciones.de(f.id)

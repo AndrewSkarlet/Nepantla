@@ -121,3 +121,23 @@ class AnalisisBibliotecaTest {
         for (a in Tonalidad.TODAS) for (b in Tonalidad.TODAS) assertEquals(a.compatibleCon(b), b.compatibleCon(a), 0.0)
     }
 }
+
+class AvanceAnalisisTest {
+    @Test
+    fun texto_del_avance() {
+        assertEquals("0 de 0", textoAvance(AvanceAnalisis(false, 0, 0, 0)))
+        assertEquals("10 de 100 · 1 dañada", textoAvance(AvanceAnalisis(true, 10, 100, 1)))
+        assertEquals("10 de 100 · faltan unos 15 min", textoAvance(AvanceAnalisis(true, 10, 100, 0, 10_000)))
+        assertEquals("461 de 3461 · 3 dañadas · faltan unas 8 h", textoAvance(AvanceAnalisis(true, 461, 3461, 3, 10_000)))
+        assertEquals("terminado, ya no dice cuánto falta", "9 de 9", textoAvance(AvanceAnalisis(false, 9, 9, 0, 10_000)))
+    }
+
+    @Test
+    fun una_cancion_que_cierra_la_app_se_deja_a_la_tercera() {
+        assertEquals(0, AnalizadorBiblioteca.intentosDe(null, 5))
+        assertEquals(2, AnalizadorBiblioteca.intentosDe("5;2", 5))
+        assertEquals("era otra", 0, AnalizadorBiblioteca.intentosDe("5;2", 6))
+        assertEquals(0, AnalizadorBiblioteca.intentosDe("roto", 5))
+        assertEquals("un archivo propio", 1, AnalizadorBiblioteca.intentosDe("-77;1", -77))
+    }
+}

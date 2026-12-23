@@ -264,10 +264,15 @@ object Sonoridad {
         val context = contexto ?: return
         // Antes de leerlo: si cambia mientras se mide, la medida no valdrá
         val archivo = BibliotecaCompartida.fuente(context).tablas.archivo(mediaId)
-        val resultado = runCatching {
-            val fd = context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return
-            MotorNepantla.analizarSonoridad(fd, MotorNepantla.extensionDeArchivo(context, uri))
-        }.getOrNull() ?: return
+        turnoDeAnalisis.acquire()
+        val resultado = try {
+            // El análisis de la biblioteca la pudo medir mientras se esperaba
+            if (medidas.containsKey(mediaId)) return
+            runCatching {
+                val fd = context.contentResolver.openFileDescriptor(uri, "r")?.detachFd() ?: return
+                MotorNepantla.analizarSonoridad(fd, MotorNepantla.extensionDeArchivo(context, uri))
+            }.getOrNull() ?: return
+        } finally { turnoDeAnalisis.release() }
         if (resultado.has("error")) {
             Log.i("NepantlaSonoridad", "Sin análisis para $mediaId: ${resultado.optJSONObject("error")}")
             // Cancelado (la app se cerró a medias): se puede volver a pedir después
@@ -291,10 +296,30 @@ object Sonoridad {
                 "${resultado.opt("frames_esperados")} frames): no se guarda")
             return
         }
+        guardar(mediaId, m)
+    }
+
+    // El análisis de la biblioteca (0.28.0) mide lo mismo: la canción ya no se decodifica otra vez para ReplayGain
+    fun registrar(context: Context, f: FilaArchivo, informe: JSONObject) {
+        val lufs = informe.decimalONulo("lufs")
+        if (lufs == null || !analisisGuardable(informe)) return
+        iniciar(context)
+        val m = Medida(
+            lufs = lufs,
+            picoReal = informe.decimalONulo("pico_real")?.takeIf { it > 0 },
+            duracionMs = informe.optLong("duracion_ms"),
+            album = identidadAlbum(f.albumId, f.album, f.artistaAlbum, f.artista),
+            version = VERSION_ANALISIS, fecha = System.currentTimeMillis(), tamano = f.tamano, modificado = f.modificado
+        )
+        medidas[f.id] = m
+        guardar(f.id, m)
+    }
+
+    private fun guardar(mediaId: Long, m: Medida) {
         runCatching {
             base?.writableDatabase?.insertWithOnConflict("sonoridad", null, ContentValues().apply {
                 put("media_id", mediaId)
-                put("album", album)
+                put("album", m.album)
                 put("lufs", m.lufs)
                 m.picoReal?.let { put("pico_real", it) }
                 put("duracion_ms", m.duracionMs)

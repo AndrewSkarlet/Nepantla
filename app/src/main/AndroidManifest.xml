@@ -9,6 +9,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
         tools:ignore="ForegroundServicesPolicy" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Análisis de la biblioteca (0.28.0): el tipo depende de la versión de Android -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <!-- Solo para ver su avance y el botón de pausar; se pide al empezarlo -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Core retiene la CPU solo mientras suena (pantalla apagada) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -44,6 +49,16 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- Análisis de la biblioteca (0.28.0): con notificación, o solo mientras carga -->
+        <service
+            android:name=".ServicioAnalisis"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
+        <service
+            android:name=".TrabajoAnalisis"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Botón de los audífonos (play/pausa) con la app cerrada (0.14.0 #4b): el receptor de
              Media3 arranca PlaybackService y le pasa la tecla; con la cola vacía, la sesión pide
