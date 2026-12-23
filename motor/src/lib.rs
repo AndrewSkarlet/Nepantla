@@ -829,7 +829,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeAnalizarArc
                 sesion::bajar_prioridad();
                 let peticion = PeticionAnalisis::en(&ANALISIS_BIBLIOTECA);
                 let esperar = || sesion_actual().is_some_and(|s| s.necesita_la_cpu());
-                match analisis::analizar(Box::new(archivo), &extension, &peticion.parar, &esperar) {
+                match analisis::analizar_archivo(archivo, &extension, &peticion.parar, &esperar) {
                     Ok(r) => serde_json::to_string(&r).unwrap_or_else(|e| error_json("JSON", &e.to_string())),
                     Err(e) => error_json(e.codigo, &e.mensaje),
                 }

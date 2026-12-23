@@ -568,6 +568,34 @@ fn metadatos_y_portada_de_flac_wavpack_y_ape() {
 }
 
 /// ID3v2.3 con marcos de texto (UTF-16 con BOM, como Mp3tag) y APIC de portada frontal
+/// 0.28.0: BPM y tonalidad con las claves de cada formato, y en el ID3 que Core lee por su cuenta
+#[test]
+fn bpm_y_tonalidad_de_las_etiquetas() {
+    for (n, bpm, tono) in [("musica.flac", 127.98, "8A"), ("musica.mp3", 174.0, "F#m"), ("musica.m4a", 98.0, "Bb"), ("musica.wv", 88.5, "1m")] {
+        let m = metadatos_de(n);
+        assert_eq!((m.bpm, m.tonalidad.as_deref()), (Some(bpm), Some(tono)), "{n}");
+    }
+    let m = metadatos_de("meta.flac");
+    assert_eq!((m.bpm, m.tonalidad), (None, None));
+    let id3 = |marcos: &[(&[u8; 4], &[u8])]| {
+        let mut cuerpo = Vec::new();
+        for (id, texto) in marcos {
+            cuerpo.extend_from_slice(*id);
+            cuerpo.extend_from_slice(&[0, 0, 0, texto.len() as u8, 0, 0]);
+            cuerpo.extend_from_slice(texto);
+        }
+        let mut tag = b"ID3\x04\0\0\0\0\0".to_vec();
+        tag.push(cuerpo.len() as u8);
+        tag.extend(cuerpo);
+        crate::metadatos::de_id3(&tag, "DSF ID3v2")
+    };
+    let m = id3(&[(b"TBPM", b"\x03124,5"), (b"TXXX", b"\x03INITIAL KEY\0Dm")]);
+    assert_eq!((m.bpm, m.tonalidad.as_deref()), (Some(124.5), Some("Dm")));
+    // 0 es «sin BPM», y un número absurdo tampoco lo es
+    assert_eq!(id3(&[(b"TBPM", b"\x030")]).bpm, None);
+    assert_eq!(id3(&[(b"TBPM", b"\x0312800")]).bpm, None);
+}
+
 fn id3_completo(jpg: &[u8]) -> Vec<u8> {
     let mut marcos = Vec::new();
     let mut marco = |id: &[u8; 4], cuerpo: Vec<u8>| {

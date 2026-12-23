@@ -239,3 +239,31 @@ fn la_huella_es_la_de_chromaprint() {
     // Menos de 3 s no alcanzan
     assert_eq!(informe(archivo("fuente16.wav"), "wav").huella, None);
 }
+
+#[test]
+fn bpm_y_tonalidad_de_una_cancion() {
+    for (frecuencia, bpm) in [(44_100, 120.0), (96_000, 120.0), (48_000, 97.0)] {
+        let i = informe(wav(frecuencia, &cancion(frecuencia, 40.0, bpm)), "wav");
+        let dado = i.bpm.unwrap();
+        assert!((dado - bpm).abs() < 1.0, "{frecuencia} Hz: {dado} en lugar de {bpm}");
+        // La menor, o su relativa: tienen las mismas notas
+        assert!(["Am", "C"].contains(&i.tonalidad.as_deref().unwrap()), "{frecuencia} Hz: {:?}", i.tonalidad);
+        assert!((0.0..=1.0).contains(&i.bpm_confianza.unwrap()) && (0.0..=1.0).contains(&i.tonalidad_confianza.unwrap()));
+        assert_eq!(i.detector, Some("stratum-dsp 2.2.0"));
+    }
+    // Silencio, y una muy corta
+    for m in [vec![0; 44_100 * 2 * 20], cancion(44_100, 5.0, 120.0)] {
+        let i = informe(wav(44_100, &m), "wav");
+        assert_eq!((i.bpm, i.tonalidad), (None, None));
+    }
+}
+
+#[test]
+fn las_etiquetas_del_archivo_van_en_el_informe() {
+    let abrir = |n: &str| std::fs::File::open(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/metadatos").join(n)).unwrap();
+    for (n, bpm, tono) in [("musica.flac", 127.98, "Am"), ("musica.m4a", 98.0, "Bb"), ("musica.wv", 88.5, "Am")] {
+        let i = analizar_archivo(abrir(n), n.rsplit('.').next().unwrap(), &AtomicBool::new(false), &|| false).unwrap();
+        assert_eq!((i.estado, i.bpm_etiqueta, i.tonalidad_etiqueta.as_deref()), (EstadoArchivo::Bien, Some(bpm), Some(tono)), "{n}: {:?}", i.detalles);
+        assert!(i.duracion_ms.unwrap() >= 200, "{n}: se decodifica desde el principio");
+    }
+}
