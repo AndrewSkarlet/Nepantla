@@ -268,7 +268,10 @@ fun VistaListas(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            EncabezadoConAtras(titulo, onAtras)
+            EncabezadoConAtras(titulo, onAtras) {
+                val importar = rememberImportarLista(porId, colecciones)
+                BotonBurbuja(R.drawable.ic_file_download, "Importar .m3u8 / .m3u", onClick = importar)
+            }
             LazyVerticalGrid(
                 state = estado,
                 columns = GridCells.Fixed(2),
@@ -459,6 +462,27 @@ private fun rememberExportarLista(nombre: String): (List<Cancion>) -> Unit {
         }
     }
     return { canciones -> pendiente = canciones; elegir.launch(archivoDeLista(nombre)) }
+}
+
+// «Importar .m3u8 / .m3u»: crea la lista con lo que haya en la biblioteca y dice cuántas no encontró
+@Composable
+private fun rememberImportarLista(porId: Map<Long, Cancion>, colecciones: Colecciones): () -> Unit {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) alcance.launch {
+            val leida = withContext(Dispatchers.IO) { importarLista(context, uri, porId.values) }
+            val aviso = if (leida == null) "No se pudo leer el archivo" else {
+                val (archivo, union) = leida
+                val nombre = nombreDeListaLibre(archivo, colecciones.listas.keys)
+                if (union.ids.isNotEmpty()) { colecciones.crearLista(nombre); colecciones.fijarLista(nombre, union.ids) }
+                textoDeImportacion(nombre, union.ids.size, union.faltan)
+            }
+            Toast.makeText(context, aviso, Toast.LENGTH_LONG).show()
+        }
+    }
+    // Cada app de archivos llama distinto al tipo de un .m3u: con uno fijo, a veces no se podría elegir
+    return { elegir.launch(arrayOf("*/*")) }
 }
 
 // Una lista abierta se ve como un álbum
