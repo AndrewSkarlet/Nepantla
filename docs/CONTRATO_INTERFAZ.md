@@ -1474,3 +1474,14 @@ Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El 
 
 `Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
 mide cuánto tarda cada callback: se muestra cuántos frames pide.
+
+## Conectar teléfonos (la función aún no existe)
+
+La interfaz está completa y solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). Hoy `Telefonos.conexion` es `SinConexion`: no abre red ni
+Bluetooth, no pide permisos y todo avisa «Próximamente». Para conectarla se escribe otra `ConexionTelefonos` con `estado.disponible = true`.
+
+- **Código**: 6 dígitos (`limpiarCodigo`, `codigoCompleto`). La pantalla solo entrega códigos completos y nunca inventa uno.
+- **`origenes`** (id de canción → teléfono): de ahí salen la etiqueta «De \<teléfono\>» y el filtro «Origen». La biblioteca compartida se mezcla con la
+  local. Al desconectarse, la conexión quita esas canciones de `origenes` y de la biblioteca.
+- **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
+  suena allá sigue aquí, en la misma posición.

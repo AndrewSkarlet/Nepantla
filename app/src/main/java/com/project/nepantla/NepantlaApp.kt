@@ -137,6 +137,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     LaunchedEffect(pestana) {
         if (pestana != Pestana.BIBLIOTECA) EstadoUI.seleccionActiva = false
     }
+    val telefonos by Telefonos.conexion.estado.collectAsState()
     // Alturas medidas (px) de la barra de pestañas y del mini reproductor
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
@@ -246,6 +247,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
+                LocalOrigenes provides telefonos.origenes,
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
                 LocalIrAlAlbum provides remember {
                     { album: String ->
@@ -303,6 +305,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         .onSizeChanged { altoMini = it.height },
                     onAbrir = { reproductorAbierto = true }
                 )
+            }
+
+            // Mientras se maneja otro teléfono (ConectarTelefonos.kt)
+            telefonos.controlando?.takeIf { !ocultarBarras }?.let { t ->
+                AvisoControlando(
+                    t.nombre,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
+                        .padding(bottom = with(densidad) { (altoBarra + if (estado.titulo != null) altoMini else 0).toDp() } + 6.dp)
+                ) { Telefonos.conexion.dejarDeControlar() }
             }
 
             // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por

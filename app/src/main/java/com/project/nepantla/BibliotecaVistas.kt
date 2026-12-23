@@ -298,6 +298,7 @@ fun FilaAlbumAgrupada(
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             marcas?.let { FilaMarcasAlbum(it, textoSecundario, Modifier.padding(top = 2.dp)) }
+            EtiquetaOrigen(grupo.pistas)
         }
         AnimatedVisibility(visible = sonando) {
             BarrasEcualizador(
@@ -534,6 +535,7 @@ fun FilaCancionAgrupada(
                 maxLines = if (sonando) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
+            EtiquetaOrigen(listOf(cancion))
         }
         AnimatedVisibility(visible = sonando) {
             BarrasEcualizador(
@@ -672,6 +674,7 @@ fun CuadriculaAlbumes(
                     style = estiloDetalle(mostradas),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                EtiquetaOrigen(pistas)
             }
         }
     }
@@ -733,6 +736,7 @@ fun CuadriculaCanciones(
                     style = estiloDetalle(columnas),
                     fontWeight = FontWeight.SemiBold
                 )
+                EtiquetaOrigen(listOf(c))
             }
         }
     }

@@ -151,6 +151,18 @@ private fun PestanaAvanzado(
     fun <T> alternar(conjunto: Set<T>, x: T) = if (x in conjunto) conjunto - x else conjunto + x
 
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        Grupo("Origen") {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FiltroOrigen.entries.forEach { o ->
+                    FilterChip(selected = f.origen == o, label = { Text(o.titulo) }, onClick = {
+                        // Sin teléfonos que conectar, la biblioteca se quedaría vacía
+                        if (o == FiltroOrigen.COMPARTIDAS && !Telefonos.conexion.estado.value.disponible) avisarProximamente(context)
+                        else onFiltros(f.copy(origen = if (f.origen == o) null else o))
+                    })
+                }
+            }
+        }
         Grupo("Tipo") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TipoAlbum.entries.forEach { t ->

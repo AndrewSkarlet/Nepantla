@@ -111,6 +111,7 @@ private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @Dr
     SONIDO("Sonido", "Motor, margen, ReplayGain", R.drawable.ic_volume_up),
     ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
     SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
+    CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar),
     APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
     BIBLIOTECA("Biblioteca", "Carpetas, artistas y grabaciones", R.drawable.ic_album),
     EXTENSIONES("Extensiones y temas", "Temas y complementos", R.drawable.ic_add),
@@ -172,6 +173,7 @@ fun PantallaAjustes(
                     SeccionAjustes.AUDIO -> AjustesAudioPestana()
                     SeccionAjustes.SONIDO -> AjustesSonido()
                     SeccionAjustes.SALIDAS -> AjustesSalidas()
+                    SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
                     SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones)
                     SeccionAjustes.ACERCA -> AjustesAcercaDe(acciones, canciones)

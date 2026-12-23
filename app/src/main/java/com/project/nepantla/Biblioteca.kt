@@ -323,10 +323,11 @@ fun PantallaBiblioteca(
     LaunchedEffect(todasLasPistas) { extras = leerExtras(context, todasLasPistas.map { it.id }) }
     // Formato, frecuencia y portada: lo que Core ya leyó de los archivos (sigue llegando mientras lee)
     val versionAnalisis = AnalisisArchivos.version
-    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId) {
+    val origenes = LocalOrigenes.current
+    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId, origenes) {
         ContextoFiltro(
             extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumesBase),
-            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }
+            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }, origenes
         )
     }
     // Del álbum completo: un filtro que esconde pistas no lo vuelve single
