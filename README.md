@@ -59,9 +59,11 @@ ven con `cargo test --lib --release tabla_dsd -- --nocapture`.
 
 ## Compilación en GitHub
 
-El flujo `.github/workflows/compilar-apk.yml` (manual, `workflow_dispatch`) corre las
-pruebas del motor y de la app, compila el motor con cargo-ndk y el APK, y publica las
-tablas de velocidad en el resumen.
+El flujo `.github/workflows/compilar-apk.yml` corre en cada push a `main` y a las ramas de trabajo, en
+los pull requests hacia `main` y a mano (`workflow_dispatch`). Dos trabajos en paralelo: uno compila el
+motor y sube el APK debug; el otro corre las pruebas de la app y del motor. El APK no espera a las
+pruebas: antes de usarlo, mira que el otro trabajo esté en verde. La APK «rapida» (R8) solo se compila en
+pull requests y en `main`, y las tablas de velocidad, solo a mano.
 
 ## Documentación
 
