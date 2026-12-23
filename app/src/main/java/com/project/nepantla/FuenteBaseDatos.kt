@@ -143,7 +143,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     private fun leerHojas(r: EscaneoPropio.Recorrido) {
         val antes = cargarHojas()
         val ahora = hojasAlDia(antes, r.archivos, r.incompletos) { uri ->
-            runCatching { app.contentResolver.openInputStream(Uri.parse(uri))?.use { textoDeBytes(it.readBytes()) } }
+            runCatching { app.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() } }
                 .onFailure { Log.w(TAG, "No se pudo leer $uri", it) }.getOrNull()
         }
         if (ahora.toSet() == antes.toSet()) return

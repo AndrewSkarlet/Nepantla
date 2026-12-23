@@ -3,6 +3,8 @@ package com.project.nepantla
 import androidx.media3.common.MediaItem
 import org.json.JSONObject
 import java.net.URLDecoder
+import java.nio.ByteBuffer
+import java.nio.charset.Charset
 
 // ---------- Hojas .cue como pistas virtuales (0.30.0 #4) ----------
 //
@@ -76,24 +78,79 @@ fun leerCue(texto: String): HojaCue {
     })
 }
 
+// ---------- En qué codificación está ----------
+//
+// Una hoja no lo dice. Con marca (BOM), o si es UTF-8 válido, no hay duda. Las antiguas están en la del Windows de quien la
+// hizo, y los mismos bytes se leen de las dos formas: gana aquella con la que existe el archivo que nombra.
+
+private val SHIFT_JIS: Charset? = runCatching { charset("windows-31j") }.getOrElse { runCatching { charset("Shift_JIS") }.getOrNull() }
+
+private fun Charset.leer(bytes: ByteArray): String? = runCatching { newDecoder().decode(ByteBuffer.wrap(bytes)).toString() }.getOrNull()
+
+// ¿Parece japonés? Los bytes que empiezan un kana son «‚» y «ƒ» en Windows-1252, que casi no se escriben. Sin kana, dos
+// kanji cuyo segundo byte tampoco es una letra: en español o francés, una letra con acento va seguida de una sin él
+private fun pareceShiftJis(bytes: ByteArray): Boolean {
+    var kana = 0; var kanji = 0; var i = 0
+    while (i < bytes.size - 1) {
+        val a = bytes[i].toInt() and 0xFF
+        val b = bytes[i + 1].toInt() and 0xFF
+        val doble = a in 0x81..0x9F || a in 0xE0..0xFC
+        if (doble && (a == 0x82 && b >= 0x9F || a == 0x83)) kana++
+        if (doble && (a in 0x88..0x9F || a in 0xE0..0xEA) && b >= 0x80) kanji++
+        i += if (doble) 2 else 1
+    }
+    return kana > 0 || kanji > 1
+}
+
+// `cerca`: los nombres de los archivos de su carpeta
+fun textoDeCue(bytes: ByteArray, cerca: Collection<String>): String {
+    val conMarca = bytes.size > 1 && (bytes[0].toInt() and 0xFF).let { it == 0xFF || it == 0xFE } && (bytes[0] + bytes[1]) == -3
+    if (conMarca) return textoDeBytes(bytes)
+    // UTF-16 sin marca: el texto de una hoja es casi todo ASCII, así que la mitad de los bytes son cero
+    if (bytes.size > 1 && bytes[0].toInt() == 0) return String(bytes, Charsets.UTF_16BE)
+    if (bytes.size > 1 && bytes[1].toInt() == 0) return String(bytes, Charsets.UTF_16LE)
+    Charsets.UTF_8.leer(bytes)?.let { return it }
+    val occidental = textoDeBytes(bytes)
+    val japones = SHIFT_JIS?.leer(bytes) ?: return occidental
+    val nombres = cerca.mapTo(HashSet(), ::nombreDeAudio)
+    val bases = nombres.mapTo(HashSet()) { it.substringBeforeLast('.') }
+    fun existe(texto: String, en: Set<String>, nombre: (String) -> String) = leerCue(texto).archivos.any { nombre(nombreDeAudio(it.nombre)) in en }
+    // Primero el nombre completo; después, con otra extensión (como en unirCue)
+    for ((en, nombre) in listOf<Pair<Set<String>, (String) -> String>>(nombres to { it }, bases to { it.substringBeforeLast('.') })) {
+        val (o, j) = existe(occidental, en, nombre) to existe(japones, en, nombre)
+        if (o != j) return if (j) japones else occidental
+    }
+    // El nombre no lo aclara (es ASCII, o el archivo no está)
+    return if (pareceShiftJis(bytes)) japones else occidental
+}
+
+// Para comparar nombres: sin la ruta, sin mayúsculas y con los acentos escritos de una sola forma
+private fun nombreDeAudio(ruta: String) =
+    java.text.Normalizer.normalize(ruta.replace('\\', '/').substringAfterLast('/'), java.text.Normalizer.Form.NFC).lowercase()
+
 // ---------- Unirla con la biblioteca ----------
 
 // Una hoja como está en la base
 data class HojaGuardada(val uri: String, val ruta: String, val arbol: String, val firma: String, val texto: String)
 
 // Las hojas que hay ahora en las carpetas. Solo se abren las nuevas y las que cambiaron; las de una carpeta que no se pudo
-// leer entera se conservan. `leer`: el texto de un uri, o null
-fun hojasAlDia(guardadas: List<HojaGuardada>, archivos: List<ArchivoEncontrado>, incompletos: Set<String>, leer: (String) -> String?): List<HojaGuardada> {
+// leer entera se conservan. `leer`: lo que hay en un uri, o null
+fun hojasAlDia(guardadas: List<HojaGuardada>, archivos: List<ArchivoEncontrado>, incompletos: Set<String>, leer: (String) -> ByteArray?): List<HojaGuardada> {
     val antes = guardadas.associateBy { it.uri }
+    fun carpeta(a: ArchivoEncontrado) = (a.documento ?: a.uri).substringBeforeLast('/')
+    val porCarpeta by lazy { archivos.groupBy(::carpeta) { it.nombre } }
     val ahora = archivos.filter { extensionDeNombre(it.nombre) == "cue" && it.tamano <= MAXIMO_CUE }.distinctBy { it.uri }.mapNotNull { a ->
-        val firma = "${a.tamano},${a.modificadoMs}"
-        antes[a.uri]?.takeIf { it.firma == firma } ?: rutaLegible(a.documento ?: a.uri)?.let { ruta -> leer(a.uri)?.let { HojaGuardada(a.uri, ruta, a.arbol, firma, it) } }
+        val firma = "${a.tamano},${a.modificadoMs},$LECTOR_CUE"
+        antes[a.uri]?.takeIf { it.firma == firma } ?: rutaLegible(a.documento ?: a.uri)?.let { ruta ->
+            leer(a.uri)?.let { HojaGuardada(a.uri, ruta, a.arbol, firma, textoDeCue(it, porCarpeta[carpeta(a)].orEmpty())) }
+        }
     }
     val vistas = ahora.mapTo(HashSet()) { it.uri }
     return ahora + guardadas.filter { it.uri !in vistas && it.arbol in incompletos }
 }
 
 const val MAXIMO_CUE = 1024 * 1024 // Una hoja no pasa de unos KB
+private const val LECTOR_CUE = 2 // Al cambiar cómo se leen, sube: las guardadas se vuelven a abrir. 2: Shift-JIS
 
 data class PistaVirtual(
     val id: Long, val titulo: String, val artista: String, val album: String, val artistaAlbum: String?,
@@ -113,7 +170,7 @@ fun rutaLegible(ruta: String?): String? = rutaDeArchivo(ruta)?.let {
 fun unirCue(hojas: List<HojaGuardada>, canciones: Collection<Cancion>): List<Pair<Cancion, List<PistaVirtual>>> {
     if (hojas.isEmpty()) return emptyList()
     fun carpeta(ruta: String) = ruta.substringBeforeLast('/').lowercase()
-    fun nombre(ruta: String) = java.text.Normalizer.normalize(ruta.replace('\\', '/').substringAfterLast('/'), java.text.Normalizer.Form.NFC).lowercase()
+    fun nombre(ruta: String) = nombreDeAudio(ruta)
     fun base(nombre: String) = nombre.substringBeforeLast('.')
     val conHoja = hojas.mapTo(HashSet()) { carpeta(it.ruta) }
     val porCarpeta = canciones.mapNotNull { c -> rutaLegible(c.ruta)?.let { it to c } }.filter { carpeta(it.first) in conHoja }
