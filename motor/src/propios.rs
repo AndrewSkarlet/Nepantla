@@ -88,6 +88,8 @@ pub enum Tipo {
     Speex,
     /// AMR y AMR-WB
     Amr,
+    /// WAV con ADPCM
+    Adpcm,
     /// Solo en las pruebas: paquetes enormes y lentos (como APE Insane en un teléfono)
     #[cfg(test)]
     Lenta,
@@ -118,6 +120,11 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     #[cfg(test)]
     if c.starts_with(b"NEPANTLA_LENTA") {
         return Some(Tipo::Lenta);
+    }
+    if c.starts_with(b"RIFF") && c.get(8..12) == Some(b"WAVE") {
+        let es = crate::codecs::es_adpcm(fuente);
+        let _ = fuente.seek(SeekFrom::Start(inicio));
+        return es.then_some(Tipo::Adpcm);
     }
     match c {
         [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
@@ -153,7 +160,7 @@ pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::Opci
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente, dsd),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
-        Tipo::Ac3 | Tipo::Musepack | Tipo::Speex | Tipo::Amr => crate::codecs::abrir(tipo, fuente),
+        Tipo::Ac3 | Tipo::Musepack | Tipo::Speex | Tipo::Amr | Tipo::Adpcm => crate::codecs::abrir(tipo, fuente),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }

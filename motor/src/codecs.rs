@@ -4,7 +4,7 @@
 //! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
 //! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
 
-use nepantla_codecs::{ac3, amr, musepack, speex, Channels as Canales, Error};
+use nepantla_codecs::{ac3, adpcm, amr, musepack, speex, Channels as Canales, Error};
 use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
@@ -39,11 +39,13 @@ macro_rules! lectores {
         fn posicion(&self) -> u64 { self.position() }
     })* };
 }
-lectores!(ac3::Reader<Fuente>, amr::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
+lectores!(ac3::Reader<Fuente>, adpcm::Reader<Fuente>, amr::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
 
 struct Archivo<L> {
     lector: L,
     replaygain: Option<EtiquetasRg>,
+    /// Dónde acaban los datos, si el archivo está cortado y se sabe
+    fin_real: Option<u64>,
     frecuencia: u64,
     /// Lo que se perdió con el último error, y lo que lleva perdido sin nada bueno en medio
     perdidos: u64,
@@ -83,6 +85,10 @@ impl<L: LectorDeArchivo> FuentePropia for Archivo<L> {
         self.fallo_lectura
     }
 
+    fn fin_real(&self) -> Option<u64> {
+        self.fin_real
+    }
+
     fn replaygain(&mut self) -> Option<EtiquetasRg> {
         self.replaygain.take()
     }
@@ -100,7 +106,7 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
             let l = ac3::Reader::with_options(fuente, OPCIONES_AC3).map_err(|e| error("AC-3", e))?;
             let codec = nombre_dolby(l.header().format);
             let (frecuencia, canales, frames) = (l.header().sample_rate, l.channels(), l.frames());
-            Ok(archivo(l, "AC-3", codec, frecuencia, canales, Some(frames), None))
+            listo(archivo(l, "AC-3", codec, frecuencia, canales, Some(frames), None))
         }
         Tipo::Musepack => {
             let l = musepack::Reader::open(fuente).map_err(|e| error("Musepack", e))?;
@@ -112,18 +118,27 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
                 album_db: rg.album_gain.map(f64::from), album_pico: rg.album_peak.map(f64::from),
                 fuente: Some("Cabecera de Musepack".into()), ..EtiquetasRg::vacias()
             };
-            Ok(archivo(l, "MPC", "Musepack", i.sample_rate, i.channels, Some(i.frames), Some(replaygain).filter(EtiquetasRg::hay)))
+            listo(archivo(l, "MPC", "Musepack", i.sample_rate, i.channels, Some(i.frames), Some(replaygain).filter(EtiquetasRg::hay)))
         }
         Tipo::Speex => {
             let l = speex::Reader::open(fuente).map_err(|e| error("Speex", e))?;
             let (h, frames) = (l.header().clone(), l.frames());
             let replaygain = crate::replaygain::de_pares(&comentarios(l.comments()), "Vorbis / ID3v2 / MP4 (estándar)");
-            Ok(archivo(l, "OGG", "Speex", h.sample_rate, h.channels, frames, Some(replaygain).filter(EtiquetasRg::hay)))
+            listo(archivo(l, "OGG", "Speex", h.sample_rate, h.channels, frames, Some(replaygain).filter(EtiquetasRg::hay)))
         }
         Tipo::Amr => {
             let l = amr::Reader::open(fuente).map_err(|e| error("AMR", e))?;
             let (nombre, frecuencia, frames) = (if l.band() == amr::Band::Wide { "AMR-WB" } else { "AMR" }, l.band().sample_rate(), l.frames());
-            Ok(archivo(l, nombre, nombre, frecuencia, Canales::FRONT_CENTER, Some(frames), None))
+            listo(archivo(l, nombre, nombre, frecuencia, Canales::FRONT_CENTER, Some(frames), None))
+        }
+        Tipo::Adpcm => {
+            let mut l = adpcm::Reader::open(fuente).map_err(|e| error("ADPCM", e))?;
+            let (frames, hay) = (l.frames(), l.frames_present().map_err(|e| error("ADPCM", e))?);
+            let codec = if l.header().kind == adpcm::Kind::Ima { "adpcm_ima_wav" } else { "adpcm_ms" };
+            let (frecuencia, canales) = (l.header().sample_rate, l.header().channels);
+            let (mut a, d) = archivo(l, "WAV", codec, frecuencia, canales, Some(frames), None);
+            a.fin_real = (hay < frames).then_some(hay);
+            Ok((Box::new(a), d))
         }
         _ => unreachable!("{tipo:?} no es de Nepantla Codecs"),
     }
@@ -131,7 +146,7 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
 
 fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, codec: &'static str, frecuencia: u32, canales: Canales, frames: Option<u64>,
     replaygain: Option<EtiquetasRg>)
-    -> (Box<dyn FuentePropia>, Descripcion) {
+    -> (Archivo<L>, Descripcion) {
     let descripcion = Descripcion {
         contenedor,
         codec,
@@ -145,7 +160,7 @@ fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, co
         posiciones: canales.iter().map(|c| c.bits() as u64).collect(),
         diagnostico: None,
     };
-    (Box::new(Archivo { lector, replaygain, frecuencia: frecuencia as u64, perdidos: 0, seguidos: 0, fallo_lectura: false }), descripcion)
+    (Archivo { lector, replaygain, fin_real: None, frecuencia: frecuencia as u64, perdidos: 0, seguidos: 0, fallo_lectura: false }, descripcion)
 }
 
 fn error(formato: &str, e: Error) -> ErrorMotor {
@@ -154,6 +169,18 @@ fn error(formato: &str, e: Error) -> ErrorMotor {
         Error::Unsupported(e) => ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{}: variante de {formato} ({e})", crate::decodificador::AUN_NO_COMPATIBLE)),
         e => ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El archivo {formato} está dañado: {e}")),
     }
+}
+
+/// Un lector y su descripción, para quien los pide sin saber de qué tipo es
+fn listo<L: LectorDeArchivo + 'static>((a, d): (Archivo<L>, Descripcion)) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    Ok((Box::new(a), d))
+}
+
+// ---------- ADPCM en WAV ----------
+
+/// Un WAV con ADPCM. Su cabecera puede no ser lo primero, así que se abre
+pub fn es_adpcm(fuente: &mut dyn MediaSource) -> bool {
+    adpcm::Reader::open(fuente).is_ok()
 }
 
 // ---------- Speex ----------

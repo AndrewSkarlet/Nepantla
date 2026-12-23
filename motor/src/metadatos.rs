@@ -70,7 +70,8 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     let ext = extension.to_ascii_lowercase();
     let mut m = Metadatos::default();
     // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack/Musepack, ID3 de DSF/DFF/WAV)
-    let tipo = crate::propios::detectar(&mut *fuente);
+    // (las de un WAV con ADPCM son las de cualquier WAV)
+    let tipo = crate::propios::detectar(&mut *fuente).filter(|t| *t != Tipo::Adpcm);
     let firma = firma(&mut *fuente);
     let crudas = match tipo {
         Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
@@ -78,6 +79,7 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
         Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).map(|e| de_vorbis(&e)),
         Some(Tipo::Ac3 | Tipo::Amr) => None, // no llevan
+        Some(Tipo::Adpcm) => None,
         #[cfg(test)]
         Some(Tipo::Lenta) => None,
         None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
