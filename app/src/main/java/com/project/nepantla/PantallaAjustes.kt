@@ -402,7 +402,8 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
     val avance = estado
     val fase = avance.fase
     val activa = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.EJECUTANDO ||
-        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ||
+        fase == com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA
     val pausada = fase == com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA
     val permitirDatos = AjustesArtistas.permitirDatosMoviles
 
@@ -436,6 +437,8 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
                         when (fase) {
                             com.project.nepantla.artistas.musicbrainz.FaseCola.ESPERANDO_RED ->
                                 if (permitirDatos) "Esperando conexión…" else "Esperando conexión Wi-Fi…"
+                            com.project.nepantla.artistas.musicbrainz.FaseCola.SIN_RESPUESTA ->
+                                "MusicBrainz no responde, se vuelve a intentar" + (avance.motivo?.let { " · ${it.take(80)}" } ?: "")
                             com.project.nepantla.artistas.musicbrainz.FaseCola.PAUSADA -> "En pausa"
                             else -> "Consultando · ${avance.actual?.let { nombres[it] ?: it } ?: ""}"
                         } + " (${avance.hechosEstaVez} de ${avance.totalEstaVez})",

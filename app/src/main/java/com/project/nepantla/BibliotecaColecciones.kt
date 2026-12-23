@@ -530,7 +530,7 @@ fun DialogoNuevaLista(onCerrar: () -> Unit, onCrear: (String) -> Unit) {
                 onValueChange = { nombre = it },
                 placeholder = { Text("Nombre de la lista") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp)
+                shape = CircleShape
             )
         },
         confirmButton = {

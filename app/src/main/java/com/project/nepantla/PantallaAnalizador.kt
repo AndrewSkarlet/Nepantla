@@ -317,12 +317,12 @@ private fun DialogoCorregir(cancion: Cancion, cerrar: () -> Unit) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("${cancion.titulo} — ${cancion.artista}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
-                    bpm, { bpm = it }, label = { Text("BPM") }, isError = bpmMal, singleLine = true,
+                    bpm, { bpm = it }, label = { Text("BPM") }, isError = bpmMal, singleLine = true, shape = CircleShape,
                     supportingText = { Text(if (bpmMal) "Un número de 20 a 400" else de(p.bpm, p.bpm?.let { textoBpm(it.valor) })) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal)
                 )
                 OutlinedTextField(
-                    tono, { tono = it }, label = { Text("Tonalidad") }, isError = tonoMal, singleLine = true,
+                    tono, { tono = it }, label = { Text("Tonalidad") }, isError = tonoMal, singleLine = true, shape = CircleShape,
                     supportingText = {
                         Text(if (tonoMal) "Por ejemplo: Am, F#, Bb o 8A" else de(p.tonalidad, p.tonalidad?.valor?.let { "${it.nombre} (${it.camelot})" }))
                     }

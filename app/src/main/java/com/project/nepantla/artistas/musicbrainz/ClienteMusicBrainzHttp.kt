@@ -45,7 +45,7 @@ class ClienteMusicBrainzHttp(
                 else -> throw ErrorServidorMB(codigo)
             }
         } catch (e: IOException) {
-            throw SinConexionMB(e.message)
+            throw SinConexionMB(listOfNotNull(e.javaClass.simpleName, e.message).joinToString(": "))
         } finally {
             con.disconnect()
         }
