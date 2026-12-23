@@ -322,50 +322,21 @@ private fun ContenidoInicio(
     }
     }
 
-    AnimatedVisibility(
-        visible = seleccion.activa,
-        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { altoPanel = it.height }
-    ) {
-        PanelSeleccion(
-            cantidad = seleccion.cantidad,
-            singular = "pista",
-            plural = "pistas",
-            expandido = panelExpandido,
-            onCambiarExpandido = { panelExpandido = it },
-            onSalir = { seleccion.salir() },
-            onSeleccionarTodo = { seleccion.elegirTodos(clavesVisibles()) },
-            onAnadirALista = {
-                anadiendo = elegidas()
-                seleccion.salir()
-            },
-            onReproducirSiguiente = {
-                acciones.reproducirSiguiente(elegidas())
-                Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            onAgregarAFila = {
-                acciones.agregarAFila(elegidas())
-                Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            todosFavoritos = seleccion.activa && elegidas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } },
-            onFavoritos = {
-                val lista = elegidas()
-                val quitar = lista.all { colecciones.esFavorito(it.id) }
-                colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
-                Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            onEliminar = { eliminar(elegidas()) },
-            onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) },
-            onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
-            audiolibro = accionAudiolibro(
-                context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
-            ) { seleccion.salir() }
-        )
-    }
+    PanelSeleccionCanciones(
+        seleccion = seleccion,
+        elegidas = ::elegidas,
+        acciones = acciones,
+        colecciones = colecciones,
+        expandido = panelExpandido,
+        onCambiarExpandido = { panelExpandido = it },
+        onAlto = { altoPanel = it },
+        onSeleccionarTodo = { seleccion.elegirTodos(clavesVisibles()) },
+        onAnadirALista = { anadiendo = it },
+        onEliminar = { eliminar(elegidas()) },
+        onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) },
+        onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
+        dependeDe = arrayOf(canciones, audiolibros)
+    )
     }
     AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
     anadiendo?.let { grupo -> AnadirALista(grupo, colecciones) { anadiendo = null } }
@@ -487,7 +458,7 @@ private fun FilaDeCanciones(
                                 },
                                 interaccion = toque,
                                 forma = RoundedCornerShape(20.dp),
-                                onLongClick = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
+                                onLongClick = { seleccion.mantener(clave) }
                             )
                     ) {
                         Caratula(texto = c.titulo, tamano = 132.dp, esquinas = 20.dp, id = c.id, resolucionMax = 256)
@@ -524,11 +495,7 @@ private fun ListaCompletaInicio(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
-                BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-                Spacer(Modifier.width(14.dp))
-                Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            EncabezadoBurbuja(titulo, onAtras, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
         }
         itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
             val clave = claveCancion(c)
@@ -537,14 +504,14 @@ private fun ListaCompletaInicio(
                 GrupoAlbum(c.identidadAlbum, c.album, disco.pistas), posicion = i, total = lista.size,
                 seleccionado = seleccion.activa && seleccion.contiene(clave),
                 onClick = { if (seleccion.activa) seleccion.alternar(clave) else irAlAlbum(c.identidadAlbum) },
-                onMantener = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) },
+                onMantener = { seleccion.mantener(clave) },
                 tipo = disco.tipo.etiqueta
             ) else FilaCancionAgrupada(
                 c, posicion = i, total = lista.size,
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(clave),
                 onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
-                onMantener = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
+                onMantener = { seleccion.mantener(clave) }
             )
         }
     }

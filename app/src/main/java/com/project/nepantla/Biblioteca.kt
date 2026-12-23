@@ -450,16 +450,6 @@ fun PantallaBiblioteca(
         todasLasPistas.forEach { if (seleccion.contiene(claveCancion(it))) resultado += it }
         return resultado.distinctBy { it.id }
     }
-    // ¿Todo lo seleccionado ya es favorito? Recorre álbumes y canciones: se recalcula solo
-    // cuando cambia la selección o los favoritos, no en cada recomposición de la pantalla
-    val sonAudiolibros by remember(albumesBase, todasLasPistas) {
-        derivedStateOf { seleccion.activa && sonTodasAudiolibros(cancionesSeleccionadas()) }
-    }
-    val todosFavoritos by remember(albumesBase, todasLasPistas) {
-        derivedStateOf {
-            seleccion.activa && cancionesSeleccionadas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } }
-        }
-    }
 
     var altoPanel by remember { mutableIntStateOf(0) }
     val densidad = LocalDensity.current
@@ -649,61 +639,34 @@ fun PantallaBiblioteca(
     }
 
     // ---------- Panel de selección múltiple ----------
-    AnimatedVisibility(
-        visible = seleccion.activa,
-        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-        exit = slideOutVertically { it } + fadeOut(),
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .onSizeChanged { altoPanel = it.height }
-    ) {
-        // En la búsqueda o en un artista se eligen canciones, aunque la sección sea Álbumes
-        val fueraDeSecciones = buscando || subVista != null
-        val sonAlbumes = seccion == SeccionBiblioteca.ALBUMES && !fueraDeSecciones
-        PanelSeleccion(
-            cantidad = seleccion.cantidad,
-            singular = if (sonAlbumes) "álbum" else "pista",
-            plural = if (sonAlbumes) "álbumes" else "pistas",
-            expandido = panelExpandido,
-            onCambiarExpandido = { panelExpandido = it },
-            onSalir = { seleccion.salir() },
-            onSeleccionarTodo = {
-                seleccion.elegirTodos(
-                    when {
-                        fueraDeSecciones -> seleccion.alcance
-                        sonAlbumes -> albumesBase.map { claveAlbum(it.clave) }
-                        else -> cancionesBase.map { claveCancion(it) }
-                    }
-                )
-            },
-            onAnadirALista = {
-                anadiendoALista = cancionesSeleccionadas()
-                seleccion.salir()
-            },
-            onReproducirSiguiente = {
-                acciones.reproducirSiguiente(cancionesSeleccionadas())
-                Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            onAgregarAFila = {
-                acciones.agregarAFila(cancionesSeleccionadas())
-                Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            todosFavoritos = todosFavoritos,
-            onFavoritos = {
-                val lista = cancionesSeleccionadas()
-                val quitar = lista.all { colecciones.esFavorito(it.id) }
-                colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
-                Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
-                seleccion.salir()
-            },
-            onEliminar = { eliminar(cancionesSeleccionadas()) },
-            onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::cancionesSeleccionadas) { abrirVista(PREFIJO_ALBUM + it) },
-            onEcualizar = ecualizarLaSeleccion(seleccion, ::cancionesSeleccionadas, sonAlbumes),
-            audiolibro = accionAudiolibro(context, sonAudiolibros, ::cancionesSeleccionadas) { seleccion.salir() }
-        )
-    }
+    // En la búsqueda o en un artista se eligen canciones, aunque la sección sea Álbumes
+    val fueraDeSecciones = buscando || subVista != null
+    val sonAlbumes = seccion == SeccionBiblioteca.ALBUMES && !fueraDeSecciones
+    PanelSeleccionCanciones(
+        seleccion = seleccion,
+        elegidas = ::cancionesSeleccionadas,
+        acciones = acciones,
+        colecciones = colecciones,
+        expandido = panelExpandido,
+        onCambiarExpandido = { panelExpandido = it },
+        onAlto = { altoPanel = it },
+        singular = if (sonAlbumes) "álbum" else "pista",
+        plural = if (sonAlbumes) "álbumes" else "pistas",
+        onSeleccionarTodo = {
+            seleccion.elegirTodos(
+                when {
+                    fueraDeSecciones -> seleccion.alcance
+                    sonAlbumes -> albumesBase.map { claveAlbum(it.clave) }
+                    else -> cancionesBase.map { claveCancion(it) }
+                }
+            )
+        },
+        onAnadirALista = { anadiendoALista = it },
+        onEliminar = { eliminar(cancionesSeleccionadas()) },
+        onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::cancionesSeleccionadas) { abrirVista(PREFIJO_ALBUM + it) },
+        onEcualizar = ecualizarLaSeleccion(seleccion, ::cancionesSeleccionadas, sonAlbumes),
+        dependeDe = arrayOf(albumesBase, todasLasPistas)
+    )
     }
 
     // ---------- Menú de una canción (pulsación larga) ----------
