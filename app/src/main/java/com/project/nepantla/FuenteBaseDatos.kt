@@ -93,7 +93,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             val (l, musica) = vista.partition { it.libro }.let { (l, m) -> l.map { libros += it.id; cancionDe(it) } to m.map(::cancionDe) }
             MarcasAudiolibro.ids = libros
             publicada = revision to a
-            LecturaBiblioteca.Correcta(musica, l)
+            LecturaBiblioteca.Correcta(musica, l, discosDeCue(cargarHojas(), musica))
         }
         Log.i(TAG, "Al abrir: base y ajustes ${(t1 - t0) / 1_000_000} ms · " +
             (if (vista == null) "todo y decidir qué se ve " else "${vista.size} canciones de la vista ") + "${(System.nanoTime() - t1) / 1_000_000} ms")
@@ -133,7 +133,31 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             // Si algo cambió mientras tanto, lo guardará la lectura que lo cambió
             synchronized(candado) { if (revision == mia) tablas.ponerVista(a.firma(), idsMusica, idsLibros) }
         }
-        return LecturaBiblioteca.Correcta(musica, libros)
+        return LecturaBiblioteca.Correcta(musica, libros, discosDeCue(cargarHojas(), musica))
+    }
+
+    // Los .cue, en memoria (con `candado`)
+    private var hojas: List<HojaGuardada>? = null
+    private fun cargarHojas(): List<HojaGuardada> = hojas ?: tablas.hojas().also { hojas = it }
+
+    private fun leerHojas(r: EscaneoPropio.Recorrido) {
+        val antes = cargarHojas()
+        val ahora = hojasAlDia(antes, r.archivos, r.incompletos) { uri ->
+            runCatching { app.contentResolver.openInputStream(Uri.parse(uri))?.use { textoDeBytes(it.readBytes()) } }
+                .onFailure { Log.w(TAG, "No se pudo leer $uri", it) }.getOrNull()
+        }
+        if (ahora.toSet() == antes.toSet()) return
+        tablas.ponerHojas(ahora)
+        hojas = ahora
+        revision++
+        Log.i(TAG, "Hojas .cue: ${ahora.size}")
+    }
+
+    // Las pistas de los .cue, directo de la base (como `propia`: las pide la cola al restaurarse)
+    fun pistasDeCue(): Map<Long, Cancion> {
+        val h = tablas.hojas().ifEmpty { return emptyMap() }
+        val musica = tablas.archivos().filter { it.presente && it.musica }.map(::cancionDe)
+        return discosDeCue(h, musica).flatMap { it.pistas }.associateBy { it.id }
     }
 
     private fun cancionDe(f: FilaVista): Cancion {
@@ -212,6 +236,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         val soportadas = MotorNepantla.formatosSoportados.keys
         val t0 = System.nanoTime()
         val r = EscaneoPropio.recorrer(app, predeterminadas = !a.soloEstas)
+        leerHojas(r)
         // Sin el motor no se sabe qué se puede leer: lo guardado se queda como está
         if (soportadas.isNotEmpty()) {
             val guardadas = cargadas().values.filter { it.origen == OrigenArchivo.CARPETA }
@@ -384,6 +409,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             tablas.vaciar()
             filas = null
             etiquetas.clear()
+            hojas = null
             fallidos.clear()
             letrasPorLeer = emptyList()
             letrasTocadas.clear()

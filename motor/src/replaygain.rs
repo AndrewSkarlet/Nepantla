@@ -342,6 +342,9 @@ pub struct PeticionGanancia {
     /// manda 0 entre pistas seguidas de un álbum, al repetir una y con BitPerfect.
     #[serde(default)]
     pub crossfade_ms: u32,
+    /// 0.30.0 #4: la pista es solo ese trozo del archivo (una de una hoja .cue)
+    #[serde(default)]
+    pub tramo: Option<crate::virtuales::TramoPedido>,
 }
 
 /// Distingue «el campo no vino» (None, por `default`) de «vino `null`» (Some(None))
@@ -663,7 +666,7 @@ mod pruebas {
         assert_eq!(e.pista_pico, Some(0.944061));
         assert!(e.fuente.as_deref().unwrap().contains("REPLAYGAIN_*_PEAK"), "{:?}", e.fuente);
         let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0,
-            limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0 };
+            limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0, tramo: None };
         let g = decidir(&e, Some(&p));
         assert!(g.limitada_por_pico);
         assert!((g.ganancia_db - (-20.0 * 0.944061f64.log10())).abs() < 1e-9, "{}", g.ganancia_db);
@@ -744,7 +747,7 @@ mod pruebas {
     }
 
     fn pedir(modo: ModoRg) -> PeticionGanancia {
-        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0 }
+        PeticionGanancia { modo, preamp_db: 0.0, referencia_lufs: -18.0, analisis: None, margen_db: -3.0, limitador: true, eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0, tramo: None }
     }
 
     fn rg(pista: f64, pico_p: f64, album: Option<f64>, pico_a: Option<f64>) -> EtiquetasRg {
@@ -999,7 +1002,7 @@ mod pruebas {
         // Con ese análisis, la ganancia lleva el archivo a −18 LUFS
         let p = PeticionGanancia { modo: ModoRg::Pista, preamp_db: 0.0, referencia_lufs: -18.0,
             analisis: Some(Analisis { pista_lufs: r.lufs, pista_pico: Some(r.pico_real), album_lufs: None, album_pico: None }), margen_db: -3.0, limitador: true,
-            eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0 };
+            eq_adaptativo_db: None, eq_perfil: None, eq: None, crossfade_ms: 0, tramo: None };
         let g = decidir(&EtiquetasRg::vacias(), Some(&p));
         assert_eq!(g.origen, Origen::AnalisisPista);
         let esperado = (-18.0 - r.lufs).min(-20.0 * r.pico_real.log10());

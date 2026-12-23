@@ -38,7 +38,9 @@ data class Cancion(
     val tipoLanzamiento: String? = null, // RELEASETYPE del archivo: «album; live»
     val medio: String? = null,           // MEDIA: «CD»
     // Dónde está el archivo: «/storage/…». En una carpeta elegida, el id del documento («primary:Music/a.ape»); ver rutaDeArchivo
-    val ruta: String? = null
+    val ruta: String? = null,
+    // 0.30.0: solo ese trozo del archivo (una pista de una hoja .cue)
+    val tramo: TramoCue? = null
 )
 
 // Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no
@@ -222,7 +224,8 @@ object Caratulas {
         return imagen
     }
 
-    private fun leer(context: Context, id: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
+    private fun leer(context: Context, pedido: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
+        val id = UrisCanciones.archivoDe(pedido)
         // Archivos fuera de MediaStore (APE, WavPack, DSD…): la portada la lee Core; si el
         // archivo no trae, la de su carpeta (bloque 7, punto 8)
         if (UrisCanciones.esPropia(id)) {
@@ -368,6 +371,7 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
                     putString(EXTRA_ALBUM, cancion.identidadAlbum)
                     putInt(EXTRA_PISTA, lugarEnDisco(cancion.disco, cancion.pista))
                     if (playlist == ORIGEN_CANCIONES) putBoolean(EXTRA_DE_CANCIONES, true) else playlist?.let { putString(EXTRA_PLAYLIST, it) }
+                    cancion.tramo?.let { putString(EXTRA_TRAMO, it.texto()) }
                 })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
                 .setArtworkUri(CargadorPortadas.uriDe(cancion.id))

@@ -1736,6 +1736,9 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
     if let Some(f) = a.info.frecuencia.filter(|f| *f > crate::salida::plan::FRECUENCIA_MAX) {
         return Err(crate::salida::plan::frecuencia_no_soportada(f, "El archivo declara su audio"));
     }
+    if let Some(t) = a.peticion_ganancia.as_ref().and_then(|p| p.tramo) {
+        crate::virtuales::aplicar(&mut a, t)?;
+    }
     Ok(a)
 }
 
@@ -2733,7 +2736,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     estereo.extend_from_slice(datos);
                     None
                 }
-                Entrega::Busqueda { ms } => {
+                Entrega::Busqueda { ms, .. } => {
                     // El filtro del remuestreador trae audio de la posición anterior: se rehace
                     if convertidor.is_some() {
                         *convertidor = crate::remuestreo::crear(remuestreador, frecuencia, destino).ok().flatten();

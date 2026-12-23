@@ -198,8 +198,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // ReplayGain de una pista: ajustes y el análisis guardado (solo memoria: hilo principal).
     // El ecualizador se agrega en hiloMotor (conEqDePista): lee la base de los EQ.
-    private fun ganancia(el: Elemento): String =
-        Sonoridad.peticion(el.item.mediaId.toLongOrNull(), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
+    // De una pista de un .cue, el trozo del archivo que toca, y la sonoridad del archivo.
+    private fun ganancia(el: Elemento): String = peticionConTramo(
+        Sonoridad.peticion(el.item.mediaId.toLongOrNull()?.let(UrisCanciones::archivoDe), el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM)), el.item.tramoCue
+    )
 
     // ----- EQ por canción (0.16.0 #4D) -----
     // El perfil efectivo de cada canción (playlist de origen > canción > álbum > global > ninguno)
@@ -311,7 +313,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private fun revisarGanancia(g: org.json.JSONObject?) {
         if (g == null || g.optString("origen") != "NINGUNO" || g.optBoolean("tiene_etiquetas")) return
         val el = tokens[tokenActual] ?: return
-        val id = el.item.mediaId.toLongOrNull() ?: return
+        val id = UrisCanciones.archivoDe(el.item.mediaId.toLongOrNull() ?: return)
         val uri = el.item.localConfiguration?.uri ?: return
         Sonoridad.pedirAnalisis(id, uri, el.item.mediaMetadata.extras?.getString(EXTRA_ALBUM))
     }
@@ -1427,7 +1429,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val posOriginal = posicionesOriginales(lista.size, ordenOriginal)
         return lista.mapIndexed { i, e ->
             val id = e.item.mediaId.toLongOrNull() ?: 0L
-            FilaCola(id, if (id < 0) e.item.localConfiguration?.uri?.toString() else null, posOriginal[i], e.item.origenGuardado)
+            val uri = e.item.localConfiguration?.uri?.toString().takeIf { id < 0 }
+            FilaCola(id, if (e.item.tramoCue != null) PREFIJO_CUE + uri else uri, posOriginal[i], e.item.origenGuardado)
         }
     }
 

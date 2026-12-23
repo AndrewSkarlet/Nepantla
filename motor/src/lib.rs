@@ -25,6 +25,7 @@ pub mod metadatos;
 pub mod salida;
 pub mod sesion;
 pub mod tempo;
+pub mod virtuales;
 #[cfg(test)]
 mod pruebas_cadena;
 #[cfg(test)]

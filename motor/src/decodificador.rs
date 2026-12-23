@@ -188,6 +188,8 @@ pub struct Abierto {
     sin_final: bool,
     /// El lector llegó al final del archivo
     al_final: bool,
+    /// La pista es solo un trozo del archivo (ver `virtuales`)
+    pub tramo: Option<crate::virtuales::Tramo>,
 }
 
 impl Abierto {
@@ -206,6 +208,9 @@ impl Abierto {
     /// Cuántos frames va a entregar la pista, si el archivo lo dice de verdad. None = no lo dice o solo
     /// es una estimación (MP3 sin Xing): no se sabe cuándo termina hasta llegar
     pub fn frames_totales(&self) -> Option<u64> {
+        if let Some(t) = &self.tramo {
+            return t.largo;
+        }
         let quitados = self.retardo_codificador.unwrap_or(0) as u64 + self.relleno_codificador.unwrap_or(0) as u64;
         self.largo.or(self.info.duracion_frames.map(|n| n.saturating_sub(quitados))).or_else(|| match &self.lector {
             Lector::Symphonia { formato, .. } => duracion_del_contenedor(&**formato, self.info.frecuencia.unwrap_or(0) as u64).map(|n| n.saturating_sub(quitados)),
@@ -279,7 +284,8 @@ pub enum Entrega<'a> {
     /// entero de 16/24/32 bits y float32 caben exactos en f64)
     Audio(&'a [f64], usize),
     /// Se buscó una posición: lo que siga empieza en `ms` (descartar lo anterior)
-    Busqueda { ms: u64 },
+    /// (`frame`: lo mismo, exacto)
+    Busqueda { ms: u64, frame: u64 },
     /// Primer tramo que la sesión ya convirtió al preparar la pista (f64 estéreo a la
     /// frecuencia de salida): sale primero, mientras el decodificador sigue en su hilo
     Convertido(&'a [f64]),
@@ -454,7 +460,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, sin_final,
+        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, tramo: None, sin_final,
         retardo_opus: retardo_opus.filter(|_| contenedor == "matroska"),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -523,7 +529,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None, retardo_supuesto: false,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false, sin_final: false,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false, tramo: None, sin_final: false,
     })
 }
 
@@ -821,7 +827,7 @@ const ESPERA_ADELANTO_LLENO: std::time::Duration = std::time::Duration::from_mil
 
 enum Mensaje {
     Audio { muestras: Vec<f64>, canales: usize },
-    Busqueda { ms: u64 },
+    Busqueda { ms: u64, frame: u64 },
     Aviso(&'static str, Nivel, String),
 }
 
@@ -986,12 +992,12 @@ pub fn decodificar_conservando(
                         desde = Instant::now();
                         !cortar.load(Relaxed)
                     }
-                    Entrega::Busqueda { ms } => {
+                    Entrega::Busqueda { ms, frame } => {
                         // Lo decodificado antes de la búsqueda ya no debe sonar
                         g.mensajes.retain(|x| !matches!(x, Mensaje::Audio { .. }));
                         tirar(g.frames);
                         g.frames = 0;
-                        g.mensajes.push_back(Mensaje::Busqueda { ms });
+                        g.mensajes.push_back(Mensaje::Busqueda { ms, frame });
                         senal.notify_all();
                         desde = Instant::now();
                         !cortar.load(Relaxed)
@@ -1106,12 +1112,12 @@ pub fn decodificar_conservando(
                     return g.fin.take().unwrap_or(FinDecodificacion::FinNormal);
                 }
                 Some(Mensaje::Aviso(c, n, t)) => aviso(c, n, t),
-                Some(Mensaje::Busqueda { ms }) => {
+                Some(Mensaje::Busqueda { ms, frame }) => {
                     // Si llegó otra búsqueda mientras tanto, se sigue esperando la suya
                     if buscar_interno.load(Relaxed) == SIN_BUSQUEDA {
                         esperando_busqueda = false;
                     }
-                    if !entregar(Entrega::Busqueda { ms }) {
+                    if !entregar(Entrega::Busqueda { ms, frame }) {
                         return detener();
                     }
                 }
@@ -1434,6 +1440,22 @@ fn decodificar_en_linea(
     metricas: &Metricas,
     parar: &AtomicBool,
     buscar: &AtomicU64,
+    entregar: impl FnMut(Entrega<'_>) -> bool,
+    aviso: impl FnMut(&'static str, Nivel, String),
+) -> FinDecodificacion {
+    if abierto.tramo.is_some() {
+        crate::virtuales::decodificar(abierto, metricas, parar, buscar, entregar, aviso)
+    } else {
+        decodificar_entero(abierto, metricas, parar, buscar, entregar, aviso)
+    }
+}
+
+/// El archivo entero, sin mirar `tramo`
+pub(crate) fn decodificar_entero(
+    abierto: &mut Abierto,
+    metricas: &Metricas,
+    parar: &AtomicBool,
+    buscar: &AtomicU64,
     mut entregar: impl FnMut(Entrega<'_>) -> bool,
     mut aviso: impl FnMut(&'static str, Nivel, String),
 ) -> FinDecodificacion {
@@ -1511,7 +1533,7 @@ fn decodificar_en_linea(
                         _ => objetivo,
                     };
                     aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms (recorte de {recortar} frames)"));
-                    if !entregar(Entrega::Busqueda { ms }) {
+                    if !entregar(Entrega::Busqueda { ms, frame: abierto.posicion }) {
                         return FinDecodificacion::Detenido;
                     }
                 }
@@ -1527,7 +1549,7 @@ fn decodificar_en_linea(
                     if pasa_del_final(objetivo, frecuencia, total, sin_datos) {
                         abierto.posicion = total.unwrap_or(abierto.posicion);
                         let ms = total.and_then(|n| (n * 1000).checked_div(frecuencia)).unwrap_or(objetivo);
-                        return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
+                        return if entregar(Entrega::Busqueda { ms, frame: abierto.posicion }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
                     }
                     // Sigue donde iba. La búsqueda fallida pudo mover el archivo: se vuelve a ese punto
                     // (si tampoco se puede, la lectura que sigue dirá qué pasa con el archivo)
@@ -1543,7 +1565,7 @@ fn decodificar_en_linea(
                     } else {
                         ms = en_decodificador;
                     }
-                    if !entregar(Entrega::Busqueda { ms }) {
+                    if !entregar(Entrega::Busqueda { ms, frame: abierto.posicion }) {
                         return FinDecodificacion::Detenido;
                     }
                 }
@@ -1793,7 +1815,7 @@ fn decodificar_propio(
                     abierto.posicion = real;
                     let ms = (real * 1000).checked_div(frecuencia).unwrap_or(objetivo);
                     aviso(codigo::BUSQUEDA, Nivel::Info, format!("Búsqueda a {ms} ms"));
-                    if !entregar(Entrega::Busqueda { ms }) {
+                    if !entregar(Entrega::Busqueda { ms, frame: abierto.posicion }) {
                         return FinDecodificacion::Detenido;
                     }
                 }
@@ -1803,14 +1825,14 @@ fn decodificar_propio(
                     if pasa_del_final(objetivo, frecuencia, declarados, false) {
                         abierto.posicion = declarados.unwrap_or(abierto.posicion);
                         let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(objetivo);
-                        return if entregar(Entrega::Busqueda { ms }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
+                        return if entregar(Entrega::Busqueda { ms, frame: abierto.posicion }) { FinDecodificacion::FinNormal } else { FinDecodificacion::Detenido };
                     }
                     let oida = donde_se_oia(&abierto.oida_ms, (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0));
                     if let Ok(real) = fuente.buscar((oida * frecuencia / 1000).min(abierto.posicion)) {
                         abierto.posicion = real;
                     }
                     let ms = (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0);
-                    if !entregar(Entrega::Busqueda { ms }) {
+                    if !entregar(Entrega::Busqueda { ms, frame: abierto.posicion }) {
                         return FinDecodificacion::Detenido;
                     }
                 }
@@ -2028,7 +2050,7 @@ mod pruebas {
         let (mut frames, mut busquedas, mut primera) = (0u64, vec![], None);
         let fin = decodificar(&mut ab, &metricas, &parar, &buscar, |e| {
             match e {
-                Entrega::Busqueda { ms } => busquedas.push(ms),
+                Entrega::Busqueda { ms, .. } => busquedas.push(ms),
                 Entrega::Convertido(_) => {}
                 Entrega::Audio(m, c) => { if primera.is_none() { primera = Some(m[0]); } frames += (m.len() / c) as u64; }
             }

@@ -172,8 +172,10 @@ object AlmacenCola {
             if (ContextCompat.checkSelfPermission(context, permisoMusica()) != PackageManager.PERMISSION_GRANTED) return null
             leerPorIds(context, ids) ?: return null
         }
+        val deCue by lazy { BibliotecaCompartida.fuente(context).pistasDeCue() }
         val canciones: List<Cancion?> = filas.map { f ->
             when {
+                f.uri?.startsWith(PREFIJO_CUE) == true -> runCatching { deCue[f.mediaId] }.getOrNull()
                 f.mediaId > 0 -> deMediaStore[f.mediaId]
                 f.uri != null -> runCatching { EscaneoPropio.cancionGuardada(context, f.uri) }.getOrNull()
                 else -> null
