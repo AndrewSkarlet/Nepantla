@@ -55,10 +55,16 @@ impl<R: Read + Seek + Send + Sync> MediaSource for LectorContado<R> {
 }
 
 /// Un archivo que se lee solo hasta `fin`: lo de después (etiquetas al final) no existe para quien lo lee
-struct Recortado {
+pub(crate) struct Recortado {
     interno: Box<dyn MediaSource>,
     pos: u64,
     fin: u64,
+}
+
+impl Recortado {
+    pub fn nuevo(interno: Box<dyn MediaSource>, fin: u64) -> Self {
+        Self { interno, pos: 0, fin }
+    }
 }
 
 impl Read for Recortado {
@@ -98,7 +104,7 @@ fn flac_sin_etiquetas_al_final(mut fuente: Box<dyn MediaSource>) -> std::io::Res
     let fin = if es_flac(&mut *fuente)? { crate::metadatos::fin_sin_etiquetas(&mut *fuente)? } else { None };
     fuente.seek(SeekFrom::Start(0))?;
     Ok(match fin {
-        Some(fin) => Box::new(Recortado { interno: fuente, pos: 0, fin }),
+        Some(fin) => Box::new(Recortado::nuevo(fuente, fin)),
         None => fuente,
     })
 }
@@ -352,7 +358,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     let p = paquete_ac3.as_ref().map_or(p.clone(), |x| crate::codecs::completar(&p, &x.data));
     let registro_codecs = codecs();
     let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
-    let mut decodificador = match registro_codecs.get_audio_decoder(p.codec) {
+    let decodificador = match registro_codecs.get_audio_decoder(p.codec) {
         // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
         None => {
             let nombre = nombre_codec_sin_decodificador(p.codec);
@@ -375,7 +381,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     // en los primeros paquetes, antes de que suene nada, en lugar de reproducir solo el núcleo AAC-LC (la mitad
     // del ancho de banda). Lo decodifica Android; si no puede, se rechaza
     if p.codec == CODEC_ID_AAC {
-        if let Err(e) = revisar_he_aac(&mut formato, &mut decodificador, elegida.id, extension) {
+        if let Err(e) = revisar_he_aac(&mut formato, elegida.id, extension) {
             let es_he = e.codigo == "CODEC_NO_SOPORTADO";
             return es_he.then(|| con_el_sistema(formato, &elegida, &p, extension, rg_extra)).flatten().unwrap_or(Err(e));
         }
@@ -619,33 +625,27 @@ fn es_dts(b: &[u8]) -> bool {
         || b.starts_with(&[0x64, 0x58, 0x20, 0x25]) || b.starts_with(b"DTSHDHDR")
 }
 
-/// Paquetes de una pista AAC que se miran al abrir buscando SBR (cada trama de HE-AAC lo trae)
-const PAQUETES_REVISION_AAC: usize = 8;
+/// Paquetes de una pista AAC que se miran al abrir buscando SBR (casi todas las tramas de HE-AAC lo traen)
+const PAQUETES_REVISION_AAC: usize = 16;
 
-/// Decodifica los primeros paquetes de la pista AAC: si traen SBR (HE-AAC o HE-AACv2, cuyo PS va
-/// dentro del SBR) el decodificador parchado lo rechaza y la pista no se abre. Si no, vuelve al
-/// inicio y deja el decodificador como nuevo.
-fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, decodificador: &mut Box<dyn AudioDecoder>, pista: u32, extension: &str) -> Result<(), ErrorMotor> {
-    let mut revisados = 0;
+/// Mira los primeros paquetes de la pista AAC: si traen SBR es HE-AAC (o HE-AACv2, cuyo PS va dentro del SBR) y no
+/// se abre como AAC-LC. Si no, vuelve al inicio.
+fn revisar_he_aac(formato: &mut Box<dyn FormatReader>, pista: u32, extension: &str) -> Result<(), ErrorMotor> {
+    let (mut revisados, mut sbr) = (0, nepantla_codecs::aac::Sbr::new());
     while revisados < PAQUETES_REVISION_AAC {
-        let paquete = match formato.next_packet() {
-            Ok(Some(x)) => x,
-            _ => break, // fin o error: lo atiende la decodificación normal
-        };
-        if paquete.track_id != pista {
-            continue;
-        }
-        revisados += 1;
-        if let Err(ErrorSym::Unsupported(m)) = decodificador.decode(&paquete) {
-            if m.contains("SBR") {
-                return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO",
-                    format!("{AUN_NO_COMPATIBLE}: HE-AAC (SBR/PS); Core solo lee AAC-LC")));
-            }
+        // Fin o error: lo atiende la decodificación normal
+        let Ok(Some(paquete)) = formato.next_packet() else { break };
+        if paquete.track_id == pista {
+            revisados += 1;
+            sbr.look(&paquete.data);
         }
     }
-    decodificador.reset();
-    // Un Matroska sin índice no vuelve atrás: cae después de lo leído y se perdería el principio
-    let volvio = formato.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from_millis_u64(0), track_id: Some(pista) })
+    if sbr.found() {
+        return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: HE-AAC (SBR/PS); Core solo lee AAC-LC")));
+    }
+    // Un Matroska sin índice no vuelve atrás (cae después de lo leído y se perdería el principio), y desde el final
+    // tampoco vuelven otros
+    let volvio = revisados == PAQUETES_REVISION_AAC && formato.seek(SeekMode::Accurate, SeekTo::Time { time: Time::from_millis_u64(0), track_id: Some(pista) })
         .is_ok_and(|s| s.actual_ts <= s.required_ts);
     if !volvio {
         reabrir(formato, extension)
