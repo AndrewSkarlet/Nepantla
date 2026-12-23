@@ -495,13 +495,7 @@ private fun MenuAlbum(
     var eligiendoOrden by remember { mutableStateOf(false) }
     LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
 
-    DropdownMenu(
-        expanded = abierto,
-        onDismissRequest = onCerrar,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        offset = DpOffset(0.dp, 8.dp)
-    ) {
+    MenuFlotante(abierto, onCerrar) {
         AnimatedContent(
             targetState = eligiendoOrden,
             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
@@ -510,7 +504,7 @@ private fun MenuAlbum(
             Column(Modifier.width(260.dp)) {
                 if (ordenando) {
                     OrdenPistas.entries.forEach { o ->
-                        ItemMenuAlbum(
+                        ItemMenuFlotante(
                             texto = o.titulo,
                             icono = if (o == orden) R.drawable.ic_check else null
                         ) {
@@ -519,31 +513,31 @@ private fun MenuAlbum(
                         }
                     }
                 } else {
-                    ItemMenuAlbum("Ordenar canciones", R.drawable.ic_sort) {
+                    ItemMenuFlotante("Ordenar canciones", R.drawable.ic_sort) {
                         if (onPedirOrden != null) { onPedirOrden(); onCerrar() } else eligiendoOrden = true
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                    ItemMenuAlbum("Reproducir siguiente", R.drawable.ic_play_next) {
+                    SeparadorMenu()
+                    ItemMenuFlotante("Reproducir siguiente", R.drawable.ic_play_next) {
                         onReproducirSiguiente(); onCerrar()
                     }
-                    ItemMenuAlbum("Agregar a la fila", R.drawable.ic_queue_add) {
+                    ItemMenuFlotante("Agregar a la fila", R.drawable.ic_queue_add) {
                         onAgregarAFila(); onCerrar()
                     }
                     if (onAnadirALista != null) {
-                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Agregar a la lista", R.drawable.ic_playlist_add) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Agregar a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
                         }
                     }
                     if (onExportar != null) {
-                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Exportar como .m3u8", R.drawable.ic_file_upload) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Exportar como .m3u8", R.drawable.ic_file_upload) {
                             onExportar(); onCerrar()
                         }
                     }
                     if (onEditar != null) {
-                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Editar lista", R.drawable.ic_edit) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Editar lista", R.drawable.ic_edit) {
                             onEditar(); onCerrar()
                         }
                     }
@@ -551,22 +545,6 @@ private fun MenuAlbum(
             }
         }
     }
-}
-
-@Composable
-private fun ItemMenuAlbum(texto: String, @DrawableRes icono: Int?, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(texto, style = MaterialTheme.typography.titleMedium) },
-        leadingIcon = {
-            if (icono != null) {
-                Icon(painterResource(icono), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            } else {
-                Spacer(Modifier.size(24.dp))
-            }
-        },
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
-    )
 }
 
 // Una pista: número (o ecualizador si está sonando), título + duración, artistas y botón de play.

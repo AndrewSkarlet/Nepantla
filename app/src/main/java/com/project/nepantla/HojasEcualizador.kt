@@ -107,10 +107,13 @@ private fun MenuDePerfil(p: PerfilGuardado, onRenombrar: () -> Unit, onDuplicar:
     // Al lado de la palomita, sin separarse del borde
     Box {
         IconButton({ abierto = true }) { Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${p.nombre}") }
-        DropdownMenu(abierto, { abierto = false }) {
-            listOf("Renombrar" to onRenombrar, "Duplicar" to onDuplicar, "Exportar .txt" to onExportar, "Borrar" to onBorrar).forEach { (texto, accion) ->
-                DropdownMenuItem({ Text(texto, color = if (texto == "Borrar") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }, { abierto = false; accion() })
-            }
+        // El mismo menú flotante del álbum
+        MenuFlotante(abierto, { abierto = false }) {
+            ItemMenuFlotante("Renombrar", R.drawable.ic_edit) { abierto = false; onRenombrar() }
+            ItemMenuFlotante("Duplicar", R.drawable.ic_content_copy) { abierto = false; onDuplicar() }
+            ItemMenuFlotante("Exportar .txt", R.drawable.ic_file_upload) { abierto = false; onExportar() }
+            SeparadorMenu()
+            ItemMenuFlotante("Borrar", R.drawable.ic_delete, peligro = true) { abierto = false; onBorrar() }
         }
     }
 }
