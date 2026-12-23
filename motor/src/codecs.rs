@@ -4,7 +4,7 @@
 //! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
 //! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
 
-use nepantla_codecs::{ac3, Channels as Canales, Error};
+use nepantla_codecs::{ac3, musepack, Channels as Canales, Error};
 use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
@@ -16,6 +16,7 @@ use symphonia::core::packet::PacketRef;
 
 use crate::contratos::ErrorMotor;
 use crate::propios::{Descripcion, FuentePropia, Tipo};
+use crate::replaygain::EtiquetasRg;
 
 type Fuente = Box<dyn MediaSource>;
 
@@ -38,10 +39,11 @@ macro_rules! lectores {
         fn posicion(&self) -> u64 { self.position() }
     })* };
 }
-lectores!(ac3::Reader<Fuente>);
+lectores!(ac3::Reader<Fuente>, musepack::Reader<Fuente>);
 
 struct Archivo<L> {
     lector: L,
+    replaygain: Option<EtiquetasRg>,
     frecuencia: u64,
     /// Lo que se perdió con el último error, y lo que lleva perdido sin nada bueno en medio
     perdidos: u64,
@@ -81,6 +83,10 @@ impl<L: LectorDeArchivo> FuentePropia for Archivo<L> {
         self.fallo_lectura
     }
 
+    fn replaygain(&mut self) -> Option<EtiquetasRg> {
+        self.replaygain.take()
+    }
+
     fn saltar_danado(&mut self) -> Option<u64> {
         let perdidos = std::mem::take(&mut self.perdidos);
         self.seguidos += perdidos;
@@ -94,13 +100,26 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
             let l = ac3::Reader::with_options(fuente, OPCIONES_AC3).map_err(|e| error("AC-3", e))?;
             let codec = nombre_dolby(l.header().format);
             let (frecuencia, canales, frames) = (l.header().sample_rate, l.channels(), l.frames());
-            Ok(archivo(l, "AC-3", codec, frecuencia, canales, Some(frames)))
+            Ok(archivo(l, "AC-3", codec, frecuencia, canales, Some(frames), None))
+        }
+        Tipo::Musepack => {
+            let l = musepack::Reader::open(fuente).map_err(|e| error("Musepack", e))?;
+            let i = l.info().clone();
+            let rg = i.replay_gain;
+            // Va en la cabecera, además de en las etiquetas
+            let replaygain = EtiquetasRg {
+                pista_db: rg.track_gain.map(f64::from), pista_pico: rg.track_peak.map(f64::from),
+                album_db: rg.album_gain.map(f64::from), album_pico: rg.album_peak.map(f64::from),
+                fuente: Some("Cabecera de Musepack".into()), ..EtiquetasRg::vacias()
+            };
+            Ok(archivo(l, "MPC", "Musepack", i.sample_rate, i.channels, Some(i.frames), Some(replaygain).filter(EtiquetasRg::hay)))
         }
         _ => unreachable!("{tipo:?} no es de Nepantla Codecs"),
     }
 }
 
-fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, codec: &'static str, frecuencia: u32, canales: Canales, frames: Option<u64>)
+fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, codec: &'static str, frecuencia: u32, canales: Canales, frames: Option<u64>,
+    replaygain: Option<EtiquetasRg>)
     -> (Box<dyn FuentePropia>, Descripcion) {
     let descripcion = Descripcion {
         contenedor,
@@ -115,7 +134,7 @@ fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, co
         posiciones: canales.iter().map(|c| c.bits() as u64).collect(),
         diagnostico: None,
     };
-    (Box::new(Archivo { lector, frecuencia: frecuencia as u64, perdidos: 0, seguidos: 0, fallo_lectura: false }), descripcion)
+    (Box::new(Archivo { lector, replaygain, frecuencia: frecuencia as u64, perdidos: 0, seguidos: 0, fallo_lectura: false }), descripcion)
 }
 
 fn error(formato: &str, e: Error) -> ErrorMotor {

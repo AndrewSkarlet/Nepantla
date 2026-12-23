@@ -4,7 +4,7 @@
 //! los archivos que la app encuentra por su cuenta, Core lee aquí título, artista,
 //! álbum, número de pista y disco, año, género, duración y la portada:
 //! - Symphonia: comentarios Vorbis (FLAC, Ogg, Opus), átomos MP4, ID3v2 de MP3, AIFF.
-//! - APE y WavPack: APEv2 al final del archivo (la portada es un ítem binario).
+//! - APE, WavPack y Musepack: APEv2 al final del archivo (la portada es un ítem binario).
 //! - DSF: el ID3v2 al que apunta la cabecera; DFF: el bloque «ID3 »; WAV: el bloque `id3 `.
 //!
 //! Solo lee: nunca escribe en los archivos del usuario.
@@ -69,11 +69,11 @@ pub const PORTADA_MAX: usize = 16 * 1024 * 1024;
 pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     let ext = extension.to_ascii_lowercase();
     let mut m = Metadatos::default();
-    // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack, ID3 de DSF/DFF/WAV)
+    // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack/Musepack, ID3 de DSF/DFF/WAV)
     let tipo = crate::propios::detectar(&mut *fuente);
     let firma = firma(&mut *fuente);
     let crudas = match tipo {
-        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
+        Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
         Some(Tipo::Ac3) => None, // no llevan

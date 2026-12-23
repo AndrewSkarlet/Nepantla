@@ -45,6 +45,10 @@ pub trait FuentePropia: Send {
     fn danos_nuevos(&mut self) -> u32 {
         0
     }
+    /// El ReplayGain que va en la cabecera y no en las etiquetas (Musepack). Se pide recién abierta
+    fn replaygain(&mut self) -> Option<crate::replaygain::EtiquetasRg> {
+        None
+    }
     /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
     /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
     fn empalme(&mut self) -> Option<crate::dsd::Empalme> {
@@ -80,19 +84,20 @@ pub enum Tipo {
     Dff,
     /// AC-3 y E-AC-3 (Nepantla Codecs, como los que siguen)
     Ac3,
+    Musepack,
     /// Solo en las pruebas: paquetes enormes y lentos (como APE Insane en un teléfono)
     #[cfg(test)]
     Lenta,
 }
 
-/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «DSD », «FRM8»…«DSD »; en AC-3, la cabecera de una trama
+/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «MPCK» o «MP+», «DSD », «FRM8»…«DSD »; en AC-3, la cabecera de una trama
 pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     let mut cabecera = [0u8; 16];
     let inicio = fuente.stream_position().ok()?;
     let leidos = leer_lo_que_haya(fuente, &mut cabecera);
     let _ = fuente.seek(SeekFrom::Start(inicio));
     let c = &cabecera[..leidos];
-    // Una etiqueta ID3v2 al inicio (habitual en APE y WavPack): se mira lo que sigue
+    // Una etiqueta ID3v2 al inicio (habitual en APE, WavPack y Musepack): se mira lo que sigue
     if c.len() >= 10 && &c[..3] == b"ID3" {
         let tam = ((c[6] as u64 & 0x7f) << 21) | ((c[7] as u64 & 0x7f) << 14) | ((c[8] as u64 & 0x7f) << 7) | (c[9] as u64 & 0x7f);
         let pie = if c[5] & 0x10 != 0 { 10 } else { 0 };
@@ -103,6 +108,7 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
         return match &otra[..n] {
             b"MAC " => Some(Tipo::Ape),
             b"wvpk" => Some(Tipo::WavPack),
+            b"MPCK" | [b'M', b'P', b'+', _] => Some(Tipo::Musepack),
             _ => None,
         };
     }
@@ -113,6 +119,7 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     match c {
         [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
         [b'w', b'v', b'p', b'k', ..] => Some(Tipo::WavPack),
+        [b'M', b'P', b'C', b'K', ..] | [b'M', b'P', b'+', ..] => Some(Tipo::Musepack),
         [b'D', b'S', b'D', b' ', ..] => Some(Tipo::Dsf),
         [b'F', b'R', b'M', b'8', _, _, _, _, _, _, _, _, b'D', b'S', b'D', b' '] => Some(Tipo::Dff),
         c if crate::codecs::es_ac3(c) => Some(Tipo::Ac3),
@@ -141,7 +148,7 @@ pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::Opci
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente, dsd),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
-        Tipo::Ac3 => crate::codecs::abrir(tipo, fuente),
+        Tipo::Ac3 | Tipo::Musepack => crate::codecs::abrir(tipo, fuente),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }

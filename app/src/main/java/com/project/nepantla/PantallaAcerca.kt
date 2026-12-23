@@ -65,6 +65,7 @@ val CREDITOS_MOTOR = listOf(
     Credito("Rust", "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
     Credito("Symphonia-Nepantla", "MPL 2.0", "Versión de Symphonia con parches de Nepantla"),
     Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores propios: AC-3 y E-AC-3"),
+    Credito("libmpcdec", "BSD", "Musepack, pasado a Rust en Nepantla Codecs"),
     Credito("libopus", "BSD"),
     Credito("WavPack", "BSD"),
     Credito("ape-decoder", "MIT / Apache 2.0", "Monkey's Audio"),

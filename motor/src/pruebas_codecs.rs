@@ -108,3 +108,41 @@ fn ac3_en_la_biblioteca() {
         assert!(decodificador::EXTENSIONES_SOPORTADAS.iter().any(|(e, _)| *e == extension));
     }
 }
+
+// ---------- Musepack ----------
+
+#[test]
+fn musepack_suena_y_busca_en_su_sitio() {
+    let (x, canales, a) = todo("musepack.mpc");
+    assert_eq!((x.len(), canales, a.info.frecuencia), (2 * 26_460, 2, Some(44_100)));
+    assert_eq!((a.info.codec.as_deref(), a.info.duracion_ms, a.info.bits), (Some("Musepack"), Some(600), None));
+    assert!(decodificador::codec_con_perdida("Musepack"));
+    assert!((0..2).all(|c| tono(&x, canales, c, 44_100).1 > 0.01));
+    busca_en_su_sitio("musepack.mpc", 1e-6);
+    // Con un ID3v2 delante, y cortado
+    let bytes = bytes_de("musepack.mpc");
+    let con_id3 = [&b"ID3\x03\0\0\0\0\x01\0"[..], &[0; 128], &bytes].concat();
+    assert!(correr(&mut abrir_bytes(con_id3, ""), SIN_BUSQUEDA).salida == x);
+    let c = correr(&mut abrir_bytes(bytes[..bytes.len() / 2].to_vec(), "mpc"), SIN_BUSQUEDA);
+    assert!(matches!(c.fin, FinDecodificacion::ArchivoIncompleto { esperados: 26_460, .. }), "{:?}", c.fin);
+    // La trama que partió el corte va en silencio
+    let entero = c.salida.len() - 2 * 1152;
+    assert!(entero / 2 > 2 * 4_608 && c.salida[..entero] == x[..entero] && c.salida[entero..].iter().all(|x| *x == 0.0), "{}", entero / 2);
+}
+
+/// El ReplayGain va en la cabecera; si también está en las etiquetas, mandan ellas
+#[test]
+fn musepack_trae_su_replaygain_y_sus_etiquetas() {
+    let sin = bytes_de("musepack.mpc");
+    assert!(!abrir_bytes(sin.clone(), "mpc").replaygain.hay());
+    let mut con = sin.clone();
+    let i = con.windows(2).position(|w| w == b"RG").unwrap() + 4;
+    con[i..i + 8].copy_from_slice(&[0x49, 0xd2, 0x5a, 0x54, 0x4b, 0xd2, 0x5a, 0x54]); // −9 y −11 dB, a tope
+    let rg = abrir_bytes(con.clone(), "mpc").replaygain;
+    let cerca = |a: Option<f64>, b: f64| a.is_some_and(|a| (a - b).abs() < 0.01);
+    assert!(cerca(rg.pista_db, -9.0) && cerca(rg.album_db, -11.0) && rg.pista_pico.is_some_and(|p| (0.9..=1.1).contains(&p)), "{rg:?}");
+
+    con.extend(crate::pruebas_formatos::apev2_con_titulo("Ajolote", true));
+    let m = crate::metadatos::leer(lector(con), "mpc");
+    assert_eq!((m.titulo.as_deref(), m.duracion_ms, m.codec.as_deref()), (Some("Ajolote"), Some(600), Some("Musepack")));
+}

@@ -59,3 +59,5 @@
 - `tono.ac3` (0.29.0): `../tono_ac3.mka` sin el contenedor (`ffmpeg -i ENTRADA -c copy SALIDA`). `cinco1.ac3`, `cinco1.eac3`: 2 y 1 s de 5.1 a 48 kHz,
   con un tono distinto en cada canal (300, 500, 700, 50, 1100 y 1500 Hz) con ffmpeg (`aevalsrc`, `-c:a ac3 -b:a 192k` y `-c:a eac3 -b:a 128k`).
   `cinco1.mp4`: el E-AC-3 en un MP4, sin recodificar.
+- `musepack.mpc` (0.29.0): 0,6 s de dos tonos y ruido hechos con ffmpeg y `mpcenc` 1.30.1 (calidad `standard`). Es
+  `tests/musepack/standard_44100.mpc` de Nepantla Codecs.

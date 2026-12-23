@@ -489,6 +489,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("mka", "Matroska (FLAC, Vorbis, Opus, AAC, AC-3…)"), ("webm", "WebM (Vorbis / Opus)"),
     ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack, también con DSD (libwavpack)"),
     ("ac3", "AC-3 (Nepantla Codecs)"), ("eac3", "E-AC-3 (Nepantla Codecs)"), ("ec3", "E-AC-3 (Nepantla Codecs)"),
+    ("mpc", "Musepack (Nepantla Codecs)"),
     ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
 ];
 
@@ -524,7 +525,8 @@ fn texto_posiciones(p: &[u64]) -> Option<String> {
 
 fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extension: &str, replaygain: crate::replaygain::EtiquetasRg,
     dsd: crate::dsd::OpcionesDsd) -> Result<Abierto, ErrorMotor> {
-    let (propio, d) = crate::propios::abrir_con(tipo, fuente, dsd)?;
+    let (mut propio, d) = crate::propios::abrir_con(tipo, fuente, dsd)?;
+    let replaygain = propio.replaygain().map_or(replaygain.clone(), |cabecera| crate::replaygain::combinar(replaygain, cabecera));
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { d.contenedor.to_string() } else { extension.to_uppercase() }),
         codec: Some(d.codec.to_string()),
@@ -736,7 +738,6 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
         CODEC_ID_DCA => "DTS".into(),
         CODEC_ID_WMA => "WMA".into(),
         CODEC_ID_SPEEX => "Speex".into(),
-        CODEC_ID_MUSEPACK => "Musepack".into(),
         CODEC_ID_AAC => "AAC (variante)".into(),
         otro => format!("el códec {otro:?}"),
     }
@@ -766,7 +767,7 @@ pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
 
 /// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
 pub fn codec_con_perdida(codec: &str) -> bool {
-    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3")
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "Musepack")
 }
 
 /// Entero con signo donde caben `bits` (FLAC y ALAC)

@@ -1096,7 +1096,7 @@ fn id3v1(titulo: &str) -> Vec<u8> {
 }
 
 /// APEv2 con un título; `cabecera`: con la cabecera opcional de 32 bytes
-fn apev2_con_titulo(titulo: &str, cabecera: bool) -> Vec<u8> {
+pub(crate) fn apev2_con_titulo(titulo: &str, cabecera: bool) -> Vec<u8> {
     let mut item = (titulo.len() as u32).to_le_bytes().to_vec();
     item.extend_from_slice(&[0; 4]);
     item.extend_from_slice(b"Title\0");
