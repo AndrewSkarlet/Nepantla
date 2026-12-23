@@ -495,7 +495,7 @@ private fun ListaCompletaInicio(
         modifier = Modifier.fillMaxSize()
     ) {
         item {
-            EncabezadoBurbuja(titulo, onAtras, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+            EncabezadoBurbuja(titulo, onAtras, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp))
         }
         itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
             val clave = claveCancion(c)

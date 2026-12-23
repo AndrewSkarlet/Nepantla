@@ -161,7 +161,7 @@ internal fun ListaDeAudiolibros(
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "titulo") {
-            EncabezadoBurbuja("Audiolibros", onAtras, Modifier.padding(horizontal = 16.dp))
+            EncabezadoBurbuja("Audiolibros", onAtras, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
         item(key = "busqueda") {
             BarraBusqueda(

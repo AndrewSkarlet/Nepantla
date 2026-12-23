@@ -120,17 +120,17 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
+            // Con atrás, a la misma altura y con la misma burbuja que las páginas de Ajustes
             .padding(
-                start = if (onAtras != null) 8.dp else 20.dp,
+                start = if (onAtras != null) 16.dp else 20.dp,
                 end = 16.dp,
-                top = if (onAtras != null) 16.dp else 20.dp,
+                top = if (onAtras != null) 32.dp else 20.dp,
                 bottom = 8.dp
             )
     ) {
         if (onAtras != null) {
-            IconButton(onClick = onAtras) {
-                Icon(painterResource(R.drawable.ic_back), contentDescription = "Atrás")
-            }
+            BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
+            Spacer(Modifier.width(14.dp))
         }
         Text(
             titulo,

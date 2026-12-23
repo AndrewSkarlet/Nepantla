@@ -208,7 +208,7 @@ fun EditarLista(
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 8.dp)
             ) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Cancelar", onClick = cerrar)
                 Spacer(Modifier.width(14.dp))
@@ -401,10 +401,10 @@ private fun SelectorDeCanciones(
     }
     PantallaCompleta(onCerrar = onCerrar) { cerrar ->
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 8.dp)) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Cancelar", onClick = cerrar)
                 Spacer(Modifier.width(14.dp))
-                Text("Agregar canciones", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Agregar canciones", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Button(onClick = { onListo(marcadas.toList()); cerrar() }) { Text("Listo (${marcadas.size})") }
             }
             OutlinedTextField(

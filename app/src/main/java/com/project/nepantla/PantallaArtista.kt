@@ -376,7 +376,7 @@ fun PantallaCancionesDeArtista(
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "titulo") {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
                 Spacer(Modifier.width(14.dp))
                 Column {
