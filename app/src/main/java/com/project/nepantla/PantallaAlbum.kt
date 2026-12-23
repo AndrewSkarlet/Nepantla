@@ -96,6 +96,8 @@ fun PantallaAlbum(
 ) {
     val context = LocalContext.current
 
+    val irAlAlbum = LocalIrAlAlbum.current
+
     // Selección múltiple de pistas: el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
     var panelExpandido by remember { mutableStateOf(true) }
@@ -416,6 +418,7 @@ fun PantallaAlbum(
                     onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
                     else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
                     etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
+                    onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) }.takeIf { subtituloLista != null },
                     audiolibro = accionAudiolibro(
                         context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
                     ) { seleccion.salir() }

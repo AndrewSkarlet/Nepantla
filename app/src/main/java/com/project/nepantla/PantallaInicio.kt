@@ -191,6 +191,7 @@ private fun ContenidoInicio(
         return
     }
     val context = LocalContext.current
+    val irAlAlbum = LocalIrAlAlbum.current
     val actual = LocalEstadoReproductor.current?.idActual
     val saludo = remember { saludosDe(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)).random() }
     val dia = remember { System.currentTimeMillis().let { (it + java.util.TimeZone.getDefault().getOffset(it)) / 86_400_000L } }
@@ -248,7 +249,10 @@ private fun ContenidoInicio(
     if (abierta == ListaInicio.AUDIOLIBROS) {
         ListaDeAudiolibros(audiolibros, acciones, colecciones, seleccion) { onVerTodo(null) }
     } else if (abierta != null) {
-        ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, colecciones, seleccion) { onVerTodo(null) }
+        val esNuevas = abierta == ListaInicio.NUEVAS
+        ListaCompletaInicio(
+            abierta.titulo, if (esNuevas) nuevas else vuelve, acciones, colecciones, seleccion, if (esNuevas) discosNuevos else emptyMap()
+        ) { onVerTodo(null) }
     } else
     LazyColumn(
         state = estado,
@@ -355,6 +359,7 @@ private fun ContenidoInicio(
                 seleccion.salir()
             },
             onEliminar = { eliminar(elegidas()) },
+            onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) },
             audiolibro = accionAudiolibro(
                 context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
             ) { seleccion.salir() }
@@ -429,10 +434,12 @@ private fun TarjetaMezcla(
 private fun FilaDeCanciones(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
     seleccion: SeleccionBiblioteca,
-    // Con discos (por identidad de álbum): cada portada dice qué es y, si no es una canción, lleva el nombre del disco
+    // Con discos (por identidad de álbum): cada portada dice qué es y, si no es una canción, lleva el nombre del
+    // disco y tocarla lo abre
     discos: Map<String, DiscoNuevo> = emptyMap(),
     onVerTodo: () -> Unit
 ) {
+    val irAlAlbum = LocalIrAlAlbum.current
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -470,7 +477,13 @@ private fun FilaDeCanciones(
                         Modifier
                             .graphicsLayer { scaleX = escala; scaleY = escala }
                             .presionable(
-                                onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
+                                onClick = {
+                                    when {
+                                        seleccion.activa -> seleccion.alternar(clave)
+                                        disco == null || disco.esCancion -> acciones.reproducir(lista, i)
+                                        else -> irAlAlbum(c.identidadAlbum)
+                                    }
+                                },
                                 interaccion = toque,
                                 forma = RoundedCornerShape(20.dp),
                                 onLongClick = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
@@ -496,8 +509,9 @@ private fun FilaDeCanciones(
 @Composable
 private fun ListaCompletaInicio(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
-    colecciones: Colecciones, seleccion: SeleccionBiblioteca, onAtras: () -> Unit
+    colecciones: Colecciones, seleccion: SeleccionBiblioteca, discos: Map<String, DiscoNuevo>, onAtras: () -> Unit
 ) {
+    val irAlAlbum = LocalIrAlAlbum.current
     // Con una selección abierta, «atrás» la cierra antes que la lista
     AtrasEnPestana(enabled = !seleccion.activa, onBack = onAtras)
     LazyColumn(
@@ -517,7 +531,14 @@ private fun ListaCompletaInicio(
         }
         itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
             val clave = claveCancion(c)
-            FilaCancionAgrupada(
+            val disco = discos[c.identidadAlbum]?.takeUnless { it.esCancion }
+            if (disco != null) FilaAlbumAgrupada(
+                GrupoAlbum(c.identidadAlbum, c.album, disco.pistas), posicion = i, total = lista.size,
+                seleccionado = seleccion.activa && seleccion.contiene(clave),
+                onClick = { if (seleccion.activa) seleccion.alternar(clave) else irAlAlbum(c.identidadAlbum) },
+                onMantener = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) },
+                tipo = disco.tipo.etiqueta
+            ) else FilaCancionAgrupada(
                 c, posicion = i, total = lista.size,
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(clave),

@@ -245,7 +245,9 @@ fun FilaAlbumAgrupada(
     total: Int,
     onClick: () -> Unit,
     onMantener: (() -> Unit)?,
-    seleccionado: Boolean = false
+    seleccionado: Boolean = false,
+    // «Álbum», «EP», «Single»: antes del artista
+    tipo: String? = null
 ) {
     val estado = LocalEstadoReproductor.current
     val sonando by remember(grupo.clave, estado) { derivedStateOf { grupo.pistas.any { it.id == estado?.idActual } } }
@@ -289,7 +291,7 @@ fun FilaAlbumAgrupada(
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${primera.artista} · ${textoPistas(grupo.pistas.size)}", color = textoSecundario,
+                listOfNotNull(tipo, primera.artista, textoPistas(grupo.pistas.size)).joinToString(" · "), color = textoSecundario,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
         }

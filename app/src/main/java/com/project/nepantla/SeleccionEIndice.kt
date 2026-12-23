@@ -105,7 +105,9 @@ fun PanelSeleccion(
     onEliminar: (() -> Unit)?,
     modifier: Modifier = Modifier,
     etiquetaEliminar: ((Int) -> String)? = null,
-    audiolibro: AccionAudiolibro? = null
+    audiolibro: AccionAudiolibro? = null,
+    // null: lo elegido es de varios álbumes, o ya se está en el suyo
+    onIrAlAlbum: (() -> Unit)? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -206,6 +208,10 @@ fun PanelSeleccion(
                                 Modifier.weight(1f)
                             )
                         }
+                        if (onIrAlAlbum != null) {
+                            Spacer(Modifier.height(10.dp))
+                            PildoraAccion("Ir al álbum", R.drawable.ic_album, onIrAlAlbum, Modifier.fillMaxWidth())
+                        }
                         if (audiolibro != null) {
                             Spacer(Modifier.height(10.dp))
                             PildoraAccion(
@@ -257,6 +263,14 @@ internal fun PildoraAccion(texto: String, @DrawableRes icono: Int, onClick: () -
         Spacer(Modifier.width(6.dp))
         Text(texto, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
+}
+
+// «Ir al álbum» del panel: solo si todo lo elegido es del mismo
+@Composable
+fun irAlAlbumDeLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<Cancion>, abrir: (String) -> Unit): (() -> Unit)? {
+    val elegidasActual by rememberUpdatedState(elegidas)
+    val album by remember(seleccion) { derivedStateOf { if (seleccion.activa) albumEnComun(elegidasActual()) else null } }
+    return album?.let { clave -> { seleccion.salir(); abrir(clave) } }
 }
 
 // Al hacer scroll en la lista de fondo, el panel se colapsa (no se cancela la selección)

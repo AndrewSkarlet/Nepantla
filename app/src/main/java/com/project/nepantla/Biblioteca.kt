@@ -465,7 +465,11 @@ fun PantallaBiblioteca(
     val espacioInferior = if (seleccion.activa) with(densidad) { altoPanel.toDp() } + 12.dp else EspacioFinal
 
     Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-    CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
+    CompositionLocalProvider(
+        LocalEspacioInferior provides espacioInferior,
+        // Desde aquí el álbum se apila: «Atrás» regresa a donde estabas
+        LocalIrAlAlbum provides { album -> abrirVista(PREFIJO_ALBUM + album) }
+    ) {
     // Transición suave al entrar o salir de Favoritos / Listas
     AnimatedContent(
         targetState = subVista,
@@ -694,6 +698,7 @@ fun PantallaBiblioteca(
                 seleccion.salir()
             },
             onEliminar = { eliminar(cancionesSeleccionadas()) },
+            onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::cancionesSeleccionadas) { abrirVista(PREFIJO_ALBUM + it) },
             audiolibro = accionAudiolibro(context, sonAudiolibros, ::cancionesSeleccionadas) { seleccion.salir() }
         )
     }
