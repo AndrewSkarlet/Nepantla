@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 // `codigo`: el que se guarda con la cola. 0, 1 y 2 son los de Media3 que ya guardaban las colas de antes
 enum class ModoRepeticion(val titulo: String, val detalle: String, @param:DrawableRes val icono: Int, val media3: Int, val codigo: Int) {
     HASTA_EL_FINAL("Hasta el final", "Al terminar la última de la fila, se detiene", R.drawable.ic_keyboard_tab, Player.REPEAT_MODE_OFF, 0),
-    UNA_Y_PARAR("Una y parar", "Termina esta canción y deja lista la siguiente", R.drawable.ic_stop_circle, Player.REPEAT_MODE_OFF, 3),
+    UNA_Y_PARAR("Una y parar", "Termina esta canción y deja lista la siguiente", R.drawable.ic_una_y_parar, Player.REPEAT_MODE_OFF, 3),
     REPETIR_LISTA("Repetir lista", "Al terminar la última, vuelve a la primera", R.drawable.ic_repeat, Player.REPEAT_MODE_ALL, 2),
     CONTINUA("Continua", "Sigue con el siguiente álbum de tu biblioteca, hasta el último", R.drawable.ic_playlist_play, Player.REPEAT_MODE_OFF, 4),
     REPETIR_CANCION("Repetir canción", "La misma, sin fin", R.drawable.ic_repeat_one, Player.REPEAT_MODE_ONE, 1),
