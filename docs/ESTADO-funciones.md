@@ -67,7 +67,6 @@ funcionan sin cambios.
 - Al sonar la última, agrega 10 parecidas, y así sin fin. No repite lo de la fila hasta que haya sonado media biblioteca.
 - Si la canción no está analizada, sigue con el mismo artista y luego al azar.
 - Es aparte del modo de repetición: solo actúa con «Hasta el final» y «Continua». Con los demás, el aviso lo dice.
-- Usa el icono que ya tenía «Bucle» (`ic_all_inclusive`): con Bucle puesto se ven dos iguales. Decide si cambias uno.
 - Después de un audiolibro no agrega nada.
 
 ## Límites conocidos

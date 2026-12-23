@@ -20,7 +20,7 @@ enum class ModoRepeticion(val titulo: String, val detalle: String, @param:Drawab
     REPETIR_LISTA("Repetir lista", "Al terminar la última, vuelve a la primera", R.drawable.ic_repeat, Player.REPEAT_MODE_ALL, 2),
     CONTINUA("Continua", "Sigue con el siguiente álbum de tu biblioteca, hasta el último", R.drawable.ic_playlist_play, Player.REPEAT_MODE_OFF, 4),
     REPETIR_CANCION("Repetir canción", "La misma, sin fin", R.drawable.ic_repeat_one, Player.REPEAT_MODE_ONE, 1),
-    BUCLE("Bucle", "Toda tu biblioteca, y vuelve a empezar", R.drawable.ic_all_inclusive, Player.REPEAT_MODE_ALL, 5);
+    BUCLE("Bucle", "Toda tu biblioteca, y vuelve a empezar", R.drawable.ic_loop, Player.REPEAT_MODE_ALL, 5);
 
     fun siguiente(): ModoRepeticion = entries[(ordinal + 1) % entries.size]
 
