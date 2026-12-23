@@ -1799,7 +1799,15 @@ fn decodificar_propio(
             continue;
         }
         let t = Instant::now();
-        match fuente.siguiente(&mut muestras) {
+        let leido = fuente.siguiente(&mut muestras);
+        let danos = fuente.danos_nuevos();
+        if danos > 0 {
+            metricas.paquetes_danados.fetch_add(danos as u64, Relaxed);
+            metricas.errores_recuperables.fetch_add(danos as u64, Relaxed);
+            aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, format!("Bloque dañado cerca de {} ms: puede faltar audio o ir en silencio",
+                (abierto.posicion * 1000).checked_div(frecuencia).unwrap_or(0)));
+        }
+        match leido {
             Ok(true) => {}
             Ok(false) => {
                 let posicion = abierto.posicion.min(fuente.fin_real().unwrap_or(u64::MAX));

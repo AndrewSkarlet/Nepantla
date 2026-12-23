@@ -39,6 +39,11 @@ pub trait FuentePropia: Send {
     fn saltar_danado(&mut self) -> Option<u64> {
         None
     }
+    /// Daños que la fuente notó sola desde la última vez que se preguntó, sin dejar de entregar audio
+    /// (WavPack: la suma de un bloque no coincide, y libwavpack lo calla o lo rellena)
+    fn danos_nuevos(&mut self) -> u32 {
+        0
+    }
     /// DSD: los extremos de la pista, para que un gapless entre dos sea continuo. Se pide recién
     /// abierta (lee el principio y el final del archivo). None = no aplica o no se pudo leer
     fn empalme(&mut self) -> Option<crate::dsd::Empalme> {
@@ -320,6 +325,7 @@ extern "C" {
     fn WavpackGetBitsPerSample(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetBytesPerSample(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetNumChannels(wpc: *mut ContextoWv) -> c_int;
+    fn WavpackGetNumErrors(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetMode(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetChannelMask(wpc: *mut ContextoWv) -> c_int;
     fn WavpackGetErrorMessage(wpc: *mut ContextoWv) -> *mut c_char;
@@ -426,6 +432,8 @@ struct WavPack {
     flotante: bool,
     escala: f64,
     bufer: Vec<i32>,
+    /// Errores de libwavpack ya avisados
+    errores: c_int,
 }
 
 // SAFETY: el contexto de libwavpack no comparte estado global; solo lo usa un hilo a la vez
@@ -487,7 +495,7 @@ impl WavPack {
         let escala = 1.0 / (1u64 << (bytes.clamp(1, 4) as u32 * 8 - 1)) as f64;
         Ok((Box::new(WavPack {
             ctx, _lector: lector, _estado: estado, canales: canales.max(1) as usize, flotante, escala,
-            bufer: vec![0; 4096 * canales.max(1) as usize],
+            bufer: vec![0; 4096 * canales.max(1) as usize], errores: 0,
         }), desc))
     }
 }
@@ -523,6 +531,13 @@ impl FuentePropia for WavPack {
 
     fn error_de_lectura(&self) -> bool {
         self._estado.fallo.is_some()
+    }
+
+    fn danos_nuevos(&mut self) -> u32 {
+        let total = unsafe { WavpackGetNumErrors(self.ctx) };
+        let nuevos = total - self.errores;
+        self.errores = total;
+        nuevos.max(0) as u32
     }
 }
 

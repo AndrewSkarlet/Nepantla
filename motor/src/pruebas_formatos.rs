@@ -1828,3 +1828,32 @@ fn buscar_con_perdida_suena_igual_que_llegar_sonando() {
         }
     }
 }
+
+// ---------- 0.28.0: un WavPack dañado se nota ----------
+
+/// Lo que avisa el decodificador de un archivo, hasta el final: (frames, avisos de daño, contados)
+fn danos_de(bytes: Vec<u8>, ext: &str, buscar_ms: Option<u64>) -> (u64, Vec<String>, u64) {
+    let mut a = abrir_bytes(bytes, ext);
+    let m = Metricas::nuevas();
+    let buscar = AtomicU64::new(buscar_ms.unwrap_or(SIN_BUSQUEDA));
+    let (mut frames, mut avisos) = (0u64, Vec::new());
+    decodificador::decodificar(&mut a, &m, &AtomicBool::new(false), &buscar, |e| {
+        if let Entrega::Audio(x, c) = e { frames += (x.len() / c) as u64; }
+        true
+    }, |c, _, t| if c == crate::codigo::PAQUETE_DANADO { avisos.push(t) });
+    (frames, avisos, m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+#[test]
+fn wavpack_danado_avisa_y_sigue() {
+    let bueno = std::fs::read(ruta("wavpack16.wv")).unwrap();
+    assert_eq!(danos_de(bueno.clone(), "wv", None), (44_100, vec![], 0), "sano: sin avisos");
+    assert_eq!(danos_de(bueno.clone(), "wv", Some(500)).1, Vec::<String>::new(), "buscar en uno sano tampoco avisa");
+    let mut malo = bueno;
+    let k = malo.len() * 6 / 10;
+    malo[k..k + 40].iter_mut().for_each(|b| *b ^= 0x5a);
+    let (frames, avisos, contados) = danos_de(malo, "wv", None);
+    assert_eq!(frames, 44_100, "sigue sonando hasta el final");
+    assert!(!avisos.is_empty() && contados >= 1, "{avisos:?}, {contados}");
+    assert!(avisos[0].starts_with("Bloque dañado cerca de"), "{avisos:?}");
+}
