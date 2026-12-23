@@ -47,7 +47,10 @@ fun claveArchivo(nombre: String, tamano: Long): String = "${nombre.lowercase()}|
 fun extensionDeNombre(nombre: String): String = nombre.substringAfterLast('.', "").lowercase()
 
 // Un archivo encontrado en una carpeta (`uri` en texto: content://… o file://…)
-data class ArchivoEncontrado(val uri: String, val nombre: String, val tamano: Long, val modificadoMs: Long)
+// `arbol`: la carpeta elegida en la que está; `documento`: su id en ella («primary:Music/a.ape»)
+data class ArchivoEncontrado(
+    val uri: String, val nombre: String, val tamano: Long, val modificadoMs: Long, val arbol: String = "", val documento: String? = null
+)
 
 // Cuáles se agregan: extensión que Core lee y que MediaStore no tenga ya
 fun archivosNuevos(encontrados: List<ArchivoEncontrado>, soportadas: Set<String>, enMediaStore: Set<String>): List<ArchivoEncontrado> =
