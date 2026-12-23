@@ -146,6 +146,13 @@ jobs:
   pruebas:
     name: Pruebas del motor y de la app
     runs-on: ubuntu-latest
+    # Las pruebas del motor, con optimización ligera (solo aquí: en la PC, `cargo test` sigue sin optimizar).
+    # Las comprobaciones de desbordamiento y las aserciones de depuración siguen activas. Aquí y no en su
+    # paso: la caché de Rust mira estas variables para saber qué guardó
+    env:
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+      CARGO_PROFILE_TEST_OVERFLOW_CHECKS: true
+      CARGO_PROFILE_TEST_DEBUG_ASSERTIONS: true
     steps:
       - name: Descargar código
         uses: actions/checkout@v5
