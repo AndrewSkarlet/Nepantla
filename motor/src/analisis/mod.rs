@@ -2,6 +2,8 @@
 //! daños y todas las medidas. Solo lee: nunca escribe en los archivos del usuario. Para correr en un hilo
 //! de fondo, de uno en uno.
 
+mod a44;
+mod huella;
 pub mod medidas;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -62,6 +64,8 @@ pub struct InformeArchivo {
     pub rango_dinamico_db: Option<f64>,
     /// 0 a 1
     pub energia: Option<f64>,
+    /// Chromaprint de los primeros 2 minutos, como la da fpcalc (AcoustID)
+    pub huella: Option<String>,
     pub ms_analisis: u64,
 }
 
@@ -70,7 +74,7 @@ impl InformeArchivo {
         Self {
             estado, motivo, detalles, danos: 0, parcial: false, frecuencia: None, canales: None, duracion_ms: None, lufs: None,
             rango_sonoridad_lu: None, pico_real: None, pico_muestra: None, muestras_recortadas: None, rango_dinamico_db: None, energia: None,
-            ms_analisis: 0,
+            huella: None, ms_analisis: 0,
         }
     }
 }
@@ -82,6 +86,8 @@ struct Medidores {
     recorte: medidas::Recorte,
     rango: medidas::RangoDinamico,
     energia: medidas::Energia,
+    /// None = no se pudo calcular: no impide medir lo demás
+    huella: Option<huella::Huella>,
     mono: Vec<f64>,
 }
 
@@ -93,6 +99,7 @@ impl Medidores {
             recorte: medidas::Recorte::nuevo(bits_enteros),
             rango: medidas::RangoDinamico::nuevo(frecuencia),
             energia: medidas::Energia::nuevo(frecuencia),
+            huella: huella::Huella::nueva(frecuencia, canales).ok(),
             mono: Vec::new(),
         })
     }
@@ -104,6 +111,9 @@ impl Medidores {
         self.mono.clear();
         self.mono.extend(m.chunks_exact(self.canales).map(|f| f.iter().sum::<f64>() / self.canales as f64));
         self.energia.agregar(&self.mono);
+        if self.huella.as_mut().is_some_and(|h| h.agregar(m, &self.mono).is_err()) {
+            self.huella = None;
+        }
         Ok(())
     }
 
@@ -117,6 +127,7 @@ impl Medidores {
         i.muestras_recortadas = Some(self.recorte.total());
         i.rango_dinamico_db = self.rango.terminar();
         i.energia = self.energia.terminar(i.lufs);
+        i.huella = self.huella.and_then(|h| h.terminar());
     }
 }
 

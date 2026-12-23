@@ -154,3 +154,88 @@ fn recorte_y_silencio_en_un_archivo() {
     let i = informe(wav(44_100, &vec![0; 44_100 * 8]), "wav");
     assert_eq!((i.estado, i.lufs, i.energia, i.rango_dinamico_db, i.muestras_recortadas), (EstadoArchivo::Bien, None, None, None, Some(0)));
 }
+
+/// Una canción sencilla: bombo y platillo, bajo y acordes (Am–Dm–Em–Am) al tempo pedido
+pub fn cancion(frecuencia: u32, segundos: f64, bpm: f64) -> Vec<i16> {
+    let f = frecuencia as f64;
+    let golpe = 60.0 / bpm;
+    let nota = |n: f64| 440.0 * 2f64.powf((n - 69.0) / 12.0);
+    let acordes = [[57.0, 60.0, 64.0], [62.0, 65.0, 69.0], [64.0, 67.0, 71.0], [57.0, 60.0, 64.0]];
+    let mut semilla = 1u32;
+    (0..(f * segundos) as usize).flat_map(|i| {
+        let t = i as f64 / f;
+        let onda = |hz: f64| (2.0 * std::f64::consts::PI * hz * t).sin();
+        let a = &acordes[(t / (golpe * 4.0)) as usize % 4];
+        let (en_golpe, en_medio) = (t % golpe, (t + golpe / 2.0) % golpe);
+        let bombo = 0.5 * (-en_golpe * 18.0).exp() * (2.0 * std::f64::consts::PI * 55.0 * en_golpe).sin();
+        semilla = semilla.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let platillo = 0.12 * (-en_medio * 40.0).exp() * (semilla as f64 / u32::MAX as f64 * 2.0 - 1.0);
+        let armonia: f64 = a.iter().map(|n| 0.07 * (onda(nota(*n)) + 0.4 * onda(2.0 * nota(*n)))).sum();
+        let bajo = 0.12 * onda(nota(a[0] - 24.0));
+        let x = ((bombo + platillo + armonia + bajo) * 32_767.0).round() as i16;
+        [x, x]
+    }).collect()
+}
+
+/// Bits que cambian entre dos huellas comprimidas (0 a 1). Solo para las pruebas
+fn diferencia(a: &str, b: &str) -> f64 {
+    let (a, b) = (descomprimir(a), descomprimir(b));
+    let n = a.len().min(b.len());
+    assert!(n > 20 && a.len().abs_diff(b.len()) <= 2, "{} y {}", a.len(), b.len());
+    a.iter().zip(&b).map(|(x, y)| (x ^ y).count_ones()).sum::<u32>() as f64 / (32 * n) as f64
+}
+
+fn descomprimir(s: &str) -> Vec<u32> {
+    let valor = |c: u8| b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_".iter().position(|x| *x == c).unwrap() as u32;
+    let bytes: Vec<u8> = s.as_bytes().chunks(4).flat_map(|c| {
+        let n = c.iter().enumerate().fold(0u32, |n, (i, x)| n | valor(*x) << (18 - 6 * i));
+        n.to_be_bytes()[1..c.len()].to_vec()
+    }).collect();
+    let bits: Vec<bool> = bytes[4..].iter().flat_map(|b| (0..8).map(move |i| b >> i & 1 == 1)).collect();
+    let leer = |pos: usize, n: usize| (0..n).map(|i| (bits[pos + i] as u32) << i).sum::<u32>();
+    let total = u32::from_be_bytes([0, bytes[1], bytes[2], bytes[3]]) as usize;
+    // Primero los saltos de 3 bits (0 = fin del valor), y desde el byte siguiente los sobrantes de 5
+    let (mut normales, mut pos, mut ceros) = (Vec::new(), 0, 0);
+    while ceros < total {
+        let v = leer(pos, 3);
+        ceros += (v == 0) as usize;
+        normales.push(v);
+        pos += 3;
+    }
+    pos = pos.div_ceil(8) * 8;
+    let (mut salida, mut valor, mut bit) = (Vec::new(), 0u32, 0u32);
+    for v in normales {
+        if v == 0 {
+            salida.push(valor ^ salida.last().copied().unwrap_or(0));
+            (valor, bit) = (0, 0);
+            continue;
+        }
+        bit += v;
+        if v == 7 {
+            bit += leer(pos, 5);
+            pos += 5;
+        }
+        valor |= 1 << (bit - 1);
+    }
+    salida
+}
+
+/// Compatible con AcoustID: la de Chromaprint en C (ffmpeg -f chromaprint) de los 30 s de `cancion`
+const HUELLA_EN_C: &str = "AQAA3VISKcoTopGP80d3i2iqHp_xPEePz4F_dMePXkce4_KEhxAdfESanXgOV7Vx2De-9GhefPjxJED4Q_xC4YOFi3B-HP6N87CNHz68onzx4xd8Hd9Co9-HN7CaodaDH02NnjmeHH2EN_CJbsqDH02NnjmeHH2EN0i_HN2U439CoclRiznuPEd__HgY-OnxB0eu48eTbYKdQ8c5HulPvIcr-LxwHX6DvviH5_gOhGtmwdegBz5eHT5xmD9-2C4OH_6KHkefC00sHV8Wo_9wo5GPH9_hM7h2_BF63Gjk4_jRnEG_43mE8DiFRv5w_vhFNBWDfj6e5yjx5vAzoT_-oNeRH3fxZBDV4gpiv_BzuMdhuxbOwBVqZcHxHN-R_-inCeLh48QLnzCP08fhlYUPr-hX_Phy9HrguMajDy98Bt2U4w9qozlzXMcv9DV8Bt2U4w9qo3mPa8YvhK_hJ0e3Hf9ToT-aqsfnHM_R43PgH93RB7mPx3jlCU8IUcVHpDnxhYarGyfsG3569MWH_wBCEAFEOWWEKIISQoyAjCHIjENGAQeg0gBAhYRTwBhHoHDAEUCAAMoIKIQiVgEioBCKWAUIEUAYBYgAiCoFlCDUCQkYQ0AIxJRAigABABOKGqWAEmQwZxwUhAsCDAKKICYUUIQZq4gYEBCijFUEESAgAcoIhYCwRBgBAVQIAYSdA0woCogQmjggoAMKEiYMEYQBBYiAQCjCEABEQCAUQ8AIIoBQQjmhjCiCEiWMFApZgwwCSjgABA";
+
+#[test]
+fn la_huella_es_la_de_chromaprint() {
+    let de = |frecuencia: u32, bpm: f64| informe(wav(frecuencia, &cancion(frecuencia, 30.0, bpm)), "wav").huella.unwrap();
+    let nuestra = de(44_100, 120.0);
+    let d = diferencia(&nuestra, HUELLA_EN_C);
+    assert!(d < 0.03, "contra la de C: {:.3}", d);
+    // La misma canción a otra frecuencia (más de 48 kHz se baja antes); otra canción no se parece
+    for f in [48_000, 96_000, 192_000] {
+        let d = diferencia(&nuestra, &de(f, 120.0));
+        assert!(d < 0.05, "{f}: {d:.3}");
+    }
+    let otra = diferencia(&nuestra, &de(44_100, 97.0));
+    assert!(otra > 0.12, "otra canción: {otra:.3}");
+    // Menos de 3 s no alcanzan
+    assert_eq!(informe(archivo("fuente16.wav"), "wav").huella, None);
+}
