@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -27,7 +28,10 @@ const val VERSION_LECTOR = 1
 class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     private val app = context.applicationContext
 
-    private class Ayudante(context: Context) : SQLiteOpenHelper(context, "nepantla_biblioteca.db", null, TablasBiblioteca.VERSION) {
+    // Fuera de la copia de seguridad: se vuelve a leer, en otro teléfono los ids serían otros, y con muchas letras
+    // podría pasar del límite de Android (25 MB), que entonces no copia nada: ni playlists ni ecualizadores
+    private class Ayudante(context: Context) :
+        SQLiteOpenHelper(context, File(context.noBackupFilesDir, "nepantla_biblioteca.db").path, null, TablasBiblioteca.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = TablasBiblioteca.crear(BaseSqlAndroid(db))
         // Son datos que se vuelven a leer: una versión que cambie tablas puede empezar de cero
         override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasBiblioteca.crear(BaseSqlAndroid(db))

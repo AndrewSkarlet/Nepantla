@@ -1319,7 +1319,7 @@ Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no ca
 
 ## La biblioteca sale de una base
 
-`nepantla_biblioteca.db` (`BaseBiblioteca.kt`, `FuenteBaseDatos.kt`). `RepositorioBiblioteca` se usa igual: `estado` con
+`nepantla_biblioteca.db` (`BaseBiblioteca.kt`, `FuenteBaseDatos.kt`), fuera de la copia de seguridad. `RepositorioBiblioteca` se usa igual: `estado` con
 `datos`, `cargada`, `cargando`, `problema` y `version`.
 
 - **Al abrir** se publica lo guardado (`cargada = true`, `cargando = true`) y luego se busca qué cambió. Si nada cambió,
