@@ -331,24 +331,6 @@ class AccionesReproductor(
 private fun limpiar(texto: String?, porDefecto: String): String =
     texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
 
-// Pide a Android la lista de canciones del teléfono (MediaStore). Bloqueante: llamar
-// fuera del hilo principal (lo hace RepositorioBiblioteca).
-// null = la consulta falló (así un error no se confunde con "no hay música")
-fun leerMusica(context: Context): List<Cancion>? =
-    escanear(context, filtroMusica(CarpetasMusica.omitirGrabaciones(context))) // Solo música, no tonos ni notas de voz
-
-// LIKE de SQLite no distingue mayúsculas; solo cuenta el nombre completo de la carpeta
-internal fun filtroMusica(omitirGrabaciones: Boolean): String {
-    val base = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-    if (!omitirGrabaciones) return base
-    return base + listOf("Records", "Recordings", "Call recordings")
-        .joinToString("") { " AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%/$it/%'" }
-}
-
-// Audiolibros marcados como tales por Android (solo existe desde Android 10)
-fun escanearAudiolibros(context: Context): List<Cancion> =
-    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") ?: emptyList() else emptyList()
-
 // Cola guardada (0.14.0 #4): las canciones de MediaStore con esos ids (en tandas de «_id IN (…)»),
 // sin filtrar música ni audiolibros: se restaura lo que estaba en la cola. null = alguna consulta
 // falló (sin permiso o almacenamiento no disponible). Bloqueante (IO).
@@ -402,7 +384,7 @@ fun conPlaylistOrigen(item: MediaItem, playlist: String?): MediaItem {
 }
 
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
-private const val COLUMNA_ARTISTA_ALBUM = "album_artist"
+internal const val COLUMNA_ARTISTA_ALBUM = "album_artist"
 
 // null = la consulta falló también sin la columna del artista del álbum
 private fun escanear(context: Context, filtro: String): List<Cancion>? =

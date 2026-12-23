@@ -421,14 +421,18 @@ private fun letraDeArchivoLrc(context: Context, cancion: Cancion): Letra? {
         for (extension in listOf(".ttml", ".TTML", ".lrc", ".LRC")) {
             val letra = runCatching {
                 val documento = DocumentsContract.buildDocumentUriUsingTree(arbol, sinExtension + extension)
-                context.contentResolver.openInputStream(documento)?.use { it.readNBytesCompat(1024 * 1024) }
-                    ?.let { interpretarLetra(textoDeBytes(it)) }
+                leerArchivoDeLetra(context, documento)
             }.getOrNull()
             if (letra != null) return letra
         }
     }
     return null
 }
+
+// Un .ttml o .lrc; null si no se puede abrir o no trae una letra que se entienda
+fun leerArchivoDeLetra(context: Context, documento: Uri): Letra? = runCatching {
+    context.contentResolver.openInputStream(documento)?.use { it.readNBytesCompat(1024 * 1024) }?.let { interpretarLetra(textoDeBytes(it)) }
+}.getOrNull()
 
 private fun InputStream.readNBytesCompat(maximo: Int): ByteArray {
     val salida = ByteArrayOutputStream()
@@ -447,7 +451,10 @@ private var ultima: Pair<Long, Letra>? = null
 fun letraRecordada(id: Long?): Letra? = ultima?.takeIf { it.first == id }?.second
 
 suspend fun buscarLetra(context: Context, cancion: Cancion): Letra? = withContext(Dispatchers.IO) {
-    val letra = letraDeArchivoLrc(context, cancion) ?: runCatching {
+    val deArchivo = letraDeArchivoLrc(context, cancion)
+    // La búsqueda se entera ya si el .ttml o el .lrc cambió
+    runCatching { LetrasBiblioteca.alLeer(context, cancion.id, deArchivo) }
+    val letra = deArchivo ?: runCatching {
         context.contentResolver.openInputStream(cancion.uri)?.buffered()?.use { letraIncrustada(it) }
             ?.let { interpretarLetra(it) }
     }.getOrNull()

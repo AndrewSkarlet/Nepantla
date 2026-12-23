@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -70,6 +71,15 @@ object LetrasBiblioteca {
         runCatching {
             android.util.Log.i("NepantlaBiblioteca", "Índice de letras: ${indice.cantidad} canciones, ${indice.estimarBytes() / 1024} KB · " +
                 "${(System.nanoTime() - t0) / 1_000_000} ms")
+        }
+    }
+
+    // Se acaba de leer la letra de una canción para mostrarla: si no es la guardada, se corrige solo esa.
+    // No espera: la letra se muestra ya
+    fun alLeer(context: Context, id: Long, deArchivo: Letra?) {
+        val fuente = BibliotecaCompartida.fuente(context)
+        fuente.enSegundoPlano {
+            if (fuente.tablas.corregirLetraDeArchivo(id, deArchivo?.let { letraParaGuardar(id, it) })) reconstruir(fuente.tablas)
         }
     }
 }

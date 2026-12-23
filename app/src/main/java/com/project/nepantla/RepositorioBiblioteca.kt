@@ -2,11 +2,13 @@ package com.project.nepantla
 
 import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
 import com.project.nepantla.artistas.BibliotecaArtistas
 import com.project.nepantla.artistas.agruparArtistas
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +16,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,7 +30,9 @@ import kotlinx.coroutines.withContext
 // proceso (no la Activity): si Android recrea la pantalla (girar, cambiar de tema
 // claro/oscuro, idioma…), los datos siguen aquí y NO se vuelve a leer MediaStore.
 //
-//  · La lectura de MediaStore corre en IO; agrupar álbumes, artistas e índices, en
+//  · Lo primero que se publica es lo guardado en la base (0.27.0); después se busca qué cambió, y solo si
+//    algo cambió se vuelve a publicar.
+//  · La lectura corre en IO; agrupar álbumes, artistas e índices, en
 //    Default. El hilo principal nunca espera la lectura.
 //  · Nunca hay dos lecturas a la vez. Si se pide actualizar mientras ya se lee, se
 //    hace UNA vuelta más al terminar (p. ej. tras eliminar archivos: lo que se estaba
@@ -89,6 +94,8 @@ data class EstadoBiblioteca(
 // Resultado de leer el teléfono
 sealed interface LecturaBiblioteca {
     class Correcta(val canciones: List<Cancion>, val audiolibros: List<Cancion>) : LecturaBiblioteca
+    // Se comprobó y todo sigue igual que en la última lectura: no hay nada que calcular ni publicar
+    data object SinCambios : LecturaBiblioteca
     data object SinPermiso : LecturaBiblioteca
     data object Fallida : LecturaBiblioteca
 }
@@ -97,7 +104,16 @@ sealed interface LecturaBiblioteca {
 // Es bloqueante: el repositorio la llama en el despachador de E/S.
 fun interface FuenteBiblioteca {
     fun leer(): LecturaBiblioteca
+
+    // Lo de la última vez, sin leer el teléfono (null = no hay nada guardado)
+    fun guardada(): LecturaBiblioteca? = null
+
+    fun leer(alcance: AlcanceLectura): LecturaBiblioteca = leer()
 }
+
+// Cuánto se busca, de menos a más: BASE = solo volver a armar con lo guardado; ANDROID = lo que cambió en
+// MediaStore; COMPLETO = además, recorrer las carpetas
+enum class AlcanceLectura { BASE, ANDROID, COMPLETO }
 
 class RepositorioBiblioteca(
     private val alcance: CoroutineScope,
@@ -110,7 +126,7 @@ class RepositorioBiblioteca(
 
     private val candado = Any()
     private var trabajo: Job? = null   // Lectura en curso (null = ninguna)
-    private var otraVuelta = false     // Se pidió actualizar durante la lectura en curso
+    private var otraVuelta: AlcanceLectura? = null // Se pidió actualizar durante la lectura en curso
 
     // Primera carga: no hace nada si ya hay datos. Si ya se está leyendo, se une a esa
     // lectura (no lanza otra). Devuelve el trabajo que trae los datos, o null.
@@ -118,7 +134,7 @@ class RepositorioBiblioteca(
         val nuevo = synchronized(candado) {
             trabajo?.let { return it }
             if (_estado.value.cargada) return null
-            crearTrabajo()
+            crearTrabajo(AlcanceLectura.COMPLETO)
         }
         nuevo.start()
         return nuevo
@@ -126,13 +142,13 @@ class RepositorioBiblioteca(
 
     // Vuelve a leer (gesto de actualizar, tras eliminar). Con una lectura en curso, se
     // agenda una vuelta más al terminar y se devuelve ese mismo trabajo.
-    fun actualizar(): Job {
+    fun actualizar(alcance: AlcanceLectura = AlcanceLectura.COMPLETO): Job {
         val nuevo = synchronized(candado) {
             trabajo?.let {
-                otraVuelta = true
+                otraVuelta = maxOf(otraVuelta ?: alcance, alcance)
                 return it
             }
-            crearTrabajo()
+            crearTrabajo(alcance)
         }
         nuevo.start()
         return nuevo
@@ -140,28 +156,25 @@ class RepositorioBiblioteca(
 
     // Se crea sin arrancar y se registra antes de que corra: así ningún pedido que llegue
     // en medio puede perderse ni lanzar una segunda lectura
-    private fun crearTrabajo(): Job {
+    private fun crearTrabajo(primero: AlcanceLectura): Job {
         val nuevo = alcance.launch(start = CoroutineStart.LAZY) {
             try {
-                while (true) {
-                    leerYPublicar()
-                    val seguir = synchronized(candado) {
-                        if (otraVuelta) {
-                            otraVuelta = false
-                            true
-                        } else {
-                            trabajo = null
-                            false
+                var alcance: AlcanceLectura? = primero
+                while (alcance != null) {
+                    leerYPublicar(alcance)
+                    alcance = synchronized(candado) {
+                        otraVuelta.also {
+                            otraVuelta = null
+                            if (it == null) trabajo = null
                         }
                     }
-                    if (!seguir) break
                 }
             } finally {
                 // Cancelado o falla inesperada: que el próximo pedido pueda leer otra vez
                 synchronized(candado) {
                     if (trabajo === coroutineContext[Job]) {
                         trabajo = null
-                        otraVuelta = false
+                        otraVuelta = null
                     }
                 }
                 _estado.update { if (it.cargando) it.copy(cargando = false) else it }
@@ -174,12 +187,13 @@ class RepositorioBiblioteca(
     // Lecturas hechas en este proceso (para comprobar con logcat que no se repiten)
     private var lecturas = 0
 
-    private suspend fun leerYPublicar() {
+    private suspend fun leerYPublicar(alcance: AlcanceLectura) {
         _estado.update { it.copy(cargando = true) }
+        if (!_estado.value.cargada) publicarGuardada()
         val numero = ++lecturas
         val t0 = System.nanoTime()
         val lectura = try {
-            withContext(despachadorLectura) { fuente.leer() }
+            withContext(despachadorLectura) { fuente.leer(alcance) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -192,7 +206,11 @@ class RepositorioBiblioteca(
                 _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = false, problema = null, version = it.version + 1) }
                 registrar("Lectura #$numero: ${datos.canciones.size} canciones, ${datos.albumes.size} álbumes, " +
                     "${datos.artistas.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
-                    "MediaStore ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
+                    "$alcance ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
+            }
+            LecturaBiblioteca.SinCambios -> {
+                _estado.update { it.copy(cargando = false, problema = null) }
+                registrar("Lectura #$numero: sin cambios · $alcance ${(t1 - t0) / 1_000_000} ms")
             }
             LecturaBiblioteca.SinPermiso -> {
                 _estado.update { it.copy(cargando = false, problema = ProblemaBiblioteca.SIN_PERMISO) }
@@ -203,6 +221,22 @@ class RepositorioBiblioteca(
                 registrar("Lectura #$numero: falló (se conservan los datos anteriores)")
             }
         }
+    }
+
+    // Lo de la última vez, para no empezar con la pantalla vacía. Si falla, se sigue como si no hubiera
+    private suspend fun publicarGuardada() {
+        val t0 = System.nanoTime()
+        val g = try {
+            withContext(despachadorLectura) { fuente.guardada() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        } as? LecturaBiblioteca.Correcta ?: return
+        val t1 = System.nanoTime()
+        val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(g.canciones, g.audiolibros) }
+        _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = true, problema = null, version = it.version + 1) }
+        registrar("De la base: ${datos.canciones.size} canciones en ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
     }
 
     // Una línea por lectura en logcat (etiqueta NepantlaBiblioteca). En las pruebas de
@@ -226,41 +260,48 @@ fun permisoMusica(): String =
     if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
     else Manifest.permission.READ_EXTERNAL_STORAGE
 
-// MediaStore: canciones (solo música) y audiolibros
-class FuenteMediaStore(context: Context) : FuenteBiblioteca {
-    private val app = context.applicationContext
-
-    override fun leer(): LecturaBiblioteca {
-        if (ContextCompat.checkSelfPermission(app, permisoMusica()) != PackageManager.PERMISSION_GRANTED) {
-            return LecturaBiblioteca.SinPermiso
-        }
-        val todaLaMusica = leerMusica(app) ?: return LecturaBiblioteca.Fallida
-        // «Solo estas carpetas»: lo de MediaStore también tiene que estar dentro de ellas
-        val arboles = CarpetasMusica.idsDeArboles(app)
-        val permitidos = if (CarpetasMusica.soloEstas(app) && arboles.isNotEmpty()) idsMediaStoreEnCarpetas(app, arboles) else null
-        val musica = if (permitidos == null) todaLaMusica else todaLaMusica.filter { it.id in permitidos }
-        // Más lo que MediaStore no indexa (APE, WavPack, DSD…) en las carpetas de música (bloque 5b)
-        val canciones = unirConPropias(musica, runCatching { EscaneoPropio.escanear(app, clavesMediaStore(app)) }.getOrDefault(emptyList()))
-        // Los audiolibros salen de la música (ReglasAudiolibro.kt y lo marcado a mano)
-        val deAndroid = escanearAudiolibros(app)
-        val (soloMusica, libros) = separarAudiolibros(
-            canciones, deAndroid, datosDeArchivos(app, canciones + deAndroid),
-            MarcasAudiolibro.marcados(app), MarcasAudiolibro.quitados(app)
-        )
-        MarcasAudiolibro.ids = libros.mapTo(HashSet()) { it.id }
-        return LecturaBiblioteca.Correcta(soloMusica, libros)
-    }
-}
-
 // Un solo repositorio por proceso (sobrevive a las recreaciones de MainActivity)
 object BibliotecaCompartida {
+    @Volatile private var fuente: FuenteBaseDatos? = null
     @Volatile private var repositorio: RepositorioBiblioteca? = null
+    private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    // La base, también sin la pantalla abierta (la cola guardada la usa desde el servicio)
+    fun fuente(context: Context): FuenteBaseDatos =
+        fuente ?: synchronized(this) { fuente ?: FuenteBaseDatos(context).also { fuente = it } }
 
     fun de(context: Context): RepositorioBiblioteca =
         repositorio ?: synchronized(this) {
-            repositorio ?: RepositorioBiblioteca(
-                alcance = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-                fuente = FuenteMediaStore(context)
-            ).also { repositorio = it }
+            repositorio ?: fuente(context).let { f ->
+                RepositorioBiblioteca(alcance, f).also { r ->
+                    repositorio = r
+                    f.alCompletar = { r.actualizar(AlcanceLectura.BASE) }
+                    vigilar(context.applicationContext, r)
+                }
+            }
         }
+
+    // Android avisa de cada archivo que indexa: se espera a que se calme y se lee solo lo que cambió
+    private fun vigilar(app: Context, r: RepositorioBiblioteca) {
+        var espera: Job? = null
+        val observador = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                espera?.cancel()
+                espera = alcance.launch {
+                    delay(ESPERA_ANDROID_MS)
+                    // Antes de la primera lectura no hay nada que actualizar
+                    if (r.estado.value.cargada) r.actualizar(AlcanceLectura.ANDROID)
+                }
+            }
+        }
+        runCatching { app.contentResolver.registerContentObserver(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, observador) }
+    }
+
+    // Vuelve a leerlo todo. Playlists, favoritos, historial, EQ y perfiles no están en esta base
+    suspend fun reconstruir(context: Context) {
+        withContext(Dispatchers.IO) { fuente(context).olvidar() }
+        de(context).actualizar().join()
+    }
+
+    private const val ESPERA_ANDROID_MS = 3_000L
 }

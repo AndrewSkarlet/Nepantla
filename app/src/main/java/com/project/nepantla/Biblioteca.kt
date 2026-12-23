@@ -318,11 +318,8 @@ fun PantallaBiblioteca(
     val recientes = remember(canciones) { Historial.recientes(context) }
     var extras by remember { mutableStateOf<Map<Long, ExtrasCancion>>(emptyMap()) }
     LaunchedEffect(todasLasPistas) { extras = leerExtras(context, todasLasPistas.map { it.id }) }
-    // Formato, frecuencia y portada se leen de los archivos solo si hay un filtro que los pide
+    // Formato, frecuencia y portada: lo que Core ya leyó de los archivos (sigue llegando mientras lee)
     val versionAnalisis = AnalisisArchivos.version
-    LaunchedEffect(filtros.necesitaAnalisis, todasLasPistas) {
-        if (filtros.necesitaAnalisis) AnalisisArchivos.analizar(context, todasLasPistas.map { it.id })
-    }
     val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId) {
         ContextoFiltro(
             extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumesBase),

@@ -219,11 +219,11 @@ private fun PestanaAvanzado(
                 }
             }
         }
-        if (f.necesitaAnalisis || progreso != null) {
+        if (f.necesitaAnalisis) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (progreso != null) {
                     LinearProgressIndicator(progress = { progreso.first.toFloat() / progreso.second.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
-                    Text("Leyendo formato, frecuencia y portada de tus archivos… ${progreso.first} de ${progreso.second}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Leyendo formato, frecuencia, portada y letra de tus archivos… ${progreso.first} de ${progreso.second}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text("Formato, frecuencia y portada se leen una sola vez de tus archivos y se guardan en el teléfono.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
