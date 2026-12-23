@@ -85,8 +85,7 @@ class ServicioAnalisis : Service() {
     // Con «solo mientras carga», al desconectar para; lo que falte lo sigue el trabajo de Android
     private val alDesconectar = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            // El del informe es corto: se termina
-            if (AnalizadorBiblioteca.soloCargando(c) && AnalizadorBiblioteca.informe !is EstadoInforme.Haciendo) terminar()
+            if (AnalizadorBiblioteca.soloCargando(c)) terminar()
         }
     }
 
@@ -155,14 +154,13 @@ class ServicioAnalisis : Service() {
             NotificationChannel(CANAL, "Análisis de la biblioteca", NotificationManager.IMPORTANCE_LOW)
         )
         val a = AnalizadorBiblioteca.avance
-        val informe = AnalizadorBiblioteca.informe as? EstadoInforme.Haciendo
         val abrir = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val pausar = PendingIntent.getService(this, 1, Intent(this, ServicioAnalisis::class.java).setAction(ACCION_PAUSAR), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CANAL)
             .setSmallIcon(R.drawable.ic_waveform)
             .setContentTitle("Analizando tu música")
-            .setContentText(informe?.let { "Informe: faltan ${it.faltan} de ${it.ids.size}" } ?: a?.let(::textoAvance))
-            .setProgress(informe?.ids?.size ?: a?.total ?: 0, informe?.let { it.ids.size - it.faltan } ?: a?.hechas ?: 0, a == null)
+            .setContentText(a?.let(::textoAvance))
+            .setProgress(a?.total ?: 0, a?.hechas ?: 0, a == null)
             .setContentIntent(abrir)
             .addAction(R.drawable.ic_pause, "Pausar", pausar)
             .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)

@@ -141,7 +141,6 @@ fun AjustesAnalizador() {
     }
     if ((avance?.hechas ?: 0) > 0) EstadoDeLosArchivos(avance!!)
     if ((avance?.total ?: 0) > 0) { RitmoYTono(); PlaylistsPorRitmo(momento) }
-    InformeDeRitmo(avance)
     Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(painterResource(R.drawable.ic_battery_charging), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Text(
@@ -257,31 +256,6 @@ private fun DatoMusical(nombre: String, valor: String?, origen: OrigenDato?) {
                     color = if (it == OrigenDato.DETECTADO) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun InformeDeRitmo(avance: AvanceAnalisis?) {
-    val context = LocalContext.current
-    val informe = AnalizadorBiblioteca.informe
-    SeccionDeFilas("Diagnóstico técnico") {
-        fila("informe") {
-            FilaAjuste(
-                if (informe is EstadoInforme.Listo) "Compartir el informe de BPM y tonalidad" else "Informe de BPM y tonalidad",
-                when (informe) {
-                    null -> "De $CANCIONES_DEL_INFORME canciones tuyas, con espacio para escribir los reales y comparar"
-                    is EstadoInforme.Haciendo -> "Analizando: faltan ${informe.faltan} de ${informe.ids.size}"
-                    EstadoInforme.Listo -> "Listo: una hoja de cálculo (CSV) y un resumen"
-                },
-                icono = if (informe is EstadoInforme.Listo) R.drawable.ic_share else R.drawable.ic_stats,
-                onClick = when (informe) {
-                    null -> ({ AnalizadorBiblioteca.pedirInforme(context) })
-                    // Si Android detuvo el servicio, se vuelve a pedir
-                    is EstadoInforme.Haciendo -> if (avance?.corriendo == true) null else ({ AnalizadorBiblioteca.pedirInforme(context) })
-                    EstadoInforme.Listo -> ({ AnalizadorBiblioteca.compartirInforme(context) })
-                }
-            )
         }
     }
 }
