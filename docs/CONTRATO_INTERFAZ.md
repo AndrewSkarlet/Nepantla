@@ -1447,3 +1447,30 @@ tonalidad reales, y un resumen de cuántas acierta contra lo corregido a mano o,
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
   confianza). Solo `analisis/stratum.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
   `TONALIDAD` en `ClaseAnalisis`: las canciones se vuelven a analizar y las correcciones a mano se quedan.
+
+# Interfaz 1.2.0
+
+## Modos de repetición
+
+Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El de verdad lo lleva `ReproductorNepantla.modo` y se cambia con
+`fijarModo` (la app, por `AccionesReproductor.cambiarRepeticion`). A Media3 se le dice el más parecido.
+
+| Modo | Media3 | Guardado en la cola |
+|---|---|---|
+| Hasta el final | `OFF` | 0 |
+| Una y parar | `OFF` | 3 |
+| Repetir lista | `ALL` | 2 |
+| Continua | `OFF` | 4 |
+| Repetir canción | `ONE` | 1 |
+| Bucle | `ALL` | 5 |
+
+- 0, 1 y 2 son las constantes de Media3 que ya guardaban las colas de antes: conservan su modo.
+- **Una y parar**: no se prepara la siguiente; al terminar queda en pausa en ella, en 0:00.
+- **Continua y Bucle**: al empezar la última de la fila se agrega el siguiente álbum (o las siguientes de Canciones, si la fila salió de ahí:
+  `ORIGEN_CANCIONES`), en el orden elegido en Biblioteca, que queda fijo mientras dura la fila. Al cambiar de modo se quita lo agregado que
+  aún no suena. En una playlist son Hasta el final y Repetir lista.
+
+## Depuración
+
+`Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
+mide cuánto tarda cada callback: se muestra cuántos frames pide.
