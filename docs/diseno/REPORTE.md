@@ -39,6 +39,14 @@ licencias completas, mandar un reporte, extensiones, AudioTrack y USB exclusivo.
 - **Espacios**: la misma separación entre bloques y el mismo margen interior en todas las páginas de Ajustes; los botones de una fila miden lo
   mismo si caben; los textos de los botones conectados se achican en vez de cortarse («Mes pasado»).
 
+## Ecualizador (hecho en la nube)
+- Las dos pantallas de `Main.dc.html` y `EqLista.dc.html`: gráfico y paramétrico (8 tipos, 16 filtros, los rangos de siempre), curva de Core, ajustes
+  rápidos, perfiles (renombrar, duplicar, exportar, borrar), importar .txt y «Establecer a esta lista».
+- «Establecer EQ» en el menú de una canción y al elegir una sola. «Tus ecualizadores» y «Restablecer todos los EQ» al final del global.
+- «Aplicar automáticamente con» una salida: Próximamente.
+- Se quitaron las dos pantallas temporales, con sus «perfiles de prueba»; en Importar hay un ejemplo.
+- Probado en la PC con Core de verdad (curva, preamp y arrastrar una banda). Falta oírlo en un teléfono.
+
 ## Lo que no se comprobó
 - Los estados «En vivo» y «No se pudo conectar» de la radio, y «Controlando …»: no hay función que los provoque.
 - Al oído: el estilo Cálido (sí se vio que el motor quedó en fase mínima y siguió sonando) y el ecualizador por lista.

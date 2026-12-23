@@ -1495,7 +1495,7 @@ Bluetooth, no pide permisos y todo avisa «Próximamente». Para conectarla se e
 ## Listas Estándar y Personalizadas
 
 `Colecciones.avanzadas` guarda cuáles son «Avanzada» (sigue a la lista al renombrarla o borrarla). También cuenta como personalizada la que ya tenía
-ecualizador (`AsignacionesEqSql.playlists()`). Editar lista solo asigna uno de los perfiles guardados con `fijarPlaylist`; al guardarla como Simple se
+ecualizador (`AsignacionesEqSql.playlists()`). Su ecualizador se pone en la pantalla del EQ, con «Establecer a esta lista»; al guardarla como Simple se
 quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volumen parejo por lista aún no existen: avisan «Próximamente».
 
 ## Apariencia
@@ -1529,5 +1529,22 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
 - **Estilos de sonido** (`EstiloSonido`): Exacto = Automático; Cálido = Manual con SoXR Muy alta y fase mínima; Flexible = Manual con Rubato Sinc.
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
 - **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
+- **Ecualizador**: ver abajo.
 - **Acerca de**: al cambiar el fork de Symphonia hay que actualizar `VERSION_SYMPHONIA` y `COMMIT_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
   dependencia, los créditos. Las novedades están en `NOVEDADES`.
+
+## Ecualizador
+
+`PantallaEcualizador(destino, …)` es la misma para los dos diseños: sin `destino`, el general (Global, Esta pista, Álbum); con él, el de una lista o una
+canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither y la precedencia (playlist > canción > álbum > global) no cambiaron.
+
+- **Borradores** (`EqBorradores.kt`): lo que se mueve es un `BorradorEq` de su `ObjetivoEq`, en memoria y en la tabla `eq_borrador`; el perfil solo cambia al
+  guardar. En su nivel va antes que el perfil asignado (`eqConBorradores`). `suena = false`: el de una lista o canción sin establecer; solo se oye al ajustarlo.
+- **Se oye al instante** (`AlmacenEq.escuchar`): mientras se mueve algo, lo que suena usa ese ajuste aunque le toque otro EQ. Al salir, cambiar de nivel o pasar a
+  segundo plano vuelve el suyo. El reproductor junta los cambios seguidos (60 ms), como antes.
+- **Guardar perfil** (`EdicionEq.guardar`): con el mismo nombre lo actualiza; con otro crea uno. Nunca pisa el de otro nombre.
+- **Establecer** (`EdicionEq.establecer`): crea un perfil con el nombre de la lista o la canción y lo recuerda en `eq_propio`; después actualiza ese, también si
+  se había quitado con «Usar el general». Si el nombre es de otro perfil, «Rock (lista)». Un perfil elegido sin cambios se asigna tal cual, sin copiarlo.
+- **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
+- **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
+- **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
