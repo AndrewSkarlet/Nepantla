@@ -353,6 +353,9 @@ object AjustesAudio {
         actualizarRemuestreo()
     }
 
+    // Avanzado → Simple: si no se tocó el remuestreo, el automático; si se tocó, sigue lo elegido
+    fun modoAlSalirDeAvanzado(): ModoAudio = if (remuestreoElegido == REMUESTREO_PREDETERMINADO) ModoAudio.AUTOMATICO else ModoAudio.MANUAL
+
     fun cambiarModoAudio(modo: ModoAudio) {
         if (modo == modoAudio) return
         val antes = huellaSalida()

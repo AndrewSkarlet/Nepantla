@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.key
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.togetherWith
@@ -102,23 +103,40 @@ import kotlin.math.sin
 
 // ---------- Ajustes ----------
 //
-// Pantalla principal con categorías (modo «Simple»; «Avanzado» aún no existe). Cada
-// categoría abre su propia página; «atrás» regresa a la lista.
+// Inicio con las secciones del diseño y una página por función; «atrás» regresa a la de la que salió. Simple esconde lo
+// que casi nadie necesita (Motor y mezcla, Extensiones); Avanzado lo muestra todo.
 
-private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @DrawableRes val icono: Int) {
-    PERFIL("Perfil", "Tu nombre, foto y biblioteca", R.drawable.ic_artist),
-    AUDIO("Audio", "Modo de salida, remuestreo y la cadena", R.drawable.ic_speaker),
-    SONIDO("Sonido", "Motor, margen, ReplayGain", R.drawable.ic_volume_up),
-    ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer),
-    SALIDAS("Salidas", "Dispositivo y ruta de audio", R.drawable.ic_speaker),
-    CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar),
-    APARIENCIA("Apariencia", "Tema, colores y animaciones", R.drawable.ic_grid),
-    BIBLIOTECA("Biblioteca", "Carpetas, artistas y grabaciones", R.drawable.ic_album),
-    EXTENSIONES("Extensiones y temas", "Temas y complementos", R.drawable.ic_add),
-    ACERCA("Acerca de", "Versiones y diagnóstico", R.drawable.ic_info),
+internal enum class SeccionAjustes(
+    val titulo: String, val subtitulo: String, @DrawableRes val icono: Int, val grupo: String?,
+    val soloAvanzado: Boolean = false, val padre: SeccionAjustes? = null
+) {
+    PERFIL("Perfil", "Tu nombre, foto y dispositivos", R.drawable.ic_artist, "Tú"),
+    AUDIO("Audio y salida", "Cómo suena y por dónde", R.drawable.ic_speaker, "Sonido"),
+    ECUALIZADOR("Ecualizador", "Ajusta el tono de tu música", R.drawable.ic_equalizer, "Sonido"),
+    MOTOR("Motor y mezcla", "Crossfade, ReplayGain, margen, DSD", R.drawable.ic_tune, "Sonido", soloAvanzado = true),
+    CONECTAR("Conectar teléfonos", "Comparte música o úsalo de control", R.drawable.ic_conectar, "Entre teléfonos"),
+    BIBLIOTECA("Biblioteca", "Carpetas y artistas", R.drawable.ic_album, "Tu app"),
+    APARIENCIA("Apariencia", "Color, tema y portada", R.drawable.ic_grid, "Tu app"),
+    EXTENSIONES("Extensiones y temas", PROXIMAMENTE, R.drawable.ic_add, "Tu app", soloAvanzado = true),
+    ACERCA("Acerca de", "Versiones, ayuda y créditos", R.drawable.ic_info, "Información"),
     // Solo se ve si se activó (Depuracion.kt)
-    DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats)
+    DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, "Información"),
+
+    // Páginas dentro de otra
+    ANALIZADOR("Analizar mi música", "Archivos dañados, ritmo y tono", R.drawable.ic_analyze, null, padre = BIBLIOTECA),
+    NOVEDADES("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle, null, padre = ACERCA),
+    DESARROLLO("Acerca de", "Sobre el desarrollo de Nepantla", R.drawable.ic_info, null, padre = ACERCA),
+    REPORTAR("Reportar un problema", "Cuéntanos qué falló", R.drawable.ic_flag, null, padre = ACERCA);
+
+    // Cuántas páginas hay por encima: decide hacia qué lado se desliza
+    val nivel: Int get() = if (padre == null) 1 else 1 + padre.nivel
 }
+
+// Lo que se ve en el inicio, en orden: título del grupo y sus filas
+internal fun gruposDeAjustes(avanzado: Boolean, depuracion: Boolean): List<Pair<String, List<SeccionAjustes>>> =
+    SeccionAjustes.entries
+        .filter { it.grupo != null && (avanzado || !it.soloAvanzado) && (depuracion || it != SeccionAjustes.DEPURACION) }
+        .groupBy { it.grupo!! }.toList()
 
 @Composable
 fun PantallaAjustes(
@@ -128,13 +146,13 @@ fun PantallaAjustes(
 ) {
     var abierta by rememberSaveable { mutableStateOf<SeccionAjustes?>(null) }
     val scrollLista = rememberScrollState()
-    BackHandler(enabled = abierta != null) { abierta = null }
+    BackHandler(enabled = abierta != null) { abierta = abierta?.padre }
     AlReseleccionar { if (abierta != null) abierta = null else scrollLista.animateScrollTo(0) }
     // Como pasar de pantalla: la nueva entra desde la derecha; al volver, al revés
     AnimatedContent(
         targetState = abierta,
         transitionSpec = {
-            val avanza = targetState != null
+            val avanza = (targetState?.nivel ?: 0) > (initialState?.nivel ?: 0)
             val muelle = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset(1, 1))
             (slideInHorizontally(muelle) { if (avanza) it else -it / 3 } + fadeIn(tween(220))) togetherWith
                 (slideOutHorizontally(muelle) { if (avanza) -it / 3 else it } + fadeOut(tween(160)))
@@ -156,7 +174,7 @@ fun PantallaAjustes(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = if (seccion == null) 20.dp else 16.dp, vertical = 8.dp)) {
                 if (seccion != null) {
-                    BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver a Ajustes") { abierta = null }
+                    BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver a ${seccion.padre?.titulo ?: "Ajustes"}") { abierta = seccion.padre }
                     Spacer(Modifier.width(14.dp))
                 }
                 Text(
@@ -169,16 +187,17 @@ fun PantallaAjustes(
             // Cada página: secciones de filas agrupadas (FilasAjustes.kt)
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
-                    null -> ListaDeSecciones { abierta = it }
-                    SeccionAjustes.AUDIO -> AjustesAudioPestana()
-                    SeccionAjustes.SONIDO -> AjustesSonido()
-                    SeccionAjustes.SALIDAS -> AjustesSalidas()
+                    null -> InicioDeAjustes { abierta = it }
+                    SeccionAjustes.AUDIO -> { AjustesAudioPestana(); AjustesSalidas() }
+                    SeccionAjustes.MOTOR -> AjustesSonido()
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
-                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones)
+                    SeccionAjustes.BIBLIOTECA -> AjustesBiblioteca(canciones) { abierta = SeccionAjustes.ANALIZADOR }
+                    SeccionAjustes.ANALIZADOR -> AnalisisTemporal()
                     SeccionAjustes.ACERCA -> AjustesAcercaDe(acciones, canciones)
-                    SeccionAjustes.EXTENSIONES -> SeccionDeFilas("Complementos") {
-                        fila("pronto") { FilaAjuste("Temas y complementos", "Próximamente") }
+                    SeccionAjustes.NOVEDADES, SeccionAjustes.DESARROLLO, SeccionAjustes.REPORTAR -> {}
+                    SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {
+                        fila("pronto") { FilaAjuste("Temas y complementos", "Aquí aparecerán tus extensiones.", icono = R.drawable.ic_add) }
                     }
                     SeccionAjustes.ECUALIZADOR -> Column(Modifier.padding(horizontal = 16.dp)) {
                         FilaEqPorCancionTemporal() // 0.16.0 #4D: temporal, desechable
@@ -193,33 +212,57 @@ fun PantallaAjustes(
 }
 
 @Composable
-private fun ListaDeSecciones(onAbrir: (SeccionAjustes) -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        // Simple · Avanzado: atajo del modo de salida Avanzado (0.15.0 #5; el modo completo está
-        // en la pestaña Audio). Simple desde Avanzado pasa a Manual (conserva lo elegido).
-        GrupoConectado(
-            opciones = listOf("Simple", "Avanzado"),
-            seleccion = if (AjustesAudio.modoAudio == ModoAudio.AVANZADO) 1 else 0,
-            onSeleccion = {
-                if (it == 1) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
-                else if (AjustesAudio.modoAudio == ModoAudio.AVANZADO) AjustesAudio.cambiarModoAudio(ModoAudio.MANUAL)
-            },
-            modifier = Modifier.padding(top = 16.dp, bottom = 18.dp)
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            val secciones = SeccionAjustes.entries.filter { it != SeccionAjustes.DEPURACION || Depuracion.activa }
-            secciones.forEachIndexed { i, s -> TarjetaSeccion(s, i, secciones.size) { onAbrir(s) } }
+private fun InicioDeAjustes(onAbrir: (SeccionAjustes) -> Unit) {
+    val context = LocalContext.current
+    val avanzado = AjustesAudio.modoAudio == ModoAudio.AVANZADO
+    var preguntando by remember { mutableStateOf(false) }
+    // Avanzado es también el modo de salida Avanzado. Al volver a Simple se conserva lo elegido
+    GrupoConectado(
+        opciones = listOf("Simple", "Avanzado"),
+        seleccion = if (avanzado) 1 else 0,
+        onSeleccion = {
+            if (it == 0) { if (avanzado) AjustesAudio.cambiarModoAudio(AjustesAudio.modoAlSalirDeAvanzado()) }
+            else if (!avanzado) { if (PreferenciasVisuales.aceptoAvanzado) AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO) else preguntando = true }
+        },
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)
+    )
+    TarjetaAjolote(
+        if (avanzado) AJOLOTE_FELIZ else AJOLOTE_TRABAJA,
+        if (avanzado) "Ahora ves todo" else "Yo me encargo de lo difícil",
+        if (avanzado) "Cambia con calma; se puede restaurar." else "Tú solo pon tu música.", enFila = true, anchoDibujo = 112.dp
+    )
+    gruposDeAjustes(avanzado, Depuracion.activa).forEach { (grupo, secciones) ->
+        TituloSeccion(grupo)
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            secciones.forEachIndexed { i, s ->
+                key(s) {
+                    val subtitulo = when {
+                        s == SeccionAjustes.PERFIL -> PerfilUsuario.nombre
+                        s == SeccionAjustes.AUDIO && avanzado -> "Remuestreo, formato y ruta"
+                        else -> s.subtitulo
+                    }
+                    TarjetaSeccion(s, subtitulo, i, secciones.size) { onAbrir(s) }
+                }
+            }
         }
+    }
+    if (preguntando) DialogoPregunta(
+        "¿Activar modo Avanzado?", "Vas a modificar parámetros de la reproducción y el comportamiento del motor, bajo tu propio riesgo.",
+        "Entiendo, continuar", "Mejor no", onRechazar = { preguntando = false }
+    ) {
+        preguntando = false
+        PreferenciasVisuales.aceptarAvanzado(context)
+        AjustesAudio.cambiarModoAudio(ModoAudio.AVANZADO)
     }
 }
 
 @Composable
-private fun TarjetaSeccion(s: SeccionAjustes, i: Int, total: Int, onClick: () -> Unit) {
+private fun TarjetaSeccion(s: SeccionAjustes, subtitulo: String, i: Int, total: Int, onClick: () -> Unit) {
     // Expressive: al presionar, la tarjeta se vuelve píldora con rebote
     val toque = remember { MutableInteractionSource() }
     val presionada by toque.collectIsPressedAsState()
-    val arriba by animateDpAsState(if (presionada) 36.dp else if (i == 0) 24.dp else 4.dp, spring(dampingRatio = 0.6f), label = "arriba")
-    val abajo by animateDpAsState(if (presionada) 36.dp else if (i == total - 1) 24.dp else 4.dp, spring(dampingRatio = 0.6f), label = "abajo")
+    val arriba by animateDpAsState(if (presionada) 36.dp else if (i == 0) 24.dp else 8.dp, spring(dampingRatio = 0.6f), label = "arriba")
+    val abajo by animateDpAsState(if (presionada) 36.dp else if (i == total - 1) 24.dp else 8.dp, spring(dampingRatio = 0.6f), label = "abajo")
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -232,22 +275,14 @@ private fun TarjetaSeccion(s: SeccionAjustes, i: Int, total: Int, onClick: () ->
             )
             .background(colorTarjeta())
             .clickable(interactionSource = toque, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 16.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        if (s == SeccionAjustes.PERFIL) {
-            AvatarPerfil(48.dp) // La foto, como en el saludo
-        } else {
-            Box(
-                Modifier.size(48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(painterResource(s.icono), null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            }
-        }
-        Spacer(Modifier.width(16.dp))
+        // La foto, como en el saludo
+        if (s == SeccionAjustes.PERFIL) AvatarPerfil(44.dp) else IconoEnContenedor(s.icono, redondo = i % 2 == 1)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(s.titulo, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Text(if (s == SeccionAjustes.PERFIL) PerfilUsuario.nombre else s.subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(subtitulo, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -447,7 +482,7 @@ private fun AjustesSalidas() {
 }
 
 @Composable
-private fun AjustesBiblioteca(canciones: List<Cancion>) {
+private fun AjustesBiblioteca(canciones: List<Cancion>, onAnalizar: () -> Unit) {
     val context = LocalContext.current
     // Carpetas de música (0.12.0, bloque 5b): MediaStore no indexa APE, WavPack ni DSD, así
     // que la app también recorre estas carpetas
@@ -527,7 +562,9 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
             )
         }
     }
-    AnalisisTemporal()
+    GrupoDeFilas {
+        fila("analizar") { FilaAjuste("Analizar mi música", "Archivos dañados, ritmo y tono", icono = R.drawable.ic_analyze, onClick = onAnalizar) }
+    }
     if (confirmarReconstruir) AlertDialog(
         onDismissRequest = { confirmarReconstruir = false },
         title = { BarrasDeHoja(ajustarBordes = false); Text("¿Reconstruir la biblioteca?") },

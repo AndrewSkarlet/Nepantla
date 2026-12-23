@@ -90,6 +90,7 @@ object PreferenciasVisuales {
         origenColor = OrigenColor.entries.firstOrNull { it.name == p.getString("origen_color", null) } ?: OrigenColor.PORTADA
         animaciones = p.getBoolean("animaciones", true)
         ajolote = p.getBoolean("mostrar_ajolote", true)
+        aceptoAvanzado = p.getBoolean("acepto_avanzado", false)
     }
 
     fun cambiarOrigenColor(nuevo: OrigenColor) {
@@ -100,6 +101,15 @@ object PreferenciasVisuales {
     fun cambiarAnimaciones(si: Boolean) {
         animaciones = si
         prefs?.edit()?.putBoolean("animaciones", si)?.apply()
+    }
+
+    // Ya leyó el aviso del modo Avanzado: no se repite
+    var aceptoAvanzado = false
+        private set
+
+    fun aceptarAvanzado(context: Context) {
+        aceptoAvanzado = true
+        context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE).edit().putBoolean("acepto_avanzado", true).apply()
     }
 
     fun cambiarAjolote(si: Boolean) {
