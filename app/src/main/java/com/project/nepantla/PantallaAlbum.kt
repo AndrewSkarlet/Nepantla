@@ -182,13 +182,8 @@ fun PantallaAlbum(
             val estadoLista = rememberLazyListState()
             val anchoVentana = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
             video?.let { v ->
-                Box(
-                    Modifier.fillMaxWidth().aspectRatio(PROPORCION_VIDEO).graphicsLayer {
-                        // Sube con el encabezado
-                        val alto = if (estadoLista.firstVisibleItemIndex == 0) estadoLista.firstVisibleItemScrollOffset.toFloat() else size.height
-                        translationY = -alto
-                    }.desvanecerAbajo(0.45f, 0.84f) // termina donde empieza el nombre: también se lee de día
-                ) {
+                // Quieto, como el fondo: lo que sube es la tarjeta de pistas. Se desvanece donde empieza el nombre: también se lee de día
+                Box(Modifier.fillMaxWidth().aspectRatio(PROPORCION_VIDEO).desvanecerAbajo(0.45f, 0.84f)) {
                     // La portada, hasta que se ve el primer cuadro
                     PortadaBordeABorde(primera?.id, Modifier.fillMaxSize())
                     VideoDePortada(v, Modifier.fillMaxSize())

@@ -1126,11 +1126,15 @@ internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBi
 @Composable
 fun PortadaDesenfocada(
     idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp, respaldo: ImageBitmap? = null,
-    // Con algo moviéndose encima (cover.mp4), el desenfoque de la GPU se repetiría en cada cuadro
+    // Con algo moviéndose encima (cover.mp4), el desenfoque de la GPU se repetiría en cada cuadro: se hace una sola vez,
+    // en la miniatura, y se ve igual
     conMovimiento: Boolean = false
 ) {
     val context = LocalContext.current
     val desenfoqueNativo = Build.VERSION.SDK_INT >= 31 && !conMovimiento
+    val altoVentana = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    // El mismo radio, en pixeles de la miniatura (Compose usa una desviación de 0.577 × radio)
+    val porcion = with(androidx.compose.ui.platform.LocalDensity.current) { radioBlur.toPx() } * 0.577f / altoVentana.coerceAtLeast(1)
     val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada, desenfoqueNativo) {
         val mini = idPortada?.let { Caratulas.cargarMiniatura(context, it) }
         value = if (mini == null || desenfoqueNativo) mini else withContext(Dispatchers.Default) {
@@ -1139,7 +1143,8 @@ fun PortadaDesenfocada(
                 if (bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
                     bmp = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
                 }
-                android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
+                if (conMovimiento) desenfocar(bmp, porcion * bmp.height).asImageBitmap()
+                else android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
             } catch (e: Exception) {
                 mini
             }
