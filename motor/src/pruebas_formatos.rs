@@ -1984,3 +1984,14 @@ fn wavpack_dsd_danado_cortado_y_metadatos() {
     let (mut p, _) = crate::propios::abrir(crate::propios::Tipo::WavPack, lector(bueno)).unwrap_or_else(|e| panic!("{}", e.mensaje));
     assert!(p.empalme().is_some());
 }
+
+/// Uno cortado conserva sus etiquetas, que van delante del audio
+#[test]
+fn matroska_cortado_conserva_sus_etiquetas() {
+    let bytes = bytes_de("etiquetas.mka");
+    let leer = |b: &[u8]| crate::metadatos::leer(Box::new(std::io::Cursor::new(b.to_vec())), "mka");
+    let entero = leer(&bytes);
+    assert_eq!((entero.artista_album.as_deref(), entero.genero.as_deref()), (Some("Artista Ñ"), Some("Bolero")));
+    assert_eq!(entero.duracion_ms, Some(12_000));
+    assert_eq!(leer(&bytes[..bytes.len() * 2 / 3]), entero);
+}

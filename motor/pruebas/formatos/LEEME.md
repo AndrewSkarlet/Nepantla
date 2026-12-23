@@ -64,3 +64,5 @@
 - `speex_estereo.spx` (0.29.0): `tests/speex/stereo_6.spx` de Nepantla Codecs, tonos y ruido hechos con ffmpeg.
 - `amr.amr`, `amr_wb.awb` (0.29.0): `narrow.amr` y `wide.awb` de `tests/amr` de Nepantla Codecs: 8 s de tonos con pausas, cambiando de
   velocidad cada 7 tramas, hechos con ffmpeg y codificados con opencore-amr y vo-amrwbenc.
+- `etiquetas.mka` (0.29.0): 12 s de un tono de 440 Hz con las etiquetas de `../metadatos/meta.flac` y `portada.jpg` adjunta, con ffmpeg
+  (`-f lavfi -i "sine=f=440:r=44100:d=12" -i meta.flac -map 0:a -map_metadata 1 -ac 1 -c:a flac -attach portada.jpg`).
