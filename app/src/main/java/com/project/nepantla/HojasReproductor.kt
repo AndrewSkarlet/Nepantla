@@ -765,13 +765,13 @@ internal fun EncabezadoFila(estado: EstadoReproductor, acciones: AccionesReprodu
     }
 }
 
-// De 40 dp justos, sin el margen de 48: así caben los cinco junto al título
+// De 40 dp justos (1 de aire por lado), sin el margen de 48: así caben los cinco junto al título
 @Composable
 private fun BotonAlternable(@DrawableRes icono: Int, descripcion: String, activo: Boolean, onMantener: (() -> Unit)? = null, onClick: () -> Unit) {
     val fondo by animateColorAsState(if (activo) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, label = "fondoAlternable")
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(40.dp).clip(RoundedCornerShape(16.dp)).background(fondo).combinedClickable(
+        modifier = Modifier.size(40.dp).padding(1.dp).clip(RoundedCornerShape(16.dp)).background(fondo).combinedClickable(
             role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = if (onMantener != null) "Elegir" else null, onLongClick = onMantener, onClick = onClick
         )
     ) {
