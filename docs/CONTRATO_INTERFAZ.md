@@ -1341,7 +1341,7 @@ Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no ca
 **Orden**: `ordenarPistasDeAlbum` va por disco y pista. `EXTRA_PISTA` lleva disco · 1000 + pista.
 
 **Tabla `analisis`** (id, clase, valor, versión, tamaño, fecha del archivo): lugar para huella, BPM, tonalidad y archivos
-dañados. Nadie escribe todavía. Reconstruir la conserva; si el archivo cambia, se borra lo suyo.
+dañados. La llena la 0.28.0 (abajo). Reconstruir la conserva; si el archivo cambia, se borra lo suyo.
 
 ## Buscar por la letra
 
@@ -1360,3 +1360,83 @@ dañados. Nadie escribe todavía. Reconstruir la conserva; si el archivo cambia,
 ## Motor
 
 `nativeMetadatos` lleva `tipo_lanzamiento` y `medio` (null si el archivo no los trae).
+
+# App y motor 0.28.0
+
+## Análisis de la música
+
+Core decodifica cada canción completa una sola vez (`nativeAnalizarArchivo`, `motor/src/analisis`) y cada dato va en su fila de
+la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca se escribe en tus archivos.
+
+| `ClaseAnalisis` | Qué guarda |
+|---|---|
+| `DANADO` | `EstadoArchivo` (bien, dañado, no compatible, sin analizar), `MotivoDano`, cuántos daños y detalles |
+| `SONORIDAD` | LUFS, rango de sonoridad (LRA), pico real y pico de muestra (lineales, 1.0 = 0 dBFS) |
+| `RECORTE` | Muestras recortadas. Entero: tramos de 3 o más seguidas a tope. Con pérdida o flotante: las que pasan de 0 dBFS |
+| `RANGO` | Rango dinámico en dB, con el método del medidor DR |
+| `ENERGIA` | De 0 a 1: volumen (45 %), golpes (30 %) y brillo (25 %). Medida propia, para comparar canciones entre sí |
+| `HUELLA` | Chromaprint de los primeros 2 minutos, como la da `fpcalc` (AcoustID) |
+| `BPM`, `TONALIDAD` | Lo detectado en los 2 minutos del centro, su confianza (0 a 1), lo que dice la etiqueta y con qué librería |
+
+- **Leer**: `TablasBiblioteca.analisis(clase)` (toda la biblioteca), `analisisDe(id)`, `danados()`. Se interpretan con
+  `leerRevision`, `leerSonoridad`, `leerBpm` y `leerTonalidad`. Siempre en un hilo de fondo.
+- **Cuándo se repite**: si cambian el tamaño o la fecha del archivo, o si sube la `version` de una clase. Reconstruir no lo borra.
+  Si Android le cambia el id a un archivo que no cambió, lo analizado pasa al id nuevo.
+- **Daños que no se notan**: un MP3 casi nunca trae sumas de control, así que ahí solo se ven los graves. Los que más
+  se comprueban: FLAC (cada bloque y el MD5 del audio), WavPack, APE y Ogg (cada bloque).
+- **No es un daño**: un error de lectura (tarjeta retirada). Se vuelve a intentar al abrir la app otra vez.
+
+### Correrlo
+
+`AnalizadorBiblioteca`: `iniciar`, `pausar`, `activo`, `soloCargando` / `fijarSoloCargando` y `avance` (estado de Compose:
+corriendo, hechas, total, dañadas y ms por canción; `textoAvance` lo escribe). Se guarda canción por canción: al seguir solo se
+repite la que quedó a medias.
+
+- **Solo mientras carga** (de fábrica): un trabajo de `JobScheduler`; Android lo corta cada 10 a 30 minutos y lo relanza. Si ya está
+  cargando al pedirlo, empieza el servicio. Tras reiniciar el teléfono hay que abrir la app una vez.
+- **Con batería**: `ServicioAnalisis`, con notificación y «Pausar». Desde Android 15, 6 horas al día como máximo.
+- **Reproducción**: Core se espera mientras suena DSD o APE, se abre la siguiente, hay un crossfade o el búfer baja de la mitad.
+- **Memoria**: unos 280 MB mientras busca BPM y tonalidad (medido en la PC). Por eso va de una en una, junto con el de ReplayGain.
+- **ReplayGain**: lo medido aquí ya no se vuelve a medir (`Sonoridad.registrar`). Lo medido caduca si el archivo cambia.
+- `logcat -s NepantlaAnalisis`: el ritmo, cada 50 canciones.
+
+## BPM, tonalidad y energía de una canción
+
+`perfilMusicalDe(context, id)` o `perfilesMusicales(context)` (todas) → `PerfilMusical`: cada dato con su `confianza` y su
+`origen`. Manda lo escrito a mano (`MANO`, 1.0), luego la etiqueta (`ETIQUETA`, 0.9) y luego lo detectado (`DETECTADO`).
+
+- **Corregir**: `CorreccionesMusicales.fijarBpm(context, id, bpm)` y `fijarTonalidad(context, id, tonalidad)`; null quita la
+  corrección. Van en sus preferencias, dentro de la copia de seguridad: ni reconstruir ni un archivo que cambia las borra.
+- **`Tonalidad`**: `nombre` («Am»), `camelot` («8A»), `deTexto` y `compatibleCon` (0 a 1).
+- **La confianza no es una probabilidad.** La librería publica 72 % de BPM bien (86 % con el doble o la mitad) y 56 % de tonalidad
+  exacta, y solo con música electrónica. La interfaz debería mostrar como dudoso lo detectado, sobre todo la tonalidad.
+
+## Canciones parecidas
+
+`suspend cancionesParecidas(context, id, limite = 30, porArtista = 3)` → `List<Parecida>`, de más a menos: `cancion`, `puntos` (0 a 1) y
+`rasgos` (cuánto se parece en cada cosa, para decir por qué). Compara BPM (25 %), tonalidad (20 %), energía (25 %), género (20 %) e
+historial (10 %). Vacía si de la canción no se sabe nada. Aún no tiene pantalla.
+
+## Informe de 30 canciones
+
+`AnalizadorBiblioteca.pedirInforme`, `informe` (estado de Compose) y `compartirInforme`: un CSV con dos columnas para escribir el BPM y la
+tonalidad reales, y un resumen de cuántas acierta contra lo corregido a mano o, si no hay, contra la etiqueta.
+
+**Temporal, sin diseño** (`AnalisisTemporal.kt`, en Ajustes › Biblioteca): analizar o pausar, solo mientras carga, el informe, corregir la
+última canción que sonó y la lista de dañados.
+
+## Motor
+
+- `nativeMetadatos` lleva `bpm` (número) y `tonalidad` (como la escribió el archivo).
+- `nativeCancelarAnalisisBiblioteca` detiene solo el de la biblioteca; `nativeCancelarAnalisis`, solo el de ReplayGain.
+- **WavPack**: un bloque cuya suma no coincide da `PAQUETE_DANADO`, también al reproducir. Antes pasaba sin aviso.
+- **Librerías nuevas**, con la versión fija en `Cargo.toml`:
+
+| Librería | Versión | Licencia | Para |
+|---|---|---|---|
+| `stratum-dsp` | 2.2.0 | MIT OR Apache-2.0 | BPM y tonalidad |
+| `rusty-chromaprint` | 0.3.0 | MIT | Huella |
+
+- **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
+  confianza). Solo `analisis/stratum.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
+  `TONALIDAD` en `ClaseAnalisis`: las canciones se vuelven a analizar y las correcciones a mano se quedan.
