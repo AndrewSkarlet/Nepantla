@@ -40,7 +40,7 @@ impl Tonalidad {
             return Some(Self { tonica: (quintas * 7 + if menor { 9 } else { 0 }).rem_euclid(12) as u8, menor });
         }
         let mut letras = s.chars();
-        let base = match letras.next()?.to_ascii_uppercase() { 'C' => 0, 'D' => 2, 'E' => 4, 'F' => 5, 'G' => 7, 'A' => 9, 'B' => 11, _ => return None };
+        let base: i32 = match letras.next()?.to_ascii_uppercase() { 'C' => 0, 'D' => 2, 'E' => 4, 'F' => 5, 'G' => 7, 'A' => 9, 'B' => 11, _ => return None };
         let resto = letras.as_str();
         let (altera, resto) = match resto.chars().next() {
             Some('#') => (1, &resto[1..]),
@@ -58,7 +58,7 @@ impl Tonalidad {
                 _ => return None,
             },
         };
-        Some(Self { tonica: (base + altera as i32).rem_euclid(12) as u8, menor })
+        Some(Self { tonica: (base + altera).rem_euclid(12) as u8, menor })
     }
 }
 

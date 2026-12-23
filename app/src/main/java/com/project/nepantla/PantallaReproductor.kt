@@ -514,13 +514,7 @@ fun PantallaReproductor(
                         .fillMaxWidth()
                         .padding(horizontal = 6.dp)
                 ) {
-                    val fraccion = arrastreProgreso ?: estado.progreso
-                    Text(
-                        textoDuracion(tiempoTranscurrido(estado.duracionMs, fraccion, estado.posicionMs)),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(52.dp)
-                    )
+                    TextoTiempoTranscurrido(estado) { arrastreProgreso }
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         info?.let {
                             PildoraFormato(AjustesAudio.textoPildora(it), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
@@ -653,7 +647,7 @@ fun PantallaReproductor(
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
                     // No se ofrecen en el reproductor
-                    OpcionPista.REPRODUCIR_DESPUES, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
+                    OpcionPista.REPRODUCIR_SIGUIENTE, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
                 }
             }
         )
@@ -688,6 +682,19 @@ fun PantallaReproductor(
 // Zona transparente sobre la portada: doble toque = favorita (o quitarla), con un
 // corazón que late sobre la portada. El estado vive en Colecciones (se guarda en el
 // teléfono y lo ven la biblioteca y la lista de favoritos al instante).
+// El tiempo transcurrido en su propio composable: es lo único que lee el progreso (cambia 4 veces por
+// segundo) y así solo se vuelve a dibujar este texto, no toda la pantalla del reproductor
+@Composable
+private fun TextoTiempoTranscurrido(estado: EstadoReproductor, arrastre: () -> Float?) {
+    val fraccion = arrastre() ?: estado.progreso
+    Text(
+        textoDuracion(tiempoTranscurrido(estado.duracionMs, fraccion, estado.posicionMs)),
+        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.width(52.dp)
+    )
+}
+
 @Composable
 private fun ZonaFavoritoPortada(id: Long?, colecciones: Colecciones, modifier: Modifier) {
     val idActual by rememberUpdatedState(id)

@@ -120,7 +120,7 @@ pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, forma
     let flotante = formato_muestra.is_some_and(|f| f.starts_with("FLOTANTE"));
     let hasta = |max: u32| match formato_muestra {
         Some(f) if f.starts_with("FLOTANTE") => f == "FLOTANTE_32" && max >= 24,
-        Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).map_or(false, |b| b <= max),
+        Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|b| b <= max),
         // Sin formato declarado: con pérdida (llega en f32) o por los bits del archivo
         None => bits.map_or(max >= 24, |b| b <= max),
     };
@@ -3683,11 +3683,6 @@ fn tirar_bufer(s: &Sesion, vigia: &mut Vigia, flujo: &dyn FlujoActivo) {
 /// ¿Hay una búsqueda pedida que el decodificador todavía no atiende?
 fn busqueda_pendiente(s: &Sesion) -> bool {
     s.buscar_ms.load(Relaxed) != decodificador::SIN_BUSQUEDA || s.buscar_cruce.load(Relaxed) != decodificador::SIN_BUSQUEDA
-}
-
-#[derive(Serialize)]
-pub struct SinSesion {
-    pub estado: EstadoPipeline,
 }
 
 #[cfg(test)]

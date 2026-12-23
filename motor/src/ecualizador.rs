@@ -746,6 +746,45 @@ impl Etapa {
 
     /// Filtra en el lugar un trozo entrelazado de `canales` canales
     fn procesar(&mut self, trozo: &mut [f64], canales: usize) {
+        if canales == 2 && self.estado.len() == 2 {
+            self.procesar_estereo(trozo);
+        } else {
+            self.procesar_general(trozo, canales);
+        }
+    }
+
+    /// Estéreo en una sola pasada: las mismas operaciones y en el mismo orden que `procesar_general`
+    /// (da los mismos bits), pero las dos cadenas de cada canal van a la par y el procesador las
+    /// adelanta juntas en lugar de recorrer el trozo dos veces de dos en dos
+    fn procesar_estereo(&mut self, trozo: &mut [f64]) {
+        let Coef { b0, b1, b2, a1, a2 } = self.coef;
+        let ([mut l1, mut l2], [mut r1, mut r2]) = (self.estado[0], self.estado[1]);
+        let mut frames = trozo.chunks_exact_mut(2);
+        for f in &mut frames {
+            let (el, er) = (f[0], f[1]);
+            let yl = b0 * el + l1;
+            let yr = b0 * er + r1;
+            l1 = b1 * el - a1 * yl + l2;
+            r1 = b1 * er - a1 * yr + r2;
+            l2 = b2 * el - a2 * yl;
+            r2 = b2 * er - a2 * yr;
+            f[0] = yl;
+            f[1] = yr;
+        }
+        // Un trozo que no acaba en frame completo: la muestra suelta es del izquierdo
+        if let [x] = frames.into_remainder() {
+            let entrada = *x;
+            let y = b0 * entrada + l1;
+            l1 = b1 * entrada - a1 * y + l2;
+            l2 = b2 * entrada - a2 * y;
+            *x = y;
+        }
+        let limpio = |s: f64| if s.abs() < UMBRAL_DESNORMAL { 0.0 } else { s };
+        self.estado[0] = [limpio(l1), limpio(l2)];
+        self.estado[1] = [limpio(r1), limpio(r2)];
+    }
+
+    fn procesar_general(&mut self, trozo: &mut [f64], canales: usize) {
         let Coef { b0, b1, b2, a1, a2 } = self.coef;
         for (ch, z) in self.estado.iter_mut().enumerate() {
             let (mut s1, mut s2) = (z[0], z[1]);
@@ -1356,8 +1395,30 @@ static TECHO_LINEAL: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 10f6
 static TOPE_ADAPTATIVO_LINEAL: std::sync::LazyLock<f64> = std::sync::LazyLock::new(|| 10f64.powf(ADAPTATIVO_TOPE_DB / 20.0));
 
 #[cfg(test)]
+// 0.7071 en las pruebas es la Q que escriben los perfiles, no la constante 1/√2
+#[allow(clippy::approx_constant)]
 mod pruebas {
     use super::*;
+
+    /// El camino estéreo de una sola pasada da exactamente los mismos bits que el general
+    #[test]
+    fn etapa_estereo_igual_que_la_general() {
+        let banda = Banda { tipo: TipoFiltro::Pico, frecuencia_hz: 1000.0, q: 1.0, pendiente: None, ganancia_db: 6.0 };
+        let nueva = || Etapa { tipo: TipoFiltro::Pico, desde: Parametros::de(&banda), hacia: Parametros::de(&banda), coef: Coef::de(&banda, 48_000.0), estado: vec![[0.0; 2]; 2] };
+        let (mut a, mut b) = (nueva(), nueva());
+        let mut semilla = 12345u64;
+        for largo in [480usize, 481, 2, 1, 1024] {
+            let senal: Vec<f64> = (0..largo).map(|_| {
+                semilla = semilla.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (semilla >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+            }).collect();
+            let (mut x, mut y) = (senal.clone(), senal);
+            a.procesar_estereo(&mut x);
+            b.procesar_general(&mut y, 2);
+            assert!(x.iter().zip(&y).all(|(p, q)| p.to_bits() == q.to_bits()), "largo {largo}");
+            assert_eq!(a.estado, b.estado);
+        }
+    }
 
     /// 0.16.0 #1: los perfiles de ejemplo que también lee la app (PerfilEqTest). Los válidos se
     /// leen; los de error, con el código de su nombre (`error_<CODIGO>_…`).

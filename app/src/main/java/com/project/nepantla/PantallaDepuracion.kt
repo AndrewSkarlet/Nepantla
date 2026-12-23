@@ -133,7 +133,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
         val fallos = subdesbordamientos(foto)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Dato("Frames leídos", foto?.optJSONObject("metricas")?.optJSONObject("salida")?.largoONulo("frames_consumidos")?.let { "%,d".format(Locale("es", "MX"), it) }, Modifier.weight(1f))
+                Dato("Frames leídos", foto?.optJSONObject("metricas")?.optJSONObject("salida")?.largoONulo("frames_consumidos")?.let { "%,d".format(Locale.forLanguageTag("es-MX"), it) }, Modifier.weight(1f))
                 Dato("Subdesbordamientos", fallos?.toString(), Modifier.weight(1f), if ((fallos ?: 0) > 0) colores.error else null)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -134,37 +134,6 @@ fun PantallaArtista(
     val colorFila = lerp(fondo, if (oscuro) Color.White else Color.Black, 0.07f)
 
     MaterialTheme(colorScheme = esquema) {
-        if (menuAbierto) {
-            fun opcion(texto: String, icono: Int, hacer: () -> Unit) =
-                TarjetaOpcion(texto, icono) { menuAbierto = false; hacer() }
-            HojaDeOpciones(
-                artista.nombre, detalleArtista(artista),
-                listOf(
-                    listOf(
-                        opcion("Reproducir después", R.drawable.ic_play_next) {
-                            acciones.reproducirSiguiente(paraReproducir)
-                            Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
-                        },
-                        opcion("Agregar a la fila", R.drawable.ic_queue_add) {
-                            acciones.agregarAFila(paraReproducir)
-                            Toast.makeText(context, "Agregado a la fila", Toast.LENGTH_SHORT).show()
-                        },
-                        opcion("Añadir a la lista", R.drawable.ic_playlist_add) { anadiendo = true }
-                    ),
-                    buildList {
-                        add(opcion("Cambiar imagen", R.drawable.ic_edit) {
-                            elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        })
-                        if (artista.id in ImagenesArtistaPropias.ids) {
-                            add(opcion("Quitar imagen personalizada", R.drawable.ic_delete) {
-                                ImagenesArtistaPropias.quitar(context, artista.id)
-                            })
-                        }
-                    }
-                ),
-                onCerrar = { menuAbierto = false }
-            )
-        }
         if (anadiendo) AnadirALista(todas, colecciones) { anadiendo = false }
         Box(Modifier.fillMaxSize()) {
             FondoAlbumDesenfocado(idPortada = if (imagen.bitmap != null) null else imagen.idCancion, superficie = fondo, respaldo = imagen.bitmap)
@@ -293,7 +262,7 @@ fun PantallaArtista(
                                 favorito = colecciones.esFavorito(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
-                                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
+                                onMantener = { seleccion.mantener(claveCancion(c)) }
                             )
                         }
                     }
@@ -350,7 +319,34 @@ fun PantallaArtista(
             ) {
                 BotonCirculoAlbum(R.drawable.ic_back, "Atrás", onAtras)
                 Spacer(Modifier.weight(1f))
-                BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
+                Box {
+                    BotonCirculoAlbum(R.drawable.ic_more, "Más opciones") { menuAbierto = true }
+                    // El mismo menú flotante del álbum
+                    MenuFlotante(menuAbierto, { menuAbierto = false }) {
+                        @Composable
+                        fun opcion(texto: String, icono: Int, peligro: Boolean = false, hacer: () -> Unit) =
+                            ItemMenuFlotante(texto, icono, peligro) { menuAbierto = false; hacer() }
+                        opcion("Reproducir siguiente", R.drawable.ic_play_next) {
+                            acciones.reproducirSiguiente(paraReproducir)
+                            Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
+                        }
+                        opcion("Agregar a la fila", R.drawable.ic_queue_add) {
+                            acciones.agregarAFila(paraReproducir)
+                            Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                        }
+                        SeparadorMenu()
+                        opcion("Agregar a la lista", R.drawable.ic_playlist_add) { anadiendo = true }
+                        SeparadorMenu()
+                        opcion("Cambiar imagen", R.drawable.ic_edit) {
+                            elegirImagen.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                        if (artista.id in ImagenesArtistaPropias.ids) {
+                            opcion("Quitar imagen personalizada", R.drawable.ic_delete, peligro = true) {
+                                ImagenesArtistaPropias.quitar(context, artista.id)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -380,7 +376,7 @@ fun PantallaCancionesDeArtista(
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "titulo") {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp)) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
                 Spacer(Modifier.width(14.dp))
                 Column {
@@ -395,7 +391,7 @@ fun PantallaCancionesDeArtista(
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
-                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
+                onMantener = { seleccion.mantener(claveCancion(c)) }
             )
         }
     }

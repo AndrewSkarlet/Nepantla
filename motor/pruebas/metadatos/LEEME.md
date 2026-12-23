@@ -9,3 +9,5 @@
 - `lanzamiento.{flac,mp3,m4a,wv}` (0.27.0): 0,2 s de 440 Hz con ffmpeg y etiquetas de mutagen: RELEASETYPE, MEDIA y
   disco 2 con las claves que usa Picard en cada formato. El M4A lleva además `stik`, que no es MEDIA.
 - `musica.{flac,mp3,m4a,wv}` (0.28.0): el mismo audio, solo con BPM y tonalidad en las claves de cada formato.
+- `portada.m4a`: 0,2 s de 440 Hz en AAC con `portada.jpg` como portada (attached_pic), hecho con ffmpeg.
+  Lo usa `portada_sola_igual_que_la_de_leer`.

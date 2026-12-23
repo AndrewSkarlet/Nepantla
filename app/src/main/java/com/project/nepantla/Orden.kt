@@ -37,8 +37,8 @@ enum class CriterioOrden(val grupo: GrupoOrden, val titulo: String, val detalle:
     GENERO(GrupoOrden.CONTENIDO, "Género", "A → Z", true),
     COMPOSITOR(GrupoOrden.CONTENIDO, "Compositor", "A → Z", true),
 
-    AGREGADA_RECIENTE(GrupoOrden.ACTIVIDAD, "Fecha añadida", "Más recientes primero"),
-    AGREGADA_ANTIGUA(GrupoOrden.ACTIVIDAD, "Fecha añadida", "Más antiguas primero"),
+    AGREGADA_RECIENTE(GrupoOrden.ACTIVIDAD, "Cuándo se agregó", "Más recientes primero"),
+    AGREGADA_ANTIGUA(GrupoOrden.ACTIVIDAD, "Cuándo se agregó", "Más antiguas primero"),
     ULTIMA_REPRODUCCION(GrupoOrden.ACTIVIDAD, "Última reproducción", "Reproducidas recientemente"),
     MAS_REPRODUCIDAS(GrupoOrden.ACTIVIDAD, "Reproducciones", "Más reproducidas"),
     MENOS_REPRODUCIDAS(GrupoOrden.ACTIVIDAD, "Reproducciones", "Menos reproducidas"),
@@ -186,34 +186,29 @@ fun ordenarCanciones(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HojaOrdenLista(actual: CriterioOrden, subtitulo: String?, onElegir: (CriterioOrden) -> Unit, onCerrar: () -> Unit) {
-    Solapa(onCerrar, completa = true) {
-        Column(
-            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)
-        ) {
-            TituloHoja("Ordenar canciones", subtitulo)
-            GrupoOrden.entries.forEach { grupo ->
-                val criterios = CriterioOrden.entries.filter { it.grupo == grupo }
-                Text(
-                    grupo.titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 8.dp)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    criterios.forEachIndexed { i, c ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(formaEnGrupo(i, criterios.size))
-                                .background(colorTarjeta())
-                                .clickable { onElegir(c); onCerrar() }
-                                .padding(horizontal = 18.dp, vertical = 14.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(c.titulo, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c == actual) FontWeight.Bold else FontWeight.Normal)
-                                Text(c.detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            if (c == actual) Icon(painterResource(R.drawable.ic_check), "Elegido", tint = MaterialTheme.colorScheme.primary)
+    HojaConTitulo("Ordenar canciones", subtitulo, onCerrar = onCerrar, completa = true) {
+        GrupoOrden.entries.forEach { grupo ->
+            val criterios = CriterioOrden.entries.filter { it.grupo == grupo }
+            Text(
+                grupo.titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 8.dp, top = 12.dp, bottom = 8.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                criterios.forEachIndexed { i, c ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(formaEnGrupo(i, criterios.size))
+                            .background(colorTarjeta())
+                            .clickable { onElegir(c); onCerrar() }
+                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(c.titulo, style = MaterialTheme.typography.bodyLarge, fontWeight = if (c == actual) FontWeight.Bold else FontWeight.Normal)
+                            Text(c.detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        if (c == actual) Icon(painterResource(R.drawable.ic_check), "Elegido", tint = MaterialTheme.colorScheme.primary)
                     }
                 }
             }

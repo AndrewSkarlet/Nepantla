@@ -111,52 +111,6 @@ import androidx.compose.ui.unit.dp
 
 // ---------- Burbujas y botones ----------
 
-@Composable
-fun BurbujaColeccion(
-    titulo: String,
-    detalle: String,
-    @DrawableRes icono: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colores = MaterialTheme.colorScheme
-    Surface(
-        color = colores.secondaryContainer,
-        shape = CircleShape,
-        modifier = modifier
-            .height(56.dp)
-            .presionable(onClick = onClick, forma = CircleShape)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        ) {
-            Surface(color = colores.secondary, shape = CircleShape, modifier = Modifier.size(40.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painterResource(icono),
-                        contentDescription = null,
-                        tint = colores.onSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                // Tres burbujas en una fila: una sola línea, con puntos suspensivos si no cabe
-                Text(titulo, fontWeight = FontWeight.SemiBold, color = colores.onSecondaryContainer,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(
-                    detalle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colores.onSecondaryContainer.copy(alpha = 0.75f),
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
 // Si onAtras es null no hay botón de atrás y el título sale grande, como
 // encabezado principal de una pestaña (por ejemplo, Playlist).
 @Composable
@@ -166,17 +120,17 @@ internal fun EncabezadoConAtras(titulo: String, onAtras: (() -> Unit)?, derecha:
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
+            // Con atrás, a la misma altura y con la misma burbuja que las páginas de Ajustes
             .padding(
-                start = if (onAtras != null) 8.dp else 20.dp,
+                start = if (onAtras != null) 16.dp else 20.dp,
                 end = 16.dp,
-                top = if (onAtras != null) 16.dp else 20.dp,
+                top = if (onAtras != null) 32.dp else 20.dp,
                 bottom = 8.dp
             )
     ) {
         if (onAtras != null) {
-            IconButton(onClick = onAtras) {
-                Icon(painterResource(R.drawable.ic_back), contentDescription = "Atrás")
-            }
+            BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
+            Spacer(Modifier.width(14.dp))
         }
         Text(
             titulo,
@@ -358,19 +312,15 @@ fun VistaListas(
         EditarLista(nombre, porId, colecciones, onRenombrada = {}, onCerrar = { editando = null; elegidas = emptySet() })
     }
     borrando?.let { aBorrar ->
-        AlertDialog(
-            onDismissRequest = { borrando = null },
-            title = { BarrasDeHoja(ajustarBordes = false); Text(if (aBorrar.size == 1) "¿Borrar \"${aBorrar.first()}\"?" else "¿Borrar ${aBorrar.size} listas?") },
-            text = { Text("Las canciones no se borran del teléfono, solo la lista.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it); PlaylistsEnCola.borrada(context, it) }
-                    borrando = null
-                    elegidas = emptySet()
-                }) { Text("Borrar") }
-            },
-            dismissButton = { TextButton(onClick = { borrando = null }) { Text("Cancelar") } }
-        )
+        DialogoPregunta(
+            if (aBorrar.size == 1) "¿Borrar «${aBorrar.first()}»?" else "¿Borrar ${aBorrar.size} listas?",
+            "Las canciones no se borran del teléfono, solo la lista.",
+            "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = null }
+        ) {
+            aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it); PlaylistsEnCola.borrada(context, it) }
+            borrando = null
+            elegidas = emptySet()
+        }
     }
 }
 
@@ -580,7 +530,7 @@ fun DialogoNuevaLista(onCerrar: () -> Unit, onCrear: (String) -> Unit) {
                 onValueChange = { nombre = it },
                 placeholder = { Text("Nombre de la lista") },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp)
+                shape = CircleShape
             )
         },
         confirmButton = {

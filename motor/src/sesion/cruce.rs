@@ -296,6 +296,8 @@ fn trabajar(s: &Arc<Sesion>, p: &mut PistaConfigurada, canal: &Canal, mut decodi
     let mut falta_vaciar = !decodificada || p.vaciado_pendiente;
     let mut vaciada = false;
     let mut listo: Vec<f64> = Vec::new();
+    // Búfer de paso de convertir(), reutilizado: un Vec nuevo por bloque era una asignación por bloque
+    let mut estereo: Vec<f64> = Vec::new();
     // Cada vuelta del decodificador vuelve a decir el formato: solo cuenta la primera, y la que ya
     // sonaba ya lo dijo
     let mut formato_dicho = canal.vaciar.load(Relaxed);
@@ -367,7 +369,7 @@ fn trabajar(s: &Arc<Sesion>, p: &mut PistaConfigurada, canal: &Canal, mut decodi
         } else if !pre.bloques.is_empty() {
             let (m, c) = pre.bloques.remove(0);
             p.abierto.preludio = Some(pre);
-            error = convertir(s, p, &m, c, rg, margen, &mut listo);
+            error = convertir(s, p, &m, c, rg, margen, &mut estereo, &mut listo);
         } else if pre.fin.is_some() {
             fin = pre.fin.take();
         } else {
@@ -385,7 +387,7 @@ fn trabajar(s: &Arc<Sesion>, p: &mut PistaConfigurada, canal: &Canal, mut decodi
                 &mut avisar)))
                 .unwrap_or_else(|_| Some(FinDecodificacion::ErrorFatal("Error interno del decodificador".into())));
             for (m, c) in &bloques {
-                error = error.or(convertir(s, p, m, *c, rg, margen, &mut listo));
+                error = error.or(convertir(s, p, m, *c, rg, margen, &mut estereo, &mut listo));
             }
         }
         if let Some(e) = error {
@@ -423,18 +425,19 @@ fn trabajar(s: &Arc<Sesion>, p: &mut PistaConfigurada, canal: &Canal, mut decodi
 }
 
 /// Un bloque decodificado → estéreo con su ganancia → frecuencia de salida. Some = error
-fn convertir(s: &Sesion, p: &mut PistaConfigurada, m: &[f64], canales: usize, rg: f64, margen: f64, a: &mut Vec<f64>) -> Option<String> {
-    let mut estereo = Vec::new();
-    a_estereo_con_ganancia(m, canales, p.downmix.as_ref(), rg, margen, &mut estereo);
+/// (`estereo` es solo de paso: llega con lo que sea y se reescribe)
+#[allow(clippy::too_many_arguments)]
+fn convertir(s: &Sesion, p: &mut PistaConfigurada, m: &[f64], canales: usize, rg: f64, margen: f64, estereo: &mut Vec<f64>, a: &mut Vec<f64>) -> Option<String> {
+    a_estereo_con_ganancia(m, canales, p.downmix.as_ref(), rg, margen, estereo);
     s.metricas.conversion_entrada.fetch_add((estereo.len() / 2) as u64, Relaxed);
     match p.convertidor.as_mut() {
         Some(c) => {
             let t = Instant::now();
-            let r = c.procesar(&estereo, a);
+            let r = c.procesar(estereo, a);
             s.metricas.ns_conversion.fetch_add(t.elapsed().as_nanos() as u64, Relaxed);
             r.err()
         }
-        None => { a.append(&mut estereo); None }
+        None => { a.append(estereo); None }
     }
 }
 
@@ -562,7 +565,7 @@ impl Voz {
                 if self.tempo.is_none() {
                     self.tempo = crate::tempo::Tempo::nuevo(self.fs, ajuste, self.sonaba, self.token, self.entrada as f64);
                 }
-                let Some(t) = self.tempo.as_mut() else { return None };
+                let t = self.tempo.as_mut()?;
                 if es_la_nueva { s.anotar_tempo(self.token, ajuste); }
                 if t.listos() == 0 {
                     if t.fuera() { self.tempo = None; continue; }
@@ -570,7 +573,7 @@ impl Voz {
                     let n = self.fs as usize / 50;
                     let suyos = self.linea.sacar(n, trozo)?;
                     self.contar(n, suyos);
-                    let Some(t) = self.tempo.as_mut() else { return None };
+                    let t = self.tempo.as_mut()?;
                     let (reloj, habia) = (Instant::now(), t.listos());
                     t.dar(trozo, ajuste);
                     s.metricas.ns_tempo.fetch_add(reloj.elapsed().as_nanos() as u64, Relaxed);

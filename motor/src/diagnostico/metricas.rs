@@ -246,7 +246,15 @@ impl Metricas {
         if muestras == 0 || !suma.is_finite() {
             return;
         }
-        let _ = self.suma_cuadrados_bits.fetch_update(Relaxed, Relaxed, |b| Some((f64::from_bits(b) + suma).to_bits()));
+        // Suma atómica de un f64 guardado como bits (lo mismo que hacía fetch_update, que Rust va a retirar)
+        let mut actual = self.suma_cuadrados_bits.load(Relaxed);
+        loop {
+            let nuevo = (f64::from_bits(actual) + suma).to_bits();
+            match self.suma_cuadrados_bits.compare_exchange_weak(actual, nuevo, Relaxed, Relaxed) {
+                Ok(_) => break,
+                Err(visto) => actual = visto,
+            }
+        }
         self.muestras_nivel.fetch_add(muestras, Relaxed);
     }
 
@@ -421,7 +429,7 @@ impl Metricas {
                 ocupado_frames: ocupado,
                 libre_frames: cap.saturating_sub(ocupado),
                 ocupacion_porcentaje: porcentaje(ocupado, cap),
-                ocupacion_promedio_porcentaje: if muestras == 0 { None } else { porcentaje(self.suma_ocupacion.load(Relaxed) / muestras, cap) },
+                ocupacion_promedio_porcentaje: self.suma_ocupacion.load(Relaxed).checked_div(muestras).and_then(|p| porcentaje(p, cap)),
                 ocupacion_max_porcentaje: if muestras == 0 { None } else { porcentaje(self.ocupacion_max.load(Relaxed), cap) },
                 muestras_ocupacion: muestras,
                 audio_ms: frames_a_ms(ocupado, fs),

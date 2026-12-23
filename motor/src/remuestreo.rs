@@ -54,10 +54,11 @@ pub enum FaseSoxr {
 }
 
 /// Qué remuestreador usar (llega de Kotlin como JSON)
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo")]
 pub enum Remuestreador {
     /// El motor no convierte: lo hace Android si hace falta
+    #[default]
     #[serde(rename = "NINGUNO")]
     Ninguno,
     #[serde(rename = "SOXR")]
@@ -75,10 +76,6 @@ pub enum Remuestreador {
 /// Longitud del filtro de Rubato Sinc: 256 por defecto (Automático y Manual); 512 solo en Avanzado
 #[cfg(test)]
 pub const LONGITUD_SINC_PREDETERMINADA: usize = 256;
-
-impl Default for Remuestreador {
-    fn default() -> Self { Self::Ninguno }
-}
 
 impl Remuestreador {
     pub fn descripcion(&self) -> String {

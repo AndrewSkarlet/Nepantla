@@ -105,44 +105,6 @@ import androidx.compose.ui.unit.dp
 
 // ---------- Filas (vista de lista) ----------
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun FilaGrupo(
-    titulo: String,
-    detalle: String,
-    idPortada: Long,
-    forma: androidx.compose.ui.graphics.Shape?,
-    onLongClick: (() -> Unit)? = null,
-    seleccionado: Boolean = false,
-    divisor: Boolean = false, // Línea divisoria debajo (resultados de búsqueda)
-    onClick: () -> Unit
-) {
-    val fondo by animateColorAsState(
-        if (seleccionado) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        label = "fondoGrupo"
-    )
-    ListItem(
-        headlineContent = { Text(titulo, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(detalle, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingContent = {
-            Box {
-                Caratula(titulo, tamano = 50.dp, esquinas = 12.dp, forma = forma, id = idPortada, resolucionMax = 144)
-                MarcaSeleccion(seleccionado, Modifier.align(Alignment.Center))
-            }
-        },
-        // Fondo transparente: la lista usa el mismo fondo que el encabezado
-        colors = ListItemDefaults.colors(containerColor = fondo),
-        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
-    )
-    if (divisor) {
-        // Empieza donde empieza el texto (16 + 50 de la imagen + 16)
-        HorizontalDivider(
-            modifier = Modifier.padding(start = 82.dp, end = 16.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-        )
-    }
-}
-
 // Palomita sobre la portada de un elemento seleccionado
 @Composable
 internal fun MarcaSeleccion(visible: Boolean, modifier: Modifier = Modifier) {

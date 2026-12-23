@@ -101,7 +101,6 @@ import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import kotlinx.coroutines.launch
 import java.util.Calendar
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -263,9 +262,6 @@ val FormasExpresivas: List<Shape> by lazy {
 // Forma de las imágenes de artista en toda la app: galleta de 9 lados
 val FormaArtista: Shape get() = FormasExpresivas[0]
 
-fun formaParaTexto(texto: String): Shape =
-    FormasExpresivas[abs(texto.hashCode()) % FormasExpresivas.size]
-
 // "Apachurrón" Expressive: al presionar, el elemento se encoge con resorte
 // y regresa con un pequeño rebote. Conserva el efecto de onda (ripple).
 @OptIn(ExperimentalFoundationApi::class)
@@ -384,6 +380,16 @@ fun GrupoConectado(
 
 
 // ---------- Botones e interacción ----------
+
+// Encabezado de página con la burbuja de atrás y el título grande (Inicio › Ver todo, Audiolibros, Perfil)
+@Composable
+fun EncabezadoBurbuja(titulo: String, onAtras: () -> Unit, modifier: Modifier = Modifier, unaLinea: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
+        Spacer(Modifier.width(14.dp))
+        Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = if (unaLinea) 1 else Int.MAX_VALUE)
+    }
+}
 
 @Composable
 fun BotonBurbuja(

@@ -12,13 +12,15 @@ import kotlinx.coroutines.launch
 // Qué consultar de cada artista de la biblioteca
 class TrabajoMB(val clave: String, val albumes: List<String>)
 
-enum class FaseCola { INACTIVA, EJECUTANDO, PAUSADA, ESPERANDO_RED, TERMINADA }
+// SIN_RESPUESTA: la red está y se permite, pero MusicBrainz no contesta (DNS, certificado, tiempo agotado)
+enum class FaseCola { INACTIVA, EJECUTANDO, PAUSADA, ESPERANDO_RED, SIN_RESPUESTA, TERMINADA }
 
 class EstadoCola(
     val fase: FaseCola = FaseCola.INACTIVA,
     val actual: String? = null,        // artista que se está consultando
     val hechosEstaVez: Int = 0,        // consultas terminadas desde que se inició
-    val totalEstaVez: Int = 0          // consultas pendientes cuando se inició
+    val totalEstaVez: Int = 0,         // consultas pendientes cuando se inició
+    val motivo: String? = null         // con SIN_RESPUESTA: el error de la conexión, para saber qué falla
 )
 
 // Recorre los artistas pendientes de uno en uno. Iniciar, pausar y reanudar son seguros en
@@ -71,8 +73,8 @@ class ColaEnriquecimiento(
         _estado.value = EstadoCola()
     }
 
-    private fun fase(f: FaseCola, actual: String?, hechos: Int, total: Int) {
-        _estado.value = EstadoCola(f, actual, hechos, total)
+    private fun fase(f: FaseCola, actual: String?, hechos: Int, total: Int, motivo: String? = null) {
+        _estado.value = EstadoCola(f, actual, hechos, total, motivo)
     }
 
     private suspend fun recorrer(pendientes: List<TrabajoMB>) {
@@ -110,7 +112,9 @@ class ColaEnriquecimiento(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SinConexionMB) {
-                fase(FaseCola.ESPERANDO_RED, t.clave, hechos, total)
+                // Con la red permitida no es «esperando Wi-Fi»: MusicBrainz no respondió. Se dice y se reintenta igual
+                if (redPermitida()) fase(FaseCola.SIN_RESPUESTA, t.clave, hechos, total, e.message)
+                else fase(FaseCola.ESPERANDO_RED, t.clave, hechos, total)
                 esperar(esperaRedMs)
             } catch (e: LimiteMB) {
                 fase(FaseCola.ESPERANDO_RED, t.clave, hechos, total)

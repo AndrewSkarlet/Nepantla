@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -109,25 +110,35 @@ internal fun FilasQueLlenan(espacio: Dp, contenido: @Composable () -> Unit) = La
 // Varias opciones que no caben en una fila (con pocas, GrupoConectado). Las que aún no existen se ven, atenuadas
 @Composable
 fun GrupoOpciones(opciones: List<Opcion>, seleccion: Int, habilitado: Boolean = true, onSeleccion: (Int) -> Unit) {
-    val c = MaterialTheme.colorScheme
     FilasQueLlenan(6.dp) {
-        opciones.forEachIndexed { i, o ->
-            val elegida = i == seleccion
-            val esquina by animateDpAsState(if (elegida) 24.dp else 12.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "esquina$i")
-            val fondo by animateColorAsState(if (elegida) c.primary else colorSobreTarjeta(), label = "fondo$i")
-            val forma = RoundedCornerShape(esquina)
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.height(48.dp).alpha(if (o.disponible && habilitado) 1f else 0.5f)
-                    .then(if (o.disponible && habilitado) Modifier.presionable(onClick = { onSeleccion(i) }, forma = forma) else Modifier)
-                    .background(fondo, forma).semantics { selected = elegida; role = Role.RadioButton }.padding(horizontal = 14.dp)
-            ) {
-                Text(
-                    if (o.disponible) o.texto else "${o.texto} · pronto", color = if (elegida) c.onPrimary else c.onSurface, maxLines = 1, softWrap = false,
-                    style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold
-                )
-            }
-        }
+        opciones.forEachIndexed { i, o -> PiezaOpcion(o, i == seleccion, habilitado, Role.RadioButton) { onSeleccion(i) } }
+    }
+}
+
+// Lo mismo, pero se pueden elegir varias (filtros): cada una se prende y se apaga
+@Composable
+fun GrupoOpcionesVarias(opciones: List<Opcion>, elegidas: Set<Int>, habilitado: Boolean = true, onAlternar: (Int) -> Unit) {
+    FilasQueLlenan(6.dp) {
+        opciones.forEachIndexed { i, o -> PiezaOpcion(o, i in elegidas, habilitado, Role.Checkbox) { onAlternar(i) } }
+    }
+}
+
+@Composable
+private fun PiezaOpcion(o: Opcion, elegida: Boolean, habilitado: Boolean, rol: Role, onClick: () -> Unit) {
+    val c = MaterialTheme.colorScheme
+    val esquina by animateDpAsState(if (elegida) 24.dp else 12.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "esquina")
+    val fondo by animateColorAsState(if (elegida) c.primary else colorSobreTarjeta(), label = "fondo")
+    val forma = RoundedCornerShape(esquina)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.height(48.dp).alpha(if (o.disponible && habilitado) 1f else 0.5f)
+            .then(if (o.disponible && habilitado) Modifier.presionable(onClick = onClick, forma = forma) else Modifier)
+            .background(fondo, forma).semantics { selected = elegida; role = rol }.padding(horizontal = 14.dp)
+    ) {
+        Text(
+            if (o.disponible) o.texto else "${o.texto} · pronto", color = if (elegida) c.onPrimary else c.onSurface, maxLines = 1, softWrap = false,
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -136,10 +147,11 @@ internal val MARGEN_DE_BLOQUE = 4.dp
 
 // Una función con sus opciones: título en el color principal, los controles y para qué sirve
 @Composable
-fun TarjetaFuncion(titulo: String, ayuda: String? = null, contenido: @Composable ColumnScope.() -> Unit) {
+fun TarjetaFuncion(titulo: String, ayuda: String? = null, lados: Dp = 16.dp, contenido: @Composable ColumnScope.() -> Unit) {
     Column(
         verticalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(16.dp)
+        // `lados`: 0 dentro de una hoja, que ya pone sus márgenes
+        modifier = Modifier.padding(horizontal = lados, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(16.dp)
     ) {
         Text(titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         contenido()
@@ -181,12 +193,22 @@ fun BotonTonal(texto: String, modifier: Modifier = Modifier, habilitado: Boolean
         Text(texto, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
-// Lo que deshace lo elegido
+// Lo que borra o deshace los datos o ajustes de una sección: rojo y con el bote de basura, al final de la
+// sección (como el «Eliminar» del panel de selección). `modifier` reemplaza los márgenes de bloque
 @Composable
-fun BotonReiniciar(texto: String, onClick: () -> Unit) = Button(
-    onClick, Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().height(52.dp),
-    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)
-) { Text(texto, fontWeight = FontWeight.Bold) }
+fun BotonReiniciar(
+    texto: String,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE),
+    habilitado: Boolean = true,
+    onClick: () -> Unit
+) = Button(
+    onClick, modifier.fillMaxWidth().height(52.dp), enabled = habilitado,
+    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+) {
+    Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(texto, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
 
 // Una pregunta antes de algo importante
 @Composable

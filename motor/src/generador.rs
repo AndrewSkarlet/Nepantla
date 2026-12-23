@@ -30,9 +30,6 @@ pub enum FormatoPrueba {
 }
 
 impl FormatoPrueba {
-    pub fn desde_entero(v: i32) -> Option<Self> {
-        match v { 0 => Some(Self::Pcm16), 1 => Some(Self::Pcm24), 2 => Some(Self::Float32), _ => None }
-    }
     pub fn nombre_archivo(self) -> &'static str {
         match self { Self::Pcm16 => "test_pcm16.wav", Self::Pcm24 => "test_pcm24.wav", Self::Float32 => "test_float32.wav" }
     }
@@ -68,22 +65,6 @@ pub struct ArchivoPrueba {
 }
 
 impl ArchivoPrueba {
-    /// Códigos que usa Kotlin: 0–2 = primera batería, 10–13 = segunda batería
-    pub fn desde_codigo(c: i32) -> Option<Self> {
-        let basica = |formato| Self { formato, frecuencia: FRECUENCIA, senal: Senal::Basica };
-        let completa = |frecuencia| Self { formato: FormatoPrueba::Pcm24, frecuencia, senal: Senal::Completa };
-        Some(match c {
-            0 => basica(FormatoPrueba::Pcm16),
-            1 => basica(FormatoPrueba::Pcm24),
-            2 => basica(FormatoPrueba::Float32),
-            10 => completa(44_100),
-            11 => completa(48_000),
-            12 => completa(96_000),
-            13 => completa(192_000),
-            _ => return None,
-        })
-    }
-
     pub fn nombre(&self) -> String {
         match self.senal {
             Senal::Basica => self.formato.nombre_archivo().to_string(),
@@ -479,7 +460,7 @@ mod pruebas {
             }
             let razon = (der / el).sqrt();
             assert!((razon - RAZON_DERECHO).abs() < 1e-3, "{f:?}: derecho/izquierdo = {razon}");
-            assert!(pico <= 0.5001 && pico < 1.0, "{f:?}: pico {pico}");
+            assert!(pico <= 0.5001, "{f:?}: pico {pico}");
         }
     }
 

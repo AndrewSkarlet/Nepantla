@@ -639,23 +639,115 @@ fn metadatos_y_portada_de_opus_y_vorbis() {
     }
 }
 
-#[test]
-fn metadatos_y_portada_de_dsf_y_dff() {
-    let jpg = portada_de_prueba();
+/// Un DSF y un DFF de 0,1 s con la etiqueta `id3` donde la pone cada formato
+fn dsf_y_dff_con_id3(id3: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let f = 2_822_400;
     let bits = crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 1_000.0], 0.4);
-    let id3 = id3_completo(&jpg);
     let mut dsf = crate::dsd::pruebas::dsf(f, &bits);
     let pos = dsf.len() as u64;
     dsf[20..28].copy_from_slice(&pos.to_le_bytes());
-    dsf.extend_from_slice(&id3);
+    dsf.extend_from_slice(id3);
     let mut dff = crate::dsd::pruebas::dff(f, &bits);
     dff.extend_from_slice(b"ID3 ");
     dff.extend_from_slice(&(id3.len() as u64).to_be_bytes());
-    dff.extend_from_slice(&id3);
+    dff.extend_from_slice(id3);
     if id3.len() % 2 == 1 { dff.push(0); }
     let frm = (dff.len() - 12) as u64;
     dff[4..12].copy_from_slice(&frm.to_be_bytes());
+    (dsf, dff)
+}
+
+/// Un WAV con la etiqueta `id3` en un bloque «id3 » al final
+fn wav_con_id3(wav: &[u8], id3: &[u8]) -> Vec<u8> {
+    let mut v = wav.to_vec();
+    v.extend_from_slice(b"id3 ");
+    v.extend_from_slice(&(id3.len() as u32).to_le_bytes());
+    v.extend_from_slice(id3);
+    if id3.len() % 2 == 1 { v.push(0); }
+    let riff = (v.len() - 8) as u32;
+    v[4..8].copy_from_slice(&riff.to_le_bytes());
+    v
+}
+
+/// Un MP3 VBR sin cabecera Xing (Symphonia solo estima su duración) con `id3` delante en lugar de
+/// la suya, y su audio repetido `veces` veces
+fn mp3_vbr_sin_xing_con_id3(id3: &[u8], veces: usize) -> Vec<u8> {
+    let original = bytes_de("vbr_sin_xing_fuerte.mp3");
+    let saltar = if &original[..3] == b"ID3" {
+        10 + (((original[6] as usize & 0x7f) << 21) | ((original[7] as usize & 0x7f) << 14) | ((original[8] as usize & 0x7f) << 7) | (original[9] as usize & 0x7f))
+    } else { 0 };
+    let mut v = id3.to_vec();
+    for _ in 0..veces {
+        v.extend_from_slice(&original[saltar..]);
+    }
+    v
+}
+
+/// La portada sola (la que pide la biblioteca) es la misma que da leer() completo, en todos los
+/// archivos de prueba (con y sin portada) y en MP3, WAV, DSF y DFF con portada en su ID3
+#[test]
+fn portada_sola_igual_que_la_de_leer() {
+    let jpg = portada_de_prueba();
+    let mut casos: Vec<(String, String, Vec<u8>)> = Vec::new();
+    for carpeta in ["pruebas/formatos", "pruebas/metadatos"] {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(carpeta);
+        let mut nombres: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+        nombres.sort();
+        for p in nombres {
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
+            if ext == "md" || ext == "jpg" {
+                continue;
+            }
+            casos.push((p.file_name().unwrap().to_string_lossy().into_owned(), ext, std::fs::read(&p).unwrap()));
+        }
+    }
+    let id3 = id3_completo(&jpg);
+    let (dsf, dff) = dsf_y_dff_con_id3(&id3);
+    casos.push(("dsf con ID3".into(), "dsf".into(), dsf));
+    casos.push(("dff con ID3".into(), "dff".into(), dff));
+    casos.push(("wav con id3".into(), "wav".into(), wav_con_id3(&bytes_de("fuente16.wav"), &id3)));
+    casos.push(("mp3 VBR sin Xing con APIC".into(), "mp3".into(), mp3_vbr_sin_xing_con_id3(&id3, 3)));
+    let mut con_portada = Vec::new();
+    for (nombre, ext, bytes) in casos {
+        let antes = crate::metadatos::leer(lector(bytes.clone()), &ext).imagen;
+        let ahora = crate::metadatos::portada(lector(bytes), &ext);
+        assert_eq!(antes, ahora, "{nombre}: la portada sola tiene que ser la misma");
+        if ahora.is_some() {
+            con_portada.push(nombre);
+        }
+    }
+    // Con portada: FLAC, WavPack, APE, Ogg, Opus, M4A y los cuatro armados aquí
+    for n in ["meta.flac", "meta.wv", "meta.ape", "meta.ogg", "meta.opus", "portada.m4a", "dsf con ID3", "dff con ID3", "wav con id3", "mp3 VBR sin Xing con APIC"] {
+        assert!(con_portada.iter().any(|c| c == n), "{n} debería tener portada: {con_portada:?}");
+    }
+}
+
+/// Medición manual: cuánto tarda la portada de un MP3 VBR sin Xing de unos 23 min con leer() completo
+/// (contaba todos los frames) y con portada(). `cargo test --release medir_portada -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn medir_portada_mp3_vbr_sin_xing() {
+    let jpg = portada_de_prueba();
+    let mp3 = mp3_vbr_sin_xing_con_id3(&id3_completo(&jpg), 200);
+    let vueltas = 5;
+    let medir = |f: &dyn Fn() -> Option<Vec<u8>>| {
+        let t = std::time::Instant::now();
+        for _ in 0..vueltas {
+            assert_eq!(f().as_deref(), Some(&jpg[..]));
+        }
+        t.elapsed().as_secs_f64() * 1000.0 / vueltas as f64
+    };
+    let antes = medir(&|| crate::metadatos::leer(lector(mp3.clone()), "mp3").imagen);
+    let ahora = medir(&|| crate::metadatos::portada(lector(mp3.clone()), "mp3"));
+    let ms = crate::metadatos::leer(lector(mp3.clone()), "mp3").duracion_ms.unwrap_or(0);
+    println!("MP3 VBR sin Xing, {:.1} MB, {:.1} min: leer() {antes:.2} ms, portada() {ahora:.2} ms ({:.0}× más rápido)",
+        mp3.len() as f64 / 1e6, ms as f64 / 60_000.0, antes / ahora);
+}
+
+#[test]
+fn metadatos_y_portada_de_dsf_y_dff() {
+    let jpg = portada_de_prueba();
+    let (dsf, dff) = dsf_y_dff_con_id3(&id3_completo(&jpg));
     for (bytes, ext) in [(dsf, "dsf"), (dff, "dff")] {
         let m = crate::metadatos::leer(lector(bytes), ext);
         comprobar_etiquetas(&m, ext);

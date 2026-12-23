@@ -131,9 +131,7 @@ class Artista(
     val apareceEn: List<Cancion>,         // sus pistas en álbumes de otros: colaboraciones, participaciones y recopilaciones
     val evidencia: Evidencia = Evidencia.INDIVIDUAL,
     val verificado: Boolean = true        // false: crédito completo cuya identidad no está verificada
-) {
-    val cantidadCanciones: Int get() = canciones.size
-}
+)
 
 class BibliotecaArtistas(
     val artistas: List<Artista>,

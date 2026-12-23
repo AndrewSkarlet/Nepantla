@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -288,10 +289,17 @@ object UsoAndroid {
                 put("uso", nombreUso(a.usage))
                 put("uso_codigo", a.usage)
                 put("contenido", nombreContenido(a.contentType))
-                put("dispositivo_id", if (Build.VERSION.SDK_INT >= 30) c.audioDeviceInfo?.id ?: JSONObject.NULL else JSONObject.NULL)
+                put("dispositivo_id", dispositivoDe(c)?.id ?: JSONObject.NULL)
             }
         }
     }.getOrDefault(emptyList())
+
+    // audioDeviceInfo viene marcado como obsoleto en el SDK 37, pero su reemplazo (la lista
+    // getAudioDeviceInfos) todavía no es pública en el SDK: hasta que lo sea, es la única forma.
+    // El aviso se calla solo aquí para que no tape otros
+    @Suppress("DEPRECATION")
+    private fun dispositivoDe(c: AudioPlaybackConfiguration): AudioDeviceInfo? =
+        if (Build.VERSION.SDK_INT >= 30) c.audioDeviceInfo else null
 }
 
 fun nombreUso(u: Int): String = when (u) {
