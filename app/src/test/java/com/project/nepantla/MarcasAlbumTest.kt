@@ -44,6 +44,10 @@ class MarcasAlbumTest {
         assertEquals(TipoDisco.CANCION, tipo(disco(20, album = "Álbum desconocido")))
         assertEquals(TipoDisco.CANCION, tipo(listOf(pista(1, "Quién", "quien "))))
         assertEquals(TipoDisco.SINGLE, tipo(listOf(pista(1, "Quién", "Otro"))))
+        // Android llama al álbum como la carpeta si el archivo no trae etiquetas
+        fun suelta(artista: String) = pista(1, "tono", "Download", artista = artista, ruta = "/storage/emulated/0/Download/tono.mp3")
+        assertEquals(TipoDisco.CANCION, tipo(listOf(suelta("Artista desconocido"), suelta("Artista desconocido"))))
+        assertEquals(TipoDisco.SINGLE, tipo(listOf(suelta("Ana"))))
         assertEquals("con dos ya no es una canción", TipoDisco.SINGLE, tipo(listOf(pista(1, "Luz", "Luz"), pista(2, "Luz (remix)", "Luz"))))
     }
 

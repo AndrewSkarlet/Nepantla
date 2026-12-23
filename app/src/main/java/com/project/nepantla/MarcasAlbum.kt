@@ -46,6 +46,10 @@ fun tipoDeEtiqueta(texto: String?): TipoDisco? = texto?.split(';', ',', '/', '\u
 
 fun esAlbumDesconocido(nombre: String): Boolean = nombre.isBlank() || nombre == "Álbum desconocido" || nombre == "<unknown>"
 
+// Android le pone de álbum el nombre de su carpeta («Download») a un archivo sin etiquetas
+private fun sinEtiquetas(c: Cancion): Boolean =
+    c.artista == "Artista desconocido" && rutaDeArchivo(c.ruta)?.substringBeforeLast('/')?.substringAfterLast('/') == c.album
+
 // `pistas`: todas las del álbum que hay en la biblioteca. En este orden:
 //  1. La etiqueta del archivo.
 //  2. Canción: no tiene álbum, o es la única y el álbum se llama como ella.
@@ -54,7 +58,7 @@ fun esAlbumDesconocido(nombre: String): Boolean = nombre.isBlank() || nombre == 
 //  5. Lo demás, álbum.
 fun tipoDeDisco(album: String, pistas: List<Cancion>): TipoDisco {
     pistas.firstNotNullOfOrNull { tipoDeEtiqueta(it.tipoLanzamiento) }?.let { return it }
-    if (esAlbumDesconocido(album)) return TipoDisco.CANCION
+    if (esAlbumDesconocido(album) || pistas.all { sinEtiquetas(it) }) return TipoDisco.CANCION
     if (pistas.size == 1 && Normalizacion.normalizar(pistas[0].titulo) == Normalizacion.normalizar(album)) return TipoDisco.CANCION
     if (MARCA_SENCILLO.containsMatchIn(album)) return TipoDisco.SINGLE
     if (MARCA_EP.containsMatchIn(album)) return TipoDisco.EP
