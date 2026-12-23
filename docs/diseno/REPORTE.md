@@ -27,8 +27,17 @@ licencias completas, mandar un reporte, extensiones, AudioTrack y USB exclusivo.
 ## Decisiones para revisar
 - `READ_MEDIA_VIDEO` es un permiso nuevo. Solo se pide desde Apariencia, y sirve para los `cover.mp4` fuera de las carpetas elegidas.
 - La búsqueda de cambios no se puede cancelar, así que no se puso el botón «Cancelar» de la maqueta.
-- «Volver a revisar» tampoco: lo ya analizado vale mientras el archivo no cambie.
 - El texto de Novedades lo escribí a partir de los commits: conviene leerlo antes de publicar.
+
+## Correcciones de Andrew sobre el bloque C (hechas en la nube)
+- **Video que se congelaba al poner una canción**: solo se manda un cuadro cuando la vista ya tomó el anterior, y si Android quita el
+  decodificador se vuelve a abrir. Es la causa más probable, no se reprodujo: falta verlo en un teléfono.
+- **Línea clara arriba con video**: la portada de abajo ya no se dibuja cuando el video la tapa, el video sobra 1 % por lado, el reproductor
+  baja en pixeles enteros y el relleno de la lista del Álbum empieza en la última pista. Falta verlo en un teléfono.
+- **Álbum**: el velo de abajo empieza más tarde (60 % en vez de 45 %) y el de arriba es más corto.
+- **Analizar mi música**: «Volver a analizar» para toda la música y para una canción, y el aviso «Playlists por ritmo» (Próximamente).
+- **Espacios**: la misma separación entre bloques y el mismo margen interior en todas las páginas de Ajustes; los botones de una fila miden lo
+  mismo si caben; los textos de los botones conectados se achican en vez de cortarse («Mes pasado»).
 
 ## Lo que no se comprobó
 - Los estados «En vivo» y «No se pudo conectar» de la radio, y «Controlando …»: no hay función que los provoque.

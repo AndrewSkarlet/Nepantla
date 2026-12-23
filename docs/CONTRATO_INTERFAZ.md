@@ -1512,6 +1512,8 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   «Quitar animaciones» de Android). Álbum y Reproductor ponen encima `VideoDePortada`; sin video, la portada normal.
 - **Alcance**: las carpetas elegidas en Ajustes y, fuera de ellas, lo que Android indexó junto a la canción. Eso último pide `READ_MEDIA_VIDEO` desde
   Android 13. No se pide al abrir la app: solo con «Permitir portadas animadas», en Apariencia.
+- **Un cuadro a la vez** (`pasoDelCuadro`): el siguiente se manda cuando la vista ya tomó el anterior (`onSurfaceTextureUpdated`); si no llega a tiempo
+  se salta. `alCubrir` avisa que el video ya tapa la portada, que entonces no se dibuja (`Modifier.salvo`).
 - **Un solo decodificador** (`MotorVideoPortada`), solo con la pista de video: nunca abre una salida de audio. Dibuja en la última pantalla que lo pidió y
   conserva el punto al cambiar de una a otra. Con la app fuera de la vista no decodifica.
 
@@ -1521,6 +1523,9 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   `gruposDeAjustes` arma el inicio. Avanzado es también `ModoAudio.AVANZADO`; la primera vez se avisa (`acepto_avanzado`).
 - **Piezas** (`ComponentesAjustes.kt`): `IconoEnContenedor`, `GrupoOpciones` (píldoras; las que no existen dicen «pronto»), `TarjetaFuncion`,
   `TarjetaAjolote` y `DialogoPregunta`. Una función nueva va en una de ellas, no suelta.
+- **Espacios**: entre bloques va `MARGEN_DE_BLOQUE` (lo ponen las piezas, no la página) y dentro de una tarjeta, 16 dp.
+- **Volver a analizar**: `AnalizadorBiblioteca.olvidarLoHecho` marca toda la música como pendiente (después, `iniciar`) y `repetirUna` hace una sola,
+  ahora mismo. Lo de antes vale mientras se rehace y las correcciones a mano se quedan.
 - **Estilos de sonido** (`EstiloSonido`): Exacto = Automático; Cálido = Manual con SoXR Muy alta y fase mínima; Flexible = Manual con Rubato Sinc.
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
 - **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
