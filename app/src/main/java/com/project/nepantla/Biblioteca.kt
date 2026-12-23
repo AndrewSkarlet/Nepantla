@@ -289,9 +289,14 @@ fun PantallaBiblioteca(
 
     val porId = datos.porId
     val audiolibros = datos.audiolibros
+    // Vacíos hasta que el historial llega del disco (no se espera por él en el hilo principal)
+    val conHistorial = Historial.enMemoria
+    val veces = remember(canciones, conHistorial) { if (conHistorial) Historial.veces(context) else emptyMap() }
+    val recientes = remember(canciones, conHistorial) { if (conHistorial) Historial.recientes(context) else emptyList() }
     // Lo que además se puede encontrar al buscar: tus listas y las automáticas
-    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, colecciones.ordenes, porId) {
-        listasBuscables(colecciones, porId, Historial.veces(context), Historial.recientes(context))
+    val listasBuscables = remember(colecciones.listas, colecciones.favoritos, colecciones.ordenes, porId, conHistorial) {
+        if (conHistorial) listasBuscables(colecciones, porId, Historial.veces(context), Historial.recientes(context))
+        else listasBuscables(colecciones, porId, emptyMap(), emptyList())
     }
     // Agrupados por identidad (ALBUM_ID), no por nombre: dos álbumes homónimos no se mezclan
     val albumes = datos.albumes
@@ -314,8 +319,6 @@ fun PantallaBiblioteca(
     val cancionesBase = if (filtros.soloAudiolibros) audiolibros else canciones
     val albumesBase = if (filtros.soloAudiolibros) albumesLibros else albumes
     val artistasBase = if (filtros.soloAudiolibros) artistasLibros else artistas
-    val veces = remember(canciones) { Historial.veces(context) }
-    val recientes = remember(canciones) { Historial.recientes(context) }
     var extras by remember { mutableStateOf<Map<Long, ExtrasCancion>>(emptyMap()) }
     LaunchedEffect(todasLasPistas) { extras = leerExtras(context, todasLasPistas.map { it.id }) }
     // Formato, frecuencia y portada: lo que Core ya leyó de los archivos (sigue llegando mientras lee)

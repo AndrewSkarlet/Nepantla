@@ -140,7 +140,9 @@ fun PantallaInicio(
         } else {
             // Arrastrar hacia abajo desde el saludo: actualiza la biblioteca
             ActualizarAlArrastrar(Modifier.fillMaxSize()) {
-                ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPerfil = { enPerfil = true })
+                // El historial llega del disco mientras se lee la biblioteca (NepantlaApp): se espera, en vez de
+                // pintar Inicio sin él y cambiarlo enseguida
+                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPerfil = { enPerfil = true })
             }
         }
     }
