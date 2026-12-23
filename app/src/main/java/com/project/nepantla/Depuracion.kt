@@ -140,13 +140,12 @@ fun tuberia(foto: JSONObject?): List<Pair<String, String>> {
     fun juntos(vararg partes: String?) = partes.filterNot { it.isNullOrBlank() }.joinToString(" · ").ifEmpty { SIN_MEDIDA }
     val origen = foto.en("origen"); val rem = foto.en("remuestreo"); val salida = foto.en("salida")
     val procesado = buildList {
-        val eq = foto.en("ecualizador")
-        if (eq?.optBoolean("activo") == true && !eq.optBoolean("plano")) add("EQ")
-        if (foto.en("ganancia")?.largoONulo("ganancia_db") != null || foto.en("ganancia")?.decimalONulo("ganancia_db") != null) add("ReplayGain")
+        // Core lo dice como «Ecualizador», «ReplayGain −3.20 dB»…
+        foto.en("dsp")?.optJSONArray("modulos")?.let { m -> for (i in 0 until m.length()) add(m.optString(i)) }
         if (foto.en("tempo")?.optBoolean("activo") == true) add("Velocidad y tono")
     }
     return listOf(
-        "Archivo" to juntos(origen?.textoONulo("codec") ?: origen?.textoONulo("contenedor"), origen?.largoONulo("bits")?.let { "$it bits" }, khz(origen?.largoONulo("frecuencia"))),
+        "Archivo" to juntos((origen?.textoONulo("codec") ?: origen?.textoONulo("contenedor"))?.uppercase(), origen?.largoONulo("bits")?.let { "$it bits" }, khz(origen?.largoONulo("frecuencia"))),
         "Decodificador" to juntos(foto.en("decodificador")?.textoONulo("nombre"), foto.en("decodificador")?.textoONulo("version")),
         "Procesado" to if (foto?.has("sesion") == true) procesado.joinToString(" · ").ifEmpty { "Nada" } else SIN_MEDIDA,
         "Remuestreador" to when (rem?.textoONulo("estado")) {

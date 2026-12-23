@@ -184,8 +184,9 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             val vistas = remember(lineas, filtro, limpiada) { lineas.filter { it.ms > limpiada && filtro.deja(it) }.takeLast(200) }
             val estado = rememberLazyListState()
             // Sigue a lo último, salvo que se esté leyendo más arriba
-            LaunchedEffect(vistas.lastOrNull(), filtro) { if (vistas.isNotEmpty() && !estado.canScrollForward) estado.scrollToItem(vistas.lastIndex) }
-            LaunchedEffect(vistas.isNotEmpty(), filtro) { if (vistas.isNotEmpty()) estado.scrollToItem(vistas.lastIndex) }
+            var seguir by remember(filtro) { mutableStateOf(true) }
+            LaunchedEffect(estado.isScrollInProgress) { if (estado.isScrollInProgress) seguir = false else if (!estado.canScrollForward) seguir = true }
+            LaunchedEffect(vistas.lastOrNull(), filtro) { if (vistas.isNotEmpty() && seguir) estado.scrollToItem(vistas.lastIndex) }
             Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B0906)).padding(10.dp)) {
                 if (vistas.isEmpty()) TextoConsola("Sin eventos", false)
                 else LazyColumn(state = estado, modifier = Modifier.fillMaxSize()) {
