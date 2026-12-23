@@ -312,19 +312,15 @@ fun VistaListas(
         EditarLista(nombre, porId, colecciones, onRenombrada = {}, onCerrar = { editando = null; elegidas = emptySet() })
     }
     borrando?.let { aBorrar ->
-        AlertDialog(
-            onDismissRequest = { borrando = null },
-            title = { BarrasDeHoja(ajustarBordes = false); Text(if (aBorrar.size == 1) "¿Borrar \"${aBorrar.first()}\"?" else "¿Borrar ${aBorrar.size} listas?") },
-            text = { Text("Las canciones no se borran del teléfono, solo la lista.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it); PlaylistsEnCola.borrada(context, it) }
-                    borrando = null
-                    elegidas = emptySet()
-                }) { Text("Borrar") }
-            },
-            dismissButton = { TextButton(onClick = { borrando = null }) { Text("Cancelar") } }
-        )
+        DialogoPregunta(
+            if (aBorrar.size == 1) "¿Borrar «${aBorrar.first()}»?" else "¿Borrar ${aBorrar.size} listas?",
+            "Las canciones no se borran del teléfono, solo la lista.",
+            "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = null }
+        ) {
+            aBorrar.forEach { colecciones.borrarLista(it); PortadasListas.borrar(context, it); PlaylistsEnCola.borrada(context, it) }
+            borrando = null
+            elegidas = emptySet()
+        }
     }
 }
 

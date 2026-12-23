@@ -575,9 +575,6 @@ private fun TusEcualizadores(r: ResumenEq, onVer: () -> Unit, onRestablecer: () 
         }
         Nota("Los perfiles que tienes guardados, y cuántas canciones, álbumes y listas tienen su propio EQ.")
         BotonTonal("Ver todos", onClick = onVer)
-        Button(
-            onRestablecer, Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-        ) { Text("Restablecer todos los EQ", fontWeight = FontWeight.Bold) }
+        BotonReiniciar("Restablecer todos los EQ", Modifier, onClick = onRestablecer)
     }
 }

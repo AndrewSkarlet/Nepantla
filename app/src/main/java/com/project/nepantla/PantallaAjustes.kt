@@ -407,13 +407,11 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
     val permitirDatos = AjustesArtistas.permitirDatosMoviles
 
     if (borrando) {
-        AlertDialog(
-            onDismissRequest = { borrando = false },
-            title = { Text("Borrar datos de MusicBrainz") },
-            text = { Text("Se quitan los identificadores y datos guardados en este teléfono. Tu biblioteca no cambia. Podrás volver a identificar a tus artistas cuando quieras.") },
-            confirmButton = { TextButton(onClick = { borrando = false; EnriquecimientoArtistas.borrarDatos(context) }) { Text("Borrar") } },
-            dismissButton = { TextButton(onClick = { borrando = false }) { Text("Cancelar") } }
-        )
+        DialogoPregunta(
+            "¿Borrar los datos de MusicBrainz?",
+            "Se quitan los identificadores y datos guardados en este teléfono. Tu biblioteca no cambia. Podrás volver a identificar a tus artistas cuando quieras.",
+            "Borrar", "Cancelar", peligro = true, onRechazar = { borrando = false }
+        ) { borrando = false; EnriquecimientoArtistas.borrarDatos(context) }
     }
 
     val detalle = buildList {
@@ -472,13 +470,6 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
                 onClick = { EnriquecimientoArtistas.reintentar(context, artistas) }
             )
         }
-        fila("borrar") {
-            FilaAjuste(
-                "Borrar datos", "Quita lo guardado de MusicBrainz en este teléfono",
-                icono = R.drawable.ic_delete,
-                onClick = { borrando = true }
-            ) { Icon(painterResource(R.drawable.ic_chevron_right), null) }
-        }
         if (duplicados.isNotEmpty()) fila("duplicados") {
             FilaAjuste(
                 "Posibles duplicados",
@@ -488,4 +479,6 @@ private fun filasDeMusicBrainz(artistas: com.project.nepantla.artistas.Bibliotec
             )
         }
     }
+    // Al final de la sección, como todo lo que borra
+    BotonReiniciar("Borrar datos de MusicBrainz") { borrando = true }
 }

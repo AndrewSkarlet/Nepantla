@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -326,24 +327,25 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
                             Text("${archivo.length() / 1024} KB", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         TextButton(onClick = { exportando = archivo }) { Text("Exportar") }
-                        TextButton(onClick = { DiagnosticoReproduccion.borrar(archivo) }) { Text("Borrar") }
+                        TextButton(onClick = { DiagnosticoReproduccion.borrar(archivo) }) { Text("Borrar", color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onCerrar) { Text("Listo") } },
         dismissButton = {
-            if (archivos.isNotEmpty()) TextButton(onClick = { confirmarBorrado = true }) { Text("Borrar todo") }
+            if (archivos.isNotEmpty()) TextButton(onClick = { confirmarBorrado = true }) {
+                Icon(painterResource(R.drawable.ic_delete), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.width(6.dp))
+                Text("Borrar todo", color = MaterialTheme.colorScheme.error)
+            }
         }
     )
     if (confirmarBorrado) {
-        AlertDialog(
-            onDismissRequest = { confirmarBorrado = false },
-            title = { BarrasDeHoja(ajustarBordes = false); Text("¿Borrar todos los diagnósticos?") },
-            text = { Text("Se borran los informes guardados.") },
-            confirmButton = { TextButton(onClick = { DiagnosticoReproduccion.borrarTodo(context); confirmarBorrado = false }) { Text("Borrar") } },
-            dismissButton = { TextButton(onClick = { confirmarBorrado = false }) { Text("Cancelar") } }
-        )
+        DialogoPregunta(
+            "¿Borrar todos los diagnósticos?", "Se borran los informes guardados. No se puede deshacer.",
+            "Borrar", "Cancelar", peligro = true, onRechazar = { confirmarBorrado = false }
+        ) { DiagnosticoReproduccion.borrarTodo(context); confirmarBorrado = false }
     }
     exportando?.let { archivo ->
         // Bloque 6: títulos incluidos por defecto; solo se anonimizan los nombres Bluetooth

@@ -45,28 +45,24 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
 
     // Android 10 o menos: confirmación propia antes de borrar
     pendientes?.let { lista ->
-        AlertDialog(
-            onDismissRequest = { pendientes = null },
-            title = { BarrasDeHoja(ajustarBordes = false); Text(if (lista.size == 1) "¿Eliminar 1 pista?" else "¿Eliminar ${lista.size} pistas?") },
-            text = { Text("Los archivos se borrarán del teléfono. Esto no se puede deshacer.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendientes = null
-                    try {
-                        lista.forEach { context.contentResolver.delete(it.uri, null, null) }
-                        terminado(lista.size)
-                    } catch (e: Exception) {
-                        if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
-                            cuantasPedidas = lista.size
-                            lanzador.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
-                        } else {
-                            Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }) { Text("Eliminar") }
-            },
-            dismissButton = { TextButton(onClick = { pendientes = null }) { Text("Cancelar") } }
-        )
+        DialogoPregunta(
+            if (lista.size == 1) "¿Eliminar 1 pista?" else "¿Eliminar ${lista.size} pistas?",
+            "Los archivos se borrarán del teléfono. Esto no se puede deshacer.",
+            "Eliminar", "Cancelar", peligro = true, onRechazar = { pendientes = null }
+        ) {
+            pendientes = null
+            try {
+                lista.forEach { context.contentResolver.delete(it.uri, null, null) }
+                terminado(lista.size)
+            } catch (e: Exception) {
+                if (Build.VERSION.SDK_INT >= 29 && e is RecoverableSecurityException) {
+                    cuantasPedidas = lista.size
+                    lanzador.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
+                } else {
+                    Toast.makeText(context, "No se pudieron eliminar los archivos", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     return { todas ->

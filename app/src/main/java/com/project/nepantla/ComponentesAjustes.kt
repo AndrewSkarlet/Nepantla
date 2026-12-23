@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -181,12 +182,22 @@ fun BotonTonal(texto: String, modifier: Modifier = Modifier, habilitado: Boolean
         Text(texto, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 
-// Lo que deshace lo elegido
+// Lo que borra o deshace los datos o ajustes de una sección: rojo y con el bote de basura, al final de la
+// sección (como el «Eliminar» del panel de selección). `modifier` reemplaza los márgenes de bloque
 @Composable
-fun BotonReiniciar(texto: String, onClick: () -> Unit) = Button(
-    onClick, Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().height(52.dp),
-    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer)
-) { Text(texto, fontWeight = FontWeight.Bold) }
+fun BotonReiniciar(
+    texto: String,
+    modifier: Modifier = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE),
+    habilitado: Boolean = true,
+    onClick: () -> Unit
+) = Button(
+    onClick, modifier.fillMaxWidth().height(52.dp), enabled = habilitado,
+    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)
+) {
+    Icon(painterResource(R.drawable.ic_delete), contentDescription = null, modifier = Modifier.size(20.dp))
+    Spacer(Modifier.width(8.dp))
+    Text(texto, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
 
 // Una pregunta antes de algo importante
 @Composable
