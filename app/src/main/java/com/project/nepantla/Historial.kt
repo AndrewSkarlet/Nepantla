@@ -71,6 +71,10 @@ object Historial {
         p.edit().putString(clave, escribirMes(datos)).apply()
     }
 
+    // «2026-12» → lo escuchado ese mes
+    fun porMeses(context: Context): Map<String, Map<Long, Escucha>> =
+        prefs(context).all.filterKeys { it.startsWith("mes_") }.entries.associate { (k, v) -> k.removePrefix("mes_") to leerMes(v as? String) }
+
     fun delMes(context: Context, mes: String): Map<Long, Escucha> = leerMes(prefs(context).getString("mes_$mes", null))
 
     fun total(context: Context): Map<Long, Escucha> =

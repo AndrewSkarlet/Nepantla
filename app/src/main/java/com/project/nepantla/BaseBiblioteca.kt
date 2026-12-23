@@ -258,6 +258,13 @@ class TablasBiblioteca(private val base: BaseSql) {
     fun analisisDe(id: Long): Map<ClaseAnalisis, String> = base.consultar("SELECT clase, valor FROM analisis WHERE id = ? AND valor <> ''", id)
         .mapNotNull { f -> ClaseAnalisis.entries.firstOrNull { it.name == f[0] }?.let { it to f[1] as String } }.toMap()
 
+    // El de Android o, si no lo sabe, el de la etiqueta
+    fun generos(): Map<Long, String> = buildMap {
+        base.recorrer("SELECT a.id, IFNULL(a.genero, e.genero) FROM archivos a LEFT JOIN etiquetas e ON e.id = a.id WHERE IFNULL(a.genero, e.genero) IS NOT NULL") { r ->
+            put(r.largo(0), r.texto(1)!!)
+        }
+    }
+
     // Los dañados, con su motivo
     fun danados(): List<Pair<FilaArchivo, RevisionArchivo>> {
         val r = analisis(ClaseAnalisis.DANADO).mapNotNull { (id, t) -> leerRevision(t)?.takeIf { it.estado == EstadoArchivo.DANADO }?.let { id to it } }.toMap()

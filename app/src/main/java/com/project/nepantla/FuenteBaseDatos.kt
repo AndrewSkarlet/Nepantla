@@ -162,7 +162,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
 
     private fun aplicar(c: CambiosBiblioteca) {
         if (c.vacio) return
-        tablas.aplicar(c)
+        CorreccionesMusicales.mudar(app, tablas.aplicar(c))
         val m = cargadas()
         c.poner.forEach { m[it.id] = it }
         c.ocultar.forEach { id -> m[id]?.let { m[id] = it.copy(presente = false) } }
