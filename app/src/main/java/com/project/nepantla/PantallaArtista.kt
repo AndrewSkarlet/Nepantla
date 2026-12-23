@@ -141,15 +141,15 @@ fun PantallaArtista(
                 artista.nombre, detalleArtista(artista),
                 listOf(
                     listOf(
-                        opcion("Reproducir después", R.drawable.ic_play_next) {
+                        opcion("Reproducir siguiente", R.drawable.ic_play_next) {
                             acciones.reproducirSiguiente(paraReproducir)
-                            Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
                         },
                         opcion("Agregar a la fila", R.drawable.ic_queue_add) {
                             acciones.agregarAFila(paraReproducir)
-                            Toast.makeText(context, "Agregado a la fila", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
                         },
-                        opcion("Añadir a la lista", R.drawable.ic_playlist_add) { anadiendo = true }
+                        opcion("Agregar a la lista", R.drawable.ic_playlist_add) { anadiendo = true }
                     ),
                     buildList {
                         add(opcion("Cambiar imagen", R.drawable.ic_edit) {

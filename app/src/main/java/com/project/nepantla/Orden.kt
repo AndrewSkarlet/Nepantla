@@ -37,8 +37,8 @@ enum class CriterioOrden(val grupo: GrupoOrden, val titulo: String, val detalle:
     GENERO(GrupoOrden.CONTENIDO, "Género", "A → Z", true),
     COMPOSITOR(GrupoOrden.CONTENIDO, "Compositor", "A → Z", true),
 
-    AGREGADA_RECIENTE(GrupoOrden.ACTIVIDAD, "Fecha añadida", "Más recientes primero"),
-    AGREGADA_ANTIGUA(GrupoOrden.ACTIVIDAD, "Fecha añadida", "Más antiguas primero"),
+    AGREGADA_RECIENTE(GrupoOrden.ACTIVIDAD, "Cuándo se agregó", "Más recientes primero"),
+    AGREGADA_ANTIGUA(GrupoOrden.ACTIVIDAD, "Cuándo se agregó", "Más antiguas primero"),
     ULTIMA_REPRODUCCION(GrupoOrden.ACTIVIDAD, "Última reproducción", "Reproducidas recientemente"),
     MAS_REPRODUCIDAS(GrupoOrden.ACTIVIDAD, "Reproducciones", "Más reproducidas"),
     MENOS_REPRODUCIDAS(GrupoOrden.ACTIVIDAD, "Reproducciones", "Menos reproducidas"),

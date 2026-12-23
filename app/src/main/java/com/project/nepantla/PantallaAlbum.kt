@@ -406,7 +406,7 @@ fun PantallaAlbum(
                         onOrden = { orden = it },
                         onReproducirSiguiente = {
                             acciones.reproducirSiguiente(ordenadas)
-                            Toast.makeText(context, "Se reproducirá después de la canción actual", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, "Sonará después de la canción actual", Toast.LENGTH_SHORT).show()
                         },
                         onAgregarAFila = {
                             acciones.agregarAFila(ordenadas)
@@ -531,7 +531,7 @@ private fun MenuAlbum(
                     }
                     if (onAnadirALista != null) {
                         HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
+                        ItemMenuAlbum("Agregar a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
                         }
                     }

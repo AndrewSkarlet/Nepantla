@@ -206,7 +206,7 @@ fun PanelSeleccion(
                         Spacer(Modifier.height(16.dp))
                         // Acciones en cuadrícula 2×2 de píldoras tonales
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PildoraAccion("Añadir a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
+                            PildoraAccion("Agregar a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
                             PildoraAccion("Reproducir siguiente", R.drawable.ic_play_next, onReproducirSiguiente, Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(10.dp))

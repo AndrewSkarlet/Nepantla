@@ -647,7 +647,7 @@ fun PantallaReproductor(
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
                     // No se ofrecen en el reproductor
-                    OpcionPista.REPRODUCIR_DESPUES, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
+                    OpcionPista.REPRODUCIR_SIGUIENTE, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
                 }
             }
         )
