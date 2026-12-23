@@ -1514,3 +1514,15 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   Android 13. No se pide al abrir la app: solo con «Permitir portadas animadas», en Apariencia.
 - **Un solo decodificador** (`MotorVideoPortada`), solo con la pista de video: nunca abre una salida de audio. Dibuja en la última pantalla que lo pidió y
   conserva el punto al cambiar de una a otra. Con la app fuera de la vista no decodifica.
+
+## Ajustes
+
+- **Páginas** (`SeccionAjustes`, en `PantallaAjustes.kt`): cada una dice su grupo, si solo se ve en Avanzado y de qué página cuelga (`padre`).
+  `gruposDeAjustes` arma el inicio. Avanzado es también `ModoAudio.AVANZADO`; la primera vez se avisa (`acepto_avanzado`).
+- **Piezas** (`ComponentesAjustes.kt`): `IconoEnContenedor`, `GrupoOpciones` (píldoras; las que no existen dicen «pronto»), `TarjetaFuncion`,
+  `TarjetaAjolote` y `DialogoPregunta`. Una función nueva va en una de ellas, no suelta.
+- **Estilos de sonido** (`EstiloSonido`): Exacto = Automático; Cálido = Manual con SoXR Muy alta y fase mínima; Flexible = Manual con Rubato Sinc.
+  En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
+- **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
+- **Acerca de**: al cambiar el fork de Symphonia hay que actualizar `VERSION_SYMPHONIA` y `COMMIT_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
+  dependencia, los créditos. Las novedades están en `NOVEDADES`.

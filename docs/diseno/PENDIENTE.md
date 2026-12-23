@@ -3,7 +3,7 @@ PRIMERO, antes de cualquier otra cosa: guarda este mensaje completo en docs/dise
 Estado
 
 * Rama interfaz/1.2.0. Bloque A (pasos 0 a 11) terminado, 728 pruebas en verde, subido e instalado en el LG G8. Sin merge ni PR.
-* Bloque B (pasos 12 a 16) hecho; falta el OK de Andrew. Sigue el bloque C, solo cuando lo pida.
+* Bloques B y C (pasos 12 a 18) hechos; falta el OK de Andrew. El resumen está en REPORTE.md. No hacer merge ni PR sin su autorización.
 * Diseño en docs/diseno/ (GUIA.md y maquetas).
 
 Correcciones al bloque A (ahora)
