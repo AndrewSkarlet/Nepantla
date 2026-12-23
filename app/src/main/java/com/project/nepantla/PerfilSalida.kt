@@ -156,6 +156,10 @@ class LibretaSalidas(private val sistema: String, guardados: String? = null, pri
     @Synchronized
     fun de(tipo: Int?, nombre: String?): PerfilSalida? = claveSalida(tipo, nombre)?.let { perfiles[it] }?.takeIf { it.sistema == sistema }
 
+    // Para mostrarlas (Perfil › Mis dispositivos)
+    @Synchronized
+    fun todas(): List<PerfilSalida> = perfiles.values.toList()
+
     // `flujo`: lo leído del flujo que suena. Devuelve el perfil si es nuevo o cambió
     @Synchronized
     fun aprender(d: DetectorSalida.Deteccion, flujo: LecturaHardware?, ahoraMs: Long): PerfilSalida? {
@@ -201,6 +205,9 @@ object PerfilesSalida {
             }
         }
     }
+
+    // Lee el archivo si hace falta: fuera del hilo principal
+    fun todas(context: Context): List<PerfilSalida> { iniciar(context); return libreta?.todas().orEmpty() }
 
     fun de(d: DetectorSalida.Deteccion): PerfilSalida? = libreta?.de(d.tipoDispositivo, DetectorSalida.nombreMostrado(d))
 
