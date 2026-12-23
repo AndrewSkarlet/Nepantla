@@ -104,6 +104,53 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     m
 }
 
+/// Solo la portada, la misma que daría `leer(..).imagen`, sin lo demás: no abre el decodificador
+/// propio (APE, WavPack y DSD diseñaban sus filtros solo para la frecuencia y la duración) ni cuenta
+/// los frames de un MP3 sin cabecera Xing (recorría el archivo entero). Para la biblioteca, que pide
+/// muchas portadas seguidas
+pub fn portada(mut fuente: Box<dyn MediaSource>, extension: &str) -> Option<Vec<u8>> {
+    let ext = extension.to_ascii_lowercase();
+    let tipo = crate::propios::detectar(&mut *fuente);
+    let firma = firma(&mut *fuente);
+    let propia = match tipo {
+        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(&mut *fuente).and_then(|i| de_apev2(&i).imagen),
+        Some(Tipo::Dsf) => id3_dsf(&mut *fuente).and_then(|d| de_id3(&d, "DSF ID3v2").imagen),
+        Some(Tipo::Dff) => id3_dff(&mut *fuente).and_then(|d| de_id3(&d, "DFF ID3").imagen),
+        #[cfg(test)]
+        Some(Tipo::Lenta) => None,
+        None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).and_then(|d| de_id3(&d, "WAV id3").imagen),
+        None => None,
+    };
+    // Con decodificador propio solo cuentan sus etiquetas (como en `leer`)
+    if propia.is_some() || tipo.is_some() {
+        return propia;
+    }
+    let _ = fuente.seek(SeekFrom::Start(0));
+    let flujo = MediaSourceStream::new(fuente, Default::default());
+    let mut pista = Hint::new();
+    if !ext.is_empty() {
+        pista.with_extension(&ext);
+    }
+    let mut formato = symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()).ok()?;
+    let mut meta = formato.metadata();
+    loop {
+        if let Some(r) = meta.current() {
+            if let Some(i) = imagen_de_revision(r) {
+                return Some(i);
+            }
+        }
+        meta.pop()?;
+    }
+}
+
+/// La portada de una revisión de metadatos de Symphonia: la frontal o, si no hay, la primera
+fn imagen_de_revision(r: &symphonia::core::meta::MetadataRevision) -> Option<Vec<u8>> {
+    let visuales: Vec<_> = r.media.visuals.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.visuals.iter()))
+        .filter(|v| v.data.len() <= PORTADA_MAX).collect();
+    let elegida = visuales.iter().find(|v| v.usage == Some(StandardVisualKey::FrontCover)).or(visuales.first());
+    elegida.map(|v| v.data.to_vec())
+}
+
 fn firma(f: &mut dyn MediaSource) -> [u8; 16] {
     let mut b = [0u8; 16];
     let _ = f.seek(SeekFrom::Start(0));
@@ -169,12 +216,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
                 }
             }
             if m.imagen.is_none() {
-                let visuales: Vec<_> = r.media.visuals.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.visuals.iter()))
-                    .filter(|v| v.data.len() <= PORTADA_MAX).collect();
-                let elegida = visuales.iter().find(|v| v.usage == Some(StandardVisualKey::FrontCover)).or(visuales.first());
-                if let Some(v) = elegida {
-                    m.imagen = Some(v.data.to_vec());
-                }
+                m.imagen = imagen_de_revision(r);
             }
             if m.fuente.is_none() && (m.titulo.is_some() || m.artista.is_some()) {
                 m.fuente = Some(format!("Symphonia ({})", ext.to_uppercase()));

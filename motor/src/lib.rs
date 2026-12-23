@@ -755,7 +755,7 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePortada(mut
         let imagen: Option<Vec<u8>> = protegido("nativePortada", None, move || {
             if fd < 0 { return None; }
             #[cfg(unix)]
-            { metadatos::leer(Box::new(archivo?), &extension).imagen }
+            { metadatos::portada(Box::new(archivo?), &extension) }
             #[cfg(not(unix))]
             { let _ = extension; None }
         });
