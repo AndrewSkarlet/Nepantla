@@ -36,7 +36,9 @@ data class Cancion(
     // 0.27.0: 0 = no se sabe (en un álbum de un disco, lo normal)
     val disco: Int = 0,
     val tipoLanzamiento: String? = null, // RELEASETYPE del archivo: «album; live»
-    val medio: String? = null            // MEDIA: «CD»
+    val medio: String? = null,           // MEDIA: «CD»
+    // Dónde está el archivo: «/storage/…». En una carpeta elegida, el id del documento («primary:Music/a.ape»); ver rutaDeArchivo
+    val ruta: String? = null
 )
 
 // Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no

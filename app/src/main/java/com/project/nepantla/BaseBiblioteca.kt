@@ -89,7 +89,8 @@ data class EtiquetasArchivo(
 // Una canción de la lista tal como se vio la última vez, con solo lo que la lista usa
 class FilaVista(
     val id: Long, val uri: String?, val titulo: String, val artista: String, val album: String, val artistaAlbum: String?, val albumId: Long,
-    val pista: Int, val disco: Int, val duracionMs: Long, val agregado: Long, val tipoLanzamiento: String?, val medio: String?, val libro: Boolean
+    val pista: Int, val disco: Int, val duracionMs: Long, val agregado: Long, val tipoLanzamiento: String?, val medio: String?, val libro: Boolean,
+    val ruta: String? = null
 )
 
 enum class FuenteLetra { ARCHIVO, INCRUSTADA } // En orden de prioridad: así se piden a la base
@@ -289,13 +290,13 @@ class TablasBiblioteca(private val base: BaseSql) {
         return buildList {
             base.recorrer(
                 "SELECT a.id, a.uri, a.titulo, a.artista, a.album, a.artista_album, a.album_id, a.pista, " +
-                    "CASE WHEN a.disco > 0 THEN a.disco ELSE IFNULL(e.disco, 0) END, a.duracion_ms, a.agregado, e.tipo_lanzamiento, e.medio, v.libro " +
+                    "CASE WHEN a.disco > 0 THEN a.disco ELSE IFNULL(e.disco, 0) END, a.duracion_ms, a.agregado, e.tipo_lanzamiento, e.medio, v.libro, a.ruta " +
                     "FROM vista v JOIN archivos a ON a.id = v.id LEFT JOIN etiquetas e ON e.id = v.id ORDER BY v.orden"
             ) { r ->
                 add(
                     FilaVista(
                         r.largo(0), r.texto(1), r.texto(2)!!, r.texto(3)!!, r.texto(4)!!, r.texto(5), r.largo(6), r.entero(7), r.entero(8),
-                        r.largo(9), r.largo(10), r.texto(11), r.texto(12), r.si(13)
+                        r.largo(9), r.largo(10), r.texto(11), r.texto(12), r.si(13), r.texto(14)
                     )
                 )
             }

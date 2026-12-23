@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
@@ -111,9 +113,14 @@ fun PantallaAlbum(
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
     AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
-    val ordenadas = remember(pistas, orden) {
+    val marcas = remember(album, pistas) { if (subtituloLista == null) marcasDe(GrupoAlbum("", album, pistas)) else null }
+    // «Disco 1», «Lado A»…: solo en el orden del álbum. Por id de la primera pista de cada tramo
+    val tramos = remember(pistas, orden, marcas) {
+        if (marcas == null || orden != OrdenPistas.PISTA || esAlbumDesconocido(album)) emptyList() else tramosDeAlbum(pistas, marcas.vinilo)
+    }
+    val ordenadas = remember(pistas, orden, tramos) {
         when (orden) {
-            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else ordenarPistasDeAlbum(pistas)
+            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else tramos.flatMap { it.pistas }.ifEmpty { ordenarPistasDeAlbum(pistas) }
             OrdenPistas.TITULO -> pistas.sortedBy { it.titulo.lowercase() }
             OrdenPistas.DURACION -> pistas.sortedBy { it.duracionMs }
         }
@@ -220,6 +227,20 @@ fun PantallaAlbum(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        // «Vinyl rip · 2 discos»
+                        if (marcas?.vinilo == true) Row(
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            val color = MaterialTheme.colorScheme.onSecondaryContainer
+                            Icon(painterResource(R.drawable.ic_vinyl), null, tint = color, modifier = Modifier.size(16.dp))
+                            Text(
+                                listOfNotNull(VINYL_RIP, marcas.textoDiscos).joinToString(" · "), color = color,
+                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             artista,
@@ -289,18 +310,27 @@ fun PantallaAlbum(
                     )
                 }
                 itemsIndexed(ordenadas, key = { _, c -> c.id }) { i, c ->
-                    Box(
+                    // Dentro de su disco (o su lado): cada uno es un grupo de filas con sus esquinas
+                    val tramo = tramos.firstOrNull { t -> t.pistas.any { it.id == c.id } }
+                    val enTramo = tramo?.pistas?.indexOfFirst { it.id == c.id } ?: i
+                    // El encabezado va con la primera fila del tramo: la posición en la lista sigue siendo la de la pista
+                    Column(
                         Modifier
                             .fillMaxWidth()
                             .background(fondo)
                             .padding(horizontal = 14.dp, vertical = 1.5.dp)
                     ) {
+                        if (tramo != null && enTramo == 0) Text(
+                            tramo.titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 10.dp, top = if (i == 0) 2.dp else 16.dp, bottom = 8.dp).semantics { heading() }
+                        )
                         FilaPistaAlbum(
-                            numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
+                            numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else enTramo + 1,
                             colorFila = colorFila,
                             cancion = c,
-                            posicion = i,
-                            total = ordenadas.size,
+                            posicion = enTramo,
+                            total = tramo?.pistas?.size ?: ordenadas.size,
                             seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                             onClick = {
                                 if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i)

@@ -878,7 +878,7 @@ fun VistaPrincipalBiblioteca(
                             when (s) {
                                 SeccionBiblioteca.ALBUMES ->
                                     if (cuadricula) CuadriculaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion, columnas = columnas, marcas = marcasAlbumes)
-                                    else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion)
+                                    else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion, marcasAlbumes)
 
                                 SeccionBiblioteca.CANCIONES ->
                                     if (cuadricula) CuadriculaCanciones(cancionesVisibles, acciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)

@@ -214,7 +214,8 @@ fun ListaAlbumes(
     acciones: AccionesReproductor,
     onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoLista: LazyListState = rememberLazyListState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    marcas: Map<String, MarcasAlbum> = emptyMap()
 ) {
     // Mismo estilo que la lista de canciones: tarjetas pegadas, con esquinas grandes arriba y abajo
     LazyColumn(
@@ -230,7 +231,8 @@ fun ListaAlbumes(
                 grupo, posicion = i, total = albumes.size,
                 seleccionado = modo && seleccion?.contiene(clave) == true,
                 onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave) },
-                onMantener = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
+                onMantener = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } },
+                marcas = marcas[grupo.clave]
             )
         }
     }
@@ -247,7 +249,8 @@ fun FilaAlbumAgrupada(
     onMantener: (() -> Unit)?,
     seleccionado: Boolean = false,
     // «Álbum», «EP», «Single»: antes del artista
-    tipo: String? = null
+    tipo: String? = null,
+    marcas: MarcasAlbum? = null
 ) {
     val estado = LocalEstadoReproductor.current
     val sonando by remember(grupo.clave, estado) { derivedStateOf { grupo.pistas.any { it.id == estado?.idActual } } }
@@ -294,6 +297,7 @@ fun FilaAlbumAgrupada(
                 listOfNotNull(tipo, primera.artista, textoPistas(grupo.pistas.size)).joinToString(" · "), color = textoSecundario,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            marcas?.let { FilaMarcasAlbum(it, textoSecundario, Modifier.padding(top = 2.dp)) }
         }
         AnimatedVisibility(visible = sonando) {
             BarrasEcualizador(
@@ -628,7 +632,7 @@ fun CuadriculaAlbumes(
                         .ondaEn(interaccion, RoundedCornerShape(esquinas))
                 ) {
                     Caratula(album, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = pistas.first().id, resolucionMax = 256)
-                    marcas[grupo.clave]?.sobrePortada?.let { EtiquetaPortada(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
+                    marcas[grupo.clave]?.let { EtiquetasDeAlbum(it, compactas = mostradas >= 3) }
                     MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(8.dp))
 
                     // Círculo con barras si este álbum es el que está sonando
