@@ -121,6 +121,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
     // Pestaña elegida: una sola fuente para la barra (y para una futura navegación lateral)
     var pestana by rememberSaveable { mutableStateOf(Pestana.INICIO) }
+    AtrasDeLaApp(pestana) { pestana = it }
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
     // Temporizador "Fin de la canción": al pasar a otra canción, pausa
