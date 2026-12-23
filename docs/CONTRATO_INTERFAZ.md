@@ -1388,6 +1388,8 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
   Si Android le cambia el id a un archivo que no cambió, lo analizado pasa al id nuevo.
 - **Daños que no se notan**: un MP3 casi nunca trae sumas de control, así que ahí solo se ven los graves. Los que más
   se comprueban: FLAC (cada bloque y el MD5 del audio), WavPack, APE y Ogg (cada bloque).
+- **Un video sin audio** (`cover.mp4`, la portada animada de un disco) no es una canción ni está dañado: Core lo dice en
+  `nativeMetadatos` (`sin_audio`) y no entra en la biblioteca. Los que ya estaban salen solos al volver a leer las carpetas.
 - **No es un daño**: un error de lectura (tarjeta retirada). Se vuelve a intentar al abrir la app otra vez.
 
 ### Correrlo

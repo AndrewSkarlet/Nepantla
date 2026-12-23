@@ -43,6 +43,8 @@ pub struct Metadatos {
     pub tonalidad: Option<String>,
     /// De dónde salieron las etiquetas
     pub fuente: Option<String>,
+    /// Es un video sin audio: no es una canción (0.28.0)
+    pub sin_audio: bool,
     /// Hay portada (los bytes se piden aparte)
     pub portada: bool,
     #[serde(skip)]
@@ -54,6 +56,7 @@ impl Metadatos {
     fn completar(&mut self, o: Metadatos) {
         macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
         si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, bpm, tonalidad, fuente, imagen);
+        self.sin_audio |= o.sin_audio;
         self.portada = self.imagen.is_some();
     }
 }
@@ -122,6 +125,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
         return m;
     };
     let Ok(contada) = crate::decodificador::contar_mp3_ms(&mut formato, ext) else { return m };
+    m.sin_audio = crate::decodificador::es_video_sin_audio(&*formato);
     if let Some(t) = formato.default_track(TrackType::Audio) {
         if let Some(a) = t.codec_params.as_ref().and_then(|c| c.audio()) {
             m.frecuencia = a.sample_rate;

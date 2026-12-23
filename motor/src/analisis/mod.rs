@@ -170,7 +170,7 @@ fn bits_enteros(a: &Abierto) -> Option<u32> {
 fn no_abrio(e: ErrorMotor) -> Result<InformeArchivo, ErrorMotor> {
     let (estado, motivo) = match e.codigo {
         "ERROR_LECTURA" => return Err(e),
-        "CODEC_NO_SOPORTADO" | "FORMATO_NO_RECONOCIDO" => (EstadoArchivo::NoCompatible, None),
+        "CODEC_NO_SOPORTADO" | "FORMATO_NO_RECONOCIDO" | "VIDEO_SIN_AUDIO" => (EstadoArchivo::NoCompatible, None),
         _ => (EstadoArchivo::Danado, Some(MotivoDano::NoAbre)),
     };
     Ok(InformeArchivo::nuevo(estado, motivo, vec![e.mensaje]))

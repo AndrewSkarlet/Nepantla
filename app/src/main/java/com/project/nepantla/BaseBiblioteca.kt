@@ -100,11 +100,16 @@ data class LetraGuardada(val id: Long, val sincronizada: Boolean, val lineas: St
 // Lo que Core leyó de un archivo
 class LecturaArchivo(val fila: FilaArchivo, val etiquetas: EtiquetasArchivo, val incrustada: LetraGuardada?)
 
-// Un archivo que MediaStore no indexa, con lo que leyó Core
+// Guardado como canción antes de que Core dijera si un video tiene audio: sin duración, se vuelve a mirar
+fun faltaVerSiTieneAudio(f: FilaArchivo): Boolean = f.musica && f.duracionMs == 0L && extensionDeNombre(f.nombre) in setOf("mp4", "webm")
+
+// Un archivo que MediaStore no indexa, con lo que leyó Core. Un video sin audio (cover.mp4, la portada animada de un
+// disco) se guarda, para no abrirlo cada vez, pero no es música
 fun filaPropia(e: ArchivoEncontrado, meta: JSONObject?): FilaArchivo = datosPropios(e, meta).let { d ->
     FilaArchivo(
         id = d.id, origen = OrigenArchivo.CARPETA, uri = e.uri, ruta = e.documento ?: e.uri, volumen = null, rutaRelativa = null, arbol = e.arbol,
-        nombre = e.nombre, tamano = e.tamano, modificado = e.modificadoMs, agregado = d.fechaAgregada, musica = true, audiolibro = false,
+        nombre = e.nombre, tamano = e.tamano, modificado = e.modificadoMs, agregado = d.fechaAgregada,
+        musica = meta?.optBoolean("sin_audio") != true, audiolibro = false,
         titulo = d.titulo, artista = d.artista, album = d.album, artistaAlbum = d.artistaAlbum, albumId = 0, pista = d.pista,
         disco = meta?.largoONulo("disco")?.toInt() ?: 0, genero = null, duracionMs = d.duracionMs
     )
@@ -201,6 +206,8 @@ class TablasBiblioteca(private val base: BaseSql) {
                 )
                 // Lo analizado de otra versión del archivo ya no vale
                 base.ejecutar("DELETE FROM analisis WHERE id = ? AND (tamano <> ? OR modificado <> ?)", f.id, f.tamano, f.modificado)
+                // Ni lo de uno que resultó no ser música: contaba como dañado
+                if (!f.musica && !f.audiolibro) base.ejecutar("DELETE FROM analisis WHERE id = ?", f.id)
             }
             c.ocultar.forEach { base.ejecutar("UPDATE archivos SET presente = 0 WHERE id = ?", it) }
             if (c.borrar.isNotEmpty()) letrasCambiaron()
@@ -489,7 +496,7 @@ fun armarBiblioteca(
     // El mismo archivo en los dos sitios: se queda el de MediaStore
     val claves = android.mapTo(HashSet()) { claveArchivo(it.nombre, it.tamano) }
     val propias = carpeta.filter { f ->
-        (if (f.arbol == ARBOL_PREDETERMINADO) !a.soloEstas else f.arbol in a.arboles) && claveArchivo(f.nombre, f.tamano) !in claves
+        f.musica && (if (f.arbol == ARBOL_PREDETERMINADO) !a.soloEstas else f.arbol in a.arboles) && claveArchivo(f.nombre, f.tamano) !in claves
     }.distinctBy { claveArchivo(it.nombre, it.tamano) }
     val canciones = unirConPropias(musica.map(aCancion), propias.map(aCancion))
     val libros = android.filter { it.audiolibro }.map(aCancion)

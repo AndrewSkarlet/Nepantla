@@ -304,6 +304,13 @@ pub fn abrir_para_analizar(fuente: Box<dyn MediaSource>, extension: &str) -> Res
     abrir_todo(fuente, extension, crate::dsd::OpcionesDsd { ligero: true, en_f32: true }, true)
 }
 
+/// Tiene video y ninguna pista de audio, ni siquiera de un códec que Core no lea (la portada animada de un
+/// disco, p. ej.): no es una canción, y tampoco está dañado
+pub fn es_video_sin_audio(formato: &dyn symphonia::core::formats::FormatReader) -> bool {
+    let hay = |t: TrackType| formato.tracks().iter().any(|p| p.track_type() == Some(t));
+    hay(TrackType::Video) && !hay(TrackType::Audio)
+}
+
 fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd, sumar: bool) -> Result<Abierto, ErrorMotor> {
     // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
     let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
@@ -329,6 +336,9 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
                 ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El contenedor está dañado o incompleto: {e}")),
             _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("{AUN_NO_COMPATIBLE}: contenedor no reconocido ({e})")),
         })?;
+    if es_video_sin_audio(&*formato) {
+        return Err(ErrorMotor::fatal("VIDEO_SIN_AUDIO", "Es un video sin audio"));
+    }
     let pistas_totales = formato.tracks().len();
     let elegida = formato
         .default_track(TrackType::Audio)

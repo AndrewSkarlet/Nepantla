@@ -219,7 +219,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             var leidos = 0
             val actuales = encontrados.map { e ->
                 val previa = porId[idArchivoPropio(e.uri)]
-                if (previa != null && previa.tamano == e.tamano && previa.modificado == e.modificadoMs) previa.copy(arbol = e.arbol, ruta = e.documento ?: previa.ruta)
+                if (previa != null && previa.tamano == e.tamano && previa.modificado == e.modificadoMs && !faltaVerSiTieneAudio(previa)) previa.copy(arbol = e.arbol, ruta = e.documento ?: previa.ruta)
                 else {
                     leidos++
                     filaPropia(e, CachesViejas.metadatos(e) ?: MotorNepantla.metadatos(app, Uri.parse(e.uri)))

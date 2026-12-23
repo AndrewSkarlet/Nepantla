@@ -92,6 +92,27 @@ fn lo_que_core_no_lee_no_esta_danado() {
     }
 }
 
+/// La portada animada de un disco (cover.mp4) no es una canción ni está dañada. Con audio, sí es una canción
+#[test]
+fn un_video_sin_audio_no_esta_danado() {
+    for n in ["video_sin_audio.mp4", "video_sin_audio.webm"] {
+        let ext = n.rsplit('.').next().unwrap();
+        let i = informe(archivo(n), ext);
+        assert_eq!((i.estado, i.motivo), (EstadoArchivo::NoCompatible, None), "{n}: {:?}", i.detalles);
+        assert!(crate::metadatos::leer(lector(archivo(n)), ext).sin_audio, "{n}");
+    }
+    let i = informe(archivo("video_con_audio.mp4"), "mp4");
+    assert_eq!((i.estado, i.motivo), (EstadoArchivo::Bien, None), "{:?}", i.detalles);
+    for (n, ext) in [("video_con_audio.mp4", "mp4"), ("aac_lc.m4a", "m4a"), ("opus_mkvmerge.webm", "webm"), ("flac10s.flac", "flac")] {
+        assert!(!crate::metadatos::leer(lector(archivo(n)), ext).sin_audio, "{n}");
+    }
+    // Un códec de audio que Core no lee sigue siendo audio; y de un video cortado antes de su índice no se sabe
+    let ac3 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/tono_ac3.mka")).unwrap();
+    assert!(!crate::metadatos::leer(lector(ac3), "mka").sin_audio);
+    let cortado = archivo("video_sin_audio.mp4")[..600].to_vec();
+    assert!(!crate::metadatos::leer(lector(cortado), "mp4").sin_audio);
+}
+
 /// Si falla el almacenamiento no se dice nada del archivo: se intenta otro día
 #[test]
 fn un_error_de_lectura_no_es_un_archivo_danado() {
