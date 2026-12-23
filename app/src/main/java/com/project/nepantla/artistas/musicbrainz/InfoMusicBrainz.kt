@@ -10,12 +10,14 @@ object InfoMusicBrainz {
         "choir" to "Coro", "character" to "Personaje", "other" to "Otro"
     )
 
-    fun texto(e: EntradaMB?, idioma: Locale = Locale("es")): String? {
+    fun texto(e: EntradaMB?, idioma: Locale = Locale.forLanguageTag("es")): String? {
         if (e == null || e.estado != EstadoMB.RESUELTO) return null
         val partes = ArrayList<String>(3)
         e.tipo?.let { t -> partes += TIPOS[t.lowercase()] ?: t }
         e.pais?.takeIf { it.length == 2 }?.let { codigo ->
-            Locale("", codigo.uppercase()).getDisplayCountry(idioma).takeIf { it.isNotBlank() }?.let { partes += it }
+            // Locale.Builder en lugar del constructor obsoleto; un código que no sea de letras no da país
+            runCatching { Locale.Builder().setRegion(codigo.uppercase()).build() }.getOrNull()
+                ?.getDisplayCountry(idioma)?.takeIf { it.isNotBlank() }?.let { partes += it }
         }
         e.inicio?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }?.let { partes += "desde $it" }
         return partes.takeIf { it.isNotEmpty() }?.joinToString(" · ")

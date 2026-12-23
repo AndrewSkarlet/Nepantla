@@ -107,7 +107,7 @@ import kotlin.math.sin
 // que casi nadie necesita (Motor y mezcla, Extensiones); Avanzado lo muestra todo.
 
 internal enum class SeccionAjustes(
-    val titulo: String, val subtitulo: String, @DrawableRes val icono: Int, val grupo: String?,
+    val titulo: String, val subtitulo: String, @param:DrawableRes val icono: Int, val grupo: String?,
     val soloAvanzado: Boolean = false, val padre: SeccionAjustes? = null
 ) {
     PERFIL("Perfil", "Tu nombre, foto y dispositivos", R.drawable.ic_artist, "Tú"),

@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import androidx.core.content.FileProvider
 import org.json.JSONArray
@@ -288,10 +289,18 @@ object UsoAndroid {
                 put("uso", nombreUso(a.usage))
                 put("uso_codigo", a.usage)
                 put("contenido", nombreContenido(a.contentType))
-                put("dispositivo_id", if (Build.VERSION.SDK_INT >= 30) c.audioDeviceInfo?.id ?: JSONObject.NULL else JSONObject.NULL)
+                put("dispositivo_id", dispositivoDe(c)?.id ?: JSONObject.NULL)
             }
         }
     }.getOrDefault(emptyList())
+
+    // Android 16 (API 36) reemplazó audioDeviceInfo por la lista audioDeviceInfos; antes de eso
+    // solo existe la forma vieja (desde API 30)
+    private fun dispositivoDe(c: AudioPlaybackConfiguration): AudioDeviceInfo? = when {
+        Build.VERSION.SDK_INT >= 36 -> c.audioDeviceInfos.firstOrNull()
+        Build.VERSION.SDK_INT >= 30 -> @Suppress("DEPRECATION") c.audioDeviceInfo
+        else -> null
+    }
 }
 
 fun nombreUso(u: Int): String = when (u) {
