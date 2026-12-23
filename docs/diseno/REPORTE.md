@@ -30,8 +30,8 @@ licencias completas, mandar un reporte, extensiones, AudioTrack y USB exclusivo.
 - El texto de Novedades lo escribí a partir de los commits: conviene leerlo antes de publicar.
 
 ## Correcciones de Andrew sobre el bloque C (hechas en la nube)
-- **Video que se congelaba al poner una canción**: solo se manda un cuadro cuando la vista ya tomó el anterior, y si Android quita el
-  decodificador se vuelve a abrir. Es la causa más probable, no se reprodujo: falta verlo en un teléfono.
+- **Video de la portada: SIGUE SIN FUNCIONAR** en el teléfono de Andrew (APK de `43b5d77`). El cambio de `a9060aa` se hizo sin poder reproducir el
+  fallo; ver «Pendiente: el video» abajo.
 - **Línea clara arriba con video**: la portada de abajo ya no se dibuja cuando el video la tapa, el video sobra 1 % por lado, el reproductor
   baja en pixeles enteros y el relleno de la lista del Álbum empieza en la última pista. Falta verlo en un teléfono.
 - **Álbum**: el velo de abajo empieza más tarde (60 % en vez de 45 %) y el de arriba es más corto.
@@ -46,6 +46,16 @@ licencias completas, mandar un reporte, extensiones, AudioTrack y USB exclusivo.
 - «Aplicar automáticamente con» una salida: Próximamente.
 - Se quitaron las dos pantallas temporales, con sus «perfiles de prueba»; en Importar hay un ejemplo.
 - Probado en la PC con Core de verdad (curva, preamp y arrastrar una banda). Falta oírlo en un teléfono.
+
+## Pendiente: el video (`VideoPortada.kt`), con el teléfono por adb
+1. Precisar el fallo: si no arranca nunca o si se detiene al poner una canción, y si pasa en el Álbum, en el Reproductor o en los dos.
+2. `adb logcat -s NepantlaVideo`: dice «No se pudo abrir» o «Se detuvo», con la causa. Si no sale nada, el decodificador no falló y el problema está en
+   mandar los cuadros o en dibujarlos.
+3. Comparar con `501fe5d` (antes del cambio). Si ahí sí arrancaba, lo rompió `a9060aa`. Sospechoso: el siguiente cuadro espera a
+   `onSurfaceTextureUpdated`; si ese aviso no llega, tras un segundo se manda uno más y ya no sigue (`insistio`).
+4. Si el fallo es el de antes: revisar el cambio de salida entre Álbum y Reproductor (`cambiarSalida`), y si al poner una canción cambia
+   `rememberVideoPortada`.
+5. Descartar lo simple: «Animaciones» encendidas (en la app y en Android) y el permiso de videos en Apariencia.
 
 ## Lo que no se comprobó
 - Los estados «En vivo» y «No se pudo conectar» de la radio, y «Controlando …»: no hay función que los provoque.
