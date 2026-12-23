@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.layout.Layout
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -10,8 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -63,12 +63,43 @@ fun IconoEnContenedor(@DrawableRes icono: Int, modifier: Modifier = Modifier, re
 
 data class Opcion(val texto: String, val disponible: Boolean = true)
 
+// Cuántas caben en cada fila, sin cortar ninguna: el tamaño de cada fila
+fun repartirEnFilas(anchos: List<Int>, disponible: Int, espacio: Int): List<Int> {
+    val filas = ArrayList<Int>()
+    var usado = 0
+    anchos.forEach { a ->
+        if (filas.isEmpty() || usado + espacio + a > disponible) { filas += 1; usado = a } else { filas[filas.lastIndex]++; usado += espacio + a }
+    }
+    return filas
+}
+
+// Cada pieza, al menos de su ancho; lo que sobra de la fila se reparte por igual (FlowRow con peso cortaba los textos)
+@Composable
+private fun FilasQueLlenan(espacio: Dp, contenido: @Composable () -> Unit) = Layout(contenido, Modifier.fillMaxWidth()) { piezas, limites ->
+    val ancho = limites.maxWidth
+    val hueco = espacio.roundToPx()
+    val anchos = piezas.map { it.maxIntrinsicWidth(Constraints.Infinity).coerceAtMost(ancho) }
+    val filas = repartirEnFilas(anchos, ancho, hueco)
+    var i = 0
+    val puestas = filas.map { n ->
+        val sobra = (ancho - anchos.subList(i, i + n).sum() - hueco * (n - 1)).coerceAtLeast(0) / n
+        List(n) { k -> piezas[i + k].measure(Constraints.fixedWidth(anchos[i + k] + sobra)) }.also { i += n }
+    }
+    layout(ancho, puestas.sumOf { f -> f.maxOf { it.height } } + hueco * (puestas.size - 1).coerceAtLeast(0)) {
+        var y = 0
+        puestas.forEach { f ->
+            var x = 0
+            f.forEach { it.placeRelative(x, y); x += it.width + hueco }
+            y += f.maxOf { it.height } + hueco
+        }
+    }
+}
+
 // Varias opciones que no caben en una fila (con pocas, GrupoConectado). Las que aún no existen se ven, atenuadas
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GrupoOpciones(opciones: List<Opcion>, seleccion: Int, habilitado: Boolean = true, onSeleccion: (Int) -> Unit) {
     val c = MaterialTheme.colorScheme
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+    FilasQueLlenan(6.dp) {
         opciones.forEachIndexed { i, o ->
             val elegida = i == seleccion
             val esquina by animateDpAsState(if (elegida) 24.dp else 12.dp, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow), label = "esquina$i")
@@ -76,7 +107,7 @@ fun GrupoOpciones(opciones: List<Opcion>, seleccion: Int, habilitado: Boolean = 
             val forma = RoundedCornerShape(esquina)
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.weight(1f).height(48.dp).alpha(if (o.disponible && habilitado) 1f else 0.5f)
+                modifier = Modifier.height(48.dp).alpha(if (o.disponible && habilitado) 1f else 0.5f)
                     .then(if (o.disponible && habilitado) Modifier.presionable(onClick = { onSeleccion(i) }, forma = forma) else Modifier)
                     .background(fondo, forma).semantics { selected = elegida; role = Role.RadioButton }.padding(horizontal = 14.dp)
             ) {
