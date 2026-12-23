@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Nepantla" parent="android:Theme.Material.Light.NoActionBar" />
+    <!-- El fondo de la ventana es lo que se ve al abrir, antes de que la app pinte: del mismo tono que la app -->
+    <color name="fondo_al_abrir">#FFF6F5F8</color>
+
+    <style name="Theme.Nepantla" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/fondo_al_abrir</item>
+    </style>
+
+    <!-- Con «Negro AMOLED» (PreferenciasVisuales): solo cambia de noche -->
+    <style name="Theme.Nepantla.Negro" />
 </resources>

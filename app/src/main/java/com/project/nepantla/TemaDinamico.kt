@@ -58,6 +58,11 @@ object PreferenciasVisuales {
     var estilo by mutableStateOf(EstiloColor.CLASICO)
         private set
     var duracionTransicionMs = 450
+    var tema by mutableStateOf(ModoTema.AUTOMATICO)
+        private set
+    // Solo cambia algo con el tema oscuro
+    var amoled by mutableStateOf(false)
+        private set
 
     private var prefs: SharedPreferences? = null
 
@@ -68,6 +73,18 @@ object PreferenciasVisuales {
         p.getString("estiloColor", null)
             ?.let { nombre -> EstiloColor.entries.firstOrNull { it.name == nombre } }
             ?.let { estilo = it }
+        tema = ModoTema.entries.firstOrNull { it.name == p.getString("tema", null) } ?: ModoTema.AUTOMATICO
+        amoled = p.getBoolean("negro_amoled", false)
+    }
+
+    fun cambiarTema(nuevo: ModoTema) {
+        tema = nuevo
+        prefs?.edit()?.putString("tema", nuevo.name)?.apply()
+    }
+
+    fun cambiarAmoled(si: Boolean) {
+        amoled = si
+        prefs?.edit()?.putBoolean("negro_amoled", si)?.apply()
     }
 
     fun cambiarEstilo(nuevo: EstiloColor) {
@@ -108,9 +125,11 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
     // El tema cambia UNA sola vez por canción (animar los colores del tema cuadro por
     // cuadro reconstruía toda la app y la trababa).
     // Botones con el color de la portada y la portada borrosa de fondo (el único modo)
-    val esquema = remember(semilla, base, estilo) {
+    val negro = oscuro && PreferenciasVisuales.amoled
+    val esquema = remember(semilla, base, estilo, negro) {
         val s = semilla
-        if (s == null) base else superficiesTranslucidas(soloAcentos(s, base, oscuro))
+        // Con negro AMOLED no hay portada detrás: las superficies van sólidas
+        if (s == null) base else soloAcentos(s, base, oscuro).let { if (negro) negroPuro(it) else superficiesTranslucidas(it) }
     }
 
     val fondoBase = base.background
@@ -139,6 +158,10 @@ val LocalFondoBase = compositionLocalOf<Color?> { null }
 // Portada actual muy borrosa y oscurecida, con fundido al cambiar de canción
 @Composable
 internal fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean) {
+    if (oscuro && PreferenciasVisuales.amoled) {
+        Box(Modifier.fillMaxSize().background(Color.Black))
+        return
+    }
     val context = LocalContext.current
     // Se conserva la portada anterior hasta que cargue la nueva (evita parpadeos)
     var portada by remember { mutableStateOf<ImageBitmap?>(null) }
@@ -285,7 +308,10 @@ private fun superficiesTranslucidas(e: ColorScheme): ColorScheme = e.copy(
 )
 
 // Construye un esquema completo a partir de un solo color
-fun esquemaDesdeSemilla(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme {
+fun esquemaDesdeSemilla(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme =
+    conNegro(esquemaDeColor(semilla, base, oscuro), oscuro, PreferenciasVisuales.amoled)
+
+private fun esquemaDeColor(semilla: Color, base: ColorScheme, oscuro: Boolean): ColorScheme {
     val estilo = PreferenciasVisuales.estilo
     if (estilo != EstiloColor.CLASICO) return esquemaHct(semilla, base, oscuro, estilo)
     val hsl = hslDe(semilla)

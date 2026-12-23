@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <color name="fondo_al_abrir">#FF111114</color>
+
+    <style name="Theme.Nepantla" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fondo_al_abrir</item>
+    </style>
+
+    <style name="Theme.Nepantla.Negro">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>

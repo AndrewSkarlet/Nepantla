@@ -459,7 +459,18 @@ private fun AjustesApariencia() {
                 AjustesAudio.portadaLigera
             ) { AjustesAudio.cambiarPortadaLigera(it) }
         }
-        fila("tema") { FilaAjuste("Tema", "Material You Expressive") }
+        fila("tema") {
+            FilaControl("Tema") {
+                GrupoConectado(
+                    fondoSinElegir = colorSobreTarjeta(), opciones = ModoTema.entries.map { it.titulo }, seleccion = PreferenciasVisuales.tema.ordinal,
+                    onSeleccion = { PreferenciasVisuales.cambiarTema(ModoTema.entries[it]) }
+                )
+            }
+        }
+        // De día no cambia nada
+        if (PreferenciasVisuales.tema != ModoTema.DIA) fila("negro") {
+            FilaInterruptor("Negro AMOLED", "Fondo negro puro. Ahorra batería en pantallas OLED", PreferenciasVisuales.amoled) { PreferenciasVisuales.cambiarAmoled(it) }
+        }
     }
     if (eligiendoEstilo) {
         Solapa(onCerrar = { eligiendoEstilo = false }, completa = true) {

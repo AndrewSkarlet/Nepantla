@@ -145,7 +145,7 @@ fun PantallaReproductor(
     val semillaPortada = rememberSemillaPortada(idPortada)
     val semilla = if (marcador != null) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
-    val esquema = remember(semilla, primarioTema, temaOscuro) {
+    val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled) {
         esquemaDesdeSemilla(
             semilla ?: primarioTema,
             if (temaOscuro) darkColorScheme() else lightColorScheme(),
@@ -171,8 +171,10 @@ fun PantallaReproductor(
     // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
     // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
     // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
+    val negro = temaOscuro && PreferenciasVisuales.amoled
     val fondoInferior = when {
         !temaOscuro -> superficieClara
+        negro -> Color.Black
         AjustesAudio.portadaLigera -> lerp(semilla ?: primarioTema, Color.Black, 0.72f)
         // Base oscura + velo inferior (0.65) del modo normal
         else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
@@ -237,7 +239,7 @@ fun PantallaReproductor(
                 val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
                     value = idPortada?.let { tonosDePortada(context, it) }
                 }
-                val fondoReproductor = if (temaOscuro) {
+                val fondoReproductor = if (negro) Color.Black else if (temaOscuro) {
                     lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
                 } else superficieClara
                 // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
@@ -264,10 +266,10 @@ fun PantallaReproductor(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
+                        .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
+                if (!negro) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
                 Box(
                     Modifier
                         .fillMaxSize()

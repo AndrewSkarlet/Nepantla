@@ -104,10 +104,11 @@ fun PantallaArtista(
     val base = MaterialTheme.colorScheme
     val oscuro = base.onSurface.luminance() > 0.5f
     val semilla = rememberSemillaPortada(imagen.idCancion)
-    val esquema = remember(semilla, base, oscuro) { semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base }
-    val fondo = remember(semilla, oscuro) {
+    val esquema = remember(semilla, base, oscuro, PreferenciasVisuales.amoled) { semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base }
+    val negro = oscuro && PreferenciasVisuales.amoled
+    val fondo = remember(semilla, oscuro, negro) {
         val tinte = semilla ?: base.primary
-        if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
+        if (negro) Color.Black else if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
     }
     val colorArriba = lerp(semilla ?: fondo, Color.Black, 0.28f)
     val iconosClaros = colorArriba.luminance() <= 0.5f

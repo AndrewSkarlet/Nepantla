@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.SystemBarStyle
 import android.content.ComponentName
 import android.os.Bundle
@@ -106,7 +107,10 @@ class MainActivity : ComponentActivity() {
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Antes de pintar nada: el tema elegido (día, noche, negro)
+        PreferenciasVisuales.iniciar(this)
         super.onCreate(savedInstanceState)
+        prepararVentana(this)
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
         AjustesArtistas.iniciar(this)
@@ -125,6 +129,7 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
         setContent {
+            LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled) { prepararVentana(this@MainActivity) }
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
             }
