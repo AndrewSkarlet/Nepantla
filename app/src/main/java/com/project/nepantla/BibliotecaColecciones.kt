@@ -111,52 +111,6 @@ import androidx.compose.ui.unit.dp
 
 // ---------- Burbujas y botones ----------
 
-@Composable
-fun BurbujaColeccion(
-    titulo: String,
-    detalle: String,
-    @DrawableRes icono: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colores = MaterialTheme.colorScheme
-    Surface(
-        color = colores.secondaryContainer,
-        shape = CircleShape,
-        modifier = modifier
-            .height(56.dp)
-            .presionable(onClick = onClick, forma = CircleShape)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp)
-        ) {
-            Surface(color = colores.secondary, shape = CircleShape, modifier = Modifier.size(40.dp)) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painterResource(icono),
-                        contentDescription = null,
-                        tint = colores.onSecondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-            Spacer(Modifier.width(10.dp))
-            Column {
-                // Tres burbujas en una fila: una sola línea, con puntos suspensivos si no cabe
-                Text(titulo, fontWeight = FontWeight.SemiBold, color = colores.onSecondaryContainer,
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(
-                    detalle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colores.onSecondaryContainer.copy(alpha = 0.75f),
-                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-}
-
 // Si onAtras es null no hay botón de atrás y el título sale grande, como
 // encabezado principal de una pestaña (por ejemplo, Playlist).
 @Composable

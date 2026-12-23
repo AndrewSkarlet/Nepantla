@@ -101,7 +101,6 @@ import androidx.graphics.shapes.star
 import androidx.graphics.shapes.toPath
 import kotlinx.coroutines.launch
 import java.util.Calendar
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -262,9 +261,6 @@ val FormasExpresivas: List<Shape> by lazy {
 
 // Forma de las imágenes de artista en toda la app: galleta de 9 lados
 val FormaArtista: Shape get() = FormasExpresivas[0]
-
-fun formaParaTexto(texto: String): Shape =
-    FormasExpresivas[abs(texto.hashCode()) % FormasExpresivas.size]
 
 // "Apachurrón" Expressive: al presionar, el elemento se encoge con resorte
 // y regresa con un pequeño rebote. Conserva el efecto de onda (ripple).

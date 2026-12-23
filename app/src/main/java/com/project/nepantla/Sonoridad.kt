@@ -331,5 +331,4 @@ object Sonoridad {
         }
     }
 
-    fun analizadas(): Int = medidas.size
 }
