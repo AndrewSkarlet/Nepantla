@@ -191,6 +191,18 @@ pub struct Abierto {
 }
 
 impl Abierto {
+    /// Al terminar de decodificar todo (abrir_para_analizar): ¿es el audio que se guardó? None = el archivo no
+    /// trae su suma (solo FLAC la tiene), o no es de este audio (recortado sin recodificar)
+    pub fn suma_coincide(&mut self) -> Option<bool> {
+        if self.origen != 0 || self.info.duracion_frames != Some(self.posicion) {
+            return None;
+        }
+        match &mut self.lector {
+            Lector::Symphonia { decodificador, .. } => decodificador.finalize().verify_ok,
+            Lector::Propio(_) => None,
+        }
+    }
+
     /// Cuántos frames va a entregar la pista, si el archivo lo dice de verdad. None = no lo dice o solo
     /// es una estimación (MP3 sin Xing): no se sabe cuándo termina hasta llegar
     pub fn frames_totales(&self) -> Option<u64> {
@@ -282,7 +294,17 @@ pub fn abrir(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, E
 }
 
 /// `abrir` con los ajustes de la conversión DSD (0.20.0; solo cuentan si el archivo es DSF o DFF)
-pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd) -> Result<Abierto, ErrorMotor> {
+pub fn abrir_con(fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd) -> Result<Abierto, ErrorMotor> {
+    abrir_todo(fuente, extension, dsd, false)
+}
+
+/// Para el análisis de la biblioteca (0.28.0): suma el MD5 de lo que decodifica (ver `suma_coincide`) y usa
+/// la conversión DSD más ligera, que mide lo mismo (0.005 LUFS)
+pub fn abrir_para_analizar(fuente: Box<dyn MediaSource>, extension: &str) -> Result<Abierto, ErrorMotor> {
+    abrir_todo(fuente, extension, crate::dsd::OpcionesDsd { ligero: true, en_f32: true }, true)
+}
+
+fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd, sumar: bool) -> Result<Abierto, ErrorMotor> {
     // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
     let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
@@ -326,7 +348,7 @@ pub fn abrir_con(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::
             let nombre = nombre_codec_sin_decodificador(p.codec);
             return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: {nombre}")));
         }
-        Some(_) => registro_codecs.make_audio_decoder(&sin_retardo_opus(&p), &AudioDecoderOptions::default()).map_err(|e| match e {
+        Some(_) => registro_codecs.make_audio_decoder(&sin_retardo_opus(&p), &AudioDecoderOptions::default().verify(sumar)).map_err(|e| match e {
             // HE-AAC con señalización explícita (la configuración declara SBR o PS)
             ErrorSym::Unsupported(_) if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC =>
                 ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{}: {} ({e})", AUN_NO_COMPATIBLE, nombre_aac(p.extra_data.as_deref()))),

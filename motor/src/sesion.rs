@@ -3725,6 +3725,31 @@ mod pruebas {
         assert_eq!(s.objetivo_bufer_frames(48_000), 48_000);
     }
 
+    /// 0.28.0: cuándo se espera el análisis de la biblioteca
+    #[test]
+    fn el_analisis_le_deja_la_cpu_a_lo_que_suena() {
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.metricas.capacidad_frames.store(48_000, Relaxed);
+        s.metricas.actualizar_ocupacion(40_000);
+        s.estado.store(EstadoPipeline::Reproduciendo as u8, Relaxed);
+        assert!(!s.necesita_la_cpu(), "un FLAC con el búfer lleno deja trabajar");
+        s.metricas.actualizar_ocupacion(20_000);
+        assert!(s.necesita_la_cpu(), "búfer por debajo de la mitad");
+        s.compartido.pausa.store(true, Relaxed);
+        assert!(!s.necesita_la_cpu(), "en pausa no suena nada");
+        s.compartido.pausa.store(false, Relaxed);
+        s.metricas.actualizar_ocupacion(40_000);
+        *s.siguiente.lock().unwrap() = Siguiente::Preparando { token: 2 };
+        assert!(s.necesita_la_cpu(), "se abre la siguiente");
+        *s.siguiente.lock().unwrap() = Siguiente::Ninguna;
+        *s.en_cruce.lock().unwrap() = true;
+        assert!(s.necesita_la_cpu(), "crossfade");
+        *s.en_cruce.lock().unwrap() = false;
+        assert!(!s.necesita_la_cpu());
+        s.con_datos(|d| d.origen = Some(crate::pruebas_formatos::abrir("ape16.ape").info));
+        assert!(s.necesita_la_cpu(), "APE");
+    }
+
     #[test]
     fn foto_e_informe_son_json() {
         let s = Sesion::nueva(Backend::AAudio, Remuestreador::RubatoFft);
@@ -3774,6 +3799,19 @@ impl Sesion {
         self.con_datos(|d| d.origen.as_ref().and_then(|o| o.codec.clone()))
             .flatten()
             .is_some_and(|c| c == "DSD" || c.contains("Monkey"))
+    }
+
+    /// ¿Hay que dejarle la CPU? (0.28.0: el análisis de la biblioteca se espera). Mientras suena algo pesado,
+    /// mientras se abre la siguiente, durante un crossfade (se decodifican dos) y si el búfer va por la mitad
+    pub fn necesita_la_cpu(&self) -> bool {
+        if !self.deberia_avanzar() {
+            return false;
+        }
+        let preparando = self.siguiente.lock().is_ok_and(|g| matches!(&*g, Siguiente::Preparando { .. }));
+        let en_cruce = self.en_cruce.lock().is_ok_and(|e| *e);
+        let capacidad = self.metricas.capacidad_frames.load(Relaxed) as usize;
+        let escaso = (self.metricas.ocupacion_frames.load(Relaxed) as usize) < self.objetivo_bufer_frames(capacidad.max(1)) / 2;
+        self.es_pesada() || preparando || en_cruce || escaso
     }
 
     /// ¿Debe estar avanzando? (no en pausa ni terminada)

@@ -158,6 +158,16 @@ object MotorNepantla {
     fun analizarSonoridad(fd: Int, extension: String): JSONObject? =
         if (!disponible) null else runCatching { JSONObject(nativeAnalizarSonoridad(fd, extension)) }.getOrNull()
 
+    // 0.28.0: decodifica el archivo completo y lo mide todo de una vez (analisis::InformeArchivo). {"error": …}
+    // = no se supo nada del archivo. null = Android no lo abrió. Tarda segundos: en un hilo de fondo
+    fun analizarArchivo(context: Context, uri: android.net.Uri): JSONObject? = if (!disponible) null else runCatching {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return null
+        JSONObject(nativeAnalizarArchivo(descriptor.detachFd(), extensionDeUri(context, uri)))
+    }.getOrNull()
+
+    // Solo el de la biblioteca (vuelve con ANALISIS_CANCELADO); el de ReplayGain sigue
+    fun cancelarAnalisisBiblioteca() { if (disponible) runCatching { nativeCancelarAnalisisBiblioteca() } }
+
     fun extensionDeArchivo(context: Context, uri: android.net.Uri): String = extensionDeUri(context, uri)
 
     private fun extensionDeUri(context: Context, uri: android.net.Uri): String {
@@ -313,6 +323,8 @@ object MotorNepantla {
     @Keep private external fun nativeReproducir(fd: Int, extension: String, remuestreo: String, salida: String, ganancia: String, token: Long, fundidoEntrada: Boolean): String
     @Keep private external fun nativeCerrarParaReabrir(sesion: Long): String
     @Keep private external fun nativeAnalizarSonoridad(fd: Int, extension: String): String
+    @Keep private external fun nativeAnalizarArchivo(fd: Int, extension: String): String
+    @Keep private external fun nativeCancelarAnalisisBiblioteca()
     @Keep private external fun nativeFormatosSoportados(): String
     @Keep private external fun nativeFijarPlan(sesion: Long, salida: String): Boolean
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
