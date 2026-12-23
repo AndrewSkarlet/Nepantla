@@ -6,7 +6,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import android.content.ContentUris
 import android.os.SystemClock
-import android.provider.MediaStore
 import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -44,7 +43,7 @@ import java.util.Locale
 // ---------- Panel «Diagnóstico de reproducción» ----------
 //
 // Se abre al tocar la etiqueta de formato. Muestra lo que informa el motor activo
-// (Nepantla Core) y permite grabar una sesión.
+// (Nepantla Core) y, si se activó en Nepantla Depuración, permite grabar una sesión.
 // Mientras está abierto se actualiza una vez por segundo; cerrado, no consulta nada.
 
 private val RojoGrabar = Color(0xFFD32F2F)
@@ -52,7 +51,7 @@ private const val NO_DISPONIBLE = "No disponible"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
+fun HojaDiagnostico(onCerrar: () -> Unit) {
     val context = LocalContext.current
     var verHistorial by remember { mutableStateOf(false) }
     // Se actualiza cada segundo mientras la app está a la vista (la grabación del
@@ -72,20 +71,6 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
             runCatching { DetectorSalida.detectar(context) }
         }
     }
-    // Nombre del archivo (sin carpeta): solo para mostrarlo aquí
-    val nombreArchivo by produceState<String?>(initialValue = null, cancion?.id) {
-        value = cancion?.let { c ->
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.query(
-                        c.uri,
-                        arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null
-                    )?.use { if (it.moveToFirst()) it.getString(0) else null }
-                }.getOrNull()
-            }
-        }
-    }
-
     Solapa(onCerrar) {
         Column(
             Modifier
@@ -94,30 +79,20 @@ fun HojaDiagnostico(cancion: Cancion?, onCerrar: () -> Unit) {
                 .padding(bottom = 12.dp)
         ) {
             TituloHoja("Diagnóstico de reproducción")
-            val motor = instantanea?.optString("motor_activo")
-            ChipMotor(motor)
-            Spacer(Modifier.height(12.dp))
-            TarjetaGrabacion(onHistorial = { verHistorial = true })
-            Spacer(Modifier.height(16.dp))
+            // Grabar se activa en Ajustes › Nepantla Depuración
+            if (Depuracion.grabacion) {
+                TarjetaGrabacion(onHistorial = { verHistorial = true })
+                Spacer(Modifier.height(16.dp))
+            }
 
             val i = instantanea
             if (i == null) {
                 Text("Leyendo…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
-                val archivo = i.optJSONObject("archivo")
                 val dec = i.optJSONObject("decodificador")
                 val mot = i.optJSONObject("motor")
                 val rem = i.optJSONObject("remuestreador")
                 val sal = i.optJSONObject("salida")
-                BloqueDiagnostico("Archivo de origen", listOf(
-                    "Nombre" to (nombreArchivo ?: NO_DISPONIBLE),
-                    "Contenedor" to texto(archivo, "contenedor"),
-                    "Códec" to texto(archivo, "codec"),
-                    "Frecuencia" to hz(archivo, "frecuencia_hz"),
-                    "Bits" to texto(archivo, "bits", " bits"),
-                    "Canales" to texto(archivo, "canales"),
-                    "Duración" to duracion(archivo, "duracion_ms")
-                ))
                 BloqueDiagnostico("Decodificador", listOf(
                     "Nombre" to texto(dec, "nombre"),
                     "Versión" to texto(dec, "version"),
@@ -210,25 +185,6 @@ internal fun textoUltimaTransicion(tr: JSONObject?): String? = when (tr?.textoON
     "CROSSFADE" -> "Crossfade" + (tr.largoONulo("ultima_crossfade_ms")
         ?.let { ms -> " de " + java.math.BigDecimal(ms).movePointLeft(3).setScale(1, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + " s" } ?: "")
     else -> "Salida reabierta" + (tr.largoONulo("ultima_corte_ms")?.let { " (corte ≈ $it ms)" } ?: "")
-}
-
-@Composable
-private fun ChipMotor(motor: String?) {
-    val nombre = when (motor) {
-        InstantaneaAudio.MOTOR_NEPANTLA -> "Nepantla Core"
-        InstantaneaAudio.MOTOR_EXOPLAYER -> "ExoPlayer"
-        else -> "…"
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer)
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-    ) {
-        Text("Motor activo: ", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer)
-        Text(nombre, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-    }
 }
 
 @Composable
@@ -343,9 +299,6 @@ private fun siNo(o: JSONObject?, clave: String): String =
 
 private fun hz(o: JSONObject?, clave: String): String =
     o?.largoONulo(clave)?.takeIf { it > 0 }?.let { "${textoKhz(it.toInt())} ($it Hz)" } ?: NO_DISPONIBLE
-
-private fun duracion(o: JSONObject?, clave: String): String =
-    o?.largoONulo(clave)?.let { ms -> val s = ms / 1000; "%d:%02d".format(s / 60, s % 60) } ?: NO_DISPONIBLE
 
 private fun latencia(o: JSONObject?): String =
     o?.decimalONulo("latencia_estimada_ms")?.let { String.format(Locale.US, "≈ %.1f ms", it) } ?: NO_DISPONIBLE

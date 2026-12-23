@@ -518,7 +518,7 @@ fun PantallaReproductor(
                     )
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         info?.let {
-                            PildoraFormato(AjustesAudio.textoPildora(it), grabando = DiagnosticoReproduccion.grabando) {
+                            PildoraFormato(AjustesAudio.textoPildora(it), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
                                 diagnosticoAbierto = true
                             }
                         }
@@ -620,10 +620,7 @@ fun PantallaReproductor(
         HojaSalidaAudio(onCerrar = { salidaAbierta = false })
     }
     if (diagnosticoAbierto) {
-        HojaDiagnostico(
-            cancion = cancionActual,
-            onCerrar = { diagnosticoAbierto = false }
-        )
+        HojaDiagnostico(onCerrar = { diagnosticoAbierto = false })
     }
     if (ecualizadorAbierto) PantallaEqPrueba(onCerrar = { ecualizadorAbierto = false })
     if (menuAbierto) {
