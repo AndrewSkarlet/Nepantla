@@ -32,12 +32,16 @@ object ReglasAudiolibro {
         "grabacion", "grabadora"
     )
 
+    // Compiladas una vez: en Android compilar una cuesta mucho más que usarla, y se usan por cada carpeta
+    private val MARCAS = Regex("\\p{M}+")
+    private val SEPARADORES = Regex("[\\s_\\-.]+")
+
     // Sin mayúsculas ni acentos, guiones como espacios y cada palabra en singular
     fun clave(texto: String): String =
         Normalizer.normalize(texto, Normalizer.Form.NFD)
-            .replace(Regex("\\p{M}+"), "")
+            .replace(MARCAS, "")
             .lowercase()
-            .split(Regex("[\\s_\\-.]+"))
+            .split(SEPARADORES)
             .filter { it.isNotEmpty() }
             .joinToString(" ") { singular(it) }
 
@@ -50,10 +54,11 @@ object ReglasAudiolibro {
         else -> palabra
     }
 
-    private fun generos(texto: String?): List<String> =
-        texto?.split(';', ',', '/')?.map { clave(it) }?.filter { it.isNotEmpty() } ?: emptyList()
-
-    fun esAutomatico(ruta: String?, genero: String?, duracionMs: Long, marcadoPorAndroid: Boolean): Boolean {
+    // `clave`: para una biblioteca entera, una que recuerde lo ya calculado (las carpetas se repiten)
+    fun esAutomatico(
+        ruta: String?, genero: String?, duracionMs: Long, marcadoPorAndroid: Boolean, clave: (String) -> String = ::clave
+    ): Boolean {
+        fun generos(texto: String?): List<String> = texto?.split(';', ',', '/')?.map { clave(it) }?.filter { it.isNotEmpty() } ?: emptyList()
         val partes = ruta?.split('/', ':')?.filter { it.isNotEmpty() } ?: emptyList()
         val carpetas = partes.dropLast(1).map { clave(it) }
         if (carpetas.any { it in GRABACIONES }) return false
@@ -80,12 +85,14 @@ fun separarAudiolibros(
     val idsDeAndroid = deAndroid.mapTo(HashSet()) { it.id }
     val presentes = canciones.mapTo(HashSet()) { it.id }
     val todas = canciones + deAndroid.filter { it.id !in presentes }
+    val claves = HashMap<String, String>()
+    val clave = { t: String -> claves.getOrPut(t) { ReglasAudiolibro.clave(t) } }
     val (libros, musica) = todas.partition { c ->
         when (c.id) {
             in marcados -> true
             in quitados -> false
             else -> ReglasAudiolibro.esAutomatico(
-                archivos[c.id]?.ruta, archivos[c.id]?.genero, c.duracionMs, c.id in idsDeAndroid
+                archivos[c.id]?.ruta, archivos[c.id]?.genero, c.duracionMs, c.id in idsDeAndroid, clave
             )
         }
     }
