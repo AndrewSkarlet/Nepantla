@@ -64,9 +64,9 @@ fun TituloSeccion(titulo: String) = Text(
 
 // Las filas, sin título: se separan de lo de arriba y lo de abajo igual que una tarjeta
 @Composable
-fun GrupoDeFilas(arriba: Dp = MARGEN_DE_BLOQUE, contenido: FilasDeSeccion.() -> Unit) {
+fun GrupoDeFilas(arriba: Dp = MARGEN_DE_BLOQUE, lados: Dp = 16.dp, contenido: FilasDeSeccion.() -> Unit) {
     val filas = FilasDeSeccion().apply(contenido).filas
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = arriba, bottom = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.padding(start = lados, end = lados, top = arriba, bottom = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         filas.forEachIndexed { i, (clave, fila) ->
             key(clave) {
                 Column(

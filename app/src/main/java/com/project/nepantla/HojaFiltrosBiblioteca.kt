@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -144,123 +145,91 @@ private fun PestanaAvanzado(
     onElegirArtista: () -> Unit
 ) {
     fun <T> alternar(conjunto: Set<T>, x: T) = if (x in conjunto) conjunto - x else conjunto + x
+    val context = androidx.compose.ui.platform.LocalContext.current
 
-    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Grupo("Origen") {
-            val context = androidx.compose.ui.platform.LocalContext.current
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FiltroOrigen.entries.forEach { o ->
-                    FilterChip(selected = f.origen == o, label = { Text(o.titulo) }, onClick = {
-                        // Sin teléfonos que conectar, la biblioteca se quedaría vacía
-                        if (o == FiltroOrigen.COMPARTIDAS && !Telefonos.conexion.estado.value.disponible) avisarProximamente(context)
-                        else onFiltros(f.copy(origen = if (f.origen == o) null else o))
-                    })
-                }
+    // Como las páginas de Ajustes con muchas opciones: una tarjeta por filtro, opciones que llenan la fila y los
+    // interruptores en filas que se tocan enteras. Mismo orden de siempre. Sin márgenes a los lados: la hoja ya los pone
+    Column {
+        TarjetaFuncion("Origen", lados = 0.dp) {
+            val origenes = FiltroOrigen.entries
+            GrupoOpciones(origenes.map { Opcion(it.titulo) }, origenes.indexOf(f.origen)) { i ->
+                val o = origenes[i]
+                // Sin teléfonos que conectar, la biblioteca se quedaría vacía
+                if (o == FiltroOrigen.COMPARTIDAS && !Telefonos.conexion.estado.value.disponible) avisarProximamente(context)
+                else onFiltros(f.copy(origen = if (f.origen == o) null else o))
             }
         }
-        Grupo("Tipo") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TipoAlbum.entries.forEach { t ->
-                    FilterChip(selected = t in f.tipos, onClick = { onFiltros(f.copy(tipos = alternar(f.tipos, t))) }, label = { Text(t.titulo) })
-                }
+        TarjetaFuncion("Tipo", lados = 0.dp) {
+            val tipos = TipoAlbum.entries
+            GrupoOpcionesVarias(tipos.map { Opcion(it.titulo) }, tipos.indices.filterTo(HashSet()) { tipos[it] in f.tipos }) {
+                onFiltros(f.copy(tipos = alternar(f.tipos, tipos[it])))
             }
         }
-        Grupo("Artista") {
+        TarjetaFuncion("Artista", lados = 0.dp) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onElegirArtista) { Text(f.artistaNombre ?: "Todos") }
-                if (f.artistaId != null) TextButton(onClick = { onFiltros(f.copy(artistaId = null, artistaNombre = null)) }) { Text("Quitar") }
+                BotonTonal(f.artistaNombre ?: "Todos", Modifier.weight(1f), onClick = onElegirArtista)
+                if (f.artistaId != null) TextButton(onClick = { onFiltros(f.copy(artistaId = null, artistaNombre = null)) }) { Text("Quitar", fontWeight = FontWeight.Bold) }
             }
         }
-        Grupo("Género") {
-            if (generos.isEmpty()) {
-                Text("Tus archivos no traen género en sus etiquetas.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    generos.take(40).forEach { (g, n) ->
-                        val elegido = f.generos.any { it.equals(g, true) }
-                        FilterChip(
-                            selected = elegido,
-                            onClick = { onFiltros(f.copy(generos = if (elegido) f.generos.filterNot { it.equals(g, true) }.toSet() else f.generos + g)) },
-                            label = { Text("$g · $n") }
-                        )
-                    }
+        TarjetaFuncion("Género", if (generos.isEmpty()) "Tus archivos no traen género en sus etiquetas." else null, lados = 0.dp) {
+            if (generos.isNotEmpty()) {
+                val lista = generos.take(40)
+                GrupoOpcionesVarias(
+                    lista.map { (g, n) -> Opcion("$g · $n") },
+                    lista.indices.filterTo(HashSet()) { i -> f.generos.any { it.equals(lista[i].first, true) } }
+                ) { i ->
+                    val g = lista[i].first
+                    val elegido = f.generos.any { it.equals(g, true) }
+                    onFiltros(f.copy(generos = if (elegido) f.generos.filterNot { it.equals(g, true) }.toSet() else f.generos + g))
                 }
             }
         }
-        Grupo("Año o intervalo de años") {
+        TarjetaFuncion("Año o intervalo de años", lados = 0.dp) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CampoAnio("Desde", f.anioDesde, Modifier.weight(1f)) { onFiltros(f.copy(anioDesde = it)) }
                 CampoAnio("Hasta", f.anioHasta, Modifier.weight(1f)) { onFiltros(f.copy(anioHasta = it)) }
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clickable { onFiltros(f.copy(soloFavoritos = !f.soloFavoritos)) }.padding(vertical = 2.dp)
-        ) {
-            Text("Solo favoritos", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-            Interruptor(checked = f.soloFavoritos, onCheckedChange = { onFiltros(f.copy(soloFavoritos = it)) })
-        }
-        Grupo("Portada") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FiltroPortada.entries.forEach { p ->
-                    FilterChip(selected = f.portada == p, onClick = { onFiltros(f.copy(portada = p)) }, label = { Text(p.titulo) })
-                }
+        GrupoDeFilas(lados = 0.dp) {
+            fila("favoritos") {
+                FilaInterruptor("Solo favoritos", null, f.soloFavoritos, icono = R.drawable.ic_favorite) { onFiltros(f.copy(soloFavoritos = it)) }
             }
         }
-        Grupo("Calidad de audio") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FORMATOS_COMUNES.forEach { x ->
-                    val elegido = f.formatos.any { it.equals(x, true) }
-                    FilterChip(
-                        selected = elegido,
-                        onClick = { onFiltros(f.copy(formatos = if (elegido) f.formatos.filterNot { it.equals(x, true) }.toSet() else f.formatos + x)) },
-                        label = { Text(x) }
-                    )
-                }
+        TarjetaFuncion("Portada", lados = 0.dp) {
+            val portadas = FiltroPortada.entries
+            GrupoOpciones(portadas.map { Opcion(it.titulo) }, portadas.indexOf(f.portada)) { onFiltros(f.copy(portada = portadas[it])) }
+        }
+        val ayudaAnalisis = if (!f.necesitaAnalisis) null
+            else if (progreso != null) "Leyendo formato, frecuencia, portada y letra de tus archivos… ${progreso.first} de ${progreso.second}"
+            else "Formato, frecuencia y portada se leen una sola vez de tus archivos y se guardan en el teléfono."
+        TarjetaFuncion("Calidad de audio", lados = 0.dp) {
+            GrupoOpcionesVarias(FORMATOS_COMUNES.map { Opcion(it) }, FORMATOS_COMUNES.indices.filterTo(HashSet()) { i -> f.formatos.any { it.equals(FORMATOS_COMUNES[i], true) } }) { i ->
+                val x = FORMATOS_COMUNES[i]
+                val elegido = f.formatos.any { it.equals(x, true) }
+                onFiltros(f.copy(formatos = if (elegido) f.formatos.filterNot { it.equals(x, true) }.toSet() else f.formatos + x))
             }
         }
-        Grupo("Frecuencia de muestreo") {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FRECUENCIAS_COMUNES_HZ.forEach { hz ->
-                    FilterChip(selected = hz in f.frecuenciasHz, onClick = { onFiltros(f.copy(frecuenciasHz = alternar(f.frecuenciasHz, hz))) }, label = { Text(textoKhz(hz)) })
-                }
+        TarjetaFuncion("Frecuencia de muestreo", ayudaAnalisis, lados = 0.dp) {
+            GrupoOpcionesVarias(FRECUENCIAS_COMUNES_HZ.map { Opcion(textoKhz(it)) }, FRECUENCIAS_COMUNES_HZ.indices.filterTo(HashSet()) { FRECUENCIAS_COMUNES_HZ[it] in f.frecuenciasHz }) {
+                onFiltros(f.copy(frecuenciasHz = alternar(f.frecuenciasHz, FRECUENCIAS_COMUNES_HZ[it])))
             }
-        }
-        if (f.necesitaAnalisis) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (progreso != null) {
-                    LinearProgressIndicator(progress = { progreso.first.toFloat() / progreso.second.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
-                    Text("Leyendo formato, frecuencia, portada y letra de tus archivos… ${progreso.first} de ${progreso.second}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text("Formato, frecuencia y portada se leen una sola vez de tus archivos y se guardan en el teléfono.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+            if (f.necesitaAnalisis && progreso != null) {
+                LinearProgressIndicator(progress = { progreso.first.toFloat() / progreso.second.coerceAtLeast(1) }, modifier = Modifier.fillMaxWidth())
             }
         }
         // Último filtro: cambia la música por los audiolibros
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clickable { onFiltros(f.copy(soloAudiolibros = !f.soloAudiolibros)) }.padding(vertical = 2.dp)
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Audiolibros", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                Text(
+        GrupoDeFilas(lados = 0.dp) {
+            fila("audiolibros") {
+                FilaInterruptor(
+                    "Audiolibros",
                     if (audiolibros == 0) "No hay ninguno. Para marcar uno, deja presionada una canción o un álbum"
                     else "Ver solo tus audiolibros ($audiolibros)",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                    f.soloAudiolibros, icono = R.drawable.ic_audiobook
+                ) { onFiltros(f.copy(soloAudiolibros = it)) }
             }
-            Spacer(Modifier.width(12.dp))
-            Interruptor(checked = f.soloAudiolibros, onCheckedChange = { onFiltros(f.copy(soloAudiolibros = it)) })
         }
-        if (f.activo) TextButton(onClick = { onFiltros(FiltrosAvanzados()) }) { Text("Restablecer filtros") }
-    }
-}
-
-@Composable
-private fun Grupo(titulo: String, contenido: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(titulo, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-        contenido()
+        // Lo que se puede deshacer de esta sección, al final y en rojo
+        if (f.activo) BotonReiniciar("Restablecer filtros", Modifier.padding(top = 8.dp)) { onFiltros(FiltrosAvanzados()) }
     }
 }
 
@@ -277,6 +246,7 @@ private fun CampoAnio(etiqueta: String, valor: Int?, modifier: Modifier, onValor
         label = { Text(etiqueta) },
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        shape = CircleShape,
         modifier = modifier
     )
 }
@@ -293,7 +263,7 @@ private fun SelectorArtista(artistas: List<Artista>, onElegir: (Artista?) -> Uni
         title = { BarrasDeHoja(ajustarBordes = false); Text("Artista") },
         text = {
             Column {
-                OutlinedTextField(value = q, onValueChange = { q = it }, singleLine = true, label = { Text("Buscar") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = q, onValueChange = { q = it }, singleLine = true, label = { Text("Buscar") }, shape = CircleShape, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(8.dp))
                 LazyColumn(Modifier.height(320.dp)) {
                     item { Text("Todos", modifier = Modifier.fillMaxWidth().clickable { onElegir(null) }.padding(vertical = 12.dp), fontWeight = FontWeight.SemiBold) }
