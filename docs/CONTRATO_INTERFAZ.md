@@ -1380,6 +1380,10 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 
 - **Leer**: `TablasBiblioteca.analisis(clase)` (toda la biblioteca), `analisisDe(id)`, `danados()`. Se interpretan con
   `leerRevision`, `leerSonoridad`, `leerBpm` y `leerTonalidad`. Siempre en un hilo de fondo.
+- **BPM menor de 70**: `leerBpm` da el doble de lo detectado. En la tabla queda lo que dijo Core, así que no hay que volver a
+  analizar. No cambia ni la etiqueta ni lo corregido a mano.
+- **Rango dinámico 0.0 es un valor válido**: una canción tan comprimida que su nivel llega al pico (daría un poco menos de cero, y se
+  deja en 0). Lo que no se pudo medir queda vacío.
 - **Cuándo se repite**: si cambian el tamaño o la fecha del archivo, o si sube la `version` de una clase. Reconstruir no lo borra.
   Si Android le cambia el id a un archivo que no cambió, lo analizado pasa al id nuevo.
 - **Daños que no se notan**: un MP3 casi nunca trae sumas de control, así que ahí solo se ven los graves. Los que más
@@ -1408,7 +1412,7 @@ repite la que quedó a medias.
 - **Corregir**: `CorreccionesMusicales.fijarBpm(context, id, bpm)` y `fijarTonalidad(context, id, tonalidad)`; null quita la
   corrección. Van en sus preferencias, dentro de la copia de seguridad: ni reconstruir ni un archivo que cambia las borra.
 - **`Tonalidad`**: `nombre` («Am»), `camelot` («8A»), `deTexto` y `compatibleCon` (0 a 1).
-- **La confianza no es una probabilidad.** La librería publica 72 % de BPM bien (86 % con el doble o la mitad) y 56 % de tonalidad
+- **La confianza no es una probabilidad**, y ningún resultado se descarta por tenerla baja. La librería publica 72 % de BPM bien (86 % con el doble o la mitad) y 56 % de tonalidad
   exacta, y solo con música electrónica. La interfaz debería mostrar como dudoso lo detectado, sobre todo la tonalidad.
 
 ## Canciones parecidas

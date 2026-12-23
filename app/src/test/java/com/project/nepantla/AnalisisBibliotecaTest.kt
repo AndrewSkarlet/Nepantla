@@ -53,6 +53,24 @@ class AnalisisBibliotecaTest {
     }
 
     @Test
+    fun un_bpm_detectado_menor_de_70_vale_el_doble() {
+        fun bpm(s: String) = leerBpm("$s;0.3;;x").valor
+        assertEquals(listOf(93.5, 139.8, 70.0, 128.0), listOf("46.75", "69.9", "70.0", "128.0").map(::bpm))
+        assertNull(bpm(""))
+        assertEquals("la etiqueta, tal cual", Deteccion(120.0, 0.3, 60.0, "x"), leerBpm("60.0;0.3;60.0;x"))
+        // Lo corregido a mano manda y no se toca
+        assertEquals(Dato(60.0, 1.0, OrigenDato.MANO), perfilMusical(CorreccionMusical(bpm = 60.0), "46.75;0.3;;x", null, null).bpm)
+        assertEquals(Dato(93.5, 0.3, OrigenDato.DETECTADO), perfilMusical(null, "46.75;0.3;;x", null, null).bpm)
+    }
+
+    @Test
+    fun una_confianza_baja_no_descarta_el_resultado() {
+        val p = perfilMusical(null, "128.0;0.007;;x", "Am;0.0;;x", null)
+        assertEquals(Dato(128.0, 0.007, OrigenDato.DETECTADO), p.bpm)
+        assertEquals(Dato(Tonalidad(9, true), 0.0, OrigenDato.DETECTADO), p.tonalidad)
+    }
+
+    @Test
     fun un_archivo_sin_nada_que_medir_no_se_repite() {
         guardar(fila(1), fila(2))
         val nada = JSONObject("""{"estado":"NO_COMPATIBLE","motivo":null,"detalles":["Formato no compatible: AC-3"],"danos":0,"parcial":false,"lufs":null}""")

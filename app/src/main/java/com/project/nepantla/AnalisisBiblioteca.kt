@@ -88,7 +88,13 @@ private fun <T> leerDeteccion(texto: String, valor: (String) -> T?): Deteccion<T
     return Deteccion(de(0)?.let(valor), de(1)?.toDoubleOrNull() ?: 0.0, de(2)?.let(valor), de(3))
 }
 
+// Por debajo de esto, el detector suele haber contado la mitad de los golpes: vale el doble. En la base queda lo que
+// dijo Core, así que cambiarlo no obliga a analizar otra vez. La etiqueta y lo corregido a mano no pasan por aquí
+const val BPM_MINIMO_DETECTADO = 70.0
+
 fun leerBpm(texto: String): Deteccion<Double> = leerDeteccion(texto) { it.toDoubleOrNull() }
+    .let { d -> if (d.valor != null && d.valor < BPM_MINIMO_DETECTADO) d.copy(valor = d.valor * 2) else d }
+
 fun leerTonalidad(texto: String): Deteccion<Tonalidad> = leerDeteccion(texto) { Tonalidad.deTexto(it) }
 
 // ---------- Tonalidad ----------
