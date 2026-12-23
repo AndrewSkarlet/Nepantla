@@ -353,6 +353,32 @@ object AjustesAudio {
         actualizarRemuestreo()
     }
 
+    // «A tu gusto»: se guarda lo elegido y, si estaba en Automático, se pasa a Manual, de una vez
+    fun elegirRemuestreo(pedido: MotorNepantla.ConfigRemuestreo) {
+        cambiarRemuestreo(pedido)
+        if (modoAudio == ModoAudio.AUTOMATICO) cambiarModoAudio(ModoAudio.MANUAL)
+    }
+
+    fun elegirEstilo(estilo: EstiloSonido) {
+        if (estilo.modo == ModoAudio.MANUAL) elegirRemuestreo(estilo.remuestreo) else cambiarModoAudio(estilo.modo)
+    }
+
+    // Lo del remuestreo y la salida, como de fábrica. Avanzado sigue en Avanzado
+    fun reiniciarSalida() {
+        cambiarRemuestreo(REMUESTREO_PREDETERMINADO)
+        cambiarBitsSalida(BitsSalida.AUTOMATICO)
+        cambiarFrecuenciaSalida(FRECUENCIA_AUTOMATICA)
+        if (modoAudio == ModoAudio.MANUAL) cambiarModoAudio(ModoAudio.AUTOMATICO)
+    }
+
+    // Todo lo de la página Audio, como de fábrica. No toca el ecualizador, el margen ni los ajustes DSD
+    fun reiniciarAudio() {
+        reiniciarSalida()
+        cambiarCrossfade(segundos = 0, lineal = false, respetaAlbumes = true)
+        cambiarModoRg(ModoRg.ALBUM)
+        cambiarPildoraMuestraRuta(false)
+    }
+
     // Avanzado → Simple: si no se tocó el remuestreo, el automático; si se tocó, sigue lo elegido
     fun modoAlSalirDeAvanzado(): ModoAudio = if (remuestreoElegido == REMUESTREO_PREDETERMINADO) ModoAudio.AUTOMATICO else ModoAudio.MANUAL
 

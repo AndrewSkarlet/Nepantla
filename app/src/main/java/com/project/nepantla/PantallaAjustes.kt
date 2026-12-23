@@ -188,7 +188,7 @@ fun PantallaAjustes(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 when (seccion) {
                     null -> InicioDeAjustes { abierta = it }
-                    SeccionAjustes.AUDIO -> { AjustesAudioPestana(); AjustesSalidas() }
+                    SeccionAjustes.AUDIO -> AjustesAudioPestana()
                     SeccionAjustes.MOTOR -> AjustesSonido()
                     SeccionAjustes.CONECTAR -> AjustesConectar()
                     SeccionAjustes.APARIENCIA -> AjustesApariencia()
@@ -461,20 +461,21 @@ private fun AjustesSonido() {
 }
 
 @Composable
-private fun AjustesSalidas() {
+internal fun AjustesSalidas() {
     val context = LocalContext.current
     SeccionDeFilas("Salida de audio") {
         fila("pildora") {
             FilaInterruptor(
-                "Ruta de salida en el reproductor",
-                "La píldora del reproductor muestra la ruta de salida en vez del formato del archivo",
-                AjustesAudio.pildoraMuestraRuta
+                "Ver la salida en el reproductor",
+                "Muestra por dónde suena en vez del formato",
+                AjustesAudio.pildoraMuestraRuta, icono = R.drawable.ic_info
             ) { AjustesAudio.cambiarPildoraMuestraRuta(it) }
         }
         fila("cambiar") {
             FilaAjuste(
                 "Cambiar salida de audio",
                 RutaSalidaActual.texto ?: "Abre el selector de salida del sistema",
+                icono = R.drawable.ic_speaker,
                 onClick = { abrirSalidaDeAudio(context) }
             )
         }
