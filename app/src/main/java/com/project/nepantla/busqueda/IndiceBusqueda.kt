@@ -56,6 +56,14 @@ class IndiceBusqueda private constructor(
     companion object {
         val VACIO = construir(emptyList())
 
+        // Uno guardado en un archivo, sin títulos (el de las letras): todas las palabras con el mismo peso
+        internal fun restaurar(numDocumentos: Int, vocabulario: Array<String>, desplazamientos: IntArray, documentos: IntArray, peso: Float): IndiceBusqueda {
+            val vacios = Array(numDocumentos) { "" }
+            return IndiceBusqueda(
+                numDocumentos, vocabulario, desplazamientos, documentos, FloatArray(documentos.size).apply { fill(peso) }, vacios, vacios, vacios
+            )
+        }
+
         fun construir(docs: List<Documento>): IndiceBusqueda {
             val ids = HashMap<String, Int>()
             val vocabulario = ArrayList<String>()

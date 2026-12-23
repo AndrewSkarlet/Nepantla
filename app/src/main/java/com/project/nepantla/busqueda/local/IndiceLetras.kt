@@ -8,6 +8,8 @@ import com.project.nepantla.busqueda.Documento
 import com.project.nepantla.busqueda.IndiceBusqueda
 import com.project.nepantla.busqueda.Normalizacion
 import com.project.nepantla.busqueda.TipoCampo
+import java.nio.ByteBuffer
+import kotlin.math.abs
 
 // ---------- Índice de las letras (0.27.0) ----------
 //
@@ -30,6 +32,34 @@ class IndiceLetras private constructor(
     private val indice: IndiceBusqueda
 ) {
     val cantidad: Int get() = ids.size
+
+    // El mismo índice con unas letras cambiadas: `quitar` incluye las que cambian. Las demás no se vuelven a normalizar
+    fun con(nuevas: List<LetraIndexable>, quitar: Set<Long>): IndiceLetras {
+        val quedan = ids.indices.filter { ids[it] !in quitar }
+        val otras = nuevas.map { it.id to normalizar(it) }
+        return armar(LongArray(quedan.size) { ids[quedan[it]] } + otras.map { it.first }, (quedan.map { textos[it] } + otras.map { it.second }).toTypedArray())
+    }
+
+    // ---------- En un archivo ----------
+    //
+    // Hacerlo entero cuesta segundos en un teléfono y casi nunca cambia: se guarda y al abrir se lee tal cual.
+    // `firma`: con qué letras se hizo (TablasBiblioteca.firmaDeLetras).
+
+    fun aBytes(firma: String): ByteArray {
+        val textosB = textos.map(::empacar)
+        val vocabularioB = indice.vocabulario.map(::empacar)
+        val firmaB = firma.toByteArray()
+        val enteros = 6 + textosB.size + vocabularioB.size + indice.desplazamientos.size + indice.documentos.size + 1
+        val b = ByteBuffer.allocate(enteros * 4 + firmaB.size + ids.size * 8 + textosB.sumOf { it.second.size } + vocabularioB.sumOf { it.second.size })
+        b.putInt(FORMATO).putInt(firmaB.size).put(firmaB).putInt(ids.size).putInt(vocabularioB.size).putInt(indice.desplazamientos.size).putInt(indice.documentos.size)
+        ids.forEach { b.putLong(it) }
+        for (l in listOf(textosB, vocabularioB)) l.forEach { b.putInt(it.first) }
+        indice.desplazamientos.forEach { b.putInt(it) }
+        indice.documentos.forEach { b.putInt(it) }
+        for (l in listOf(textosB, vocabularioB)) l.forEach { b.put(it.second) }
+        b.putInt(FORMATO)
+        return b.array()
+    }
 
     fun estimarBytes(): Long = indice.estimarBytes() + textos.sumOf { 48L + it.length } + ids.size * 8L
 
@@ -115,17 +145,51 @@ class IndiceLetras private constructor(
         // Más exigente que el de los títulos: una letra tiene cientos de palabras («ida» está en «vida»)
         private const val UMBRAL = 0.7
 
+        private const val FORMATO = 0x4E4C5431 // «NLT1»: cambia si cambia el archivo o Normalizacion
+
+        private fun normalizar(l: LetraIndexable) = l.lineas.joinToString("\n") { Normalizacion.normalizar(it) }
+
+        private fun armar(ids: LongArray, textos: Array<String>) = IndiceLetras(
+            ids, textos, IndiceBusqueda.construir(textos.map { t -> Documento(listOf(Campo(TipoCampo.LETRA, t, normalizado = true))) })
+        )
+
         fun construir(letras: Sequence<LetraIndexable>): IndiceLetras {
             val ids = ArrayList<Long>()
             val textos = ArrayList<String>()
             for (l in letras) {
                 ids += l.id
-                textos += l.lineas.joinToString("\n") { Normalizacion.normalizar(it) }
+                textos += normalizar(l)
             }
-            return IndiceLetras(
-                ids.toLongArray(), textos.toTypedArray(),
-                IndiceBusqueda.construir(textos.map { t -> Documento(listOf(Campo(TipoCampo.LETRA, t, normalizado = true))) })
-            )
+            return armar(ids.toLongArray(), textos.toTypedArray())
         }
+
+        // Un byte por letra si cabe (lo normal, y lo más rápido de leer), con el largo en negativo; si no, UTF-8
+        private fun empacar(t: String): Pair<Int, ByteArray> =
+            if (t.all { it.code < 0x100 }) t.toByteArray(Charsets.ISO_8859_1).let { -it.size to it } else t.toByteArray().let { it.size to it }
+
+        // null = no es de esas letras, es de otra versión o está dañado: se hace de nuevo
+        fun deBytes(bytes: ByteArray, firma: String): IndiceLetras? = runCatching {
+            val b = ByteBuffer.wrap(bytes)
+            if (b.getInt() != FORMATO || b.getInt(bytes.size - 4) != FORMATO) return null
+            val firmaB = ByteArray(b.getInt().also { require(it in 0..1_000) }).also { b.get(it) }
+            if (String(firmaB) != firma) return null
+            fun cuantos() = b.getInt().also { require(it >= 0 && it <= bytes.size) }
+            val (n, palabras, saltos, apariciones) = List(4) { cuantos() }
+            fun enteros(k: Int) = IntArray(k).also { b.asIntBuffer().get(it); b.position(b.position() + k * 4) }
+            val ids = LongArray(n).also { b.asLongBuffer().get(it); b.position(b.position() + n * 8) }
+            val (largosTextos, largosPalabras) = enteros(n) to enteros(palabras)
+            val desplazamientos = enteros(saltos)
+            val documentos = enteros(apariciones)
+            fun textos(largos: IntArray) = Array(largos.size) {
+                val l = largos[it]
+                val t = String(bytes, b.position(), abs(l), if (l <= 0) Charsets.ISO_8859_1 else Charsets.UTF_8)
+                b.position(b.position() + abs(l))
+                t
+            }
+            val textos = textos(largosTextos)
+            val vocabulario = textos(largosPalabras)
+            require(saltos == palabras + 1 && desplazamientos.last() == apariciones && documentos.all { it in 0 until n })
+            IndiceLetras(ids, textos, IndiceBusqueda.restaurar(n, vocabulario, desplazamientos, documentos, TipoCampo.LETRA.peso))
+        }.getOrNull()
     }
 }

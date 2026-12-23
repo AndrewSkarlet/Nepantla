@@ -159,4 +159,80 @@ class BaseBibliotecaTest {
         )
         casos.forEach { (k, v) -> assertEquals("$k", v, formatoDeArchivo(k.first, k.second)) }
     }
+
+    // ----- Al abrir: la vista guardada -----
+
+    @Test
+    fun la_vista_da_lo_mismo_que_volver_a_decidir_y_deja_de_valer_si_algo_cambia() {
+        val filas = listOf(
+            fila(1, "beta"), fila(2, "Alfa"), fila(3, "tono", musica = false), fila(4, "oculta").copy(presente = false),
+            fila(6, "capitulo", ruta = "/storage/emulated/0/Audiobooks/capitulo.mp3"), propia("content://x/Cosa.ape", "Cosa.ape"), fila(7, "sin disco").copy(disco = 0)
+        )
+        guardar(*filas.toTypedArray())
+        tablas.guardarLecturas(listOf(LecturaArchivo(fila(7, "sin disco"), EtiquetasArchivo(disco = 3, tipoLanzamiento = "ep", medio = "CD"), null)), 1)
+        val a = AjustesDeLectura(arboles = listOf("primary:Hi"))
+        val (musica, libros) = armarBiblioteca(tablas.archivos(), a, ::aCancion)
+        assertNull("aún no se guardó", tablas.vista(a.firma()))
+        tablas.ponerVista(a.firma(), musica.map { it.id }, libros.map { it.id })
+
+        val vista = tablas.vista(a.firma())!!
+        assertEquals(musica.map { it.id }, vista.filter { !it.libro }.map { it.id })
+        assertEquals(libros.map { it.id }, vista.filter { it.libro }.map { it.id })
+        val porId = tablas.archivos().associateBy { it.id }
+        for (v in vista) porId.getValue(v.id).let { f ->
+            assertEquals(listOf(f.uri, f.titulo, f.artista, f.album, f.artistaAlbum, f.albumId, f.pista, f.duracionMs, f.agregado),
+                listOf(v.uri, v.titulo, v.artista, v.album, v.artistaAlbum, v.albumId, v.pista, v.duracionMs, v.agregado))
+        }
+        // El disco de Android y, si no lo sabe, el que leyó Core
+        assertEquals(mapOf(1L to 2, 7L to 3), vista.filter { it.id in setOf(1L, 7L) }.associate { it.id to it.disco })
+        assertEquals("ep" to "CD", vista.single { it.id == 7L }.let { it.tipoLanzamiento to it.medio })
+
+        assertNull("otros ajustes", tablas.vista(a.copy(soloEstas = true).firma()))
+        assertNull("una marca a mano", tablas.vista(a.copy(marcados = setOf(1)).firma()))
+        // Cualquier cambio en los archivos la invalida, aunque la app se cierre antes de guardar otra
+        guardar(fila(8, "nueva"))
+        assertNull(tablas.vista(a.firma()))
+        tablas.ponerVista(a.firma(), listOf(1), emptyList())
+        tablas.vaciar()
+        assertNull(tablas.vista(a.firma()))
+    }
+
+    // Las expresiones se compilan una vez y las carpetas repetidas se recuerdan: el resultado es el de siempre
+    @Test
+    fun las_reglas_de_audiolibro_dan_lo_mismo_que_antes() {
+        fun singular(p: String) = when {
+            p.endsWith("bucher") -> p.dropLast(2)
+            p.endsWith("buecher") -> p.dropLast(7) + "buch"
+            p.endsWith("ones") && p.length > 5 -> p.dropLast(2)
+            p.endsWith("s") && p.length > 3 -> p.dropLast(1)
+            else -> p
+        }
+        fun antes(t: String) = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase()
+            .split(Regex("[\\s_\\-.]+")).filter { it.isNotEmpty() }.joinToString(" ") { singular(it) }
+        val azar = kotlin.random.Random(27)
+        val trozos = listOf("Audio", "libros", "Hörbücher", " ", "_", "-", ".", "Grabación", "es", "ñ", "É", "日本", "Libros", "Records", "s")
+        repeat(2_000) {
+            val t = (0..azar.nextInt(6)).joinToString("") { trozos[azar.nextInt(trozos.size)] }
+            assertEquals(t, antes(t), ReglasAudiolibro.clave(t))
+        }
+    }
+
+    @Test
+    fun la_firma_de_las_letras_solo_cambia_si_cambia_alguna() {
+        guardar(fila(1), fila(2))
+        val letra = LetraGuardada(1, false, "0\thola")
+        val vacia = tablas.firmaDeLetras()
+        fun leer(l: LetraGuardada?) = tablas.guardarLecturas(listOf(LecturaArchivo(fila(1), EtiquetasArchivo(), l)), 1)
+        leer(null)
+        assertEquals("sin letra no hay nada que rehacer", vacia, tablas.firmaDeLetras())
+        leer(letra)
+        val una = tablas.firmaDeLetras()
+        assertTrue(una != vacia)
+        leer(letra)
+        assertEquals("la misma letra otra vez", una, tablas.firmaDeLetras())
+        guardar(fila(3))
+        assertEquals("una canción nueva", una, tablas.firmaDeLetras())
+        tablas.aplicar(CambiosBiblioteca(borrar = setOf(1)))
+        assertTrue(tablas.firmaDeLetras() != una)
+    }
 }

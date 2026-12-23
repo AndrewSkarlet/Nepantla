@@ -158,4 +158,34 @@ class BusquedaLetrasTest {
         poner(3, "[00:05.00]Dime que sí\n[bg:<00:06.00>(otra <00:06.50>vez)]\n[00:09.00]Fin")
         assertEquals("(otra vez)" to 5_000L, buscar("otra vez").single().let { it.detalle to it.posicionMs })
     }
+
+    // ----- El índice en un archivo -----
+
+    private fun indexables(vararg l: Pair<Long, String>) = l.map { (id, t) -> LetraIndexable(id, t.split('/')) }
+    private fun IndiceLetras.hallar(q: String) = buscar(q).map { Triple(it.id, it.linea, it.relevancia) }
+
+    @Test
+    fun el_indice_guardado_es_el_mismo_y_uno_ajeno_o_danado_no_se_usa() {
+        val indice = IndiceLetras.construir(indexables(1L to "Quédate esta noche/mañana no llegará", 2L to "Кино и ночь/これは歌です", 3L to "", 4L to "noche de ronda").asSequence())
+        val bytes = indice.aBytes("firma-1")
+        val leido = IndiceLetras.deBytes(bytes, "firma-1")!!
+        assertEquals(indice.cantidad, leido.cantidad)
+        for (q in listOf("noche", "quedate esta", "ночь", "これは歌です", "llegara", "nohce de ronda", "zzz")) assertEquals(q, indice.hallar(q), leido.hallar(q))
+        assertEquals(setOf(1L, 4L), leido.buscar("noche").map { it.id }.toSet())
+        assertNull("otras letras", IndiceLetras.deBytes(bytes, "firma-2"))
+        assertNull("cortado", IndiceLetras.deBytes(bytes.copyOf(bytes.size - 9), "firma-1"))
+        assertNull(IndiceLetras.deBytes(ByteArray(0), "firma-1"))
+        for (i in 0 until 60) IndiceLetras.deBytes(bytes.copyOf().also { it[i] = 0x7F }, "firma-1") // dañado: nunca truena
+        val vacio = IndiceLetras.construir(emptySequence())
+        assertEquals(0, IndiceLetras.deBytes(vacio.aBytes("x"), "x")!!.cantidad)
+    }
+
+    @Test
+    fun cambiar_una_letra_da_lo_mismo_que_hacer_el_indice_entero() {
+        val a = IndiceLetras.construir(indexables(1L to "uno solo", 2L to "dos amores", 3L to "tres tristes tigres").asSequence())
+        val b = a.con(indexables(2L to "otra letra/con amores nuevos", 4L to "cuatro amores"), quitar = setOf(2, 3, 4))
+        val entero = IndiceLetras.construir(indexables(1L to "uno solo", 2L to "otra letra/con amores nuevos", 4L to "cuatro amores").asSequence())
+        for (q in listOf("amores", "uno solo", "tigres", "dos amores", "otra letra")) assertEquals(q, entero.hallar(q), b.hallar(q))
+        assertTrue(b.buscar("tigres").isEmpty())
+    }
 }

@@ -11,9 +11,37 @@ import org.json.JSONObject
 //
 //   archivos   lo que dice Android (o Core, en los archivos que Android no indexa)
 //   etiquetas  lo que Core lee del archivo: disco, tipo de lanzamiento, medio, formato…
+//   vista      qué se veía la última vez y en qué orden: al abrir no se vuelve a decidir
 //   letras     la incrustada y la de un .ttml o .lrc, cada una en su fila
 //   analisis   lugar para la huella, los BPM, la tonalidad y los archivos dañados (aún nadie escribe)
 //   estado     por dónde va la lectura de MediaStore
+
+// ---------- Leer muchas filas ----------
+//
+// BaseSql.consultar arma una lista por fila con cada valor en su caja, y en Android pregunta el tipo de cada
+// celda antes de leerla. Para miles de filas se leen del cursor, cada columna con su tipo.
+
+interface FilaSql {
+    fun texto(i: Int): String?
+    fun largo(i: Int): Long
+    fun entero(i: Int): Int = largo(i).toInt()
+    fun si(i: Int): Boolean = largo(i) != 0L
+}
+
+interface BaseConCursor : BaseSql {
+    fun recorrerCursor(sql: String, args: Array<out Any?>, fila: (FilaSql) -> Unit)
+}
+
+// Llama a `fila` con cada una; el objeto se reutiliza: hay que copiar lo que se quiera
+fun BaseSql.recorrer(sql: String, vararg args: Any?, fila: (FilaSql) -> Unit) {
+    if (this is BaseConCursor) return recorrerCursor(sql, args, fila)
+    var actual: List<Any?> = emptyList()
+    val f = object : FilaSql {
+        override fun texto(i: Int) = actual[i] as String?
+        override fun largo(i: Int) = (actual[i] as Number?)?.toLong() ?: 0L
+    }
+    for (r in consultar(sql, *args)) { actual = r; fila(f) }
+}
 
 enum class OrigenArchivo { MEDIASTORE, CARPETA }
 
@@ -56,6 +84,12 @@ data class EtiquetasArchivo(
     val medio: String? = null,             // MEDIA: «CD»
     val formato: String? = null, val frecuencia: Int = 0, val bits: Int = 0, val canales: Int = 0,
     val portada: Boolean = false
+)
+
+// Una canción de la lista tal como se vio la última vez, con solo lo que la lista usa
+class FilaVista(
+    val id: Long, val uri: String?, val titulo: String, val artista: String, val album: String, val artistaAlbum: String?, val albumId: Long,
+    val pista: Int, val disco: Int, val duracionMs: Long, val agregado: Long, val tipoLanzamiento: String?, val medio: String?, val libro: Boolean
 )
 
 enum class FuenteLetra { ARCHIVO, INCRUSTADA } // En orden de prioridad: así se piden a la base
@@ -103,6 +137,7 @@ class TablasBiblioteca(private val base: BaseSql) {
                 "CREATE TABLE IF NOT EXISTS analisis (id INTEGER NOT NULL, clase TEXT NOT NULL, valor TEXT, version INTEGER NOT NULL, " +
                     "tamano INTEGER NOT NULL, modificado INTEGER NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (id, clase))"
             )
+            base.ejecutar("CREATE TABLE IF NOT EXISTS vista (orden INTEGER PRIMARY KEY, id INTEGER NOT NULL, libro INTEGER NOT NULL)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS estado (clave TEXT PRIMARY KEY, valor TEXT)")
         }
 
@@ -112,8 +147,8 @@ class TablasBiblioteca(private val base: BaseSql) {
             "formato, frecuencia, bits, canales, portada"
         private fun huecos(columnas: String) = columnas.split(',').joinToString(", ") { "?" }
         private fun Any?.largo() = (this as Number).toLong()
-        private fun Any?.entero() = (this as Number).toInt()
-        private fun Any?.si() = entero() != 0
+        private const val VISTA = "vista"
+        private const val LETRAS = "letras"
         private fun Boolean.n() = if (this) 1 else 0
     }
 
@@ -121,25 +156,31 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     // ---------- Archivos ----------
 
-    fun archivos(): List<FilaArchivo> = base.consultar("SELECT $COLUMNAS FROM archivos ORDER BY id").map(::fila)
+    fun archivos(): List<FilaArchivo> = archivos("ORDER BY id")
 
-    private fun fila(r: List<Any?>) =
-        FilaArchivo(
-            id = r[0].largo(), origen = OrigenArchivo.entries[r[1].entero()], uri = r[2] as String?, ruta = r[3] as String?,
-            volumen = r[4] as String?, rutaRelativa = r[5] as String?, arbol = r[6] as String?, nombre = r[7] as String,
-            tamano = r[8].largo(), modificado = r[9].largo(), agregado = r[10].largo(), musica = r[11].si(), audiolibro = r[12].si(),
-            titulo = r[13] as String, artista = r[14] as String, album = r[15] as String, artistaAlbum = r[16] as String?,
-            albumId = r[17].largo(), pista = r[18].entero(), disco = r[19].entero(), genero = r[20] as String?,
-            duracionMs = r[21].largo(), presente = r[22].si(), lector = r[23].entero()
-        )
+    private fun archivos(filtro: String, vararg args: Any?): List<FilaArchivo> = buildList {
+        base.recorrer("SELECT $COLUMNAS FROM archivos $filtro", *args) { r ->
+            add(
+                FilaArchivo(
+                    id = r.largo(0), origen = OrigenArchivo.entries[r.entero(1)], uri = r.texto(2), ruta = r.texto(3), volumen = r.texto(4),
+                    rutaRelativa = r.texto(5), arbol = r.texto(6), nombre = r.texto(7)!!, tamano = r.largo(8), modificado = r.largo(9),
+                    agregado = r.largo(10), musica = r.si(11), audiolibro = r.si(12), titulo = r.texto(13)!!, artista = r.texto(14)!!,
+                    album = r.texto(15)!!, artistaAlbum = r.texto(16), albumId = r.largo(17), pista = r.entero(18), disco = r.entero(19),
+                    genero = r.texto(20), duracionMs = r.largo(21), presente = r.si(22), lector = r.entero(23)
+                )
+            )
+        }
+    }
 
     // ¿Está guardado ese archivo, igual que ahora? (sin cargar la biblioteca entera)
     fun igual(id: Long, tamano: Long, modificado: Long): FilaArchivo? =
-        base.consultar("SELECT $COLUMNAS FROM archivos WHERE id = ? AND tamano = ? AND modificado = ?", id, tamano, modificado).firstOrNull()?.let(::fila)
+        archivos("WHERE id = ? AND tamano = ? AND modificado = ?", id, tamano, modificado).firstOrNull()
 
     fun aplicar(c: CambiosBiblioteca) {
         if (c.vacio) return
         base.transaccion {
+            // Lo que se ve pudo cambiar: hasta que se vuelva a decidir, la vista guardada no vale
+            olvidarEstado(VISTA)
             for (f in c.poner) {
                 base.ejecutar(
                     "INSERT OR REPLACE INTO archivos ($COLUMNAS) VALUES (${huecos(COLUMNAS)})",
@@ -151,19 +192,56 @@ class TablasBiblioteca(private val base: BaseSql) {
                 base.ejecutar("DELETE FROM analisis WHERE id = ? AND (tamano <> ? OR modificado <> ?)", f.id, f.tamano, f.modificado)
             }
             c.ocultar.forEach { base.ejecutar("UPDATE archivos SET presente = 0 WHERE id = ?", it) }
+            if (c.borrar.isNotEmpty()) letrasCambiaron()
             c.borrar.forEach { id ->
                 for (t in listOf("archivos", "etiquetas", "letras", "analisis")) base.ejecutar("DELETE FROM $t WHERE id = ?", id)
             }
         }
     }
 
+    // ---------- Lo que se ve al abrir ----------
+    //
+    // Decidir qué es música y qué audiolibro, y ordenarlo, pide casi todas las columnas de todos los archivos.
+    // Se guarda lo decidido, y al abrir se lee solo lo que la lista muestra. `firma`: con qué ajustes se decidió.
+
+    // null = no hay, es de otros ajustes o algo cambió después
+    fun vista(firma: String): List<FilaVista>? {
+        if (estado(VISTA) != firma) return null
+        return buildList {
+            base.recorrer(
+                "SELECT a.id, a.uri, a.titulo, a.artista, a.album, a.artista_album, a.album_id, a.pista, " +
+                    "CASE WHEN a.disco > 0 THEN a.disco ELSE IFNULL(e.disco, 0) END, a.duracion_ms, a.agregado, e.tipo_lanzamiento, e.medio, v.libro " +
+                    "FROM vista v JOIN archivos a ON a.id = v.id LEFT JOIN etiquetas e ON e.id = v.id ORDER BY v.orden"
+            ) { r ->
+                add(
+                    FilaVista(
+                        r.largo(0), r.texto(1), r.texto(2)!!, r.texto(3)!!, r.texto(4)!!, r.texto(5), r.largo(6), r.entero(7), r.entero(8),
+                        r.largo(9), r.largo(10), r.texto(11), r.texto(12), r.si(13)
+                    )
+                )
+            }
+        }
+    }
+
+    fun ponerVista(firma: String, musica: List<Long>, libros: List<Long>) = base.transaccion {
+        base.ejecutar("DELETE FROM vista")
+        (musica.map { it to false } + libros.map { it to true }).forEachIndexed { i, (id, libro) ->
+            base.ejecutar("INSERT INTO vista (orden, id, libro) VALUES (?, ?, ?)", i, id, libro.n())
+        }
+        ponerEstado(mapOf(VISTA to firma))
+    }
+
     // ---------- Lo que lee Core ----------
 
-    fun etiquetas(): Map<Long, EtiquetasArchivo> = base.consultar("SELECT $COLUMNAS_ETIQUETAS FROM etiquetas").associate { r ->
-        r[0].largo() to EtiquetasArchivo(
-            r[1] as String?, r[2] as String?, r[3] as String?, r[4] as String?, r[5].entero(), r[6].entero(), r[7] as String?, r[8] as String?,
-            r[9] as String?, r[10] as String?, r[11] as String?, r[12].entero(), r[13].entero(), r[14].entero(), r[15].si()
-        )
+    fun etiquetas(): Map<Long, EtiquetasArchivo> = buildMap {
+        base.recorrer("SELECT $COLUMNAS_ETIQUETAS FROM etiquetas") { r ->
+            put(
+                r.largo(0), EtiquetasArchivo(
+                    r.texto(1), r.texto(2), r.texto(3), r.texto(4), r.entero(5), r.entero(6), r.texto(7), r.texto(8), r.texto(9), r.texto(10),
+                    r.texto(11), r.entero(12), r.entero(13), r.entero(14), r.si(15)
+                )
+            )
+        }
     }
 
     // Lo leído de `f`. Solo si el archivo sigue siendo el mismo que se leyó: false = cambió mientras tanto
@@ -175,8 +253,11 @@ class TablasBiblioteca(private val base: BaseSql) {
                 f.id, e.titulo, e.artista, e.album, e.artistaAlbum, e.pista, e.disco, e.anio, e.genero, e.tipoLanzamiento, e.medio, e.formato,
                 e.frecuencia, e.bits, e.canales, e.portada.n()
             )
-            if (incrustada == null) borrarLetra(f.id, FuenteLetra.INCRUSTADA)
-            else ponerLetra(f.id, FuenteLetra.INCRUSTADA, incrustada, null)
+            val guardada = letra(f.id, FuenteLetra.INCRUSTADA)
+            if (incrustada != guardada) {
+                if (incrustada == null) borrarLetra(f.id, FuenteLetra.INCRUSTADA)
+                else ponerLetra(f.id, FuenteLetra.INCRUSTADA, incrustada, null)
+            }
             base.ejecutar("UPDATE archivos SET lector = ? WHERE id = ?", version, f.id)
         }
         sigue
@@ -205,23 +286,43 @@ class TablasBiblioteca(private val base: BaseSql) {
     }
 
     // `letra` null con firma: ese archivo no trae una letra que se entienda (no se vuelve a abrir hasta que cambie)
-    fun ponerLetra(id: Long, fuente: FuenteLetra, letra: LetraGuardada?, firma: String?) = base.ejecutar(
-        "INSERT OR REPLACE INTO letras (id, fuente, sincronizada, lineas, firma) VALUES (?, ?, ?, ?, ?)",
-        id, fuente.ordinal, (letra?.sincronizada == true).n(), letra?.lineas, firma
-    )
+    fun ponerLetra(id: Long, fuente: FuenteLetra, letra: LetraGuardada?, firma: String?) = base.transaccion {
+        base.ejecutar(
+            "INSERT OR REPLACE INTO letras (id, fuente, sincronizada, lineas, firma) VALUES (?, ?, ?, ?, ?)",
+            id, fuente.ordinal, (letra?.sincronizada == true).n(), letra?.lineas, firma
+        )
+        letrasCambiaron()
+    }
 
-    fun borrarLetra(id: Long, fuente: FuenteLetra) = base.ejecutar("DELETE FROM letras WHERE id = ? AND fuente = ?", id, fuente.ordinal)
+    fun borrarLetra(id: Long, fuente: FuenteLetra) = base.transaccion {
+        base.ejecutar("DELETE FROM letras WHERE id = ? AND fuente = ?", id, fuente.ordinal)
+        letrasCambiaron()
+    }
+
+    private fun letra(id: Long, fuente: FuenteLetra): LetraGuardada? =
+        base.consultar("SELECT sincronizada, lineas FROM letras WHERE id = ? AND fuente = ? AND lineas IS NOT NULL", id, fuente.ordinal)
+            .firstOrNull()?.let { LetraGuardada(id, it[0].largo() != 0L, it[1] as String) }
+
+    // Un valor nuevo cada vez que se escribe alguna letra: el índice guardado en un archivo dice con cuál se hizo.
+    // Al azar, y no una cuenta: tras reconstruir no puede repetirse uno de antes
+    private fun letrasCambiaron() = ponerEstado(mapOf(LETRAS to java.util.UUID.randomUUID().toString()))
+
+    fun firmaDeLetras(): String = estado(LETRAS) ?: run { letrasCambiaron(); estado(LETRAS)!! }
 
     // Las firmas de las letras de archivo: id → con qué se leyó
     fun firmasDeLetra(): Map<Long, String> =
         base.consultar("SELECT id, firma FROM letras WHERE fuente = ${FuenteLetra.ARCHIVO.ordinal}").associate { it[0].largo() to (it[1] as String? ?: "") }
 
     // La que manda de cada canción: la del archivo y, si no hay, la incrustada
-    fun letras(ids: Collection<Long>? = null): List<LetraGuardada> {
-        val filtro = if (ids == null) "" else " AND id IN (${ids.joinToString(",")})"
-        return base.consultar("SELECT id, sincronizada, lineas FROM letras WHERE lineas IS NOT NULL$filtro ORDER BY id, fuente")
-            .map { LetraGuardada(it[0].largo(), it[1].si(), it[2] as String) }
-            .distinctBy { it.id }
+    fun letras(): List<LetraGuardada> = letras("")
+
+    fun letras(ids: Collection<Long>): List<LetraGuardada> = ids.chunked(500).flatMap { letras(" AND id IN (${it.joinToString(",")})") }
+
+    private fun letras(filtro: String): List<LetraGuardada> = buildList {
+        base.recorrer("SELECT id, sincronizada, lineas FROM letras WHERE lineas IS NOT NULL$filtro ORDER BY id, fuente") { r ->
+            // La del archivo viene antes que la incrustada
+            if (lastOrNull()?.id != r.largo(0)) add(LetraGuardada(r.largo(0), r.si(1), r.texto(2)!!))
+        }
     }
 
     // ---------- Estado y reconstrucción ----------
@@ -232,9 +333,11 @@ class TablasBiblioteca(private val base: BaseSql) {
         valores.forEach { (k, v) -> base.ejecutar("INSERT OR REPLACE INTO estado (clave, valor) VALUES (?, ?)", k, v) }
     }
 
+    private fun olvidarEstado(clave: String) = base.ejecutar("DELETE FROM estado WHERE clave = ?", clave)
+
     // Olvida lo leído para volver a leerlo todo. Los análisis se quedan: cuestan mucho, y al volver cada
     // archivo se tiran los que ya no le corresponden (aplicar y olvidarAnalisisSueltos)
-    fun vaciar() = base.transaccion { for (t in listOf("archivos", "etiquetas", "letras", "estado")) base.ejecutar("DELETE FROM $t") }
+    fun vaciar() = base.transaccion { for (t in listOf("archivos", "etiquetas", "vista", "letras", "estado")) base.ejecutar("DELETE FROM $t") }
 
     // Tras una lectura completa: los análisis de archivos que ya no existen
     fun olvidarAnalisisSueltos() = base.ejecutar("DELETE FROM analisis WHERE id NOT IN (SELECT id FROM archivos)")
@@ -287,7 +390,13 @@ data class AjustesDeLectura(
     val omitirGrabaciones: Boolean = true,
     val marcados: Set<Long> = emptySet(),
     val quitados: Set<Long> = emptySet()
-)
+) {
+    // Para saber si lo que se decidió la última vez sigue valiendo. Al cambiar las reglas de armarBiblioteca o de
+    // ReglasAudiolibro hay que subir VERSION_REGLAS
+    fun firma(): String = listOf(VERSION_REGLAS, arboles, soloEstas, omitirGrabaciones, marcados.sorted(), quitados.sorted()).joinToString("|")
+}
+
+const val VERSION_REGLAS = 1
 
 // Las carpetas predeterminadas (Música y Descargas) no son un árbol del selector
 const val ARBOL_PREDETERMINADO = "predeterminadas"

@@ -453,7 +453,7 @@ fun letraRecordada(id: Long?): Letra? = ultima?.takeIf { it.first == id }?.secon
 suspend fun buscarLetra(context: Context, cancion: Cancion): Letra? = withContext(Dispatchers.IO) {
     val deArchivo = letraDeArchivoLrc(context, cancion)
     // La búsqueda se entera ya si el .ttml o el .lrc cambió
-    runCatching { LetrasBiblioteca.alLeer(context, cancion.id, deArchivo) }
+    runCatching { BibliotecaCompartida.fuente(context).corregirLetra(cancion.id, deArchivo) }
     val letra = deArchivo ?: runCatching {
         context.contentResolver.openInputStream(cancion.uri)?.buffered()?.use { letraIncrustada(it) }
             ?.let { interpretarLetra(it) }

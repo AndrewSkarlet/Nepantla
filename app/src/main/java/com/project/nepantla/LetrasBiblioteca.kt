@@ -1,6 +1,6 @@
 package com.project.nepantla
 
-import android.content.Context
+import android.util.AtomicFile
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -59,27 +59,41 @@ object LetrasBiblioteca {
 
     val vacia: Boolean get() = actual == null
 
-    // Rehace el índice con lo guardado. Bloqueante: fuera del hilo principal
-    fun reconstruir(tablas: TablasBiblioteca) {
+    private fun indexable(l: LetraGuardada) = LetraIndexable(l.id, lineasGuardadas(l.lineas).map { it.second })
+
+    // El índice al abrir la app: el del archivo si es de las letras que hay ahora (`firma`); si no, se hace
+    // entero y se guarda. Bloqueante, como lo demás de aquí: en el hilo de la biblioteca
+    fun preparar(tablas: TablasBiblioteca, archivo: AtomicFile, firma: String) {
         val t0 = System.nanoTime()
-        val indice = IndiceLetras.construir(tablas.letras().asSequence().map { l -> LetraIndexable(l.id, lineasGuardadas(l.lineas).map { it.second }) })
+        val guardado = runCatching { IndiceLetras.deBytes(archivo.readFully(), firma) }.getOrNull()
+        publicar(tablas, guardado ?: IndiceLetras.construir(tablas.letras().asSequence().map(::indexable)), if (guardado != null) "leído del archivo" else "hecho entero", t0)
+        if (guardado == null) guardar(archivo, firma)
+    }
+
+    // Solo cambian las letras de esas canciones (o ya no están)
+    fun actualizar(tablas: TablasBiblioteca, ids: Set<Long>) {
+        val t0 = System.nanoTime()
+        val previo = actual?.indice ?: return
+        publicar(tablas, previo.con(tablas.letras(ids).map(::indexable), ids), "${ids.size} cambiadas", t0)
+    }
+
+    fun guardar(archivo: AtomicFile, firma: String) {
+        val indice = actual?.indice ?: return
+        runCatching {
+            val salida = archivo.startWrite()
+            try { salida.write(indice.aBytes(firma)); archivo.finishWrite(salida) } catch (e: Exception) { archivo.failWrite(salida); throw e }
+        }.onFailure { android.util.Log.w("NepantlaBiblioteca", "No se pudo guardar el índice de letras", it) }
+    }
+
+    fun olvidar() { actual = null }
+
+    private fun publicar(tablas: TablasBiblioteca, indice: IndiceLetras, como: String, t0: Long) {
         actual = LetrasBuscables(indice) { aciertos ->
             val porId = tablas.letras(aciertos.map { it.id }).associateBy { it.id }
             aciertos.mapNotNull { a -> porId[a.id]?.let { lineaEncontrada(it, a.linea, a.lineas) }?.let { a.id to it } }.toMap()
         }
         version++
-        runCatching {
-            android.util.Log.i("NepantlaBiblioteca", "Índice de letras: ${indice.cantidad} canciones, ${indice.estimarBytes() / 1024} KB · " +
-                "${(System.nanoTime() - t0) / 1_000_000} ms")
-        }
-    }
-
-    // Se acaba de leer la letra de una canción para mostrarla: si no es la guardada, se corrige solo esa.
-    // No espera: la letra se muestra ya
-    fun alLeer(context: Context, id: Long, deArchivo: Letra?) {
-        val fuente = BibliotecaCompartida.fuente(context)
-        fuente.enSegundoPlano {
-            if (fuente.tablas.corregirLetraDeArchivo(id, deArchivo?.let { letraParaGuardar(id, it) })) reconstruir(fuente.tablas)
-        }
+        android.util.Log.i("NepantlaBiblioteca", "Índice de letras ($como): ${indice.cantidad} canciones, ${indice.estimarBytes() / 1024} KB · " +
+            "${(System.nanoTime() - t0) / 1_000_000} ms")
     }
 }

@@ -1324,6 +1324,9 @@ Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no ca
 
 - **Al abrir** se publica lo guardado (`cargada = true`, `cargando = true`) y luego se busca qué cambió. Si nada cambió,
   `datos` es la misma instancia y `version` no sube. La primera vez, sin base, es como antes: vacío hasta terminar.
+- **Qué se lee al abrir**: la tabla `vista` (qué se veía y en qué orden) con solo las columnas de la lista. Deja de valer si cambia
+  un archivo o un ajuste de carpetas o audiolibros; entonces se lee todo y se vuelve a decidir. Si cambian las reglas de
+  `armarBiblioteca` o de `ReglasAudiolibro`, hay que subir `VERSION_REGLAS`.
 - **`actualizar(alcance)`**: `COMPLETO` (predeterminado) recorre también las carpetas; `ANDROID`, solo MediaStore (lo pide
   la app sola cuando Android avisa); `BASE` vuelve a armar con lo guardado.
 - **Borrados**: lo que falta se borra; si su tarjeta no está o la carpeta no se pudo leer, se oculta y vuelve sin leerse otra vez.
@@ -1344,6 +1347,9 @@ dañados. Nadie escribe todavía. Reconstruir la conserva; si el archivo cambia,
 
 - **Qué se guarda**: la incrustada y la del `.ttml` o `.lrc`, cada una en su fila, con el texto y el tiempo de cada línea.
   Manda la del archivo (el `.ttml` antes que el `.lrc`), como al mostrarla. Si un archivo de letra cambia, se lee solo ese.
+- **Índice**: se guarda en `indice_letras.bin` (fuera de la copia de seguridad) y al abrir se lee tal cual. Solo se rehace entero si
+  no es de las letras que hay; si cambia una letra, se cambia esa. Si cambia `Normalizacion`, hay que subir `FORMATO` en
+  `IndiceLetras`.
 - **Dónde se ven los cambios**: al abrir la app, con «Volver a buscar» y al abrir la letra de esa canción. Los `.ttml` y
   `.lrc` solo se leen en las carpetas elegidas, igual que antes.
 - **`TipoContenido.LETRA`** en `busqueda/`: lo da `ProveedorLocal`, con `detalle` (la línea) y `posicionMs` (null = sin
