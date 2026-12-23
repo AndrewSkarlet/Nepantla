@@ -617,7 +617,8 @@ fun HojaFila(
     // Reordenar arrastrando el ícono ═ de la derecha
     var arrastrada by remember { mutableStateOf<Int?>(null) }
     var desplazamiento by remember { mutableFloatStateOf(0f) }
-    val destino = arrastrada?.let { (it + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(0, cola.lastIndex) }
+    fun destinoDe(i: Int) = (i + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(lugaresAlArrastrar(i, estado.indiceCola, estado.bloqueadas, cola.size))
+    val destino = arrastrada?.let(::destinoDe)
 
     // La fila trae su propia lista desplazable: ocupa lo que quede dentro del tope de la solapa
     Solapa(onCerrar, desplazable = false) {
@@ -634,16 +635,27 @@ fun HojaFila(
                 ) { pasarRepeticion(context, estado, acciones) }
                 BotonAlternable(R.drawable.ic_shuffle, "Reproducción mixta", estado.aleatorio, onClick = acciones.alternarAleatorio)
             }
-            FilledTonalButton(
-                onClick = { acciones.mezclar(canciones) },
-                shape = CircleShape,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-            ) {
-                Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
-                Spacer(Modifier.width(10.dp))
-                Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledTonalButton(
+                    onClick = { acciones.mezclar(canciones) },
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(56.dp)
+                ) {
+                    Icon(painterResource(R.drawable.ic_shuffle), null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("Mezclar la biblioteca", style = MaterialTheme.typography.titleSmall)
+                }
+                Spacer(Modifier.width(8.dp))
+                val conCandado = estado.bloqueadas > 0
+                BotonAlternable(
+                    if (conCandado) R.drawable.ic_lock else R.drawable.ic_lock_open,
+                    if (conCandado) "Soltar las siguientes" else "Bloquear las siguientes", conCandado
+                ) {
+                    acciones.alternarCandado()
+                    avisarBreve(context, avisoDeCandado(if (conCandado) 1 else 0, estado.bloqueadas))
+                }
             }
             Spacer(Modifier.height(12.dp))
 
@@ -711,7 +723,9 @@ fun HojaFila(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Box(
+                        if (i in estado.indiceCola + 1..estado.indiceCola + estado.bloqueadas) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_lock), "Bloqueada", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else Box(
                             Modifier
                                 .size(48.dp)
                                 .pointerInput(i, cola.size) {
@@ -726,7 +740,7 @@ fun HojaFila(
                                         },
                                         onDragEnd = {
                                             val inicio = arrastrada
-                                            val fin = inicio?.let { (it + (desplazamiento / altoFilaPx).roundToInt()).coerceIn(0, cola.lastIndex) }
+                                            val fin = inicio?.let(::destinoDe)
                                             if (inicio != null && fin != null && inicio != fin) acciones.moverEnCola(inicio, fin)
                                             arrastrada = null
                                             desplazamiento = 0f
@@ -767,11 +781,16 @@ private fun BotonAlternable(@DrawableRes icono: Int, descripcion: String, activo
 fun pasarRepeticion(context: Context, estado: EstadoReproductor, acciones: AccionesReproductor) {
     val modo = estado.repeticion.siguiente()
     acciones.cambiarRepeticion(modo)
-    avisoRepeticion?.cancel()
-    avisoRepeticion = Toast.makeText(context, modo.titulo, Toast.LENGTH_SHORT).also { it.show() }
+    avisarBreve(context, modo.titulo)
 }
 
-private var avisoRepeticion: Toast? = null
+// Uno solo a la vez: tocar varias veces no los deja en fila
+private fun avisarBreve(context: Context, texto: String) {
+    avisoBreve?.cancel()
+    avisoBreve = Toast.makeText(context, texto, Toast.LENGTH_SHORT).also { it.show() }
+}
+
+private var avisoBreve: Toast? = null
 
 // Al mantener el botón: los seis, con lo que hace cada uno
 @Composable

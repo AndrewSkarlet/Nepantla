@@ -29,11 +29,13 @@ class ColaRestaurada(
     val posicionMs: Long,
     val repeticion: Int,
     // Orden original como índices de `items` (null = sin aleatorio)
-    val ordenOriginal: List<Int>?
+    val ordenOriginal: List<Int>?,
+    val bloqueadas: Int = 0
 )
 
 // El SQL de la cola sobre BaseSql (0.16.0 #4A): lo usa AlmacenCola en el teléfono y las pruebas
 // con SQLite real (migración incluida). Versión 2 = columna `playlist` (origen de cada canción).
+// Lo demás del estado va en `extras` (0.30.0), sin subir la versión: una app anterior no puede abrir una base más nueva.
 class TablasCola(private val base: BaseSql) {
     companion object {
         const val VERSION = 2
@@ -45,6 +47,7 @@ class TablasCola(private val base: BaseSql) {
                     "indice INTEGER NOT NULL, media_id INTEGER, posicion_ms INTEGER NOT NULL, repeticion INTEGER NOT NULL, " +
                     "aleatorio INTEGER NOT NULL, firma INTEGER, guardado_ms INTEGER NOT NULL)"
             )
+            base.ejecutar("CREATE TABLE IF NOT EXISTS extras (clave TEXT PRIMARY KEY, valor INTEGER NOT NULL)")
         }
 
         // 1 → 2: agrega `playlist` (NULL = sin playlist: las colas guardadas antes siguen igual)
@@ -52,7 +55,10 @@ class TablasCola(private val base: BaseSql) {
             if (anterior < 2 && base.consultar("PRAGMA table_info(cola)").none { it[1] == "playlist" }) {
                 base.ejecutar("ALTER TABLE cola ADD COLUMN playlist TEXT")
             }
+            crear(base) // lo que esa versión no tenía
         }
+
+        private const val BLOQUEADAS = "bloqueadas"
     }
 
     // Filas en orden, estado (o null) y la firma guardada
@@ -61,10 +67,12 @@ class TablasCola(private val base: BaseSql) {
             FilaCola((r[0] as Number).toLong(), r[1] as String?, (r[2] as Number?)?.toInt(), r[3] as String?)
         }
         val e = base.consultar("SELECT version, indice, media_id, posicion_ms, repeticion, aleatorio, firma FROM estado WHERE id = 1").firstOrNull()
+        val extras = base.consultar("SELECT clave, valor FROM extras").associate { it[0] as String to (it[1] as Number).toInt() }
         val estado = e?.let {
             EstadoCola(
                 version = (it[0] as Number).toInt(), indice = (it[1] as Number).toInt(), mediaIdActual = (it[2] as Number?)?.toLong(),
-                posicionMs = (it[3] as Number).toLong(), repeticion = (it[4] as Number).toInt(), aleatorio = (it[5] as Number).toInt() != 0
+                posicionMs = (it[3] as Number).toLong(), repeticion = (it[4] as Number).toInt(), aleatorio = (it[5] as Number).toInt() != 0,
+                bloqueadas = extras[BLOQUEADAS] ?: 0
             )
         }
         return Triple(filas, estado, (e?.get(6) as Number?)?.toLong())
@@ -82,6 +90,7 @@ class TablasCola(private val base: BaseSql) {
             "INSERT OR REPLACE INTO estado (id, version, indice, media_id, posicion_ms, repeticion, aleatorio, firma, guardado_ms) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
             estado.version, estado.indice, estado.mediaIdActual, estado.posicionMs, estado.repeticion, if (estado.aleatorio) 1 else 0, firma, ahora
         )
+        base.ejecutar("INSERT OR REPLACE INTO extras (clave, valor) VALUES (?, ?)", BLOQUEADAS, estado.bloqueadas)
     }
 
     fun escribirPosicion(posicionMs: Long, ahora: Long) =
@@ -102,6 +111,8 @@ object AlmacenCola {
     private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_cola.db", null, TablasCola.VERSION) {
         override fun onCreate(db: SQLiteDatabase) = TablasCola.crear(BaseSqlAndroid(db))
         override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasCola.migrar(BaseSqlAndroid(db), anterior)
+        // Las tablas agregadas sin subir la versión
+        override fun onOpen(db: SQLiteDatabase) = TablasCola.crear(BaseSqlAndroid(db))
     }
 
     @Volatile private var base: Base? = null
@@ -169,7 +180,7 @@ object AlmacenCola {
         val items = plan.conservadas.map { mediaItemDe(canciones[it]!!, filas[it].playlist) }
         Log.i(TAG, "Cola guardada: ${items.size} de ${filas.size} canciones, índice ${plan.indice}, ${plan.posicionMs} ms" +
             if (plan.ordenOriginal != null) ", aleatorio" else "")
-        return ColaRestaurada(items, plan.indice, plan.posicionMs, plan.repeticion, plan.ordenOriginal)
+        return ColaRestaurada(items, plan.indice, plan.posicionMs, plan.repeticion, plan.ordenOriginal, plan.bloqueadas)
     }
 }
 
@@ -206,7 +217,7 @@ class GuardadoCola(private val context: Context, private val reproductor: Reprod
     fun activar() {
         if (activo) return
         activo = true
-        // Media3 no distingue los seis: Hasta el final → Una y parar no le cambia nada
+        // Media3 no distingue los seis (Hasta el final → Una y parar no le cambia nada) ni sabe del candado
         reproductor.alCambiarModo = { guardarEstado() }
         if (reproductor.mediaItemCount > 0) guardarTodo()
         if (reproductor.isPlaying) programarPosicion()
