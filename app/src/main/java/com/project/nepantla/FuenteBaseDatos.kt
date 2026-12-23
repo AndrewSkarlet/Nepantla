@@ -117,7 +117,10 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             }
         }
         val lectura = if (publicada == revision to a) LecturaBiblioteca.SinCambios else armar(a)
-        if (alcance != AlcanceLectura.BASE) leerArchivosEnSegundoPlano()
+        if (alcance != AlcanceLectura.BASE) {
+            Sonoridad.alDia(app, cargadas().values.filter { it.presente })
+            leerArchivosEnSegundoPlano()
+        }
         lectura
     }
 

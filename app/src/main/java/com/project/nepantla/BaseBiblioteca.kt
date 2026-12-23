@@ -176,6 +176,8 @@ class TablasBiblioteca(private val base: BaseSql) {
     fun igual(id: Long, tamano: Long, modificado: Long): FilaArchivo? =
         archivos("WHERE id = ? AND tamano = ? AND modificado = ?", id, tamano, modificado).firstOrNull()
 
+    fun archivo(id: Long): FilaArchivo? = archivos("WHERE id = ?", id).firstOrNull()
+
     fun aplicar(c: CambiosBiblioteca) {
         if (c.vacio) return
         base.transaccion {

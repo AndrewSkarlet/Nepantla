@@ -88,4 +88,22 @@ class ReplayGainTest {
         assertEquals("BitPerfect · 24 bits / 96 kHz", unirPildora("BitPerfect", "24 bits / 96 kHz", false))
         assertEquals("FLAC · RG", unirPildora("FLAC", "", true))
     }
+
+    // 0.28.0: la medida es de un archivo con cierto tamaño y fecha; antes valía para siempre por su id
+    @Test
+    fun la_medida_de_un_archivo_que_cambio_ya_no_vale() {
+        fun fila(tamano: Long, modificado: Long, origen: OrigenArchivo = OrigenArchivo.MEDIASTORE) = FilaArchivo(
+            1, origen, null, null, null, null, null, "a.flac", tamano, modificado, 0, true, false, "A", "Ana", "Álbum", null, 0, 1, 0, null, 1_000
+        )
+        val m = Sonoridad.Medida(-14.0, 0.9, 1_000, null, 1, fecha = 2_000_000, tamano = 100, modificado = 1_000)
+        assertTrue(medidaVigente(m, fila(100, 1_000)))
+        assertFalse(medidaVigente(m, fila(101, 1_000)))
+        assertFalse("reemplazado por otro más viejo", medidaVigente(m, fila(100, 900)))
+        // Medidas de antes, sin tamaño: por la fecha (MediaStore en segundos, las carpetas en ms)
+        val vieja = m.copy(tamano = 0, modificado = 0)
+        assertTrue(medidaVigente(vieja, fila(100, 1_999)))
+        assertFalse(medidaVigente(vieja, fila(100, 2_001)))
+        assertTrue(medidaVigente(vieja, fila(100, 1_999_999, OrigenArchivo.CARPETA)))
+        assertFalse(medidaVigente(vieja, fila(100, 2_000_001, OrigenArchivo.CARPETA)))
+    }
 }
