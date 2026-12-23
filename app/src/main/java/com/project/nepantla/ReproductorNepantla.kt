@@ -142,6 +142,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // ----- Plan de salida (0.12.0, bloque 3) -----
     // Con qué plan arrancó la sesión propia y con qué versión de los dispositivos se calculó
     private var planSesion: ReglaSalida.Plan? = null
+    // Lo detectado cuando se abrió la sesión: su flujo solo enseña de esa salida (aprenderSalida)
+    private var deteccionSesion: DetectorSalida.Deteccion? = null
     private var generacionPlan = -1
 
     // La detección (binder y un flujo de sondeo) corre aquí, nunca en el hilo principal
@@ -312,6 +314,23 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "DISPOSITIVO_SALIDA",
             "Salida: $nombre (Android: «${d.optString("nombre")}», tipo ${d.optString("tipo")} ${d.optInt("tipo_codigo")})",
             OrigenDiag.AUTOMATICO, d)
+    }
+
+    // El hardware del flujo que suena corrige el perfil de la salida para la próxima vez que se abra. Si
+    // desde que se abrió se volvió a detectar, este flujo es de antes y no cuenta
+    private var hardwareRevisado: Pair<DetectorSalida.Deteccion, LecturaHardware>? = null
+    private fun aprenderSalida(e: org.json.JSONObject) {
+        val d = deteccionSesion ?: return
+        if (e.optBoolean("salida_desconectada") || PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion") !== d) return
+        val flujo = leerHardware(e.optJSONObject("ruta_salida")) ?: return
+        if (hardwareRevisado?.first === d && hardwareRevisado?.second == flujo) return
+        hardwareRevisado = d to flujo
+        val antes = DetectorSalida.formatoDe(d)
+        val p = PerfilesSalida.aprender(d, flujo) ?: return
+        DiagnosticoReproduccion.registrar("SALIDA", NivelDiag.INFO, "PERFIL_SALIDA",
+            "${p.salida}: ${p.formato}, leído del flujo que suena" +
+                if (antes.bits16 != DetectorSalida.formatoDe(d).bits16) "; el formato de entrega cambia al volver a abrir la salida" else "",
+            OrigenDiag.AUTOMATICO, p.aJson().apply { remove("clave") })
     }
 
     // ----- Foco de audio y audífonos desconectados -----
@@ -502,6 +521,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val nombreSalida = DetectorSalida.nombreEnCache()
         RutaSalidaActual.actualizar(e.optJSONObject("ruta_salida"), e.optJSONObject("ganancia"), nombreSalida, e.optJSONObject("cadena"))
         registrarDispositivo(nombreSalida)
+        aprenderSalida(e)
         revisarGanancia(e.optJSONObject("ganancia"))
         revisarAdaptativo(e)
         // ¿Cambió un dispositivo de salida (o el ajuste de frecuencia directa)? Si la salida que
@@ -1083,6 +1103,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val generacion = PropiedadesAudio.generacion.value
         val enCache = DetectorSalida.planEnCache()?.let(AjustesAudio::planConAjustes)
         planSesion = enCache
+        deteccionSesion = if (enCache == null) null else PropiedadesAudio.enCache("deteccion")
         generacionPlan = generacion
         enCache?.let { registrarPlan(it) }
         val orden = ordenMotor.incrementAndGet()
@@ -1166,6 +1187,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 principal.post {
                     if (!liberado && sesionPropia == sesion) {
                         planSesion = plan
+                        deteccionSesion = if (plan == null) null else PropiedadesAudio.enCache("deteccion")
                         plan?.let { registrarPlan(it) }
                     }
                 }

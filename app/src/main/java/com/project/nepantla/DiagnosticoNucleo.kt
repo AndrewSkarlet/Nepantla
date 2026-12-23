@@ -461,7 +461,7 @@ object InformeReproduccion {
         listOf("instantanea_inicial" to "Al empezar", "instantanea_final" to "Al terminar").forEach { (clave, titulo) ->
             val i = j.optJSONObject(clave) ?: return@forEach
             appendLine("== $titulo (${i.optString("motor_activo")}) ==")
-            listOf("archivo", "decodificador", "motor", "remuestreador", "salida", "hardware", "hardware_sondeo", "transiciones").forEach { s ->
+            listOf("archivo", "decodificador", "motor", "remuestreador", "salida", "hardware", "hardware_sondeo", "perfil_salida", "transiciones").forEach { s ->
                 i.optJSONObject(s)?.let { o ->
                     append("$s: ")
                     appendLine(o.keys().asSequence().joinToString(" · ") { k -> "$k=${if (o.isNull(k)) "No disponible" else o.opt(k)}" })

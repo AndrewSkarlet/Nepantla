@@ -56,6 +56,7 @@ object InformeDiagnostico {
                 put("artista", cancion.artista)
             } else JSONObject.NULL)
             put("motor", motor)
+            put("perfil_salida", PerfilesSalida.aJson(motor.optJSONObject("salida")?.textoONulo("formato_aceptado")))
             // El perfil del ecualizador que tiene guardado la app (JSON v1; null = ninguno)
             put("ecualizador_app", JSONObject().put("perfil", AjustesAudio.perfilEcualizador.ifEmpty { null } ?: JSONObject.NULL))
         }
@@ -180,6 +181,11 @@ object InformeDiagnostico {
         appendLine("Hardware según Android (lo que recibe el HAL, no el DAC):")
         appendLine("  Flujo que suena: ${textoHardware(salida)}")
         appendLine("  Sondeo: ${textoHardware(motor.optJSONObject("ultimo_sondeo"))}")
+        j.optJSONObject("perfil_salida")?.let { p ->
+            appendLine("Perfil de la salida: ${v(p, "salida")} · ${v(p, "formato")} (${v(p, "origen")})")
+            appendLine("  Flujo ${v(p, "formato_flujo")} · sondeo ${v(p, "formato_sondeo")} · Core entrega ${v(p, "formato_entregado")}")
+            appendLine("  Baja los bits: ${v(p, "baja_los_bits")}")
+        }
         salida?.optJSONArray("notas")?.let { n -> for (i in 0 until n.length()) appendLine("  Nota: ${n.getString(i)}") }
         motor.optJSONArray("conversiones_aplicadas")?.let { c ->
             appendLine("Conversiones:")

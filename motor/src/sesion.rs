@@ -747,8 +747,8 @@ impl Sesion {
     pub fn ruta_salida(&self) -> serde_json::Value {
         let plan = self.plan();
         let frecuencia = self.frecuencia_salida.load(Relaxed);
-        let (formato, rendimiento, dispositivo_id) = self
-            .con_datos(|d| d.salida.as_ref().map(|i| (i.formato_aceptado.clone(), i.modo_rendimiento.clone(), i.dispositivo_id)))
+        let (formato, rendimiento, dispositivo_id, hardware) = self
+            .con_datos(|d| d.salida.as_ref().map(|i| (i.formato_aceptado.clone(), i.modo_rendimiento.clone(), i.dispositivo_id, Some(i.hardware.clone()))))
             .flatten()
             .unwrap_or_default();
         match plan {
@@ -762,6 +762,8 @@ impl Sesion {
                 "volumen": p.volumen(),
                 "dispositivo": p.dispositivo,
                 "dispositivo_id": dispositivo_id,
+                // 0.26.0: la app aprende de aquí el formato de cada salida (null = no hay flujo abierto)
+                "hardware": hardware,
             }),
         }
     }

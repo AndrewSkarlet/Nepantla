@@ -387,7 +387,7 @@ pub fn sondear_mezclador() -> Option<super::Sondeo> {
         ffi::AAudioStreamBuilder_setChannelCount(constructor, 2);
         ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
         // Sin baja latencia: hay teléfonos en los que toda pista FAST queda como USAGE_GAME aunque
-        // se pida MEDIA (dumps del bloque 3: «Usg e»); sin FAST queda MEDIA. Solo se lee la frecuencia.
+        // se pida MEDIA (dumps del bloque 3: «Usg e»); sin FAST queda MEDIA. Solo se lee, no suena.
         ffi::AAudioStreamBuilder_setPerformanceMode(constructor, RENDIMIENTO_NINGUNO);
         af::fijar_media_musica(constructor);
         let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();

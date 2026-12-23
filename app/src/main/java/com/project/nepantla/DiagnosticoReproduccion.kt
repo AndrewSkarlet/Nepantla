@@ -238,10 +238,11 @@ object DiagnosticoReproduccion {
 
     fun instantanea(context: Context): JSONObject = runCatching {
         val am = context.getSystemService(AudioManager::class.java)
-        InstantaneaAudio.desdeNepantla(MotorNepantla.estado(), BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT) { id ->
+        val foto = MotorNepantla.estado()
+        InstantaneaAudio.desdeNepantla(foto, BuildConfig.VERSION_INTERFAZ, BuildConfig.COMMIT_GIT) { id ->
             // Nombre mostrado y tipo («FiiO KA3 · USB_DIADEMA»)
             am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)?.firstOrNull { it.id == id }?.let { ContextoInforme.describirSalida(it) }
-        }
+        }.put("perfil_salida", PerfilesSalida.aJson(foto?.optJSONObject("salida")?.textoONulo("formato_aceptado")))
     }.getOrElse { JSONObject().put("error_instantanea", it.toString()) }
 
     @OptIn(UnstableApi::class)
