@@ -232,7 +232,7 @@ private fun ChipMotor(motor: String?) {
 }
 
 @Composable
-private fun TarjetaGrabacion(onHistorial: () -> Unit) {
+internal fun TarjetaGrabacion(onHistorial: (() -> Unit)?) {
     val context = LocalContext.current
     val grabando = DiagnosticoReproduccion.grabando
     Column(
@@ -273,7 +273,7 @@ private fun TarjetaGrabacion(onHistorial: () -> Unit) {
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Grabar sesión") }
         }
-        TextButton(onClick = onHistorial, modifier = Modifier.align(Alignment.End)) { Text("Historial de diagnósticos") }
+        if (onHistorial != null) TextButton(onClick = onHistorial, modifier = Modifier.align(Alignment.End)) { Text("Historial de diagnósticos") }
     }
 }
 
@@ -365,7 +365,7 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
         title = { BarrasDeHoja(ajustarBordes = false); Text("Historial de diagnósticos") },
         text = {
             if (archivos.isEmpty()) {
-                Text("Aún no hay grabaciones. Toca «Grabar sesión» en el diagnóstico de reproducción.")
+                Text("Aún no hay grabaciones. Se graban desde Nepantla Depuración.")
             } else Column(Modifier.verticalScroll(rememberScrollState())) {
                 archivos.forEach { archivo ->
                     Row(
@@ -395,7 +395,7 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
         AlertDialog(
             onDismissRequest = { confirmarBorrado = false },
             title = { BarrasDeHoja(ajustarBordes = false); Text("¿Borrar todos los diagnósticos?") },
-            text = { Text("Se borran los informes guardados. El historial del Laboratorio no cambia.") },
+            text = { Text("Se borran los informes guardados.") },
             confirmButton = { TextButton(onClick = { DiagnosticoReproduccion.borrarTodo(context); confirmarBorrado = false }) { Text("Borrar") } },
             dismissButton = { TextButton(onClick = { confirmarBorrado = false }) { Text("Cancelar") } }
         )

@@ -56,11 +56,16 @@ object MotorNepantla {
         }.toString()
     }
 
+    // Hora a la que se cargó: sus eventos cuentan los milisegundos desde aquí
+    @Volatile var cargadoMs = 0L
+        private set
+
     fun iniciar(context: Context) {
         if (disponible) return
         disponible = try {
             System.loadLibrary("nepantla_motor")
             nativeIniciar(context.applicationContext)
+            cargadoMs = System.currentTimeMillis()
             true
         } catch (e: Throwable) {
             Log.w("NepantlaMotor", "Motor nativo no disponible", e)

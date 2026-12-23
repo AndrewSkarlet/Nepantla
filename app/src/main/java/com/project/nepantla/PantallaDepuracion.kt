@@ -1,0 +1,332 @@
+package com.project.nepantla
+
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+// ---------- Ajustes › Nepantla Depuración (Interfaz 1.2.0 #8) ----------
+//
+// Lo que mide Core, en vivo: una lectura por segundo y solo mientras la pantalla se ve.
+
+private const val CADA_MS = 1_000L
+// Entre qué fotos se calcula la carga
+private const val VENTANA_CARGA = 10
+
+// Lo que se ve en un momento
+private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double>, val bufer: List<Double>, val lineas: List<LineaConsola>, val temperatura: String?)
+
+@Composable
+fun AjustesDepuracion(onOculta: () -> Unit) {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    val portapapeles = LocalClipboard.current
+    val ciclo = LocalLifecycleOwner.current.lifecycle
+    var vista by remember { mutableStateOf<VistaMotor?>(null) }
+    var filtro by rememberSaveable { mutableStateOf(FiltroConsola.TODO) }
+    var verHistorial by remember { mutableStateOf(false) }
+    // «Limpiar» solo esconde lo anterior: el registro del motor no se toca
+    var limpiada by remember { mutableStateOf(ConsolaDepuracion.limpiadaMs) }
+
+    LaunchedEffect(ciclo) {
+        val fotos = ArrayDeque<JSONObject>()
+        val velocidad = SerieMotor(); val bufer = SerieMotor()
+        val motor = ArrayList<LineaConsola>()
+        var ultimo = 0L
+        sondearMientrasVisible(ciclo, CADA_MS) {
+            vista = withContext(Dispatchers.IO) {
+                val foto = MotorNepantla.estado()
+                val nuevos = MotorNepantla.eventos(ultimo)
+                if (nuevos.length() > 0) {
+                    ultimo = nuevos.getJSONObject(nuevos.length() - 1).optLong("id")
+                    motor += lineasDelMotor(nuevos, MotorNepantla.cargadoMs)
+                    if (motor.size > 1_500) motor.subList(0, motor.size - 1_500).clear()
+                }
+                // Otra sesión empieza de cero sus cuentas
+                if (fotos.lastOrNull()?.optLong("sesion") != foto?.optLong("sesion")) { fotos.clear(); velocidad.vaciar(); bufer.vaciar() }
+                if (foto != null) { if (fotos.size > VENTANA_CARGA) fotos.removeFirst(); fotos.addLast(foto) }
+                velocidad.agregar(velocidadDecodificacion(foto)); bufer.agregar(ocupacionBufer(foto))
+                VistaMotor(
+                    foto, cargaDelMotor(fotos.firstOrNull(), foto), velocidad.lista(), bufer.lista(),
+                    (motor + ConsolaDepuracion.deLaApp()).sortedBy { it.ms }, temperaturaBateria(context)
+                )
+            }
+        }
+    }
+
+    val v = vista
+    val foto = v?.foto
+    val lineas = v?.lineas.orEmpty()
+    val colores = MaterialTheme.colorScheme
+
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (foto?.has("sesion") != true) Text(
+            "Pon una canción para ver trabajar al motor.", style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        )
+        TarjetaMotor("Etapas del audio") {
+            tuberia(foto).forEach { (etapa, dato) ->
+                Row(
+                    Modifier.fillMaxWidth().background(colorSobreTarjeta(), RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(etapa, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(0.1f))
+                    Text(dato, style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+        val fallos = subdesbordamientos(foto)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Dato("Frames leídos", foto?.optJSONObject("metricas")?.optJSONObject("salida")?.largoONulo("frames_consumidos")?.let { "%,d".format(Locale("es", "MX"), it) }, Modifier.weight(1f))
+                Dato("Subdesbordamientos", fallos?.toString(), Modifier.weight(1f), if ((fallos ?: 0) > 0) colores.error else null)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Dato("Carga del motor", v?.carga?.let { "${"%.1f".format(Locale.US, it)} %" }, Modifier.weight(1f))
+                Dato("Latencia (estimada)", foto?.optJSONObject("salida")?.decimalONulo("latencia_estimada_ms")?.let { "${Math.round(it)} ms" }, Modifier.weight(1f))
+            }
+        }
+        GraficaMotor("Velocidad de decodificación", v?.velocidad.orEmpty(), colores.primary) { "${Math.round(it)}x" }
+        GraficaMotor("Búfer", v?.bufer.orEmpty(), colores.tertiary, techo = 100.0) { "${Math.round(it)} %" }
+
+        val pedido = pedidoYObtenido(foto)
+        if (pedido.isNotEmpty()) TarjetaMotor("Pedido y obtenido") {
+            FilaPedido("", "Pedido", "Obtenido", colores.onSurfaceVariant)
+            pedido.forEach { FilaPedido(it.nombre, it.pedido, it.obtenido, if (it.distinto) colores.error else colores.onSurfaceVariant) }
+        }
+        contadores(foto).forEach { g ->
+            TarjetaMotor(g.titulo) {
+                g.filas.forEach { (nombre, valor) ->
+                    Row {
+                        Text(nombre, style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant, modifier = Modifier.weight(0.5f))
+                        Text(valor, style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"), textAlign = TextAlign.End, modifier = Modifier.weight(0.5f))
+                    }
+                }
+            }
+        }
+        TarjetaMotor("Subdesbordamientos y salida") {
+            val importantes = remember(lineas) {
+                lineas.filter { l -> listOf("SUBDESB", "SALIDA", "DISPOSITIVO", "RECONEXION").any { it in l.codigo } }.takeLast(5)
+            }
+            Text(
+                importantes.joinToString("\n") { "${hora(it.ms)} · ${it.texto}" }.ifEmpty { "Nada hasta ahora" },
+                style = MaterialTheme.typography.bodySmall, color = colores.onSurfaceVariant
+            )
+            Text(
+                listOfNotNull("${Build.MANUFACTURER} ${Build.MODEL}", "Android ${Build.VERSION.RELEASE}", v?.temperatura).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = colores.onSurfaceVariant
+            )
+        }
+        Button(onClick = { alcance.launch { exportar(context, v) } }, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) {
+            Text("Exportar reporte", fontWeight = FontWeight.Bold)
+        }
+
+        TarjetaMotor("Consola") {
+            GrupoConectado(
+                fondoSinElegir = colorSobreTarjeta(), opciones = FiltroConsola.entries.map { it.titulo }, seleccion = filtro.ordinal,
+                onSeleccion = { filtro = FiltroConsola.entries[it] }
+            )
+            val vistas = remember(lineas, filtro, limpiada) { lineas.filter { it.ms > limpiada && filtro.deja(it) }.takeLast(200) }
+            val estado = rememberLazyListState()
+            // Sigue a lo último, salvo que se esté leyendo más arriba
+            LaunchedEffect(vistas.lastOrNull(), filtro) { if (vistas.isNotEmpty() && !estado.canScrollForward) estado.scrollToItem(vistas.lastIndex) }
+            LaunchedEffect(vistas.isNotEmpty(), filtro) { if (vistas.isNotEmpty()) estado.scrollToItem(vistas.lastIndex) }
+            Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B0906)).padding(10.dp)) {
+                if (vistas.isEmpty()) TextoConsola("Sin eventos", false)
+                else LazyColumn(state = estado, modifier = Modifier.fillMaxSize()) {
+                    items(vistas) { l -> TextoConsola("${hora(l.ms)} ${l.fuente.titulo.lowercase()}  ${l.texto}", l.aviso) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { System.currentTimeMillis().let { ConsolaDepuracion.limpiadaMs = it; limpiada = it } }, modifier = Modifier.weight(1f)) { Text("Limpiar") }
+                FilledTonalButton(
+                    onClick = {
+                        val texto = PrivacidadDispositivos.texto(vistas.joinToString("\n") { "${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}" })
+                        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText("Consola de Nepantla", texto))) }
+                        Toast.makeText(context, "Copiado", Toast.LENGTH_SHORT).show()
+                    },
+                    enabled = vistas.isNotEmpty(), modifier = Modifier.weight(1f)
+                ) { Text("Copiar") }
+            }
+        }
+    }
+
+    SeccionDeFilas("Grabación") {
+        fila("grabacion") {
+            FilaInterruptor(
+                "Grabación de sesión",
+                if (Depuracion.grabacion) "La etiqueta de formato del reproductor también permite grabar" else "Apagada: el reproductor no muestra nada de grabar",
+                Depuracion.grabacion, icono = R.drawable.ic_waveform
+            ) { Depuracion.fijarGrabacion(context, it) }
+        }
+        fila("historial") {
+            FilaAjuste("Historial de diagnósticos", "Las sesiones grabadas, para compartirlas o borrarlas", onClick = { verHistorial = true }, icono = R.drawable.ic_playlist)
+        }
+    }
+    if (Depuracion.grabacion) Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) { TarjetaGrabacion(onHistorial = null) }
+    if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
+
+    SeccionDeFilas("Esta sección") {
+        fila("ocultar") {
+            FilaAjuste(
+                "Ocultar Nepantla Depuración", "Vuelve con 7 toques en «Versión de la app»", icono = R.drawable.ic_close,
+                onClick = {
+                    Depuracion.ocultar(context)
+                    Toast.makeText(context, "Nepantla Depuración oculta", Toast.LENGTH_SHORT).show()
+                    onOculta()
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun TarjetaMotor(titulo: String, contenido: @Composable () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colorTarjeta()).padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        contenido()
+    }
+}
+
+@Composable
+private fun Dato(nombre: String, valor: String?, modifier: Modifier, color: Color? = null) {
+    Column(modifier.clip(RoundedCornerShape(20.dp)).background(colorTarjeta()).padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Text(nombre, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(
+            valor ?: SIN_MEDIDA, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold,
+            color = color ?: MaterialTheme.colorScheme.onSurface, maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun GraficaMotor(titulo: String, valores: List<Double>, color: Color, techo: Double? = null, texto: (Double) -> String) {
+    TarjetaMotor(titulo) {
+        val promedio = if (valores.isEmpty()) null else valores.average()
+        Row(verticalAlignment = Alignment.Bottom) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.weight(1f).height(56.dp).clearAndSetSemantics { contentDescription = "$titulo: promedio ${promedio?.let(texto) ?: SIN_MEDIDA}" }
+            ) {
+                val maximo = techo ?: valores.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+                repeat(24 - valores.size) { Spacer(Modifier.weight(1f)) }
+                valores.forEachIndexed { i, x ->
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight((x / maximo).toFloat().coerceIn(0.06f, 1f))
+                            .background(color.copy(alpha = if (i == valores.lastIndex) 1f else 0.55f), RoundedCornerShape(4.dp))
+                    )
+                }
+            }
+            Text(
+                valores.lastOrNull()?.let(texto) ?: SIN_MEDIDA, style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 14.dp)
+            )
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            for ((nombre, x) in listOf("Mín" to valores.minOrNull(), "Máx" to valores.maxOrNull(), "Prom" to promedio)) Text(
+                "$nombre ${x?.let(texto) ?: SIN_MEDIDA}", style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun FilaPedido(nombre: String, pedido: String, obtenido: String, color: Color) {
+    Row {
+        Text(nombre, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1.1f))
+        Text(pedido, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(obtenido, style = MaterialTheme.typography.bodySmall, color = color, modifier = Modifier.weight(1f))
+    }
+}
+
+// Siempre sobre fondo oscuro, como una consola
+@Composable
+private fun TextoConsola(texto: String, aviso: Boolean) = Text(
+    texto, color = if (aviso) Color(0xFFFFB951) else Color(0xFFD5C4B0), fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 17.sp
+)
+
+private fun hora(ms: Long): String = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ms))
+
+private fun temperaturaBateria(c: Context): String? =
+    c.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)?.takeIf { it > 0 }?.let { "${it / 10} °C" }
+
+// Un texto con todo lo que se ve, sin nombres de Bluetooth
+private suspend fun exportar(context: Context, v: VistaMotor?) {
+    val archivo = withContext(Dispatchers.IO) {
+        runCatching {
+            PrivacidadDispositivos.recordarConectados(context)
+            val texto = buildString {
+                appendLine("Nepantla ${BuildConfig.VERSION_NAME} · motor ${MotorNepantla.version() ?: SIN_MEDIDA} · interfaz ${BuildConfig.VERSION_INTERFAZ} · ${BuildConfig.COMMIT_GIT}")
+                appendLine("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}" + (v?.temperatura?.let { " · $it" } ?: ""))
+                appendLine("\nETAPAS"); tuberia(v?.foto).forEach { (a, b) -> appendLine("$a: $b") }
+                appendLine("Carga: ${v?.carga?.let { "%.1f".format(Locale.US, it) + " %" } ?: SIN_MEDIDA}")
+                appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }
+                contadores(v?.foto).forEach { g -> appendLine("\n${g.titulo.uppercase()}"); g.filas.forEach { (a, b) -> appendLine("$a: $b") } }
+                appendLine("\nCONSOLA"); v?.lineas.orEmpty().takeLast(500).forEach { appendLine("${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}") }
+            }
+            ContextoInforme.copiaTemporal(context, "nepantla-motor-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.txt", PrivacidadDispositivos.texto(texto))
+        }.getOrNull()
+    }
+    if (archivo == null) Toast.makeText(context, "No se pudo crear el reporte", Toast.LENGTH_SHORT).show()
+    else ContextoInforme.compartirArchivos(context, listOf(archivo), "Reporte del motor de Nepantla", "Compartir el reporte")
+}

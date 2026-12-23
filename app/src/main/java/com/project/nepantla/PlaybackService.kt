@@ -48,6 +48,7 @@ class PlaybackService : MediaSessionService() {
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
         MemoriaAdaptativo.iniciar(this) // preamp adaptativo del EQ recordado por canción
         PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
+        Depuracion.iniciar(this)
         DiagnosticoReproduccion.iniciar(this)
         val player = crearReproductor()
         reproductor = player

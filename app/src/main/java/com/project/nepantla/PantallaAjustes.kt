@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideOutHorizontally
@@ -113,7 +114,9 @@ private enum class SeccionAjustes(val titulo: String, val subtitulo: String, @Dr
     APARIENCIA("Apariencia", "Color desde la portada", R.drawable.ic_grid),
     BIBLIOTECA("Biblioteca", "Carpetas, artistas y grabaciones", R.drawable.ic_album),
     EXTENSIONES("Extensiones y temas", "Temas y complementos", R.drawable.ic_add),
-    ACERCA("Acerca de", "Versiones y diagnóstico", R.drawable.ic_info)
+    ACERCA("Acerca de", "Versiones y diagnóstico", R.drawable.ic_info),
+    // Solo se ve si se activó (Depuracion.kt)
+    DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats)
 }
 
 @Composable
@@ -179,6 +182,7 @@ fun PantallaAjustes(
                         FilaEqPorCancionTemporal() // 0.16.0 #4D: temporal, desechable
                         ContenidoEqPrueba()
                     }
+                    SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
                     SeccionAjustes.PERFIL -> {}
                 }
             }
@@ -201,7 +205,8 @@ private fun ListaDeSecciones(onAbrir: (SeccionAjustes) -> Unit) {
             modifier = Modifier.padding(top = 16.dp, bottom = 18.dp)
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            SeccionAjustes.entries.forEachIndexed { i, s -> TarjetaSeccion(s, i, SeccionAjustes.entries.size) { onAbrir(s) } }
+            val secciones = SeccionAjustes.entries.filter { it != SeccionAjustes.DEPURACION || Depuracion.activa }
+            secciones.forEachIndexed { i, s -> TarjetaSeccion(s, i, secciones.size) { onAbrir(s) } }
         }
     }
 }
@@ -609,7 +614,7 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
         fila("informes") {
             FilaAjuste(
                 "Diagnóstico de reproducción",
-                "Informes grabados. Para grabar uno, toca la etiqueta de formato en el reproductor",
+                "Las sesiones grabadas",
                 onClick = { historialDiagnostico = true }
             )
         }
@@ -657,7 +662,22 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
     val versionMotor = remember { MotorNepantla.version() }
     SeccionDeFilas("Versiones") {
         fila("app") {
-            FilaAjuste("Versión de la app", BuildConfig.VERSION_NAME)
+            // 7 toques seguidos: Nepantla Depuración
+            var toques by remember { mutableIntStateOf(0) }
+            val aviso = remember { arrayOfNulls<Toast>(1) }
+            fun avisar(texto: String) {
+                aviso[0]?.cancel()
+                aviso[0] = Toast.makeText(context, texto, Toast.LENGTH_SHORT).also { it.show() }
+            }
+            LaunchedEffect(toques) { if (toques > 0) { delay(3_000); toques = 0 } }
+            FilaAjuste("Versión de la app", BuildConfig.VERSION_NAME, onClick = {
+                if (Depuracion.activa) avisar("Nepantla Depuración ya está activada")
+                else {
+                    toques++
+                    avisoDeToques(toques)?.let(::avisar)
+                    if (toques >= TOQUES_PARA_DEPURAR) { toques = 0; Depuracion.activar(context) }
+                }
+            })
         }
         fila("motor") { FilaAjuste("Versión del motor", versionMotor ?: "No incluido en esta compilación") }
         fila("interfaz") { FilaAjuste("Versión de la interfaz", BuildConfig.VERSION_INTERFAZ) }
