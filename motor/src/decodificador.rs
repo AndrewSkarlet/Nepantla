@@ -11,11 +11,9 @@ use std::time::Instant;
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AAC, CODEC_ID_AC3, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::{Error as ErrorSym, SeekErrorKind};
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::formats::{FormatReader, SeekMode, SeekTo, TrackType};
 use symphonia::core::units::{Time, TimeBase};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::MetadataOptions;
 
 use crate::contratos::{DistribucionCanales, ErrorMotor, InfoOrigen};
 use crate::diagnostico::eventos::{codigo, Nivel};
@@ -326,12 +324,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     let fuente = flac_sin_etiquetas_al_final(fuente)
         .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut pista = Hint::new();
-    if !extension.is_empty() {
-        pista.with_extension(extension);
-    }
-    let mut formato = symphonia::default::get_probe()
-        .probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default())
+    let mut formato = crate::contenedores::abrir(flujo, extension)
         .map_err(|e| match e {
             // No se pudo leer: problema de almacenamiento, no del archivo
             ErrorSym::IoError(io) if io.kind() != ErrorKind::UnexpectedEof => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {io}")),
@@ -417,8 +410,6 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
     let duracion_frames = elegida.num_frames.map(|n| n.saturating_sub(empieza_en)).filter(|n| *n > 0);
     let biblioteca = biblioteca_de(codec.as_deref());
-    let contada = contar_mp3_ms(&mut formato, extension)
-        .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { nombre_contenedor(formato.format_info().short_name) } else { extension.to_uppercase() }),
         codec,
@@ -433,7 +424,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         posiciones_canales: texto_posiciones(&posiciones),
         duracion_ms: match (duracion_frames, frecuencia) {
             (Some(n), Some(f)) if f > 0 => Some(n.saturating_mul(1000) / f as u64),
-            _ => contada.or_else(|| duracion_aproximada_ms(&elegida, &*formato)),
+            _ => duracion_aproximada_ms(&elegida, &*formato),
         },
         duracion_frames,
         pista_seleccionada: Some(elegida.id),
@@ -1298,12 +1289,7 @@ pub(crate) const NO_VUELVEN_DEL_FINAL: [&str; 3] = ["isomp4", "caf", "matroska"]
 pub(crate) fn reabrir(formato: &mut Box<dyn FormatReader + 'static>, extension: &str) -> Result<(), String> {
     let mut flujo = std::mem::replace(formato, Box::new(SinLector::default())).into_inner();
     flujo.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
-    let mut pista = Hint::new();
-    if !extension.is_empty() {
-        pista.with_extension(extension);
-    }
-    *formato = symphonia::default::get_probe()
-        .probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()).map_err(|e| e.to_string())?;
+    *formato = crate::contenedores::abrir(flujo, extension).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -1420,32 +1406,8 @@ pub(crate) fn buscar_symphonia(formato: &mut Box<dyn FormatReader + 'static>, pi
     unreachable!()
 }
 
-/// Paquetes que se cuentan como mucho (unas 7 h): más allá vale la estimación, para no leer cientos de MB
-/// al abrir
-const MP3_CONTADOS_MAX: u32 = 1_000_000;
-
-/// La duración de un MP3 que no la dice (sin Xing ni VBRI), en ms: se recorren sus frames, sin
-/// decodificarlos, y se vuelve al principio. Symphonia la estima con los 16 primeros, y en un VBR eso
-/// puede ser cuatro veces más o la mitad. None: no hace falta contar, o no se pudo
-pub(crate) fn contar_mp3_ms(formato: &mut Box<dyn FormatReader + 'static>, extension: &str) -> Result<Option<u64>, String> {
-    let estimada = formato.tracks().iter().any(|t| t.duration.is_some() && t.num_frames.is_none());
-    if !estimada || !matches!(formato.format_info().short_name, "mp1" | "mp2" | "mp3") {
-        return Ok(None);
-    }
-    let frecuencia = formato.tracks()[0].codec_params.as_ref().and_then(|c| c.audio()).and_then(|a| a.sample_rate).unwrap_or(0) as u64;
-    let (mut frames, mut paquetes) = (0u64, 0);
-    while paquetes < MP3_CONTADOS_MAX {
-        // Un error al leer lo dirá la decodificación, que llega al mismo punto
-        let Ok(Some(p)) = formato.next_packet() else { break };
-        frames += p.dur.get();
-        paquetes += 1;
-    }
-    reabrir(formato, extension)?;
-    Ok((paquetes < MP3_CONTADOS_MAX).then(|| (frames * 1000).checked_div(frecuencia)).flatten().filter(|ms| *ms > 0))
-}
-
-/// La duración de una pista que no dice cuántos frames tiene, en ms: la que Symphonia estima (un MP3
-/// larguísimo sin Xing; los demás se cuentan) o la que declara el contenedor (MKA y WebM). Sirve para
+/// La duración de una pista que no dice cuántos frames tiene, en ms: la de contar sus tramas (un MP3 sin
+/// Xing, ver contenedores.rs) o la que declara el contenedor (MKA y WebM). Sirve para
 /// mostrarla y para la barra; nunca para decidir si el archivo está incompleto ni dónde termina
 pub(crate) fn duracion_aproximada_ms(pista: &symphonia::core::formats::Track, formato: &dyn FormatReader) -> Option<u64> {
     if pista.num_frames.is_some_and(|n| n > 0) {

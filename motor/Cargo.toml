@@ -25,7 +25,7 @@ ebur128 = "0.1"
 symphonia-adapter-libopus = { version = "0.3", features = ["bundled"] }
 # Nuestros decodificadores, en su propia librería (MPL-2.0; lo pasado desde otras bibliotecas conserva su licencia). Fijada
 # por hash, y solo con los formatos que ya usa el motor
-nepantla-codecs = { git = "https://github.com/AndrewSkarlet/Nepantla-Codecs", rev = "5e684cca768a9208423b7d88371d74d76036a21a", default-features = false, features = ["ac3", "adpcm", "amr", "musepack", "speex"] }
+nepantla-codecs = { git = "https://github.com/AndrewSkarlet/Nepantla-Codecs", rev = "dc2905f7a65897e5a9a8e9de51d6bf413847fb44", default-features = false, features = ["ac3", "adpcm", "amr", "mpeg", "musepack", "speex"] }
 # Monkey's Audio (APE): decodificador en Rust puro (MIT / Apache-2.0)
 ape-decoder = "0.3"
 # Huella de audio compatible con AcoustID (Chromaprint en Rust puro, licencia MIT). Versión fija: la huella

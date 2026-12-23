@@ -12,10 +12,9 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use serde::Serialize;
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::formats::TrackType;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{MetadataOptions, RawValue, StandardTag, StandardVisualKey};
+use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
 
 use crate::propios::Tipo;
 
@@ -123,14 +122,7 @@ fn firma(f: &mut dyn MediaSource) -> [u8; 16] {
 fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
     let mut m = Metadatos::default();
     let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut pista = Hint::new();
-    if !ext.is_empty() {
-        pista.with_extension(ext);
-    }
-    let Ok(mut formato) = symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()) else {
-        return m;
-    };
-    let Ok(contada) = crate::decodificador::contar_mp3_ms(&mut formato, ext) else { return m };
+    let Ok(mut formato) = crate::contenedores::abrir(flujo, ext) else { return m };
     m.sin_audio = crate::decodificador::es_video_sin_audio(&*formato);
     if let Some(t) = formato.default_track(TrackType::Audio) {
         if let Some(a) = t.codec_params.as_ref().and_then(|c| c.audio()) {
@@ -143,7 +135,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
                     m.duracion_ms = Some(n.saturating_sub(t.delay.unwrap_or(0) as u64 + t.padding.unwrap_or(0) as u64) * 1000 / f as u64);
                 }
             }
-            m.duracion_ms = m.duracion_ms.or(contada).or_else(|| crate::decodificador::duracion_aproximada_ms(t, &*formato));
+            m.duracion_ms = m.duracion_ms.or_else(|| crate::decodificador::duracion_aproximada_ms(t, &*formato));
         }
     }
     let mut meta = formato.metadata();
