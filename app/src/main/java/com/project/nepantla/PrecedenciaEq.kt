@@ -78,6 +78,10 @@ class AsignacionesEqSql(private val base: BaseSql, private val alCambiar: () -> 
 
     fun dePlaylist(playlist: String): Long? = unId("SELECT perfil_id FROM eq_playlist WHERE playlist = ?", playlist)
 
+    // Todas las que tienen EQ: playlist → perfil (la interfaz marca cuáles son personalizadas)
+    fun playlists(): Map<String, Long> =
+        base.consultar("SELECT playlist, perfil_id FROM eq_playlist").associate { it[0] as String to (it[1] as Number).toLong() }
+
     fun fijarPlaylist(playlist: String, perfilId: Long?): ResultadoEq<Unit> = cambio {
         if (perfilId != null && !existe(perfilId)) return@cambio inexistente(perfilId)
         base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist)

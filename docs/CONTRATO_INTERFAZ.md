@@ -1491,3 +1491,9 @@ Bluetooth, no pide permisos y todo avisa «Próximamente». Para conectarla se e
 `Radio.fuente` (`Radio.kt`) es `RadioSinMotor`: se queda en `DETENIDA` y play avisa «Próximamente». Para conectarla se escribe otra `FuenteRadio` con
 `disponible = true`. El reproductor ya dibuja sus cuatro estados: `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION` («No se pudo conectar», con
 «Reintentar»). `titulo` es el que manda la estación: sin él no se ve «Está sonando». `formato` se muestra solo si se sabe.
+
+## Listas Estándar y Personalizadas
+
+`Colecciones.avanzadas` guarda cuáles son «Avanzada» (sigue a la lista al renombrarla o borrarla). También cuenta como personalizada la que ya tenía
+ecualizador (`AsignacionesEqSql.playlists()`). Editar lista solo asigna uno de los perfiles guardados con `fijarPlaylist`; al guardarla como Simple se
+quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volumen parejo por lista aún no existen: avisan «Próximamente».

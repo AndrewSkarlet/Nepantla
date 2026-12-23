@@ -27,6 +27,17 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
     var ordenes by mutableStateOf(cargarOrdenes())
         private set
 
+    // Las listas con ajustes de sonido propios («Avanzada» en Editar lista)
+    var avanzadas by mutableStateOf(prefs.getStringSet("listas_avanzadas", emptySet())?.toSet() ?: emptySet())
+        private set
+
+    fun fijarAvanzada(nombre: String, si: Boolean) {
+        val nuevas = if (si) avanzadas + nombre else avanzadas - nombre
+        if (nuevas == avanzadas) return
+        avanzadas = nuevas
+        prefs.edit().putStringSet("listas_avanzadas", nuevas).apply()
+    }
+
     fun orden(nombre: String): CriterioOrden = ordenes[nombre] ?: CriterioOrden.PERSONALIZADO
 
     fun fijarOrden(nombre: String, criterio: CriterioOrden) {
@@ -67,6 +78,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         listas = listas - nombre
         guardarListas()
         fijarOrden(nombre, CriterioOrden.PERSONALIZADO)
+        fijarAvanzada(nombre, false)
     }
 
     // Cambia el nombre conservando su sitio entre las listas
@@ -78,6 +90,7 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         val orden = orden(viejo)
         fijarOrden(viejo, CriterioOrden.PERSONALIZADO)
         fijarOrden(limpio, orden)
+        if (viejo in avanzadas) { fijarAvanzada(viejo, false); fijarAvanzada(limpio, true) }
         return true
     }
 

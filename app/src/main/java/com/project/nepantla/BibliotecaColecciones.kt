@@ -255,6 +255,8 @@ fun VistaListas(
     val automaticas = remember(porId, colecciones.favoritos) {
         listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
     }
+    val eqDeListas = rememberEqDeListas()
+    fun personalizada(clave: String) = esPersonalizada(clave in colecciones.avanzadas, eqDeListas?.de(clave) != null)
     val todas = remember(nombres) { listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + nombres }
     fun cancionesElegidas() = elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
     fun alternar(clave: String) { elegidas = if (clave in elegidas) elegidas - clave else elegidas + clave }
@@ -284,6 +286,7 @@ fun VistaListas(
                     CuadroLista(
                         nombre = tituloDeLista(clave),
                         detalle = "Automática · ${pistas.size}",
+                        personalizada = personalizada(clave),
                         idPortada = pistas.firstOrNull()?.id,
                         icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
                         seleccionando = seleccionando,
@@ -298,6 +301,7 @@ fun VistaListas(
                     CuadroLista(
                         nombre = nombre,
                         detalle = "${ids.size} canciones",
+                        personalizada = personalizada(nombre),
                         idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
                         icono = R.drawable.ic_playlist,
                         propia = rememberPortadaLista(nombre),
@@ -408,6 +412,7 @@ private fun rememberPrimeraDeLista(nombre: String, ids: List<Long>, porId: Map<L
 private fun CuadroLista(
     nombre: String,
     detalle: String,
+    personalizada: Boolean,
     idPortada: Long?,
     @DrawableRes icono: Int,
     onClick: () -> Unit,
@@ -444,6 +449,7 @@ private fun CuadroLista(
         Spacer(Modifier.height(6.dp))
         Text(nombre, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
         Text(detalle, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        EtiquetaLista(personalizada, Modifier.padding(top = 4.dp))
     }
 }
 
