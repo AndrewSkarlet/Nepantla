@@ -88,12 +88,8 @@ fun parecidas(
         .take(limite).toList()
 }
 
-// Las más parecidas a la canción `id`, de más a menos. Vacía si no está en la biblioteca o no se sabe nada de ella.
-// Las que no se pueden abrir no salen
-suspend fun cancionesParecidas(
-    context: Context, id: Long, limite: Int = 30, porArtista: Int = 3, fuera: Set<Long> = emptySet()
-): List<Parecida> = withContext(Dispatchers.IO) {
-    val canciones = BibliotecaCompartida.de(context).estado.value.datos.unicas
+// Lo que se sabe de cada canción de la biblioteca, para compararlas. Sin las que no se pueden abrir. En un hilo de fondo
+fun datosParaComparar(context: Context): List<DatosParecido> {
     val t = BibliotecaCompartida.fuente(context).tablas
     val perfiles = perfilesMusicales(context)
     val generos = t.generos()
@@ -101,11 +97,21 @@ suspend fun cancionesParecidas(
     val meses = HashMap<Long, MutableSet<String>>()
     Historial.porMeses(context).forEach { (mes, escuchas) -> escuchas.keys.forEach { meses.getOrPut(it) { HashSet() } += mes } }
     val rotas = cancionesRotas(t)
-    fun datos(c: Cancion) = DatosParecido(
-        c, perfiles[c.id] ?: PerfilMusical(), generosDe(generos[c.id]).mapTo(HashSet()) { Normalizacion.normalizar(it) }, veces[c.id] ?: 0, meses[c.id].orEmpty()
-    )
-    val de = canciones.firstOrNull { it.id == id } ?: return@withContext emptyList()
-    withContext(Dispatchers.Default) { parecidas(datos(de), canciones.filter { it.id !in rotas }.map(::datos), limite, porArtista, fuera) }
+    return BibliotecaCompartida.de(context).estado.value.datos.unicas.filter { it.id !in rotas }.map { c ->
+        DatosParecido(
+            c, perfiles[c.id] ?: PerfilMusical(), generosDe(generos[c.id]).mapTo(HashSet()) { Normalizacion.normalizar(it) }, veces[c.id] ?: 0, meses[c.id].orEmpty()
+        )
+    }
+}
+
+// Las más parecidas a la canción `id`, de más a menos. Vacía si no está en la biblioteca, no se puede abrir o no se
+// sabe nada de ella
+suspend fun cancionesParecidas(
+    context: Context, id: Long, limite: Int = 30, porArtista: Int = 3, fuera: Set<Long> = emptySet()
+): List<Parecida> = withContext(Dispatchers.IO) {
+    val datos = datosParaComparar(context)
+    val de = datos.firstOrNull { it.cancion.id == id } ?: return@withContext emptyList()
+    withContext(Dispatchers.Default) { parecidas(de, datos, limite, porArtista, fuera) }
 }
 
 // Las que no se pueden abrir o decodificar

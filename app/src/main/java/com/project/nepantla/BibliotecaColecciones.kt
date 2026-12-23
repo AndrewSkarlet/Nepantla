@@ -332,7 +332,7 @@ internal const val LISTA_MAS_ESCUCHADAS = "auto:escuchadas"
 internal fun tituloDeLista(clave: String) = when (clave) {
     LISTA_FAVORITAS -> "Favoritas"
     LISTA_MAS_ESCUCHADAS -> "Más escuchadas"
-    else -> clave
+    else -> PlaylistAutomatica.deClave(clave)?.titulo ?: clave
 }
 
 internal fun cancionesDeLista(
@@ -340,7 +340,7 @@ internal fun cancionesDeLista(
 ): List<Cancion> = when (clave) {
     LISTA_FAVORITAS -> colecciones.favoritos.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
     LISTA_MAS_ESCUCHADAS -> veces.entries.sortedByDescending { it.value }.mapNotNull { porId[it.key] }.take(50)
-    else -> (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
+    else -> PlaylistsAutomaticas.canciones(clave) ?: (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
 }
 
 // La primera canción de la lista según el orden que tiene (la portada sigue a ese orden)
