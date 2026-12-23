@@ -72,6 +72,11 @@ class TrabajoAnalisis : JobService() {
 }
 
 // ---------- El servicio con notificación ----------
+
+// Los dos van en el manifiesto, cada uno con su permiso. `mediaProcessing` existe desde Android 15
+fun tipoDeServicio(sdk: Int): Int =
+    if (sdk >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+
 class ServicioAnalisis : Service() {
     @Volatile private var parar = false
     private var hilo: Thread? = null
@@ -96,11 +101,9 @@ class ServicioAnalisis : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Siempre primero: Android cierra la app si tarda en ponerse en primer plano
         val puesto = runCatching {
-            ServiceCompat.startForeground(this, ID_NOTIFICACION, notificacion(), when {
-                Build.VERSION.SDK_INT >= 35 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
-                Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                else -> 0
-            })
+            // Sin ServiceCompat: borra los tipos posteriores a Android 14, y Android 15 no deja empezar sin tipo
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID_NOTIFICACION, notificacion(), tipoDeServicio(Build.VERSION.SDK_INT))
+            else startForeground(ID_NOTIFICACION, notificacion())
         }.onFailure { Log.w(TAG, "Android no dejó empezar el servicio", it) }.isSuccess
         when {
             intent?.action == ACCION_PAUSAR -> { AnalizadorBiblioteca.pausar(this); terminar() }

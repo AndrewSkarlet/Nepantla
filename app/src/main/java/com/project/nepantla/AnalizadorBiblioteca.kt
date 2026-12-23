@@ -1,7 +1,10 @@
 package com.project.nepantla
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
 import android.util.Log
@@ -136,7 +139,13 @@ object AnalizadorBiblioteca {
         if (activo(c) && (avance?.faltan ?: 0) > 0) android.os.Handler(c.mainLooper).post { runCatching { arrancar(c) } }
     }
 
-    fun cargando(c: Context): Boolean = c.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true
+    // Con el cable puesto. `BatteryManager.isCharging` no sirve: Android puede tardar 15 minutos en darla por buena
+    fun cargando(c: Context): Boolean = enchufado(
+        c.applicationContext.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+    )
+
+    // Corriente, USB, inalámbrico o base: cada uno es un número; 0 = con batería
+    fun enchufado(extra: Int?): Boolean = (extra ?: 0) != 0
 
     // ---------- El trabajo ----------
 

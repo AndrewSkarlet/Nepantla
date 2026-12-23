@@ -1396,9 +1396,10 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
 corriendo, hechas, total, dañadas y ms por canción; `textoAvance` lo escribe). Se guarda canción por canción: al seguir solo se
 repite la que quedó a medias.
 
-- **Solo mientras carga** (de fábrica): un trabajo de `JobScheduler`; Android lo corta cada 10 a 30 minutos y lo relanza. Si ya está
-  cargando al pedirlo, empieza el servicio. Tras reiniciar el teléfono hay que abrir la app una vez.
-- **Con batería**: `ServicioAnalisis`, con notificación y «Pausar». Desde Android 15, 6 horas al día como máximo.
+- **Solo mientras carga** (de fábrica): un trabajo de `JobScheduler`; Android lo corta cada 10 a 30 minutos y lo relanza. Si el
+  cable ya está puesto al pedirlo, empieza el servicio: Android puede tardar 15 minutos en lanzar el trabajo. Tras reiniciar el teléfono hay que abrir la app una vez.
+- **Con batería**: `ServicioAnalisis`, con notificación y «Pausar». Tipo `mediaProcessing` desde Android 15 y `dataSync` antes; se pone sin
+  `ServiceCompat`, que borra el primero y Android no lo deja empezar. Desde Android 15, 6 horas al día como máximo.
 - **Reproducción**: Core se espera mientras suena DSD o APE, se abre la siguiente, hay un crossfade o el búfer baja de la mitad.
 - **Memoria**: unos 280 MB mientras busca BPM y tonalidad (medido en la PC). Por eso va de una en una, junto con el de ReplayGain.
 - **ReplayGain**: lo medido aquí ya no se vuelve a medir (`Sonoridad.registrar`). Lo medido caduca si el archivo cambia.
