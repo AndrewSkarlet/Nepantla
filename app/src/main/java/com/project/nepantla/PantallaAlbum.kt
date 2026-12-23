@@ -94,7 +94,9 @@ fun PantallaAlbum(
     // Solo en listas: «Ordenar canciones» abre la hoja de criterios en vez del menú sencillo
     onPedirOrden: (() -> Unit)? = null,
     portadaPropia: androidx.compose.ui.graphics.ImageBitmap? = null,
-    onEditar: (() -> Unit)? = null
+    onEditar: (() -> Unit)? = null,
+    // Solo en listas: guardarla en un archivo, en el orden en que se ve
+    onExportar: ((List<Cancion>) -> Unit)? = null
 ) {
     val context = LocalContext.current
 
@@ -400,6 +402,7 @@ fun PantallaAlbum(
                         // automáticas no tienen ninguna de las dos
                         onAnadirALista = if (subtituloLista == null) ({ onAnadirALista(ordenadas) }) else null,
                         onEditar = onEditar,
+                        onExportar = onExportar?.let { exportar -> { exportar(ordenadas) } },
                         onPedirOrden = onPedirOrden
                     )
                 }
@@ -486,6 +489,7 @@ private fun MenuAlbum(
     onAgregarAFila: () -> Unit,
     onAnadirALista: (() -> Unit)?,
     onEditar: (() -> Unit)? = null,
+    onExportar: (() -> Unit)? = null,
     onPedirOrden: (() -> Unit)? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
@@ -529,6 +533,12 @@ private fun MenuAlbum(
                         HorizontalDivider(Modifier.padding(horizontal = 8.dp))
                         ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
+                        }
+                    }
+                    if (onExportar != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        ItemMenuAlbum("Exportar como .m3u8", R.drawable.ic_file_upload) {
+                            onExportar(); onCerrar()
                         }
                     }
                     if (onEditar != null) {

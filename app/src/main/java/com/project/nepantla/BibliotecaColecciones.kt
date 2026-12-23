@@ -1,5 +1,11 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.animateFloatAsState
@@ -438,6 +444,23 @@ private fun CuadroLista(
     }
 }
 
+// «Exportar como .m3u8»: Android pregunta dónde guardarla
+@Composable
+private fun rememberExportarLista(nombre: String): (List<Cancion>) -> Unit {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var pendiente by remember { mutableStateOf<List<Cancion>>(emptyList()) }
+    // Con un tipo conocido, Android le agregaría otra extensión
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val canciones = pendiente
+        if (uri != null) alcance.launch {
+            val bien = canciones.isNotEmpty() && withContext(Dispatchers.IO) { exportarLista(context, uri, canciones) }
+            Toast.makeText(context, if (bien) "«$nombre» exportada: ${canciones.size} canciones" else "No se pudo guardar la lista", Toast.LENGTH_LONG).show()
+        }
+    }
+    return { canciones -> pendiente = canciones; elegir.launch(archivoDeLista(nombre)) }
+}
+
 // Una lista abierta se ve como un álbum
 @Composable
 fun VistaDeLista(
@@ -497,6 +520,7 @@ fun VistaDeLista(
             onPedirOrden = { eligiendoOrden = true },
             onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
             portadaPropia = propia,
+            onExportar = rememberExportarLista(tituloDeLista(clave)),
             // Las automáticas no se editan ni reciben canciones
             onEditar = if (automatica) null else ({ editando = true })
         )
