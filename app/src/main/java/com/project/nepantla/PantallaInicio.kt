@@ -168,6 +168,11 @@ internal fun mezclaDelDia(
     return (escuchadas + queridas + azar).distinctBy { it.id }.take(total).shuffled(java.util.Random(dia))
 }
 
+// Un disco de «Recién agregadas»: todas sus pistas en la biblioteca y qué es
+private class DiscoNuevo(val pistas: List<Cancion>, val tipo: TipoDisco) {
+    val esCancion get() = tipo == TipoDisco.CANCION
+}
+
 private enum class ListaInicio(val titulo: String) { VUELVE("Vuelve a escuchar"), NUEVAS("Recién agregadas"), AUDIOLIBROS("Audiolibros") }
 
 @Composable
@@ -199,6 +204,12 @@ private fun ContenidoInicio(
     }
     val nuevas = remember(canciones) {
         canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.identidadAlbum }.take(20)
+    }
+    // Qué es cada una de las recién agregadas: con todo su álbum, no solo con la canción que se ve
+    val discosNuevos = remember(canciones, nuevas) {
+        val claves = nuevas.mapTo(HashSet()) { it.identidadAlbum }
+        canciones.filter { it.identidadAlbum in claves }.groupBy { it.identidadAlbum }
+            .mapValues { (_, pistas) -> DiscoNuevo(pistas, tipoDeDisco(pistas.first().album, pistas)) }
     }
     // Pulsación larga en una canción: selección múltiple, con el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
@@ -300,7 +311,7 @@ private fun ContenidoInicio(
         }
         item(key = "nuevas") {
             Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion) { onVerTodo(ListaInicio.NUEVAS) }
+                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion, discosNuevos) { onVerTodo(ListaInicio.NUEVAS) }
             }
         }
     }
@@ -417,7 +428,10 @@ private fun TarjetaMezcla(
 @Composable
 private fun FilaDeCanciones(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
-    seleccion: SeleccionBiblioteca, onVerTodo: () -> Unit
+    seleccion: SeleccionBiblioteca,
+    // Con discos (por identidad de álbum): cada portada dice qué es y, si no es una canción, lleva el nombre del disco
+    discos: Map<String, DiscoNuevo> = emptyMap(),
+    onVerTodo: () -> Unit
 ) {
     Column {
         Row(
@@ -443,6 +457,7 @@ private fun FilaDeCanciones(
             itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
                 val toque = remember { MutableInteractionSource() }
                 val clave = claveCancion(c)
+                val disco = discos[c.identidadAlbum]
                 val elegido = seleccion.activa && seleccion.contiene(clave)
                 val escala by animateFloatAsState(if (elegido) 0.88f else 1f, label = "escalaElegidaInicio")
                 Column(
@@ -462,10 +477,11 @@ private fun FilaDeCanciones(
                             )
                     ) {
                         Caratula(texto = c.titulo, tamano = 132.dp, esquinas = 20.dp, id = c.id, resolucionMax = 256)
+                        disco?.let { EtiquetaPortada(it.tipo.etiqueta, Modifier.align(Alignment.TopStart).padding(8.dp)) }
                         MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(c.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(if (disco == null || disco.esCancion) c.titulo else c.album, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                     Text(
                         c.artista, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,

@@ -581,7 +581,8 @@ fun CuadriculaAlbumes(
     estadoGrid: LazyGridState = rememberLazyGridState(),
     seleccion: SeleccionBiblioteca? = null,
     conIndice: Boolean = true, // (el índice A–Z flota encima; el contenido siempre queda centrado)
-    columnas: Int = 2
+    columnas: Int = 2,
+    marcas: Map<String, MarcasAlbum> = emptyMap()
 ) {
     // Al cambiar de columnas: la cuadrícula se desvanece, se reacomoda sin verse y aparece
     var mostradas by remember { mutableIntStateOf(columnas) }
@@ -625,6 +626,7 @@ fun CuadriculaAlbumes(
                         .ondaEn(interaccion, RoundedCornerShape(esquinas))
                 ) {
                     Caratula(album, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = pistas.first().id, resolucionMax = 256)
+                    marcas[grupo.clave]?.sobrePortada?.let { EtiquetaPortada(it, Modifier.align(Alignment.TopStart).padding(8.dp)) }
                     MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(8.dp))
 
                     // Círculo con barras si este álbum es el que está sonando

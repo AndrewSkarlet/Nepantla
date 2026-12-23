@@ -27,13 +27,13 @@ class DiscografiaTest {
     }
 
     @Test fun `sin pistas en el nombre se infiere por cantidad`() {
-        val g = grupos(pistas("Uno", 1, 1), pistas("Tres", 2, 3), pistas("Cuatro", 3, 4), pistas("Siete", 4, 7), pistas("Ocho", 5, 8))
+        val g = grupos(pistas("Uno", 1, 1), pistas("Tres", 2, 3), pistas("Cuatro", 3, 4), pistas("Seis", 4, 6), pistas("Siete", 5, 7))
         val t = g.associate { it.nombre to ClasificadorLanzamientos.tipo(it) }
         assertEquals(TipoLanzamiento.SENCILLO, t["Uno"])
         assertEquals(TipoLanzamiento.SENCILLO, t["Tres"])
         assertEquals(TipoLanzamiento.EP, t["Cuatro"])
-        assertEquals(TipoLanzamiento.EP, t["Siete"])
-        assertEquals(TipoLanzamiento.ALBUM, t["Ocho"])
+        assertEquals(TipoLanzamiento.EP, t["Seis"])
+        assertEquals(TipoLanzamiento.ALBUM, t["Siete"])
     }
 
     @Test fun `una palabra que contiene ep o single no se confunde con la marca`() {

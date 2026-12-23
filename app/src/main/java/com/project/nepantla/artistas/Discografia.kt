@@ -2,7 +2,10 @@ package com.project.nepantla.artistas
 
 import com.project.nepantla.Cancion
 import com.project.nepantla.GrupoAlbum
+import com.project.nepantla.TipoDisco
 import com.project.nepantla.busqueda.Normalizacion
+import com.project.nepantla.tipoDeDisco
+import com.project.nepantla.tipoPorCantidad
 
 // ---------- Discografía y canciones populares (sin Android) ----------
 
@@ -31,22 +34,14 @@ private fun <T> List<T>.ordenarYLuegoPor(primero: Comparator<in T>, texto: (T) -
         .map { it.first }
 
 object ClasificadorLanzamientos {
-    // «Nombre - Single», «Nombre (Single)», «Nombre [EP]», «Nombre - EP», «… Sencillo»
-    private val MARCA_SENCILLO = Regex("""(?:^|[\s(\[-])(single|sencillo)(?:$|[\s)\]-])""", RegexOption.IGNORE_CASE)
-    private val MARCA_EP = Regex("""(?:^|[\s(\[-])ep(?:$|[\s)\]-])""", RegexOption.IGNORE_CASE)
-
-    // Los metadatos de MediaStore no traen el tipo. Se usa, en este orden:
-    //  1. lo que dice el nombre («… - Single», «… EP»)
-    //  2. la cantidad de pistas de la biblioteca: 1–3 sencillo, 4–7 EP, 8 o más álbum
-    // Es una inferencia: un álbum con pocas pistas copiadas puede salir como EP.
+    // La misma regla que las etiquetas (MarcasAlbum.kt). Una canción suelta va con los sencillos; el montón de
+    // las que no tienen álbum, según cuántas son
     fun tipo(album: GrupoAlbum): TipoLanzamiento {
-        val nombre = album.nombre
-        if (MARCA_SENCILLO.containsMatchIn(nombre)) return TipoLanzamiento.SENCILLO
-        if (MARCA_EP.containsMatchIn(nombre)) return TipoLanzamiento.EP
-        return when (album.pistas.size) {
-            in 0..3 -> TipoLanzamiento.SENCILLO
-            in 4..7 -> TipoLanzamiento.EP
-            else -> TipoLanzamiento.ALBUM
+        val tipo = tipoDeDisco(album.nombre, album.pistas)
+        return when (if (tipo == TipoDisco.CANCION) tipoPorCantidad(album.pistas) else tipo) {
+            TipoDisco.ALBUM -> TipoLanzamiento.ALBUM
+            TipoDisco.EP -> TipoLanzamiento.EP
+            TipoDisco.SINGLE, TipoDisco.CANCION -> TipoLanzamiento.SENCILLO
         }
     }
 

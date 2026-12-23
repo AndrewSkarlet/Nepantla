@@ -329,6 +329,8 @@ fun PantallaBiblioteca(
             filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }
         )
     }
+    // Del álbum completo: un filtro que esconde pistas no lo vuelve single
+    val marcasAlbumes = remember(albumesBase) { marcasDeAlbumes(albumesBase) }
     val cancionesFiltradas = remember(cancionesBase, filtros, contextoFiltro) { filtrarCanciones(cancionesBase, filtros, contextoFiltro) }
     val albumesFiltrados = remember(albumesBase, filtros, contextoFiltro) { filtrarAlbumes(albumesBase, filtros, contextoFiltro) }
     val artistasFiltrados = remember(artistas, filtros, cancionesFiltradas, albumesFiltrados) {
@@ -584,6 +586,7 @@ fun PantallaBiblioteca(
                 artistasBusqueda = artistasBusqueda,
                 cancionesVisibles = cancionesVisibles,
                 albumesVisibles = albumesVisibles,
+                marcasAlbumes = marcasAlbumes,
                 artistasVisibles = artistasVisibles,
                 orden = PreferenciasBiblioteca.orden(seccion),
                 filtrosActivos = filtros.activo || !PreferenciasBiblioteca.orden(seccion).esPredeterminado,
@@ -740,6 +743,7 @@ fun VistaPrincipalBiblioteca(
     // Lo que se ve en cada sección: ya filtrado y ordenado
     cancionesVisibles: List<Cancion>,
     albumesVisibles: List<GrupoAlbum>,
+    marcasAlbumes: Map<String, MarcasAlbum>,
     artistasVisibles: List<Artista>,
     orden: OrdenBiblioteca,
     filtrosActivos: Boolean,
@@ -868,7 +872,7 @@ fun VistaPrincipalBiblioteca(
                         ) { (s, cuadricula) ->
                             when (s) {
                                 SeccionBiblioteca.ALBUMES ->
-                                    if (cuadricula) CuadriculaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion, columnas = columnas)
+                                    if (cuadricula) CuadriculaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion, columnas = columnas, marcas = marcasAlbumes)
                                     else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion)
 
                                 SeccionBiblioteca.CANCIONES ->
