@@ -1,5 +1,24 @@
 # Parches de Nepantla sobre Symphonia
 
+**Desde la 0.29.0 ya no se usa ninguno.** El motor se compila con la Symphonia 0.6.1 publicada, y lo que arreglaba cada parche lo hace
+código propio de [Nepantla Codecs](https://github.com/AndrewSkarlet/Nepantla-Codecs), que el motor usa desde un solo sitio
+(`motor/src/contenedores.rs`):
+
+| Parches | Qué lo hace ahora |
+|---|---|
+| 1. HE-AAC sin declarar | `aac::Sbr`: lo reconoce al abrir (`revisar_he_aac`). El que se rechazaba ahora suena con el decodificador de Android |
+| 2, 5, 6, 8 y 12. Matroska | `matroska::Reader`: lee el archivo entero. De Symphonia salen solo las etiquetas |
+| 3. WAV ADPCM | `adpcm`: lee y decodifica |
+| 4. MP3 sin Xing | `mpeg::Reader`: cuenta las tramas |
+| 7 y 13. MP4 | `mp4::tracks`: el retardo y el relleno. El resto sigue en Symphonia |
+| 9 y 10. AIFF y CAF cortados | `pcm`: solo si están cortados. Enteros, Symphonia |
+| 11. FLAC en Ogg cortado | `ogg::last_page`: el lector termina en la última página entera. El resto sigue en Symphonia |
+
+Todas las pruebas de los parches siguen y pasan con la Symphonia publicada. Lo de abajo queda como historia: qué fallaba y cómo se arregló
+en el fork. Un resumen para Symphonia, sin enviar, está en [Observaciones-Symphonia.md](Observaciones-Symphonia.md).
+
+---
+
 Notas internas: qué falla en Symphonia, cómo se ve en Nepantla y qué cambia cada parche. Versión que usamos:
 **0.6.1** (etiqueta `v0.6.1`, commit `ee35874`), que es también la última publicada en crates.io. La rama
 principal se revisó en `a0fded4` (5 de diciembre de 2026). Revisado el 22 de diciembre de 2026.
@@ -20,16 +39,16 @@ principal se revisó en `a0fded4` (5 de diciembre de 2026). Revisado el 22 de di
 | 12 | MKA y WebM cortados | [`c91a3e5`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/c91a3e589e755b1f7b3a5143a42388aa79cfb52e) | `374cf45` |
 | 13 | MP4 por fragmentos: retardo del codificador | [`71ee8f9`](https://github.com/AndrewSkarlet/Symphonia-Nepantla/commit/71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d) | 0.24.0 #12 |
 
-Todos están en uso.
+Se usaron de la 0.22.0 a la 0.28.0.
 
-**Cómo entran.** Los commits están en el fork [`AndrewSkarlet/Symphonia-Nepantla`](https://github.com/AndrewSkarlet/Symphonia-Nepantla),
+**Cómo entraban.** Los commits están en el fork [`AndrewSkarlet/Symphonia-Nepantla`](https://github.com/AndrewSkarlet/Symphonia-Nepantla),
 rama `nepantla/0.6.1`, que sale del commit de `v0.6.1`, en ese orden. El `main` del fork no se toca. **La etiqueta `v0.6.1`
 todavía no está en el fork**: no se pudo subir desde la sesión. No afecta a la compilación, que usa los hashes.
-`motor/Cargo.toml` los fija por hash en `[patch.crates-io]`, con dos líneas (`symphonia` y `symphonia-core`) que llevan siempre
-el mismo `rev`: hoy `71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d`.
+`motor/Cargo.toml` los fijaba por hash en `[patch.crates-io]`, con dos líneas (`symphonia` y `symphonia-core`) que llevaban siempre
+el mismo `rev`: el último fue `71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d`.
 
 **Licencia.** Symphonia es MPL-2.0, y los archivos que cambian los parches siguen bajo ella: su código tiene que estar disponible
-para quien reciba la app. Por eso el fork es público.
+para quien reciba la app. Por eso el fork es público, y tiene que seguir así mientras circulen versiones de la 0.22.0 a la 0.28.0.
 
 **Para reproducir** se usa la prueba temporal `repro` de
 [Fallos-por-corregir-0.21.0.md](Fallos-por-corregir-0.21.0.md) (sección «Preparación»). Los archivos son ruido o
@@ -295,19 +314,19 @@ silencio generado, sin música, y pesan 330 KB o menos.
 
 ## Rodeos en código propio (Symphonia sin tocar)
 
-Al aplicar un parche o subir de versión, revisar si todavía hacen falta:
+Al subir de versión, revisar si todavía hacen falta:
 
 | Fallo o límite de Symphonia 0.6.1 | Rodeo en el motor |
 |---|---|
-| Matroska: buscar cae en el bloque que empieza después de lo pedido | `buscar_symphonia` busca antes y recorta |
-| Matroska: marcas falsas después de buscar (parches 2 y 5) | `marcas_dudosas`: no se vigilan huecos. Con los parches 2, 5 y 6 quizá ya no haga falta: sin comprobar |
-| MP4, CAF y Matroska: el lector no sabe volver atrás desde el final del archivo | `reabrir`: se abre otra vez sobre el mismo archivo |
+| Buscar puede caer un poco después de lo pedido | `buscar_symphonia` busca antes y recorta |
+| Matroska: marcas falsas después de buscar | `marcas_dudosas`: no se vigilan huecos. Con el lector propio quizá ya no haga falta: sin comprobar |
+| MP4 y CAF: el lector no sabe volver atrás desde el final del archivo | `reabrir`: se abre otra vez sobre el mismo archivo |
 | FLAC recortado: conserva la numeración y la duración del original | `primero` y `origen` |
 | El adaptador de Opus quita el retardo del primer paquete que decodifica, aunque sea tras buscar | `sin_retardo_opus`: lo quita el motor |
 | Opus: no se aplica la ganancia de la cabecera | `ganancia_opus` |
 | Ogg cortado: nada lo dice | `ogg_sin_final` |
 | Matroska: varios paquetes por bloque con la misma hora | `marca`: cada uno sigue al anterior |
-| MP3 sin Xing: la duración es estimada (parche 4) | `contar_mp3_ms`: se cuentan sus frames al abrir |
+| MP3 sin Xing: la duración es estimada | `con_tramas_contadas`: se cuentan sus frames al abrir |
 | Matroska: la duración va en el contenedor, no en la pista | `duracion_del_contenedor` |
 | FLAC: un bloque con CRC malo se descarta sin avisar | `esperado` y `Hueco`: se nota por la marca del siguiente |
 | FLAC: ID3v1 o APEv2 al final estropean el último bloque | `Recortado`: el lector termina antes de la etiqueta |
@@ -318,7 +337,6 @@ Al aplicar un parche o subir de versión, revisar si todavía hacen falta:
 
 ## Al actualizar Symphonia
 
-1. Para cada parche, ver si la versión nueva ya lo trae: correr su reproducción sin el parche.
-2. Crear en el fork una rama desde la etiqueta nueva, pasar solo los que sigan haciendo falta, uno por commit, y anotar
-   aquí los hashes nuevos.
-3. Repasar la tabla de rodeos y correr la suite completa del motor.
+1. Correr `cargo update -p symphonia` con la versión nueva, y la suite completa del motor.
+2. Repasar la tabla de rodeos.
+3. Si la versión nueva ya arregla algo de lo que hace Nepantla Codecs, se puede dejar de hacer ahí: la prueba de cada parche lo dice.

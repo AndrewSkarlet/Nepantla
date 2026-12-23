@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -11,7 +12,8 @@ class AcercaTest {
     fun laVersionDeSymphoniaEsLaDelMotor() {
         val cargo = File("../motor/Cargo.toml").readText()
         assertTrue(Regex("""symphonia = \{ version = "${Regex.escape(VERSION_SYMPHONIA)}"""").containsMatchIn(cargo))
-        assertTrue("rev = \"$COMMIT_SYMPHONIA" in cargo)
+        // Sin parches: es la publicada
+        assertFalse("[patch.crates-io]" in cargo)
     }
 
     @Test
@@ -19,7 +21,7 @@ class AcercaTest {
         val todos = (CREDITOS_INTERFAZ + CREDITOS_MOTOR).associate { it.nombre to it.licencia }
         assertEquals("MIT", todos["Signalsmith Stretch"])
         assertEquals("LGPL 2.1", todos["libsoxr"])
-        assertEquals("MPL 2.0", todos["Symphonia-Nepantla"])
+        assertEquals("MPL 2.0", todos["Symphonia"])
         assertEquals(CREDITOS_INTERFAZ.size + CREDITOS_MOTOR.size, todos.size) // sin repetidos
     }
 

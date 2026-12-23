@@ -1530,7 +1530,7 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
 - **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
 - **Ecualizador**: ver abajo.
-- **Acerca de**: al cambiar el fork de Symphonia hay que actualizar `VERSION_SYMPHONIA` y `COMMIT_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
+- **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
   dependencia, los créditos. Las novedades están en `NOVEDADES`.
 
 ## Ecualizador

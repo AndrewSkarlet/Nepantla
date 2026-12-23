@@ -35,13 +35,6 @@ rusty-chromaprint = "=0.3.0"
 # otra versión puede dar otros resultados, y al subirla hay que volver a analizar
 stratum-dsp = { version = "=2.2.0", default-features = false }
 
-# Symphonia 0.6.1 con los parches de Nepantla, uno por commit: rama nepantla/0.6.1 del fork, fijada
-# por hash (ver docs/PARCHES_SYMPHONIA.md). Las dos líneas llevan siempre el mismo rev: los demás
-# crates de Symphonia salen del fork solos, y symphonia-core es también el del adaptador de Opus
-[patch.crates-io]
-symphonia = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d" }
-symphonia-core = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d" }
-
 [build-dependencies]
 cc = "1"
 

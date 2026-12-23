@@ -1346,7 +1346,7 @@ fn matroska_con_duracion_cortado_o_sin_encontrar_el_punto() {
 }
 
 /// Buscar en un Matroska con índice cae en su sitio, en toda la pista, con archivos de ffmpeg y de
-/// mkvmerge (parche de Matroska del fork de Symphonia). Antes unas búsquedas caían hasta 0,5 s tarde
+/// mkvmerge (fallo de Symphonia: Matroska lo lee Nepantla Codecs). Antes unas búsquedas caían hasta 0,5 s tarde
 /// y otras fallaban; con mkvmerge, casi todas
 #[test]
 fn matroska_con_indice_busca_en_su_sitio() {
@@ -1363,8 +1363,8 @@ fn matroska_con_indice_busca_en_su_sitio() {
     }
 }
 
-/// Buscar en un WAV ADPCM (IMA y MS) da lo mismo que decodificar entero desde ahí (parche de WAV del
-/// fork de Symphonia). Antes la lectura saltaba más allá del final: no había más audio
+/// Buscar en un WAV ADPCM (IMA y MS) da lo mismo que decodificar entero desde ahí (fallo
+/// de Symphonia). Antes la lectura saltaba más allá del final: no había más audio
 #[test]
 fn wav_adpcm_busca_en_su_sitio() {
     use decodificador::FinDecodificacion::FinNormal;
@@ -1379,8 +1379,8 @@ fn wav_adpcm_busca_en_su_sitio() {
     }
 }
 
-/// Un MP3 VBR sin Xing entrega todo su audio y termina normal, empiece fuerte o en silencio (parche de
-/// MP3 del fork de Symphonia): su duración es una estimación. Se muestra, pero no recorta la pista ni
+/// Un MP3 VBR sin Xing entrega todo su audio y termina normal, empiece fuerte o en silencio (fallo de
+/// Symphonia): su duración es una estimación. Se muestra, pero no recorta la pista ni
 /// la da por incompleta. Antes se perdía el final, o salía como archivo cortado
 #[test]
 fn mp3_vbr_sin_xing_suena_entero() {
@@ -1400,7 +1400,7 @@ fn mp3_vbr_sin_xing_suena_entero() {
 }
 
 /// Con varios paquetes por bloque (AAC, Opus y Vorbis de mkvmerge), buscar, también al inicio, no repite
-/// audio que esperaba en la cola de Symphonia (parche 5 del fork)
+/// audio que esperaba en la cola de Symphonia (ya no se usa para esto)
 #[test]
 fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
     // Lo que se puede adelantar o atrasar, en frames: el redondeo del contenedor (AAC y Vorbis)
@@ -1415,7 +1415,7 @@ fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
     }
 }
 
-/// Buscar en un Matroska cae en el bloque que contiene lo pedido, no en el siguiente (parche 6 del fork):
+/// Buscar en un Matroska cae en el bloque que contiene lo pedido, no en el siguiente (fallo de Symphonia):
 /// volver al inicio de un Opus de mkvmerge no pierde sus primeros 160 ms, y el último bloque se encuentra
 #[test]
 fn matroska_busca_en_el_bloque_que_contiene_lo_pedido() {

@@ -46,9 +46,8 @@ import kotlinx.coroutines.launch
 
 private const val GITHUB_CREADOR = "https://github.com/AndrewSkarlet"
 
-// El fork con el que se compila el motor: versión y commit de motor/Cargo.toml (lo comprueba AcercaTest)
+// La versión con la que se compila el motor: la de motor/Cargo.toml (lo comprueba AcercaTest)
 const val VERSION_SYMPHONIA = "0.6.1"
-const val COMMIT_SYMPHONIA = "71ee8f9"
 
 // Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí
 data class Credito(val nombre: String, val licencia: String, val nota: String? = null)
@@ -63,8 +62,8 @@ val CREDITOS_INTERFAZ = listOf(
 
 val CREDITOS_MOTOR = listOf(
     Credito("Rust", "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
-    Credito("Symphonia-Nepantla", "MPL 2.0", "Versión de Symphonia con parches de Nepantla"),
-    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores propios: AC-3 y E-AC-3"),
+    Credito("Symphonia", "MPL 2.0", "FLAC, MP3, AAC, ALAC, Vorbis, PCM y sus archivos"),
+    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores y lectores propios: AC-3, E-AC-3, Matroska y más"),
     Credito("libmpcdec", "BSD", "Musepack, pasado a Rust en Nepantla Codecs"),
     Credito("libspeex", "BSD", "Speex, pasado a Rust en Nepantla Codecs"),
     Credito("opencore-amr", "Apache 2.0", "AMR, pasado a Rust en Nepantla Codecs"),
@@ -130,7 +129,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         }
         fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido") }
         fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ) }
-        fila("symphonia") { FilaDato("Symphonia-Nepantla", "$VERSION_SYMPHONIA · $COMMIT_SYMPHONIA") }
+        fila("symphonia") { FilaDato("Symphonia", VERSION_SYMPHONIA) }
     }
     SeccionDeFilas("Novedades") {
         fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }
