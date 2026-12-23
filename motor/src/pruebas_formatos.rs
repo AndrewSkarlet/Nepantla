@@ -501,6 +501,38 @@ fn metadatos_de(nombre: &str) -> crate::metadatos::Metadatos {
     crate::metadatos::leer(lector(bytes), nombre.rsplit('.').next().unwrap())
 }
 
+/// 0.27.0: RELEASETYPE y MEDIA con las claves de cada formato (FLAC, ID3v2, MP4, APEv2). En el M4A, el
+/// átomo «stik» (tipo de medio de iTunes) no se toma por MEDIA
+#[test]
+fn tipo_de_lanzamiento_y_medio() {
+    for (n, tipo, medio) in [("lanzamiento.flac", "album; live", "CD"), ("lanzamiento.mp3", "ep", "Digital Media"),
+        ("lanzamiento.m4a", "single", "Vinyl"), ("lanzamiento.wv", "album; compilation", "SACD")] {
+        let m = metadatos_de(n);
+        assert_eq!(m.tipo_lanzamiento.as_deref(), Some(tipo), "{n}");
+        assert_eq!(m.medio.as_deref(), Some(medio), "{n}");
+        assert_eq!((m.titulo.as_deref(), m.disco), (Some("Uno"), Some(2)), "{n}");
+    }
+    // Sin esas etiquetas no se inventa nada
+    let m = metadatos_de("meta.flac");
+    assert_eq!((m.tipo_lanzamiento, m.medio), (None, None));
+}
+
+/// Lo mismo en el ID3 que Core lee por su cuenta (DSF, DFF y WAV)
+#[test]
+fn tipo_de_lanzamiento_en_el_id3_de_dsd() {
+    let mut marcos = Vec::new();
+    for (id, texto) in [(b"TXXX", &b"\x03MusicBrainz Album Type\0album\0live\0ALBUM"[..]), (b"TMED", &b"\x03SACD"[..])] {
+        marcos.extend_from_slice(id);
+        marcos.extend_from_slice(&[0, 0, 0, texto.len() as u8, 0, 0]);
+        marcos.extend_from_slice(texto);
+    }
+    let mut tag = b"ID3\x04\0\0\0\0\0".to_vec();
+    tag.push(marcos.len() as u8);
+    tag.extend(marcos);
+    let m = crate::metadatos::de_id3(&tag, "DSF ID3v2");
+    assert_eq!((m.tipo_lanzamiento.as_deref(), m.medio.as_deref()), (Some("album; live"), Some("SACD")));
+}
+
 fn portada_de_prueba() -> Vec<u8> {
     std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/metadatos/portada.jpg")).unwrap()
 }
