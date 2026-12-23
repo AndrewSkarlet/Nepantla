@@ -60,7 +60,7 @@ fn igual_a_referencia(nombre: &str, referencia: &str) {
 }
 
 /// Frecuencia dominante de un canal (cruces por cero) y su RMS
-fn tono(m: &[f64], canales: usize, canal: usize, frecuencia: u32) -> (f64, f64) {
+pub(crate) fn tono(m: &[f64], canales: usize, canal: usize, frecuencia: u32) -> (f64, f64) {
     let v: Vec<f64> = m.chunks_exact(canales).map(|f| f[canal]).collect();
     // Sin el primer y último 10 %: arranque del códec y relleno
     let v = &v[v.len() / 10..v.len() * 9 / 10];
@@ -227,7 +227,7 @@ fn ape_y_wavpack_buscan_exacto() {
 
 // ---------- DSD (bloque 5a, paso 3) ----------
 
-fn abrir_bytes(bytes: Vec<u8>, extension: &str) -> Abierto {
+pub(crate) fn abrir_bytes(bytes: Vec<u8>, extension: &str) -> Abierto {
     decodificador::abrir(lector(bytes), extension).unwrap_or_else(|e| panic!("{extension}: {} {}", e.codigo, e.mensaje))
 }
 
@@ -972,14 +972,14 @@ fn dsd_modulador_estable_a_nivel_alto() {
 // ---------- 0.21.0: búsquedas que fallan, etiquetas al final, daños y contenedores sin índice ----------
 
 /// Lo que salió de una pista: muestras después de la última búsqueda, cómo terminó y sus avisos
-struct Corrida {
-    salida: Vec<f64>,
-    canales: usize,
-    ms: Option<u64>,
-    fin: decodificador::FinDecodificacion,
-    avisos: Vec<(&'static str, String)>,
-    posicion: u64,
-    danados: u64,
+pub(crate) struct Corrida {
+    pub(crate) salida: Vec<f64>,
+    pub(crate) canales: usize,
+    pub(crate) ms: Option<u64>,
+    pub(crate) fin: decodificador::FinDecodificacion,
+    pub(crate) avisos: Vec<(&'static str, String)>,
+    pub(crate) posicion: u64,
+    pub(crate) danados: u64,
 }
 
 impl Corrida {
@@ -992,7 +992,7 @@ impl Corrida {
 }
 
 /// Decodifica con la búsqueda pedida (SIN_BUSQUEDA = ninguna), como la sesión
-fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
+pub(crate) fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
     let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(buscar));
     let (mut salida, mut canales, mut ms_busqueda, mut avisos) = (Vec::new(), 0, None, Vec::new());
     // Si el archivo se acaba antes de atender la búsqueda (uno muy corto), queda pendiente y se vuelve a
@@ -1013,7 +1013,7 @@ fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
     Corrida { salida, canales, ms: ms_busqueda, fin, avisos, posicion: a.posicion, danados: m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed) }
 }
 
-fn bytes_de(nombre: &str) -> Vec<u8> {
+pub(crate) fn bytes_de(nombre: &str) -> Vec<u8> {
     std::fs::read(ruta(nombre)).unwrap_or_else(|e| panic!("falta {nombre}: {e}"))
 }
 

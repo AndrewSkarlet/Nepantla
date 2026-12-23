@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Instant;
 
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::{Error as ErrorSym, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
@@ -178,8 +179,8 @@ pub struct Abierto {
     pub origen: u64,
     /// Frames de la canción si el contenedor dice cuánto relleno hay al final y no lo quita Symphonia
     pub largo: Option<u64>,
-    /// Opus en Matroska: el retardo exacto (sus marcas lo llevan redondeado al ms)
-    retardo_opus: Option<u64>,
+    /// Opus y AC-3 en Matroska: el retardo exacto (sus marcas lo llevan redondeado al ms)
+    retardo_exacto: Option<u64>,
     /// El primer paquete, si se leyó al abrir para saber en qué marca empieza (FLAC)
     primero: Option<symphonia::core::packet::Packet>,
     /// La que dio la app, para reabrir el lector
@@ -353,6 +354,9 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         .and_then(|c| c.audio())
         .ok_or_else(|| ErrorMotor::fatal("SIN_PISTA_DE_AUDIO", "La pista no tiene parámetros de audio"))?
         .clone();
+    // AC-3 y E-AC-3: los canales están en cada paquete, y el contenedor no los dice bien
+    let paquete_ac3 = matches!(p.codec, CODEC_ID_AC3 | CODEC_ID_EAC3).then(|| primer_paquete(&mut formato, elegida.id)).flatten();
+    let p = paquete_ac3.as_ref().map_or(p.clone(), |x| crate::codecs::completar(&p, &x.data));
     let registro_codecs = codecs();
     let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
     let mut decodificador = match registro_codecs.get_audio_decoder(p.codec) {
@@ -403,6 +407,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         None
     };
     let empieza_en = primero.as_ref().map_or(0, |p| p.pts.get().max(0) as u64);
+    let primero = primero.or(paquete_ac3);
     // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
     let duracion_frames = elegida.num_frames.map(|n| n.saturating_sub(empieza_en)).filter(|n| *n > 0);
     let biblioteca = biblioteca_de(codec.as_deref());
@@ -435,6 +440,11 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     let ganancia_cabecera = p.extra_data.as_deref().filter(|_| es_opus).map_or(1.0, ganancia_opus);
     let contenedor = formato.format_info().short_name;
     let retardo_opus = p.extra_data.as_deref().filter(|_| es_opus).and_then(retardo_de_opus);
+    // AC-3 en Matroska: el del codificador son 256 muestras, el solape de su transformada
+    let retardo_ac3 = primero.as_ref().filter(|_| contenedor == "matroska" && matches!(p.codec, CODEC_ID_AC3 | CODEC_ID_EAC3))
+        .map(|x| -ts_a_frames_con_signo(x.pts.get(), elegida.time_base, frecuencia.unwrap_or(0) as u64))
+        .filter(|r| (r - 256).unsigned_abs() <= frecuencia.unwrap_or(0) as u64 / 1000 + 1)
+        .map(|_| 256u64);
     // iTunes lo dice en su propia etiqueta; los demás, en la lista de edición (parche de Symphonia)
     let aac_mp4 = contenedor == "isomp4" && p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_AAC;
     let declarado = aac_mp4.then(|| itunsmpb(&etiquetas).or(elegida.delay.map(|d| (d, elegida.padding.unwrap_or(0))))).flatten();
@@ -447,6 +457,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     let (retardo_codificador, relleno_codificador) = match (contenedor, retardo_opus, recorte_mp4) {
         ("isomp4", _, r) => (r.map(|r| r.0), r.and_then(|r| r.1)),
         ("matroska", Some(r), _) => (Some(r as u32), elegida.padding),
+        ("matroska", None, _) if retardo_ac3.is_some() => (Some(256), elegida.padding),
         _ => (elegida.delay, elegida.padding),
     };
     let origen = match contenedor {
@@ -458,9 +469,14 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
         retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, sin_final,
-        retardo_opus: retardo_opus.filter(|_| contenedor == "matroska"),
+        retardo_exacto: retardo_opus.filter(|_| contenedor == "matroska").or(retardo_ac3),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
+}
+
+/// El primero de la pista (en un video, los de la imagen pueden ir antes)
+fn primer_paquete(formato: &mut Box<dyn FormatReader + 'static>, pista: u32) -> Option<symphonia::core::packet::Packet> {
+    (0..1_000).map_while(|_| formato.next_packet().ok().flatten()).find(|p| p.track_id == pista)
 }
 
 /// Extensiones que Core sabe leer (bloque 5a). La app las cruza con la biblioteca para
@@ -470,8 +486,9 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("m4a", "AAC-LC / ALAC en MP4"), ("mp4", "AAC-LC / ALAC en MP4"), ("m4b", "AAC-LC en MP4"), ("aac", "AAC-LC (ADTS)"),
     ("wav", "WAV (PCM / float / ADPCM)"), ("wave", "WAV"), ("aif", "AIFF"), ("aiff", "AIFF"), ("aifc", "AIFF-C"), ("caf", "CAF"),
     ("ogg", "Ogg Vorbis / Opus / FLAC"), ("oga", "Ogg Vorbis / Opus / FLAC"), ("opus", "Opus (libopus)"),
-    ("mka", "Matroska (FLAC, Vorbis, Opus, AAC…)"), ("webm", "WebM (Vorbis / Opus)"),
+    ("mka", "Matroska (FLAC, Vorbis, Opus, AAC, AC-3…)"), ("webm", "WebM (Vorbis / Opus)"),
     ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack, también con DSD (libwavpack)"),
+    ("ac3", "AC-3 (Nepantla Codecs)"), ("eac3", "E-AC-3 (Nepantla Codecs)"), ("ec3", "E-AC-3 (Nepantla Codecs)"),
     ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
 ];
 
@@ -480,13 +497,14 @@ pub fn formatos_soportados() -> serde_json::Value {
         .map(|(e, d)| serde_json::json!({"extension": e, "descripcion": d})).collect())
 }
 
-/// Códecs de Symphonia más Opus con libopus (bloque 5a)
+/// Códecs de Symphonia, más Opus con libopus (bloque 5a) y AC-3 con Nepantla Codecs
 pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
     static REGISTRO: std::sync::OnceLock<symphonia::core::codecs::registry::CodecRegistry> = std::sync::OnceLock::new();
     REGISTRO.get_or_init(|| {
         let mut r = symphonia::core::codecs::registry::CodecRegistry::new();
         symphonia::default::register_enabled_codecs(&mut r);
         r.register_audio_decoder::<symphonia_adapter_libopus::OpusDecoder>();
+        r.register_audio_decoder::<crate::codecs::Ac3>();
         r
     })
 }
@@ -495,6 +513,7 @@ pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
 fn biblioteca_de(codec: Option<&str>) -> String {
     match codec {
         Some(c) if c.eq_ignore_ascii_case("opus") || c.contains("libopus") => "libopus (adaptador de Symphonia)".into(),
+        Some("ac3" | "eac3") => crate::codecs::BIBLIOTECA.into(),
         _ => format!("Symphonia {VERSION_SYMPHONIA}"),
     }
 }
@@ -509,7 +528,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { d.contenedor.to_string() } else { extension.to_uppercase() }),
         codec: Some(d.codec.to_string()),
-        formato_muestra: Some(d.formato_muestra),
+        formato_muestra: d.formato_muestra,
         conversion_pcm: Some(d.conversion),
         frecuencia: Some(d.frecuencia),
         bits: d.bits,
@@ -526,7 +545,7 @@ fn abrir_propio(tipo: crate::propios::Tipo, fuente: Box<dyn MediaSource>, extens
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None, retardo_supuesto: false,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_opus: None, primero: None, extension: String::new(), al_final: false, sin_final: false,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_exacto: None, primero: None, extension: String::new(), al_final: false, sin_final: false,
     })
 }
 
@@ -713,8 +732,7 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
     use symphonia::core::codecs::audio::well_known::*;
     match id {
         CODEC_ID_OPUS => "Opus".into(),
-        CODEC_ID_AC3 => "AC-3 (Dolby Digital)".into(),
-        CODEC_ID_EAC3 => "E-AC-3 (Dolby Digital Plus)".into(),
+        CODEC_ID_TRUEHD => "Dolby TrueHD".into(),
         CODEC_ID_DCA => "DTS".into(),
         CODEC_ID_WMA => "WMA".into(),
         CODEC_ID_SPEEX => "Speex".into(),
@@ -748,7 +766,7 @@ pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
 
 /// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
 pub fn codec_con_perdida(codec: &str) -> bool {
-    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus")
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3")
 }
 
 /// Entero con signo donde caben `bits` (FLAC y ALAC)
@@ -1728,7 +1746,7 @@ fn decodificar_en_linea(
         // primero que sí, no desde donde cayó la búsqueda
         if let Some(p) = pedido.filter(|_| frames > 0) {
             let audio = paquete.pts.get().saturating_add(paquete.trim_start.get() as i64);
-            let audio = match abierto.retardo_opus {
+            let audio = match abierto.retardo_exacto {
                 // Matroska redondea al ms la marca del primero, que es menos el retardo
                 Some(retardo) if audio < 0 => -(retardo as i64),
                 _ => ts_a_frames_con_signo(audio, abierto.base_tiempo, frecuencia) - abierto.origen as i64,
@@ -1803,7 +1821,7 @@ fn decodificar_propio(
     let frecuencia = abierto.info.frecuencia.unwrap_or(0) as u64;
     let canales = abierto.info.canales.unwrap_or(2).max(1) as usize;
     let declarados = abierto.info.duracion_frames;
-    let formato_muestra = abierto.info.formato_muestra.clone().unwrap_or_default();
+    let formato_muestra = abierto.info.formato_muestra.clone().unwrap_or_else(|| "FLOTANTE_32".into());
     let ritmo = abierto.ritmo.clone();
     let Lector::Propio(fuente) = &mut abierto.lector else { unreachable!() };
     let mut muestras: Vec<f64> = Vec::with_capacity(16 * 1024);

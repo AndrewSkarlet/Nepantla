@@ -13,6 +13,7 @@ pub mod decodificador;
 pub mod dsd;
 pub mod ecualizador;
 pub mod propios;
+pub mod codecs;
 pub mod etiquetas;
 // Archivos WAV de prueba: solo para las pruebas del motor
 #[cfg(test)]
@@ -29,6 +30,8 @@ pub mod tempo;
 mod pruebas_cadena;
 #[cfg(test)]
 mod pruebas_formatos;
+#[cfg(test)]
+mod pruebas_codecs;
 #[cfg(test)]
 pub mod memoria_pruebas;
 

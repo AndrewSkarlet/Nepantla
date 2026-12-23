@@ -62,7 +62,8 @@ pub struct Descripcion {
     pub frecuencia: u32,
     pub canales: u16,
     pub bits: Option<u32>,
-    pub formato_muestra: String,
+    /// None = con pérdida: el archivo no tiene muestras de un formato
+    pub formato_muestra: Option<String>,
     pub conversion: String,
     pub duracion_frames: Option<u64>,
     /// Posiciones de los canales (bits de Position, en orden); vacío = por cantidad
@@ -77,12 +78,14 @@ pub enum Tipo {
     WavPack,
     Dsf,
     Dff,
+    /// AC-3 y E-AC-3 (Nepantla Codecs, como los que siguen)
+    Ac3,
     /// Solo en las pruebas: paquetes enormes y lentos (como APE Insane en un teléfono)
     #[cfg(test)]
     Lenta,
 }
 
-/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «DSD », «FRM8»…«DSD »
+/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «DSD », «FRM8»…«DSD »; en AC-3, la cabecera de una trama
 pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     let mut cabecera = [0u8; 16];
     let inicio = fuente.stream_position().ok()?;
@@ -112,6 +115,7 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
         [b'w', b'v', b'p', b'k', ..] => Some(Tipo::WavPack),
         [b'D', b'S', b'D', b' ', ..] => Some(Tipo::Dsf),
         [b'F', b'R', b'M', b'8', _, _, _, _, _, _, _, _, b'D', b'S', b'D', b' '] => Some(Tipo::Dff),
+        c if crate::codecs::es_ac3(c) => Some(Tipo::Ac3),
         _ => None,
     }
 }
@@ -137,6 +141,7 @@ pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::Opci
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente, dsd),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
+        Tipo::Ac3 => crate::codecs::abrir(tipo, fuente),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }
@@ -186,7 +191,7 @@ impl Ape {
             frecuencia: i.sample_rate,
             canales: i.channels,
             bits: Some(bits),
-            formato_muestra,
+            formato_muestra: Some(formato_muestra),
             conversion,
             duracion_frames: Some(i.total_samples),
             posiciones: Vec::new(),
@@ -504,7 +509,7 @@ impl WavPack {
             frecuencia,
             canales: canales.max(1) as u16,
             bits: Some(if flotante { 32 } else { bits.max(1) as u32 }),
-            formato_muestra,
+            formato_muestra: Some(formato_muestra),
             conversion,
             duracion_frames: if total >= 0 { Some(total as u64) } else { None },
             posiciones,
@@ -728,7 +733,7 @@ pub mod pruebas {
             let l = Lenta { frecuencia: u(16), por_paquete: u(20) as usize, paquetes: u(24), ms: u(28) as u64, siguiente: 0, fase: 0 };
             let d = Descripcion {
                 contenedor: "PRUEBA", codec: "Prueba lenta", decodificador: "prueba".into(), frecuencia: l.frecuencia,
-                canales: 2, bits: Some(24), formato_muestra: "ENTERO_24".into(), conversion: "prueba".into(),
+                canales: 2, bits: Some(24), formato_muestra: Some("ENTERO_24".into()), conversion: "prueba".into(),
                 duracion_frames: Some(l.por_paquete as u64 * l.paquetes as u64), posiciones: Vec::new(), diagnostico: None,
             };
             Ok((Box::new(l), d))

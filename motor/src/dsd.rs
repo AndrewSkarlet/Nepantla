@@ -1536,7 +1536,7 @@ fn describir<T: Muestra>((d, salida, razon): (Dsd<T>, u32, u32), cab: &CabeceraD
         frecuencia: salida,
         canales: cab.canales as u16,
         bits: Some(1),
-        formato_muestra: format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6),
+        formato_muestra: Some(format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6)),
         conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en {precision} (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz{})",
             cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0,
             if d.ligero { "; DSD ligero: la etapa C diezma ×2" } else { "" }),

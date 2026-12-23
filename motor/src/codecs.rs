@@ -1,0 +1,221 @@
+//! Los formatos que decodifica Nepantla Codecs, nuestra librería aparte
+//! (<https://github.com/AndrewSkarlet/Nepantla-Codecs>).
+//!
+//! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
+//! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
+
+use nepantla_codecs::{ac3, Channels as Canales, Error};
+use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
+use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
+use symphonia::core::codecs::registry::{RegisterableAudioDecoder, SupportedAudioCodec};
+use symphonia::core::codecs::CodecInfo;
+use symphonia::core::errors::{Error as ErrorSym, Result as ResultSym};
+use symphonia::core::io::MediaSource;
+use symphonia::core::packet::PacketRef;
+
+use crate::contratos::ErrorMotor;
+use crate::propios::{Descripcion, FuentePropia, Tipo};
+
+type Fuente = Box<dyn MediaSource>;
+
+/// La versión la compara una prueba con Cargo.lock
+pub const BIBLIOTECA: &str = "Nepantla Codecs 0.1.0";
+
+// ---------- Archivos enteros ----------
+
+/// Los lectores de la librería se usan igual, pero cada uno es de su tipo
+trait LectorDeArchivo: Send {
+    fn siguiente(&mut self) -> Result<Option<&nepantla_codecs::AudioBuffer>, Error>;
+    fn ir_a(&mut self, frame: u64) -> Result<(), Error>;
+    fn posicion(&self) -> u64;
+}
+
+macro_rules! lectores {
+    ($($lector:ty),*) => { $(impl LectorDeArchivo for $lector {
+        fn siguiente(&mut self) -> Result<Option<&nepantla_codecs::AudioBuffer>, Error> { self.next_frame() }
+        fn ir_a(&mut self, frame: u64) -> Result<(), Error> { self.seek(frame) }
+        fn posicion(&self) -> u64 { self.position() }
+    })* };
+}
+lectores!(ac3::Reader<Fuente>);
+
+struct Archivo<L> {
+    lector: L,
+    frecuencia: u64,
+    /// Lo que se perdió con el último error, y lo que lleva perdido sin nada bueno en medio
+    perdidos: u64,
+    seguidos: u64,
+    fallo_lectura: bool,
+}
+
+/// Más de esto dañado de corrido no es un daño: es un archivo que no se puede decodificar
+const PERDIDO_MAXIMO_S: u64 = 10;
+
+impl<L: LectorDeArchivo> FuentePropia for Archivo<L> {
+    fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
+        salida.clear();
+        let antes = self.lector.posicion();
+        match self.lector.siguiente() {
+            Ok(Some(audio)) => {
+                salida.extend(audio.samples().iter().map(|x| *x as f64));
+                self.seguidos = 0;
+                Ok(true)
+            }
+            Ok(None) => Ok(false),
+            Err(e) => {
+                self.fallo_lectura = matches!(e, Error::Io(_));
+                self.perdidos = self.lector.posicion() - antes;
+                Err(e.to_string())
+            }
+        }
+    }
+
+    fn buscar(&mut self, frame: u64) -> Result<u64, String> {
+        self.seguidos = 0;
+        self.lector.ir_a(frame).map_err(|e| e.to_string())?;
+        Ok(self.lector.posicion())
+    }
+
+    fn error_de_lectura(&self) -> bool {
+        self.fallo_lectura
+    }
+
+    fn saltar_danado(&mut self) -> Option<u64> {
+        let perdidos = std::mem::take(&mut self.perdidos);
+        self.seguidos += perdidos;
+        (perdidos > 0 && self.seguidos <= PERDIDO_MAXIMO_S * self.frecuencia).then_some(perdidos)
+    }
+}
+
+pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    match tipo {
+        Tipo::Ac3 => {
+            let l = ac3::Reader::with_options(fuente, OPCIONES_AC3).map_err(|e| error("AC-3", e))?;
+            let codec = nombre_dolby(l.header().format);
+            let (frecuencia, canales, frames) = (l.header().sample_rate, l.channels(), l.frames());
+            Ok(archivo(l, "AC-3", codec, frecuencia, canales, Some(frames)))
+        }
+        _ => unreachable!("{tipo:?} no es de Nepantla Codecs"),
+    }
+}
+
+fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, codec: &'static str, frecuencia: u32, canales: Canales, frames: Option<u64>)
+    -> (Box<dyn FuentePropia>, Descripcion) {
+    let descripcion = Descripcion {
+        contenedor,
+        codec,
+        decodificador: BIBLIOTECA.into(),
+        frecuencia,
+        canales: canales.count() as u16,
+        bits: None,
+        formato_muestra: None,
+        conversion: "Decodificado a Float64 (el códec no declara profundidad)".into(),
+        duracion_frames: frames,
+        posiciones: canales.iter().map(|c| c.bits() as u64).collect(),
+        diagnostico: None,
+    };
+    (Box::new(Archivo { lector, frecuencia: frecuencia as u64, perdidos: 0, seguidos: 0, fallo_lectura: false }), descripcion)
+}
+
+fn error(formato: &str, e: Error) -> ErrorMotor {
+    match e {
+        Error::Io(e) => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")),
+        Error::Unsupported(e) => ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{}: variante de {formato} ({e})", crate::decodificador::AUN_NO_COMPATIBLE)),
+        e => ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El archivo {formato} está dañado: {e}")),
+    }
+}
+
+// ---------- AC-3 y E-AC-3 ----------
+
+/// Sin la compresión de rango que pide la norma por defecto (baja lo fuerte y sube lo suave): suena la mezcla original
+const OPCIONES_AC3: ac3::Options = ac3::Options { dynamic_range_control: 0.0, verify: true };
+
+fn nombre_dolby(f: ac3::Format) -> &'static str {
+    match f {
+        ac3::Format::Ac3 => "ac3",
+        _ => "eac3",
+    }
+}
+
+pub fn es_ac3(principio: &[u8]) -> bool {
+    ac3::FrameHeader::parse(principio).is_ok()
+}
+
+/// Lo que un paquete de AC-3 dice de sí mismo: el contenedor no da las posiciones de los canales, y con E-AC-3 puede
+/// quedarse corto (cuenta los del núcleo)
+pub fn completar(p: &AudioCodecParameters, paquete: &[u8]) -> AudioCodecParameters {
+    let mut p = p.clone();
+    if let Ok(l) = ac3::Reader::open(std::io::Cursor::new(paquete)) {
+        p.sample_rate = Some(l.header().sample_rate);
+        p.channels = Some(posiciones(l.channels()));
+    }
+    p
+}
+
+/// Los bits de las posiciones son los mismos
+fn posiciones(c: Canales) -> Channels {
+    Position::from_bits(c.bits() as u64).map_or(Channels::Discrete(c.count() as u16), Channels::Positioned)
+}
+
+/// Los paquetes de un Matroska o un MP4
+pub struct Ac3 {
+    parametros: AudioCodecParameters,
+    decodificador: ac3::Decoder,
+    /// Del tamaño y los canales del último paquete
+    bufer: AudioBuffer<f32>,
+}
+
+impl AudioDecoder for Ac3 {
+    fn codec_info(&self) -> &CodecInfo {
+        let i = (self.parametros.codec == CODEC_ID_EAC3) as usize;
+        &Self::supported_codecs()[i].info
+    }
+
+    fn codec_params(&self) -> &AudioCodecParameters {
+        &self.parametros
+    }
+
+    fn reset(&mut self) {
+        self.decodificador.reset();
+    }
+
+    fn decode_ref(&mut self, paquete: &PacketRef<'_>) -> ResultSym<GenericAudioBufferRef<'_>> {
+        self.bufer.clear();
+        let audio = self.decodificador.decode(paquete.data).map_err(|e| ErrorSym::DecodeError(match e {
+            Error::Checksum => "ac3: check sum",
+            Error::Truncated => "ac3: truncated frame",
+            Error::Invalid(e) | Error::Unsupported(e) => e,
+            _ => "ac3",
+        }))?;
+        let (canales, frames) = (posiciones(audio.channels()), audio.frames());
+        if self.bufer.spec().rate() != audio.sample_rate() || self.bufer.spec().channels() != &canales || self.bufer.capacity() < frames {
+            self.bufer = AudioBuffer::new(AudioSpec::new(audio.sample_rate(), canales), frames);
+        }
+        self.bufer.render_uninit(Some(frames));
+        self.bufer.copy_from_slice_interleaved(&audio.samples());
+        self.bufer.trim(paquete.trim_start.get() as usize, paquete.trim_end.get() as usize);
+        Ok(self.bufer.as_generic_audio_buffer_ref())
+    }
+
+    fn finalize(&mut self) -> FinalizeResult {
+        FinalizeResult::default()
+    }
+
+    fn last_decoded(&self) -> GenericAudioBufferRef<'_> {
+        self.bufer.as_generic_audio_buffer_ref()
+    }
+}
+
+impl RegisterableAudioDecoder for Ac3 {
+    fn try_registry_new(p: &AudioCodecParameters, _: &AudioDecoderOptions) -> ResultSym<Box<dyn AudioDecoder>> {
+        Ok(Box::new(Ac3 { parametros: p.clone(), decodificador: ac3::Decoder::with_options(OPCIONES_AC3), bufer: AudioBuffer::new(AudioSpec::new(48_000, Channels::Discrete(1)), 1) }))
+    }
+
+    fn supported_codecs() -> &'static [SupportedAudioCodec] {
+        const fn uno(id: AudioCodecId, short_name: &'static str, long_name: &'static str) -> SupportedAudioCodec {
+            SupportedAudioCodec { id, info: CodecInfo { short_name, long_name, profiles: &[] } }
+        }
+        &[const { uno(CODEC_ID_AC3, "ac3", "AC-3 (Dolby Digital)") }, const { uno(CODEC_ID_EAC3, "eac3", "E-AC-3 (Dolby Digital Plus)") }]
+    }
+}

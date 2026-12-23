@@ -9,7 +9,8 @@
 - DSD (DSF/DFF): se generan en las pruebas con un modulador sigma-delta.
 - `cinco1.flac`, `cinco1.ogg`: 5.1 con un tono por canal (FL 200 Hz, FR 300, FC 400, LFE 50,
   envolventes 600 / 700; seno de ffmpeg a 1/8), para el downmix ITU.
-- `../tono_ac3.mka`: AC-3 (códec que Core no decodifica) para la prueba de error.
+- `../tono_truehd.mka` (0.29.0): 1 s de 440 Hz en Dolby TrueHD con ffmpeg (`-strict -2 -c:a truehd`), un códec que Core no decodifica,
+  para la prueba de error. `../tono_ac3.mka`: AC-3, que era el de esa prueba y ahora suena.
 - `ape_extra.ape` (Extra High, c4000) y `ape_insane.ape` (Insane, c5000) con sus referencias
   `*_ref.wav`: del mismo repositorio de `ape-decoder`.
 - `aac_lc.m4a`, `aac_lc.aac` (ADTS) y `aac_lc_22050.aac`: AAC-LC hecho con ffmpeg desde `fuente16.wav`
@@ -55,3 +56,6 @@
   `fragmentado.m4a` no lo declara.
 - `dts.dts`, `speex.spx` (0.29.0): 0,2 y 0,3 s de `fuente16.wav` con ffmpeg (`-strict -2 -c:a dca -b:a 768k`, y `-ac 1 -ar 16000 -c:a libspeex`),
   para reconocerlos por su firma.
+- `tono.ac3` (0.29.0): `../tono_ac3.mka` sin el contenedor (`ffmpeg -i ENTRADA -c copy SALIDA`). `cinco1.ac3`, `cinco1.eac3`: 2 y 1 s de 5.1 a 48 kHz,
+  con un tono distinto en cada canal (300, 500, 700, 50, 1100 y 1500 Hz) con ffmpeg (`aevalsrc`, `-c:a ac3 -b:a 192k` y `-c:a eac3 -b:a 128k`).
+  `cinco1.mp4`: el E-AC-3 en un MP4, sin recodificar.

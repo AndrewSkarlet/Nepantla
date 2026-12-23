@@ -339,6 +339,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "nepantla-codecs"
+version = "0.1.0"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=3816c4cdb109c410126a23b3b2426331a7936e78#3816c4cdb109c410126a23b3b2426331a7936e78"
+
+[[package]]
 name = "nepantla_motor"
 version = "0.29.0"
 dependencies = [
@@ -351,6 +356,7 @@ dependencies = [
  "libc",
  "log",
  "ndk-sys",
+ "nepantla-codecs",
  "ringbuf",
  "rubato 5.1.1",
  "rusty-chromaprint",

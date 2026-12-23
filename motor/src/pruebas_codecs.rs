@@ -1,0 +1,110 @@
+//! Pruebas de los formatos que decodifica Nepantla Codecs, con la misma ruta que usa la sesión. Que cada decodificador
+//! da las muestras correctas ya lo prueba la librería: aquí se mira lo que pone el motor (reconocer el archivo,
+//! canales, duración, buscar, daños y metadatos).
+
+use crate::decodificador::{self, Abierto, FinDecodificacion, SIN_BUSQUEDA};
+use crate::pruebas_formatos::{abrir, abrir_bytes, bytes_de, correr, lector, todo, tono};
+
+fn posiciones(a: &Abierto) -> (Option<u16>, Option<&str>) {
+    (a.info.canales, a.info.posiciones_canales.as_deref())
+}
+
+/// Buscar da lo mismo que decodificar desde el principio, con el margen del ruido al azar que piden algunos códecs
+fn busca_en_su_sitio(nombre: &str, margen: f64) {
+    let (x, canales, a) = todo(nombre);
+    let frecuencia = a.info.frecuencia.unwrap() as u64;
+    let largo_ms = (x.len() / canales) as u64 * 1000 / frecuencia;
+    for ms in (0..largo_ms).step_by(largo_ms as usize / 14) {
+        let c = correr(&mut abrir(nombre), ms);
+        let desde = (ms * frecuencia / 1000) as usize * canales;
+        assert_eq!((c.salida.len(), c.fin), (x.len() - desde, FinDecodificacion::FinNormal), "{nombre} a {ms} ms");
+        assert!(c.ms.is_some_and(|r| r == ms || r + 1 == ms), "{nombre} a {ms} ms: dice {:?}", c.ms); // el ms del frame, hacia abajo
+        let lejos = c.salida.iter().zip(&x[desde..]).fold(0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(lejos <= margen, "{nombre} a {ms} ms: {lejos} de diferencia");
+    }
+}
+
+#[test]
+fn la_version_de_nepantla_codecs_coincide_con_cargo_lock() {
+    let lock = include_str!("../Cargo.lock");
+    let i = lock.find("name = \"nepantla-codecs\"\n").expect("nepantla-codecs en Cargo.lock");
+    let version = lock[i..].lines().nth(1).unwrap().trim_start_matches("version = ").trim_matches('"');
+    assert_eq!(crate::codecs::BIBLIOTECA, format!("Nepantla Codecs {version}"));
+}
+
+// ---------- AC-3 y E-AC-3 ----------
+
+#[test]
+fn ac3_y_eac3_suenan_con_cada_canal_en_su_sitio() {
+    for (nombre, codec, frames) in [("cinco1.ac3", "ac3", 96_768), ("cinco1.eac3", "eac3", 49_152), ("cinco1.mp4", "eac3", 49_152)] {
+        let (x, canales, a) = todo(nombre);
+        assert_eq!((x.len() / canales, a.info.codec.as_deref()), (frames, Some(codec)), "{nombre}");
+        assert_eq!((posiciones(&a), a.info.frecuencia), ((Some(6), Some("FL FR FC LFE SL SR")), Some(48_000)), "{nombre}");
+        assert_eq!(a.info.duracion_ms, Some(frames as u64 * 1000 / 48_000), "{nombre}");
+        assert_eq!((a.info.bits, a.info.formato_muestra.as_deref()), (None, None), "{nombre}: con pérdida");
+        assert!(decodificador::codec_con_perdida(codec) && a.info.decodificador.starts_with("Nepantla Codecs"), "{nombre}");
+        for (canal, hz) in [300.0, 500.0, 700.0, 50.0, 1100.0, 1500.0].into_iter().enumerate() {
+            let (medido, rms) = tono(&x, canales, canal, 48_000);
+            assert!((medido - hz).abs() < 3.0 && (rms - 0.1 / 2f64.sqrt()).abs() < 0.002, "{nombre}, canal {canal}: {medido:.1} Hz, {rms:.4}");
+        }
+    }
+}
+
+/// Las mismas tramas dan las mismas muestras vengan de donde vengan
+#[test]
+fn ac3_suena_igual_suelto_y_en_un_contenedor() {
+    let (suelto, canales, _) = todo("tono.ac3");
+    let mka = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/tono_ac3.mka")).unwrap();
+    // Matroska dice que las primeras 256 muestras son del codificador, y suelto no lo dice nadie
+    for (nombre, a, quitadas) in [("sin extensión", abrir_bytes(bytes_de("tono.ac3"), ""), 0), ("mka", abrir_bytes(mka, "mka"), 256)] {
+        assert_eq!(a.retardo_codificador.unwrap_or(0), quitadas as u32, "{nombre}");
+        let (c, esperado) = (correr(&mut { a }, SIN_BUSQUEDA), &suelto[quitadas * canales..]);
+        assert_eq!((c.canales, c.salida.len(), c.fin), (canales, esperado.len(), FinDecodificacion::FinNormal), "{nombre}");
+        assert!(c.salida == esperado, "{nombre}");
+    }
+    assert!(todo("cinco1.eac3").0 == todo("cinco1.mp4").0);
+}
+
+#[test]
+fn ac3_y_eac3_buscan_en_su_sitio() {
+    for nombre in ["tono.ac3", "cinco1.ac3", "cinco1.eac3", "cinco1.mp4"] {
+        busca_en_su_sitio(nombre, 0.0005);
+    }
+}
+
+/// Una trama dañada va en silencio, y lo que sigue suena en su sitio
+#[test]
+fn ac3_danado_sigue_en_su_sitio() {
+    let bueno = bytes_de("cinco1.ac3");
+    let trama = bueno.len() / 63;
+    let mut malo = bueno.clone();
+    malo[20 * trama + 50] ^= 1;
+    malo[30 * trama..33 * trama].fill(0);
+    let (sano, _, _) = todo("cinco1.ac3");
+    let c = correr(&mut abrir_bytes(malo, "ac3"), SIN_BUSQUEDA);
+    assert_eq!((c.salida.len(), c.danados, c.fin), (sano.len(), 2, FinDecodificacion::FinNormal), "{:?}", c.avisos);
+    let trozo = |x: &[f64], i: usize| x[i * 1536 * 6..(i + 1) * 1536 * 6].to_vec();
+    for i in [20, 30, 31, 32] {
+        assert!(trozo(&c.salida, i).iter().all(|x| *x == 0.0), "trama {i}");
+    }
+    // La siguiente a una perdida empieza a medias: le falta el solape
+    let lejos = |i: usize| trozo(&c.salida, i).iter().zip(trozo(&sano, i)).fold(0f64, |m, (a, b)| m.max((a - b).abs()));
+    for i in [0, 19, 22, 29, 34, 62] {
+        assert!(lejos(i) < 0.0005, "trama {i}: {}", lejos(i));
+    }
+    // Cortado: hasta donde llega
+    let c = correr(&mut abrir_bytes(bueno[..bueno.len() / 2].to_vec(), "ac3"), SIN_BUSQUEDA);
+    assert_eq!((c.salida.len(), c.fin), (31 * 1536 * 6, FinDecodificacion::FinNormal));
+}
+
+#[test]
+fn ac3_en_la_biblioteca() {
+    for (nombre, ms, codec) in [("cinco1.ac3", 2_016, "ac3"), ("cinco1.eac3", 1_024, "eac3"), ("cinco1.mp4", 1_024, "eac3")] {
+        let m = crate::metadatos::leer(lector(bytes_de(nombre)), nombre.rsplit('.').next().unwrap());
+        assert_eq!((m.duracion_ms, m.frecuencia, m.codec.as_deref(), m.bits), (Some(ms), Some(48_000), Some(codec), None), "{nombre}");
+    }
+    assert_eq!(crate::metadatos::leer(lector(bytes_de("cinco1.ac3")), "ac3").canales, Some(6));
+    for extension in ["ac3", "eac3", "ec3"] {
+        assert!(decodificador::EXTENSIONES_SOPORTADAS.iter().any(|(e, _)| *e == extension));
+    }
+}
