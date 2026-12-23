@@ -124,13 +124,14 @@ object AnalizadorBiblioteca {
     private fun revisarInforme(porAnalizar: Set<Long>): Boolean {
         val pedido = informe as? EstadoInforme.Haciendo ?: return true
         val faltan = pedido.ids.count { it in porAnalizar }
-        informe = if (faltan > 0) pedido.copy(faltan = faltan)
-        else EstadoInforme.Listo
+        informe = if (faltan > 0) pedido.copy(faltan = faltan) else EstadoInforme.Listo
         return faltan == 0
     }
 
     // Al abrir la app: si estaba pedido y falta algo, sigue
     fun alAbrir(c: Context) = BibliotecaCompartida.fuente(c).enSegundoPlano {
+        // Ya va (el servicio o el trabajo de Android): no se toca
+        if (corriendo.isLocked) return@enSegundoPlano
         ponerAvance(c, corriendo = false, ms = null)
         if (activo(c) && (avance?.faltan ?: 0) > 0) android.os.Handler(c.mainLooper).post { runCatching { arrancar(c) } }
     }
