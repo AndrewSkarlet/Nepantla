@@ -125,7 +125,6 @@ fun PantallaReproductor(
     var eligiendoRepeticion by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
-    // Por ahora el ecualizador del reproductor es la pantalla temporal (PantallaEqPrueba.kt)
     var ecualizadorAbierto by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
@@ -631,7 +630,7 @@ fun PantallaReproductor(
     if (diagnosticoAbierto) {
         HojaDiagnostico(onCerrar = { diagnosticoAbierto = false })
     }
-    if (ecualizadorAbierto) PantallaEqPrueba(onCerrar = { ecualizadorAbierto = false })
+    if (ecualizadorAbierto) PantallaEqCompleta(null) { ecualizadorAbierto = false }
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",

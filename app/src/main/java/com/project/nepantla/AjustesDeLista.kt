@@ -40,7 +40,7 @@ import kotlinx.coroutines.withContext
 // ---------- Listas Estándar y Personalizadas (Interfaz 1.2.0 #14) ----------
 //
 // Avanzada: la lista tiene sus propios ajustes de sonido, que valen solo mientras suena esa lista. Hoy solo existe el
-// ecualizador por lista (PrecedenciaEq.kt): se elige uno de los perfiles guardados. Lo demás avisa «Próximamente».
+// ecualizador por lista (PantallaEcualizador.kt). Lo demás avisa «Próximamente».
 
 // También es personalizada la que ya tenía ecualizador antes de que existiera este interruptor
 fun esPersonalizada(marcadaAvanzada: Boolean, conEcualizador: Boolean) = marcadaAvanzada || conEcualizador
@@ -57,17 +57,25 @@ class EqDeListas(val perfiles: List<PerfilGuardado>, private val porLista: Map<S
     fun de(lista: String): PerfilGuardado? = porLista[lista]?.let { id -> perfiles.firstOrNull { it.id == id } }
 }
 
+// Un contador de AlmacenEq (generacion o guardados) que recompone cuando cambia
+@Composable
+fun rememberCambiosEq(contador: () -> Long): Long {
+    var valor by remember { mutableLongStateOf(contador()) }
+    DisposableEffect(Unit) {
+        val oyente = { valor = contador() }
+        AlmacenEq.alCambiar(oyente)
+        oyente() // Pudo cambiar entre componer y registrarse
+        onDispose { AlmacenEq.quitarOyente(oyente) }
+    }
+    return valor
+}
+
 // null mientras se lee
 @Composable
 fun rememberEqDeListas(): EqDeListas? {
     val context = LocalContext.current
-    var generacion by remember { mutableLongStateOf(AlmacenEq.generacion()) }
-    DisposableEffect(Unit) {
-        val oyente = { generacion = AlmacenEq.generacion() }
-        AlmacenEq.alCambiar(oyente)
-        onDispose { AlmacenEq.quitarOyente(oyente) }
-    }
-    val datos by produceState<EqDeListas?>(null, generacion) {
+    val guardados = rememberCambiosEq(AlmacenEq::guardados)
+    val datos by produceState<EqDeListas?>(null, guardados) {
         value = withContext(Dispatchers.IO) {
             runCatching { EqDeListas(AlmacenEq.perfiles(context).listar(), AlmacenEq.asignaciones(context).playlists()) }.getOrNull()
         } ?: value
@@ -123,31 +131,5 @@ private fun FilaDeLista(i: Int, titulo: String, valor: String, @DrawableRes icon
         }
         if (pronto) Text(PROXIMAMENTE, style = MaterialTheme.typography.labelMedium, color = tenue)
         else Icon(painterResource(R.drawable.ic_chevron_right), null, tint = tenue)
-    }
-}
-
-// Uno de los perfiles guardados, o el general
-@Composable
-fun HojaEqDeLista(lista: String, perfiles: List<PerfilGuardado>, elegido: Long?, onElegir: (Long?) -> Unit, onCerrar: () -> Unit) {
-    Solapa(onCerrar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja("Ecualizador de esta lista", lista)
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                val opciones = listOf<PerfilGuardado?>(null) + perfiles
-                opciones.forEachIndexed { i, p ->
-                    Column(Modifier.fillMaxWidth().clip(formaEnGrupo(i, opciones.size)).background(colorTarjeta())) {
-                        FilaAjuste(
-                            p?.nombre ?: USAR_EL_GENERAL, if (p == null) "El de la canción, el de su álbum o el global" else null,
-                            onClick = { onElegir(p?.id); onCerrar() }
-                        ) { if (p?.id == elegido) Icon(painterResource(R.drawable.ic_check), "Elegido", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary) }
-                    }
-                }
-            }
-            Text(
-                if (perfiles.isEmpty()) "Aún no tienes perfiles. Guarda uno en Ajustes › Ecualizador y aparecerá aquí."
-                else "Suena solo cuando reproduces desde esta lista. Los perfiles se guardan en Ajustes › Ecualizador.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp, top = 12.dp)
-            )
-        }
     }
 }

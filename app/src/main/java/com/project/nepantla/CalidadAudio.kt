@@ -444,33 +444,15 @@ object AjustesAudio {
 
     // ---------- Ecualizador v1 (0.13.0, bloque 2) ----------
     // Perfil guardado (JSON v1, motor/ECUALIZADOR.md); "" = sin ecualizador. Solo lo aplica Core.
-    // Desde 0.16.0 #4D es el texto del perfil GLOBAL (el asignado en nepantla_eq.db): lo que edita
-    // la pantalla temporal y lo que Core usa en lo que no trae su propio EQ. Las
+    // Desde 0.16.0 #4D es el texto del perfil GLOBAL (el asignado en nepantla_eq.db, o su borrador): lo
+    // que Core usa en lo que no trae su propio EQ. Las
     // canciones del reproductor llevan cada una el suyo (EqPorPista.kt).
     var perfilEcualizador by mutableStateOf("")
         private set
 
-    // Lo valida el motor: si lo rechaza, no se guarda y se devuelve el error ({"error": …}).
-    // Sin motor (no cargó) se guarda igual para cuando esté. Devuelve la respuesta del motor.
-    // #4D: también se guarda en el perfil global (AlmacenEq), y así lo oye la canción que suena.
-    fun cambiarEcualizador(perfil: String): org.json.JSONObject? {
-        val r = aplicarGlobal(perfil)
-        if (r?.has("error") == true) return r
-        contexto?.let { AlmacenEq.guardarGlobalTemporal(it, perfil) }
-        return r
-    }
-
-    // #4D: sube cuando el global cambia desde fuera de la pantalla temporal (fila de Ajustes): la
-    // pantalla vuelve a leer el perfil
-    var revisionGlobalEq by mutableStateOf(0)
-        private set
-
-    // #4D: el global cambió en la base (fila temporal de Ajustes): Core y lo guardado lo siguen,
-    // sin volver a escribir la base
-    fun reflejarEcualizadorGlobal(perfil: String): org.json.JSONObject? =
-        aplicarGlobal(perfil).also { if (it?.has("error") != true) revisionGlobalEq++ }
-
-    private fun aplicarGlobal(perfil: String): org.json.JSONObject? {
+    // El global que suena: el perfil asignado o lo que se está moviendo sin guardar (AlmacenEq). Lo valida el motor: si lo
+    // rechaza, no cambia nada y se devuelve el error ({"error": …}). Sin motor se guarda igual, para cuando esté
+    fun fijarEcualizadorGlobal(perfil: String): org.json.JSONObject? {
         val r = MotorNepantla.fijarEcualizador(perfil)
         if (r?.has("error") == true) return r
         perfilEcualizador = perfil
@@ -481,8 +463,6 @@ object AjustesAudio {
     // El texto guardado (para la migración al perfil «Global»; puede correr antes de iniciar())
     fun ecualizadorGuardado(context: Context): String =
         context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE).getString(CLAVE_ECUALIZADOR, "") ?: ""
-
-    private var contexto: Context? = null
 
     // Manda el perfil guardado al motor (al cargarse el motor o los ajustes; repetirlo no cambia nada)
     fun aplicarEcualizador() {
@@ -495,7 +475,6 @@ object AjustesAudio {
         if (prefs != null) return
         val p = context.getSharedPreferences("nepantla_ajustes", Context.MODE_PRIVATE)
         prefs = p
-        contexto = context.applicationContext
         borrarPreferenciaMotorVieja(p)
         pildoraMuestraRuta = p.getBoolean("audioAvanzado", false)
         volumenVisible = p.getBoolean("volumenVisible", true)

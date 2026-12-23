@@ -151,10 +151,6 @@ fun EditarLista(
     val eqGuardado = eq?.de(nombre)?.id
     var avanzadaElegida by remember { mutableStateOf<Boolean?>(null) }
     val avanzada = avanzadaElegida ?: esPersonalizada(nombre in colecciones.avanzadas, eqGuardado != null)
-    // null también es una elección: «Usar el general»
-    var cambioEq by remember { mutableStateOf(false) }
-    var eqElegido by remember { mutableStateOf<Long?>(null) }
-    val eqActual = if (cambioEq) eqElegido else eqGuardado
     var eligiendoEq by remember { mutableStateOf(false) }
     val veces = remember { Historial.veces(context) }
     val recientes = remember { Historial.recientes(context) }
@@ -195,7 +191,7 @@ fun EditarLista(
             colecciones.fijarLista(nuevo, ids.toList())
             colecciones.fijarOrden(nuevo, orden)
             colecciones.fijarAvanzada(nuevo, avanzada)
-            val eqNuevo = eqAlGuardar(avanzada, eqActual)
+            val eqNuevo = eqAlGuardar(avanzada, eqGuardado)
             if (eq != null && eqNuevo != eqGuardado) {
                 // Después del cambio de nombre, que va por el mismo hilo
                 val app = context.applicationContext
@@ -262,7 +258,7 @@ fun EditarLista(
                     )
                 }
                 item {
-                    AjustesDeLista(avanzada, { avanzadaElegida = it }, eq?.perfiles?.firstOrNull { it.id == eqActual }) { eligiendoEq = true }
+                    AjustesDeLista(avanzada, { avanzadaElegida = it }, eq?.perfiles?.firstOrNull { it.id == eqGuardado }) { eligiendoEq = true }
                 }
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) {
@@ -374,7 +370,8 @@ fun EditarLista(
             }
         }
     }
-    if (eligiendoEq) HojaEqDeLista(titulo.ifBlank { nombre }, eq?.perfiles.orEmpty(), eqActual, { eqElegido = it; cambioEq = true }) { eligiendoEq = false }
+    // Con el nombre guardado: si aquí se escribió otro, el EQ la sigue al guardar
+    if (eligiendoEq) PantallaEqCompleta(DestinoEq.lista(nombre)) { eligiendoEq = false }
     if (eligiendoOrden) {
         HojaOrdenLista(actual = orden, subtitulo = titulo.ifBlank { nombre }, onElegir = { orden = it }, onCerrar = { eligiendoOrden = false })
     }

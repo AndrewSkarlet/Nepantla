@@ -84,7 +84,8 @@ val NOVEDADES = listOf(
         "Tema de día, de noche y negro AMOLED, y de dónde sale el color.",
         "Portada animada: el cover.mp4 del álbum, en el Álbum y el Reproductor.",
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
-        "Listas en .m3u8, y un ecualizador para cada lista."
+        "Listas en .m3u8.",
+        "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
     "Motor 0.28.0" to listOf("Revisa si tus archivos están dañados y calcula su ritmo y su tono."),
     "Motor 0.27.0" to listOf("La biblioteca abre al momento y se puede buscar por la letra."),

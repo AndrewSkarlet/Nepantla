@@ -164,6 +164,8 @@ fun PantallaAjustes(
             Box(Modifier.fillMaxSize()) { PantallaPerfil(canciones, colecciones, onAtras = { abierta = null }) }
             return@AnimatedContent
         }
+        // Lleva su interruptor en el encabezado
+        if (seccion == SeccionAjustes.ECUALIZADOR) { PantallaEcualizador(null, onAtras = { abierta = null }, espacioFinal = EspacioFinal); return@AnimatedContent }
         // Con scroll: el mini reproductor y la barra de pestañas ya no tapan las últimas opciones
         Column(
             Modifier
@@ -201,12 +203,8 @@ fun PantallaAjustes(
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {
                         fila("pronto") { FilaAjuste("Temas y complementos", "Aquí aparecerán tus extensiones.", icono = R.drawable.ic_add) }
                     }
-                    SeccionAjustes.ECUALIZADOR -> Column(Modifier.padding(horizontal = 16.dp)) {
-                        FilaEqPorCancionTemporal() // 0.16.0 #4D: temporal, desechable
-                        ContenidoEqPrueba()
-                    }
                     SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
-                    SeccionAjustes.PERFIL -> {}
+                    SeccionAjustes.PERFIL, SeccionAjustes.ECUALIZADOR -> {}
                 }
             }
         }

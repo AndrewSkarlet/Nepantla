@@ -5,6 +5,7 @@ import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import java.util.Locale
+import kotlinx.coroutines.asCoroutineDispatcher
 
 // ---------- Guardado de los ecualizadores (0.16.0) ----------
 //
@@ -53,6 +54,13 @@ object EsquemaEq {
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_album (album TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
         // 0.16.0 #4D: migraciones de datos ya hechas (para no repetirlas en cada arranque)
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_migraciones (clave TEXT PRIMARY KEY, hecha INTEGER NOT NULL)")
+        // Interfaz 1.2.0 #19: lo movido sin guardar, y el perfil que se creó para cada lista o canción. La versión no sube a
+        // propósito: crear() corre en cada arranque, y así una APK anterior todavía puede abrir esta base
+        base.ejecutar(
+            "CREATE TABLE IF NOT EXISTS eq_borrador (nivel TEXT NOT NULL, clave TEXT NOT NULL, perfil TEXT NOT NULL, nombre TEXT, " +
+                "base_id INTEGER, suena INTEGER NOT NULL, PRIMARY KEY (nivel, clave))"
+        )
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_propio (nivel TEXT NOT NULL, clave TEXT NOT NULL, perfil_id INTEGER NOT NULL, PRIMARY KEY (nivel, clave))")
     }
 }
 
@@ -165,7 +173,7 @@ class PerfilesEq(
     fun borrar(id: Long): Boolean = cambio {
         val existia = obtener(id) != null
         base.ejecutar("DELETE FROM perfiles_eq WHERE id = ?", id)
-        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion", "eq_album")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
+        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion", "eq_album", "eq_propio")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
         existia
     }
 }
@@ -221,7 +229,16 @@ object AlmacenEq {
     fun alCambiar(oyente: () -> Unit) { oyentes += oyente }
     fun quitarOyente(oyente: () -> Unit) { oyentes -= oyente }
 
+    // Cuántas veces cambió la base: mover un control (un borrador) no cuenta
+    private val guardados = java.util.concurrent.atomic.AtomicLong(0)
+    fun guardados(): Long = guardados.get()
+
     private fun cambio() {
+        guardados.incrementAndGet()
+        avisar()
+    }
+
+    private fun avisar() {
         generacion.incrementAndGet()
         oyentes.forEach { runCatching { it() } }
     }
@@ -235,6 +252,8 @@ object AlmacenEq {
             runCatching { migrarGlobalTemporal(b, PerfilesEq(b), AsignacionesEqSql(b), texto) }
                 .onSuccess { if (it != ResultadoMigracionEq.YA_HECHA) android.util.Log.i("NepantlaEq", "Migración del EQ global temporal: $it") }
                 .onFailure { android.util.Log.w("NepantlaEq", "No se pudo migrar el EQ global temporal", it) }
+            runCatching { BorradoresEqSql(b).todos().forEach { (o, x) -> borradores.putIfAbsent(o, x) } }
+                .onFailure { android.util.Log.w("NepantlaEq", "No se pudo leer lo que estaba sin guardar", it) }
             base = b
         }
     }
@@ -249,35 +268,69 @@ object AlmacenEq {
         asignacionesEq ?: AsignacionesEqSql(base(context), alCambiar = ::cambio).also { asignacionesEq = it }
     }
 
-    // El perfil que suena en este contexto (o null: sin ecualizador) y de dónde sale
-    fun efectivo(context: Context, contexto: ContextoEq): Pair<EqEfectivo, PerfilGuardado?> {
-        val e = asignaciones(context).efectivo(contexto)
-        return e to e.perfilId?.let { perfiles(context).obtener(it) }
+    // Lo que suena en una canción (el reproductor lo pide en su hilo del motor)
+    fun eqDePista(context: Context, contexto: ContextoEq): EqDePista = enPrueba?.let { deObjetivo(context, it) } ?: eqSinPrueba(context, contexto)
+
+    // Lo que le toca a esa canción, sin contar lo que se está ajustando
+    fun eqSinPrueba(context: Context, contexto: ContextoEq): EqDePista {
+        val p = perfiles(context)
+        return eqConBorradores(contexto, asignaciones(context).asignaciones(contexto), ::borrador, p::obtener)
     }
 
-    // 0.16.0 #4D: lo que suena en una canción (el reproductor lo pide en su hilo del motor)
-    fun eqDePista(context: Context, contexto: ContextoEq): EqDePista {
-        val (e, guardado) = efectivo(context, contexto)
-        return EqDePista.de(e, guardado)
-    }
+    private fun deObjetivo(context: Context, o: ObjetivoEq): EqDePista? = borrador(o)?.let { eqDeBorrador(o, it) }
+        ?: edicion(context).asignado(o)?.let { EqDePista(o.nivel, it.id, it.nombre, it.perfil.aJson()) }
 
-    // ----- La pantalla temporal del EQ edita el perfil global (#4D) -----
-    // Los deslizadores mandan muchos cambios seguidos: se guarda solo el último, en un hilo propio
+    // ----- Lo que se mueve en la pantalla del ecualizador (Interfaz 1.2.0 #19) -----
+    private val borradores = java.util.concurrent.ConcurrentHashMap<ObjetivoEq, BorradorEq>()
+    // Los que faltan de escribir: los deslizadores mandan muchos cambios seguidos y solo se guarda el último
+    private val porEscribir = java.util.concurrent.ConcurrentHashMap.newKeySet<ObjetivoEq>()
     private val hilo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-eq").apply { priority = Thread.MIN_PRIORITY } }
-    private val globalPendiente = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
-    fun guardarGlobalTemporal(context: Context, texto: String) {
+    // Lo que se está ajustando ahora: se oye aunque la canción que suena no sea suya, o tenga otro EQ que mande más
+    @Volatile private var enPrueba: ObjetivoEq? = null
+
+    fun borrador(o: ObjetivoEq): BorradorEq? = borradores[o]
+    fun conBorrador(): Set<ObjetivoEq> = borradores.keys.toSet()
+
+    // null = ya no hay nada sin guardar
+    fun ponerBorrador(context: Context, o: ObjetivoEq, b: BorradorEq?) {
+        if (b == null) borradores.remove(o) else borradores[o] = b
+        avisar()
+        if (!porEscribir.add(o)) return
         val app = context.applicationContext
-        if (globalPendiente.getAndSet(texto) != null) return // ya hay una escritura en camino: tomará este
-        runCatching {
-            hilo.execute {
-                val t = globalPendiente.getAndSet(null) ?: return@execute
-                runCatching { guardarComoGlobal(base(app), perfiles(app), asignaciones(app), t) }
-                    .onFailure { android.util.Log.w("NepantlaEq", "No se pudo guardar el EQ global", it) }
-            }
+        enSegundoPlano {
+            porEscribir.remove(o)
+            val sql = BorradoresEqSql(base(app))
+            borradores[o]?.let { sql.poner(o, it) } ?: sql.quitar(o)
         }
     }
 
-    // Trabajo de la interfaz temporal (fila de Ajustes) fuera del hilo principal
+    // null al salir de la pantalla: cada canción vuelve al EQ que le toca
+    fun escuchar(o: ObjetivoEq?) {
+        if (enPrueba == o) return
+        enPrueba = o
+        avisar()
+    }
+
+    // Todo lo que guarda va en el mismo hilo, detrás de los borradores que falten de escribir
+    suspend fun <T> enHilo(tarea: () -> T): T = kotlinx.coroutines.withContext(despachador) { tarea() }
+    private val despachador by lazy { hilo.asCoroutineDispatcher() }
+
+    fun edicion(context: Context) = EdicionEq(base(context), perfiles(context), asignaciones(context))
+
+    // Una lista cambió de nombre (o se borró: null): lo que tenía sin guardar la sigue
+    fun moverBorrador(context: Context, viejo: ObjetivoEq, nuevo: ObjetivoEq?) {
+        val b = borradores[viejo] ?: return
+        ponerBorrador(context, viejo, null)
+        nuevo?.let { ponerBorrador(context, it, b) }
+    }
+
+    suspend fun restablecerTodo(context: Context) = enHilo {
+        borradores.clear()
+        edicion(context).restablecerTodo()
+        cambio()
+    }
+
+    // Fuera del hilo principal
     fun enSegundoPlano(tarea: () -> Unit) { runCatching { hilo.execute { runCatching(tarea) } } }
 }
