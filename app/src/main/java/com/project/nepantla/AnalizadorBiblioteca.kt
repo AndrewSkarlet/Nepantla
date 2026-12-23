@@ -44,6 +44,11 @@ fun textoAvance(a: AvanceAnalisis): String = buildString {
     }
 }
 
+sealed interface EstadoInforme {
+    data class Haciendo(val ids: List<Long>, val faltan: Int) : EstadoInforme
+    data object Listo : EstadoInforme
+}
+
 object AnalizadorBiblioteca {
     private const val TAG = "NepantlaAnalisis"
     private const val PREFS = "nepantla_analisis"
@@ -67,6 +72,7 @@ object AnalizadorBiblioteca {
 
     fun pausar(c: Context) {
         prefs(c).edit().putBoolean("activo", false).apply()
+        if (informe is EstadoInforme.Haciendo) informe = null
         TrabajoAnalisis.quitar(c)
         ServicioAnalisis.detener(c)
         MotorNepantla.cancelarAnalisisBiblioteca()
@@ -77,11 +83,50 @@ object AnalizadorBiblioteca {
         if (activo(c)) arrancar(c)
     }
 
+    // Lo que toca ahora mismo: ¿la biblioteca entera, o solo lo del informe?
+    fun tocaTodo(c: Context): Boolean = activo(c) && (!soloCargando(c) || cargando(c))
+
     // Con la app a la vista: es la única forma de que Android deje empezar el servicio
     private fun arrancar(c: Context) {
         val solo = soloCargando(c)
         if (solo) TrabajoAnalisis.programar(c) else TrabajoAnalisis.quitar(c)
-        if (!solo || cargando(c)) ServicioAnalisis.empezar(c) else ServicioAnalisis.detener(c)
+        if (tocaTodo(c)) ServicioAnalisis.empezar(c) else if (informe !is EstadoInforme.Haciendo) ServicioAnalisis.detener(c)
+    }
+
+    // ---------- El informe de 30 canciones ----------
+
+    var informe by mutableStateOf<EstadoInforme?>(null)
+        private set
+
+    // Analiza primero esas canciones, cargando o no (son unos minutos), y deja el informe listo para compartir
+    fun pedirInforme(c: Context) {
+        val canciones = BibliotecaCompartida.de(c).estado.value.datos.unicas
+        BibliotecaCompartida.fuente(c).enSegundoPlano {
+            val ids = elegirParaInforme(canciones, Historial.veces(c)).map { it.id }
+            val porAnalizar = BibliotecaCompartida.fuente(c).tablas.porAnalizar().mapTo(HashSet()) { it.id }
+            idsDelInforme = ids
+            informe = EstadoInforme.Haciendo(ids, ids.count { it in porAnalizar })
+            if (!revisarInforme(porAnalizar)) android.os.Handler(c.mainLooper).post { ServicioAnalisis.empezar(c) }
+        }
+    }
+
+    // Se escribe otra vez antes de compartirlo: puede haber correcciones nuevas
+    fun compartirInforme(c: Context) {
+        val ids = idsDelInforme.ifEmpty { return }
+        BibliotecaCompartida.fuente(c).enSegundoPlano {
+            val archivos = escribirInformeMusical(c, ids)
+            android.os.Handler(c.mainLooper).post { ContextoInforme.compartirArchivos(c, archivos, "BPM y tonalidad", "Compartir el informe") }
+        }
+    }
+    @Volatile private var idsDelInforme: List<Long> = emptyList()
+
+    // true = ya no queda nada de él por analizar (y queda listo para compartir)
+    private fun revisarInforme(porAnalizar: Set<Long>): Boolean {
+        val pedido = informe as? EstadoInforme.Haciendo ?: return true
+        val faltan = pedido.ids.count { it in porAnalizar }
+        informe = if (faltan > 0) pedido.copy(faltan = faltan)
+        else EstadoInforme.Listo
+        return faltan == 0
     }
 
     // Al abrir la app: si estaba pedido y falta algo, sigue
@@ -99,20 +144,23 @@ object AnalizadorBiblioteca {
     // No se pudieron leer: no se insiste hasta que se vuelva a abrir la app
     private val fallidas = java.util.Collections.synchronizedSet(HashSet<Long>())
 
-    // Analiza hasta terminar o hasta que `seguir` diga que no. Bloquea: en un hilo propio. true = no queda nada.
-    // `solo`: únicamente estas (para el informe); null = todas las que falten
-    fun correr(context: Context, solo: List<Long>? = null, alAvanzar: () -> Unit = {}, seguir: () -> Boolean): Boolean {
+    // Analiza hasta terminar o hasta que `seguir` diga que no: primero lo del informe, si se pidió, y luego el
+    // resto mientras `todo` diga que sí. Bloquea: en un hilo propio. true = no queda nada que hacer
+    fun correr(context: Context, todo: () -> Boolean = { true }, alAvanzar: () -> Unit = {}, seguir: () -> Boolean): Boolean {
         val c = context.applicationContext
         // La tanda anterior puede tardar unos segundos en soltarse después de pararla
         if (!MotorNepantla.disponible || !corriendo.tryLock(30, TimeUnit.SECONDS)) return false
         try {
             val tablas = BibliotecaCompartida.fuente(c).tablas
-            val lista = tablas.porAnalizar().filter { it.id !in fallidas }.let { l -> if (solo == null) l else solo.toHashSet().let { s -> l.filter { it.id in s } } }
+            val cola = tablas.porAnalizar().filter { it.id !in fallidas }.associateByTo(LinkedHashMap()) { it.id }
             ponerAvance(c, corriendo = true, ms = null); alAvanzar()
-            Log.i(TAG, "Empieza: faltan ${lista.size} canciones")
+            Log.i(TAG, "Empieza: faltan ${cola.size} canciones")
             val t0 = System.nanoTime()
             var hechas = 0
-            for (f in lista) {
+            while (true) {
+                revisarInforme(cola.keys)
+                val delInforme = (informe as? EstadoInforme.Haciendo)?.ids?.firstNotNullOfOrNull { cola[it] }
+                val f = delInforme ?: (if (todo()) cola.values.firstOrNull() else null) ?: break
                 var r: Resultado
                 // Cancelar es para todos: si no iba para esta tanda, la canción se repite
                 do {
@@ -124,6 +172,7 @@ object AnalizadorBiblioteca {
                     Resultado.FALLO -> fallidas += f.id
                     Resultado.HECHO -> hechas++
                 }
+                cola.remove(f.id)
                 val ms = if (hechas == 0) null else (System.nanoTime() - t0) / 1_000_000 / hechas
                 ponerAvance(c, corriendo = true, ms = ms); alAvanzar()
                 if (hechas > 0 && hechas % CADA_CUANTAS == 0) Log.i(TAG, "$hechas canciones, $ms ms cada una · ${avance?.let(::textoAvance)}")
