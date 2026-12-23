@@ -294,13 +294,12 @@ object UsoAndroid {
         }
     }.getOrDefault(emptyList())
 
-    // Android 16 (API 36) reemplazó audioDeviceInfo por la lista audioDeviceInfos; antes de eso
-    // solo existe la forma vieja (desde API 30)
-    private fun dispositivoDe(c: AudioPlaybackConfiguration): AudioDeviceInfo? = when {
-        Build.VERSION.SDK_INT >= 36 -> c.audioDeviceInfos.firstOrNull()
-        Build.VERSION.SDK_INT >= 30 -> @Suppress("DEPRECATION") c.audioDeviceInfo
-        else -> null
-    }
+    // audioDeviceInfo viene marcado como obsoleto en el SDK 37, pero su reemplazo (la lista
+    // getAudioDeviceInfos) todavía no es pública en el SDK: hasta que lo sea, es la única forma.
+    // El aviso se calla solo aquí para que no tape otros
+    @Suppress("DEPRECATION")
+    private fun dispositivoDe(c: AudioPlaybackConfiguration): AudioDeviceInfo? =
+        if (Build.VERSION.SDK_INT >= 30) c.audioDeviceInfo else null
 }
 
 fun nombreUso(u: Int): String = when (u) {
