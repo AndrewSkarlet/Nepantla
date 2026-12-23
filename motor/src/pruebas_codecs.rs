@@ -146,3 +146,49 @@ fn musepack_trae_su_replaygain_y_sus_etiquetas() {
     let m = crate::metadatos::leer(lector(con), "mpc");
     assert_eq!((m.titulo.as_deref(), m.duracion_ms, m.codec.as_deref()), (Some("Ajolote"), Some(600), Some("Musepack")));
 }
+
+// ---------- Speex ----------
+
+#[test]
+fn speex_suena_y_busca_en_su_sitio() {
+    // Un Ogg con Speex: con su extensión, con la de Vorbis y sin ella
+    for extension in ["spx", "ogg", ""] {
+        let mut a = abrir_bytes(bytes_de("speex.spx"), extension);
+        assert_eq!((a.info.codec.as_deref(), a.info.frecuencia, a.info.canales), (Some("Speex"), Some(16_000), Some(1)));
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        let (hz, rms) = tono(&c.salida, 1, 0, 16_000);
+        assert_eq!((c.fin, a.info.duracion_frames), (FinDecodificacion::FinNormal, Some(c.salida.len() as u64)));
+        assert!((4_500..5_000).contains(&c.salida.len()) && hz > 400.0 && rms > 0.02, "{} frames, {hz:.0} Hz, {rms}", c.salida.len());
+    }
+    let (_, canales, a) = todo("speex_estereo.spx");
+    assert_eq!((canales, a.info.contenedor.as_deref()), (2, Some("SPX")));
+    for nombre in ["speex.spx", "speex_estereo.spx"] {
+        busca_en_su_sitio(nombre, 0.02);
+    }
+    assert!(decodificador::codec_con_perdida("Speex"));
+}
+
+/// Los comentarios son los de Vorbis. Uno roto no se lleva a los demás
+#[test]
+fn speex_en_la_biblioteca() {
+    let m = crate::metadatos::leer(lector(bytes_de("speex.spx")), "spx");
+    assert_eq!((m.codec.as_deref(), m.frecuencia, m.canales), (Some("Speex"), Some(16_000), Some(1)));
+    assert_eq!(m.duracion_ms, Some(286)); // 300 menos lo que el codificador dejó sin guardar
+
+    let comentario = |t: &str| [&(t.len() as u32).to_le_bytes()[..], t.as_bytes()].concat();
+    let paquete = [comentario("codificador"), 5u32.to_le_bytes().to_vec(), comentario("TITLE=Ajolote"), comentario("sin igual"),
+        comentario("TrackNumber=3/9"), comentario("REPLAYGAIN_TRACK_GAIN=-6.50 dB"), vec![200, 0, 0, 0, b'x']].concat();
+    let mut bytes = bytes_de("speex.spx");
+    let pagina = |tipo: u8, numero: u32, datos: &[u8]| {
+        let mut p = [&b"OggS\0"[..], &[tipo], &[0; 8], &bytes_de("speex.spx")[14..18], &numero.to_le_bytes(), &[0; 4], &[1, datos.len() as u8], datos].concat();
+        let suma = p.iter().fold(0u32, |c, b| (0..8).fold(c ^ (*b as u32) << 24, |c, _| c << 1 ^ if c >> 31 == 1 { 0x04c1_1db7 } else { 0 }));
+        p[22..26].copy_from_slice(&suma.to_le_bytes());
+        p
+    };
+    // En lugar de la segunda página, que es la de los comentarios
+    let paginas: Vec<usize> = (0..bytes.len() - 4).filter(|i| bytes[*i..].starts_with(b"OggS")).collect();
+    bytes.splice(paginas[1]..paginas[2], pagina(0, 1, &paquete));
+    let m = crate::metadatos::leer(lector(bytes.clone()), "spx");
+    assert_eq!((m.titulo.as_deref(), m.pista, m.fuente.as_deref()), (Some("Ajolote"), Some(3), Some("Vorbis")));
+    assert_eq!(abrir_bytes(bytes, "spx").replaygain.pista_db, Some(-6.5));
+}

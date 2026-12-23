@@ -132,7 +132,7 @@ pub fn de_etiquetas<'a>(tags: impl Iterator<Item = &'a Tag>) -> EtiquetasRg {
 }
 
 /// Pares clave/valor (APEv2, ID3 TXXX) → ReplayGain
-fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
+pub(crate) fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
     let mut rg = EtiquetasRg::vacias();
     for (k, v) in pares {
         match k.trim().to_ascii_uppercase().as_str() {

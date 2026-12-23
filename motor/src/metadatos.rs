@@ -76,6 +76,7 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
+        Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).map(|e| de_vorbis(&e)),
         Some(Tipo::Ac3) => None, // no llevan
         #[cfg(test)]
         Some(Tipo::Lenta) => None,
@@ -385,6 +386,16 @@ fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
     }
     m.portada = m.imagen.is_some();
     m
+}
+
+/// Comentarios de Vorbis que no lee Symphonia (los de Speex): casi los mismos nombres que en APEv2
+fn de_vorbis(etiquetas: &[(String, String)]) -> Metadatos {
+    let nombre = |k: &str| match k.to_ascii_lowercase().as_str() {
+        "tracknumber" => "track".to_string(),
+        otro => otro.to_string(),
+    };
+    let items: Vec<_> = etiquetas.iter().map(|(k, v)| (nombre(k), ItemApe::Texto(v.clone()))).collect();
+    Metadatos { fuente: (!items.is_empty()).then(|| "Vorbis".into()), ..de_apev2(&items) }
 }
 
 // ---------- ID3v2 ----------

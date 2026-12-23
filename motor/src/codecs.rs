@@ -4,7 +4,7 @@
 //! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
 //! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
 
-use nepantla_codecs::{ac3, musepack, Channels as Canales, Error};
+use nepantla_codecs::{ac3, musepack, speex, Channels as Canales, Error};
 use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
@@ -39,7 +39,7 @@ macro_rules! lectores {
         fn posicion(&self) -> u64 { self.position() }
     })* };
 }
-lectores!(ac3::Reader<Fuente>, musepack::Reader<Fuente>);
+lectores!(ac3::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
 
 struct Archivo<L> {
     lector: L,
@@ -114,6 +114,12 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
             };
             Ok(archivo(l, "MPC", "Musepack", i.sample_rate, i.channels, Some(i.frames), Some(replaygain).filter(EtiquetasRg::hay)))
         }
+        Tipo::Speex => {
+            let l = speex::Reader::open(fuente).map_err(|e| error("Speex", e))?;
+            let (h, frames) = (l.header().clone(), l.frames());
+            let replaygain = crate::replaygain::de_pares(&comentarios(l.comments()), "Vorbis / ID3v2 / MP4 (estándar)");
+            Ok(archivo(l, "OGG", "Speex", h.sample_rate, h.channels, frames, Some(replaygain).filter(EtiquetasRg::hay)))
+        }
         _ => unreachable!("{tipo:?} no es de Nepantla Codecs"),
     }
 }
@@ -143,6 +149,34 @@ fn error(formato: &str, e: Error) -> ErrorMotor {
         Error::Unsupported(e) => ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{}: variante de {formato} ({e})", crate::decodificador::AUN_NO_COMPATIBLE)),
         e => ErrorMotor::fatal("ARCHIVO_CORRUPTO", format!("El archivo {formato} está dañado: {e}")),
     }
+}
+
+// ---------- Speex ----------
+
+/// La primera página de un Ogg: 27 bytes, su tabla y el principio del códec
+pub fn es_speex(principio: &[u8]) -> bool {
+    let codec = principio.get(26).and_then(|n| principio[27..].get(*n as usize..));
+    principio.starts_with(b"OggS") && codec.is_some_and(|c| c.starts_with(b"Speex   "))
+}
+
+/// Las etiquetas, con los nombres de Vorbis
+pub fn etiquetas_speex(fuente: &mut dyn MediaSource) -> Option<Vec<(String, String)>> {
+    speex::Reader::open(fuente).ok().map(|l| comentarios(l.comments()))
+}
+
+/// Comentarios de Vorbis: quién lo codificó, cuántos hay y cada uno, con su tamaño delante
+fn comentarios(b: &[u8]) -> Vec<(String, String)> {
+    fn trozo(b: &[u8]) -> Option<(&[u8], &[u8])> {
+        let (largo, resto) = b.split_first_chunk()?;
+        resto.split_at_checked(u32::from_le_bytes(*largo) as usize)
+    }
+    // Cuántos son (4 bytes) no hace falta: se leen hasta que se acaban
+    let mut resto = trozo(b).and_then(|(_, r)| r.get(4..)).unwrap_or(&[]);
+    std::iter::from_fn(|| {
+        let (texto, r) = trozo(resto)?;
+        resto = r;
+        Some(String::from_utf8_lossy(texto))
+    }).filter_map(|t| t.split_once('=').map(|(k, v)| (k.to_string(), v.to_string()))).collect()
 }
 
 // ---------- AC-3 y E-AC-3 ----------

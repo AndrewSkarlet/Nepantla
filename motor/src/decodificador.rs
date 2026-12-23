@@ -489,7 +489,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("mka", "Matroska (FLAC, Vorbis, Opus, AAC, AC-3…)"), ("webm", "WebM (Vorbis / Opus)"),
     ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack, también con DSD (libwavpack)"),
     ("ac3", "AC-3 (Nepantla Codecs)"), ("eac3", "E-AC-3 (Nepantla Codecs)"), ("ec3", "E-AC-3 (Nepantla Codecs)"),
-    ("mpc", "Musepack (Nepantla Codecs)"),
+    ("mpc", "Musepack (Nepantla Codecs)"), ("spx", "Speex (Nepantla Codecs)"),
     ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
 ];
 
@@ -576,18 +576,13 @@ pub const AUN_NO_COMPATIBLE: &str = "Formato aún no compatible";
 const PRINCIPIO_DTS: usize = 64 * 1024;
 
 /// Formatos que se reconocen por su firma y Core aún no lee. Hay que mirarlos antes que Symphonia: en un DTS
-/// encuentra tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada), y un Speex sano
-/// le parece un Ogg dañado. Vuelve al inicio.
+/// encuentra tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada). Vuelve al inicio.
 pub(crate) fn sin_decodificador_por_firma(f: &mut dyn MediaSource, extension: &str) -> Option<&'static str> {
     let es_ext_dts = ["dts", "dtshd", "dtsma"].iter().any(|e| extension.eq_ignore_ascii_case(e));
     let mut b = Vec::new();
     let _ = f.seek(SeekFrom::Start(0));
     let _ = f.take(if es_ext_dts { PRINCIPIO_DTS as u64 } else { 64 }).read_to_end(&mut b);
     let _ = f.seek(SeekFrom::Start(0));
-    // La primera página de un Ogg: 27 bytes, su tabla y el principio del códec
-    if b.starts_with(b"OggS") && b.get(26).is_some_and(|n| b[27..].get(*n as usize..).is_some_and(|c| c.starts_with(b"Speex   "))) {
-        return Some("Speex");
-    }
     (es_dts(&b) || es_ext_dts && (0..b.len()).any(|i| es_dts(&b[i..]))).then_some("DTS")
 }
 
@@ -737,7 +732,6 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
         CODEC_ID_TRUEHD => "Dolby TrueHD".into(),
         CODEC_ID_DCA => "DTS".into(),
         CODEC_ID_WMA => "WMA".into(),
-        CODEC_ID_SPEEX => "Speex".into(),
         CODEC_ID_AAC => "AAC (variante)".into(),
         otro => format!("el códec {otro:?}"),
     }
@@ -767,7 +761,7 @@ pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
 
 /// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
 pub fn codec_con_perdida(codec: &str) -> bool {
-    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "Musepack")
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "Musepack" | "Speex")
 }
 
 /// Entero con signo donde caben `bits` (FLAC y ALAC)
