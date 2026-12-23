@@ -485,6 +485,9 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
     var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
     var solo by remember { mutableStateOf(CarpetasMusica.soloEstas(context)) }
     var omitir by remember { mutableStateOf(CarpetasMusica.omitirGrabaciones(context)) }
+    var confirmarReconstruir by remember { mutableStateOf(false) }
+    var reconstruyendo by remember { mutableStateOf(false) }
+    val alcance = rememberCoroutineScope()
     val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
         if (arbol != null) {
             CarpetasMusica.agregar(context, arbol)
@@ -540,7 +543,41 @@ private fun AjustesBiblioteca(canciones: List<Cancion>) {
                 onClick = { BibliotecaCompartida.de(context).actualizar() }
             )
         }
+        // TEMPORAL (0.27.0): para probar la base de la biblioteca
+        fila("reconstruir") {
+            val leyendo = AnalisisArchivos.progreso
+            FilaAjuste(
+                "Reconstruir la biblioteca (temporal)",
+                when {
+                    reconstruyendo -> "Buscando toda tu música…"
+                    leyendo != null -> "Leyendo etiquetas y letras: ${leyendo.first} de ${leyendo.second}"
+                    else -> "Vuelve a leer todos los archivos. No borra playlists, favoritos, ecualizadores ni perfiles"
+                },
+                icono = R.drawable.ic_restablecer,
+                onClick = if (reconstruyendo) null else ({ confirmarReconstruir = true })
+            )
+        }
     }
+    if (confirmarReconstruir) AlertDialog(
+        onDismissRequest = { confirmarReconstruir = false },
+        title = { BarrasDeHoja(ajustarBordes = false); Text("¿Reconstruir la biblioteca?") },
+        text = {
+            Text(
+                "Se olvida lo leído de tus archivos y se lee todo otra vez; con mucha música puede tardar varios minutos. " +
+                    "Tus playlists, favoritos, historial, ecualizadores y perfiles se quedan como están, y tus archivos no se tocan."
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmarReconstruir = false
+                reconstruyendo = true
+                alcance.launch {
+                    try { BibliotecaCompartida.reconstruir(context) } finally { reconstruyendo = false }
+                }
+            }) { Text("Reconstruir") }
+        },
+        dismissButton = { TextButton(onClick = { confirmarReconstruir = false }) { Text("Cancelar") } }
+    )
 
     SeccionDeFilas("Contenido") {
         fila("grabaciones") {

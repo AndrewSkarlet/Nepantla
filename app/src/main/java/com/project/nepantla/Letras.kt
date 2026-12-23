@@ -118,6 +118,28 @@ fun interpretarLetra(texto: String): Letra? {
     return if (planas.isEmpty()) null else Letra(planas.map { LineaLetra(0, it) }, false)
 }
 
+// ----- La letra guardada en la base (0.27.0) -----
+
+// Más que esto no es una letra (y una fila así no cabe en el cursor de Android)
+private const val MAXIMO_LETRA = 500_000
+
+// Una línea por renglón, «ms<tab>texto»: sin marcas ni tiempos por palabra. Los coros van en su propio
+// renglón, con el tiempo de su línea
+fun letraParaGuardar(id: Long, letra: Letra): LetraGuardada? {
+    fun limpio(t: String) = t.replace('\n', ' ').replace('\t', ' ').trim()
+    val texto = letra.lineas.flatMap { l ->
+        listOf(l.texto, l.coros.joinToString("") { it.texto }).mapIndexedNotNull { i, t ->
+            limpio(t).takeIf { it.isNotEmpty() || i == 0 }?.let { "${l.tiempoMs}\t$it" }
+        }
+    }.joinToString("\n")
+    return if (texto.length > MAXIMO_LETRA) null else LetraGuardada(id, letra.sincronizada, texto)
+}
+
+// (ms, texto) de cada renglón
+fun lineasGuardadas(lineas: String): List<Pair<Long, String>> = lineas.split('\n').map { r ->
+    (r.substringBefore('\t').toLongOrNull() ?: 0L) to r.substringAfter('\t', "")
+}
+
 // Línea que suena en `posicionMs` (-1 antes de la primera)
 fun lineaActual(lineas: List<LineaLetra>, posicionMs: Long): Int = lineas.indexOfLast { it.tiempoMs <= posicionMs }
 
@@ -399,14 +421,18 @@ private fun letraDeArchivoLrc(context: Context, cancion: Cancion): Letra? {
         for (extension in listOf(".ttml", ".TTML", ".lrc", ".LRC")) {
             val letra = runCatching {
                 val documento = DocumentsContract.buildDocumentUriUsingTree(arbol, sinExtension + extension)
-                context.contentResolver.openInputStream(documento)?.use { it.readNBytesCompat(1024 * 1024) }
-                    ?.let { interpretarLetra(textoDeBytes(it)) }
+                leerArchivoDeLetra(context, documento)
             }.getOrNull()
             if (letra != null) return letra
         }
     }
     return null
 }
+
+// Un .ttml o .lrc; null si no se puede abrir o no trae una letra que se entienda
+fun leerArchivoDeLetra(context: Context, documento: Uri): Letra? = runCatching {
+    context.contentResolver.openInputStream(documento)?.use { it.readNBytesCompat(1024 * 1024) }?.let { interpretarLetra(textoDeBytes(it)) }
+}.getOrNull()
 
 private fun InputStream.readNBytesCompat(maximo: Int): ByteArray {
     val salida = ByteArrayOutputStream()
@@ -425,7 +451,10 @@ private var ultima: Pair<Long, Letra>? = null
 fun letraRecordada(id: Long?): Letra? = ultima?.takeIf { it.first == id }?.second
 
 suspend fun buscarLetra(context: Context, cancion: Cancion): Letra? = withContext(Dispatchers.IO) {
-    val letra = letraDeArchivoLrc(context, cancion) ?: runCatching {
+    val deArchivo = letraDeArchivoLrc(context, cancion)
+    // La búsqueda se entera ya si el .ttml o el .lrc cambió
+    runCatching { BibliotecaCompartida.fuente(context).corregirLetra(cancion.id, deArchivo) }
+    val letra = deArchivo ?: runCatching {
         context.contentResolver.openInputStream(cancion.uri)?.buffered()?.use { letraIncrustada(it) }
             ?.let { interpretarLetra(it) }
     }.getOrNull()

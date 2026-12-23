@@ -34,6 +34,15 @@ data class ListaBuscable(
     val idPortada: Long? = null   // para pintar su portada en los resultados
 )
 
+// Las letras de la biblioteca: su índice y de dónde sacar la línea tal como está escrita
+class LetrasBuscables(
+    val indice: IndiceLetras,
+    // ids → línea encontrada de cada una: el texto y cuándo se canta (null = sin sincronizar)
+    val lineas: (List<AciertoLetra>) -> Map<Long, LineaEncontrada>
+)
+
+class LineaEncontrada(val texto: String, val tiempoMs: Long?)
+
 // ---------- Proveedor de la biblioteca local ----------
 //
 // Funciona sin conexión y no depende de ningún otro proveedor. Consulta el índice ya
@@ -42,7 +51,9 @@ data class ListaBuscable(
 class ProveedorLocal(
     private val indice: IndiceLocal,
     private val listas: () -> List<ListaBuscable> = { emptyList() },
-    private val calculo: CoroutineDispatcher = Dispatchers.Default
+    private val calculo: CoroutineDispatcher = Dispatchers.Default,
+    // null: aún no se leen (se buscan canciones, álbumes… igual)
+    private val letras: () -> LetrasBuscables? = { null }
 ) : SearchProvider {
 
     override val id: String = ID
@@ -54,6 +65,8 @@ class ProveedorLocal(
     override val estado: StateFlow<EstadoProveedor> = _estado.asStateFlow()
 
     private class IndiceListas(val listas: List<ListaBuscable>, val indice: IndiceBusqueda)
+
+    private val cancionPorId by lazy { indice.canciones.associateBy { it.id } }
 
     @Volatile
     private var cacheListas: IndiceListas? = null
@@ -123,6 +136,27 @@ class ProveedorLocal(
                     )
                 }
             }
+            currentCoroutineContext().ensureActive()
+            if (TipoContenido.LETRA in consulta.tipos) letras()?.let { l ->
+                val contexto = currentCoroutineContext()
+                // A igual coincidencia, por título; solo las canciones que están en la biblioteca
+                val aciertos = l.indice.buscar(consulta.texto, { it in cancionPorId }) { contexto.ensureActive() }
+                    .sortedWith(compareByDescending<AciertoLetra> { it.relevancia }.thenBy { cancionPorId.getValue(it.id).titulo })
+                    .take(minOf(limite, LIMITE_LETRAS))
+                val lineas = l.lineas(aciertos)
+                for (a in aciertos) {
+                    val c = cancionPorId.getValue(a.id)
+                    val linea = lineas[a.id] ?: continue // la letra cambió entre medias
+                    salida += Resultado(
+                        proveedorId = ID, idOriginal = c.id.toString(), tipo = TipoContenido.LETRA,
+                        titulo = c.titulo, artista = c.artista, album = c.album, duracionMs = c.duracionMs.takeIf { it > 0 },
+                        procedencia = procedencia, relevancia = a.relevancia,
+                        acceso = Acceso.Local(TipoContenido.CANCION, c.id.toString()),
+                        capacidades = setOf(Capacidad.REPRODUCIR, Capacidad.AGREGAR_A_LA_FILA),
+                        detalle = linea.texto, posicionMs = linea.tiempoMs
+                    )
+                }
+            }
             salida.sortByDescending { it.relevancia }
             RespuestaProveedor.Exito(salida)
         } catch (e: CancellationException) {
@@ -134,5 +168,7 @@ class ProveedorLocal(
 
     companion object {
         const val ID = "local"
+        // «amor» está en cientos de letras: más allá de esto conviene escribir más
+        const val LIMITE_LETRAS = 50
     }
 }

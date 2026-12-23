@@ -54,29 +54,3 @@ fun accionAudiolibro(
 
 fun sonTodasAudiolibros(canciones: List<Cancion>): Boolean =
     canciones.isNotEmpty() && canciones.all { it.id in MarcasAudiolibro.ids }
-
-// Ruta y género de cada canción, para las reglas
-fun datosDeArchivos(context: Context, canciones: List<Cancion>): Map<Long, DatosDeArchivo> {
-    val datos = HashMap<Long, DatosDeArchivo>(canciones.size)
-    // Lo que Core encontró fuera de MediaStore: la ruta está en su dirección
-    canciones.filter { UrisCanciones.esPropia(it.id) }.forEach {
-        datos[it.id] = DatosDeArchivo(Uri.decode(it.uri.toString()), null)
-    }
-    val columnas = listOfNotNull(
-        MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATA, "genre".takeIf { Build.VERSION.SDK_INT >= 30 }
-    ).toTypedArray()
-    runCatching {
-        context.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, columnas, null, null, null)?.use { c ->
-            val iId = c.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val iRuta = c.getColumnIndex(MediaStore.Audio.Media.DATA)
-            val iGenero = c.getColumnIndex("genre")
-            while (c.moveToNext()) {
-                datos[c.getLong(iId)] = DatosDeArchivo(
-                    if (iRuta >= 0) c.getString(iRuta) else null,
-                    if (iGenero >= 0) c.getString(iGenero) else null
-                )
-            }
-        }
-    }
-    return datos
-}

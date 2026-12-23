@@ -111,7 +111,16 @@ suspend fun leerExtras(context: Context, ids: List<Long>): Map<Long, ExtrasCanci
 // Datos mínimos para ordenar (así la lógica se prueba sin Android)
 data class FilaOrden(
     val id: Long, val titulo: String, val artista: String, val album: String, val artistaAlbum: String,
-    val duracionMs: Long, val pista: Int, val agregada: Long, val extras: ExtrasCancion? = null
+    val duracionMs: Long, val pista: Int, val agregada: Long, val extras: ExtrasCancion? = null,
+    val disco: Int = 0 // 0 = no se sabe
+)
+
+// Sin número de disco cuenta como el primero: en un álbum de varios es lo que suele faltar
+fun discoParaOrdenar(disco: Int): Int = disco.coerceAtLeast(1)
+
+// Las pistas de un álbum: por disco y número (sin número, al final de su disco)
+fun ordenarPistasDeAlbum(pistas: List<Cancion>): List<Cancion> = pistas.sortedWith(
+    compareBy<Cancion> { discoParaOrdenar(it.disco) }.thenBy { if (it.pista > 0) it.pista else Int.MAX_VALUE }.thenBy { it.titulo.lowercase() }
 )
 
 fun ordenarFilas(filas: List<FilaOrden>, criterio: CriterioOrden, veces: Map<Long, Int>, recientes: List<Long>): List<FilaOrden> {
@@ -136,11 +145,12 @@ fun ordenarFilas(filas: List<FilaOrden>, criterio: CriterioOrden, veces: Map<Lon
             else -> x.compareTo(y)
         }
     }
+    val disco = compareBy<FilaOrden> { discoParaOrdenar(it.disco) }
     val comparador: Comparator<FilaOrden> = when (criterio) {
         CriterioOrden.PERSONALIZADO -> return filas
         CriterioOrden.TITULO -> titulo
         CriterioOrden.ARTISTA -> texto { it.artista }.then(titulo)
-        CriterioOrden.ALBUM -> texto { it.album }.then(numero { it.pista.toLong() }).then(titulo)
+        CriterioOrden.ALBUM -> texto { it.album }.then(disco).then(numero { it.pista.toLong() }).then(titulo)
         CriterioOrden.DURACION -> compareBy<FilaOrden> { it.duracionMs }.then(titulo)
         CriterioOrden.PISTA -> numero { it.pista.toLong() }.then(texto { it.album }).then(titulo)
         CriterioOrden.ANIO -> numero { (it.extras?.anio ?: 0).toLong() }.then(titulo)
@@ -152,7 +162,7 @@ fun ordenarFilas(filas: List<FilaOrden>, criterio: CriterioOrden, veces: Map<Lon
         CriterioOrden.MAS_REPRODUCIDAS -> compareByDescending<FilaOrden> { veces[it.id] ?: 0 }.then(titulo)
         CriterioOrden.MENOS_REPRODUCIDAS -> compareBy<FilaOrden> { veces[it.id] ?: 0 }.then(titulo)
         CriterioOrden.MODIFICADA -> compareByDescending<FilaOrden> { it.extras?.modificada ?: 0L }.then(titulo)
-        CriterioOrden.ORIGINAL_ALBUM -> texto { it.album }.then(texto { it.artistaAlbum }).then(numero { it.pista.toLong() }).then(titulo)
+        CriterioOrden.ORIGINAL_ALBUM -> texto { it.album }.then(texto { it.artistaAlbum }).then(disco).then(numero { it.pista.toLong() }).then(titulo)
         CriterioOrden.NOMBRE_ARCHIVO -> texto { it.extras?.archivo }.then(titulo)
         CriterioOrden.CARPETA -> texto { it.extras?.carpeta }.then(texto { it.extras?.archivo }).then(titulo)
     }
@@ -166,7 +176,7 @@ fun ordenarCanciones(
     if (criterio == CriterioOrden.PERSONALIZADO) return canciones
     val porId = canciones.associateBy { it.id }
     val filas = canciones.map {
-        FilaOrden(it.id, it.titulo, it.artista, it.album, it.artistaAlbum ?: it.artista, it.duracionMs, it.pista, it.fechaAgregada, extras[it.id])
+        FilaOrden(it.id, it.titulo, it.artista, it.album, it.artistaAlbum ?: it.artista, it.duracionMs, it.pista, it.fechaAgregada, extras[it.id], it.disco)
     }
     return ordenarFilas(filas, criterio, veces, recientes).mapNotNull { porId[it.id] }
 }

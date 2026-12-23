@@ -1314,3 +1314,49 @@ Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no ca
   "formato_entregado", "baja_los_bits"}`.
 - **Motor**: `nativeSondearSalida()` (JSON de `ultimo_sondeo`, `{}` si no se pudo) sustituye a `nativeSondearMezclador()`.
   `ruta_salida` lleva `hardware`, también en la foto ligera (null si no hay flujo abierto).
+
+# App y motor 0.27.0
+
+## La biblioteca sale de una base
+
+`nepantla_biblioteca.db` (`BaseBiblioteca.kt`, `FuenteBaseDatos.kt`), fuera de la copia de seguridad. `RepositorioBiblioteca` se usa igual: `estado` con
+`datos`, `cargada`, `cargando`, `problema` y `version`.
+
+- **Al abrir** se publica lo guardado (`cargada = true`, `cargando = true`) y luego se busca qué cambió. Si nada cambió,
+  `datos` es la misma instancia y `version` no sube. La primera vez, sin base, es como antes: vacío hasta terminar.
+- **Qué se lee al abrir**: la tabla `vista` (qué se veía y en qué orden) con solo las columnas de la lista. Deja de valer si cambia
+  un archivo o un ajuste de carpetas o audiolibros; entonces se lee todo y se vuelve a decidir. Si cambian las reglas de
+  `armarBiblioteca` o de `ReglasAudiolibro`, hay que subir `VERSION_REGLAS`.
+- **`actualizar(alcance)`**: `COMPLETO` (predeterminado) recorre también las carpetas; `ANDROID`, solo MediaStore (lo pide
+  la app sola cuando Android avisa); `BASE` vuelve a armar con lo guardado.
+- **Borrados**: lo que falta se borra; si su tarjeta no está o la carpeta no se pudo leer, se oculta y vuelve sin leerse otra vez.
+- **Ids**: los de siempre. Playlists, favoritos, historial, EQ, cola y perfiles están en otros archivos.
+- **Segundo plano**: Core abre una vez cada archivo nuevo o cambiado. `AnalisisArchivos.progreso` = (hechos, total) o null.
+  Al terminar se publica si cambió algo que se ve. Para que Core vuelva a leer todo en una versión futura: `VERSION_LECTOR`.
+- **Reconstruir**: `BibliotecaCompartida.reconstruir(context)`. La fila de Ajustes es temporal, sin diseño.
+
+**Nuevo en `Cancion`**: `disco` (0 = no se sabe), `tipoLanzamiento` (RELEASETYPE tal como viene: «album; live») y `medio`
+(MEDIA: «CD»). Los dos últimos solo se guardan: álbumes, EP y sencillos se siguen clasificando por nombre y número de pistas.
+
+**Orden**: `ordenarPistasDeAlbum` va por disco y pista. `EXTRA_PISTA` lleva disco · 1000 + pista.
+
+**Tabla `analisis`** (id, clase, valor, versión, tamaño, fecha del archivo): lugar para huella, BPM, tonalidad y archivos
+dañados. Nadie escribe todavía. Reconstruir la conserva; si el archivo cambia, se borra lo suyo.
+
+## Buscar por la letra
+
+- **Qué se guarda**: la incrustada y la del `.ttml` o `.lrc`, cada una en su fila, con el texto y el tiempo de cada línea.
+  Manda la del archivo (el `.ttml` antes que el `.lrc`), como al mostrarla. Si un archivo de letra cambia, se lee solo ese.
+- **Índice**: se guarda en `indice_letras.bin` (fuera de la copia de seguridad) y al abrir se lee tal cual. Solo se rehace entero si
+  no es de las letras que hay; si cambia una letra, se cambia esa. Si cambia `Normalizacion`, hay que subir `FORMATO` en
+  `IndiceLetras`.
+- **Dónde se ven los cambios**: al abrir la app, con «Volver a buscar» y al abrir la letra de esa canción. Los `.ttml` y
+  `.lrc` solo se leen en las carpetas elegidas, igual que antes.
+- **`TipoContenido.LETRA`** en `busqueda/`: lo da `ProveedorLocal`, con `detalle` (la línea) y `posicionMs` (null = sin
+  sincronizar). Todas las palabras tienen que ir en una línea o en dos seguidas. Mínimo 3 letras; máximo 50 canciones.
+- **Interfaz**: sección «Letras» al final de los resultados (temporal, sin diseño). Al tocar,
+  `AccionesReproductor.reproducir(lista, indice, desdeMs)`.
+
+## Motor
+
+`nativeMetadatos` lleva `tipo_lanzamiento` y `medio` (null si el archivo no los trae).

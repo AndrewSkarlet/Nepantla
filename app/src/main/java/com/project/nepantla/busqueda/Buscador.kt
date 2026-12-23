@@ -18,14 +18,17 @@ import kotlin.math.min
 //  4. Lo que cubre todas las palabras va siempre por encima de lo que compensó alguna.
 //     Dentro de cada grupo, la relevancia pondera cada coincidencia por el campo donde ocurrió (título > artista >
 //     álbum > secundarios) y suma bonos por frase exacta o comienzo del título.
-class Coincidencia(val documento: Int, val relevancia: Double)
+class Coincidencia(val documento: Int, val relevancia: Double) {
+    // ¿Están todas las palabras de la consulta?
+    val completa: Boolean get() = relevancia >= Buscador.ESCALON_COMPLETA
+}
 
 object Buscador {
     private const val UMBRAL_PROMEDIO = 0.6f
     private const val UMBRAL_COMPENSADO = 0.5f
     private const val CALIDAD_FUERTE = 0.9f
     private const val EPS = 1e-4f
-    private const val ESCALON_COMPLETA = 2.0   // mayor que cualquier suma de pesos y bonos
+    internal const val ESCALON_COMPLETA = 2.0   // mayor que cualquier suma de pesos y bonos
 
     fun buscar(consulta: String, capas: List<IndiceBusqueda>, limite: Int = 100): List<Coincidencia> {
         if (capas.isEmpty() || limite <= 0) return emptyList()

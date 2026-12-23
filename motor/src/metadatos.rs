@@ -34,6 +34,10 @@ pub struct Metadatos {
     pub canales: Option<u16>,
     pub bits: Option<u32>,
     pub codec: Option<String>,
+    /// RELEASETYPE (0.27.0), como lo escribió el archivo; varios valores, separados por «; »: «album; live»
+    pub tipo_lanzamiento: Option<String>,
+    /// MEDIA: «CD», «Digital Media», «Vinyl»…
+    pub medio: Option<String>,
     /// De dónde salieron las etiquetas
     pub fuente: Option<String>,
     /// Hay portada (los bytes se piden aparte)
@@ -46,7 +50,7 @@ impl Metadatos {
     /// Lo que falta, de otra fuente (no pisa lo que ya hay)
     fn completar(&mut self, o: Metadatos) {
         macro_rules! si_falta { ($($c:ident),*) => { $( if self.$c.is_none() { self.$c = o.$c; } )* } }
-        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, fuente, imagen);
+        si_falta!(titulo, artista, album, artista_album, pista, disco, anio, genero, duracion_ms, frecuencia, canales, bits, codec, tipo_lanzamiento, medio, fuente, imagen);
         self.portada = self.imagen.is_some();
     }
 }
@@ -134,6 +138,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
         if let Some(r) = meta.current() {
             let tags = r.media.tags.iter().chain(r.per_track.iter().flat_map(|p| p.metadata.tags.iter()));
             for t in tags {
+                de_lanzamiento(&mut m, t);
                 let Some(std) = &t.std else { continue };
                 let texto = |s: &std::sync::Arc<String>| Some(s.trim().to_string()).filter(|x| !x.is_empty());
                 match std {
@@ -168,6 +173,48 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
     }
     m.portada = m.imagen.is_some();
     m
+}
+
+// ---------- Tipo de lanzamiento y medio (0.27.0) ----------
+
+/// Un valor más de RELEASETYPE (pueden ser varias etiquetas o una con varios valores), sin repetir
+fn sumar_tipo(m: &mut Metadatos, valor: &str) {
+    for v in valor.split(['\0', ';', ',', '/']).map(str::trim).filter(|v| !v.is_empty()) {
+        match m.tipo_lanzamiento.as_mut() {
+            None => m.tipo_lanzamiento = Some(v.to_string()),
+            Some(t) if t.split("; ").any(|x| x.eq_ignore_ascii_case(v)) => {}
+            Some(t) => { t.push_str("; "); t.push_str(v); }
+        }
+    }
+}
+
+/// Las claves con que cada formato escribe el tipo de lanzamiento (Picard, Mp3tag, foobar2000)
+fn es_tipo_lanzamiento(clave: &str) -> bool {
+    ["RELEASETYPE", "MUSICBRAINZ_ALBUMTYPE", "MUSICBRAINZ ALBUM TYPE"].iter().any(|c| clave.eq_ignore_ascii_case(c))
+}
+
+fn de_lanzamiento(m: &mut Metadatos, t: &symphonia::core::meta::Tag) {
+    // «TXXX:MusicBrainz Album Type», «com.apple.iTunes:MEDIA» → lo que va después de «:»
+    let clave = t.raw.key.rsplit(':').next().unwrap_or("");
+    match &t.std {
+        Some(StandardTag::MusicBrainzReleaseType(s)) => sumar_tipo(m, s),
+        // En MP4 Symphonia llama así también al átomo «stik» (música, película…), que no es MEDIA
+        Some(StandardTag::MediaFormat(s)) if t.raw.key != "stik" => poner_medio(m, s),
+        _ => if let symphonia::core::meta::RawValue::String(s) = &t.raw.value {
+            if es_tipo_lanzamiento(clave) {
+                sumar_tipo(m, s);
+            } else if clave.eq_ignore_ascii_case("MEDIA") {
+                poner_medio(m, s);
+            }
+        },
+    }
+}
+
+fn poner_medio(m: &mut Metadatos, s: &str) {
+    let s = s.split('\0').next().unwrap_or("").trim();
+    if m.medio.is_none() && !s.is_empty() {
+        m.medio = Some(s.to_string());
+    }
 }
 
 // ---------- APEv2 ----------
@@ -273,6 +320,10 @@ fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
         let k = k.to_ascii_lowercase();
         match v {
             ItemApe::Texto(t) => {
+                if es_tipo_lanzamiento(&k) {
+                    sumar_tipo(&mut m, t);
+                    continue;
+                }
                 // Varios valores van separados por \0: se toma el primero
                 let t = t.split('\0').next().unwrap_or("").trim().to_string();
                 if t.is_empty() {
@@ -287,6 +338,7 @@ fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
                     "disc" | "discnumber" => m.disco = numero(&t),
                     "year" | "date" => m.anio = Some(t),
                     "genre" => m.genero = Some(t),
+                    "media" => m.medio = Some(t),
                     _ => {}
                 }
             }
@@ -408,7 +460,20 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
                 b"TPOS" => m.disco = numero(&t),
                 b"TDRC" | b"TYER" => { if m.anio.is_none() { m.anio = Some(t) } }
                 b"TCON" => m.genero = Some(t),
+                b"TMED" => m.medio = Some(t),
                 _ => {}
+            }
+        } else if id == b"TXXX" {
+            let (clave, usado) = texto_id3(d[0], &d[1..]);
+            if es_tipo_lanzamiento(clave.trim()) {
+                // ID3v2.4 separa varios valores con nulos: se leen todos
+                let mut resto = &d[(1 + usado).min(d.len())..];
+                while !resto.is_empty() {
+                    let (v, n) = texto_id3(d[0], resto);
+                    sumar_tipo(&mut m, &v);
+                    if n == 0 { break; }
+                    resto = &resto[n..];
+                }
             }
         } else if id == b"APIC" && (m.imagen.is_none() || !portada_frente) {
             let cod = d[0];

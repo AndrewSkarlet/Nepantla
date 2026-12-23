@@ -1,7 +1,12 @@
 package com.project.nepantla
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.media3.common.Player
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 // Lo escuchado de una canción en un periodo
 data class Escucha(val veces: Int, val segundos: Long)
@@ -15,6 +20,17 @@ object Historial {
     private const val MAXIMO_RECIENTES = 60
 
     private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // El archivo ya está en memoria: lo demás de aquí ya no toca el disco
+    var enMemoria by mutableStateOf(false)
+        private set
+
+    // La primera lectura espera al disco (crece con lo que escuchas): fuera del hilo principal
+    suspend fun cargar(context: Context) {
+        if (enMemoria) return
+        withContext(Dispatchers.IO) { prefs(context.applicationContext).contains("recientes") }
+        enMemoria = true
+    }
 
     fun recientes(context: Context): List<Long> =
         prefs(context).getString("recientes", "").orEmpty().split(',').mapNotNull { it.toLongOrNull() }

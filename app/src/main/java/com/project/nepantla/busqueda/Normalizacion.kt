@@ -21,7 +21,8 @@ object Normalizacion {
 
     fun normalizar(texto: String): String {
         if (texto.isEmpty()) return ""
-        val descompuesto = Normalizer.normalize(texto, Normalizer.Form.NFD)
+        // En ASCII no hay nada que descomponer: se ahorra el paso más caro
+        val descompuesto = if (texto.all { it.code < 0x80 }) texto else Normalizer.normalize(texto, Normalizer.Form.NFD)
         val salida = StringBuilder(descompuesto.length)
         var separador = false
         var i = 0

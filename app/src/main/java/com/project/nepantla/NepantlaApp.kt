@@ -117,6 +117,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val datosBiblioteca = estadoBiblioteca.datos
     val canciones = datosBiblioteca.canciones
     val colecciones = remember { Colecciones(context) } // Favoritos y listas
+    LaunchedEffect(Unit) { Historial.cargar(context) }
 
     // Pestaña elegida: una sola fuente para la barra (y para una futura navegación lateral)
     var pestana by rememberSaveable { mutableStateOf(Pestana.INICIO) }

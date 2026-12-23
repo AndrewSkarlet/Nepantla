@@ -1,16 +1,12 @@
 package com.project.nepantla
 
 import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.database.sqlite.SQLiteDatabase
-import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -47,7 +43,10 @@ fun claveArchivo(nombre: String, tamano: Long): String = "${nombre.lowercase()}|
 fun extensionDeNombre(nombre: String): String = nombre.substringAfterLast('.', "").lowercase()
 
 // Un archivo encontrado en una carpeta (`uri` en texto: content://… o file://…)
-data class ArchivoEncontrado(val uri: String, val nombre: String, val tamano: Long, val modificadoMs: Long)
+// `arbol`: la carpeta elegida en la que está; `documento`: su id en ella («primary:Music/a.ape»)
+data class ArchivoEncontrado(
+    val uri: String, val nombre: String, val tamano: Long, val modificadoMs: Long, val arbol: String = "", val documento: String? = null
+)
 
 // Cuáles se agregan: extensión que Core lee y que MediaStore no tenga ya
 fun archivosNuevos(encontrados: List<ArchivoEncontrado>, soportadas: Set<String>, enMediaStore: Set<String>): List<ArchivoEncontrado> =
@@ -171,52 +170,30 @@ internal const val OLVIDAR_SIN_DURACION =
     "DELETE FROM archivos WHERE meta IS NULL OR meta LIKE '%\"duracion_ms\":null%' OR meta LIKE '%\"duracion_ms\":0,%' OR meta LIKE '%\"duracion_ms\":0}%'"
 
 object EscaneoPropio {
-    private const val TAG = "NepantlaBiblioteca"
     private const val MAX_ARCHIVOS = 50_000
     private const val MAX_PROFUNDIDAD = 16
 
     @Volatile var ultimoResumen: String = "Sin escanear"
-        private set
 
-    private class Base(context: Context) : SQLiteOpenHelper(context, "nepantla_archivos.db", null, 2) {
-        override fun onCreate(db: SQLiteDatabase) {
-            db.execSQL("CREATE TABLE archivos (uri TEXT PRIMARY KEY, tamano INTEGER NOT NULL, modificado INTEGER NOT NULL, meta TEXT)")
-        }
-        // v2 (0.22.0): Core ya da la duración de MKA, WebM y MP3 sin Xing; lo leído antes no la tiene
-        override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) {
-            if (anterior < 2) db.execSQL(OLVIDAR_SIN_DURACION)
-        }
-    }
+    // `incompletos`: los árboles que no se pudieron leer enteros (tarjeta fuera, permiso retirado): que falte un
+    // archivo ahí no quiere decir que se borrara
+    class Recorrido(val archivos: List<ArchivoEncontrado>, val incompletos: Set<String>)
 
-    @Volatile private var base: Base? = null
-    private fun base(context: Context): Base =
-        base ?: synchronized(this) { base ?: Base(context.applicationContext).also { base = it } }
-
-    // Bloqueante (IO): lo llama la lectura de la biblioteca
-    fun escanear(context: Context, enMediaStore: Set<String>): List<Cancion> {
-        val soportadas = MotorNepantla.formatosSoportados.keys
-        if (soportadas.isEmpty()) { ultimoResumen = "Core no está disponible"; return emptyList() }
-        val t0 = System.nanoTime()
+    // Solo lista los archivos: no abre ninguno. Bloqueante (E/S)
+    fun recorrer(context: Context, predeterminadas: Boolean): Recorrido {
         val encontrados = mutableListOf<ArchivoEncontrado>()
-        CarpetasMusica.lista(context).forEach { arbol -> runCatching { recorrerArbol(context, arbol, encontrados) } }
+        val incompletos = HashSet<String>()
+        CarpetasMusica.lista(context).forEach { arbol ->
+            val id = runCatching { DocumentsContract.getTreeDocumentId(arbol) }.getOrNull() ?: return@forEach
+            val antes = encontrados.size
+            val entero = runCatching { recorrerArbol(context, arbol, id, encontrados) }.getOrDefault(false)
+            // Un árbol vacío puede ser una tarjeta que ya no está
+            if (!entero || encontrados.size == antes) incompletos += id
+        }
         // Con «Solo estas carpetas», las predeterminadas no cuentan
-        if (!CarpetasMusica.soloEstas(context)) {
-            carpetasPredeterminadas().forEach { runCatching { recorrerArchivos(it, 0, encontrados) } }
-        }
-        val nuevos = archivosNuevos(encontrados, soportadas, enMediaStore)
-        val db = runCatching { base(context).writableDatabase }.getOrNull()
-        var leidos = 0
-        val canciones = nuevos.map { a ->
-            val meta = cacheado(db, a) ?: MotorNepantla.metadatos(context, Uri.parse(a.uri)).also { m ->
-                leidos++
-                if (m != null) guardar(db, a, m)
-            }
-            cancionPropia(a, meta).also { UrisCanciones.registrar(it.id, it.uri) }
-        }
-        ultimoResumen = "${encontrados.size} archivos en las carpetas · ${canciones.size} fuera de MediaStore · " +
-            "$leidos etiquetas leídas por Core · ${(System.nanoTime() - t0) / 1_000_000} ms"
-        runCatching { Log.i(TAG, "Escaneo propio: $ultimoResumen") }
-        return canciones
+        if (predeterminadas) carpetasPredeterminadas().forEach { runCatching { recorrerArchivos(it, 0, encontrados) }.onFailure { incompletos += ARBOL_PREDETERMINADO } }
+        if (encontrados.size >= MAX_ARCHIVOS) { incompletos += CarpetasMusica.idsDeArboles(context); incompletos += ARBOL_PREDETERMINADO }
+        return Recorrido(encontrados, incompletos)
     }
 
     private fun carpetasPredeterminadas(): List<File> = listOf(Environment.DIRECTORY_MUSIC, Environment.DIRECTORY_DOWNLOADS)
@@ -228,12 +205,13 @@ object EscaneoPropio {
         for (f in dir.listFiles().orEmpty()) {
             if (f.name.startsWith(".")) continue
             if (f.isDirectory) recorrerArchivos(f, profundidad + 1, salida)
-            else if (f.canRead()) salida += ArchivoEncontrado(Uri.fromFile(f).toString(), f.name, f.length(), f.lastModified())
+            else if (f.canRead()) salida += ArchivoEncontrado(Uri.fromFile(f).toString(), f.name, f.length(), f.lastModified(), ARBOL_PREDETERMINADO)
         }
     }
 
-    private fun recorrerArbol(context: Context, arbol: Uri, salida: MutableList<ArchivoEncontrado>) {
-        val raiz = DocumentsContract.getTreeDocumentId(arbol)
+    // false = alguna carpeta no se pudo leer
+    private fun recorrerArbol(context: Context, arbol: Uri, raiz: String, salida: MutableList<ArchivoEncontrado>): Boolean {
+        var entero = true
         val pendientes = ArrayDeque(listOf(raiz to 0))
         val columnas = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -243,7 +221,9 @@ object EscaneoPropio {
         while (pendientes.isNotEmpty() && salida.size < MAX_ARCHIVOS) {
             val (doc, profundidad) = pendientes.removeFirst()
             val hijos = DocumentsContract.buildChildDocumentsUriUsingTree(arbol, doc)
-            context.contentResolver.query(hijos, columnas, null, null, null)?.use { c ->
+            val cursor = runCatching { context.contentResolver.query(hijos, columnas, null, null, null) }.getOrNull()
+            if (cursor == null) entero = false
+            cursor?.use { c ->
                 while (c.moveToNext()) {
                     val id = c.getString(0) ?: continue
                     val nombre = c.getString(1) ?: continue
@@ -253,12 +233,13 @@ object EscaneoPropio {
                     } else {
                         salida += ArchivoEncontrado(
                             DocumentsContract.buildDocumentUriUsingTree(arbol, id).toString(), nombre,
-                            if (c.isNull(3)) -1L else c.getLong(3), if (c.isNull(4)) 0L else c.getLong(4)
+                            if (c.isNull(3)) -1L else c.getLong(3), if (c.isNull(4)) 0L else c.getLong(4), raiz, id
                         )
                     }
                 }
             }
         }
+        return entero
     }
 
     // Cola guardada (0.14.0 #4): la canción propia de un URI guardado, si el archivo sigue ahí y se
@@ -266,9 +247,8 @@ object EscaneoPropio {
     // lee Core. null = ya no existe. Bloqueante (IO).
     fun cancionGuardada(context: Context, uri: String): Cancion? {
         val a = archivoDe(context, uri) ?: return null
-        val db = runCatching { base(context).writableDatabase }.getOrNull()
-        val meta = cacheado(db, a) ?: MotorNepantla.metadatos(context, Uri.parse(uri))?.also { guardar(db, a, it) }
-        return cancionPropia(a, meta).also { UrisCanciones.registrar(it.id, it.uri) }
+        return BibliotecaCompartida.fuente(context).propia(a)
+            ?: cancionPropia(a, MotorNepantla.metadatos(context, Uri.parse(uri))).also { UrisCanciones.registrar(it.id, it.uri) }
     }
 
     private fun archivoDe(context: Context, uri: String): ArchivoEncontrado? = runCatching {
@@ -288,37 +268,6 @@ object EscaneoPropio {
             }
         }
     }.getOrNull()
-
-    private fun cacheado(db: SQLiteDatabase?, a: ArchivoEncontrado): JSONObject? = runCatching {
-        db?.query("archivos", arrayOf("tamano", "modificado", "meta"), "uri = ?", arrayOf(a.uri), null, null, null)?.use { c ->
-            if (c.moveToFirst() && c.getLong(0) == a.tamano && c.getLong(1) == a.modificadoMs && !c.isNull(2)) JSONObject(c.getString(2)) else null
-        }
-    }.getOrNull()
-
-    private fun guardar(db: SQLiteDatabase?, a: ArchivoEncontrado, meta: JSONObject) {
-        runCatching {
-            db?.insertWithOnConflict("archivos", null, ContentValues().apply {
-                put("uri", a.uri); put("tamano", a.tamano); put("modificado", a.modificadoMs); put("meta", meta.toString())
-            }, SQLiteDatabase.CONFLICT_REPLACE)
-        }
-    }
-}
-
-// Nombre y tamaño de todo el audio que ya tiene MediaStore (para no duplicar)
-fun clavesMediaStore(context: Context): Set<String> {
-    val claves = HashSet<String>()
-    runCatching {
-        context.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.SIZE), null, null, null
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val nombre = c.getString(0) ?: continue
-                claves += claveArchivo(nombre, c.getLong(1))
-            }
-        }
-    }
-    return claves
 }
 
 // Las de MediaStore primero (por título, como siempre); las propias, mezcladas por título
@@ -340,25 +289,4 @@ fun cancionDeUri(context: Context, uri: Uri): Cancion {
     }
     val a = ArchivoEncontrado(uri.toString(), nombre, tamano, System.currentTimeMillis())
     return cancionPropia(a, MotorNepantla.metadatos(context, uri)).also { UrisCanciones.registrar(it.id, it.uri) }
-}
-
-// Ids de MediaStore dentro de las carpetas elegidas (para «Solo estas carpetas»).
-// null = no se puede saber (Android 9 o anterior: sin ruta relativa): no se filtra.
-fun idsMediaStoreEnCarpetas(context: Context, arboles: List<String>): Set<Long>? {
-    if (android.os.Build.VERSION.SDK_INT < 29) return null
-    val ids = HashSet<Long>()
-    runCatching {
-        context.contentResolver.query(
-            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-            arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.VOLUME_NAME, MediaStore.Audio.Media.RELATIVE_PATH),
-            null, null, null
-        )?.use { c ->
-            while (c.moveToNext()) {
-                val vol = c.getString(1)
-                val ruta = c.getString(2)
-                if (arboles.any { dentroDeArbol(vol, ruta, it) }) ids += c.getLong(0)
-            }
-        }
-    }.onFailure { return null }
-    return ids
 }

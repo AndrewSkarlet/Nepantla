@@ -32,7 +32,11 @@ data class Cancion(
     val duracionMs: Long = 0L,
     val pista: Int = 0,       // Número de pista dentro del álbum (0 = sin número)
     val albumId: Long = 0L,   // ALBUM_ID de MediaStore (≤ 0 = no se sabe); ver IdentidadAlbum.kt
-    val artistaAlbum: String? = null
+    val artistaAlbum: String? = null,
+    // 0.27.0: 0 = no se sabe (en un álbum de un disco, lo normal)
+    val disco: Int = 0,
+    val tipoLanzamiento: String? = null, // RELEASETYPE del archivo: «album; live»
+    val medio: String? = null            // MEDIA: «CD»
 )
 
 // Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no
@@ -306,9 +310,13 @@ class AccionesReproductor(
     val saltarA: (indice: Int) -> Unit,                      // Reproducir un elemento de la fila
     val moverEnCola: (desde: Int, hasta: Int) -> Unit,
     // La playlist desde la que actúa esta vista (null = no es una playlist)
-    val playlist: String? = null
+    val playlist: String? = null,
+    // Desde un punto de la canción (0.27.0: la línea de una letra)
+    private val reproducirEnDesde: (lista: List<Cancion>, indice: Int, ms: Long, playlist: String?) -> Unit =
+        { lista, indice, _, p -> reproducirDesde(lista, indice, p) }
 ) {
     fun reproducir(lista: List<Cancion>, indice: Int) = reproducirDesde(lista, indice, playlist)
+    fun reproducir(lista: List<Cancion>, indice: Int, desdeMs: Long) = reproducirEnDesde(lista, indice, desdeMs, playlist)
     fun mezclar(lista: List<Cancion>) = mezclarDesde(lista, playlist)
     fun reproducirSiguiente(lista: List<Cancion>) = reproducirSiguienteDesde(lista, playlist)
     fun agregarAFila(lista: List<Cancion>) = agregarAFilaDesde(lista, playlist)
@@ -316,30 +324,12 @@ class AccionesReproductor(
     // Las mismas acciones, con lo que encolen marcado como venido de la playlist `clave`
     fun desdePlaylist(clave: String?): AccionesReproductor = if (clave == playlist) this else AccionesReproductor(
         reproducirDesde, mezclarDesde, alternar, siguiente, anterior, buscar, reproducirSiguienteDesde, agregarAFilaDesde,
-        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave
+        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde
     )
 }
 
 private fun limpiar(texto: String?, porDefecto: String): String =
     texto?.takeIf { it.isNotBlank() && it != "<unknown>" } ?: porDefecto
-
-// Pide a Android la lista de canciones del teléfono (MediaStore). Bloqueante: llamar
-// fuera del hilo principal (lo hace RepositorioBiblioteca).
-// null = la consulta falló (así un error no se confunde con "no hay música")
-fun leerMusica(context: Context): List<Cancion>? =
-    escanear(context, filtroMusica(CarpetasMusica.omitirGrabaciones(context))) // Solo música, no tonos ni notas de voz
-
-// LIKE de SQLite no distingue mayúsculas; solo cuenta el nombre completo de la carpeta
-internal fun filtroMusica(omitirGrabaciones: Boolean): String {
-    val base = "${MediaStore.Audio.Media.IS_MUSIC} != 0"
-    if (!omitirGrabaciones) return base
-    return base + listOf("Records", "Recordings", "Call recordings")
-        .joinToString("") { " AND ${MediaStore.Audio.Media.DATA} NOT LIKE '%/$it/%'" }
-}
-
-// Audiolibros marcados como tales por Android (solo existe desde Android 10)
-fun escanearAudiolibros(context: Context): List<Cancion> =
-    if (Build.VERSION.SDK_INT >= 29) escanear(context, "is_audiobook != 0") ?: emptyList() else emptyList()
 
 // Cola guardada (0.14.0 #4): las canciones de MediaStore con esos ids (en tandas de «_id IN (…)»),
 // sin filtrar música ni audiolibros: se restaura lo que estaba en la cola. null = alguna consulta
@@ -370,7 +360,7 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
                 // Identidad del álbum (ALBUM_ID): decide si la portada se conserva
                 .setExtras(android.os.Bundle().apply {
                     putString(EXTRA_ALBUM, cancion.identidadAlbum)
-                    putInt(EXTRA_PISTA, cancion.pista)
+                    putInt(EXTRA_PISTA, lugarEnDisco(cancion.disco, cancion.pista))
                     playlist?.let { putString(EXTRA_PLAYLIST, it) }
                 })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
@@ -394,7 +384,7 @@ fun conPlaylistOrigen(item: MediaItem, playlist: String?): MediaItem {
 }
 
 // "album_artist" existe en MediaStore desde siempre, aunque la constante pública es de Android 11
-private const val COLUMNA_ARTISTA_ALBUM = "album_artist"
+internal const val COLUMNA_ARTISTA_ALBUM = "album_artist"
 
 // null = la consulta falló también sin la columna del artista del álbum
 private fun escanear(context: Context, filtro: String): List<Cancion>? =
@@ -447,6 +437,7 @@ private fun escanear(context: Context, filtro: String, conArtistaAlbum: Boolean)
                     duracionMs = cursor.getLong(colDuracion),
                     // Android guarda disco*1000 + pista (ej. 1003 = disco 1, pista 3)
                     pista = cursor.getInt(colPista) % 1000,
+                    disco = cursor.getInt(colPista) / 1000,
                     albumId = if (colAlbumId >= 0 && !cursor.isNull(colAlbumId)) cursor.getLong(colAlbumId) else 0L,
                     artistaAlbum = if (colArtistaAlbum >= 0) cursor.getString(colArtistaAlbum)?.takeIf { it.isNotBlank() && it != "<unknown>" } else null
                 )

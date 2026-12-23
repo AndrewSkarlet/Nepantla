@@ -182,7 +182,9 @@ fun agruparArtistas(
         return NombresArtista.esColectivoConocido(texto) || correcciones.esNombreCompleto(c)
     }
 
-    fun util(texto: String?) = !texto.isNullOrBlank() && !NombresArtista.esVarios(texto)
+    // Por canción y varias veces, con los mismos textos: se decide una vez cada uno
+    val utiles = HashMap<String, Boolean>()
+    fun util(texto: String?) = !texto.isNullOrBlank() && utiles.getOrPut(texto) { !NombresArtista.esVarios(texto) }
 
     // 1. Qué textos de crédito existen (de pista y de Album Artist) y cuántas veces
     val apariciones = LinkedHashMap<String, Int>()
