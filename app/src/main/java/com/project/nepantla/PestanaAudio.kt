@@ -306,7 +306,7 @@ private fun CambioDeCancion(conDetalles: Boolean) {
             DuracionDeMezcla("Duración de la mezcla", minimo = 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("No mezclar dentro de un álbum", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(AjustesAudio.crossfadeRespetaAlbumes, { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) })
+                Interruptor(AjustesAudio.crossfadeRespetaAlbumes, { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) })
             }
         }
     }

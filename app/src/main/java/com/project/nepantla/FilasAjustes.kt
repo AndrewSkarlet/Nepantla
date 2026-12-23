@@ -122,14 +122,23 @@ fun FilaInterruptor(
     onCambio: (Boolean) -> Unit
 ) {
     FilaAjuste(titulo, detalle, icono = icono) {
-        Switch(
-            checked = activo,
-            onCheckedChange = onCambio,
-            thumbContent = if (activo) {
-                { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
-            } else null
-        )
+        Interruptor(activo, onCambio)
     }
+}
+
+// El interruptor de toda la app: encendido lleva la palomita (como en Android). Mismos parámetros que
+// Switch para poder cambiarlo sin más
+@Composable
+fun Interruptor(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        thumbContent = if (checked) {
+            { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
+        } else null
+    )
 }
 
 // Un control que ocupa todo el ancho (selector, deslizador): título, control y explicación

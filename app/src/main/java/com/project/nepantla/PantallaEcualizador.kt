@@ -212,7 +212,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver", onClick = onAtras)
             Text("Ecualizador", Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            Switch(perfil.activo, { mover(perfil.copy(activo = it)) }, Modifier.semantics { contentDescription = "Activar ecualizador" }, enabled = d != null)
+            Interruptor(perfil.activo, { mover(perfil.copy(activo = it)) }, Modifier.semantics { contentDescription = "Activar ecualizador" }, enabled = d != null)
         }
         if (destino != null) AvisoAjustando(destino, tieneSuyo = borrador != null || d?.asignado != null) { reemplazar { asignar(null) } }
         else {
@@ -439,7 +439,7 @@ private fun TarjetaCurva(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(perfil.preampAutomatico, { auto ->
+            Interruptor(perfil.preampAutomatico, { auto ->
                 // Al pasar a manual se empieza en lo que ponía Core
                 onCambio(if (auto) perfil.copy(preampAutomatico = true) else perfil.copy(preampAutomatico = false, preampDb = decimas(curva?.preampDb ?: 0.0)))
             }, Modifier.semantics { contentDescription = "Margen automático" })
@@ -501,7 +501,7 @@ private fun Parametrico(perfil: PerfilEq, onCambio: (PerfilEq) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Filtro ${i + 1} de ${perfil.bandas.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         TextButton({ EditorEq.quitarBanda(perfil, i).valor?.let { abierto = maxOf(0, i - 1); onCambio(it) } }) { Text("Quitar", color = c.error, fontWeight = FontWeight.Bold) }
-        Switch(banda.activa, { cambiar(banda.copy(activa = it)) }, Modifier.semantics { contentDescription = "Filtro ${i + 1} encendido" })
+        Interruptor(banda.activa, { cambiar(banda.copy(activa = it)) }, Modifier.semantics { contentDescription = "Filtro ${i + 1} encendido" })
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         TipoFiltroEq.entries.chunked(4).forEach { fila ->

@@ -553,13 +553,7 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = ajuste.mantenerTono,
-                            onCheckedChange = { cambiar(ajuste.copy(mantenerTono = it)) },
-                            thumbContent = if (ajuste.mantenerTono) {
-                                { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
-                            } else null
-                        )
+                        Interruptor(ajuste.mantenerTono, { cambiar(ajuste.copy(mantenerTono = it)) })
                     }
                     Column(
                         Modifier

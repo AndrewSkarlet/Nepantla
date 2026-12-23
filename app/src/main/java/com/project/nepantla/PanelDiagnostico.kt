@@ -357,11 +357,11 @@ fun HistorialDiagnostico(onCerrar: () -> Unit) {
                     Text("Se comparte el informe (.nadreport) y una versión legible (.txt). Nunca incluye audio ni rutas.")
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp)) {
                         Text("Incluir títulos y nombres de archivo", modifier = Modifier.weight(1f))
-                        Switch(checked = incluirNombres, onCheckedChange = { incluirNombres = it })
+                        Interruptor(checked = incluirNombres, onCheckedChange = { incluirNombres = it })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                         Text("Incluir nombres de dispositivos al exportar", modifier = Modifier.weight(1f))
-                        Switch(checked = incluirDispositivos, onCheckedChange = { incluirDispositivos = it })
+                        Interruptor(checked = incluirDispositivos, onCheckedChange = { incluirDispositivos = it })
                     }
                     Text("Apagado: los nombres Bluetooth se cambian por «Bluetooth». Los de USB se quedan.",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

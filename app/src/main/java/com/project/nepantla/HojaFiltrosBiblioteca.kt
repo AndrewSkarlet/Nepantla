@@ -198,7 +198,7 @@ private fun PestanaAvanzado(
             modifier = Modifier.fillMaxWidth().clickable { onFiltros(f.copy(soloFavoritos = !f.soloFavoritos)) }.padding(vertical = 2.dp)
         ) {
             Text("Solo favoritos", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-            Switch(checked = f.soloFavoritos, onCheckedChange = { onFiltros(f.copy(soloFavoritos = it)) })
+            Interruptor(checked = f.soloFavoritos, onCheckedChange = { onFiltros(f.copy(soloFavoritos = it)) })
         }
         Grupo("Portada") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -250,7 +250,7 @@ private fun PestanaAvanzado(
                 )
             }
             Spacer(Modifier.width(12.dp))
-            Switch(checked = f.soloAudiolibros, onCheckedChange = { onFiltros(f.copy(soloAudiolibros = it)) })
+            Interruptor(checked = f.soloAudiolibros, onCheckedChange = { onFiltros(f.copy(soloAudiolibros = it)) })
         }
         if (f.activo) TextButton(onClick = { onFiltros(FiltrosAvanzados()) }) { Text("Restablecer filtros") }
     }
