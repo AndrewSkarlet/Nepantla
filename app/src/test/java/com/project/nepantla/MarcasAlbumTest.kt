@@ -135,4 +135,9 @@ class MarcasAlbumTest {
         assertNull(lugarEnVinilo(pista(9, "Amanecer", "Luz")))
         assertNull(lugarEnVinilo(pista(9, "A100", "Luz")))
     }
+
+    @Test fun `el separador lleva el icono de lo que es`() {
+        assertEquals(R.drawable.ic_album, iconoDeDisco(vinilo = false))
+        assertEquals(R.drawable.ic_vinyl, iconoDeDisco(vinilo = true))
+    }
 }

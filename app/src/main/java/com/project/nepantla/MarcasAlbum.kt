@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.Alignment
 import androidx.compose.material3.Icon
@@ -140,6 +141,10 @@ data class MarcasAlbum(val tipo: TipoDisco, val vinilo: Boolean = false, val dis
 }
 
 const val VINYL_RIP = "Vinyl rip"
+
+// El de los separadores del álbum y las etiquetas de Biblioteca
+@DrawableRes
+fun iconoDeDisco(vinilo: Boolean): Int = if (vinilo) R.drawable.ic_vinyl else R.drawable.ic_album
 
 fun marcasDe(g: GrupoAlbum): MarcasAlbum {
     val vinilo = esVinilo(g.nombre, g.pistas)

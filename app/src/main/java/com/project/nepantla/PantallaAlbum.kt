@@ -323,10 +323,8 @@ fun PantallaAlbum(
                             .background(fondo)
                             .padding(horizontal = 14.dp, vertical = 1.5.dp)
                     ) {
-                        if (tramo != null && enTramo == 0) Text(
-                            tramo.titulo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 10.dp, top = if (i == 0) 2.dp else 16.dp, bottom = 8.dp).semantics { heading() }
+                        if (tramo != null && enTramo == 0) SeparadorDeDisco(
+                            tramo.titulo, iconoDeDisco(marcas?.vinilo == true), Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp)
                         )
                         FilaPistaAlbum(
                             numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else enTramo + 1,
@@ -459,6 +457,19 @@ fun PantallaAlbum(
                 )
             }
         }
+    }
+}
+
+// «Disco 2», «Lado B»: chico y a la derecha, para no competir con las pistas
+@Composable
+private fun SeparadorDeDisco(titulo: String, @DrawableRes icono: Int, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+        modifier = modifier.fillMaxWidth().padding(end = 12.dp).semantics(mergeDescendants = true) { heading() }
+    ) {
+        Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Text(titulo, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
     }
 }
 
