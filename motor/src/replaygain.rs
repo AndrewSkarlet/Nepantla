@@ -234,49 +234,19 @@ fn leer_apev2<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)
     None
 }
 
-/// Los TXXX de la etiqueta ID3v2.3 / v2.4 que empieza en `pos`. Va de marco en marco sin leer los demás:
-/// con una portada, la etiqueta pesa varios MB
+/// Los TXXX de la etiqueta ID3v2.3 / v2.4 que empieza en `pos`, con el mismo lector de marcos que
+/// los metadatos (metadatos::marcos_id3): salta los demás marcos sin leerlos y entiende cabecera
+/// extendida, desincronización e indicador de longitud
 fn leer_id3_en<R: Read + Seek + ?Sized>(f: &mut R, pos: u64, limite: Option<u64>) -> Option<Vec<(String, String)>> {
-    let mut cab = [0u8; 10];
-    f.seek(SeekFrom::Start(pos)).ok()?;
-    f.read_exact(&mut cab).ok()?;
-    if &cab[..3] != b"ID3" {
-        return None;
-    }
-    let version = cab[3];
-    let sincro = |b: &[u8]| ((b[0] as u64 & 0x7f) << 21) | ((b[1] as u64 & 0x7f) << 14) | ((b[2] as u64 & 0x7f) << 7) | (b[3] as u64 & 0x7f);
-    let tam = sincro(&cab[6..10]);
-    let tam = limite.map(|l| tam.min(l.saturating_sub(10))).unwrap_or(tam);
-    let fin = pos.checked_add(10)?.checked_add(tam)?;
-    let mut i = pos + 10;
     let mut pares = Vec::new();
-    for _ in 0..MARCOS_MAX {
-        if i + 10 > fin {
-            break;
-        }
-        let mut marco = [0u8; 10];
-        f.seek(SeekFrom::Start(i)).ok()?;
-        if f.read_exact(&mut marco).is_err() || marco[0] == 0 {
-            break;
-        }
-        let tamano = if version >= 4 { sincro(&marco[4..8]) } else { u32::from_be_bytes([marco[4], marco[5], marco[6], marco[7]]) as u64 };
-        let largo = tamano.min(fin - i - 10);
-        if &marco[..4] == b"TXXX" && (1..=TEXTO_MAX).contains(&largo) {
-            let mut datos = vec![0u8; largo as usize];
-            if f.read_exact(&mut datos).is_err() {
-                break;
-            }
-            pares.extend(texto_txxx(&datos));
-        }
-        i += 10 + tamano;
-    }
+    crate::metadatos::marcos_id3(f, pos, limite, TEXTO_MAX as usize, |id| id == b"TXXX", |m| {
+        pares.extend(texto_txxx(&m.datos));
+    })?;
     Some(pares)
 }
 
 /// Un texto más largo que esto no es ReplayGain: no se lee
 const TEXTO_MAX: u64 = 64 << 10;
-/// Tope de marcos de una etiqueta ID3 (una hostil podría traer millones vacíos)
-const MARCOS_MAX: usize = 4096;
 
 // Dónde está la etiqueta lo dice metadatos.rs (el mismo lugar para los dos lectores)
 fn leer_dsf_id3<R: Read + Seek + ?Sized>(f: &mut R) -> Option<Vec<(String, String)>> {
@@ -311,31 +281,9 @@ fn txxx_de_id3(d: &[u8]) -> Vec<(String, String)> {
     leer_id3_en(&mut std::io::Cursor::new(d), 0, None).unwrap_or_default()
 }
 
+/// Descripción y valor de un TXXX (el decodificador de texto es el de los metadatos)
 fn texto_txxx(m: &[u8]) -> Option<(String, String)> {
-    let codificacion = *m.first()?;
-    let cuerpo = &m[1..];
-    let partes: Vec<String> = match codificacion {
-        // ISO-8859-1 o UTF-8: separado por 0
-        0 | 3 => cuerpo.split(|&b| b == 0).map(|p| String::from_utf8_lossy(p).to_string()).collect(),
-        // UTF-16, separado por 00 00 alineado. Codificación 2: big endian sin BOM. Codificación 1:
-        // cada cadena trae su BOM (FE FF = big endian, FF FE = little endian); el BOM se quita
-        _ => {
-            let pares: Vec<[u8; 2]> = cuerpo.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-            pares.split(|p| *p == [0, 0]).map(|cadena| {
-                let (big_endian, texto) = match cadena.first() {
-                    Some([0xFE, 0xFF]) => (true, &cadena[1..]),
-                    Some([0xFF, 0xFE]) => (false, &cadena[1..]),
-                    _ => (codificacion == 2, cadena),
-                };
-                let unidades: Vec<u16> = texto.iter()
-                    .map(|p| if big_endian { u16::from_be_bytes(*p) } else { u16::from_le_bytes(*p) })
-                    .collect();
-                String::from_utf16_lossy(&unidades)
-            }).collect()
-        }
-    };
-    let mut it = partes.into_iter().filter(|p| !p.is_empty());
-    Some((it.next()?, it.next().unwrap_or_default()))
+    crate::metadatos::texto_txxx(m)
 }
 
 // ---------- Decisión de la ganancia ----------
@@ -974,6 +922,40 @@ mod pruebas {
         id3.extend_from_slice(&cuerpo);
         let e = de_pares(&txxx_de_id3(&id3), "prueba");
         assert_eq!(e.pista_db, Some(-4.0));
+    }
+
+    /// ID3v2.4 como lo escriben algunos programas: cada marco con «indicador de longitud» (bandera 0x01,
+    /// 4 bytes antes de los datos) y desincronizado (0x02), y una cabecera extendida. También un TXXX en
+    /// Latin-1 con acento. Antes de unificar con metadatos.rs, este lector sacaba la clave con basura
+    /// delante y perdía el ReplayGain; y leía el Latin-1 como UTF-8
+    #[test]
+    fn txxx_id3v24_con_indicador_de_longitud_cabecera_extendida_y_latin1() {
+        let sincro = |n: usize| [(n >> 21) as u8 & 0x7f, (n >> 14) as u8 & 0x7f, (n >> 7) as u8 & 0x7f, n as u8 & 0x7f];
+        let mut cuerpo = Vec::new();
+        // Cabecera extendida de v2.4: 6 bytes (tamaño sincronizado que se incluye a sí mismo, 1 byte de banderas, 0)
+        cuerpo.extend_from_slice(&sincro(6));
+        cuerpo.extend_from_slice(&[1, 0]);
+        // TXXX con indicador de longitud y desincronización (sin 0xFF en los datos, la desincronización no cambia nada)
+        let datos: Vec<u8> = [&[0u8][..], b"REPLAYGAIN_TRACK_GAIN -4.00 dB"].concat();
+        let mut con_largo = sincro(datos.len()).to_vec();
+        con_largo.extend_from_slice(&datos);
+        cuerpo.extend_from_slice(b"TXXX");
+        cuerpo.extend_from_slice(&sincro(con_largo.len()));
+        cuerpo.extend_from_slice(&[0, 0x03]);
+        cuerpo.extend_from_slice(&con_largo);
+        // TXXX en Latin-1 (codificación 0) con una «é»: la descripción no es de ReplayGain, pero tiene que salir bien
+        let latin1: Vec<u8> = [&[0u8][..], b"Canci\xf3n\0", b"Caf\xe9"].concat();
+        cuerpo.extend_from_slice(b"TXXX");
+        cuerpo.extend_from_slice(&sincro(latin1.len()));
+        cuerpo.extend_from_slice(&[0, 0]);
+        cuerpo.extend_from_slice(&latin1);
+        let mut id3 = b"ID3\x04\x00\x40".to_vec();
+        id3.extend_from_slice(&sincro(cuerpo.len()));
+        id3.extend_from_slice(&cuerpo);
+        let pares = txxx_de_id3(&id3);
+        assert!(pares.contains(&("REPLAYGAIN_TRACK_GAIN".to_string(), "-4.00 dB".to_string())), "{pares:?}");
+        assert!(pares.contains(&("Canción".to_string(), "Café".to_string())), "{pares:?}");
+        assert_eq!(de_pares(&pares, "prueba").pista_db, Some(-4.0));
     }
 
     #[test]

@@ -430,56 +430,127 @@ fn texto_id3(cod: u8, d: &[u8]) -> (String, usize) {
     }
 }
 
+/// Tope de marcos de una etiqueta ID3 (una hostil podría traer millones vacíos)
+const MARCOS_ID3_MAX: usize = 4096;
+
+/// Un marco de ID3v2.3 / v2.4 listo para leer: sin desincronización ni indicador de longitud
+pub(crate) struct MarcoId3 {
+    pub id: [u8; 4],
+    pub datos: Vec<u8>,
+}
+
+/// Recorre los marcos de la etiqueta ID3v2.3 / v2.4 que empieza en `pos` y entrega a `cada` los que
+/// `quiero` acepta y miden hasta `maximo` bytes; los demás se saltan sin leerlos (con portada, la
+/// etiqueta pesa varios MB). `limite`: tamaño del bloque que la contiene, si lo hay. Atiende lo que
+/// escriben los programas de etiquetas: desincronización de toda la etiqueta (v2.3) o por marco
+/// (v2.4), cabecera extendida e indicador de longitud. None si no hay una etiqueta v2.3 / v2.4 ahí.
+/// Lo usan los metadatos (de_id3) y el ReplayGain de DSF, DFF y WAV (replaygain.rs)
+pub(crate) fn marcos_id3<R: Read + Seek + ?Sized>(
+    f: &mut R,
+    pos: u64,
+    limite: Option<u64>,
+    maximo: usize,
+    mut quiero: impl FnMut(&[u8; 4]) -> bool,
+    mut cada: impl FnMut(MarcoId3),
+) -> Option<()> {
+    let mut cab = [0u8; 10];
+    f.seek(SeekFrom::Start(pos)).ok()?;
+    f.read_exact(&mut cab).ok()?;
+    if &cab[..3] != b"ID3" || cab[3] < 3 {
+        return None;
+    }
+    let (version, banderas) = (cab[3], cab[5]);
+    let mut tam = sincro(&cab[6..10]) as u64;
+    if let Some(l) = limite {
+        tam = tam.min(l.saturating_sub(10));
+    }
+    if version == 3 && banderas & 0x80 != 0 {
+        // Toda la etiqueta desincronizada: los marcos no están donde dicen hasta quitarla
+        if tam > 32 << 20 {
+            return None;
+        }
+        let mut cuerpo = Vec::new();
+        f.take(tam).read_to_end(&mut cuerpo).ok()?;
+        let cuerpo = resincronizar(&cuerpo);
+        let fin = cuerpo.len() as u64;
+        recorrer_marcos(&mut std::io::Cursor::new(cuerpo), 0, fin, version, banderas, maximo, &mut quiero, &mut cada);
+    } else {
+        recorrer_marcos(f, pos + 10, (pos + 10).saturating_add(tam), version, banderas, maximo, &mut quiero, &mut cada);
+    }
+    Some(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn recorrer_marcos<R: Read + Seek + ?Sized>(
+    f: &mut R,
+    inicio: u64,
+    fin: u64,
+    version: u8,
+    banderas: u8,
+    maximo: usize,
+    quiero: &mut impl FnMut(&[u8; 4]) -> bool,
+    cada: &mut impl FnMut(MarcoId3),
+) {
+    let mut i = inicio;
+    let mut b = [0u8; 10];
+    if banderas & 0x40 != 0 {
+        // Cabecera extendida: en v2.4 su tamaño se incluye a sí mismo; en v2.3, no
+        if f.seek(SeekFrom::Start(i)).is_err() || f.read_exact(&mut b[..4]).is_err() {
+            return;
+        }
+        i += if version == 4 { sincro(&b[..4]) as u64 } else { 4 + u32::from_be_bytes([b[0], b[1], b[2], b[3]]) as u64 };
+    }
+    for _ in 0..MARCOS_ID3_MAX {
+        if i.saturating_add(10) > fin || f.seek(SeekFrom::Start(i)).is_err() || f.read_exact(&mut b).is_err() || b[0] == 0 {
+            return;
+        }
+        let id = [b[0], b[1], b[2], b[3]];
+        let tam = if version == 4 { sincro(&b[4..8]) } else { u32::from_be_bytes([b[4], b[5], b[6], b[7]]) as usize } as u64;
+        let fb = b[9];
+        i += 10;
+        if tam == 0 || i.saturating_add(tam) > fin {
+            return;
+        }
+        if tam as usize <= maximo && quiero(&id) {
+            let mut d = vec![0u8; tam as usize];
+            if f.read_exact(&mut d).is_err() {
+                return;
+            }
+            if version == 4 && fb & 0x02 != 0 {
+                d = resincronizar(&d);
+            }
+            if version == 4 && fb & 0x01 != 0 && d.len() >= 4 {
+                d.drain(..4); // longitud de datos
+            }
+            if !d.is_empty() {
+                cada(MarcoId3 { id, datos: d });
+            }
+        }
+        i += tam;
+    }
+}
+
+/// TXXX: la descripción y el primer valor, en la codificación que diga el marco
+pub(crate) fn texto_txxx(d: &[u8]) -> Option<(String, String)> {
+    let (&cod, resto) = d.split_first()?;
+    let (clave, usado) = texto_id3(cod, resto);
+    let valor = texto_id3(cod, &resto[usado.min(resto.len())..]).0;
+    Some((clave, valor))
+}
+
 /// Marcos de una etiqueta ID3v2.3 / v2.4 completa (con su cabecera de 10 bytes)
 pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
     let mut m = Metadatos { fuente: Some(fuente.into()), ..Default::default() };
-    if etiqueta.len() < 10 || &etiqueta[..3] != b"ID3" {
-        return m;
-    }
-    let (version, banderas) = (etiqueta[3], etiqueta[5]);
-    if version < 3 {
-        return m;
-    }
-    let total = (10 + sincro(&etiqueta[6..10])).min(etiqueta.len());
-    let mut cuerpo = etiqueta[10..total].to_vec();
-    if version == 3 && banderas & 0x80 != 0 {
-        cuerpo = resincronizar(&cuerpo);
-    }
-    let mut i = 0usize;
-    if banderas & 0x40 != 0 && cuerpo.len() >= 4 {
-        // Cabecera extendida
-        i = if version == 4 { sincro(&cuerpo[..4]) } else { 4 + u32::from_be_bytes([cuerpo[0], cuerpo[1], cuerpo[2], cuerpo[3]]) as usize };
-    }
     let mut portada_frente = false;
-    while i + 10 <= cuerpo.len() {
-        let id = &cuerpo[i..i + 4];
-        if id[0] == 0 {
-            break;
-        }
-        let tam = if version == 4 { sincro(&cuerpo[i + 4..i + 8]) } else { u32::from_be_bytes([cuerpo[i + 4], cuerpo[i + 5], cuerpo[i + 6], cuerpo[i + 7]]) as usize };
-        let fb = cuerpo[i + 9];
-        i += 10;
-        if tam == 0 || i + tam > cuerpo.len() {
-            break;
-        }
-        let mut d = cuerpo[i..i + tam].to_vec();
-        i += tam;
-        if version == 4 && fb & 0x02 != 0 {
-            d = resincronizar(&d);
-        }
-        if version == 4 && fb & 0x01 != 0 && d.len() >= 4 {
-            d.drain(..4); // longitud de datos
-        }
-        if d.is_empty() {
-            continue;
-        }
-        if id[0] == b'T' && id != b"TXXX" {
+    let mut c = std::io::Cursor::new(etiqueta);
+    marcos_id3(&mut c, 0, None, usize::MAX, |id| id[0] == b'T' || id == b"APIC", |MarcoId3 { id, datos: d }| {
+        if id[0] == b'T' && &id != b"TXXX" {
             let (t, _) = texto_id3(d[0], &d[1..]);
             let t = t.trim().to_string();
             if t.is_empty() {
-                continue;
+                return;
             }
-            match id {
+            match &id {
                 b"TIT2" => m.titulo = Some(t),
                 b"TPE1" => m.artista = Some(t),
                 b"TALB" => m.album = Some(t),
@@ -489,10 +560,10 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
                 b"TDRC" | b"TYER" => { if m.anio.is_none() { m.anio = Some(t) } }
                 b"TCON" => m.genero = Some(t),
                 b"TMED" => m.medio = Some(t),
-                b"TBPM" | b"TKEY" => de_musica(&mut m, &String::from_utf8_lossy(id), &t),
+                b"TBPM" | b"TKEY" => de_musica(&mut m, &String::from_utf8_lossy(&id), &t),
                 _ => {}
             }
-        } else if id == b"TXXX" {
+        } else if &id == b"TXXX" {
             let (clave, usado) = texto_id3(d[0], &d[1..]);
             if es_tipo_lanzamiento(clave.trim()) {
                 // ID3v2.4 separa varios valores con nulos: se leen todos
@@ -506,13 +577,13 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
             } else {
                 de_musica(&mut m, clave.trim(), &texto_id3(d[0], &d[(1 + usado).min(d.len())..]).0);
             }
-        } else if id == b"APIC" && (m.imagen.is_none() || !portada_frente) {
+        } else if &id == b"APIC" && (m.imagen.is_none() || !portada_frente) {
             let cod = d[0];
             let fin_mime = d[1..].iter().position(|&b| b == 0).map(|p| p + 1);
-            let Some(fin_mime) = fin_mime else { continue };
+            let Some(fin_mime) = fin_mime else { return };
             let p = fin_mime + 1;
             if p >= d.len() {
-                continue;
+                return;
             }
             let tipo = d[p];
             let (_, usado) = texto_id3(cod, &d[p + 1..]);
@@ -522,7 +593,7 @@ pub fn de_id3(etiqueta: &[u8], fuente: &str) -> Metadatos {
                 portada_frente = tipo == 3;
             }
         }
-    }
+    });
     m.portada = m.imagen.is_some();
     m
 }
