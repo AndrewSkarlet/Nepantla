@@ -34,4 +34,10 @@ class AnalizadorPantallaTest {
         assertTrue("puede fallar" in origenEnPalabras(OrigenDato.DETECTADO))
         assertTrue(listOf(OrigenDato.MANO, OrigenDato.ETIQUETA).none { "fallar" in origenEnPalabras(it) })
     }
+
+    @Test
+    fun lasPlaylistsAvisanCuandoYaHayConQue() {
+        assertTrue("está lista" in avisoDePlaylists(MomentoAnalisis.TERMINADO))
+        assertTrue(MomentoAnalisis.entries.filter { it != MomentoAnalisis.TERMINADO }.all { "Al terminar" in avisoDePlaylists(it) })
+    }
 }

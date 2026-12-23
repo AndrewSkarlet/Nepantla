@@ -109,6 +109,19 @@ class AnalisisBibliotecaTest {
     }
 
     @Test
+    fun volver_a_analizar_deja_todo_pendiente_y_lo_de_antes_sigue_valiendo() {
+        guardar(fila(1), fila(2))
+        tablas.ponerVista("x", listOf(1, 2), emptyList())
+        for (id in 1L..2L) tablas.guardarAnalisis(fila(id), filasDeInforme(informe), 9)
+        assertEquals(0, tablas.cuantasPorAnalizar())
+        tablas.repetirAnalisis()
+        assertEquals(2, tablas.cuantasPorAnalizar())
+        assertEquals("mientras se rehace, vale lo de antes", 2, tablas.analisis(ClaseAnalisis.BPM).size)
+        tablas.guardarAnalisis(fila(2), filasDeInforme(informe), 10)
+        assertEquals(listOf(1L), tablas.porAnalizar().map { it.id })
+    }
+
+    @Test
     fun el_analisis_sigue_al_archivo_si_android_le_cambia_el_id() {
         guardar(fila(1, "a.flac", 10), fila(2, "b.flac", 20), fila(3, "c.flac", 30))
         for ((id, n) in listOf(1L to "a.flac", 2L to "b.flac", 3L to "c.flac")) {

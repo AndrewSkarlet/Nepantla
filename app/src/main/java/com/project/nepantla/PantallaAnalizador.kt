@@ -3,6 +3,7 @@ package com.project.nepantla
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -36,6 +37,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // ---------- Ajustes › Biblioteca › Analizar mi música (Interfaz 1.2.0 #17) ----------
@@ -99,6 +102,8 @@ fun AjustesAnalizador() {
             permiso.launch(Manifest.permission.POST_NOTIFICATIONS)
         else AnalizadorBiblioteca.iniciar(context)
     }
+    val alcance = rememberCoroutineScope()
+    var preguntando by remember { mutableStateOf(false) }
 
     val (titulo, detalle) = when (momento) {
         MomentoAnalisis.SIN_EMPEZAR -> "Reviso que tus canciones estén sanas" to "También calculo su ritmo y tono."
@@ -114,8 +119,16 @@ fun AjustesAnalizador() {
             MomentoAnalisis.SIN_EMPEZAR -> BotonGrande("Revisar mi música") { empezar() }
             MomentoAnalisis.PAUSADO -> BotonGrande("Seguir") { empezar() }
             MomentoAnalisis.REVISANDO, MomentoAnalisis.ESPERANDO_CARGADOR -> BotonTonal("Pausar") { activo = false; AnalizadorBiblioteca.pausar(context) }
-            MomentoAnalisis.TERMINADO -> {}
+            MomentoAnalisis.TERMINADO -> BotonGrande("Volver a analizar") { preguntando = true }
         }
+    }
+    if (preguntando) DialogoPregunta(
+        "¿Volver a analizar tu música?",
+        "Se revisan otra vez los archivos, el ritmo y el tono de ${avance?.total ?: 0} canciones; puede tardar horas. Lo que corregiste a mano se queda como está.",
+        "Volver a analizar", "Cancelar", onRechazar = { preguntando = false }
+    ) {
+        preguntando = false
+        alcance.launch { AnalizadorBiblioteca.olvidarLoHecho(context); empezar() }
     }
     GrupoDeFilas {
         fila("solo_cargando") {
@@ -126,9 +139,10 @@ fun AjustesAnalizador() {
             ) { solo = it; AnalizadorBiblioteca.fijarSoloCargando(context, it) }
         }
     }
-    if ((avance?.hechas ?: 0) > 0) { EstadoDeLosArchivos(avance!!); RitmoYTono() }
+    if ((avance?.hechas ?: 0) > 0) EstadoDeLosArchivos(avance!!)
+    if ((avance?.total ?: 0) > 0) { RitmoYTono(); PlaylistsPorRitmo(momento) }
     InformeDeRitmo(avance)
-    Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    Row(Modifier.padding(horizontal = 32.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(painterResource(R.drawable.ic_battery_charging), null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
         Text(
             "Este análisis puede consumir bastante batería. Te recomendamos conectar el teléfono al cargador.",
@@ -183,6 +197,9 @@ private fun RitmoYTono() {
     var corrigiendo by remember { mutableStateOf(false) }
     var eligiendo by remember { mutableStateOf(false) }
     var cambios by remember { mutableIntStateOf(0) }
+    // La que se está analizando otra vez
+    var repitiendo by remember { mutableStateOf<Long?>(null) }
+    val alcance = rememberCoroutineScope()
     val perfil by produceState<PerfilMusical?>(null, cancion?.id, cambios) {
         value = cancion?.let { c -> withContext(Dispatchers.IO) { perfilMusicalDe(context, c.id) } }
     }
@@ -191,13 +208,41 @@ private fun RitmoYTono() {
             Text("${c.titulo} — ${c.artista}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
             DatoMusical("Ritmo", perfil?.bpm?.let { "${textoBpm(it.valor)} BPM" }, perfil?.bpm?.origen)
             DatoMusical("Tono", perfil?.tonalidad?.let { "${tonalidadEnPalabras(it.valor)} (${it.valor.nombre})" }, perfil?.tonalidad?.origen)
-            BotonTonal("Corregir BPM y tonalidad") { corrigiendo = true }
+            // Con la letra grande, uno debajo del otro
+            FilasQueLlenan(8.dp) {
+                BotonTonal("Corregir") { corrigiendo = true }
+                BotonTonal(if (repitiendo == null) "Volver a analizar" else "Analizando…", habilitado = repitiendo == null) {
+                    repitiendo = c.id
+                    alcance.launch {
+                        try {
+                            val bien = AnalizadorBiblioteca.repetirUna(context, c.id)
+                            Toast.makeText(context, if (bien) "«${c.titulo}» analizada otra vez" else "No se pudo analizar «${c.titulo}»", Toast.LENGTH_SHORT).show()
+                        } finally { repitiendo = null; cambios++ }
+                    }
+                }
+            }
         }
-        TextButton({ eligiendo = true }, Modifier.fillMaxWidth()) { Text(if (cancion == null) "Elegir una canción" else "Elegir otra canción", fontWeight = FontWeight.Bold) }
+        if (cancion == null) BotonTonal("Elegir una canción") { eligiendo = true }
+        else TextButton({ eligiendo = true }, Modifier.fillMaxWidth()) { Text("Elegir otra canción", fontWeight = FontWeight.Bold) }
     }
     if (corrigiendo) cancion?.let { DialogoCorregir(it) { corrigiendo = false; cambios++ } }
     if (eligiendo) HojaElegirCancion({ eligiendo = false }) { cancion = it; eligiendo = false }
 }
+
+// Para qué servirá lo medido. Hacer las playlists aún no existe
+@Composable
+private fun PlaylistsPorRitmo(momento: MomentoAnalisis) {
+    val context = LocalContext.current
+    GrupoDeFilas {
+        fila("playlists") {
+            FilaAjuste("Playlists por ritmo", "${avisoDePlaylists(momento)} · $PROXIMAMENTE", icono = R.drawable.ic_playlist, onClick = { avisarProximamente(context) })
+        }
+    }
+}
+
+fun avisoDePlaylists(momento: MomentoAnalisis): String =
+    if (momento == MomentoAnalisis.TERMINADO) "Tu música está lista para juntar canciones con ritmos y tonos parecidos"
+    else "Al terminar el análisis se podrán juntar canciones con ritmos y tonos parecidos"
 
 @Composable
 private fun DatoMusical(nombre: String, valor: String?, origen: OrigenDato?) {

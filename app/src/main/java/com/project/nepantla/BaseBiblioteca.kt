@@ -249,6 +249,9 @@ class TablasBiblioteca(private val base: BaseSql) {
     // más nuevo primero
     fun porAnalizar(): List<FilaArchivo> = archivos("WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.entries.size} ORDER BY agregado DESC, id")
 
+    // Toda la música vuelve a quedar por analizar. Lo de antes vale mientras se rehace, y lo corregido a mano no está aquí
+    fun repetirAnalisis() = base.ejecutar("UPDATE analisis SET version = 0")
+
     fun cuantasMusica(): Int = base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA").single()[0].largo().toInt()
 
     fun cuantasPorAnalizar(): Int =
