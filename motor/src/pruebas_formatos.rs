@@ -1906,3 +1906,81 @@ fn wavpack_danado_avisa_y_sigue() {
     assert!(!avisos.is_empty() && contados >= 1, "{avisos:?}, {contados}");
     assert!(avisos[0].starts_with("Bloque dañado cerca de"), "{avisos:?}");
 }
+
+// ---------- 0.29.0: WavPack DSD ----------
+
+/// Los bytes de audio de un DFF de las pruebas: lo que va dentro de un WavPack DSD
+fn bytes_de_dff(dff: &[u8]) -> &[u8] {
+    let (cab, _) = crate::dsd::cabecera_dff(&mut std::io::Cursor::new(dff.to_vec())).unwrap_or_else(|e| panic!("{}", e.mensaje));
+    &dff[cab.datos as usize..][..(cab.bits_canal / 8) as usize * cab.canales]
+}
+
+/// WavPack guarda el DSD sin pérdida: suena igual que el DFF original, muestra por muestra, con cualquiera de
+/// sus dos compresiones, con los ajustes de DSD y también al buscar
+#[test]
+fn wavpack_dsd_suena_igual_que_el_original() {
+    for (f, segundos) in [(2_822_400u32, 0.4), (5_644_800, 0.2), (3_072_000, 0.2)] {
+        let dff = crate::dsd::pruebas::dff(f, &crate::dsd::pruebas::senal(f, segundos, [1_000.0, 2_000.0], 0.4));
+        let (esperado, _) = decodificar(&mut abrir_bytes(dff.clone(), "dff"));
+        for alto in [false, true] {
+            let wv = crate::propios::pruebas::wavpack_dsd(f, 2, bytes_de_dff(&dff), alto);
+            assert!(wv.len() < bytes_de_dff(&dff).len(), "{f} alto={alto}: comprime");
+            let mut a = abrir_bytes(wv.clone(), "wv");
+            assert_eq!((a.info.codec.as_deref(), a.info.bits, a.info.contenedor.as_deref()), (Some("DSD"), Some(1), Some("WV")));
+            assert_eq!(a.info.frecuencia, Some(crate::dsd::salida_de(f).unwrap().0));
+            assert!(a.info.decodificador.starts_with("libwavpack 5.6.0 + DSD"), "{}", a.info.decodificador);
+            assert_eq!(a.diagnostico_apertura.as_ref().unwrap()["tasa"], crate::dsd::nombre_dsd(f));
+            let (x, c) = decodificar(&mut a);
+            assert_eq!((c, x.len()), (2, esperado.len()), "{f} alto={alto}");
+            assert!(x == esperado, "{f} alto={alto}: distinto del DFF");
+            assert_eq!(danos_de(wv.clone(), "wv", None), ((esperado.len() / 2) as u64, vec![], 0), "sano: sin avisos");
+            for ms in [150, 20, 0] {
+                let mut a = abrir_bytes(wv.clone(), "wv");
+                let r = correr(&mut a, ms);
+                let desde = (ms * a.info.frecuencia.unwrap() as u64 / 1000) as usize * 2;
+                assert!(r.salida == esperado[desde..], "{f} alto={alto} a {ms} ms");
+            }
+        }
+        // Los ajustes de la conversión también valen
+        let o = crate::dsd::OpcionesDsd { ligero: true, en_f32: true };
+        let wv = crate::propios::pruebas::wavpack_dsd(f, 2, bytes_de_dff(&dff), false);
+        let con = |b: Vec<u8>, e: &str| decodificar(&mut decodificador::abrir_con(lector(b), e, o).unwrap_or_else(|x| panic!("{}", x.mensaje))).0;
+        assert!(con(wv, "wv") == con(dff, "dff"), "{f}: DSD ligero en f32");
+    }
+}
+
+#[test]
+fn wavpack_dsd_mono_y_5_1() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 2_000.0], 0.4);
+    for canales in [1usize, 6] {
+        let dff = crate::dsd::pruebas::dff(f, &(0..canales).map(|c| bits[c % 2].clone()).collect::<Vec<_>>());
+        let mut a = abrir_bytes(crate::propios::pruebas::wavpack_dsd(f, canales, bytes_de_dff(&dff), true), "wv");
+        assert_eq!(a.info.posiciones_canales.as_deref().map(|p| p.split(' ').count()), Some(canales));
+        assert!(decodificar(&mut a).0 == decodificar(&mut abrir_bytes(dff, "dff")).0, "{canales} canales");
+    }
+}
+
+/// Dañado sigue hasta el final y avisa; cortado suena hasta donde llega y lo dice. Con sus metadatos, y con
+/// los extremos para un gapless entre pistas DSD
+#[test]
+fn wavpack_dsd_danado_cortado_y_metadatos() {
+    let f = 2_822_400;
+    let dff = crate::dsd::pruebas::dff(f, &crate::dsd::pruebas::senal(f, 2.0, [1_000.0, 2_000.0], 0.4));
+    let bueno = crate::propios::pruebas::wavpack_dsd(f, 2, bytes_de_dff(&dff), false);
+    let mut malo = bueno.clone();
+    let k = malo.len() * 6 / 10;
+    malo[k..k + 40].iter_mut().for_each(|b| *b ^= 0x5a);
+    let (frames, avisos, contados) = danos_de(malo, "wv", None);
+    assert_eq!(frames, 705_600, "sigue sonando hasta el final");
+    assert!(!avisos.is_empty() && contados >= 1, "{avisos:?}, {contados}");
+
+    let (frames, fin) = frames_y_fin(bueno[..bueno.len() / 2].to_vec(), "wv");
+    assert!(matches!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { esperados: 705_600, .. }), "{fin:?}");
+    assert!((176_400..=360_000).contains(&frames), "la mitad del archivo: {frames} frames");
+
+    let m = crate::metadatos::leer(lector(bueno.clone()), "wv");
+    assert_eq!((m.codec.as_deref(), m.frecuencia, m.canales, m.bits, m.duracion_ms), (Some("DSD"), Some(352_800), Some(2), Some(1), Some(2_000)));
+    let (mut p, _) = crate::propios::abrir(crate::propios::Tipo::WavPack, lector(bueno)).unwrap_or_else(|e| panic!("{}", e.mensaje));
+    assert!(p.empalme().is_some());
+}

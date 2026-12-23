@@ -19,7 +19,7 @@ fn main() {
     let wv = "terceros/wavpack";
     let mut w = cc::Build::new();
     w.include(format!("{wv}/include")).include(format!("{wv}/src")).opt_level(3).warnings(false);
-    w.define("HAVE___BUILTIN_CLZ", None);
+    w.define("HAVE___BUILTIN_CLZ", None).define("ENABLE_DSD", None);
     for f in std::fs::read_dir(format!("{wv}/src")).expect("terceros/wavpack/src") {
         let p = f.expect("entrada").path();
         if p.extension().is_some_and(|e| e == "c") {

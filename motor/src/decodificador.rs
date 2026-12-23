@@ -471,7 +471,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("wav", "WAV (PCM / float / ADPCM)"), ("wave", "WAV"), ("aif", "AIFF"), ("aiff", "AIFF"), ("aifc", "AIFF-C"), ("caf", "CAF"),
     ("ogg", "Ogg Vorbis / Opus / FLAC"), ("oga", "Ogg Vorbis / Opus / FLAC"), ("opus", "Opus (libopus)"),
     ("mka", "Matroska (FLAC, Vorbis, Opus, AAC…)"), ("webm", "WebM (Vorbis / Opus)"),
-    ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack (libwavpack)"),
+    ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack, también con DSD (libwavpack)"),
     ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
 ];
 
