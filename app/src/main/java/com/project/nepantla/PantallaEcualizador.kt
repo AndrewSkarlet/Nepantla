@@ -431,7 +431,11 @@ private fun TarjetaCurva(
                 ?: textoEstadoEq(perfil, curva, respuestaGlobal?.optJSONObject("ecualizador")?.decimalONulo("preamp_adaptativo_db")),
             style = MaterialTheme.typography.bodySmall, color = if (falla != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val cambiarMargen: (Boolean) -> Unit = { auto ->
+            // Al pasar a manual se empieza en lo que ponía Core
+            onCambio(if (auto) perfil.copy(preampAutomatico = true) else perfil.copy(preampAutomatico = false, preampDb = decimas(curva?.preampDb ?: 0.0)))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(perfil.preampAutomatico, onCambio = cambiarMargen)) {
             Column(Modifier.weight(1f)) {
                 Text("Margen automático", style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -439,10 +443,7 @@ private fun TarjetaCurva(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Interruptor(perfil.preampAutomatico, { auto ->
-                // Al pasar a manual se empieza en lo que ponía Core
-                onCambio(if (auto) perfil.copy(preampAutomatico = true) else perfil.copy(preampAutomatico = false, preampDb = decimas(curva?.preampDb ?: 0.0)))
-            }, Modifier.semantics { contentDescription = "Margen automático" })
+            Interruptor(perfil.preampAutomatico, null, Modifier.semantics { contentDescription = "Margen automático" })
         }
         if (!perfil.preampAutomatico) Slider(
             perfil.preampDb.toFloat(), { onCambio(perfil.copy(preampDb = decimas(it.toDouble()))) }, valueRange = PREAMP_MIN_EQ_DB.toFloat()..PREAMP_MAX_EQ_DB.toFloat(),

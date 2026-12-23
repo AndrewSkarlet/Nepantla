@@ -530,6 +530,7 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
                             .fillMaxWidth()
                             .clip(formaEnGrupo(0, 2))
                             .background(colorTarjeta())
+                            .alternable(ajuste.mantenerTono) { cambiar(ajuste.copy(mantenerTono = it)) }
                             .padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -542,7 +543,7 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
                             )
                         }
                         Spacer(Modifier.width(12.dp))
-                        Interruptor(ajuste.mantenerTono, { cambiar(ajuste.copy(mantenerTono = it)) })
+                        Interruptor(ajuste.mantenerTono, null)
                     }
                     Column(
                         Modifier

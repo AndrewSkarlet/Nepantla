@@ -5,6 +5,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
@@ -123,10 +125,15 @@ fun FilaInterruptor(
     @DrawableRes icono: Int? = null,
     onCambio: (Boolean) -> Unit
 ) {
-    FilaAjuste(titulo, detalle, icono = icono) {
-        Interruptor(activo, onCambio)
+    // Toda la fila prende y apaga (como en Filtros de Biblioteca); el interruptor solo lo muestra
+    FilaAjuste(titulo, detalle, icono = icono, onClick = { onCambio(!activo) }) {
+        Interruptor(activo, null)
     }
 }
+
+// Para una fila propia con un Interruptor (pasándole onCheckedChange = null): toda la fila lo prende y apaga
+fun Modifier.alternable(activo: Boolean, habilitado: Boolean = true, onCambio: (Boolean) -> Unit): Modifier =
+    toggleable(value = activo, enabled = habilitado, role = Role.Switch, onValueChange = onCambio)
 
 // El interruptor de toda la app: encendido lleva la palomita (como en Android). Mismos parámetros que
 // Switch para poder cambiarlo sin más
