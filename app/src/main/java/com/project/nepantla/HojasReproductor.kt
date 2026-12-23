@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.text.style.TextAlign
 import android.media.MediaFormat
 import android.media.MediaExtractor
@@ -659,6 +661,9 @@ fun HojaFila(
     onCerrar: () -> Unit
 ) {
     val cola = estado.cola
+    val context = LocalContext.current
+    var eligiendoRepeticion by remember { mutableStateOf(false) }
+    if (eligiendoRepeticion) HojaRepeticion(estado.repeticion, acciones.cambiarRepeticion) { eligiendoRepeticion = false }
     val densidad = LocalDensity.current
     val altoFila = 76.dp
     val altoFilaPx = with(densidad) { (altoFila + 3.dp).toPx() }
@@ -683,10 +688,10 @@ fun HojaFila(
                     Icon(painterResource(R.drawable.ic_playlist_add), "Guardar la fila en una lista")
                 }
                 BotonAlternable(
-                    if (estado.repeticion == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
-                    "Repetir", estado.repeticion != 0, acciones.cambiarRepeticion
-                )
-                BotonAlternable(R.drawable.ic_shuffle, "Reproducción mixta", estado.aleatorio, acciones.alternarAleatorio)
+                    estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}", estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
+                    onMantener = { eligiendoRepeticion = true }
+                ) { pasarRepeticion(context, estado, acciones) }
+                BotonAlternable(R.drawable.ic_shuffle, "Reproducción mixta", estado.aleatorio, onClick = acciones.alternarAleatorio)
             }
             FilledTonalButton(
                 onClick = { acciones.mezclar(canciones) },
@@ -803,14 +808,60 @@ fun HojaFila(
 }
 
 @Composable
-private fun BotonAlternable(@DrawableRes icono: Int, descripcion: String, activo: Boolean, onClick: () -> Unit) {
+private fun BotonAlternable(@DrawableRes icono: Int, descripcion: String, activo: Boolean, onMantener: (() -> Unit)? = null, onClick: () -> Unit) {
     val fondo by animateColorAsState(if (activo) MaterialTheme.colorScheme.primaryContainer else Color.Transparent, label = "fondoAlternable")
-    IconButton(
-        onClick = onClick,
-        colors = IconButtonDefaults.iconButtonColors(containerColor = fondo),
-        shape = RoundedCornerShape(16.dp)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.minimumInteractiveComponentSize().size(40.dp).clip(RoundedCornerShape(16.dp)).background(fondo).combinedClickable(
+            role = androidx.compose.ui.semantics.Role.Button, onLongClickLabel = if (onMantener != null) "Elegir" else null, onLongClick = onMantener, onClick = onClick
+        )
     ) {
         Icon(painterResource(icono), descripcion)
+    }
+}
+
+// ---------- Modos de repetición (1.2.0 #6) ----------
+
+// Un toque pasa al siguiente y dice cuál quedó
+fun pasarRepeticion(context: Context, estado: EstadoReproductor, acciones: AccionesReproductor) {
+    val modo = estado.repeticion.siguiente()
+    acciones.cambiarRepeticion(modo)
+    avisoRepeticion?.cancel()
+    avisoRepeticion = Toast.makeText(context, modo.titulo, Toast.LENGTH_SHORT).also { it.show() }
+}
+
+private var avisoRepeticion: Toast? = null
+
+// Al mantener el botón: los seis, con lo que hace cada uno
+@Composable
+fun HojaRepeticion(actual: ModoRepeticion, onElegir: (ModoRepeticion) -> Unit, onCerrar: () -> Unit) {
+    Solapa(onCerrar, completa = true) {
+        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
+            TituloHoja("Repetición")
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                ModoRepeticion.entries.forEachIndexed { i, m ->
+                    val elegido = m == actual
+                    val color = if (elegido) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(formaEnGrupo(i, ModoRepeticion.entries.size))
+                            .background(if (elegido) MaterialTheme.colorScheme.primaryContainer else colorTarjeta())
+                            .selectable(selected = elegido, role = androidx.compose.ui.semantics.Role.RadioButton) { onElegir(m); onCerrar() }
+                            .padding(horizontal = 18.dp, vertical = 13.dp)
+                    ) {
+                        Icon(painterResource(m.icono), null, tint = color, modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(18.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(m.titulo, style = MaterialTheme.typography.titleMedium, color = color)
+                            Text(m.detalle, style = MaterialTheme.typography.bodySmall, color = if (elegido) color else MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (elegido) Icon(painterResource(R.drawable.ic_check), null, tint = color, modifier = Modifier.size(22.dp))
+                    }
+                }
+            }
+        }
     }
 }
 

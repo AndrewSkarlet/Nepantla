@@ -53,7 +53,8 @@ val NOMBRES_NIVEL_EQ = mapOf(
 // (la clave de claveAlbumEq, desde los metadatos) y la playlist de origen
 fun contextoEqDe(mediaId: String?, album: String?, artistaAlbum: String?, artista: String?, playlist: String?): ContextoEq =
     ContextoEq(
-        mediaId = mediaId?.toLongOrNull()?.takeIf { it >= 0 },
+        // Las de las carpetas elegidas (APE, WavPack, DSD…) tienen id negativo; un archivo abierto de fuera no es de la biblioteca
+        mediaId = mediaId?.toLongOrNull()?.takeIf { it >= 0 || UrisCanciones.conoce(it) },
         // La misma clave que Cancion.claveAlbumEq (la que guarda la interfaz)
         album = claveAlbumEq(album, artistaAlbum, artista),
         playlist = playlist
@@ -152,8 +153,9 @@ fun migrarGlobalTemporal(base: BaseSql, perfiles: PerfilesEq, asignaciones: Asig
         r
     }
 
-// ---------- La pantalla temporal del EQ edita el perfil global ----------
+// ---------- La pantalla temporal del EQ editaba el perfil global ----------
 //
+// Ya no la usa la app (Interfaz 1.2.0 #19: EqBorradores.kt); queda con sus pruebas.
 // Desde #4D la pantalla temporal (deslizadores) cambia el perfil
 // asignado como global; si no hay, usa o crea «Global» y lo asigna. "" (Sin EQ) = sin global.
 // Devuelve el id del global que quedó (null = sin global).
@@ -188,6 +190,7 @@ object PlaylistsEnCola {
         if (viejo == nuevo) return
         val app = context.applicationContext
         ReproductorNepantla.activo?.get()?.renombrarPlaylistEnCola(viejo, nuevo)
+        AlmacenEq.moverBorrador(app, ObjetivoEq.playlist(viejo), nuevo?.let(ObjetivoEq::playlist))
         runCatching { AlmacenCola.hilo.execute { AlmacenCola.renombrarPlaylist(app, viejo, nuevo) } }
         AlmacenEq.enSegundoPlano {
             val a = AlmacenEq.asignaciones(app)

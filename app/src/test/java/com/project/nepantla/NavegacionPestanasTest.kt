@@ -305,3 +305,12 @@ class NavegacionPestanasTest {
         assertEquals(0, direccionTransicion(Pestana.RADIO, Pestana.RADIO))
     }
 }
+
+class AtrasDeLaAppTest {
+    @org.junit.Test fun `desde otra pestaña se va a Biblioteca, y ahi hacen falta dos toques`() {
+        for (p in Pestana.entries - Pestana.BIBLIOTECA) for (avisado in listOf(false, true))
+            org.junit.Assert.assertEquals(AccionAtras.IR_A_BIBLIOTECA, accionAtras(p, avisado))
+        org.junit.Assert.assertEquals(AccionAtras.AVISAR, accionAtras(Pestana.BIBLIOTECA, false))
+        org.junit.Assert.assertEquals(AccionAtras.SALIR, accionAtras(Pestana.BIBLIOTECA, true))
+    }
+}

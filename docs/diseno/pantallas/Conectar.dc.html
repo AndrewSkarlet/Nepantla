@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Conectar teléfonos</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 26px">Conectar teléfonos</h1>
+  </div>
+  <div style="display: flex; gap: 2px; padding: 0 16px">
+    <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="2"><button aria-pressed="{{ t.sel }}" onClick="{{ t.pick }}" style="flex: 1; min-height: 48px; font-size: 14px; font-weight: 700; background: {{ t.bg }}; color: {{ t.fg }}; border-radius: {{ t.radius }}">{{ t.label }}</button></sc-for>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; display: flex; flex-direction: column; gap: 12px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="flex-shrink: 0; background: #3b3329; border-radius: 32px; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center">
+      <sc-if value="{{ isLib }}" hint-placeholder-val="{{ true }}"><svg width="240" height="60" viewBox="0 0 40 10" shape-rendering="crispEdges" role="img" aria-label="Dos ajolotes con teléfonos en la mano"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path><path d="M12 4h4v6h-4z" fill="#f0e0cf"></path><path d="M12.5 4.5h3v4.5h-3z" fill="#52422a"></path><path d="M12 7h1v1h-1z" fill="#d4537e"></path><path d="M16 7h1v1h-1z" fill="#d4537e"></path><path d="M18 5h1v1h-1zM20 5h1v1h-1z" fill="#ffb951"></path><g transform="translate(26 0)"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path></g><path d="M24 4h4v6h-4z" fill="#f0e0cf"></path><path d="M24.5 4.5h3v4.5h-3z" fill="#52422a"></path><path d="M23 7h1v1h-1z" fill="#d4537e"></path><path d="M28 7h1v1h-1z" fill="#d4537e"></path></svg></sc-if><sc-if value="{{ isRemote }}" hint-placeholder-val="{{ false }}"><svg width="240" height="60" viewBox="0 0 40 10" shape-rendering="crispEdges" role="img" aria-label="Un ajolote controla la música de otro teléfono"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path><path d="M12 4h4v6h-4z" fill="#f0e0cf"></path><path d="M12.5 4.5h3v4.5h-3z" fill="#52422a"></path><path d="M12 7h1v1h-1z" fill="#d4537e"></path><path d="M16 7h1v1h-1z" fill="#d4537e"></path><path d="M18 5h1v1h-1zM20 5h1v1h-1z" fill="#ffb951"></path><path d="M26 0h9v10h-9z" fill="#f0e0cf"></path><path d="M27 1h7v7h-7z" fill="#2b241c"></path><path d="M29 2h1v5h-1zM30 2.8h1v3.4h-1zM31 3.6h1v1.8h-1z" fill="#ffb951"></path><path d="M30 8.7h1v.8h-1z" fill="#52422a"></path></svg></sc-if>
+      <b style="font-size: 16px">{{ saying }}</b><span style="font-size: 13px; color: #d5c4b0">Los dos teléfonos deben estar en el mismo Wi-Fi.</span>
+    </div>
+    <sc-if value="{{ isLib }}" hint-placeholder-val="{{ true }}">
+      <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <button role="switch" aria-checked="{{ share }}" onClick="{{ toggleShare }}" style="min-height: 56px; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; color: #f0e0cf"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 16px">Compartir mi música</b><span style="font-size: 13px; color: #d5c4b0">Otro teléfono podrá escuchar tu biblioteca.</span></span><span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ shareTrack }}"><span style="position: absolute; top: 3px; left: {{ shareKnob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span></button>
+        <sc-if value="{{ share }}" hint-placeholder-val="{{ false }}"><div style="background: #3b3329; border-radius: 16px; padding: 12px; text-align: center"><span style="font-size: 13px; color: #d5c4b0">Escribe este código en el otro teléfono</span><b style="display: block; font-size: 34px; letter-spacing: 8px; color: #ffb951">4821</b></div></sc-if>
+        <sc-if value="{{ guestOn }}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: center; gap: 12px"><span style="flex-shrink: 0; width: 10px; height: 10px; border-radius: 5px; background: #8fd694"></span><span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px">Teléfono de Ana (ejemplo)</b><span style="font-size: 12px; color: #d5c4b0">Escuchando tu música ahora</span></span><button onClick="{{ kick }}" style="min-height: 44px; padding: 0 16px; border-radius: 22px; background: #ffb4ab; color: #410002; font-size: 13px; font-weight: 700">Quitar</button></div>
+        </sc-if>
+      </div>
+      <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <b style="font-size: 16px">Escuchar de otro teléfono</b>
+        <sc-if value="{{ libOff }}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px">Teléfono de la sala (ejemplo)</b><span style="font-size: 12px; color: #d5c4b0">{{ libState }}</span></span><button onClick="{{ toggleLib }}" style="padding: 0 18px; min-height: 48px; border-radius: 24px; background: #ffb951; color: #3f2800; font-size: 14px; font-weight: 700">{{ libButton }}</button></div>
+        </sc-if>
+        <sc-if value="{{ lib }}" hint-placeholder-val="{{ false }}">
+          <div style="background: #3b3329; border: 2px solid #ffb951; border-radius: 24px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+            <div style="display: flex; align-items: center; gap: 12px"><span style="flex-shrink: 0; width: 44px; height: 44px; border-radius: 16px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M7 3h10v18H7zM11 18h2"></path></svg></span><span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 15px">Teléfono de la sala (ejemplo)</b><span style="font-size: 12px; color: #8fd694">&#9679; Conectado</span></span></div>
+            <span style="font-size: 13px; color: #d5c4b0">930 canciones · 64 álbumes (ejemplo)</span>
+            <button style="min-height: 48px; border-radius: 24px; background: #ffb951; color: #3f2800; font-size: 14px; font-weight: 700">Ver su música</button>
+            <button onClick="{{ toggleLib }}" style="min-height: 44px; border-radius: 22px; background: transparent; color: #ffb4ab; font-size: 14px; font-weight: 700">Desconectar</button>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+    <sc-if value="{{ isRemote }}" hint-placeholder-val="{{ false }}">
+      <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <button role="switch" aria-checked="{{ host }}" onClick="{{ toggleHost }}" style="min-height: 56px; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; color: #f0e0cf"><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 16px">Dejar que me controlen</b><span style="font-size: 13px; color: #d5c4b0">Este teléfono toca y otro lo maneja.</span></span><span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ hostTrack }}"><span style="position: absolute; top: 3px; left: {{ hostKnob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span></button>
+        <sc-if value="{{ host }}" hint-placeholder-val="{{ false }}"><div style="background: #3b3329; border-radius: 16px; padding: 12px; text-align: center"><span style="font-size: 13px; color: #d5c4b0">Escribe este código en el otro teléfono</span><b style="display: block; font-size: 34px; letter-spacing: 8px; color: #ffb951">4821</b></div></sc-if>
+      </div>
+      <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+        <b style="font-size: 16px">Usar este como control</b>
+        <div style="display: flex; align-items: center; gap: 12px"><span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 14px">Teléfono de la sala (ejemplo)</b><span style="font-size: 12px; color: #d5c4b0">{{ ctlState }}</span></span><button onClick="{{ toggleCtl }}" style="padding: 0 18px; min-height: 48px; border-radius: 24px; background: #ffb951; color: #3f2800; font-size: 14px; font-weight: 700">{{ ctlButton }}</button></div>
+        <sc-if value="{{ ctl }}" hint-placeholder-val="{{ false }}">
+          <div style="background: #3b3329; border-radius: 24px; padding: 14px; display: flex; flex-direction: column; gap: 10px; text-align: center">
+            <b style="font-size: 16px">Canción de ejemplo</b>
+            <div style="display: flex; gap: 8px"><button style="flex: 1; min-height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Anterior</button><button onClick="{{ togglePlay }}" style="flex: 1; min-height: 48px; border-radius: 24px; background: #ffb951; color: #3f2800; font-size: 14px; font-weight: 700">{{ playLabel }}</button><button style="flex: 1; min-height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Siguiente</button></div>
+            <label style="font-size: 13px; color: #d5c4b0">Volumen<input type="range" min="0" max="100" value="{{ volume }}" onInput="{{ setVolume }}" onChange="{{ setVolume }}"></label>
+          </div>
+        </sc-if>
+      </div>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  state = { tab: 'lib', share: false, host: false, lib: false, ctl: false, playing: true, volume: 60 };
+  renderVals() {
+    const st = this.state;
+    const flip = (k) => () => this.setState({ [k]: !this.state[k] });
+    const track = (on) => on ? '#ffb951' : '#52422a', knob = (on) => on ? '25px' : '3px';
+    return {
+      tabs: [['lib', 'Biblioteca compartida'], ['remote', 'Control remoto']].map(([id, label], i) => {
+        const sel = st.tab === id;
+        return { label, sel, bg: sel ? '#ffb951' : '#2b241c', fg: sel ? '#3f2800' : '#f0e0cf', radius: sel ? '24px' : (i === 0 ? '24px 8px 8px 24px' : '8px 24px 24px 8px'), pick: () => this.setState({ tab: id }) };
+      }),
+      isLib: st.tab === 'lib', isRemote: st.tab === 'remote',
+      saying: st.tab === 'lib' ? 'Tu música, en tus dos teléfonos' : 'Un teléfono toca, el otro manda',
+      share: st.share, shareTrack: track(st.share), shareKnob: knob(st.share), toggleShare: () => this.setState({ share: !this.state.share, kicked: false }),
+      host: st.host, hostTrack: track(st.host), hostKnob: knob(st.host), toggleHost: flip('host'),
+      lib: st.lib, libOff: !st.lib, guestOn: st.share && !st.kicked, kick: () => this.setState({ kicked: true }),
+      libState: st.lib ? 'Conectado. Su música aparece en Biblioteca.' : 'Disponible', libButton: st.lib ? 'Salir' : 'Conectar', toggleLib: flip('lib'),
+      ctl: st.ctl, ctlState: st.ctl ? 'Conectado' : 'Disponible', ctlButton: st.ctl ? 'Salir' : 'Conectar', toggleCtl: flip('ctl'),
+      playLabel: st.playing ? 'Pausa' : 'Tocar', togglePlay: flip('playing'),
+      volume: st.volume, setVolume: (e) => this.setState({ volume: Number(e.target.value) })
+    };
+  }
+}
+</script>
+</body>
+</html>

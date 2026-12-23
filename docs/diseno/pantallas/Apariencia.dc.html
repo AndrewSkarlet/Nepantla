@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Apariencia</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 28px">Apariencia</h1>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 12px; padding-top: 14px; padding-bottom: 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="flex-shrink: 0; border-radius: 28px; padding: 16px; background: {{ pv.bg }}; border: 2px solid #52422a; display: flex; align-items: center; gap: 14px">
+      <span style="width: 64px; height: 64px; border-radius: 20px; background: {{ pv.accent }}"></span>
+      <span style="flex: 1; display: flex; flex-direction: column; gap: 8px"><b style="font-size: 15px; color: {{ pv.fg }}">Vista previa</b><span style="height: 8px; border-radius: 4px; background: {{ pv.track }}"><span style="display: block; width: 60%; height: 8px; border-radius: 4px; background: {{ pv.accent }}"></span></span></span>
+      <span style="width: 48px; height: 48px; border-radius: 24px; background: {{ pv.accent }}"></span>
+    </div>
+
+    <h2 style="margin: 4px 0 -6px 8px; font-size: 15px; color: #ffb951">Tema</h2>
+    <div style="flex-shrink: 0; display: flex; gap: 2px"><sc-for list="{{ modes }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; height: 48px; font-size: 14px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+    <sc-if value="{{ canAmoled }}" hint-placeholder-val="{{ true }}">
+      <button role="switch" aria-checked="{{ amoled.on }}" onClick="{{ amoled.act }}" style="flex-shrink: 0; min-height: 64px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; text-align: left; background: #2b241c; color: #f0e0cf; border-radius: 24px">
+        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">Negro AMOLED</b><span style="font-size: 13px; color: #d5c4b0">Fondo negro puro. Ahorra batería en pantallas OLED.</span></span>
+        <span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ amoled.track }}"><span style="position: absolute; top: 3px; left: {{ amoled.knob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span>
+      </button>
+    </sc-if>
+
+    <h2 style="margin: 4px 0 -6px 8px; font-size: 15px; color: #ffb951">Color</h2>
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 28px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; gap: 2px"><sc-for list="{{ sources }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+      <span style="font-size: 13px; color: #d5c4b0; padding: 0 4px">{{ sourceHelp }}</span>
+      <b style="font-size: 14px; padding: 0 4px">Intensidad</b>
+      <div style="display: flex; gap: 2px"><sc-for list="{{ tones }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+    </div>
+
+    <h2 style="margin: 4px 0 -6px 8px; font-size: 15px; color: #ffb951">Reproductor y movimiento</h2>
+    <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 2px">
+      <sc-for list="{{ switches }}" as="s" hint-placeholder-count="3">
+        <button role="switch" aria-checked="{{ s.on }}" onClick="{{ s.act }}" style="min-height: 64px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; text-align: left; background: #2b241c; color: #f0e0cf; border-radius: {{ s.radius }}">
+          <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">{{ s.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ s.help }}</span></span>
+          <span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ s.track }}"><span style="position: absolute; top: 3px; left: {{ s.knob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span>
+        </button>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const group = (labels, cur, pick) => labels.map((label, i) => { const sel = cur === i; return { label, sel, pick: () => pick(i), bg: sel ? '#ffb951' : '#3b3329', fg: sel ? '#3f2800' : '#f0e0cf', radius: sel ? '24px' : '8px' }; });
+const SWITCHES = [['Portada ligera', 'Una imagen con degradados, sin blur.'], ['Animaciones', 'Apágalas para ahorrar batería.'], ['Mostrar al ajolote', 'La mascota en Ajustes y Biblioteca.']];
+class Component extends DCLogic {
+  state = { mode: 2, amoled: false, source: 0, tone: 1, sw: [false, true, true] };
+  renderVals() {
+    const S = this.state;
+    const toggle = (on, act) => ({ on, act, track: on ? '#ffb951' : '#52422a', knob: on ? '25px' : '3px' });
+    const day = S.mode === 0;
+    const accents = [['#b98a86', '#ff8a80', '#ff5c8a'], ['#a7a9c4', '#aab4ff', '#7f8cff'], ['#d0ad7c', '#ffb951', '#ffa000']];
+    return {
+      pv: { bg: day ? '#fff8f4' : S.amoled ? '#000000' : '#1d1812', fg: day ? '#211a11' : '#f0e0cf', track: day ? '#e8d3b4' : '#52422a', accent: accents[S.source][S.tone] },
+      modes: group(['Día', 'Noche', 'Automático'], S.mode, (i) => this.setState({ mode: i })),
+      canAmoled: !day, amoled: toggle(S.amoled, () => this.setState({ amoled: !S.amoled })),
+      sources: group(['Portada', 'Sistema', 'Nepantla'], S.source, (i) => this.setState({ source: i })),
+      sourceHelp: ['Nepantla Adaptativo: toma el color de la portada.', 'Usa los colores de tu fondo de pantalla.', 'El ámbar de Nepantla, siempre igual.'][S.source],
+      tones: group(['Suave', 'Fiel', 'Vivo'], S.tone, (i) => this.setState({ tone: i })),
+      switches: SWITCHES.map(([name, help], i) => ({ name, help, radius: i === 0 ? '24px 24px 8px 8px' : i === 2 ? '8px 8px 24px 24px' : '8px', ...toggle(S.sw[i], () => this.setState({ sw: S.sw.map((v, j) => j === i ? !v : v) })) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

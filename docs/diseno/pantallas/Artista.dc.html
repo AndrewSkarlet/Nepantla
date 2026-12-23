@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Artista</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;color:inherit}
+*{scrollbar-width:none;box-sizing:border-box}
+.scroll{overflow:auto;min-height:0;flex:1;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0d0906; color: #f0e0cf; font-family: Montserrat, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+<div class="scroll" style="background: linear-gradient(#21839a, #14213f 360px, #161a25 700px)">
+<div style="display: flex; justify-content: space-between; padding: 30px 14px 0"><a href="MiMusica.dc.html" aria-label="Volver" style="width: 46px; height: 46px; flex-shrink: 0; border-radius: 23px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a><button aria-label="Más" style="width: 46px; height: 46px; flex-shrink: 0; border-radius: 23px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"></path></svg></button></div>
+<svg width="190" height="190" viewBox="0 0 100 100" role="img" aria-label="Foto de ejemplo del artista" style="display: block; margin: 0 auto"><path d="M50 3Q62 3 67 12Q78 10 84 17Q90 24 88 33Q97 39 97 50Q97 61 88 67Q90 76 84 83Q78 90 67 88Q62 97 50 97Q38 97 33 88Q22 90 16 83Q10 76 12 67Q3 61 3 50Q3 39 12 33Q10 24 16 17Q22 10 33 12Q38 3 50 3Z" fill="#1c5fb8"></path><text x="50" y="62" text-anchor="middle" font-size="34" font-weight="700" fill="#fff">A</text></svg>
+<h1 style="margin: 12px 0 4px; font-size: 26px; text-align: center">Artista de ejemplo</h1><p style="margin: 0; text-align: center; font-size: 12px; color: #c3cbe0">3 álbumes · 12 canciones<br>Solista</p><div style="display: flex; gap: 10px; margin: 14px 14px 0; width: 362px; padding: 0 4px"><button onClick="{{ toggle }}" style="flex: 1; min-height: 50px; border-radius: 25px; background: #a9c7ff; color: #08305f; font: 700 14px Montserrat, sans-serif">{{ playLabel }}</button><button aria-label="Mezclar" style="width: 46px; height: 46px; flex-shrink: 0; border-radius: 23px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h3l10 12h3M4 18h3l10-12h3M17 3l3 3-3 3M17 15l3 3-3 3"></path></svg></button></div>
+<div style="margin-top: 18px; padding: 18px 10px 30px; background: #161a25; border-radius: 28px 28px 0 0"><h2 style="margin: 0 8px 10px; font-size: 17px">Más escuchadas</h2>
+<div style="display: flex; flex-direction: column; gap: 3px"><sc-for list="{{ top }}" as="t" hint-placeholder-count="3"><div style="display: flex; gap: 14px; align-items: center; background: #222838; border-radius: 12px; padding: 10px 14px"><b style="width: 12px; font-size: 12px">{{ t.n }}</b><span style="width: 42px; height: 42px; border-radius: 10px; background: {{ t.bg }}"></span><b style="flex: 1; font-size: 13px">{{ t.name }}</b><span aria-hidden="true">▶</span></div></sc-for></div>
+<button style="width: 100%; min-height: 46px; margin-top: 8px; border-radius: 23px; background: #3d4763; font-size: 12px; font-weight: 600">Ver todas las canciones (12)</button>
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="3"><h2 style="margin: 22px 8px 10px; font-size: 17px">{{ r.title }}</h2><div style="display: flex; gap: 12px; overflow-x: auto; padding: 0 8px"><sc-for list="{{ r.items }}" as="i" hint-placeholder-count="3"><a href="Album.dc.html" style="flex: 0 0 118px; display: block"><span style="display: block; height: 118px; border-radius: 20px; background: {{ i.bg }}"></span><b style="display: block; margin-top: 8px; font-size: 12px">{{ i.name }}</b><span style="font-size: 11px; color: #c3cbe0">{{ i.sub }}</span></a></sc-for></div></sc-for></div></div>
+<a href="Reproductor.dc.html" aria-label="Abrir reproductor: intro" style="flex-shrink: 0; display: block; margin: 0 10px 6px; padding: 8px 12px 10px; border-radius: 28px; background: #3a3430"><svg width="100%" height="12" viewBox="0 0 340 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 6q6-6 12 0t12 0t12 0t12 0t12 0" fill="none" stroke="#c8c8c8" stroke-width="3"></path><path d="M70 6H338" stroke="#666" stroke-width="3"></path></svg><span style="display: flex; gap: 12px; align-items: center"><span style="width: 46px; height: 46px; border-radius: 14px; background: #666"></span><span style="flex: 1"><b style="font-size: 13px">intro</b><br><span style="font-size: 11px; color: #d5c4b0">Artista uno y dos</span></span><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 22px; background: #c8c8c8; color: #222; display: flex; align-items: center; justify-content: center">❚❚</span><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 14px; background: #4a4643; display: flex; align-items: center; justify-content: center">⏭</span></span></a>
+<nav style="flex-shrink: 0; background: #27211d; display: flex; padding: 10px 4px 22px">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="5"><a href="{{ n.href }}" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 52px; font-size: 11px; font-weight: {{ n.weight }}; color: {{ n.color }}"><span style="width: 52px; height: 30px; border-radius: 15px; background: {{ n.bg }}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.d }}"></path></svg></span>{{ n.label }}</a></sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NAV = [['Inicio','Inicio.dc.html','M4 11l8-7 8 7v9h-5v-5H9v5H4z'],['Biblioteca','MiMusica.dc.html','M7 3h10M5 6h14M4 9h16v12H4zM13 12v5a1.5 1.5 0 1 1-1-1.4'],['Radio','Radio.dc.html','M4 9h16v11H4zM6 9l11-5M9 14.5a1.8 1.8 0 1 0 .1 0M14 13h3M14 16h3'],['Listas','Playlist.dc.html','M4 6h12M4 11h12M4 16h7M19 12v7a2 2 0 1 1-2-2h2'],['Ajustes','Ajustes.dc.html','M12 8.5a3.5 3.5 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']];
+const navFor = (on) => NAV.map(([label, href, d]) => ({ label, href, d, weight: label === on ? 700 : 500, color: label === on ? '#ffb951' : '#d5c4b0', bg: label === on ? '#413a35' : 'transparent' }));
+const tint = ['#5a4632','#7d3b4a','#2f4f5a','#4b5a2f','#4a3b6b','#6b4a20'];
+class Component extends DCLogic {
+  state = { playing: false };
+  renderVals() {
+    const mk = (l, o) => l.map(([name, sub], n) => ({ name, sub, bg: tint[(n + o) % tint.length] }));
+    return { nav: navFor('Biblioteca'), playLabel: this.state.playing ? '❚❚  Pausar' : '▶  Reproducir', toggle: () => this.setState({ playing: !this.state.playing }),
+      top: ['Primera','Segunda','Tercera'].map((name, i) => ({ name, n: i + 1, bg: tint[i] })),
+      rows: [{ title: 'Álbumes', items: mk([['Mezcla','26 pistas'],['Segundo disco','13 pistas'],['Primer disco','9 pistas']], 2) }, { title: 'EP y sencillos', items: mk([['Sencillo','4 pistas'],['Otro sencillo','1 pista']], 0) }, { title: 'Aparece en', items: mk([['Colaboración','Otro artista']], 4) }] };
+  }
+}
+</script>
+</body>
+</html>

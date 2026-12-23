@@ -1,5 +1,9 @@
 package com.project.nepantla
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.mutableStateOf
+import android.widget.Toast
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
@@ -43,6 +47,38 @@ val LocalPestanaActiva = compositionLocalOf { true }
 @Composable
 fun AtrasEnPestana(enabled: Boolean = true, onBack: () -> Unit) {
     BackHandler(enabled = enabled && LocalPestanaActiva.current, onBack = onBack)
+}
+
+// ---------- Atrás en la pantalla principal de una pestaña (Interfaz 1.2.0 #4) ----------
+
+enum class AccionAtras { IR_A_BIBLIOTECA, AVISAR, SALIR }
+
+// Con cuánto tiempo entre los dos toques se sale
+const val ESPERA_PARA_SALIR_MS = 2_000L
+
+fun accionAtras(pestana: Pestana, avisado: Boolean): AccionAtras = when {
+    pestana != Pestana.BIBLIOTECA -> AccionAtras.IR_A_BIBLIOTECA
+    avisado -> AccionAtras.SALIR
+    else -> AccionAtras.AVISAR
+}
+
+// Va ANTES que el contenido: Android pregunta primero al último que se registró, así que lo que esté abierto en
+// una pestaña (subvista, selección, búsqueda) o el reproductor atienden su Atrás antes que esto
+@Composable
+fun AtrasDeLaApp(pestana: Pestana, onPestana: (Pestana) -> Unit) {
+    val context = LocalContext.current
+    var avisado by remember(pestana) { mutableStateOf(false) }
+    LaunchedEffect(avisado) {
+        if (avisado) { delay(ESPERA_PARA_SALIR_MS); avisado = false }
+    }
+    // Para salir se deja a Android: hace lo de siempre (la música sigue)
+    BackHandler(enabled = accionAtras(pestana, avisado) != AccionAtras.SALIR) {
+        if (accionAtras(pestana, avisado) == AccionAtras.IR_A_BIBLIOTECA) onPestana(Pestana.BIBLIOTECA)
+        else {
+            avisado = true
+            Toast.makeText(context, "Presiona atrás otra vez para salir", Toast.LENGTH_SHORT).show()
+        }
+    }
 }
 
 // Contenido de una pestaña con su estado guardado aparte (clave = nombre de la pestaña)

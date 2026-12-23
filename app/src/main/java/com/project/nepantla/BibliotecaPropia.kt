@@ -91,6 +91,7 @@ object UrisCanciones {
         else ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
     fun esPropia(id: Long) = id < 0
+    fun conoce(id: Long) = propios.containsKey(id)
 }
 
 // Carpetas elegidas por el usuario (árboles de SAF con permiso persistente)

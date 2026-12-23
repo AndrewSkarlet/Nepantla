@@ -36,7 +36,9 @@ data class Cancion(
     // 0.27.0: 0 = no se sabe (en un álbum de un disco, lo normal)
     val disco: Int = 0,
     val tipoLanzamiento: String? = null, // RELEASETYPE del archivo: «album; live»
-    val medio: String? = null            // MEDIA: «CD»
+    val medio: String? = null,           // MEDIA: «CD»
+    // Dónde está el archivo: «/storage/…». En una carpeta elegida, el id del documento («primary:Music/a.ape»); ver rutaDeArchivo
+    val ruta: String? = null
 )
 
 // Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no
@@ -59,7 +61,7 @@ class EstadoReproductor {
     var duracionMs by mutableStateOf(0L)        // Duración de la canción actual
     var posicionMs by mutableStateOf(0L)        // Posición (solo se usa si no se sabe la duración)
     var aleatorio by mutableStateOf(false)      // Reproducción mixta activa
-    var repeticion by mutableStateOf(0)         // 0 = no, 1 = toda la cola, 2 = una canción
+    var repeticion by mutableStateOf(ModoRepeticion.HASTA_EL_FINAL)
     var velocidad by mutableStateOf(1f)
     var tono by mutableStateOf(1f)
     var cola by mutableStateOf<List<Long>>(emptyList()) // Ids de la fila de reproducción, en orden
@@ -305,7 +307,7 @@ class AccionesReproductor(
     private val agregarAFilaDesde: (lista: List<Cancion>, playlist: String?) -> Unit,        // Al final de la cola
     val cerrar: () -> Unit,                                  // Detiene y vacía la cola
     val alternarAleatorio: () -> Unit,
-    val cambiarRepeticion: () -> Unit,                       // no → toda la cola → una → no
+    val cambiarRepeticion: (ModoRepeticion) -> Unit,
     val pausar: () -> Unit,
     val saltarA: (indice: Int) -> Unit,                      // Reproducir un elemento de la fila
     val moverEnCola: (desde: Int, hasta: Int) -> Unit,
@@ -346,7 +348,7 @@ fun leerPorIds(context: Context, ids: List<Long>): Map<Long, Cancion>? {
 
 // El MediaItem de una canción: lo usan la app (al armar la cola) y el servicio (al restaurarla).
 // La duración viaja en los metadatos para mostrar la posición antes de que suene.
-// `playlist` (0.16.0 #4A): la clave de la playlist desde la que se eligió (para su EQ), o null.
+// `playlist` (0.16.0 #4A): la clave de la playlist desde la que se eligió (para su EQ), ORIGEN_CANCIONES o null.
 fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
     MediaItem.Builder()
         .setMediaId(cancion.id.toString())
@@ -361,7 +363,7 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
                 .setExtras(android.os.Bundle().apply {
                     putString(EXTRA_ALBUM, cancion.identidadAlbum)
                     putInt(EXTRA_PISTA, lugarEnDisco(cancion.disco, cancion.pista))
-                    playlist?.let { putString(EXTRA_PLAYLIST, it) }
+                    if (playlist == ORIGEN_CANCIONES) putBoolean(EXTRA_DE_CANCIONES, true) else playlist?.let { putString(EXTRA_PLAYLIST, it) }
                 })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
                 .setArtworkUri(CargadorPortadas.uriDe(cancion.id))

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Analizar mi música</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.wave{animation:wave .8s linear infinite}@keyframes wave{to{transform:translateX(22px)}}
+@media (prefers-reduced-motion: reduce){.wave{animation:none}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Biblioteca.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 26px">Analizar mi música</h1>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; display: flex; flex-direction: column; gap: 12px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="flex-shrink: 0; background: #3b3329; border-radius: 32px; padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center">
+      <svg width="232" height="104" viewBox="0 -3 29 13" shape-rendering="crispEdges" role="img" aria-label="Ajolote detective examinando un cuadro con una lupa"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path><path d="M5-2h4v1h1v1h1v2h-8v-2h1v-1h1z" fill="#8a5a34"></path><path d="M2 1h10v1h-10z" fill="#6b4226"></path><path d="M6-2h1v3h-1zM9-1h1v1h-1zM4 0h1v1h-1z" fill="#b98550"></path><path d="M7-3h1v1h-1z" fill="#6b4226"></path><path d="M20-1h9v9h-9z" fill="#c99a3f"></path><path d="M21 0h7v7h-7z" fill="#f0e0cf"></path><path d="M25 1h1v4h-1zM26 1h1v1h-1zM23 4h2v2h-2z" fill="#2b2b2b"></path><path d="M22 8h1v1h-1zM26 8h1v1h-1z" fill="#8a5a34"></path><path d="M16 1h3v1h-3zM15 2h1v3h-1zM19 2h1v3h-1zM16 5h3v1h-3z" fill="#ffc83d"></path><path d="M16 2h3v3h-3z" fill="#bfe3ff"></path><path d="M15 5h1v1h-1zM14 6h1v1h-1z" fill="#b98550"></path><path d="M13 6h1v2h-1zM12 7h1v1h-1z" fill="#d4537e"></path></svg>
+      <b style="font-size: 16px">{{ title }}</b><span style="font-size: 13px; color: #d5c4b0">{{ detail }}</span>
+      <sc-if value="{{ running }}" hint-placeholder-val="{{ false }}">
+        <div role="progressbar" aria-label="Avance del análisis" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct }}" style="width: 100%; height: 8px; border-radius: 4px; background: #52422a; overflow: hidden"><span style="display: block; height: 8px; width: {{ width }}; background: #ffb951"></span></div>
+        <button onClick="{{ cancel }}" style="height: 44px; padding: 0 24px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Cancelar</button>
+      </sc-if>
+      <sc-if value="{{ idle }}" hint-placeholder-val="{{ true }}"><button onClick="{{ start }}" style="width: 100%; min-height: 52px; border-radius: 26px; background: #ffb951; color: #3f2800; font-size: 15px; font-weight: 700">{{ startLabel }}</button></sc-if>
+    </div>
+    <sc-if value="{{ done }}" hint-placeholder-val="{{ false }}">
+      <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 6px"><b style="font-size: 22px; color: #8fd694">927 en buen estado</b><b style="font-size: 22px; color: #ffb4ab">3 necesitan atención</b><span style="font-size: 12px; color: #d5c4b0">Encontramos algunos archivos que podrían tener problemas.</span>
+        <button onClick="{{ toggle }}" style="min-height: 44px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">{{ listLabel }}</button>
+        <sc-if value="{{ open }}" hint-placeholder-val="{{ false }}">
+          <div style="height: 1px; margin-top: 8px; background: #52422a"></div>
+          <sc-for list="{{ bad }}" as="b" hint-placeholder-count="3"><div style="padding: 8px 4px; display: flex; flex-direction: column"><b style="font-size: 14px">{{ b.name }}</b><span style="font-size: 12px; color: #d5c4b0">{{ b.why }}</span></div></sc-for>
+        </sc-if>
+      </div>
+      <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 6px"><b style="font-size: 16px">Ritmo y tono</b><span style="font-size: 13px; color: #d5c4b0">Tu música está lista para encontrar canciones con ritmos y sonidos similares.</span>
+        <sc-if value="{{ adv }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px">Canción de ejemplo · 128 BPM · La menor</span></sc-if>
+      </div>
+      <sc-if value="{{ adv }}" hint-placeholder-val="{{ false }}">
+        <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 16px; display: flex; flex-direction: column; gap: 6px"><b style="font-size: 16px">Diagnóstico técnico</b><span style="font-size: 13px; line-height: 1.5; color: #d5c4b0">Formato, bits y kHz de cada archivo. En FLAC se compara el audio decodificado con la huella MD5 guardada.</span></div>
+      </sc-if>
+    </sc-if>
+    <div style="flex-shrink: 0; display: flex; align-items: flex-start; gap: 10px; padding: 0 4px"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ffb951" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M8 7H4v10h4M14 7h3v10h-3M21 11v2M12 7l-3 5h4l-3 5"></path></svg><span style="font-size: 13px; line-height: 1.45; color: #d5c4b0">Este análisis puede consumir bastante batería. Te recomendamos conectar el teléfono al cargador.</span></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const BAD = [{ name: 'Pista 07.flac', why: 'El archivo no coincide con su registro de integridad.' }, { name: 'Canción vieja.mp3', why: 'Parece que el archivo está incompleto.' }, { name: 'Mezcla.wav', why: 'No pudimos abrir este archivo.' }];
+const level = () => { try { return localStorage.getItem('nep-nivel'); } catch (e) { return null; } };
+class Component extends DCLogic {
+  state = { running: false, done: false, pct: 0, open: false };
+  componentWillUnmount() { clearInterval(this.timer); }
+  start() {
+    clearInterval(this.timer);
+    this.setState({ running: true, done: false, pct: 0, open: false });
+    this.timer = setInterval(() => {
+      const pct = this.state.pct + 5;
+      if (pct >= 100) { clearInterval(this.timer); this.setState({ running: false, done: true, pct: 100 }); } else this.setState({ pct });
+    }, 200);
+  }
+  renderVals() {
+    const s = this.state;
+    return {
+      running: s.running, idle: !s.running, done: s.done, open: s.open, adv: level() === 'avanzado', pct: s.pct, width: s.pct + '%', bad: BAD,
+      title: s.running ? 'Revisando tus canciones…' : s.done ? '¡Tu música está revisada!' : 'Reviso que tus canciones estén sanas',
+      detail: s.running ? Math.round(s.pct * 9.3) + ' de 930' : s.done ? 'Revisamos 930 canciones.' : 'También calculo su ritmo y tono.',
+      startLabel: s.done ? 'Volver a revisar' : 'Revisar mi música',
+      listLabel: s.open ? 'Ocultar detalles' : 'Ver detalles',
+      start: () => this.start(), toggle: () => this.setState({ open: !this.state.open }),
+      cancel: () => { clearInterval(this.timer); this.setState({ running: false, pct: 0 }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

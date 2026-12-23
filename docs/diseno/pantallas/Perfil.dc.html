@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Perfil</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 28px">Perfil</h1>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 12px; padding-top: 14px; padding-bottom: 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 0 4px">
+      <span style="width: 76px; height: 76px; border-radius: 28px; background: #3b3329; display: flex; align-items: center; justify-content: center"><svg width="56" height="32" viewBox="0 0 14 8" shape-rendering="crispEdges" role="img" aria-label="Foto de perfil: ajolote"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path></svg></span>
+      <span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 22px">AndrewDev</b><span style="font-size: 13px; color: #d5c4b0">515 canciones · 138 álbumes</span></span>
+      <button style="height: 44px; padding: 0 18px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Editar</button>
+    </div>
+
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 28px; padding: 14px; display: flex; flex-direction: column; gap: 12px">
+      <div style="display: flex; gap: 2px"><sc-for list="{{ periods }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+      <div style="display: flex; justify-content: space-between; padding: 0 6px"><sc-for list="{{ stats }}" as="x" hint-placeholder-count="3"><span style="display: flex; flex-direction: column"><b style="font-size: 28px; color: #ffb951">{{ x.n }}</b><span style="font-size: 12px; color: #d5c4b0">{{ x.label }}</span></span></sc-for></div>
+    </div>
+
+    <div style="flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; margin: 4px 4px -6px 8px">
+      <h2 style="margin: 0; font-size: 15px; color: #ffb951">Mis dispositivos</h2>
+      <button onClick="{{ toggleAdd }}" style="height: 44px; padding: 0 14px; border-radius: 22px; background: transparent; color: #ffb951; font-size: 14px; font-weight: 700">{{ addText }}</button>
+    </div>
+    <sc-if value="{{ adding }}" hint-placeholder-val="{{ false }}">
+      <div style="flex-shrink: 0; background: #3b3329; border-radius: 24px; padding: 14px 16px; font-size: 14px; line-height: 1.45">Conecta tus audífonos, bocina o DAC y aparecerá aquí para que le pongas nombre.</div>
+    </sc-if>
+    <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 2px">
+      <sc-for list="{{ devices }}" as="d" hint-placeholder-count="3">
+        <div style="background: {{ d.bg }}; border-radius: {{ d.radius }}">
+          <button aria-expanded="{{ d.open }}" onClick="{{ d.toggle }}" style="width: 100%; min-height: 64px; padding: 10px 16px; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; color: #f0e0cf">
+            <span style="width: 42px; height: 42px; border-radius: 21px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ d.icon }}"></path></svg></span>
+            <span style="flex: 1; display: flex; flex-direction: column"><b style="font-size: 15px">{{ d.name }}</b><span style="font-size: 13px; color: #d5c4b0">EQ: {{ d.eq }}</span></span>
+            <sc-if value="{{ d.inUse }}" hint-placeholder-val="{{ false }}"><span style="padding: 4px 10px; border-radius: 12px; background: #ffb951; color: #3f2800; font-size: 12px; font-weight: 700">En uso</span></sc-if>
+          </button>
+          <sc-if value="{{ d.open }}" hint-placeholder-val="{{ false }}">
+            <div style="padding: 0 16px 14px; display: flex; gap: 2px"><sc-for list="{{ d.eqs }}" as="e" hint-placeholder-count="3"><button aria-pressed="{{ e.sel }}" onClick="{{ e.pick }}" style="flex: 1; height: 44px; font-size: 13px; font-weight: 700; background: {{ e.bg }}; color: {{ e.fg }}; border-radius: {{ e.radius }}">{{ e.label }}</button></sc-for></div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </div>
+
+    <h2 style="margin: 4px 0 -6px 8px; font-size: 15px; color: #ffb951">Lo más escuchado</h2>
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 28px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; gap: 2px"><sc-for list="{{ kinds }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+      <sc-for list="{{ top }}" as="r" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 12px; padding: 0 4px"><b style="width: 14px; color: #ffb951">{{ r.n }}</b><span style="width: 40px; height: 40px; border-radius: {{ r.shape }}; background: #52422a"></span><span style="font-size: 14px">{{ r.name }}</span></div></sc-for>
+      <button style="height: 44px; border-radius: 22px; background: #3b3329; color: #ffb951; font-size: 14px; font-weight: 700">Ver top 5</button>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const EQS = ['Plano', 'Graves', 'Voz'];
+const DEVICES = [
+  ['Altavoz del teléfono', 'M7 3h10v18H7zM12 17a3 3 0 1 0-.1 0M12 7h.01'],
+  ['Audífonos con cable', 'M4 15v-3a8 8 0 0 1 16 0v3M4 14h3v5H4zM17 14h3v5h-3z'],
+  ['Bocina Bluetooth (ejemplo)', 'M7 8l10 8-5 4V4l5 4-10 8']
+];
+const group = (labels, cur, pick) => labels.map((label, i) => { const sel = cur === i; return { label, sel, pick: () => pick(i), bg: sel ? '#ffb951' : '#3b3329', fg: sel ? '#3f2800' : '#f0e0cf', radius: sel ? '22px' : '8px' }; });
+class Component extends DCLogic {
+  state = { period: 0, kind: 0, open: -1, adding: false, eq: [0, 1, 0] };
+  renderVals() {
+    const S = this.state;
+    const nums = [['1080', '642', '219'], ['—', '—', '—'], ['—', '—', '—']][S.period];
+    const word = ['Canción', 'Artista', 'Álbum'][S.kind];
+    return {
+      periods: group(['Este mes', 'Mes pasado', 'Todo'], S.period, (i) => this.setState({ period: i })),
+      stats: ['minutos', 'reproducciones', 'canciones'].map((label, i) => ({ label, n: nums[i] })),
+      adding: S.adding, addText: S.adding ? 'Cerrar' : '+ Agregar', toggleAdd: () => this.setState({ adding: !S.adding }),
+      devices: DEVICES.map(([name, icon], i) => ({ name, icon, open: S.open === i, inUse: i === 0, eq: EQS[S.eq[i]],
+        bg: i === 0 ? '#3b3329' : '#2b241c', radius: i === 0 ? '24px 24px 8px 8px' : i === 2 ? '8px 8px 24px 24px' : '8px',
+        toggle: () => this.setState({ open: S.open === i ? -1 : i }),
+        eqs: group(EQS, S.eq[i], (n) => this.setState({ eq: S.eq.map((v, j) => j === i ? n : v) })) })),
+      kinds: group(['Canciones', 'Artistas', 'Álbumes'], S.kind, (i) => this.setState({ kind: i })),
+      top: [1, 2, 3].map((n) => ({ n, name: word + ' de ejemplo ' + n, shape: S.kind === 1 ? '20px' : '12px' }))
+    };
+  }
+}
+</script>
+</body>
+</html>

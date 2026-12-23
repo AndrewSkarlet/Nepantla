@@ -141,7 +141,8 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         if (f.uri != null) UrisCanciones.registrar(f.id, uri)
         return Cancion(
             id = f.id, titulo = f.titulo, artista = f.artista, album = f.album, fechaAgregada = f.agregado, uri = uri, duracionMs = f.duracionMs,
-            pista = f.pista, albumId = f.albumId, artistaAlbum = f.artistaAlbum, disco = f.disco, tipoLanzamiento = f.tipoLanzamiento, medio = f.medio
+            pista = f.pista, albumId = f.albumId, artistaAlbum = f.artistaAlbum, disco = f.disco, tipoLanzamiento = f.tipoLanzamiento, medio = f.medio,
+            ruta = f.ruta
         )
     }
 
@@ -152,7 +153,8 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         return Cancion(
             id = f.id, titulo = f.titulo, artista = f.artista, album = f.album, fechaAgregada = f.agregado, uri = uri, duracionMs = f.duracionMs,
             pista = f.pista, albumId = f.albumId, artistaAlbum = f.artistaAlbum,
-            disco = if (f.disco > 0) f.disco else e?.disco ?: 0, tipoLanzamiento = e?.tipoLanzamiento, medio = e?.medio
+            disco = if (f.disco > 0) f.disco else e?.disco ?: 0, tipoLanzamiento = e?.tipoLanzamiento, medio = e?.medio,
+            ruta = f.ruta
         )
     }
 

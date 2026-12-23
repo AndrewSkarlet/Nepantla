@@ -168,6 +168,11 @@ internal fun mezclaDelDia(
     return (escuchadas + queridas + azar).distinctBy { it.id }.take(total).shuffled(java.util.Random(dia))
 }
 
+// Un disco de «Recién agregadas»: todas sus pistas en la biblioteca y qué es
+private class DiscoNuevo(val pistas: List<Cancion>, val tipo: TipoDisco) {
+    val esCancion get() = tipo == TipoDisco.CANCION
+}
+
 private enum class ListaInicio(val titulo: String) { VUELVE("Vuelve a escuchar"), NUEVAS("Recién agregadas"), AUDIOLIBROS("Audiolibros") }
 
 @Composable
@@ -186,6 +191,7 @@ private fun ContenidoInicio(
         return
     }
     val context = LocalContext.current
+    val irAlAlbum = LocalIrAlAlbum.current
     val actual = LocalEstadoReproductor.current?.idActual
     val saludo = remember { saludosDe(Calendar.getInstance().get(Calendar.HOUR_OF_DAY)).random() }
     val dia = remember { System.currentTimeMillis().let { (it + java.util.TimeZone.getDefault().getOffset(it)) / 86_400_000L } }
@@ -199,6 +205,12 @@ private fun ContenidoInicio(
     }
     val nuevas = remember(canciones) {
         canciones.sortedByDescending { it.fechaAgregada }.distinctBy { it.identidadAlbum }.take(20)
+    }
+    // Qué es cada una de las recién agregadas: con todo su álbum, no solo con la canción que se ve
+    val discosNuevos = remember(canciones, nuevas) {
+        val claves = nuevas.mapTo(HashSet()) { it.identidadAlbum }
+        canciones.filter { it.identidadAlbum in claves }.groupBy { it.identidadAlbum }
+            .mapValues { (_, pistas) -> DiscoNuevo(pistas, tipoDeDisco(pistas.first().album, pistas)) }
     }
     // Pulsación larga en una canción: selección múltiple, con el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
@@ -237,7 +249,10 @@ private fun ContenidoInicio(
     if (abierta == ListaInicio.AUDIOLIBROS) {
         ListaDeAudiolibros(audiolibros, acciones, colecciones, seleccion) { onVerTodo(null) }
     } else if (abierta != null) {
-        ListaCompletaInicio(abierta.titulo, if (abierta == ListaInicio.VUELVE) vuelve else nuevas, acciones, colecciones, seleccion) { onVerTodo(null) }
+        val esNuevas = abierta == ListaInicio.NUEVAS
+        ListaCompletaInicio(
+            abierta.titulo, if (esNuevas) nuevas else vuelve, acciones, colecciones, seleccion, if (esNuevas) discosNuevos else emptyMap()
+        ) { onVerTodo(null) }
     } else
     LazyColumn(
         state = estado,
@@ -300,7 +315,7 @@ private fun ContenidoInicio(
         }
         item(key = "nuevas") {
             Box(Modifier.animateItem(fadeInSpec = tween(450))) {
-                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion) { onVerTodo(ListaInicio.NUEVAS) }
+                FilaDeCanciones(ListaInicio.NUEVAS.titulo, nuevas, acciones, seleccion, discosNuevos) { onVerTodo(ListaInicio.NUEVAS) }
             }
         }
     }
@@ -344,6 +359,8 @@ private fun ContenidoInicio(
                 seleccion.salir()
             },
             onEliminar = { eliminar(elegidas()) },
+            onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) },
+            onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
             audiolibro = accionAudiolibro(
                 context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
             ) { seleccion.salir() }
@@ -417,8 +434,13 @@ private fun TarjetaMezcla(
 @Composable
 private fun FilaDeCanciones(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
-    seleccion: SeleccionBiblioteca, onVerTodo: () -> Unit
+    seleccion: SeleccionBiblioteca,
+    // Con discos (por identidad de álbum): cada portada dice qué es y, si no es una canción, lleva el nombre del
+    // disco y tocarla lo abre
+    discos: Map<String, DiscoNuevo> = emptyMap(),
+    onVerTodo: () -> Unit
 ) {
+    val irAlAlbum = LocalIrAlAlbum.current
     Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -443,6 +465,7 @@ private fun FilaDeCanciones(
             itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
                 val toque = remember { MutableInteractionSource() }
                 val clave = claveCancion(c)
+                val disco = discos[c.identidadAlbum]
                 val elegido = seleccion.activa && seleccion.contiene(clave)
                 val escala by animateFloatAsState(if (elegido) 0.88f else 1f, label = "escalaElegidaInicio")
                 Column(
@@ -455,17 +478,24 @@ private fun FilaDeCanciones(
                         Modifier
                             .graphicsLayer { scaleX = escala; scaleY = escala }
                             .presionable(
-                                onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(lista, i) },
+                                onClick = {
+                                    when {
+                                        seleccion.activa -> seleccion.alternar(clave)
+                                        disco == null || disco.esCancion -> acciones.reproducir(lista, i)
+                                        else -> irAlAlbum(c.identidadAlbum)
+                                    }
+                                },
                                 interaccion = toque,
                                 forma = RoundedCornerShape(20.dp),
                                 onLongClick = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
                             )
                     ) {
                         Caratula(texto = c.titulo, tamano = 132.dp, esquinas = 20.dp, id = c.id, resolucionMax = 256)
+                        disco?.let { EtiquetaPortada(it.tipo.etiqueta, Modifier.align(Alignment.TopStart).padding(8.dp)) }
                         MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text(c.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(if (disco == null || disco.esCancion) c.titulo else c.album, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
                     Text(
                         c.artista, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -480,8 +510,9 @@ private fun FilaDeCanciones(
 @Composable
 private fun ListaCompletaInicio(
     titulo: String, lista: List<Cancion>, acciones: AccionesReproductor,
-    colecciones: Colecciones, seleccion: SeleccionBiblioteca, onAtras: () -> Unit
+    colecciones: Colecciones, seleccion: SeleccionBiblioteca, discos: Map<String, DiscoNuevo>, onAtras: () -> Unit
 ) {
+    val irAlAlbum = LocalIrAlAlbum.current
     // Con una selección abierta, «atrás» la cierra antes que la lista
     AtrasEnPestana(enabled = !seleccion.activa, onBack = onAtras)
     LazyColumn(
@@ -501,7 +532,14 @@ private fun ListaCompletaInicio(
         }
         itemsIndexed(lista, key = { _, c -> c.id }) { i, c ->
             val clave = claveCancion(c)
-            FilaCancionAgrupada(
+            val disco = discos[c.identidadAlbum]?.takeUnless { it.esCancion }
+            if (disco != null) FilaAlbumAgrupada(
+                GrupoAlbum(c.identidadAlbum, c.album, disco.pistas), posicion = i, total = lista.size,
+                seleccionado = seleccion.activa && seleccion.contiene(clave),
+                onClick = { if (seleccion.activa) seleccion.alternar(clave) else irAlAlbum(c.identidadAlbum) },
+                onMantener = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) },
+                tipo = disco.tipo.etiqueta
+            ) else FilaCancionAgrupada(
                 c, posicion = i, total = lista.size,
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(clave),

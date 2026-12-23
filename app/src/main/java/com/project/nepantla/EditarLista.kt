@@ -146,6 +146,12 @@ fun EditarLista(
     var eligiendo by remember { mutableStateOf(false) }
     var orden by remember { mutableStateOf(colecciones.orden(nombre)) }
     var eligiendoOrden by remember { mutableStateOf(false) }
+    // Simple o Avanzada, y el ecualizador de la lista. `eq`: null hasta leerlo; hasta entonces no se toca al guardar
+    val eq = rememberEqDeListas()
+    val eqGuardado = eq?.de(nombre)?.id
+    var avanzadaElegida by remember { mutableStateOf<Boolean?>(null) }
+    val avanzada = avanzadaElegida ?: esPersonalizada(nombre in colecciones.avanzadas, eqGuardado != null)
+    var eligiendoEq by remember { mutableStateOf(false) }
     val veces = remember { Historial.veces(context) }
     val recientes = remember { Historial.recientes(context) }
     val extras by produceState(emptyMap<Long, ExtrasCancion>(), orden, ids.size) {
@@ -184,6 +190,13 @@ fun EditarLista(
             }
             colecciones.fijarLista(nuevo, ids.toList())
             colecciones.fijarOrden(nuevo, orden)
+            colecciones.fijarAvanzada(nuevo, avanzada)
+            val eqNuevo = eqAlGuardar(avanzada, eqGuardado)
+            if (eq != null && eqNuevo != eqGuardado) {
+                // Después del cambio de nombre, que va por el mismo hilo
+                val app = context.applicationContext
+                AlmacenEq.enSegundoPlano { AlmacenEq.asignaciones(app).fijarPlaylist(nuevo, eqNuevo) }
+            }
             if (quitarImagen) PortadasListas.borrar(context, nuevo)
             imagenNueva?.let { uri ->
                 // La imagen se guarda en segundo plano; la lista ya quedó guardada
@@ -245,6 +258,9 @@ fun EditarLista(
                     )
                 }
                 item {
+                    AjustesDeLista(avanzada, { avanzadaElegida = it }, eq?.perfiles?.firstOrNull { it.id == eqGuardado }) { eligiendoEq = true }
+                }
+                item {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)) {
                         Text("Canciones (${ids.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         FilledTonalButton(onClick = { eligiendo = true }) {
@@ -265,8 +281,8 @@ fun EditarLista(
                             .clickable { eligiendoOrden = true }
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     ) {
-                        Icon(painterResource(R.drawable.ic_sort), null)
-                        Spacer(Modifier.width(12.dp))
+                        IconoEnContenedor(R.drawable.ic_sort, tamano = 40.dp)
+                        Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text("Orden", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
@@ -354,6 +370,8 @@ fun EditarLista(
             }
         }
     }
+    // Con el nombre guardado: si aquí se escribió otro, el EQ la sigue al guardar
+    if (eligiendoEq) PantallaEqCompleta(DestinoEq.lista(nombre)) { eligiendoEq = false }
     if (eligiendoOrden) {
         HojaOrdenLista(actual = orden, subtitulo = titulo.ifBlank { nombre }, onElegir = { orden = it }, onCerrar = { eligiendoOrden = false })
     }

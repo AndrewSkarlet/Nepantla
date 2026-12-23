@@ -1,5 +1,11 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.core.animateFloatAsState
@@ -249,6 +255,8 @@ fun VistaListas(
     val automaticas = remember(porId, colecciones.favoritos) {
         listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
     }
+    val eqDeListas = rememberEqDeListas()
+    fun personalizada(clave: String) = esPersonalizada(clave in colecciones.avanzadas, eqDeListas?.de(clave) != null)
     val todas = remember(nombres) { listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + nombres }
     fun cancionesElegidas() = elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
     fun alternar(clave: String) { elegidas = if (clave in elegidas) elegidas - clave else elegidas + clave }
@@ -262,7 +270,10 @@ fun VistaListas(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            EncabezadoConAtras(titulo, onAtras)
+            EncabezadoConAtras(titulo, onAtras) {
+                val importar = rememberImportarLista(porId, colecciones)
+                BotonBurbuja(R.drawable.ic_file_download, "Importar .m3u8 / .m3u", onClick = importar)
+            }
             LazyVerticalGrid(
                 state = estado,
                 columns = GridCells.Fixed(2),
@@ -275,6 +286,7 @@ fun VistaListas(
                     CuadroLista(
                         nombre = tituloDeLista(clave),
                         detalle = "Automática · ${pistas.size}",
+                        personalizada = personalizada(clave),
                         idPortada = pistas.firstOrNull()?.id,
                         icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
                         seleccionando = seleccionando,
@@ -289,6 +301,7 @@ fun VistaListas(
                     CuadroLista(
                         nombre = nombre,
                         detalle = "${ids.size} canciones",
+                        personalizada = personalizada(nombre),
                         idPortada = rememberPrimeraDeLista(nombre, ids, porId, colecciones.orden(nombre)),
                         icono = R.drawable.ic_playlist,
                         propia = rememberPortadaLista(nombre),
@@ -399,6 +412,7 @@ private fun rememberPrimeraDeLista(nombre: String, ids: List<Long>, porId: Map<L
 private fun CuadroLista(
     nombre: String,
     detalle: String,
+    personalizada: Boolean,
     idPortada: Long?,
     @DrawableRes icono: Int,
     onClick: () -> Unit,
@@ -435,7 +449,46 @@ private fun CuadroLista(
         Spacer(Modifier.height(6.dp))
         Text(nombre, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
         Text(detalle, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        EtiquetaLista(personalizada, Modifier.padding(top = 4.dp))
     }
+}
+
+// «Exportar como .m3u8»: Android pregunta dónde guardarla
+@Composable
+private fun rememberExportarLista(nombre: String): (List<Cancion>) -> Unit {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    var pendiente by remember { mutableStateOf<List<Cancion>>(emptyList()) }
+    // Con un tipo conocido, Android le agregaría otra extensión
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
+        val canciones = pendiente
+        if (uri != null) alcance.launch {
+            val bien = canciones.isNotEmpty() && withContext(Dispatchers.IO) { exportarLista(context, uri, canciones) }
+            Toast.makeText(context, if (bien) "«$nombre» exportada: ${canciones.size} canciones" else "No se pudo guardar la lista", Toast.LENGTH_LONG).show()
+        }
+    }
+    return { canciones -> pendiente = canciones; elegir.launch(archivoDeLista(nombre)) }
+}
+
+// «Importar .m3u8 / .m3u»: crea la lista con lo que haya en la biblioteca y dice cuántas no encontró
+@Composable
+private fun rememberImportarLista(porId: Map<Long, Cancion>, colecciones: Colecciones): () -> Unit {
+    val context = LocalContext.current
+    val alcance = rememberCoroutineScope()
+    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) alcance.launch {
+            val leida = withContext(Dispatchers.IO) { importarLista(context, uri, porId.values) }
+            val aviso = if (leida == null) "No se pudo leer el archivo" else {
+                val (archivo, union) = leida
+                val nombre = nombreDeListaLibre(archivo, colecciones.listas.keys)
+                if (union.ids.isNotEmpty()) { colecciones.crearLista(nombre); colecciones.fijarLista(nombre, union.ids) }
+                textoDeImportacion(nombre, union.ids.size, union.faltan)
+            }
+            Toast.makeText(context, aviso, Toast.LENGTH_LONG).show()
+        }
+    }
+    // Cada app de archivos llama distinto al tipo de un .m3u: con uno fijo, a veces no se podría elegir
+    return { elegir.launch(arrayOf("*/*")) }
 }
 
 // Una lista abierta se ve como un álbum
@@ -497,6 +550,7 @@ fun VistaDeLista(
             onPedirOrden = { eligiendoOrden = true },
             onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
             portadaPropia = propia,
+            onExportar = rememberExportarLista(tituloDeLista(clave)),
             // Las automáticas no se editan ni reciben canciones
             onEditar = if (automatica) null else ({ editando = true })
         )

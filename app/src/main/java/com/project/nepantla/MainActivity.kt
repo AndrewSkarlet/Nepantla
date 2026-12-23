@@ -1,5 +1,6 @@
 package com.project.nepantla
 
+import androidx.compose.runtime.LaunchedEffect
 import androidx.activity.SystemBarStyle
 import android.content.ComponentName
 import android.os.Bundle
@@ -98,19 +99,18 @@ class MainActivity : ComponentActivity() {
         },
         moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
         reproducirEnDesde = { lista, i, ms, playlist -> reproducir(lista, i, playlist, ms) },
-        cambiarRepeticion = {
-            controller?.let {
-                it.repeatMode = when (it.repeatMode) {
-                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                    else -> Player.REPEAT_MODE_OFF
-                }
-            }
+        // Media3 no conoce los seis: se le dice al reproductor, que vive en este mismo proceso
+        cambiarRepeticion = { modo ->
+            ReproductorNepantla.activo?.get()?.fijarModo(modo)
+            estado.repeticion = modo
         }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Antes de pintar nada: el tema elegido (día, noche, negro)
+        PreferenciasVisuales.iniciar(this)
         super.onCreate(savedInstanceState)
+        prepararVentana(this)
         RegistroErrores.instalar(this)
         AjustesAudio.iniciar(this)
         AjustesArtistas.iniciar(this)
@@ -121,13 +121,16 @@ class MainActivity : ComponentActivity() {
         Sonoridad.iniciar(this) // base de datos del análisis de ReplayGain
         MemoriaAdaptativo.iniciar(this) // preamp adaptativo del EQ recordado por canción
         PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
+        Depuracion.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         )
-        setContent {
+        EscalaAnimaciones.leerSistema(this)
+        setContent(composicionConEscala(window.decorView, lifecycle)) {
+            LaunchedEffect(PreferenciasVisuales.tema, PreferenciasVisuales.amoled) { prepararVentana(this@MainActivity) }
             NepantlaTheme {
                 NepantlaApp(estado, acciones)
             }
@@ -158,6 +161,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        EscalaAnimaciones.leerSistema(this)
+        VideosPortada.alAbrir(this)
         AnalizadorBiblioteca.alAbrir(this) // si se pidió y falta algo, sigue
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
@@ -216,11 +221,7 @@ class MainActivity : ComponentActivity() {
         val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         if (ids != estado.cola) estado.cola = ids
         estado.indiceCola = player.currentMediaItemIndex
-        estado.repeticion = when (player.repeatMode) {
-            Player.REPEAT_MODE_ALL -> 1
-            Player.REPEAT_MODE_ONE -> 2
-            else -> 0
-        }
+        estado.repeticion = ReproductorNepantla.activo?.get()?.modo ?: ModoRepeticion.deMedia3(player.repeatMode, estado.repeticion)
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)

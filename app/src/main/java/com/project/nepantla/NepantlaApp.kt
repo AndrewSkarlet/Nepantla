@@ -121,6 +121,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
 
     // Pestaña elegida: una sola fuente para la barra (y para una futura navegación lateral)
     var pestana by rememberSaveable { mutableStateOf(Pestana.INICIO) }
+    AtrasDeLaApp(pestana) { pestana = it }
     // Lo que se ve detrás del mini reproductor (se desenfoca en él)
     val estadoDesenfoque = rememberHazeState()
     // Temporizador "Fin de la canción": al pasar a otra canción, pausa
@@ -136,10 +137,13 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     LaunchedEffect(pestana) {
         if (pestana != Pestana.BIBLIOTECA) EstadoUI.seleccionActiva = false
     }
+    val telefonos by Telefonos.conexion.estado.collectAsState()
     // Alturas medidas (px) de la barra de pestañas y del mini reproductor
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+    // «Establecer EQ para esta canción», desde cualquier menú
+    var eqDeCancion by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
@@ -170,6 +174,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     val temaOscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
     val iconosClaros = when {
         reproductorAbierto && estado.titulo != null -> !EstadoUI.reproductorIconosOscuros
+        EstadoUI.estacionAbierta != null -> true // El color de la estación, siempre oscuro
         else -> EstadoUI.iconosClarosPedidos ?: temaOscuro // La pantalla actual puede pedir otros
     }
     if (!vista.isInEditMode) {
@@ -208,6 +213,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 repositorio.actualizar().join()
                 // Un archivo pudo cambiar de etiquetas: se vuelven a leer cuando se vean
                 ContenidoExplicito.olvidar()
+                VideosPortada.olvidar()
                 if (pedida) {
                     // La estrella se ve al menos un momento (el escaneo suele ser instantáneo)
                     val resto = 600 - (android.os.SystemClock.elapsedRealtime() - inicio)
@@ -245,6 +251,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
+                LocalOrigenes provides telefonos.origenes,
+                LocalEcualizarCancion provides remember { { c: Cancion -> eqDeCancion = c } },
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
                 LocalIrAlAlbum provides remember {
                     { album: String ->
@@ -286,7 +294,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // se esconden hacia abajo para dejarle lugar al panel de acciones
             // También con el reproductor principal abierto: queda tapado por completo y
             // así no se calcula el blur del vidrio (Haze) detrás de él
-            val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null)
+            val ocultarBarras = EstadoUI.seleccionActiva || (reproductorAbierto && estado.titulo != null) || EstadoUI.estacionAbierta != null
             AnimatedVisibility(
                 visible = !ocultarBarras,
                 enter = slideInVertically { it } + fadeIn(),
@@ -302,6 +310,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                         .onSizeChanged { altoMini = it.height },
                     onAbrir = { reproductorAbierto = true }
                 )
+            }
+
+            // Mientras se maneja otro teléfono (ConectarTelefonos.kt)
+            telefonos.controlando?.takeIf { !ocultarBarras }?.let { t ->
+                AvisoControlando(
+                    t.nombre,
+                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
+                        .padding(bottom = with(densidad) { (altoBarra + if (estado.titulo != null) altoMini else 0).toDp() } + 6.dp)
+                ) { Telefonos.conexion.dejarDeControlar() }
             }
 
             // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por
@@ -400,6 +417,22 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     )
                 }
             }
+            }
+
+            eqDeCancion?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { eqDeCancion = null } }
+
+            // ----- Reproductor de radio: sube igual que el principal -----
+            // La última se conserva para verla mientras baja
+            var estacion by remember { mutableStateOf(EstadoUI.estacionAbierta) }
+            LaunchedEffect(EstadoUI.estacionAbierta) { EstadoUI.estacionAbierta?.let { estacion = it } }
+            AnimatedVisibility(
+                visible = EstadoUI.estacionAbierta != null,
+                enter = slideInVertically(spring(dampingRatio = 1f, stiffness = Spring.StiffnessMediumLow)) { it },
+                exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
+            ) {
+                (EstadoUI.estacionAbierta ?: estacion)?.let { e ->
+                    PantallaReproductorRadio(e, onEstacion = { EstadoUI.estacionAbierta = it }, onCerrar = { EstadoUI.estacionAbierta = null })
+                }
             }
 
             // ----- Reproductor principal: sube desde abajo sobre toda la app -----

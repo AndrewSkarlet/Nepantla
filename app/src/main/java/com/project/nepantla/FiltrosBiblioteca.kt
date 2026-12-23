@@ -30,12 +30,14 @@ data class FiltrosAvanzados(
     val formatos: Set<String> = emptySet(),
     val frecuenciasHz: Set<Int> = emptySet(),
     // No filtra canciones: cambia lo que se mira (audiolibros en vez de música)
-    val soloAudiolibros: Boolean = false
+    val soloAudiolibros: Boolean = false,
+    // null: la de este teléfono y la compartida, mezcladas
+    val origen: FiltroOrigen? = null
 ) {
     val activo: Boolean get() = this != FiltrosAvanzados()
     val cantidadActivos: Int get() = listOf(
         tipos.isNotEmpty(), artistaId != null, generos.isNotEmpty(), anioDesde != null || anioHasta != null,
-        soloFavoritos, portada != FiltroPortada.TODAS, formatos.isNotEmpty(), frecuenciasHz.isNotEmpty(), soloAudiolibros
+        soloFavoritos, portada != FiltroPortada.TODAS, formatos.isNotEmpty(), frecuenciasHz.isNotEmpty(), soloAudiolibros, origen != null
     ).count { it }
     // Estos filtros necesitan leer los archivos
     val necesitaAnalisis: Boolean get() = portada != FiltroPortada.TODAS || formatos.isNotEmpty() || frecuenciasHz.isNotEmpty()
@@ -47,7 +49,8 @@ class ContextoFiltro(
     val perfiles: Map<Long, PerfilArchivo>,
     val esFavorito: (Long) -> Boolean,
     val tipoDeAlbum: Map<String, TipoAlbum>,           // clave de álbum → tipo (del álbum COMPLETO)
-    val cancionesDelArtista: Set<Long>? = null          // ids de las canciones del artista elegido
+    val cancionesDelArtista: Set<Long>? = null,         // ids de las canciones del artista elegido
+    val origenes: Map<Long, String> = emptyMap()        // las compartidas: id → teléfono (ConectarTelefonos.kt)
 )
 
 // Una recopilación: su Album Artist es «Various Artists» (o similar), o no tiene y hay varios intérpretes
@@ -84,6 +87,7 @@ fun contarGeneros(extras: Collection<ExtrasCancion>): List<Pair<String, Int>> {
 }
 
 fun FiltrosAvanzados.coincide(c: Cancion, ctx: ContextoFiltro): Boolean {
+    if (!coincideOrigen(origen, c.id in ctx.origenes)) return false
     if (tipos.isNotEmpty() && ctx.tipoDeAlbum[c.identidadAlbum] !in tipos) return false
     if (artistaId != null && ctx.cancionesDelArtista?.contains(c.id) != true) return false
     if (soloFavoritos && !ctx.esFavorito(c.id)) return false

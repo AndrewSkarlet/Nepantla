@@ -323,12 +323,15 @@ fun PantallaBiblioteca(
     LaunchedEffect(todasLasPistas) { extras = leerExtras(context, todasLasPistas.map { it.id }) }
     // Formato, frecuencia y portada: lo que Core ya leyó de los archivos (sigue llegando mientras lee)
     val versionAnalisis = AnalisisArchivos.version
-    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId) {
+    val origenes = LocalOrigenes.current
+    val contextoFiltro = remember(extras, versionAnalisis, colecciones.favoritos, albumesBase, artistasBase, filtros.artistaId, origenes) {
         ContextoFiltro(
             extras, AnalisisArchivos.perfiles(), { colecciones.esFavorito(it) }, tiposDeAlbumes(albumesBase),
-            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }
+            filtros.artistaId?.let { id -> artistasBase.porId[id]?.canciones?.map { it.id }?.toSet() }, origenes
         )
     }
+    // Del álbum completo: un filtro que esconde pistas no lo vuelve single
+    val marcasAlbumes = remember(albumesBase) { marcasDeAlbumes(albumesBase) }
     val cancionesFiltradas = remember(cancionesBase, filtros, contextoFiltro) { filtrarCanciones(cancionesBase, filtros, contextoFiltro) }
     val albumesFiltrados = remember(albumesBase, filtros, contextoFiltro) { filtrarAlbumes(albumesBase, filtros, contextoFiltro) }
     val artistasFiltrados = remember(artistas, filtros, cancionesFiltradas, albumesFiltrados) {
@@ -463,7 +466,11 @@ fun PantallaBiblioteca(
     val espacioInferior = if (seleccion.activa) with(densidad) { altoPanel.toDp() } + 12.dp else EspacioFinal
 
     Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-    CompositionLocalProvider(LocalEspacioInferior provides espacioInferior) {
+    CompositionLocalProvider(
+        LocalEspacioInferior provides espacioInferior,
+        // Desde aquí el álbum se apila: «Atrás» regresa a donde estabas
+        LocalIrAlAlbum provides { album -> abrirVista(PREFIJO_ALBUM + album) }
+    ) {
     // Transición suave al entrar o salir de Favoritos / Listas
     AnimatedContent(
         targetState = subVista,
@@ -584,6 +591,7 @@ fun PantallaBiblioteca(
                 artistasBusqueda = artistasBusqueda,
                 cancionesVisibles = cancionesVisibles,
                 albumesVisibles = albumesVisibles,
+                marcasAlbumes = marcasAlbumes,
                 artistasVisibles = artistasVisibles,
                 orden = PreferenciasBiblioteca.orden(seccion),
                 filtrosActivos = filtros.activo || !PreferenciasBiblioteca.orden(seccion).esPredeterminado,
@@ -691,6 +699,8 @@ fun PantallaBiblioteca(
                 seleccion.salir()
             },
             onEliminar = { eliminar(cancionesSeleccionadas()) },
+            onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::cancionesSeleccionadas) { abrirVista(PREFIJO_ALBUM + it) },
+            onEcualizar = ecualizarLaSeleccion(seleccion, ::cancionesSeleccionadas, sonAlbumes),
             audiolibro = accionAudiolibro(context, sonAudiolibros, ::cancionesSeleccionadas) { seleccion.salir() }
         )
     }
@@ -740,6 +750,7 @@ fun VistaPrincipalBiblioteca(
     // Lo que se ve en cada sección: ya filtrado y ordenado
     cancionesVisibles: List<Cancion>,
     albumesVisibles: List<GrupoAlbum>,
+    marcasAlbumes: Map<String, MarcasAlbum>,
     artistasVisibles: List<Artista>,
     orden: OrdenBiblioteca,
     filtrosActivos: Boolean,
@@ -767,6 +778,8 @@ fun VistaPrincipalBiblioteca(
     estadoPlegado: MutableFloatState,
     seleccion: SeleccionBiblioteca
 ) {
+    // La fila que sale de Canciones sigue en el orden de Canciones (modos Continua y Bucle)
+    val accionesCanciones = remember(acciones) { acciones.desdePlaylist(ORIGEN_CANCIONES) }
     // Cuánto del encabezado está escondido: 0 = completo, -alto = escondido
     val alturaEncabezadoState = remember { mutableIntStateOf(0) }
     var alturaEncabezado by alturaEncabezadoState
@@ -868,12 +881,12 @@ fun VistaPrincipalBiblioteca(
                         ) { (s, cuadricula) ->
                             when (s) {
                                 SeccionBiblioteca.ALBUMES ->
-                                    if (cuadricula) CuadriculaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion, columnas = columnas)
-                                    else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion)
+                                    if (cuadricula) CuadriculaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.gridAlbumes, seleccion, columnas = columnas, marcas = marcasAlbumes)
+                                    else ListaAlbumes(albumesVisibles, acciones, onAbrirAlbum, estadosListas.listaAlbumes, seleccion, marcasAlbumes)
 
                                 SeccionBiblioteca.CANCIONES ->
-                                    if (cuadricula) CuadriculaCanciones(cancionesVisibles, acciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)
-                                    else ListaCanciones(cancionesVisibles, acciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
+                                    if (cuadricula) CuadriculaCanciones(cancionesVisibles, accionesCanciones, onMantener, estadosListas.gridCanciones, seleccion, columnas = columnas)
+                                    else ListaCanciones(cancionesVisibles, accionesCanciones, colecciones, onMantener, estadosListas.listaCanciones, seleccion)
 
                                 SeccionBiblioteca.ARTISTAS ->
                                     if (cuadricula) CuadriculaArtistas(artistasVisibles, estadosListas.gridArtistas, columnas, onAbrirArtista)
@@ -999,7 +1012,7 @@ fun VistaPrincipalBiblioteca(
                             ),
                             derecha = MitadPildora(
                                 R.drawable.ic_shuffle, "Reproducción mixta",
-                                onClick = { acciones.mezclar(cancionesVisibles) }
+                                onClick = { accionesCanciones.mezclar(cancionesVisibles) }
                             ),
                             anchoMitad = 44.dp,
                             flotante = true

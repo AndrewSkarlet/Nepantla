@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Acerca de</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+<sc-if value="{{ main }}" hint-placeholder-val="{{ true }}">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+</sc-if>
+<sc-if value="{{ sub }}" hint-placeholder-val="{{ false }}">
+    <button onClick="{{ closeAbout }}" aria-label="Volver" style="border: 0; width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></button>
+</sc-if>
+    <h1 style="margin: 0; font-size: 28px">Acerca de</h1>
+  </div>
+  <sc-if value="{{ main }}" hint-placeholder-val="{{ true }}">
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 16px; padding-top: 14px; padding-bottom: 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <sc-for list="{{ sections }}" as="s" hint-placeholder-count="3">
+      <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 2px">
+        <h2 style="margin: 0 0 6px 8px; font-size: 15px; color: #ffb951">{{ s.title }}</h2>
+        <sc-for list="{{ s.items }}" as="i" hint-placeholder-count="2">
+          <div style="background: #2b241c; border-radius: {{ i.radius }}; overflow: hidden">
+            <sc-if value="{{ i.isSw }}" hint-placeholder-val="{{ false }}">
+              <button role="switch" aria-checked="{{ i.on }}" onClick="{{ i.act }}" style="width: 100%; min-height: 64px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; color: #f0e0cf">
+                <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span></span>
+                <span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ i.track }}"><span style="position: absolute; top: 3px; left: {{ i.knob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span>
+              </button>
+            </sc-if>
+            <sc-if value="{{ i.isSl }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 12px 16px 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><b style="font-size: 15px">{{ i.name }}</b><b style="font-size: 15px; color: #ffb951">{{ i.shown }}</b></div><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span>
+              <input type="range" aria-label="{{ i.name }}" min="{{ i.min }}" max="{{ i.max }}" step="{{ i.step }}" value="{{ i.val }}" onInput="{{ i.act }}" onChange="{{ i.act }}"></div>
+            </sc-if>
+            <sc-if value="{{ i.isCh }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 8px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span>
+                <div style="display: flex; gap: 2px"><sc-for list="{{ i.opts }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; min-height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ i.isBtn }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ i.act }}" style="width: 100%; min-height: 56px; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; background: transparent; color: #ffb951"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span></button>
+            </sc-if>
+            <sc-if value="{{ i.isRow }}" hint-placeholder-val="{{ false }}">
+              <div onClick="{{ i.tap }}" style="min-height: 48px; box-sizing: border-box; padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px"><span style="display: flex; flex-direction: column; gap: 2px"><b style="font-size: 14px">{{ i.name }}</b><sc-if value="{{ i.note }}" hint-placeholder-val="{{ false }}"><span style="font-size: 12px; color: #d5c4b0">{{ i.note }}</span></sc-if></span><span style="flex-shrink: 0; font-size: 12px; color: #d5c4b0">{{ i.help }}</span></div>
+            </sc-if>
+            <sc-if value="{{ i.isCreator }}" hint-placeholder-val="{{ false }}">
+              <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 6px 16px 16px">
+                <button onClick="{{ openAbout }}" style="width: 100%; min-height: 64px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: transparent; color: #f0e0cf"><b style="font-size: 20px">{{ i.name }}</b><span style="font-size: 13px; color: #ffb951">{{ i.help }} &#8250;</span></button>
+                <a href="https://github.com/AndrewSkarlet" target="_blank" rel="noopener" aria-label="GitHub de Andrew Skarlet" style="width: 56px; height: 56px; border-radius: 28px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5"></path></svg></a>
+                <span style="font-size: 12px; color: #d5c4b0">GitHub</span>
+              </div>
+            </sc-if>
+            <sc-if value="{{ i.isInfo }}" hint-placeholder-val="{{ true }}">
+              <div style="min-height: 56px; box-sizing: border-box; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; line-height: 1.45; color: #d5c4b0">{{ i.help }}</span></div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+    <div style="flex-shrink: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 8px 8px; text-align: center">
+      <svg width="220" height="110" viewBox="-1 -3 22 11" shape-rendering="crispEdges" role="img" aria-label="Ajolote con sombrero y banderita de México"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path><g transform="translate(0 1)"><path d="M5-3h4v2h-4z" fill="#d9a441"></path><path d="M5-1.6h4v.6h-4z" fill="#8a4b2a"></path><path d="M1-1h12v1h-12zM0-2h1v1h-1zM13-2h1v1h-1z" fill="#f2c35b"></path></g><path d="M15-1h.6v9h-.6z" fill="#b98550"></path><path d="M15.6-1h1.8v4h-1.8z" fill="#0b7a4b"></path><path d="M17.4-1h1.8v4h-1.8z" fill="#f5f1e8"></path><path d="M19.2-1h1.8v4h-1.8z" fill="#c8313a"></path><path d="M14 4h1.6v1h-1.6z" fill="#ed93b0"></path></svg>
+      <b style="font-size: 26px; color: #ffb951">Nepantla</b>
+      <span style="font-size: 15px; color: #d5c4b0">Una app de México para el mundo.</span>
+    </div>
+  </div>
+  </sc-if>
+  <sc-if value="{{ about }}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="background: #2b241c; border-radius: 24px; padding: 20px; font-size: 15px; line-height: 1.6">
+      <h2 style="margin: 0 0 14px; font-size: 20px; color: #ffb951">Sobre el desarrollo de Nepantla</h2>
+      <p style="margin: 0 0 14px">Nepantla es un proyecto de desarrollo independiente, concebido y dirigido desde México.</p>
+      <p style="margin: 0 0 14px">Durante su desarrollo hemos utilizado herramientas de inteligencia artificial como apoyo en tareas de programación, análisis, depuración e investigación técnica. La que más colaboró fue Claude Code, de Anthropic.</p>
+      <p style="margin: 0 0 14px">Creemos que la inteligencia artificial es una herramienta de ingeniería, no un sustituto del criterio, la responsabilidad ni las decisiones de quienes desarrollan un producto.</p>
+      <p style="margin: 0 0 14px">La arquitectura, la dirección técnica, los objetivos, las decisiones de implementación y la validación del proyecto están bajo la responsabilidad de su desarrollador principal.</p>
+      <p style="margin: 0 0 14px">No buscamos ocultar las herramientas que utilizamos. Preferimos que nuestro trabajo sea evaluado por lo que construimos, la calidad de su implementación y la experiencia que ofrecemos.</p>
+      <div style="display: flex; justify-content: center; margin: 22px 0 10px"><svg width="152" height="96" viewBox="0 -4 19 12" shape-rendering="crispEdges" role="img" aria-label="Ajolote con un corazón"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path><path d="M14-4h1v1h-1zM16-4h1v1h-1zM13-3h5v1h-5zM14-2h3v1h-3zM15-1h1v1h-1z" fill="#ff6b7a"></path></svg></div>
+      <p style="margin: 0; text-align: center; font-size: 12px; color: #d5c4b0">Nepantla no está afiliada ni respaldada por Anthropic.</p>
+    </div>
+  </div>
+  </sc-if>
+  <sc-if value="{{ news }}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="background: #2b241c; border-radius: 24px; padding: 20px; font-size: 15px; line-height: 1.6">
+      <h2 style="margin: 0 0 14px; font-size: 20px; color: #ffb951">Novedades</h2>
+      <p style="margin: 0 0 14px"><b>Motor 0.26.0</b></p>
+      <p style="margin: 0 0 14px">Recuerda el formato de salida de cada dispositivo.</p>
+      <p style="margin: 0 0 14px"><b>También nuevo</b></p>
+      <p style="margin: 0 0 14px">Mezcla entre canciones (crossfade) y control de velocidad y tono.</p>
+      <p style="margin: 0 0 14px">Correcciones de fallas en la reproducción.</p>
+      <p style="margin: 0; font-size: 12px; color: #d5c4b0">Texto de muestra: revísalo antes de publicar.</p>
+    </div>
+  </div>
+  </sc-if>
+  <sc-if value="{{ report }}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="background: #2b241c; border-radius: 24px; padding: 20px; font-size: 15px; line-height: 1.6">
+      <h2 style="margin: 0 0 14px; font-size: 20px; color: #ffb951">Reportar un problema</h2>
+      <p style="margin: 0 0 14px">Dinos qué estabas haciendo y qué pasó. Si puedes, agrega una captura.</p>
+      <button onClick="{{ copy }}" style="width: 100%; min-height: 52px; margin-bottom: 14px; border-radius: 26px; background: #ffb951; color: #3f2800; font-size: 15px; font-weight: 700">{{ copyLabel }}</button>
+      <p style="margin: 0; font-size: 12px; color: #d5c4b0">Pega esos datos en tu reporte. Falta definir el correo o la página donde se envía.</p>
+    </div>
+  </div>
+  </sc-if>
+  <sc-if value="{{ privacy }}" hint-placeholder-val="{{ false }}">
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="background: #2b241c; border-radius: 24px; padding: 20px; font-size: 15px; line-height: 1.6">
+      <h2 style="margin: 0 0 14px; font-size: 20px; color: #ffb951">Política de privacidad</h2>
+      <p style="margin: 0 0 14px">Nepantla lee los archivos de música de tu teléfono para mostrarlos y reproducirlos.</p>
+      <p style="margin: 0 0 14px">Tu biblioteca, tus ajustes y tus estadísticas se guardan en tu teléfono.</p>
+      <p style="margin: 0 0 14px">Nepantla no vende tus datos ni muestra anuncios.</p>
+      <p style="margin: 0; font-size: 12px; color: #d5c4b0">Borrador: confirma que esto describe tu app antes de publicarlo.</p>
+    </div>
+  </div>
+  </sc-if>
+  <sc-if value="{{ unlocked }}" hint-placeholder-val="{{ false }}">
+    <a href="Monitor.dc.html" style="position: absolute; left: 16px; right: 16px; bottom: 20px; min-height: 52px; border-radius: 26px; background: #ffb951; color: #3f2800; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700">Abrir monitor del motor &#8250;</a>
+  </sc-if>
+  <sc-if value="{{ errorOpen }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.65); display: flex; align-items: center; justify-content: center; padding: 28px">
+      <div role="dialog" aria-label="Último error registrado" style="width: 100%; box-sizing: border-box; background: #3b3329; border-radius: 32px; padding: 24px; display: flex; flex-direction: column; gap: 12px; text-align: center">
+        <h2 style="margin: 0; font-size: 20px">Último error registrado</h2>
+        <p style="margin: 0; font-size: 15px; color: #d5c4b0">Ninguno</p>
+        <div style="display: flex; gap: 8px"><button onClick="{{ errorClear }}" style="flex: 1; min-height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Limpiar</button><button onClick="{{ errorCopy }}" style="flex: 1; min-height: 48px; border-radius: 24px; background: #ffb951; color: #3f2800; font-size: 14px; font-weight: 700">{{ errorCopyLabel }}</button></div>
+        <button onClick="{{ errorClose }}" style="min-height: 44px; background: transparent; color: #ffb951; font-size: 14px; font-weight: 700">Cerrar</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const DATA = [["Versiones", [{"k": "row", "name": "App", "help": "1.2.0 Alpha"}, {"k": "row", "name": "Motor", "help": "0.26.0"}, {"k": "row", "name": "Interfaz", "help": "1.0.0"}, {"k": "row", "name": "Symphonia-Nepantla", "help": "0.6.1+nepantla.1"}]], ["Novedades", [{"k": "btn", "name": "Qué cambió en esta versión", "help": "Lo nuevo y lo corregido", "go": "news"}]], ["Creador y desarrollador principal", [{"k": "creator", "name": "Andrew Skarlet", "help": "Sobre el desarrollo de Nepantla"}]], ["Ayuda y privacidad", [{"k": "btn", "name": "Reportar un problema", "help": "Cuéntanos qué falló", "go": "report"}, {"k": "btn", "name": "Último error registrado", "help": "Ninguno", "go": "error"}, {"k": "btn", "name": "Política de privacidad", "help": "Qué pasa con tus datos", "go": "privacy"}]], ["Código y licencias", [{"k": "btn", "name": "Código fuente", "help": "Dónde descargar el código de las librerías"}, {"k": "btn", "name": "Ver licencias", "help": "Textos completos y autores"}]], ["Créditos · Interfaz", [{"k": "row", "name": "Kotlin y Jetpack Compose", "help": "Apache 2.0"}, {"k": "row", "name": "AndroidX", "help": "Apache 2.0"}, {"k": "row", "name": "Media3 Session", "help": "Apache 2.0"}, {"k": "row", "name": "Material Components", "help": "Apache 2.0"}, {"k": "row", "name": "Haze, de Chris Banes", "help": "Apache 2.0"}]], ["Créditos · Motor", [{"k": "row", "name": "Rust", "help": "MIT / Apache 2.0"}, {"k": "row", "name": "Symphonia-Nepantla", "help": "MPL 2.0", "note": "Versión de Symphonia con parches de Nepantla"}, {"k": "row", "name": "libopus", "help": "BSD"}, {"k": "row", "name": "WavPack", "help": "BSD"}, {"k": "row", "name": "ape-decoder", "help": "MIT / Apache 2.0"}, {"k": "row", "name": "libsoxr", "help": "LGPL 2.1"}, {"k": "row", "name": "Rubato y audioadapter", "help": "MIT / Apache 2.0"}, {"k": "row", "name": "ebur128", "help": "MIT"}, {"k": "row", "name": "Signalsmith Stretch", "help": "MIT"}, {"k": "row", "name": "jni, serde y otras piezas", "help": "MIT / Apache 2.0"}]]];
+class Component extends DCLogic {
+  state = { v: {}, scanning: false, page: null, copied: false, errorOpen: false, errorCopied: false, cleared: false, taps: 0 };
+  renderVals() {
+    const set = (k, x) => this.setState({ v: { ...this.state.v, [k]: x } });
+    return {
+      about: this.state.page === 'about', news: this.state.page === 'news', report: this.state.page === 'report', privacy: this.state.page === 'privacy', main: !this.state.page, sub: !!this.state.page,
+      copyLabel: this.state.copied ? 'Datos copiados' : 'Copiar datos del equipo',
+      copy: () => { try { navigator.clipboard.writeText('Nepantla 1.2.0 Alpha · Motor 0.26.0 · Interfaz 1.0.0 · Android (modelo del teléfono)').catch(() => {}); } catch (e) {} this.setState({ copied: true }); },
+      errorOpen: this.state.errorOpen, errorCopyLabel: this.state.errorCopied ? 'Copiado' : 'Copiar',
+      errorCopy: () => { try { navigator.clipboard.writeText('Último error: ninguno').catch(() => {}); } catch (e) {} this.setState({ errorCopied: true }); },
+      errorClear: () => this.setState({ cleared: true, errorOpen: false }), errorClose: () => this.setState({ errorOpen: false }),
+      unlocked: this.state.taps >= 7,
+      openAbout: () => this.setState({ page: 'about' }), closeAbout: () => this.setState({ page: null, copied: false }),
+      scanning: this.state.scanning, scanClass: this.state.scanning ? 'box' : '',
+      scanText: this.state.scanning ? 'Acomodando tus discos…' : '930 archivos en tu biblioteca',
+      scanLabel: this.state.scanning ? 'Detener' : 'Volver a buscar',
+      scan: () => this.setState({ scanning: !this.state.scanning }),
+      sections: DATA.map(([title, items], a) => ({ title, items: items.map((it, b) => {
+        const key = a + '-' + b, last = b === items.length - 1;
+        const cur = this.state.v[key] !== undefined ? this.state.v[key] : (it.k === 'sw' ? it.on : it.k === 'sl' ? it.val : it.sel);
+        const out = { name: it.name, help: it.help, isSw: it.k === 'sw', isSl: it.k === 'sl', isCh: it.k === 'ch', isBtn: it.k === 'btn', isInfo: it.k === 'info', isCreator: it.k === 'creator', isRow: it.k === 'row', note: it.note || '',
+          radius: (b === 0 ? '24px 24px ' : '8px 8px ') + (last ? '24px 24px' : '8px 8px') };
+        if (it.k === 'btn') out.act = () => { if (it.go === 'error') this.setState({ errorOpen: true, errorCopied: false }); else if (it.go) this.setState({ page: it.go }); };
+        if (it.go === 'error') out.help = this.state.cleared ? 'Ninguno' : out.help;
+        out.tap = () => { if (title === 'Versiones' && it.name === 'Motor') this.setState({ taps: this.state.taps + 1 }); };
+        if (it.k === 'sw') Object.assign(out, { on: cur, track: cur ? '#ffb951' : '#52422a', knob: cur ? '25px' : '3px', act: () => set(key, !cur) });
+        if (it.k === 'sl') Object.assign(out, { min: it.min, max: it.max, step: it.step, val: cur, shown: cur + it.unit, act: (e) => set(key, Number(e.target.value)) });
+        if (it.k === 'ch') out.opts = it.opts.map((label, n) => ({ label, sel: cur === n, bg: cur === n ? '#ffb951' : '#3b3329', fg: cur === n ? '#3f2800' : '#f0e0cf', radius: cur === n ? '22px' : '8px', pick: () => set(key, n) }));
+        return out;
+      }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

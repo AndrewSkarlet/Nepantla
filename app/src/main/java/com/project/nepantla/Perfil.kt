@@ -1,5 +1,10 @@
 package com.project.nepantla
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.content.Context
 import android.graphics.Bitmap
@@ -131,132 +136,88 @@ fun AvatarPerfil(tamano: Dp, modifier: Modifier = Modifier, onClick: (() -> Unit
     }
 }
 
+// Desde Ajustes y desde el saludo de Inicio (Interfaz 1.2.0 #17)
 @Composable
 fun PantallaPerfil(
     canciones: List<Cancion>,
     colecciones: Colecciones,
     onAtras: () -> Unit
 ) {
-    val context = LocalContext.current
-    val foco = LocalFocusManager.current
     AtrasEnPestana(onBack = onAtras)
-    // Guardable: lo escrito y aún no confirmado sigue ahí al volver a la pestaña
-    var nombre by rememberSaveable { mutableStateOf(PerfilUsuario.nombre) }
-    var guardandoFoto by remember { mutableStateOf<Uri?>(null) }
-    val elegirFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        guardandoFoto = uri
-    }
-    LaunchedEffect(guardandoFoto) {
-        guardandoFoto?.let {
-            if (!PerfilUsuario.guardarFoto(context, it)) {
-                Toast.makeText(context, "No se pudo usar esa imagen", Toast.LENGTH_SHORT).show()
-            }
-            guardandoFoto = null
-        }
-    }
-    // Artistas con la misma agrupación que la biblioteca (una variante de mayúsculas no cuenta doble)
-    val contextoPerfil = LocalContext.current
-    val almacenMbPerfil = remember { EnriquecimientoArtistas.almacen(contextoPerfil) }
-    val versionMbPerfil by almacenMbPerfil.version.collectAsState()
-    val firmaMbPerfil = remember(versionMbPerfil) { EnriquecimientoArtistas.firma(contextoPerfil) }
-    val artistasDeLaBiblioteca = remember(canciones, firmaMbPerfil) {
-        EnriquecimientoArtistas.agrupar(contextoPerfil, canciones, agruparAlbumes(canciones)).artistas.size
-    }
-    val estadisticas = remember(canciones, artistasDeLaBiblioteca, colecciones.listas.size) {
-        listOf(
-            "Canciones" to canciones.size,
-            "Álbumes" to canciones.map { it.identidadAlbum }.distinct().size,
-            "Artistas" to artistasDeLaBiblioteca,
-            "Favoritas" to canciones.count { colecciones.esFavorito(it.id) },
-            "Listas" to colecciones.listas.size
-        )
-    }
+    var editando by rememberSaveable { mutableStateOf(false) }
+    var periodo by rememberSaveable { mutableIntStateOf(0) }
+    val albumes = remember(canciones) { canciones.map { it.identidadAlbum }.distinct().size }
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, bottom = EspacioFinal)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(top = 24.dp, bottom = EspacioFinal),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         // Encabezado igual al de las páginas de Ajustes
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.statusBarsPadding().padding(top = 24.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
             Spacer(Modifier.width(14.dp))
             Text("Perfil", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         }
-        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            AvatarPerfil(76.dp, onClick = { editando = true })
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(PerfilUsuario.nombre, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    "${contar(canciones.size, "canción", "canciones")} · ${contar(albumes, "álbum", "álbumes")}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            FilledTonalButton({ editando = true }) { Text("Editar", fontWeight = FontWeight.Bold) }
+        }
+        ResumenDeEscucha(canciones, periodo) { periodo = it }
+        MisDispositivos()
+        LoMasEscuchado(canciones, periodo)
+        TuBiblioteca(canciones, albumes, colecciones)
+    }
+    if (editando) HojaEditarPerfil { editando = false }
+}
 
-        // Foto + botones
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            AvatarPerfil(140.dp, onClick = { elegirFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
+// Nombre y foto
+@Composable
+private fun HojaEditarPerfil(onCerrar: () -> Unit) {
+    val context = LocalContext.current
+    var nombre by rememberSaveable { mutableStateOf(PerfilUsuario.nombre) }
+    var guardandoFoto by remember { mutableStateOf<Uri?>(null) }
+    val elegirFoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> guardandoFoto = uri }
+    fun abrirFotos() = elegirFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+    LaunchedEffect(guardandoFoto) {
+        guardandoFoto?.let {
+            if (!PerfilUsuario.guardarFoto(context, it)) Toast.makeText(context, "No se pudo usar esa imagen", Toast.LENGTH_SHORT).show()
+            guardandoFoto = null
+        }
+    }
+    fun guardar() { PerfilUsuario.cambiarNombre(context, nombre); onCerrar() }
+    Solapa(onCerrar, completa = true) {
+        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.fillMaxWidth()) { TituloHoja("Editar perfil") }
+            AvatarPerfil(140.dp, onClick = ::abrirFotos)
             Spacer(Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(onClick = { elegirFoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) {
+                FilledTonalButton(onClick = ::abrirFotos) {
                     Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Cambiar foto")
                 }
                 val hayFoto = remember(PerfilUsuario.versionFoto) { PerfilUsuario.archivoFoto(context).exists() }
-                if (hayFoto) {
-                    FilledTonalButton(onClick = { PerfilUsuario.quitarFoto(context) }) {
-                        Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Quitar")
-                    }
+                if (hayFoto) FilledTonalButton(onClick = { PerfilUsuario.quitarFoto(context) }) {
+                    Icon(painterResource(R.drawable.ic_close), null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Quitar")
                 }
             }
-        }
-
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = nombre,
-            onValueChange = { nombre = it.take(30) },
-            label = { Text("Nombre") },
-            singleLine = true,
-            shape = CircleShape,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                PerfilUsuario.cambiarNombre(context, nombre)
-                foco.clearFocus()
-            }),
-            trailingIcon = {
-                if (nombre.trim() != PerfilUsuario.nombre) {
-                    FilledIconButton(
-                        onClick = {
-                            PerfilUsuario.cambiarNombre(context, nombre)
-                            foco.clearFocus()
-                        },
-                        modifier = Modifier.padding(end = 6.dp)
-                    ) { Icon(painterResource(R.drawable.ic_check), "Guardar nombre") }
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(24.dp))
-        ResumenDeEscucha(canciones)
-
-        Spacer(Modifier.height(24.dp))
-        Text(
-            "Tu biblioteca",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            estadisticas.forEachIndexed { i, (etiqueta, valor) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(formaEnGrupo(i, estadisticas.size))
-                        .background(colorTarjeta())
-                        .padding(horizontal = 20.dp, vertical = 16.dp)
-                ) {
-                    Text(etiqueta, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    Text("$valor", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                }
-            }
+            Spacer(Modifier.height(20.dp))
+            OutlinedTextField(
+                value = nombre, onValueChange = { nombre = it.take(30) }, label = { Text("Nombre") }, singleLine = true, shape = CircleShape,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { guardar() }), modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(16.dp))
+            BotonGrande("Guardar") { guardar() }
         }
     }
 }
@@ -264,81 +225,156 @@ fun PantallaPerfil(
 // ---------- Resumen de escucha (como el «rewind» de fin de mes) ----------
 
 @Composable
-private fun ResumenDeEscucha(canciones: List<Cancion>) {
+private fun rememberEscuchas(periodo: Int): Map<Long, Escucha> {
     val context = LocalContext.current
-    var periodo by rememberSaveable { mutableIntStateOf(0) }
-    val datos = remember(periodo) {
+    return remember(periodo) {
         when (periodo) {
             0 -> Historial.delMes(context, Historial.mes())
             1 -> Historial.delMes(context, Historial.mes(1))
             else -> Historial.total(context)
         }
     }
-    val porId = remember(canciones) { canciones.associateBy { it.id } }
-    val oidas = datos.entries.mapNotNull { (id, e) -> porId[id]?.let { it to e } }
-        .sortedWith(compareByDescending<Pair<Cancion, Escucha>> { it.second.veces }.thenByDescending { it.second.segundos })
-    val minutos = datos.values.sumOf { it.segundos } / 60
-    val reproducciones = datos.values.sumOf { it.veces }
-    fun veces(n: Int) = if (n == 1) "1 vez" else "$n veces"
-    val artistas = oidas.groupBy { it.first.artista }.map { (nombre, l) -> nombre to l.sumOf { it.second.veces } }
-        .sortedByDescending { it.second }.take(5)
-    val album = oidas.groupBy { it.first.identidadAlbum }.values.maxByOrNull { l -> l.sumOf { it.second.veces } }
-
-    Text(
-        "Tu resumen",
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
-    )
-    GrupoConectado(listOf("Este mes", "Mes pasado", "Todo"), periodo, { periodo = it }, Modifier.padding(bottom = 10.dp))
-    if (datos.isEmpty()) {
-        Text(
-            "Aún no hay escuchas en este periodo. Se cuentan desde esta versión de la app.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-        )
-        return
-    }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("$minutos" to "minutos", "$reproducciones" to "reproducciones", "${oidas.size}" to "canciones").forEach { (cifra, rotulo) ->
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
-                    .background(MaterialTheme.colorScheme.primaryContainer).padding(vertical = 16.dp)
-            ) {
-                val color = MaterialTheme.colorScheme.onPrimaryContainer
-                Text(cifra, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = color, maxLines = 1)
-                Text(rotulo, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
-            }
-        }
-    }
-    GrupoResumen("Tus canciones", oidas.take(5).map { it.first.titulo to veces(it.second.veces) })
-    GrupoResumen("Tus artistas", artistas.map { it.first to veces(it.second) })
-    album?.let { l -> GrupoResumen("Tu álbum", listOf(l.first().first.album to veces(l.sumOf { it.second.veces }))) }
 }
 
 @Composable
-private fun GrupoResumen(titulo: String, filas: List<Pair<String, String>>) {
-    if (filas.isEmpty()) return
-    Text(
-        titulo,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp)
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        filas.forEachIndexed { i, (nombre, dato) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().clip(formaEnGrupo(i, filas.size)).background(colorTarjeta())
-                    .padding(horizontal = 20.dp, vertical = 14.dp)
+private fun Tarjeta(contenido: @Composable ColumnScope.() -> Unit) = Column(
+    verticalArrangement = Arrangement.spacedBy(12.dp),
+    modifier = Modifier.padding(horizontal = 16.dp, vertical = MARGEN_DE_BLOQUE).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(colorTarjeta()).padding(16.dp), content = contenido
+)
+
+@Composable
+private fun ResumenDeEscucha(canciones: List<Cancion>, periodo: Int, onPeriodo: (Int) -> Unit) {
+    val datos = rememberEscuchas(periodo)
+    val oidas = remember(datos, canciones) { canciones.count { it.id in datos } }
+    Tarjeta {
+        GrupoConectado(listOf("Este mes", "Mes pasado", "Todo"), periodo, onPeriodo, fondoSinElegir = colorSobreTarjeta())
+        if (datos.isEmpty()) Text(
+            "Aún no hay escuchas en este periodo.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 6.dp)
+        ) else Row(Modifier.fillMaxWidth()) {
+            listOf("${datos.values.sumOf { it.segundos } / 60}" to "minutos", "${datos.values.sumOf { it.veces }}" to "reproducciones", "$oidas" to "canciones")
+                .forEach { (cifra, rotulo) ->
+                    Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(cifra, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                        Text(rotulo, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                    }
+                }
+        }
+    }
+}
+
+@Composable
+private fun MisDispositivos() {
+    val context = LocalContext.current
+    var ayuda by remember { mutableStateOf(false) }
+    var abierto by remember { mutableStateOf<String?>(null) }
+    // Se vuelve a mirar mientras se ve: se puede conectar otro
+    val dispositivos by produceState(emptyList<DispositivoAudio>()) {
+        while (true) {
+            value = withContext(Dispatchers.IO) {
+                val d = PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.takeIf { it.tipoDispositivo != null }
+                val nombre = d?.let { DetectorSalida.nombreMostrado(it) }
+                misDispositivos(PerfilesSalida.todas(context), claveSalida(d?.tipoDispositivo, nombre), d?.let { nombreDeSalida(it.tipoDispositivo, nombre) })
+            }
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 8.dp)) {
+        Text("Mis dispositivos", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+        TextButton({ ayuda = !ayuda }) { Text(if (ayuda) "Cerrar" else "+ Agregar", fontWeight = FontWeight.Bold) }
+    }
+    AnimatedVisibility(ayuda || dispositivos.isEmpty()) {
+        Tarjeta { Text("Conecta tus audífonos, bocina o DAC, pon una canción y aparecerá aquí.", style = MaterialTheme.typography.bodyMedium) }
+    }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        dispositivos.forEachIndexed { i, d ->
+            Column(
+                Modifier.fillMaxWidth().clip(formaEnGrupo(i, dispositivos.size, interior = 8.dp)).background(colorTarjeta())
+                    .clickable { abierto = if (abierto == d.clave) null else d.clave }.padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
-                Text("${i + 1}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(28.dp))
-                Text(nombre, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconoEnContenedor(iconoDeSalida(d.clave), redondo = true)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(d.nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("EQ: el general", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (d.enUso) Text(
+                        "En uso", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)).padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+                AnimatedVisibility(abierto == d.clave) {
+                    Text(
+                        listOfNotNull(d.formato?.let { "Trabaja a $it." }, "$PROXIMAMENTE: un ecualizador para cada dispositivo.").joinToString("\n"),
+                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 56.dp, top = 8.dp, bottom = 4.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+fun contar(n: Int, uno: String, varios: String): String = "$n ${if (n == 1) uno else varios}"
+
+// Una fila de «Lo más escuchado». `id`: de qué canción sale la portada
+data class MasEscuchado(val nombre: String, val veces: Int, val id: Long)
+
+// Cinco, como mucho. 0 = canciones, 1 = artistas, 2 = álbumes
+fun loMasEscuchado(canciones: List<Cancion>, escuchas: Map<Long, Escucha>, clase: Int): List<MasEscuchado> {
+    val oidas = canciones.mapNotNull { c -> escuchas[c.id]?.let { c to it } }
+        .sortedWith(compareByDescending<Pair<Cancion, Escucha>> { it.second.veces }.thenByDescending { it.second.segundos })
+    fun agrupadas(clave: (Cancion) -> String, nombre: (Cancion) -> String) = oidas.groupBy { clave(it.first) }.values
+        .map { l -> MasEscuchado(nombre(l.first().first), l.sumOf { it.second.veces }, l.first().first.id) }.sortedByDescending { it.veces }
+    return when (clase) {
+        0 -> oidas.map { (c, e) -> MasEscuchado(c.titulo, e.veces, c.id) }
+        1 -> agrupadas({ it.artista }, { it.artista })
+        else -> agrupadas({ it.identidadAlbum }, { it.album })
+    }.take(5)
+}
+
+@Composable
+private fun LoMasEscuchado(canciones: List<Cancion>, periodo: Int) {
+    val escuchas = rememberEscuchas(periodo)
+    if (escuchas.isEmpty()) return
+    var clase by rememberSaveable { mutableIntStateOf(0) }
+    var cinco by rememberSaveable { mutableStateOf(false) }
+    val lista = remember(canciones, escuchas, clase) { loMasEscuchado(canciones, escuchas, clase) }
+    TituloSeccion("Lo más escuchado")
+    Tarjeta {
+        GrupoConectado(listOf("Canciones", "Artistas", "Álbumes"), clase, { clase = it }, fondoSinElegir = colorSobreTarjeta())
+        lista.take(if (cinco) 5 else 3).forEachIndexed { i, m ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                Text("${i + 1}", Modifier.width(22.dp), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                Caratula(m.nombre, tamano = 44.dp, esquinas = 12.dp, forma = if (clase == 1) FormaArtista else null, id = m.id, resolucionMax = 144)
                 Spacer(Modifier.width(12.dp))
-                Text(dato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(m.nombre, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                Spacer(Modifier.width(10.dp))
+                Text(if (m.veces == 1) "1 vez" else "${m.veces} veces", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (lista.size > 3) BotonTonal(if (cinco) "Ver solo 3" else "Ver top 5") { cinco = !cinco }
+    }
+}
+
+@Composable
+private fun TuBiblioteca(canciones: List<Cancion>, albumes: Int, colecciones: Colecciones) {
+    val context = LocalContext.current
+    // Artistas con la misma agrupación que la biblioteca (una variante de mayúsculas no cuenta doble)
+    val almacen = remember { EnriquecimientoArtistas.almacen(context) }
+    val version by almacen.version.collectAsState()
+    val firma = remember(version) { EnriquecimientoArtistas.firma(context) }
+    val artistas = remember(canciones, firma) { EnriquecimientoArtistas.agrupar(context, canciones, agruparAlbumes(canciones)).artistas.size }
+    val favoritas = remember(canciones, colecciones.favoritos) { canciones.count { colecciones.esFavorito(it.id) } }
+    SeccionDeFilas("Tu biblioteca") {
+        listOf(
+            Triple("Canciones", canciones.size, R.drawable.ic_nota), Triple("Álbumes", albumes, R.drawable.ic_album), Triple("Artistas", artistas, R.drawable.ic_artist),
+            Triple("Favoritas", favoritas, R.drawable.ic_favorite), Triple("Listas", colecciones.listas.size, R.drawable.ic_playlist)
+        ).forEach { (nombre, cuantas, icono) ->
+            fila(nombre) {
+                FilaAjuste(nombre, icono = icono) {
+                    Text("$cuantas", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
     }

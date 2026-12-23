@@ -49,6 +49,34 @@ object PortadaCarpeta {
         }
     }.getOrNull()
 
+    // El cover.mp4 de la carpeta de la canción (VideoPortada.kt), con el mismo alcance
+    fun video(context: Context, id: Long, uri: Uri): Uri? = runCatching {
+        fun deCarpeta(arbol: Uri, carpeta: String): Uri? = hijos(context, arbol, carpeta).entries.firstOrNull { esVideoDePortada(it.key) }
+            ?.let { DocumentsContract.buildDocumentUriUsingTree(arbol, it.value) }
+        when {
+            uri.scheme == "file" -> uri.path?.let { File(it).parentFile }?.listFiles()?.firstOrNull { esVideoDePortada(it.name) }?.let(Uri::fromFile)
+            DocumentsContract.isDocumentUri(context, uri) && esDeArbol(uri) -> deCarpeta(uri, carpetaPadre(DocumentsContract.getDocumentId(uri)))
+            !UrisCanciones.esPropia(id) -> carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deCarpeta(arbol, carpeta) } ?: videoDeMediaStore(context, uri)
+            else -> null
+        }
+    }.getOrNull()
+
+    // Fuera de las carpetas elegidas: lo que Android indexó junto a la canción (desde Android 13, con su permiso)
+    private fun videoDeMediaStore(context: Context, uri: Uri): Uri? {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            @Suppress("DEPRECATION")
+            val ruta = context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return null
+            return File(ruta).parentFile?.listFiles()?.firstOrNull { esVideoDePortada(it.name) }?.let(Uri::fromFile)
+        }
+        val (volumen, ruta) = lugarDe(context, uri) ?: return null
+        val videos = MediaStore.Video.Media.getContentUri(volumen ?: MediaStore.VOLUME_EXTERNAL)
+        return context.contentResolver.query(
+            videos, arrayOf(MediaStore.MediaColumns._ID),
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? AND ${MediaStore.MediaColumns.DISPLAY_NAME} = ? COLLATE NOCASE", arrayOf(ruta ?: "", NOMBRE_VIDEO_PORTADA), null
+        )?.use { if (it.moveToFirst()) android.content.ContentUris.withAppendedId(videos, it.getLong(0)) else null }
+    }
+
     private fun esDeArbol(uri: Uri) = uri.pathSegments.firstOrNull() == "tree"
 
     private fun deArchivo(uri: Uri): ByteArray? {
@@ -58,8 +86,8 @@ object PortadaCarpeta {
         return if (f.length() in 1..MAX_BYTES) f.readBytes() else null
     }
 
-    // Hijos de `carpeta` vistos a través del árbol de `uriArbol` (cualquier URI de ese árbol)
-    private fun deArbol(context: Context, uriArbol: Uri, carpeta: String): ByteArray? {
+    // Hijos de `carpeta` (nombre → documento) vistos a través del árbol de `uriArbol` (cualquier URI de ese árbol)
+    private fun hijos(context: Context, uriArbol: Uri, carpeta: String): Map<String, String> {
         val hijos = DocumentsContract.buildChildDocumentsUriUsingTree(uriArbol, carpeta)
         val encontrados = mutableMapOf<String, String>()
         context.contentResolver.query(hijos, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -69,6 +97,11 @@ object PortadaCarpeta {
                 c.getString(1)?.let { encontrados[it] = idHijo }
             }
         }
+        return encontrados
+    }
+
+    private fun deArbol(context: Context, uriArbol: Uri, carpeta: String): ByteArray? {
+        val encontrados = hijos(context, uriArbol, carpeta)
         val nombre = elegirPortadaDeCarpeta(encontrados.keys.toList()) ?: return null
         val doc = DocumentsContract.buildDocumentUriUsingTree(uriArbol, encontrados.getValue(nombre))
         return context.contentResolver.openInputStream(doc)?.use { e ->
@@ -78,16 +111,23 @@ object PortadaCarpeta {
     }
 
     // Canción de MediaStore: su carpeta, si cae dentro de una carpeta elegida en Ajustes
-    private fun deMediaStore(context: Context, uri: Uri): ByteArray? {
+    private fun deMediaStore(context: Context, uri: Uri): ByteArray? =
+        carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deArbol(context, arbol, carpeta) }
+
+    // Volumen y carpeta de una canción de MediaStore
+    @androidx.annotation.RequiresApi(29)
+    private fun lugarDe(context: Context, uri: Uri): Pair<String?, String?>? = context.contentResolver.query(uri,
+        arrayOf(MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { c ->
+        if (c.moveToFirst()) c.getString(0) to c.getString(1) else null
+    }
+
+    private fun carpetaDeMediaStore(context: Context, uri: Uri): Pair<Uri, String>? {
         if (android.os.Build.VERSION.SDK_INT < 29) return null
-        val (volumen, ruta) = context.contentResolver.query(uri,
-            arrayOf(MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.RELATIVE_PATH), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) to c.getString(1) else null
-        } ?: return null
+        val (volumen, ruta) = lugarDe(context, uri) ?: return null
         val arbol = CarpetasMusica.lista(context).firstOrNull { a ->
             runCatching { dentroDeArbol(volumen, ruta, DocumentsContract.getTreeDocumentId(a)) }.getOrDefault(false)
         } ?: return null
         val volArbol = DocumentsContract.getTreeDocumentId(arbol).substringBefore(':')
-        return deArbol(context, arbol, "$volArbol:${(ruta ?: "").trim('/')}")
+        return arbol to "$volArbol:${(ruta ?: "").trim('/')}"
     }
 }

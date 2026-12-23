@@ -9,7 +9,7 @@ import kotlin.random.Random
 // mismo resultado y el mismo formato guardado que hacerlo canción por canción.
 
 // SharedPreferences en memoria (lo mínimo que usa Colecciones)
-private class PrefsEnMemoria(val datos: MutableMap<String, Any?> = mutableMapOf()) : SharedPreferences {
+internal class PrefsEnMemoria(val datos: MutableMap<String, Any?> = mutableMapOf()) : SharedPreferences {
     var escrituras = 0
     override fun getAll(): MutableMap<String, *> = datos
     override fun getString(key: String?, defValue: String?) = datos[key] as String? ?: defValue

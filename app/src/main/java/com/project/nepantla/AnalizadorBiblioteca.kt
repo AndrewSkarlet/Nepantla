@@ -11,6 +11,8 @@ import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.locks.ReentrantLock
@@ -94,6 +96,29 @@ object AnalizadorBiblioteca {
         val solo = soloCargando(c)
         if (solo) TrabajoAnalisis.programar(c) else TrabajoAnalisis.quitar(c)
         if (tocaTodo(c)) ServicioAnalisis.empezar(c) else if (informe !is EstadoInforme.Haciendo) ServicioAnalisis.detener(c)
+    }
+
+    // ---------- Volver a analizar ----------
+
+    // Toda la biblioteca, desde el principio. Después hay que llamar a `iniciar`
+    suspend fun olvidarLoHecho(c: Context) = withContext(Dispatchers.IO) {
+        BibliotecaCompartida.fuente(c).tablas.repetirAnalisis()
+        fallidas.clear()
+        ponerAvance(c, corriendo = corriendo.isLocked, ms = null)
+    }
+
+    // Una sola, ahora mismo (cargando o no). Si se está analizando otra, espera a que acabe. false = no se pudo leer
+    suspend fun repetirUna(context: Context, id: Long): Boolean = withContext(Dispatchers.IO) {
+        val c = context.applicationContext
+        val tablas = BibliotecaCompartida.fuente(c).tablas
+        val f = tablas.archivo(id) ?: return@withContext false
+        if (!MotorNepantla.disponible) return@withContext false
+        val j = conTurno { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) }
+        if (j == null || j.optJSONObject("error") != null || !tablas.guardarAnalisis(f, filasDeInforme(j), System.currentTimeMillis())) return@withContext false
+        Sonoridad.registrar(c, f, j)
+        fallidas -= id
+        if (!corriendo.isLocked) ponerAvance(c, corriendo = false, ms = avance?.msPorCancion)
+        true
     }
 
     // ---------- El informe de 30 canciones ----------
@@ -197,6 +222,11 @@ object AnalizadorBiblioteca {
 
     private enum class Resultado { HECHO, FALLO, CANCELADO }
 
+    private fun <T> conTurno(tarea: () -> T): T {
+        turnoDeAnalisis.acquire()
+        return try { tarea() } finally { turnoDeAnalisis.release() }
+    }
+
     private fun analizar(c: Context, tablas: TablasBiblioteca, f: FilaArchivo): Resultado {
         // Si con esta canción la app se cerró ya varias veces, se deja: si no, no pasaría nunca de ahí
         val intentos = intentosDe(tablas.estado(EN_CURSO), f.id) + 1
@@ -207,8 +237,7 @@ object AnalizadorBiblioteca {
             return Resultado.HECHO
         }
         tablas.ponerEstado(mapOf(EN_CURSO to "${f.id};$intentos"))
-        turnoDeAnalisis.acquire()
-        val j = try { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) } finally { turnoDeAnalisis.release() }
+        val j = conTurno { MotorNepantla.analizarArchivo(c, uriDeArchivo(f)) }
         tablas.ponerEstado(mapOf(EN_CURSO to null))
         val error = j?.optJSONObject("error")
         return when {

@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.slideInVertically
@@ -92,9 +94,13 @@ fun PantallaAlbum(
     // Solo en listas: «Ordenar canciones» abre la hoja de criterios en vez del menú sencillo
     onPedirOrden: (() -> Unit)? = null,
     portadaPropia: androidx.compose.ui.graphics.ImageBitmap? = null,
-    onEditar: (() -> Unit)? = null
+    onEditar: (() -> Unit)? = null,
+    // Solo en listas: guardarla en un archivo, en el orden en que se ve
+    onExportar: ((List<Cancion>) -> Unit)? = null
 ) {
     val context = LocalContext.current
+
+    val irAlAlbum = LocalIrAlAlbum.current
 
     // Selección múltiple de pistas: el mismo panel que en Biblioteca
     val seleccion = remember { SeleccionBiblioteca() }
@@ -109,9 +115,14 @@ fun PantallaAlbum(
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
     AtrasEnPestana(enabled = seleccion.activa) { seleccion.salir() }
     var orden by rememberSaveable { mutableStateOf(OrdenPistas.PISTA) }
-    val ordenadas = remember(pistas, orden) {
+    val marcas = remember(album, pistas) { if (subtituloLista == null) marcasDe(GrupoAlbum("", album, pistas)) else null }
+    // «Disco 1», «Lado A»…: solo en el orden del álbum. Por id de la primera pista de cada tramo
+    val tramos = remember(pistas, orden, marcas) {
+        if (marcas == null || orden != OrdenPistas.PISTA || esAlbumDesconocido(album)) emptyList() else tramosDeAlbum(pistas, marcas.vinilo)
+    }
+    val ordenadas = remember(pistas, orden, tramos) {
         when (orden) {
-            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else ordenarPistasDeAlbum(pistas)
+            OrdenPistas.PISTA -> if (subtituloLista != null) pistas else tramos.flatMap { it.pistas }.ifEmpty { ordenarPistasDeAlbum(pistas) }
             OrdenPistas.TITULO -> pistas.sortedBy { it.titulo.lowercase() }
             OrdenPistas.DURACION -> pistas.sortedBy { it.duracionMs }
         }
@@ -122,18 +133,22 @@ fun PantallaAlbum(
     // Si el álbum se quedó sin canciones, no hay nada que mostrar: volver
     LaunchedEffect(pistas.isEmpty()) { if (pistas.isEmpty()) onAtras() }
 
+    // cover.mp4, si el álbum lo trae: va arriba, de borde a borde, en lugar de la portada
+    val video = rememberVideoPortada(if (subtituloLista == null) primera?.id else null)
+
     // ----- Colores del álbum -----
     val base = MaterialTheme.colorScheme
     val oscuro = base.onSurface.luminance() > 0.5f
     val semilla = rememberSemillaPortada(primera?.id)
-    val esquema = remember(semilla, base, oscuro) {
+    val esquema = remember(semilla, base, oscuro, PreferenciasVisuales.amoled) {
         semilla?.let { esquemaDesdeSemilla(it, base, oscuro) } ?: base
     }
     // Superficie de la lista: muy oscura (nunca negro puro) y teñida apenas
     // con el color dominante de la portada, para que la transición sea orgánica
-    val fondo = remember(semilla, oscuro) {
+    val negro = oscuro && PreferenciasVisuales.amoled
+    val fondo = remember(semilla, oscuro, negro) {
         val tinte = semilla ?: base.primary
-        if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
+        if (negro) Color.Black else if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
     }
     // Las filas, un pelito más claras que la superficie
     val colorFila = lerp(fondo, if (oscuro) Color.White else Color.Black, 0.05f)
@@ -146,7 +161,8 @@ fun PantallaAlbum(
     // Íconos de la barra de notificaciones según el color REAL de arriba: la portada
     // desenfocada con el velo de 28 % negro. Si es oscura → íconos blancos (también
     // en modo claro); si es clara → oscuros. Al salir se regresa a los del tema.
-    val colorArriba = lerp(semilla ?: fondo, Color.Black, 0.28f)
+    val conPortada = PreferenciasVisuales.fondoConPortada
+    val colorArriba = if (conPortada || video != null) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo
     val iconosClaros = colorArriba.luminance() <= 0.5f
     // Solo con la pestaña activa: al salir de Biblioteca (o durante la transición hacia
     // otra pestaña) se devuelven los íconos del tema
@@ -159,11 +175,21 @@ fun PantallaAlbum(
     MaterialTheme(colorScheme = esquema) {
         // Raíz de borde a borde: el fondo se dibuja también detrás de la barra de notificaciones
         Box(Modifier.fillMaxSize().nestedScroll(colapsarAlDesplazar)) {
-            FondoAlbumDesenfocado(idPortada = if (portadaPropia != null) null else primera?.id, superficie = fondo, respaldo = portadaPropia)
+            FondoAlbumDesenfocado(idPortada = if (portadaPropia != null) null else primera?.id, superficie = fondo, respaldo = portadaPropia, conMovimiento = video != null)
 
             // El panel de pistas se pinta de forma continua hasta abajo (aunque el
             // álbum tenga una sola pista no queda hueco antes de la barra inferior)
             val estadoLista = rememberLazyListState()
+            val anchoVentana = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
+            video?.let { v ->
+                // Quieto, como el fondo: lo que sube es la tarjeta de pistas. Se desvanece donde empieza el nombre: también se lee de día
+                Box(Modifier.fillMaxWidth().aspectRatio(PROPORCION_VIDEO).desvanecerAbajo(0.60f, 0.92f)) {
+                    var videoCubre by remember { mutableStateOf(false) }
+                    // La portada, hasta que se ve el primer cuadro
+                    PortadaBordeABorde(primera?.id, Modifier.fillMaxSize().salvo { videoCubre })
+                    VideoDePortada(v, Modifier.fillMaxSize()) { cubre -> videoCubre = cubre }
+                }
+            }
             LazyColumn(
                 state = estadoLista,
                 contentPadding = PaddingValues(
@@ -172,13 +198,11 @@ fun PantallaAlbum(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
+                        // Desde la mitad de la última pista, que ya es de ese color. Más arriba, al estirar la lista en su tope
+                        // (Android 12 o más) este relleno, que no se estira, asomaba como una línea sobre el panel
                         val info = estadoLista.layoutInfo
-                        val panel = info.visibleItemsInfo.firstOrNull { it.key == "panelArriba" }
-                        val desde = when {
-                            panel != null -> (panel.offset + panel.size).toFloat()
-                            estadoLista.firstVisibleItemIndex > 1 -> 0f
-                            else -> null
-                        }
+                        val desde = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && it.key is Long }
+                            ?.let { it.offset + it.size / 2f }
                         if (desde != null && desde < size.height) {
                             drawRect(fondo, topLeft = Offset(0f, desde), size = androidx.compose.ui.geometry.Size(size.width, size.height - desde))
                         }
@@ -194,7 +218,10 @@ fun PantallaAlbum(
                             // Deja libre la fila de botones (Atrás / Compartir / ⋯)
                             .padding(top = 84.dp, start = 24.dp, end = 24.dp)
                     ) {
-                        Box(
+                        // El nombre empieza donde el video ya se desvanece
+                        if (video != null) Spacer(
+                            Modifier.height((anchoVentana / PROPORCION_VIDEO * 0.83f - 84.dp - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).coerceAtLeast(0.dp))
+                        ) else Box(
                             Modifier
                                 .fillMaxWidth(0.72f)
                                 .aspectRatio(1f)
@@ -218,6 +245,20 @@ fun PantallaAlbum(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
+                        // «Vinyl rip · 2 discos»
+                        if (marcas?.vinilo == true) Row(
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                                .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            val color = MaterialTheme.colorScheme.onSecondaryContainer
+                            Icon(painterResource(R.drawable.ic_vinyl), null, tint = color, modifier = Modifier.size(16.dp))
+                            Text(
+                                listOfNotNull(VINYL_RIP, marcas.textoDiscos).joinToString(" · "), color = color,
+                                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
                             artista,
@@ -287,18 +328,25 @@ fun PantallaAlbum(
                     )
                 }
                 itemsIndexed(ordenadas, key = { _, c -> c.id }) { i, c ->
-                    Box(
+                    // Dentro de su disco (o su lado): cada uno es un grupo de filas con sus esquinas
+                    val tramo = tramos.firstOrNull { t -> t.pistas.any { it.id == c.id } }
+                    val enTramo = tramo?.pistas?.indexOfFirst { it.id == c.id } ?: i
+                    // El encabezado va con la primera fila del tramo: la posición en la lista sigue siendo la de la pista
+                    Column(
                         Modifier
                             .fillMaxWidth()
                             .background(fondo)
                             .padding(horizontal = 14.dp, vertical = 1.5.dp)
                     ) {
+                        if (tramo != null && enTramo == 0) SeparadorDeDisco(
+                            tramo.titulo, iconoDeDisco(marcas?.vinilo == true), Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 6.dp)
+                        )
                         FilaPistaAlbum(
-                            numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else i + 1,
+                            numero = if (subtituloLista == null && orden == OrdenPistas.PISTA && c.pista > 0) c.pista else enTramo + 1,
                             colorFila = colorFila,
                             cancion = c,
-                            posicion = i,
-                            total = ordenadas.size,
+                            posicion = enTramo,
+                            total = tramo?.pistas?.size ?: ordenadas.size,
                             seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                             onClick = {
                                 if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i)
@@ -315,10 +363,11 @@ fun PantallaAlbum(
             // ----- Velo superior: garantiza que la hora/batería (íconos blancos)
             // siempre se lean, aunque la portada sea muy clara -----
             val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            Box(
+            if (conPortada || video != null) Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(altoBarraEstado + 48.dp)
+                    // Con video, más corto: tapa menos
+                    .height(altoBarraEstado + if (video != null) 24.dp else 48.dp)
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Black.copy(alpha = 0.30f),
@@ -367,6 +416,7 @@ fun PantallaAlbum(
                         // automáticas no tienen ninguna de las dos
                         onAnadirALista = if (subtituloLista == null) ({ onAnadirALista(ordenadas) }) else null,
                         onEditar = onEditar,
+                        onExportar = onExportar?.let { exportar -> { exportar(ordenadas) } },
                         onPedirOrden = onPedirOrden
                     )
                 }
@@ -416,12 +466,30 @@ fun PantallaAlbum(
                     onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
                     else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
                     etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
+                    onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) }.takeIf { subtituloLista != null },
+                    onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
                     audiolibro = accionAudiolibro(
                         context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
                     ) { seleccion.salir() }
                 )
             }
         }
+    }
+}
+
+// La misma que la portada del reproductor
+private const val PROPORCION_VIDEO = 0.80f
+
+// «Disco 2», «Lado B»: chico y a la derecha, para no competir con las pistas
+@Composable
+private fun SeparadorDeDisco(titulo: String, @DrawableRes icono: Int, modifier: Modifier = Modifier) {
+    val color = MaterialTheme.colorScheme.primary
+    Row(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End),
+        modifier = modifier.fillMaxWidth().padding(end = 12.dp).semantics(mergeDescendants = true) { heading() }
+    ) {
+        Icon(painterResource(icono), contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Text(titulo, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1)
     }
 }
 
@@ -452,6 +520,7 @@ private fun MenuAlbum(
     onAgregarAFila: () -> Unit,
     onAnadirALista: (() -> Unit)?,
     onEditar: (() -> Unit)? = null,
+    onExportar: (() -> Unit)? = null,
     onPedirOrden: (() -> Unit)? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
@@ -495,6 +564,12 @@ private fun MenuAlbum(
                         HorizontalDivider(Modifier.padding(horizontal = 8.dp))
                         ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
+                        }
+                    }
+                    if (onExportar != null) {
+                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
+                        ItemMenuAlbum("Exportar como .m3u8", R.drawable.ic_file_upload) {
+                            onExportar(); onCerrar()
                         }
                     }
                     if (onEditar != null) {
@@ -671,7 +746,11 @@ private fun FilaPistaAlbum(
 // oscuros en las esquinas) y muy desenfocada, con un degradado encima que pasa de
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
-internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
+internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null, conMovimiento: Boolean = false) {
+    if (!PreferenciasVisuales.fondoConPortada) {
+        Box(Modifier.fillMaxSize().background(superficie))
+        return
+    }
     Box(
         Modifier
             .fillMaxSize()
@@ -684,7 +763,8 @@ internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo
             Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.75f),
-            respaldo = respaldo
+            respaldo = respaldo,
+            conMovimiento = conMovimiento
         )
         Box(
             Modifier

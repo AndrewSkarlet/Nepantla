@@ -77,6 +77,9 @@ class AnalisisBibliotecaTest {
         tablas.guardarAnalisis(fila(1), filasDeInforme(nada), 9)
         tablas.guardarAnalisis(fila(2), filasSinAnalizar(), 9)
         assertEquals(0, tablas.cuantasPorAnalizar())
+        // La que se dejó sin analizar no cuenta como buena
+        assertEquals(1, tablas.cuantasEnEstado(EstadoArchivo.SIN_ANALIZAR))
+        assertTrue(tablas.cuantasEnEstado(EstadoArchivo.BIEN) <= 1)
         assertEquals(setOf(ClaseAnalisis.DANADO), tablas.analisisDe(1).filterKeys { it !in setOf(ClaseAnalisis.SONORIDAD, ClaseAnalisis.BPM, ClaseAnalisis.TONALIDAD) }.keys)
         assertEquals(EstadoArchivo.NO_COMPATIBLE, leerRevision(tablas.analisisDe(1).getValue(ClaseAnalisis.DANADO))?.estado)
         assertEquals(EstadoArchivo.SIN_ANALIZAR, leerRevision(tablas.analisisDe(2).getValue(ClaseAnalisis.DANADO))?.estado)
@@ -103,6 +106,19 @@ class AnalisisBibliotecaTest {
         base.ejecutar("UPDATE analisis SET version = 0 WHERE id = 2 AND clase = 'BPM'")
         assertEquals(listOf(2L, 1L), tablas.porAnalizar().map { it.id })
         assertEquals(1, tablas.analisis(ClaseAnalisis.BPM).size)
+    }
+
+    @Test
+    fun volver_a_analizar_deja_todo_pendiente_y_lo_de_antes_sigue_valiendo() {
+        guardar(fila(1), fila(2))
+        tablas.ponerVista("x", listOf(1, 2), emptyList())
+        for (id in 1L..2L) tablas.guardarAnalisis(fila(id), filasDeInforme(informe), 9)
+        assertEquals(0, tablas.cuantasPorAnalizar())
+        tablas.repetirAnalisis()
+        assertEquals(2, tablas.cuantasPorAnalizar())
+        assertEquals("mientras se rehace, vale lo de antes", 2, tablas.analisis(ClaseAnalisis.BPM).size)
+        tablas.guardarAnalisis(fila(2), filasDeInforme(informe), 10)
+        assertEquals(listOf(1L), tablas.porAnalizar().map { it.id })
     }
 
     @Test

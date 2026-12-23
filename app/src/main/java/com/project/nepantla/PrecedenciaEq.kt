@@ -78,6 +78,10 @@ class AsignacionesEqSql(private val base: BaseSql, private val alCambiar: () -> 
 
     fun dePlaylist(playlist: String): Long? = unId("SELECT perfil_id FROM eq_playlist WHERE playlist = ?", playlist)
 
+    // Todas las que tienen EQ: playlist → perfil (la interfaz marca cuáles son personalizadas)
+    fun playlists(): Map<String, Long> =
+        base.consultar("SELECT playlist, perfil_id FROM eq_playlist").associate { it[0] as String to (it[1] as Number).toLong() }
+
     fun fijarPlaylist(playlist: String, perfilId: Long?): ResultadoEq<Unit> = cambio {
         if (perfilId != null && !existe(perfilId)) return@cambio inexistente(perfilId)
         base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist)
@@ -119,10 +123,21 @@ class AsignacionesEqSql(private val base: BaseSql, private val alCambiar: () -> 
         if (viejo != nuevo) {
             base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", nuevo)
             base.ejecutar("UPDATE eq_playlist SET playlist = ? WHERE playlist = ?", nuevo, viejo)
+            // El perfil que se creó para ella la sigue, y también cambia de nombre si tenía el de la lista y el nuevo está libre
+            val nivel = FuenteEq.PLAYLIST.name
+            base.ejecutar("DELETE FROM eq_propio WHERE nivel = ? AND clave = ?", nivel, nuevo)
+            base.ejecutar("UPDATE eq_propio SET clave = ? WHERE nivel = ? AND clave = ?", nuevo, nivel, viejo)
+            base.ejecutar(
+                "UPDATE OR IGNORE perfiles_eq SET nombre = ?, nombre_clave = ? WHERE nombre_clave = ? AND id IN (SELECT perfil_id FROM eq_propio WHERE nivel = ? AND clave = ?)",
+                limpiarNombreEq(nuevo), claveNombreEq(nuevo), claveNombreEq(viejo), nivel, nuevo
+            )
         }
     }
 
-    fun borrarPlaylist(playlist: String) = cambio { base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist) }
+    fun borrarPlaylist(playlist: String) = cambio {
+        base.ejecutar("DELETE FROM eq_playlist WHERE playlist = ?", playlist)
+        base.ejecutar("DELETE FROM eq_propio WHERE nivel = ? AND clave = ?", FuenteEq.PLAYLIST.name, playlist)
+    }
 
     // Para la interfaz: dónde se usa un perfil (antes de borrarlo, «usado por…»)
     fun usosDe(perfilId: Long): UsosEq = UsosEq(

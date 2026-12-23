@@ -24,10 +24,17 @@ enum class ModoAudio(val titulo: String, val descripcion: String) {
 // se pase a Automático (al volver, sigue ahí).
 fun remuestreoDelModo(modo: ModoAudio, elegido: MotorNepantla.ConfigRemuestreo): MotorNepantla.ConfigRemuestreo = when (modo) {
     ModoAudio.AUTOMATICO -> REMUESTREO_PREDETERMINADO
-    // Manual: fase y filtro de SoXR son de Avanzado; aquí, los predeterminados
-    ModoAudio.MANUAL -> remuestreoParaElPlan(elegido.copy(fase = MotorNepantla.FaseSoxr.LINEAL, empinado = false))
+    // Manual: fase y filtro de SoXR son de Avanzado; aquí, los predeterminados. Solo «Cálido» lleva fase mínima
+    ModoAudio.MANUAL -> remuestreoParaElPlan(
+        if (esCalido(elegido)) elegido else elegido.copy(fase = MotorNepantla.FaseSoxr.LINEAL, empinado = false)
+    )
     ModoAudio.AVANZADO -> remuestreoParaElPlan(elegido, avanzado = true)
 }
+
+// El estilo «Cálido» (EstilosSonido.kt), exactamente: SoXR Muy alta con fase mínima
+fun esCalido(c: MotorNepantla.ConfigRemuestreo): Boolean =
+    c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad == MotorNepantla.CalidadSoxr.MUY_ALTA &&
+        c.fase == MotorNepantla.FaseSoxr.MINIMA && !c.empinado
 
 // Lo que el motor dice de la pista que suena (objeto «cadena»; motor/src/sesion.rs, Sesion::cadena)
 data class CadenaCore(

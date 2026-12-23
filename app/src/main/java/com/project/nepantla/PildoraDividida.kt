@@ -1,5 +1,13 @@
 package com.project.nepantla
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.Alignment
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.background
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
@@ -30,6 +38,8 @@ class MitadPildora(
     @param:DrawableRes val icono: Int,
     val descripcion: String,
     val activo: Boolean = false,
+    // Mantenerla presionada (null: nada)
+    val onMantener: (() -> Unit)? = null,
     val onClick: () -> Unit
 )
 
@@ -63,14 +73,7 @@ fun PildoraDividida(
             val colorTinta by animateColorAsState(
                 if (mitad.activo) MaterialTheme.colorScheme.onPrimary else tinta, label = "tintaMitad"
             )
-            FilledTonalIconButton(
-                onClick = mitad.onClick,
-                shape = forma,
-                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colorFondo, contentColor = colorTinta),
-                modifier = Modifier
-                    .then(if (flotante) Modifier.shadow(6.dp, forma) else Modifier)
-                    .size(width = anchoMitad, height = alto)
-            ) {
+            val icono: @Composable () -> Unit = {
                 // El ícono cambia con un pequeño giro de escala al alternar
                 AnimatedContent(
                     targetState = mitad.icono,
@@ -80,6 +83,20 @@ fun PildoraDividida(
                     Icon(painterResource(id), contentDescription = mitad.descripcion, modifier = Modifier.size(tamanoIcono))
                 }
             }
+            val medidas = Modifier.then(if (flotante) Modifier.shadow(6.dp, forma) else Modifier).size(width = anchoMitad, height = alto)
+            if (mitad.onMantener == null) FilledTonalIconButton(
+                onClick = mitad.onClick,
+                shape = forma,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = colorFondo, contentColor = colorTinta),
+                modifier = medidas,
+                content = icono
+            ) else Box(
+                // El botón de Material no atiende la pulsación larga
+                contentAlignment = Alignment.Center,
+                modifier = medidas.clip(forma).background(colorFondo).combinedClickable(
+                    role = Role.Button, onLongClickLabel = "Elegir", onLongClick = mitad.onMantener, onClick = mitad.onClick
+                )
+            ) { CompositionLocalProvider(LocalContentColor provides colorTinta) { icono() } }
         }
     }
 }

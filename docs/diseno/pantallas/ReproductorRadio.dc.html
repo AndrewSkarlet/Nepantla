@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Radio en vivo</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;color:inherit}
+*{scrollbar-width:none;box-sizing:border-box}
+.scroll{overflow:auto;min-height:0;flex:1;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wave{animation:wave 1s linear infinite}@keyframes wave{to{transform:translateX(44px)}}
+@media (prefers-reduced-motion: reduce){.wave{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0d0906; color: #f0e0cf; font-family: Montserrat, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+<div style="flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 30px 18px 24px; background: linear-gradient({{ now.bg }}, #16110d 62%)">
+<header style="display: flex; align-items: center"><a href="Radio.dc.html" aria-label="Minimizar" style="width: 44px; height: 44px; display: flex; align-items: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></a><b style="flex: 1; text-align: center; font-size: 16px">Radio</b><button aria-label="Más opciones" style="width: 44px; height: 44px; background: none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 6h.01M12 12h.01M12 18h.01"></path></svg></button></header>
+<div style="width: 250px; height: 250px; margin: 24px auto 0; border-radius: 40px; background: {{ now.bg }}; box-shadow: 0 14px 40px #0008; display: flex; align-items: center; justify-content: center; font-size: 100px; font-weight: 700">{{ now.letter }}</div>
+<div style="flex: 1"></div>
+<span role="status" style="align-self: flex-start; padding: 6px 14px; border-radius: 14px; background: {{ badgeBg }}; color: {{ badgeFg }}; font-size: 12px; font-weight: 700">{{ badge }}</span>
+<div style="display: flex; align-items: center; gap: 10px; margin-top: 10px"><div style="flex: 1; min-width: 0"><h1 class="ell" style="margin: 0; font-size: 25px">{{ now.name }}</h1><span style="font-size: 13px; color: #d5c4b0">{{ now.genre }}</span></div><button onClick="{{ toggleFav }}" aria-label="Guardar en tus estaciones" aria-pressed="{{ fav }}" style="width: 48px; height: 48px; border-radius: 24px; background: #ffffff1c; font-size: 22px">{{ heart }}</button></div>
+<div style="margin-top: 14px; padding: 12px 16px; border-radius: 18px; background: #ffffff14"><span style="font-size: 11px; color: #d5c4b0">Está sonando</span><br><b class="ell" style="display: block; font-size: 14px">{{ song }}</b></div>
+<svg width="100%" height="30" viewBox="0 0 354 30" preserveAspectRatio="none" aria-hidden="true" style="margin-top: 14px; flex-shrink: 0"><path class="{{ waveClass }}" d="{{ wave }}" fill="none" stroke="#f0e0cf" stroke-width="4" stroke-linecap="round"></path></svg>
+<div style="text-align: center; font-size: 11px; color: #d5c4b0; margin: 4px 0 12px">MP3 · 128 kbps · Altavoz</div>
+<div style="display: flex; gap: 8px"><button onClick="{{ prev }}" aria-label="Estación anterior" style="flex: 1; height: 76px; border-radius: 28px; background: #ffffff1c"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 6v12M18 6l-8 6 8 6z"></path></svg></button><button onClick="{{ toggle }}" aria-label="{{ playAria }}" style="flex: 1.7; height: 76px; border-radius: {{ radius }}; background: #ffb951; color: #3f2800; font-size: 24px; transition: border-radius .3s">{{ playIcon }}</button><button onClick="{{ next }}" aria-label="Estación siguiente" style="flex: 1; height: 76px; border-radius: 28px; background: #ffffff1c"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6v12M6 6l8 6-8 6z"></path></svg></button></div>
+<input type="range" aria-label="Volumen" value="40" style="width: 100%; height: 44px; margin-top: 8px; accent-color: #ffb951">
+<div style="display: flex; justify-content: space-between"><button aria-label="Temporizador de apagado" style="width: 58px; height: 48px; border-radius: 22px; background: #ffffff1c; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v5l3 2M9 3h6M12 5a8 8 0 1 0 .1 0"></path></svg></button><button aria-label="Salida de audio" style="width: 58px; height: 48px; border-radius: 22px; background: #ffffff1c; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18H6zM12 8h.01M12 12.5a2.5 2.5 0 1 0 .1 0"></path></svg></button></div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NAV = [['Inicio','Inicio.dc.html','M4 11l8-7 8 7v9h-5v-5H9v5H4z'],['Biblioteca','MiMusica.dc.html','M7 3h10M5 6h14M4 9h16v12H4zM13 12v5a1.5 1.5 0 1 1-1-1.4'],['Radio','Radio.dc.html','M4 9h16v11H4zM6 9l11-5M9 14.5a1.8 1.8 0 1 0 .1 0M14 13h3M14 16h3'],['Playlist','Playlist.dc.html','M4 6h12M4 11h12M4 16h7M19 12v7a2 2 0 1 1-2-2h2'],['Ajustes','Ajustes.dc.html','M12 8.5a3.5 3.5 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']];
+const navFor = (on) => NAV.map(([label, href, d]) => ({ label, href, d, weight: label === on ? 700 : 500, color: label === on ? '#ffb951' : '#d5c4b0', bg: label === on ? '#413a35' : 'transparent' }));
+const tint = ['#5a4632','#7d3b4a','#2f4f5a','#4b5a2f','#4a3b6b','#6b4a20'];
+const ST = [['Radio Bosque','Indie en español','#5b8a3c'],['Jazz de Medianoche','Jazz','#3a6ab0'],['Onda Tropical','Cumbia y salsa','#c3492f']];
+const load = () => { try { const v = localStorage.getItem('nep-radio'); return v === null ? null : Number(v); } catch (e) { return null; } };
+const keep = (v) => { try { localStorage.setItem('nep-radio', v); } catch (e) {} };
+class Component extends DCLogic {
+  state = { n: load() || 0, playing: true, loading: true, fav: true };
+  componentDidMount() { this.wait(); }
+  componentWillUnmount() { clearTimeout(this.t); }
+  wait() { clearTimeout(this.t); this.t = setTimeout(() => this.setState({ loading: false }), 1500); }
+  renderVals() {
+    const s = this.state, [name, genre, bg] = ST[s.n];
+    const go = (d) => () => { const n = (s.n + d + ST.length) % ST.length; keep(n); this.setState({ n, loading: true, playing: true }); this.wait(); };
+    const live = s.playing && !s.loading;
+    return { now: { name, genre, bg, letter: name[0] }, prev: go(-1), next: go(1),
+      badge: !s.playing ? 'Detenida' : s.loading ? 'Conectando…' : '● En vivo', badgeBg: live ? '#ffb4ab' : '#ffffff24', badgeFg: live ? '#410002' : '#f0e0cf',
+      song: live ? 'Canción de ejemplo · Artista de ejemplo' : '—',
+      wave: live ? 'M-44 15' + 'q11-12 22 0t22 0'.repeat(10) : 'M2 15H352', waveClass: live ? 'wave' : '',
+      playIcon: s.playing ? '■' : '▶', playAria: s.playing ? 'Detener' : 'Escuchar', radius: s.playing ? '38px' : '26px',
+      toggle: () => { this.setState({ playing: !s.playing, loading: !s.playing }); if (!s.playing) this.wait(); },
+      fav: s.fav, heart: s.fav ? '♥' : '♡', toggleFav: () => this.setState({ fav: !s.fav }) };
+  }
+}
+</script>
+</body>
+</html>

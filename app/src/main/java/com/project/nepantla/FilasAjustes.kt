@@ -1,5 +1,7 @@
 package com.project.nepantla
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // ---------- Las páginas de Ajustes: secciones de filas agrupadas ----------
@@ -42,15 +45,24 @@ class FilasDeSeccion {
 
 @Composable
 fun SeccionDeFilas(titulo: String, contenido: FilasDeSeccion.() -> Unit) {
+    if (FilasDeSeccion().apply(contenido).filas.isEmpty()) return
+    TituloSeccion(titulo)
+    GrupoDeFilas(arriba = 0.dp, contenido)
+}
+
+@Composable
+fun TituloSeccion(titulo: String) = Text(
+    titulo,
+    style = MaterialTheme.typography.titleSmall,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 32.dp, top = 13.dp, bottom = 5.dp)
+)
+
+// Las filas, sin título: se separan de lo de arriba y lo de abajo igual que una tarjeta
+@Composable
+fun GrupoDeFilas(arriba: Dp = MARGEN_DE_BLOQUE, contenido: FilasDeSeccion.() -> Unit) {
     val filas = FilasDeSeccion().apply(contenido).filas
-    if (filas.isEmpty()) return
-    Text(
-        titulo,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 32.dp, top = 17.dp, bottom = 5.dp)
-    )
-    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = arriba, bottom = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         filas.forEachIndexed { i, (clave, fila) ->
             key(clave) {
                 Column(
@@ -85,11 +97,8 @@ fun FilaAjuste(
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         if (icono != null) {
-            Icon(
-                painterResource(icono), contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(24.dp)
-            )
-            Spacer(Modifier.width(18.dp))
+            IconoEnContenedor(icono)
+            Spacer(Modifier.width(14.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(titulo, style = MaterialTheme.typography.bodyLarge)
@@ -125,17 +134,18 @@ fun FilaInterruptor(
 
 // Un control que ocupa todo el ancho (selector, deslizador): título, control y explicación
 @Composable
-fun FilaControl(titulo: String, detalle: String? = null, control: @Composable ColumnScope.() -> Unit) {
+fun FilaControl(
+    titulo: String, detalle: String? = null,
+    // Lo elegido, a la derecha del título (un deslizador)
+    valor: String? = null, control: @Composable ColumnScope.() -> Unit
+) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Text(titulo, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(bottom = 10.dp))
-        control()
-        detalle?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 8.dp)
-            )
+        Row(Modifier.fillMaxWidth()) {
+            Text(titulo, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            valor?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
         }
+        detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Spacer(Modifier.height(10.dp))
+        control()
     }
 }

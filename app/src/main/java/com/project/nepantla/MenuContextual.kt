@@ -27,10 +27,13 @@ val LocalIrAlAlbum = compositionLocalOf<(String) -> Unit> { {} }
 // no tienen sentido en cada lugar: el reproductor ofrece temporizador, ecualizador,
 // velocidad y volumen; el resto, «Reproducir después» y «Agregar a la fila».
 
+const val ESTABLECER_EQ = "Establecer EQ para esta canción"
+
 enum class OpcionPista {
     REPRODUCIR_DESPUES, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
     IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA,
-    TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VOLUMEN
+    TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VOLUMEN,
+    EQ_DE_CANCION
 }
 
 @Composable
@@ -66,6 +69,8 @@ fun HojaOpcionesPista(
     val sobreLaPista = buildList {
         add(tarjeta("Ir al álbum", R.drawable.ic_album, OpcionPista.IR_AL_ALBUM))
         add(tarjeta("Detalles", R.drawable.ic_info, OpcionPista.DETALLES))
+        // En el reproductor está «Ecualizador», que ya tiene «Esta pista»
+        if (!enReproductor) add(tarjeta("Establecer EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, "Para esta canción"))
         add(tarjeta("Compartir", R.drawable.ic_share, OpcionPista.COMPARTIR))
         add(tarjeta("Compartir letra", R.drawable.ic_lyrics, OpcionPista.COMPARTIR_LETRA))
         if (enReproductor) {
@@ -118,6 +123,7 @@ fun MenuCancion(
 ) {
     val context = LocalContext.current
     val irAlAlbum = LocalIrAlAlbum.current
+    val ecualizar = LocalEcualizarCancion.current
     var paso by remember(cancion.id) { mutableStateOf(PasoMenu.OPCIONES) }
 
     fun aviso(texto: String) = Toast.makeText(context, texto, Toast.LENGTH_SHORT).show()
@@ -153,6 +159,10 @@ fun MenuCancion(
                     OpcionPista.IR_AL_ALBUM -> {
                         onCerrar()
                         irAlAlbum(cancion.identidadAlbum)
+                    }
+                    OpcionPista.EQ_DE_CANCION -> {
+                        onCerrar()
+                        ecualizar(cancion)
                     }
                     OpcionPista.DETALLES -> paso = PasoMenu.DETALLES
                     OpcionPista.COMPARTIR -> {

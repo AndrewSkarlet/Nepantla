@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mis pruebas</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;color:inherit}
+*{scrollbar-width:none;box-sizing:border-box}
+.scroll{overflow:auto;min-height:0;flex:1;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0d0906; color: #f0e0cf; font-family: Montserrat, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+<div style="position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column"><div class="scroll" style="background: linear-gradient(#5a3418, #2e2220 260px, #1e1715 600px)">
+<div style="display: flex; justify-content: space-between; padding: 30px 14px 0"><a href="Playlist.dc.html" aria-label="Volver" style="width: 46px; height: 46px; flex-shrink: 0; border-radius: 23px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a><span style="display: flex; gap: 8px"><button aria-label="Compartir" style="width: 46px; height: 46px; flex-shrink: 0; border-radius: 23px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M6 12v8h12v-8"></path></svg></button><button onClick="{{ toggleMenu }}" aria-label="Más" aria-expanded="{{ menu }}" style="width: 46px; height: 46px; border-radius: 23px; background: #ffffff1f"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01"></path></svg></button></span></div>
+<div style="width: 220px; height: 220px; margin: 10px auto 0; border-radius: 30px; background: #9a4d1c; display: flex; align-items: center; justify-content: center; font-size: 80px; font-weight: 700">P</div>
+<h1 style="margin: 16px 0 4px; font-size: 24px; text-align: center">Mis pruebas</h1><p style="margin: 0; text-align: center; font-size: 12px; font-weight: 600"><span style="color: #ffb787">Tu lista</span><br>3 pistas · 8 min · FLAC</p><div style="display: flex; gap: 10px; margin: 14px 14px 0; width: 362px; padding: 0 4px"><button onClick="{{ toggle }}" style="flex: 1; min-height: 50px; border-radius: 25px; background: #ffb787; color: #4e2200; font: 700 14px Montserrat, sans-serif">{{ playLabel }}</button><button aria-label="Mezclar" style="width: 46px; height: 46px; flex-shrink: 0; border-radius: 23px; background: rgba(255,255,255,.12); display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h3l10 12h3M4 18h3l10-12h3M17 3l3 3-3 3M17 15l3 3-3 3"></path></svg></button></div>
+<div style="margin-top: 16px; padding: 14px 10px 100px; background: #241b19; border-radius: 28px 28px 0 0; display: flex; flex-direction: column; gap: 3px"><sc-for list="{{ tracks }}" as="t" hint-placeholder-count="4"><div style="display: flex; gap: 14px; align-items: center; background: #2e2321; border-radius: 12px; padding: 9px 10px"><b style="width: 20px; text-align: center; font-size: 13px">{{ t.n }}</b><span style="flex: 1; min-width: 0"><b class="ell" style="display: block; font-size: 13px">{{ t.name }}</b><span style="font-size: 11px; color: #d8c2b8">{{ t.artist }}</span></span><span style="font-size: 12px">{{ t.time }}</span><span aria-hidden="true" style="width: 40px; height: 40px; border-radius: 20px; background: #5f401d; display: flex; align-items: center; justify-content: center">▶</span></div></sc-for></div></div>
+<sc-if value="{{ menu }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; top: 82px; right: 14px; width: 230px; background: #3a2a22; border-radius: 22px; padding: 8px; display: flex; flex-direction: column; box-shadow: 0 8px 24px #0009"><a href="EditarLista.dc.html" style="min-height: 48px; display: flex; align-items: center; padding: 0 14px; font-size: 13px; font-weight: 600">Editar lista</a><sc-for list="{{ opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ toggleMenu }}" style="min-height: 48px; text-align: left; padding: 0 14px; background: none; font-size: 13px; font-weight: 600">{{ o }}</button></sc-for></div></sc-if></div>
+<a href="Reproductor.dc.html" aria-label="Abrir reproductor: intro" style="flex-shrink: 0; display: block; margin: 0 10px 6px; padding: 8px 12px 10px; border-radius: 28px; background: #3a3430"><svg width="100%" height="12" viewBox="0 0 340 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 6q6-6 12 0t12 0t12 0t12 0t12 0" fill="none" stroke="#c8c8c8" stroke-width="3"></path><path d="M70 6H338" stroke="#666" stroke-width="3"></path></svg><span style="display: flex; gap: 12px; align-items: center"><span style="width: 46px; height: 46px; border-radius: 14px; background: #666"></span><span style="flex: 1"><b style="font-size: 13px">intro</b><br><span style="font-size: 11px; color: #d5c4b0">Artista uno y dos</span></span><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 22px; background: #c8c8c8; color: #222; display: flex; align-items: center; justify-content: center">❚❚</span><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 14px; background: #4a4643; display: flex; align-items: center; justify-content: center">⏭</span></span></a>
+<nav style="flex-shrink: 0; background: #27211d; display: flex; padding: 10px 4px 22px">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="5"><a href="{{ n.href }}" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 52px; font-size: 11px; font-weight: {{ n.weight }}; color: {{ n.color }}"><span style="width: 52px; height: 30px; border-radius: 15px; background: {{ n.bg }}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.d }}"></path></svg></span>{{ n.label }}</a></sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NAV = [['Inicio','Inicio.dc.html','M4 11l8-7 8 7v9h-5v-5H9v5H4z'],['Biblioteca','MiMusica.dc.html','M7 3h10M5 6h14M4 9h16v12H4zM13 12v5a1.5 1.5 0 1 1-1-1.4'],['Radio','Radio.dc.html','M4 9h16v11H4zM6 9l11-5M9 14.5a1.8 1.8 0 1 0 .1 0M14 13h3M14 16h3'],['Listas','Playlist.dc.html','M4 6h12M4 11h12M4 16h7M19 12v7a2 2 0 1 1-2-2h2'],['Ajustes','Ajustes.dc.html','M12 8.5a3.5 3.5 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']];
+const navFor = (on) => NAV.map(([label, href, d]) => ({ label, href, d, weight: label === on ? 700 : 500, color: label === on ? '#ffb951' : '#d5c4b0', bg: label === on ? '#413a35' : 'transparent' }));
+const tint = ['#5a4632','#7d3b4a','#2f4f5a','#4b5a2f','#4a3b6b','#6b4a20'];
+class Component extends DCLogic {
+  state = { menu: false, playing: false };
+  renderVals() {
+    return { nav: navFor('Listas'), menu: this.state.menu, toggleMenu: () => this.setState({ menu: !this.state.menu }), opts: ['Ordenar canciones','Reproducir siguiente','Agregar a la fila'],
+      playLabel: this.state.playing ? '❚❚  Pausar' : '▶  Reproducir', toggle: () => this.setState({ playing: !this.state.playing }),
+      tracks: [['intro','Artista uno','2:59'],['segunda','Artista dos','3:05'],['tercera','Artista tres','3:07']].map(([name, artist, time], i) => ({ name, artist, time, n: i + 1 })) };
+  }
+}
+</script>
+</body>
+</html>

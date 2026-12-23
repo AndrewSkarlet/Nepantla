@@ -122,9 +122,9 @@ fun PantallaReproductor(
     }
     var arrastreProgreso by remember { mutableStateOf<Float?>(null) }
     var menuAbierto by remember { mutableStateOf(false) }
+    var eligiendoRepeticion by remember { mutableStateOf(false) }
     var salidaAbierta by remember { mutableStateOf(false) }
     var diagnosticoAbierto by remember { mutableStateOf(false) }
-    // Por ahora el ecualizador del reproductor es la pantalla temporal (PantallaEqPrueba.kt)
     var ecualizadorAbierto by remember { mutableStateOf(false) }
     var dialogo by remember { mutableStateOf<DialogoReproductor?>(null) }
     var anadiendoALista by remember { mutableStateOf<List<Cancion>?>(null) }
@@ -142,9 +142,12 @@ fun PantallaReproductor(
         } else null
     }
     val semillaPortada = rememberSemillaPortada(idPortada)
-    val semilla = if (marcador != null) colorSinPortada(tituloMarcador) else semillaPortada
+    // cover.mp4, si el álbum lo trae
+    val video = rememberVideoPortada(idPortada)
+    var videoCubre by remember { mutableStateOf(false) }
+    val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
-    val esquema = remember(semilla, primarioTema, temaOscuro) {
+    val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled) {
         esquemaDesdeSemilla(
             semilla ?: primarioTema,
             if (temaOscuro) darkColorScheme() else lightColorScheme(),
@@ -170,8 +173,11 @@ fun PantallaReproductor(
     // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
     // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
     // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
+    val conPortada = PreferenciasVisuales.fondoConPortada
+    val negro = fondoNegroPuro(temaOscuro, PreferenciasVisuales.amoled, conPortada)
     val fondoInferior = when {
         !temaOscuro -> superficieClara
+        negro -> Color.Black
         AjustesAudio.portadaLigera -> lerp(semilla ?: primarioTema, Color.Black, 0.72f)
         // Base oscura + velo inferior (0.65) del modo normal
         else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
@@ -215,7 +221,8 @@ fun PantallaReproductor(
                 .graphicsLayer {
                     // Al regresar tras bajar un poco, el rebote no sube la hoja por
                     // encima de su lugar: abajo nunca queda un hueco
-                    translationY = bajada.value.coerceAtLeast(0f)
+                    // Pixeles enteros: a la mitad de uno, la orilla de arriba se mezcla con lo de atrás y se ve una línea
+                    translationY = kotlin.math.round(bajada.value.coerceAtLeast(0f))
                     val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
                     shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
                     clip = true
@@ -236,7 +243,7 @@ fun PantallaReproductor(
                 val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
                     value = idPortada?.let { tonosDePortada(context, it) }
                 }
-                val fondoReproductor = if (temaOscuro) {
+                val fondoReproductor = if (negro) Color.Black else if (temaOscuro) {
                     lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
                 } else superficieClara
                 // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
@@ -252,6 +259,7 @@ fun PantallaReproductor(
                         colorSuperior = colorSuperior,
                         colorFondo = fondoReproductor,
                         respaldo = marcador,
+                        video = video,
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(0.80f)
@@ -263,10 +271,10 @@ fun PantallaReproductor(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
+                        .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
+                if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador, conMovimiento = video != null)
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -302,13 +310,10 @@ fun PantallaReproductor(
                     visible = !verLetras, enter = entraPortada, exit = salePortada,
                     modifier = Modifier.align(Alignment.TopCenter)
                 ) {
-                    PortadaBordeABorde(
-                        idPortada,
-                        Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.80f),
-                        respaldo = marcador
-                    )
+                    Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
+                        PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador)
+                        video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) { cubre -> videoCubre = cubre } }
+                    }
                 }
 
                 // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
@@ -518,7 +523,7 @@ fun PantallaReproductor(
                     )
                     Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                         info?.let {
-                            PildoraFormato(AjustesAudio.textoPildora(it), grabando = DiagnosticoReproduccion.grabando) {
+                            PildoraFormato(AjustesAudio.textoPildora(it), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
                                 diagnosticoAbierto = true
                             }
                         }
@@ -598,8 +603,10 @@ fun PantallaReproductor(
                             activo = estado.aleatorio, onClick = acciones.alternarAleatorio
                         ),
                         derecha = MitadPildora(
-                            if (estado.repeticion == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat, "Repetir",
-                            activo = estado.repeticion != 0, onClick = acciones.cambiarRepeticion
+                            estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}",
+                            activo = estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
+                            onMantener = { eligiendoRepeticion = true },
+                            onClick = { pasarRepeticion(context, estado, acciones) }
                         ),
                         anchoMitad = 72.dp, alto = 60.dp, tamanoIcono = 26.dp,
                         // Los mismos colores que los botones de letras y salida
@@ -616,16 +623,14 @@ fun PantallaReproductor(
         }
     }
 
+    if (eligiendoRepeticion) HojaRepeticion(estado.repeticion, acciones.cambiarRepeticion) { eligiendoRepeticion = false }
     if (salidaAbierta) {
         HojaSalidaAudio(onCerrar = { salidaAbierta = false })
     }
     if (diagnosticoAbierto) {
-        HojaDiagnostico(
-            cancion = cancionActual,
-            onCerrar = { diagnosticoAbierto = false }
-        )
+        HojaDiagnostico(onCerrar = { diagnosticoAbierto = false })
     }
-    if (ecualizadorAbierto) PantallaEqPrueba(onCerrar = { ecualizadorAbierto = false })
+    if (ecualizadorAbierto) PantallaEqCompleta(null) { ecualizadorAbierto = false }
     if (menuAbierto) {
         HojaOpcionesPista(
             titulo = estado.titulo ?: "",
@@ -648,7 +653,7 @@ fun PantallaReproductor(
                     OpcionPista.FAVORITA -> cancionActual?.let { colecciones.alternarFavorito(it.id) }
                     OpcionPista.ANADIR_A_LISTA -> cancionActual?.let { anadiendoALista = listOf(it) }
                     // No se ofrecen en el reproductor
-                    OpcionPista.REPRODUCIR_DESPUES, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA -> Unit
+                    OpcionPista.REPRODUCIR_DESPUES, OpcionPista.AGREGAR_A_FILA, OpcionPista.QUITAR_DE_LISTA, OpcionPista.EQ_DE_CANCION -> Unit
                 }
             }
         )
@@ -836,7 +841,7 @@ private fun PildoraFormato(texto: String, grabando: Boolean = false, onClick: ()
 // Botón grande de control. Al presionarlo sus esquinas se aprietan (Expressive);
 // el de play/pausa se vuelve píldora mientras suena.
 @Composable
-private fun BotonControl(
+internal fun BotonControl(
     @DrawableRes icono: Int,
     descripcion: String,
     primario: Boolean,
@@ -875,7 +880,7 @@ private fun BotonControl(
 }
 
 @Composable
-private fun BotonCuadro(
+internal fun BotonCuadro(
     @DrawableRes icono: Int,
     descripcion: String,
     activo: Boolean,
@@ -906,7 +911,7 @@ private fun BotonCuadro(
 
 // Volumen de música del teléfono, con la misma barra (sin onda) que el progreso
 @Composable
-private fun ControlVolumen() {
+internal fun ControlVolumen() {
     val context = LocalContext.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maximo = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -979,7 +984,7 @@ private fun ControlVolumen() {
 //    centrada debajo del encabezado, sobre el tono superior de la propia portada.
 //  · Degradado de arriba (encabezado legible) y de abajo (se funde con el fondo).
 @Composable
-private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null) {
+private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Color, modifier: Modifier, respaldo: ImageBitmap? = null, video: android.net.Uri? = null) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         value = id?.let { Caratulas.cargarGrande(context, it) } // Alta resolución, caché propia
@@ -993,7 +998,8 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
             else Brush.verticalGradient(0f to colorSuperior, 1f to colorSuperior)
         )
     ) {
-        Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(350), label = "portadaGrande") { img ->
+        var videoCubre by remember { mutableStateOf(false) }
+        Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(350), label = "portadaGrande", modifier = Modifier.salvo { videoCubre }) { img ->
             if (img != null) {
                 if (img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
                     TarjetaPanoramica(img)
@@ -1008,6 +1014,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
                 }
             }
         }
+        video?.let { VideoDePortada(it, Modifier.fillMaxSize()) { cubre -> videoCubre = cubre } }
         // Degradado superior: del tono del encabezado (opaco) a transparente
         Box(
             Modifier
@@ -1088,7 +1095,7 @@ private suspend fun tonosDePortada(context: Context, id: Long): TonosPortada? {
 
 // Portada grande arriba, con fundido hacia abajo (máscara DstIn)
 @Composable
-private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
+internal fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBitmap? = null) {
     val context = LocalContext.current
     val imagen by produceState<ImageBitmap?>(initialValue = null, id) {
         if (id == null) { value = null; return@produceState }
@@ -1109,18 +1116,7 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBit
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                    .drawWithContent {
-                        drawContent()
-                        drawRect(
-                            Brush.verticalGradient(
-                                0f to Color.Black,
-                                0.62f to Color.Black,
-                                1f to Color.Transparent
-                            ),
-                            blendMode = BlendMode.DstIn
-                        )
-                    }
+                    .desvanecerAbajo()
             )
         }
     }
@@ -1130,10 +1126,18 @@ private fun PortadaBordeABorde(id: Long?, modifier: Modifier, respaldo: ImageBit
 // 1.25× para que el blur no deje bordes oscuros en las esquinas. En Android 11
 // o menos (sin blur por GPU) se reduce aún más y se estira: se ve borrosa igual.
 @Composable
-fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp, respaldo: ImageBitmap? = null) {
+fun PortadaDesenfocada(
+    idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.dp, respaldo: ImageBitmap? = null,
+    // Con algo moviéndose encima (cover.mp4), el desenfoque de la GPU se repetiría en cada cuadro: se hace una sola vez,
+    // en la miniatura, y se ve igual
+    conMovimiento: Boolean = false
+) {
     val context = LocalContext.current
-    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31
-    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada) {
+    val desenfoqueNativo = Build.VERSION.SDK_INT >= 31 && !conMovimiento
+    val altoVentana = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    // El mismo radio, en pixeles de la miniatura (Compose usa una desviación de 0.577 × radio)
+    val porcion = with(androidx.compose.ui.platform.LocalDensity.current) { radioBlur.toPx() } * 0.577f / altoVentana.coerceAtLeast(1)
+    val imagen by produceState<ImageBitmap?>(initialValue = null, idPortada, desenfoqueNativo) {
         val mini = idPortada?.let { Caratulas.cargarMiniatura(context, it) }
         value = if (mini == null || desenfoqueNativo) mini else withContext(Dispatchers.Default) {
             try {
@@ -1141,7 +1145,8 @@ fun PortadaDesenfocada(idPortada: Long?, modifier: Modifier, radioBlur: Dp = 80.
                 if (bmp.config == android.graphics.Bitmap.Config.HARDWARE) {
                     bmp = bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
                 }
-                android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
+                if (conMovimiento) desenfocar(bmp, porcion * bmp.height).asImageBitmap()
+                else android.graphics.Bitmap.createScaledBitmap(bmp, 12, 12, true).asImageBitmap()
             } catch (e: Exception) {
                 mini
             }

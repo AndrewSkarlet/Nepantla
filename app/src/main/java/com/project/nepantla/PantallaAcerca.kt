@@ -1,0 +1,274 @@
+package com.project.nepantla
+
+import android.content.ClipData
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// ---------- Ajustes › Acerca de (Interfaz 1.2.0 #17) ----------
+
+private const val GITHUB_CREADOR = "https://github.com/AndrewSkarlet"
+
+// El fork con el que se compila el motor: versión y commit de motor/Cargo.toml (lo comprueba AcercaTest)
+const val VERSION_SYMPHONIA = "0.6.1"
+const val COMMIT_SYMPHONIA = "71ee8f9"
+
+// Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí
+data class Credito(val nombre: String, val licencia: String, val nota: String? = null)
+
+val CREDITOS_INTERFAZ = listOf(
+    Credito("Kotlin y Jetpack Compose", "Apache 2.0", "Material 3 Expressive"),
+    Credito("AndroidX", "Apache 2.0", "Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer"),
+    Credito("Media3 Session", "Apache 2.0", "Sesión multimedia y notificación"),
+    Credito("Material Components", "Apache 2.0", "Esquemas de color HCT"),
+    Credito("Haze, de Chris Banes", "Apache 2.0", "Efecto de vidrio")
+)
+
+val CREDITOS_MOTOR = listOf(
+    Credito("Rust", "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
+    Credito("Symphonia-Nepantla", "MPL 2.0", "Versión de Symphonia con parches de Nepantla"),
+    Credito("libopus", "BSD"),
+    Credito("WavPack", "BSD"),
+    Credito("ape-decoder", "MIT / Apache 2.0", "Monkey's Audio"),
+    Credito("libsoxr", "LGPL 2.1", "Remuestreo"),
+    Credito("Rubato y audioadapter", "MIT / Apache 2.0", "Remuestreo"),
+    Credito("ebur128", "MIT", "Sonoridad para ReplayGain"),
+    Credito("Signalsmith Stretch", "MIT", "Velocidad y tono"),
+    Credito("rusty-chromaprint", "MIT", "Huella de audio"),
+    Credito("stratum-dsp", "MIT / Apache 2.0", "BPM y tonalidad"),
+    Credito("AAudio", "Apache 2.0", "Salida de audio"),
+    Credito("jni, serde y otras piezas", "MIT / Apache 2.0")
+)
+
+// Lo que cambió, de lo más nuevo a lo más viejo
+val NOVEDADES = listOf(
+    "Interfaz 1.2.0" to listOf(
+        "Ajustes nuevos, en Simple o Avanzado, con el ajolote.",
+        "Tema de día, de noche y negro AMOLED, y de dónde sale el color.",
+        "Portada animada: el cover.mp4 del álbum, en el Álbum y el Reproductor.",
+        "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
+        "Listas en .m3u8.",
+        "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.28.0" to listOf("Revisa si tus archivos están dañados y calcula su ritmo y su tono."),
+    "Motor 0.27.0" to listOf("La biblioteca abre al momento y se puede buscar por la letra."),
+    "Motor 0.26.0" to listOf("Recuerda el formato de salida de cada dispositivo."),
+    "También" to listOf("Mezcla entre canciones (crossfade) y control de velocidad y tono.")
+)
+
+// Para pegarlo en un reporte: nada personal
+fun datosDelEquipo(app: String, motor: String?, interfaz: String, modelo: String, android: String): String =
+    "Nepantla $app · Motor ${motor ?: "no disponible"} · Interfaz $interfaz · $modelo · Android $android"
+
+@Composable
+internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
+    val context = LocalContext.current
+    // Llamada al motor (JNI): una sola vez, no en cada recomposición
+    val versionMotor = remember { MotorNepantla.version() }
+    var error by remember { mutableStateOf(RegistroErrores.leer(context)) }
+    var viendoError by remember { mutableStateOf(false) }
+
+    SeccionDeFilas("Versiones") {
+        fila("app") {
+            // 7 toques seguidos: Nepantla Depuración
+            var toques by remember { mutableIntStateOf(0) }
+            val aviso = remember { arrayOfNulls<Toast>(1) }
+            fun avisar(texto: String) {
+                aviso[0]?.cancel()
+                aviso[0] = Toast.makeText(context, texto, Toast.LENGTH_SHORT).also { it.show() }
+            }
+            LaunchedEffect(toques) { if (toques > 0) { delay(3_000); toques = 0 } }
+            FilaDato("App", BuildConfig.VERSION_NAME) {
+                if (Depuracion.activa) avisar("Nepantla Depuración ya está activada")
+                else {
+                    toques++
+                    avisoDeToques(toques)?.let(::avisar)
+                    if (toques >= TOQUES_PARA_DEPURAR) { toques = 0; Depuracion.activar(context) }
+                }
+            }
+        }
+        fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido") }
+        fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ) }
+        fila("symphonia") { FilaDato("Symphonia-Nepantla", "$VERSION_SYMPHONIA · $COMMIT_SYMPHONIA") }
+    }
+    SeccionDeFilas("Novedades") {
+        fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }
+    }
+    SeccionDeFilas("Creador y desarrollador principal") { fila("creador") { Creador { onAbrir(SeccionAjustes.DESARROLLO) } } }
+    SeccionDeFilas("Ayuda y privacidad") {
+        fila("reportar") { FilaAjuste("Reportar un problema", "Cuéntanos qué falló", icono = R.drawable.ic_flag, onClick = { onAbrir(SeccionAjustes.REPORTAR) }) }
+        fila("error") {
+            FilaAjuste(
+                "Último error registrado", error?.lineSequence()?.drop(4)?.firstOrNull { it.isNotBlank() } ?: "Ninguno", icono = R.drawable.ic_info,
+                onClick = if (error != null) ({ viendoError = true }) else null
+            )
+        }
+        fila("privacidad") { FilaAjuste("Política de privacidad", PROXIMAMENTE, icono = R.drawable.ic_shield, onClick = { avisarProximamente(context) }) }
+    }
+    SeccionDeFilas("Código y licencias") {
+        fila("codigo") { FilaAjuste("Código fuente", "Dónde descargar el código de las librerías · $PROXIMAMENTE", icono = R.drawable.ic_code, onClick = { avisarProximamente(context) }) }
+        fila("licencias") { FilaAjuste("Ver licencias", "Textos completos y autores · $PROXIMAMENTE", icono = R.drawable.ic_check, onClick = { avisarProximamente(context) }) }
+    }
+    SeccionDeFilas("Créditos · Interfaz") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaDato(c.nombre, c.licencia, c.nota) } } }
+    SeccionDeFilas("Créditos · Motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaDato(c.nombre, c.licencia, c.nota) } } }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp, start = 24.dp, end = 24.dp)
+    ) {
+        if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_MEXICANO, Modifier.width(220.dp))
+        Text("Nepantla", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        Text("Una app de México para el mundo.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+    }
+    if (viendoError) error?.let { texto ->
+        DialogoError(texto, onCerrar = { viendoError = false }) { RegistroErrores.borrar(context); error = null; viendoError = false }
+    }
+}
+
+// Nombre a la izquierda y el dato a la derecha
+@Composable
+private fun FilaDato(nombre: String, dato: String, nota: String? = null, onClick: (() -> Unit)? = null) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(nombre, style = MaterialTheme.typography.bodyLarge)
+            nota?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Text(dato, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Creador(onDesarrollo: () -> Unit) {
+    val enlaces = LocalUriHandler.current
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onDesarrollo).padding(16.dp)
+        ) {
+            Text("Andrew Skarlet", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text("Sobre el desarrollo de Nepantla ›", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        FilledTonalIconButton({ runCatching { enlaces.openUri(GITHUB_CREADOR) } }, Modifier.size(56.dp), shape = CircleShape) {
+            Icon(painterResource(R.drawable.ic_code), "GitHub de Andrew Skarlet", Modifier.size(26.dp))
+        }
+        Text("GitHub", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun DialogoError(texto: String, onCerrar: () -> Unit, onLimpiar: () -> Unit) {
+    val copiar = rememberCopiar()
+    AlertDialog(
+        onDismissRequest = onCerrar,
+        title = { BarrasDeHoja(ajustarBordes = false); Text("Último error registrado") },
+        text = { Text(texto, style = MaterialTheme.typography.bodySmall, maxLines = 18, overflow = TextOverflow.Ellipsis) },
+        confirmButton = { TextButton({ copiar("Error de Nepantla", texto, "Error copiado") }) { Text("Copiar") } },
+        dismissButton = { TextButton(onLimpiar) { Text("Limpiar") } }
+    )
+}
+
+@Composable
+private fun rememberCopiar(): (etiqueta: String, texto: String, aviso: String) -> Unit {
+    val context = LocalContext.current
+    val portapapeles = LocalClipboard.current
+    val alcance = rememberCoroutineScope()
+    return { etiqueta, texto, aviso ->
+        alcance.launch { portapapeles.setClipEntry(ClipEntry(ClipData.newPlainText(etiqueta, texto))) }
+        Toast.makeText(context, aviso, Toast.LENGTH_SHORT).show()
+    }
+}
+
+// ----- Páginas de texto -----
+
+@Composable
+private fun Parrafo(texto: String) = Text(texto, style = MaterialTheme.typography.bodyLarge)
+
+@Composable
+internal fun AjustesNovedades() = NOVEDADES.forEach { (version, cambios) ->
+    TarjetaFuncion(version) { cambios.forEach { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Parrafo(it) } } }
+}
+
+@Composable
+internal fun AjustesDesarrollo() {
+    TarjetaFuncion("Sobre el desarrollo de Nepantla") {
+        Parrafo("Nepantla es un proyecto de desarrollo independiente, concebido y dirigido desde México.")
+        Parrafo(
+            "Durante su desarrollo hemos utilizado herramientas de inteligencia artificial como apoyo en tareas de programación, análisis, depuración e " +
+                "investigación técnica. La que más colaboró fue Claude Code, de Anthropic."
+        )
+        Parrafo("Creemos que la inteligencia artificial es una herramienta de ingeniería, no un sustituto del criterio, la responsabilidad ni las decisiones de quienes desarrollan un producto.")
+        Parrafo(
+            "La arquitectura, la dirección técnica, los objetivos, las decisiones de implementación y la validación del proyecto están bajo la responsabilidad " +
+                "de su desarrollador principal."
+        )
+        Parrafo("No buscamos ocultar las herramientas que utilizamos. Preferimos que nuestro trabajo sea evaluado por lo que construimos, la calidad de su implementación y la experiencia que ofrecemos.")
+        if (PreferenciasVisuales.ajolote) Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) { Dibujo(AJOLOTE_CON_CORAZON, Modifier.width(152.dp)) }
+        Text(
+            "Nepantla no está afiliada ni respaldada por Anthropic.", Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+// Con los informes que ya hace la app. A dónde se mandan aún no se decide
+@Composable
+internal fun AjustesReportar() {
+    val copiar = rememberCopiar()
+    var viendoSesiones by remember { mutableStateOf(false) }
+    TarjetaFuncion("Cuéntanos qué falló") {
+        Parrafo("Anota qué estabas haciendo y qué pasó. Si puedes, agrega una captura y estos datos.")
+        BotonGrande("Copiar datos del equipo") {
+            copiar(
+                "Equipo", datosDelEquipo(BuildConfig.VERSION_NAME, MotorNepantla.version(), BuildConfig.VERSION_INTERFAZ, "${Build.MANUFACTURER} ${Build.MODEL}", Build.VERSION.RELEASE),
+                "Datos copiados"
+            )
+        }
+        Text("$PROXIMAMENTE: mandarlo desde aquí.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    SeccionDeFilas("Informes") {
+        fila("sesiones") {
+            FilaAjuste("Diagnóstico de reproducción", "Las sesiones grabadas, para compartirlas", icono = R.drawable.ic_stats, onClick = { viendoSesiones = true })
+        }
+    }
+    if (viendoSesiones) HistorialDiagnostico(onCerrar = { viendoSesiones = false })
+}

@@ -214,7 +214,8 @@ fun ListaAlbumes(
     acciones: AccionesReproductor,
     onAbrir: (String) -> Unit = { clave -> albumes.firstOrNull { it.clave == clave }?.let { acciones.reproducir(it.pistas, 0) } },
     estadoLista: LazyListState = rememberLazyListState(),
-    seleccion: SeleccionBiblioteca? = null
+    seleccion: SeleccionBiblioteca? = null,
+    marcas: Map<String, MarcasAlbum> = emptyMap()
 ) {
     // Mismo estilo que la lista de canciones: tarjetas pegadas, con esquinas grandes arriba y abajo
     LazyColumn(
@@ -230,7 +231,8 @@ fun ListaAlbumes(
                 grupo, posicion = i, total = albumes.size,
                 seleccionado = modo && seleccion?.contiene(clave) == true,
                 onClick = { if (modo) seleccion?.alternar(clave) else onAbrir(grupo.clave) },
-                onMantener = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } }
+                onMantener = seleccion?.let { sel -> { if (sel.activa) sel.alternar(clave) else sel.empezar(clave) } },
+                marcas = marcas[grupo.clave]
             )
         }
     }
@@ -245,7 +247,10 @@ fun FilaAlbumAgrupada(
     total: Int,
     onClick: () -> Unit,
     onMantener: (() -> Unit)?,
-    seleccionado: Boolean = false
+    seleccionado: Boolean = false,
+    // «Álbum», «EP», «Single»: antes del artista
+    tipo: String? = null,
+    marcas: MarcasAlbum? = null
 ) {
     val estado = LocalEstadoReproductor.current
     val sonando by remember(grupo.clave, estado) { derivedStateOf { grupo.pistas.any { it.id == estado?.idActual } } }
@@ -289,9 +294,11 @@ fun FilaAlbumAgrupada(
                 fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${primera.artista} · ${textoPistas(grupo.pistas.size)}", color = textoSecundario,
+                listOfNotNull(tipo, primera.artista, textoPistas(grupo.pistas.size)).joinToString(" · "), color = textoSecundario,
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis
             )
+            marcas?.let { FilaMarcasAlbum(it, textoSecundario, Modifier.padding(top = 2.dp)) }
+            EtiquetaOrigen(grupo.pistas)
         }
         AnimatedVisibility(visible = sonando) {
             BarrasEcualizador(
@@ -528,6 +535,7 @@ fun FilaCancionAgrupada(
                 maxLines = if (sonando) 1 else 2,
                 overflow = TextOverflow.Ellipsis
             )
+            EtiquetaOrigen(listOf(cancion))
         }
         AnimatedVisibility(visible = sonando) {
             BarrasEcualizador(
@@ -581,7 +589,8 @@ fun CuadriculaAlbumes(
     estadoGrid: LazyGridState = rememberLazyGridState(),
     seleccion: SeleccionBiblioteca? = null,
     conIndice: Boolean = true, // (el índice A–Z flota encima; el contenido siempre queda centrado)
-    columnas: Int = 2
+    columnas: Int = 2,
+    marcas: Map<String, MarcasAlbum> = emptyMap()
 ) {
     // Al cambiar de columnas: la cuadrícula se desvanece, se reacomoda sin verse y aparece
     var mostradas by remember { mutableIntStateOf(columnas) }
@@ -625,6 +634,7 @@ fun CuadriculaAlbumes(
                         .ondaEn(interaccion, RoundedCornerShape(esquinas))
                 ) {
                     Caratula(album, tamano = 160.dp, esquinas = esquinas, rellenar = true, id = pistas.first().id, resolucionMax = 256)
+                    marcas[grupo.clave]?.let { EtiquetasDeAlbum(it, compactas = mostradas >= 3) }
                     MarcaSeleccion(elegido, Modifier.align(Alignment.TopEnd).padding(8.dp))
 
                     // Círculo con barras si este álbum es el que está sonando
@@ -664,6 +674,7 @@ fun CuadriculaAlbumes(
                     style = estiloDetalle(mostradas),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                EtiquetaOrigen(pistas)
             }
         }
     }
@@ -725,6 +736,7 @@ fun CuadriculaCanciones(
                     style = estiloDetalle(columnas),
                     fontWeight = FontWeight.SemiBold
                 )
+                EtiquetaOrigen(listOf(c))
             }
         }
     }

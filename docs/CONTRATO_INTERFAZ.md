@@ -1447,3 +1447,104 @@ tonalidad reales, y un resumen de cuántas acierta contra lo corregido a mano o,
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
   confianza). Solo `analisis/stratum.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
   `TONALIDAD` en `ClaseAnalisis`: las canciones se vuelven a analizar y las correcciones a mano se quedan.
+
+# Interfaz 1.2.0
+
+## Modos de repetición
+
+Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El de verdad lo lleva `ReproductorNepantla.modo` y se cambia con
+`fijarModo` (la app, por `AccionesReproductor.cambiarRepeticion`). A Media3 se le dice el más parecido.
+
+| Modo | Media3 | Guardado en la cola |
+|---|---|---|
+| Hasta el final | `OFF` | 0 |
+| Una y parar | `OFF` | 3 |
+| Repetir lista | `ALL` | 2 |
+| Continua | `OFF` | 4 |
+| Repetir canción | `ONE` | 1 |
+| Bucle | `ALL` | 5 |
+
+- 0, 1 y 2 son las constantes de Media3 que ya guardaban las colas de antes: conservan su modo.
+- **Una y parar**: no se prepara la siguiente; al terminar queda en pausa en ella, en 0:00.
+- **Continua y Bucle**: al empezar la última de la fila se agrega el siguiente álbum (o las siguientes de Canciones, si la fila salió de ahí:
+  `ORIGEN_CANCIONES`), en el orden elegido en Biblioteca, que queda fijo mientras dura la fila. Al cambiar de modo se quita lo agregado que
+  aún no suena. En una playlist son Hasta el final y Repetir lista.
+
+## Depuración
+
+`Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
+mide cuánto tarda cada callback: se muestra cuántos frames pide.
+
+## Conectar teléfonos (la función aún no existe)
+
+La interfaz está completa y solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). Hoy `Telefonos.conexion` es `SinConexion`: no abre red ni
+Bluetooth, no pide permisos y todo avisa «Próximamente». Para conectarla se escribe otra `ConexionTelefonos` con `estado.disponible = true`.
+
+- **Código**: 6 dígitos (`limpiarCodigo`, `codigoCompleto`). La pantalla solo entrega códigos completos y nunca inventa uno.
+- **`origenes`** (id de canción → teléfono): de ahí salen la etiqueta «De \<teléfono\>» y el filtro «Origen». La biblioteca compartida se mezcla con la
+  local. Al desconectarse, la conexión quita esas canciones de `origenes` y de la biblioteca.
+- **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
+  suena allá sigue aquí, en la misma posición.
+
+## Radio (aún no reproduce)
+
+`Radio.fuente` (`Radio.kt`) es `RadioSinMotor`: se queda en `DETENIDA` y play avisa «Próximamente». Para conectarla se escribe otra `FuenteRadio` con
+`disponible = true`. El reproductor ya dibuja sus cuatro estados: `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION` («No se pudo conectar», con
+«Reintentar»). `titulo` es el que manda la estación: sin él no se ve «Está sonando». `formato` se muestra solo si se sabe.
+
+## Listas Estándar y Personalizadas
+
+`Colecciones.avanzadas` guarda cuáles son «Avanzada» (sigue a la lista al renombrarla o borrarla). También cuenta como personalizada la que ya tenía
+ecualizador (`AsignacionesEqSql.playlists()`). Su ecualizador se pone en la pantalla del EQ, con «Establecer a esta lista»; al guardarla como Simple se
+quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volumen parejo por lista aún no existen: avisan «Próximamente».
+
+## Apariencia
+
+- **Color** (`OrigenColor`): de la portada, del sistema (Android 12 o más) o el ámbar de Nepantla. Los dos últimos valen en todas las pantallas
+  (`semillaFija`). La **intensidad** son tres de los `EstiloColor` que ya había; los seis siguen en «Estilo de color».
+- **Animaciones** (`EscalaAnimaciones`): apagadas, la escala de duración de Compose es 0 en toda la app y `RelojAnimacion` no avanza. Encendidas, se
+  respeta la del sistema. Una animación nueva hecha con Compose no necesita nada más.
+- **Mostrar al ajolote** (`PreferenciasVisuales.ajolote`): todo dibujo de la mascota debe mirarlo.
+
+## Portada animada (`cover.mp4`)
+
+- `rememberVideoPortada(id)` da el video de la carpeta de la canción, o `null` si no hay, si no se puede ver o con «Animaciones» apagadas (también con
+  «Quitar animaciones» de Android). Álbum y Reproductor ponen encima `VideoDePortada`; sin video, la portada normal.
+- **Alcance**: las carpetas elegidas en Ajustes y, fuera de ellas, lo que Android indexó junto a la canción. Eso último pide `READ_MEDIA_VIDEO` desde
+  Android 13. No se pide al abrir la app: solo con «Permitir portadas animadas», en Apariencia.
+- **Un cuadro a la vez** (`pasoDelCuadro`): el siguiente se manda cuando la vista ya tomó el anterior (`onSurfaceTextureUpdated`); si no llega a tiempo
+  se salta. `alCubrir` avisa que el video ya tapa la portada, que entonces no se dibuja (`Modifier.salvo`).
+- **Un solo decodificador** (`MotorVideoPortada`), solo con la pista de video: nunca abre una salida de audio. Dibuja en la última pantalla que lo pidió y
+  conserva el punto al cambiar de una a otra. Con la app fuera de la vista no decodifica.
+
+## Ajustes
+
+- **Páginas** (`SeccionAjustes`, en `PantallaAjustes.kt`): cada una dice su grupo, si solo se ve en Avanzado y de qué página cuelga (`padre`).
+  `gruposDeAjustes` arma el inicio. Avanzado es también `ModoAudio.AVANZADO`; la primera vez se avisa (`acepto_avanzado`).
+- **Piezas** (`ComponentesAjustes.kt`): `IconoEnContenedor`, `GrupoOpciones` (píldoras; las que no existen dicen «pronto»), `TarjetaFuncion`,
+  `TarjetaAjolote` y `DialogoPregunta`. Una función nueva va en una de ellas, no suelta.
+- **Espacios**: entre bloques va `MARGEN_DE_BLOQUE` (lo ponen las piezas, no la página) y dentro de una tarjeta, 16 dp.
+- **Volver a analizar**: `AnalizadorBiblioteca.olvidarLoHecho` marca toda la música como pendiente (después, `iniciar`) y `repetirUna` hace una sola,
+  ahora mismo. Lo de antes vale mientras se rehace y las correcciones a mano se quedan.
+- **Estilos de sonido** (`EstiloSonido`): Exacto = Automático; Cálido = Manual con SoXR Muy alta y fase mínima; Flexible = Manual con Rubato Sinc.
+  En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
+- **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
+- **Ecualizador**: ver abajo.
+- **Acerca de**: al cambiar el fork de Symphonia hay que actualizar `VERSION_SYMPHONIA` y `COMMIT_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
+  dependencia, los créditos. Las novedades están en `NOVEDADES`.
+
+## Ecualizador
+
+`PantallaEcualizador(destino, …)` es la misma para los dos diseños: sin `destino`, el general (Global, Esta pista, Álbum); con él, el de una lista o una
+canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither y la precedencia (playlist > canción > álbum > global) no cambiaron.
+
+- **Borradores** (`EqBorradores.kt`): lo que se mueve es un `BorradorEq` de su `ObjetivoEq`, en memoria y en la tabla `eq_borrador`; el perfil solo cambia al
+  guardar. En su nivel va antes que el perfil asignado (`eqConBorradores`). `suena = false`: el de una lista o canción sin establecer; solo se oye al ajustarlo.
+- **Se oye al instante** (`AlmacenEq.escuchar`): mientras se mueve algo, lo que suena usa ese ajuste aunque le toque otro EQ. Al salir, cambiar de nivel o pasar a
+  segundo plano vuelve el suyo. El reproductor junta los cambios seguidos (60 ms), como antes.
+- **Guardar perfil** (`EdicionEq.guardar`): con el mismo nombre lo actualiza; con otro crea uno. Nunca pisa el de otro nombre.
+- **Establecer** (`EdicionEq.establecer`): crea un perfil con el nombre de la lista o la canción y lo recuerda en `eq_propio`; después actualiza ese, también si
+  se había quitado con «Usar el general». Si el nombre es de otro perfil, «Rock (lista)». Un perfil elegido sin cambios se asigna tal cual, sin copiarlo.
+- **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
+- **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
+- **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.

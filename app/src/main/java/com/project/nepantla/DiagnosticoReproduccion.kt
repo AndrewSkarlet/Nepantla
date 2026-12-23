@@ -134,6 +134,7 @@ object DiagnosticoReproduccion {
         sesion: Long? = null,
         pista: String? = null
     ) {
+        ConsolaDepuracion.anotar(categoria, nivel, codigo, descripcion)
         val g = activa ?: return
         runCatching {
             g.cola.poner(EventoDiag(
