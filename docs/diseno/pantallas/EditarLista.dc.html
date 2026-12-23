@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Editar lista</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;color:inherit}
+*{scrollbar-width:none;box-sizing:border-box}
+.scroll{overflow:auto;min-height:0;flex:1;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0d0906; color: #f0e0cf; font-family: Montserrat, sans-serif; display: flex; flex-direction: column; overflow: hidden; position: relative">
+<header style="flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 30px 14px 8px">
+<a href="Playlist.dc.html" aria-label="Volver" style="width: 46px; height: 46px; border-radius: 23px; background: #52422a; display: flex; align-items: center; justify-content: center"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+<h1 style="margin: 0; flex: 1; font-size: 23px">Editar lista</h1>
+<button onClick="{{ save }}" style="min-height: 46px; padding: 0 22px; border-radius: 23px; background: #ffb951; color: #3f2800; font-weight: 700">{{ saveLabel }}</button></header>
+<div class="scroll" style="padding: 12px 14px 32px">
+<div style="width: 160px; height: 160px; margin: 0 auto; border-radius: 26px; background: #2f4f5a; display: flex; align-items: center; justify-content: center; font-size: 60px; font-weight: 700">P</div>
+<button style="display: block; margin: 14px auto; min-height: 44px; padding: 0 22px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 13px; font-weight: 600">✎ Cambiar imagen</button>
+<label style="display: block; font-size: 11px; color: #d5c4b0; margin: 0 14px 4px">Nombre<input value="{{ name }}" onInput="{{ rename }}" style="display: block; width: 100%; height: 52px; margin-top: 4px; border: 1px solid #9a8b7c; border-radius: 26px; background: none; color: #f0e0cf; padding: 0 18px; font: 14px Montserrat, sans-serif"></label>
+<div role="group" aria-label="Tipo de lista" style="display: flex; gap: 3px; margin-top: 16px"><sc-for list="{{ modes }}" as="m" hint-placeholder-count="2"><button onClick="{{ m.pick }}" aria-pressed="{{ m.on }}" style="flex: 1; min-height: 48px; border-radius: {{ m.radius }}; background: {{ m.bg }}; color: {{ m.fg }}; font-size: 13px; font-weight: 700; transition: border-radius .25s">{{ m.label }}</button></sc-for></div>
+<p style="margin: 8px 14px 0; font-size: 11px; color: #d5c4b0">{{ modeHelp }}</p>
+<sc-if value="{{ adv }}" hint-placeholder-val="{{ true }}"><div style="margin-top: 12px; display: flex; flex-direction: column; gap: 3px; border-radius: 24px; overflow: hidden"><a href="EqLista.dc.html" style="min-height: 60px; display: flex; align-items: center; padding: 8px 18px; background: #3b3329; border-radius: 4px"><span style="flex: 1"><span style="font-size: 11px; color: #d5c4b0">Ecualizador de esta lista</span><br><b style="font-size: 13px; font-weight: 600">{{ eqName }}</b></span>›</a><button onClick="{{ openSpeed }}" style="min-height: 60px; display: flex; align-items: center; text-align: left; padding: 8px 18px; background: #3b3329; border-radius: 4px"><span style="flex: 1"><span style="font-size: 11px; color: #d5c4b0">Velocidad y tono</span><br><b style="font-size: 13px; font-weight: 600">{{ speedSummary }}</b></span>›</button><sc-for list="{{ opts }}" as="o" hint-placeholder-count="3"><button onClick="{{ o.cycle }}" style="min-height: 60px; display: flex; align-items: center; text-align: left; padding: 8px 18px; background: #3b3329; border-radius: 4px"><span style="flex: 1"><span style="font-size: 11px; color: #d5c4b0">{{ o.title }}</span><br><b style="font-size: 13px; font-weight: 600">{{ o.value }}</b></span>›</button></sc-for></div></sc-if>
+<div style="display: flex; align-items: center; justify-content: space-between; margin: 18px 4px 12px"><b style="font-size: 14px">Canciones ({{ count }})</b><a href="MiMusica.dc.html" style="min-height: 46px; display: flex; align-items: center; padding: 0 18px; border-radius: 23px; background: #52422a; color: #ffdeb0; font-size: 12px; font-weight: 600">+ Agregar canciones</a></div>
+<button onClick="{{ cycle }}" style="width: 100%; min-height: 62px; display: flex; align-items: center; gap: 14px; text-align: left; padding: 8px 18px; border-radius: 24px; background: #3b3329"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h11M4 18h6"></path></svg><span style="flex: 1"><span style="font-size: 11px; color: #d5c4b0">Orden</span><br><b style="font-size: 12px; font-weight: 500">{{ order }}</b></span>›</button>
+<div style="display: flex; flex-direction: column; gap: 3px; margin-top: 12px; border-radius: 24px; overflow: hidden">
+<sc-for list="{{ songs }}" as="s" hint-placeholder-count="3"><div style="display: flex; align-items: center; gap: 12px; padding: 10px 8px 10px 16px; background: #3b3329; border-radius: 4px"><span aria-hidden="true">=</span><span style="width: 46px; height: 46px; border-radius: 14px; background: {{ s.bg }}"></span><span style="flex: 1; min-width: 0"><b class="ell" style="display: block; font-size: 13px">{{ s.name }}</b><span style="font-size: 11px; color: #d5c4b0">{{ s.artist }}</span></span><button onClick="{{ s.remove }}" aria-label="Quitar {{ s.name }}" style="width: 44px; height: 44px; background: none; font-size: 18px">✕</button></div></sc-for></div>
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><p style="text-align: center; font-size: 13px; color: #d5c4b0">Esta lista está vacía.</p></sc-if>
+</div>
+<sc-if value="{{ isSpeed }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; background: #000a"><section style="flex-shrink: 0; max-height: 600px; display: flex; flex-direction: column; background: #1b1b1b; border-radius: 28px 28px 0 0; padding: 10px 14px 16px"><button onClick="{{ close }}" aria-label="Cerrar" style="height: 44px; background: none; flex-shrink: 0"><span style="display: block; width: 32px; height: 4px; border-radius: 2px; background: #c8c8c8; margin: auto"></span></button><h2 style="margin: 0 6px 10px; font-size: 19px">Velocidad y tono</h2><div class="scroll" style="display: flex; flex-direction: column; gap: 8px">
+<div style="flex-shrink: 0; background: #353535; border-radius: 24px; padding: 14px"><div style="display: flex; justify-content: space-between"><span>Velocidad</span><b>{{ speedLabel }}</b></div><input type="range" aria-label="Velocidad" min="0.5" max="2" step="0.05" value="{{ speed }}" onInput="{{ setSpeed }}" style="width: 100%; height: 44px; accent-color: #c8c8c8"><div style="display: flex; gap: 3px"><sc-for list="{{ presets }}" as="p" hint-placeholder-count="4"><button onClick="{{ p.pick }}" style="flex: 1; height: 44px; border-radius: {{ p.radius }}; background: {{ p.bg }}; color: {{ p.color }}; font-weight: 700">{{ p.label }}</button></sc-for></div></div>
+<div style="flex-shrink: 0; display: flex; gap: 12px; align-items: center; background: #353535; border-radius: 24px; padding: 14px"><span style="flex: 1"><b style="font-weight: 600">Mantener tono</b><br><span style="font-size: 11px; color: #ccc">Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento</span></span><button role="switch" aria-checked="{{ keep }}" aria-label="Mantener tono" onClick="{{ toggleKeep }}" style="width: 52px; height: 44px; background: none"><span style="display: flex; justify-content: {{ knob }}; width: 52px; height: 30px; padding: 4px; border-radius: 15px; background: {{ track }}"><span style="width: 22px; height: 22px; border-radius: 11px; background: #222"></span></span></button></div>
+<div style="flex-shrink: 0; background: #353535; border-radius: 24px; padding: 14px"><div style="display: flex; justify-content: space-between"><span>Tono</span><b>{{ pitch }}</b></div><input type="range" aria-label="Tono" min="-12" max="12" step="1" value="{{ pitch }}" onInput="{{ setPitch }}" style="width: 100%; height: 44px; accent-color: #c8c8c8"></div>
+<button onClick="{{ reset }}" style="flex-shrink: 0; align-self: flex-end; min-height: 44px; background: none; font-weight: 600">↺ Restablecer</button></div></section></div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NAV = [['Inicio','Inicio.dc.html','M4 11l8-7 8 7v9h-5v-5H9v5H4z'],['Biblioteca','MiMusica.dc.html','M7 3h10M5 6h14M4 9h16v12H4zM13 12v5a1.5 1.5 0 1 1-1-1.4'],['Radio','Radio.dc.html','M4 9h16v11H4zM6 9l11-5M9 14.5a1.8 1.8 0 1 0 .1 0M14 13h3M14 16h3'],['Playlist','Playlist.dc.html','M4 6h12M4 11h12M4 16h7M19 12v7a2 2 0 1 1-2-2h2'],['Ajustes','Ajustes.dc.html','M12 8.5a3.5 3.5 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']];
+const navFor = (on) => NAV.map(([label, href, d]) => ({ label, href, d, weight: label === on ? 700 : 500, color: label === on ? '#ffb951' : '#d5c4b0', bg: label === on ? '#413a35' : 'transparent' }));
+const tint = ['#5a4632','#7d3b4a','#2f4f5a','#4b5a2f','#4a3b6b','#6b4a20'];
+const OPTS = [['Cambio de canción', ['Usar el general', 'Sin pausas', 'Fundido suave']], ['Volumen parejo', ['Usar el general', 'Activado', 'Desactivado']]];
+const loadAdv = () => { try { return localStorage.getItem('nep-lista-adv') !== '0'; } catch (e) { return true; } };
+const loadSpeed = () => { try { return { speed: 1, pitch: 0, keep: true, ...JSON.parse(localStorage.getItem('nep-lista-vel') || '{}') }; } catch (e) { return { speed: 1, pitch: 0, keep: true }; } };
+const loadEq = () => { try { return localStorage.getItem('nep-lista-eq') || 'Usar el general'; } catch (e) { return 'Usar el general'; } };
+const ORDERS = ['Orden personalizado · arrastra = para acomodar', 'Título (A–Z)', 'Artista (A–Z)'];
+class Component extends DCLogic {
+  state = { adv: loadAdv(), picks: [0,0], sheet: false, ...loadSpeed(), name: 'Mis pruebas', order: 0, saved: false, songs: [['intro','Artista uno'],['segunda','Artista dos'],['tercera','Artista tres']] };
+  renderVals() {
+    const s = this.state;
+    const list = [...s.songs];
+    if (s.order) list.sort((a, b) => a[s.order - 1].localeCompare(b[s.order - 1]));
+    const setAdv = (adv) => () => { try { localStorage.setItem('nep-lista-adv', adv ? '1' : '0'); } catch (e) {} this.setState({ adv, saved: false }); };
+    const tune = (patch) => { const v = { speed: s.speed, pitch: s.pitch, keep: s.keep, ...patch }; try { localStorage.setItem('nep-lista-vel', JSON.stringify(v)); } catch (e) {} this.setState({ ...v, saved: false }); };
+    const plain = s.speed === 1 && s.pitch === 0;
+    return { eqName: loadEq(), speedSummary: plain ? 'Normal' : s.speed + 'x · tono ' + (s.pitch > 0 ? '+' : '') + s.pitch,
+      isSpeed: s.sheet, openSpeed: () => this.setState({ sheet: true }), close: () => this.setState({ sheet: false }),
+      speed: s.speed, speedLabel: s.speed + 'x', setSpeed: (e) => tune({ speed: Number(e.target.value) }),
+      presets: [0.75, 1, 1.25, 1.5].map((v) => { const on = s.speed === v; return { label: v + 'x', bg: on ? '#c8c8c8' : '#272727', color: on ? '#222' : '#eee', radius: on ? '22px' : '10px', pick: () => tune({ speed: v }) }; }),
+      keep: s.keep, toggleKeep: () => tune({ keep: !s.keep }), knob: s.keep ? 'flex-end' : 'flex-start', track: s.keep ? '#c8c8c8' : '#777',
+      pitch: s.pitch, setPitch: (e) => tune({ pitch: Number(e.target.value) }), reset: () => tune({ speed: 1, pitch: 0, keep: true }),
+      adv: s.adv, modeHelp: s.adv ? 'Esta lista tiene sus propios ajustes de sonido.' : 'La lista suena con tus ajustes generales.',
+      modes: [['Simple', false], ['Avanzada', true]].map(([label, v]) => ({ label, on: s.adv === v, pick: setAdv(v), radius: s.adv === v ? '24px' : '10px', bg: s.adv === v ? '#ffb951' : '#3b3329', fg: s.adv === v ? '#3f2800' : '#f0e0cf' })),
+      opts: OPTS.map(([title, values], n) => ({ title, value: values[s.picks[n]], cycle: () => this.setState({ picks: s.picks.map((p, i) => i === n ? (p + 1) % values.length : p), saved: false }) })),
+      name: s.name, rename: (e) => this.setState({ name: e.target.value, saved: false }), saveLabel: s.saved ? 'Guardado' : 'Guardar', save: () => this.setState({ saved: true }),
+      count: s.songs.length, empty: !s.songs.length, order: ORDERS[s.order], cycle: () => this.setState({ order: (s.order + 1) % 3 }),
+      songs: list.map((x, i) => ({ name: x[0], artist: x[1], bg: tint[i % tint.length], remove: () => this.setState({ songs: s.songs.filter((y) => y !== x), saved: false }) })) };
+  }
+}
+</script>
+</body>
+</html>

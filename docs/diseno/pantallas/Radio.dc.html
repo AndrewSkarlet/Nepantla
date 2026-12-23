@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Radio</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;color:inherit}
+*{scrollbar-width:none;box-sizing:border-box}
+.scroll{overflow:auto;min-height:0;flex:1;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0d0906; color: #f0e0cf; font-family: Montserrat, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+<header style="flex-shrink: 0; padding: 34px 14px 6px"><h1 style="margin: 0 6px 16px; font-size: 32px">Radio</h1>
+</header>
+<div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column"><div class="scroll" style="padding: 10px 14px 90px">
+<h2 style="margin: 4px 6px 12px; font-size: 18px">Tus estaciones</h2>
+<div style="display: flex; flex-direction: column; gap: 3px; border-radius: 24px; overflow: hidden"><sc-for list="{{ stations }}" as="s" hint-placeholder-count="3"><button onClick="{{ s.pick }}" aria-pressed="{{ s.on }}" style="display: flex; gap: 14px; align-items: center; text-align: left; background: #3b3329; padding: 12px; border-radius: 4px"><span style="width: 48px; height: 48px; border-radius: 16px; background: {{ s.bg }}; display: flex; align-items: center; justify-content: center; font-weight: 700">{{ s.letter }}</span><span style="flex: 1"><b style="display: block; font-size: 14px">{{ s.name }}</b><span style="font-size: 11px; color: #d5c4b0">{{ s.sub }}</span></span><span aria-hidden="true">{{ s.icon }}</span></button></sc-for></div>
+<h2 style="margin: 24px 6px 12px; font-size: 18px">Explorar por género</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{ genres }}" as="g" hint-placeholder-count="6"><button style="min-height: 44px; padding: 0 22px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 12px; font-weight: 600">{{ g }}</button></sc-for></div>
+
+</div><button onClick="{{ add }}" aria-label="Agregar" style="position: absolute; right: 20px; bottom: 20px; width: 56px; height: 56px; border-radius: 28px; background: #624000; color: #ffdeb0; font-size: 28px">+</button></div>
+<sc-if value="{{ playing }}" hint-placeholder-val="{{ false }}"><div style="flex-shrink: 0; display: flex; align-items: center; gap: 12px; margin: 0 10px 6px; padding: 10px 12px; border-radius: 28px; background: #3a3430"><a href="ReproductorRadio.dc.html" style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px"><span style="width: 46px; height: 46px; border-radius: 14px; background: {{ now.bg }}; display: flex; align-items: center; justify-content: center; font-weight: 700">{{ now.letter }}</span><span style="min-width: 0"><b class="ell" style="display: block; font-size: 13px">{{ now.name }}</b><span style="font-size: 11px; color: #ffb4ab">● En vivo</span></span></a><button onClick="{{ stop }}" aria-label="Detener radio" style="width: 46px; height: 46px; border-radius: 23px; background: #ffb951; color: #3f2800">■</button></div></sc-if>
+<nav style="flex-shrink: 0; background: #27211d; display: flex; padding: 10px 4px 22px">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="5"><a href="{{ n.href }}" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 52px; font-size: 11px; font-weight: {{ n.weight }}; color: {{ n.color }}"><span style="width: 52px; height: 30px; border-radius: 15px; background: {{ n.bg }}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.d }}"></path></svg></span>{{ n.label }}</a></sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NAV = [['Inicio','Inicio.dc.html','M4 11l8-7 8 7v9h-5v-5H9v5H4z'],['Biblioteca','MiMusica.dc.html','M7 3h10M5 6h14M4 9h16v12H4zM13 12v5a1.5 1.5 0 1 1-1-1.4'],['Radio','Radio.dc.html','M4 9h16v11H4zM6 9l11-5M9 14.5a1.8 1.8 0 1 0 .1 0M14 13h3M14 16h3'],['Listas','Playlist.dc.html','M4 6h12M4 11h12M4 16h7M19 12v7a2 2 0 1 1-2-2h2'],['Ajustes','Ajustes.dc.html','M12 8.5a3.5 3.5 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']];
+const navFor = (on) => NAV.map(([label, href, d]) => ({ label, href, d, weight: label === on ? 700 : 500, color: label === on ? '#ffb951' : '#d5c4b0', bg: label === on ? '#413a35' : 'transparent' }));
+const tint = ['#5a4632','#7d3b4a','#2f4f5a','#4b5a2f','#4a3b6b','#6b4a20'];
+const ST = [['Radio Bosque','Indie en español','#5b8a3c'],['Jazz de Medianoche','Jazz','#3a6ab0'],['Onda Tropical','Cumbia y salsa','#c3492f']];
+const load = () => { try { const v = localStorage.getItem('nep-radio'); return v ? Number(v) : null; } catch (e) { return null; } };
+const keep = (v) => { try { localStorage.setItem('nep-radio', v); } catch (e) {} };
+class Component extends DCLogic {
+  state = { on: load() };
+  renderVals() {
+    const on = this.state.on;
+    const set = (v) => { keep(v === null ? '' : v); this.setState({ on: v }); };
+    const stations = ST.map(([name, genre, bg], n) => ({ name, sub: genre + ' · ejemplo', bg, letter: name[0], on: on === n, icon: on === n ? '■' : '▶', pick: () => set(on === n ? null : n) }));
+    return { nav: navFor('Radio'), add: () => {}, genres: ['Noticias','Rock','Jazz','Clásica','Regional','Electrónica'], stations,
+      playing: on !== null, now: stations[on] || stations[0], stop: () => set(null) };
+  }
+}
+</script>
+</body>
+</html>

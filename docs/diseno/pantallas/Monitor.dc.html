@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Monitor del motor</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+.bar{transition:height .8s cubic-bezier(.2,0,0,1)}
+.fill{transition:width .8s cubic-bezier(.2,0,0,1)}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.in{animation:in .35s ease-out both}
+@media (prefers-reduced-motion: reduce){.bar,.fill{transition:none}.in{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Acerca.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 26px">Monitor del motor</h1>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 48px; display: flex; flex-direction: column; gap: 12px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <span style="font-size: 12px; color: #d5c4b0">Datos de ejemplo</span>
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 15px; color: #ffb951">Pipeline</h2>
+      <sc-for list="{{ pipe }}" as="p" hint-placeholder-count="5"><div style="background: #3b3329; border-radius: 12px; padding: 8px 12px; display: flex; justify-content: space-between; gap: 10px; font-size: 13px"><b>{{ p.step }}</b><span style="color: #d5c4b0; text-align: right">{{ p.info }}</span></div></sc-for>
+    </div>
+    <div style="flex-shrink: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px">
+      <sc-for list="{{ stats }}" as="t" hint-placeholder-count="4"><div style="background: #2b241c; border-radius: 20px; padding: 12px 14px; display: flex; flex-direction: column"><span style="font-size: 12px; color: #d5c4b0">{{ t.name }}</span><b style="font-size: 22px; font-variant-numeric: tabular-nums; color: {{ t.color }}">{{ t.value }}</b></div></sc-for>
+    </div>
+    <sc-for list="{{ graphs }}" as="g" hint-placeholder-count="2">
+      <div class="in" style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; justify-content: space-between; align-items: baseline"><h2 style="margin: 0; font-size: 15px; color: #ffb951">{{ g.title }}</h2><b style="font-size: 22px; font-variant-numeric: tabular-nums">{{ g.now }}</b></div>
+        <div role="img" aria-label="{{ g.title }}: {{ g.summary }}" style="height: 56px; display: flex; align-items: flex-end; gap: 3px"><sc-for list="{{ g.bars }}" as="b" hint-placeholder-count="24"><span class="bar" style="flex: 1; height: {{ b.h }}; border-radius: 4px; background: {{ g.color }}; opacity: {{ b.o }}"></span></sc-for></div>
+        <div style="display: flex; justify-content: space-between; font-size: 12px; color: #d5c4b0; font-variant-numeric: tabular-nums"><span>Mín {{ g.min }}</span><span>Máx {{ g.max }}</span><span>Prom {{ g.avg }}</span></div>
+      </div>
+    </sc-for>
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 15px; color: #ffb951">Pedido y obtenido</h2>
+      <sc-for list="{{ asked }}" as="a" hint-placeholder-count="4"><div style="display: grid; grid-template-columns: 1.1fr 1fr 1fr; gap: 6px; font-size: 12px"><b>{{ a.name }}</b><span style="color: #d5c4b0">{{ a.want }}</span><span style="color: {{ a.color }}">{{ a.got }}</span></div></sc-for>
+    </div>
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 15px; color: #ffb951">Subdesbordamientos y salida</h2>
+      <span style="font-size: 12px; line-height: 1.7; color: #d5c4b0">23:10:41 · subdesbordamiento al cambiar de canción<br>23:11:20 · audífonos conectados, flujo reabierto</span>
+      <span style="font-size: 12px; color: #d5c4b0">Equipo: modelo, Android y temperatura · 34 °C</span>
+    </div>
+    <button onClick="{{ exportAll }}" style="flex-shrink: 0; min-height: 52px; border-radius: 26px; background: #ffb951; color: #3f2800; font-size: 15px; font-weight: 700">{{ exportLabel }}</button>
+    <div style="flex-shrink: 0; background: #2b241c; border-radius: 24px; padding: 14px 16px; display: flex; flex-direction: column; gap: 8px"><h2 style="margin: 0; font-size: 15px; color: #ffb951">Consola</h2>
+      <div style="display: flex; gap: 2px"><sc-for list="{{ filters }}" as="f" hint-placeholder-count="4"><button aria-pressed="{{ f.sel }}" onClick="{{ f.pick }}" style="flex: 1; min-height: 44px; border-radius: 14px; font-size: 12px; font-weight: 700; background: {{ f.bg }}; color: {{ f.fg }}">{{ f.label }}</button></sc-for></div>
+      <div style="background: #0b0906; border-radius: 12px; padding: 10px; min-height: 130px; font-family: ui-monospace, monospace; font-size: 11px; line-height: 1.7">
+        <sc-for list="{{ logs }}" as="l" hint-placeholder-count="5"><div style="color: {{ l.color }}">{{ l.text }}</div></sc-for>
+        <sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><div style="color: #d5c4b0">Sin eventos</div></sc-if>
+      </div>
+      <div style="display: flex; gap: 8px"><button onClick="{{ clear }}" style="flex: 1; min-height: 44px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 13px; font-weight: 700">Limpiar</button><button onClick="{{ copy }}" style="flex: 1; min-height: 44px; border-radius: 22px; background: #ffb951; color: #3f2800; font-size: 13px; font-weight: 700">{{ copyLabel }}</button></div>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const LOGS = [['Motor', '23:10:02 motor  flujo AAudio abierto 48 kHz'], ['App', '23:10:02 app    reproducir: Pista 03.flac'], ['Motor', '23:10:03 motor  SoXr 44.1 → 48 kHz'], ['Avisos', '23:10:41 aviso  subdesbordamiento (1)'], ['App', '23:11:05 app    pantalla apagada']];
+class Component extends DCLogic {
+  state = { exported: false, speed: [17,19,18,20,19,16,19,21,19,18,19,20,17,19,19,18,20,19,19,18,21,19,18,19], buffer: [72,76,80,72,68,76,84,80,72,70,76,80,64,72,76,80,84,76,72,68,76,80,76,72], cb: [1.1,1.2,1.0,1.3,1.1,1.2,2.4,1.2,1.1,1.0,1.2,1.3,1.1,1.2,1.0,1.1,1.4,1.2,1.1,1.2,1.0,1.1,1.2,1.1], frames: 1204224, filter: 'Todo', cleared: false, copied: false };
+  componentDidMount() { const next = (a, base, spread, dec) => [...a.slice(1), Number((base + (Math.random() - 0.5) * spread).toFixed(dec))];
+    this.timer = setInterval(() => this.setState({ frames: this.state.frames + 44100, speed: next(this.state.speed, 19, 4, 0), buffer: next(this.state.buffer, 75, 18, 0), cb: next(this.state.cb, 1.2, 0.5, 1) }), 1000); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const s = this.state;
+    const shown = s.cleared ? [] : LOGS.filter(([k]) => s.filter === 'Todo' || k === s.filter);
+    const graph = (title, data, color, fmt) => {
+      const max = Math.max(...data), min = Math.min(...data), avg = data.reduce((a, b) => a + b, 0) / data.length;
+      return { title, color, now: fmt(data[data.length - 1]), min: fmt(min), max: fmt(max), avg: fmt(avg), summary: 'promedio ' + fmt(avg),
+        bars: data.map((v, i) => ({ h: Math.round(10 + 90 * v / max) + '%', o: i === data.length - 1 ? 1 : 0.55 })) };
+    };
+    return {
+      pipe: [['Archivo', 'FLAC · 16 bits · 44.1 kHz'], ['Decodificador', 'Symphonia-Nepantla'], ['Procesado', 'EQ · ReplayGain · margen'], ['Remuestreador', 'SoXr muy alta · 48 kHz'], ['Salida', 'AAudio · 32 float · 48 kHz']].map(([step, info]) => ({ step, info })),
+      stats: [['Frames leídos', s.frames.toLocaleString('es-MX'), '#f0e0cf'], ['Subdesbordamientos', '1', '#ffb951'], ['Carga del motor', '7 %', '#8fd694'], ['Latencia', '40 ms', '#f0e0cf']].map(([name, value, color]) => ({ name, value, color })),
+      graphs: [graph('Velocidad de decodificación', s.speed, '#ffb951', (v) => 'x' + Math.round(v)), graph('Buffer', s.buffer, '#8fd694', (v) => Math.round(v) + ' %'), graph('Callback (límite 4 ms)', s.cb, '#bfe3ff', (v) => v.toFixed(1) + ' ms')],
+      asked: [['', 'Pedido', 'Obtenido', false], ['Frecuencia', '48 kHz', '48 kHz', false], ['Formato', '32 float', '32 float', false], ['Modo', 'Exclusivo', 'Compartido', true], ['Latencia', 'Baja', 'Normal', true], ['Ráfaga', '—', '192 frames', false]].map(([name, want, got, diff]) => ({ name, want, got, color: diff ? '#ffb951' : '#d5c4b0' })),
+      exportLabel: s.exported ? 'Reporte copiado' : 'Exportar reporte',
+      exportAll: () => {
+        const text = ['Nepantla · Motor 0.26.0 (datos de ejemplo)', 'Salida: AAudio 48 kHz 32 float, compartido', 'Velocidad x' + s.speed[s.speed.length - 1] + ' · Buffer ' + s.buffer[s.buffer.length - 1] + ' % · Subdesbordamientos 1', ...LOGS.map((l) => l[1])].join('\n');
+        try { navigator.clipboard.writeText(text).catch(() => {}); } catch (e) {}
+        this.setState({ exported: true });
+      },
+      filters: ['Todo', 'Motor', 'App', 'Avisos'].map((label) => { const sel = s.filter === label; return { label, sel, bg: sel ? '#ffb951' : '#3b3329', fg: sel ? '#3f2800' : '#f0e0cf', pick: () => this.setState({ filter: label }) }; }),
+      logs: shown.map(([k, text]) => ({ text, color: k === 'Avisos' ? '#ffb951' : '#d5c4b0' })), empty: shown.length === 0,
+      clear: () => this.setState({ cleared: true, copied: false }),
+      copyLabel: s.copied ? 'Copiado' : 'Copiar',
+      copy: () => { try { navigator.clipboard.writeText(shown.map((l) => l[1]).join('\n')).catch(() => {}); } catch (e) {} this.setState({ copied: true }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

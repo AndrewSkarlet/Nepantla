@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Biblioteca de música</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;color:inherit}
+*{scrollbar-width:none;box-sizing:border-box}
+.scroll{overflow:auto;min-height:0;flex:1;-webkit-mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(transparent,#000 14px,#000 calc(100% - 32px),transparent)}
+.ell{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; background: #0d0906; color: #f0e0cf; font-family: Montserrat, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+<header style="flex-shrink: 0; padding: 34px 14px 8px">
+<h1 style="margin: 0 6px 16px; font-size: 32px">Biblioteca</h1>
+<div style="display: flex; gap: 8px"><input aria-label="Buscar" placeholder="Busca en tu biblioteca" value="{{ q }}" onInput="{{ search }}" style="flex: 1; min-width: 0; height: 46px; border: 0; border-radius: 23px; background: #302924; color: #f0e0cf; padding: 0 18px; font: 13px Montserrat, sans-serif">
+<button onClick="{{ openSheet }}" aria-label="Ordenar y filtrar" style="width: 46px; height: 46px; border-radius: 23px; background: #52422a">≡</button></div>
+<div style="display: flex; gap: 3px; margin-top: 8px">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3"><button onClick="{{ t.pick }}" aria-pressed="{{ t.on }}" style="flex: 1; height: 44px; border-radius: {{ t.radius }}; background: {{ t.bg }}; color: {{ t.color }}; font-size: 12px; font-weight: 700; transition: border-radius .3s, background .3s">{{ t.label }}</button></sc-for>
+<button onClick="{{ toggleView }}" aria-label="Cambiar vista" style="width: 44px; height: 44px; margin-left: 6px; border-radius: 22px 10px 10px 22px; background: #52422a">{{ viewIcon }}</button>
+<button aria-label="Mezclar" style="width: 44px; height: 44px; border-radius: 10px 22px 22px 10px; background: #52422a">⤨</button></div>
+</header>
+<div style="flex: 1; min-height: 0; display: flex">
+<div class="scroll" style="padding: 8px 0 28px 14px">
+<sc-if value="{{ isGrid }}" hint-placeholder-val="{{ true }}"><div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px">
+<sc-for list="{{ items }}" as="i" hint-placeholder-count="6"><div style="min-width: 0"><a href="{{ i.href }}" style="position: relative; aspect-ratio: 1; border-radius: 22px; background: {{ i.bg }}; display: flex; align-items: center; justify-content: center; font-size: 46px; font-weight: 700">{{ i.letter }}<sc-if value="{{ i.tag }}" hint-placeholder-val="{{ false }}"><span style="position: absolute; top: 8px; left: 8px; padding: 3px 9px; border-radius: 10px; background: #000b; color: #f0e0cf; font-size: 10px; font-weight: 700; line-height: 1.4">{{ i.tag }}</span></sc-if></a><div class="ell" style="margin-top: 8px; font-size: 13px; font-weight: 600">{{ i.name }}</div><div class="ell" style="font-size: 11px; color: #d5c4b0">{{ i.sub }}</div><sc-if value="{{ i.from }}" hint-placeholder-val="{{ false }}"><div class="ell" style="margin-top: 3px; font-size: 10px; font-weight: 700; color: #a9d4ff">⇄ De {{ i.from }}</div></sc-if></div></sc-for>
+</div></sc-if>
+<sc-if value="{{ isList }}" hint-placeholder-val="{{ false }}"><div style="display: flex; flex-direction: column; gap: 3px">
+<sc-for list="{{ items }}" as="i" hint-placeholder-count="6"><div style="display: flex; gap: 14px; align-items: center; background: #241d18; border-radius: 12px; padding: 10px 14px"><div style="flex-shrink: 0; width: 48px; height: 48px; border-radius: {{ i.round }}; background: {{ i.bg }}; display: flex; align-items: center; justify-content: center; font-weight: 700">{{ i.letter }}</div><div style="flex: 1; min-width: 0"><div class="ell" style="font-size: 14px; font-weight: 600">{{ i.name }}</div><div class="ell" style="font-size: 11px; color: #d5c4b0">{{ i.sub }}</div><sc-if value="{{ i.from }}" hint-placeholder-val="{{ false }}"><div class="ell" style="margin-top: 3px; font-size: 10px; font-weight: 700; color: #a9d4ff">⇄ De {{ i.from }}</div></sc-if></div><a href="{{ i.href }}" aria-label="Abrir {{ i.name }}" style="min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center">{{ i.end }}</a></div></sc-for>
+</div></sc-if>
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}"><p style="text-align: center; font-size: 13px; color: #d5c4b0">No encontramos nada con ese nombre.</p></sc-if>
+</div>
+<div aria-hidden="true" style="width: 22px; flex-shrink: 0; display: flex; flex-direction: column; justify-content: space-evenly; align-items: center; font-size: 9px; font-weight: 700; color: #d5c4b0"><sc-for list="{{ letters }}" as="l" hint-placeholder-count="27"><span>{{ l }}</span></sc-for></div>
+</div>
+<sc-if value="{{ sheet }}" hint-placeholder-val="{{ false }}"><section style="flex-shrink: 0; height: 640px; display: flex; flex-direction: column; background: #221a14; border-radius: 28px 28px 0 0; padding: 4px 14px 14px; margin-top: -640px; position: relative">
+<button onClick="{{ closeSheet }}" aria-label="Cerrar" style="height: 44px; flex-shrink: 0; background: none"><span style="display: block; width: 32px; height: 4px; border-radius: 2px; background: #d5c4b0; margin: auto"></span></button>
+<h2 style="margin: 0 6px; font-size: 20px">Biblioteca</h2><span style="margin: 0 6px 10px; font-size: 13px">{{ tabName }}</span>
+<div style="display: flex; gap: 3px; flex-shrink: 0"><sc-for list="{{ modes }}" as="m" hint-placeholder-count="2"><button onClick="{{ m.pick }}" style="flex: 1; height: 44px; border-radius: {{ m.radius }}; background: {{ m.bg }}; color: {{ m.color }}; font-weight: 700">{{ m.label }}</button></sc-for></div>
+<div class="scroll" style="margin-top: 8px">
+<sc-if value="{{ isSort }}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; gap: 3px"><sc-for list="{{ sorts }}" as="o" hint-placeholder-count="8"><button onClick="{{ o.pick }}" style="display: flex; align-items: center; text-align: left; min-height: 56px; padding: 6px 18px; border-radius: 10px; background: #342b23"><span style="flex: 1"><b style="font-size: 13px; font-weight: {{ o.weight }}">{{ o.name }}</b><br><span style="font-size: 11px; color: #d5c4b0">{{ o.sub }}</span></span>{{ o.arrow }}</button></sc-for></div><p style="font-size: 11px; color: #d5c4b0">Toca el criterio elegido para invertir su dirección.</p></sc-if>
+<sc-if value="{{ isAdv }}" hint-placeholder-val="{{ false }}"><sc-for list="{{ groups }}" as="g" hint-placeholder-count="5"><h3 style="margin: 14px 4px 8px; font-size: 12px; color: #d5c4b0">{{ g.title }}</h3><div style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{ g.chips }}" as="c" hint-placeholder-count="4"><button onClick="{{ c.pick }}" aria-pressed="{{ c.on }}" style="min-height: 44px; padding: 0 14px; border-radius: 10px; border: 1px solid #5a4d40; background: {{ c.bg }}; font-size: 12px; font-weight: 600">{{ c.label }}</button></sc-for></div><sc-if value="{{ g.isGenre }}" hint-placeholder-val="{{ false }}"><button onClick="{{ toggleGenres }}" style="min-height: 44px; background: none; color: #ffb951; font-size: 12px; font-weight: 700">{{ moreLabel }}</button></sc-if></sc-for>
+<div style="display: flex; gap: 10px; margin-top: 16px"><input aria-label="Desde el año" placeholder="Desde" style="width: 50%; height: 48px; background: none; color: #f0e0cf; border: 1px solid #9a8b7c; border-radius: 6px; padding: 0 12px"><input aria-label="Hasta el año" placeholder="Hasta" style="width: 50%; height: 48px; background: none; color: #f0e0cf; border: 1px solid #9a8b7c; border-radius: 6px; padding: 0 12px"></div>
+<p style="font-size: 11px; color: #d5c4b0">Audiolibros: no hay ninguno. Para marcar uno, deja presionada una canción o un álbum.</p></sc-if>
+</div></section></sc-if>
+<a href="Reproductor.dc.html" aria-label="Abrir reproductor: intro" style="flex-shrink: 0; display: block; margin: 0 10px 6px; padding: 8px 12px 10px; border-radius: 28px; background: #3a3430"><svg width="100%" height="12" viewBox="0 0 340 12" preserveAspectRatio="none" aria-hidden="true"><path d="M2 6q6-6 12 0t12 0t12 0t12 0t12 0" fill="none" stroke="#c8c8c8" stroke-width="3"></path><path d="M70 6H338" stroke="#666" stroke-width="3"></path></svg><span style="display: flex; gap: 12px; align-items: center"><span style="width: 46px; height: 46px; border-radius: 14px; background: #666"></span><span style="flex: 1"><b style="font-size: 13px">intro</b><br><span style="font-size: 11px; color: #d5c4b0">Artista uno y dos</span></span><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 22px; background: #c8c8c8; color: #222; display: flex; align-items: center; justify-content: center">❚❚</span><span aria-hidden="true" style="width: 44px; height: 44px; border-radius: 14px; background: #4a4643; display: flex; align-items: center; justify-content: center">⏭</span></span></a>
+<nav style="flex-shrink: 0; background: #27211d; display: flex; padding: 10px 4px 22px">
+<sc-for list="{{ nav }}" as="n" hint-placeholder-count="5"><a href="{{ n.href }}" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 52px; font-size: 11px; font-weight: {{ n.weight }}; color: {{ n.color }}"><span style="width: 52px; height: 30px; border-radius: 15px; background: {{ n.bg }}; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ n.d }}"></path></svg></span>{{ n.label }}</a></sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const NAV = [['Inicio','Inicio.dc.html','M4 11l8-7 8 7v9h-5v-5H9v5H4z'],['Biblioteca','MiMusica.dc.html','M7 3h10M5 6h14M4 9h16v12H4zM13 12v5a1.5 1.5 0 1 1-1-1.4'],['Radio','Radio.dc.html','M4 9h16v11H4zM6 9l11-5M9 14.5a1.8 1.8 0 1 0 .1 0M14 13h3M14 16h3'],['Listas','Playlist.dc.html','M4 6h12M4 11h12M4 16h7M19 12v7a2 2 0 1 1-2-2h2'],['Ajustes','Ajustes.dc.html','M12 8.5a3.5 3.5 0 1 0 .1 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2']];
+const navFor = (on) => NAV.map(([label, href, d]) => ({ label, href, d, weight: label === on ? 700 : 500, color: label === on ? '#ffb951' : '#d5c4b0', bg: label === on ? '#413a35' : 'transparent' }));
+const tint = ['#5a4632','#7d3b4a','#2f4f5a','#4b5a2f','#4a3b6b','#6b4a20'];
+const DATA = {
+  'Álbumes': [['Ojo rojo','Artista uno'],['Un besito','Artista dos y tres'],['Uno dos tres','Artista cuatro'],['Remix','Artista cinco'],['Veinte años','Artista seis'],['Museo','Artista siete']],
+  'Canciones': [['14 de febrero','Artista uno'],['Un besito','Artista dos'],['Uno dos tres','Artista cuatro'],['Baile','Artista cinco'],['Baile (Remix)','Artista cinco'],['Veinte','Artista seis'],['Vacío','Artista siete'],['Zona','Artista ocho']],
+  'Artistas': [['Alana','1 canción'],['Álex','1 álbum · 1 canción'],['Alonso','6 canciones'],['Bruno','2 canciones'],['Carla','1 álbum · 4 canciones'],['Dani','3 canciones']]
+};
+class Component extends DCLogic {
+  state = { sheet: false, mode: 'Ordenar', sort: 'Título', desc: false, chips: {}, tab: 'Álbumes', grid: { 'Álbumes': true, 'Canciones': false, 'Artistas': false }, q: '' };
+  renderVals() {
+    const s = this.state, isGrid = s.grid[s.tab];
+    const items = DATA[s.tab].map(([name, sub], n) => ({ name, sub, href: s.tab === 'Artistas' ? 'Artista.dc.html' : 'Album.dc.html', letter: name[0], bg: tint[n % tint.length], round: s.tab === 'Artistas' ? '50%' : '14px', end: s.tab === 'Artistas' ? '›' : '▶' }))
+      .map((x, n) => { const tag = s.tab !== 'Álbumes' ? '' : n === 1 ? 'Single' : n === 2 ? 'Vinyl rip' : ''; return { ...x, tag, href: tag === 'Vinyl rip' ? 'AlbumVinilo.dc.html' : x.href }; })
+        .map((x, n) => ({ ...x, from: n === 3 || n === 4 ? 'Teléfono de sala' : '' }))
+      .filter((i) => !(s.chips['Solo este teléfono'] && i.from) && !(s.chips['Solo compartidas'] && !i.from))
+      .filter((i) => (i.name + ' ' + i.sub).toLowerCase().includes(s.q.toLowerCase()));
+    const extra = { sheet: s.sheet, openSheet: () => this.setState({ sheet: true }), closeSheet: () => this.setState({ sheet: false }), tabName: s.tab, isSort: s.mode === 'Ordenar', isAdv: s.mode === 'Avanzado',
+      modes: ['Ordenar','Avanzado'].map((label) => { const on = s.mode === label; return { label, radius: on ? '22px' : '10px', bg: on ? '#c8c8c8' : '#342b23', color: on ? '#222' : '#f0e0cf', pick: () => this.setState({ mode: label }) }; }),
+      sorts: [['Agregados recientemente','Los últimos incorporados primero'],['Título','A–Z'],['Artista','Agrupados alfabéticamente por artista'],['Año de lanzamiento','Más recientes primero'],['Número de canciones','Mayor cantidad primero'],['Duración total','Los más largos primero'],['Última reproducción','Los escuchados recientemente'],['Reproducciones','Los más escuchados primero']].map(([name, sub]) => { const on = s.sort === name; return { name, sub, weight: on ? 700 : 500, arrow: on ? (s.desc ? '▾' : '▴') : '', pick: () => this.setState(on ? { desc: !s.desc } : { sort: name, desc: false }) }; }),
+      moreLabel: s.moreGenres ? 'Ver menos géneros' : 'Ver más géneros', toggleGenres: () => this.setState({ moreGenres: !s.moreGenres }),
+      groups: [['Origen',['Solo este teléfono','Solo compartidas']],['Tipo',['Álbum','EP','Sencillo','Recopilación']],['Género',['Latina · 210','Urbano latino · 83','Soundtrack · 71','Rock · 72','Pop · 126','Música mexicana · 90','Hip-Hop/Rap · 51','Reggaeton · 25', ...(s.moreGenres ? ['Electrónica · 19','Mandopop · 12','R&B/Soul · 11','Alternativa · 10','Baile Funk · 10','Baladas y boleros · 9'] : [])]],['Mostrar',['Solo favoritos','Con portada','Sin portada']],['Calidad de audio',['FLAC','WAV','ALAC','MP3','AAC','OGG','Opus','AIFF','WavPack','APE','DSD']],['Frecuencia de muestreo',['44.1 kHz','48 kHz','88.2 kHz','96 kHz','176.4 kHz','192 kHz','352.8 kHz','384 kHz']]].map(([title, list]) => ({ title, chips: list.map((label) => { const on = !!s.chips[label]; return { label, on, bg: on ? '#52422a' : 'transparent', pick: () => this.setState({ chips: { ...s.chips, [label]: !on } }) }; }), isGenre: title === 'Género' })) };
+    return { ...extra, nav: navFor('Biblioteca'), q: s.q, search: (e) => this.setState({ q: e.target.value }), items, empty: !items.length, isGrid, isList: !isGrid,
+      viewIcon: isGrid ? '☰' : '⊞', toggleView: () => this.setState({ grid: { ...s.grid, [s.tab]: !isGrid } }), letters: '#ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''),
+      tabs: Object.keys(DATA).map((label) => { const on = label === s.tab; return { label, on, radius: on ? '22px' : '10px', bg: on ? '#ffb951' : '#302924', color: on ? '#3f2800' : '#f0e0cf', pick: () => this.setState({ tab: label }) }; }) };
+  }
+}
+</script>
+</body>
+</html>

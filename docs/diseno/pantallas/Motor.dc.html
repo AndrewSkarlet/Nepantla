@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Motor y mezcla</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 28px">Motor y mezcla</h1>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 16px; padding-top: 14px; padding-bottom: 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <sc-for list="{{ sections }}" as="s" hint-placeholder-count="3">
+      <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 2px">
+        <h2 style="margin: 0 0 6px 8px; font-size: 15px; color: #ffb951">{{ s.title }}</h2>
+        <sc-for list="{{ s.items }}" as="i" hint-placeholder-count="2">
+          <div style="background: #2b241c; border-radius: {{ i.radius }}; overflow: hidden">
+            <sc-if value="{{ i.isSw }}" hint-placeholder-val="{{ false }}">
+              <button role="switch" aria-checked="{{ i.on }}" onClick="{{ i.act }}" style="width: 100%; min-height: 64px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; color: #f0e0cf">
+                <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span></span>
+                <span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ i.track }}"><span style="position: absolute; top: 3px; left: {{ i.knob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span>
+              </button>
+            </sc-if>
+            <sc-if value="{{ i.isSl }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 12px 16px 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><b style="font-size: 15px">{{ i.name }}</b><b style="font-size: 15px; color: #ffb951">{{ i.shown }}</b></div><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span>
+              <input type="range" aria-label="{{ i.name }}" min="{{ i.min }}" max="{{ i.max }}" step="{{ i.step }}" value="{{ i.val }}" onInput="{{ i.act }}" onChange="{{ i.act }}"></div>
+            </sc-if>
+            <sc-if value="{{ i.isCh }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 8px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span>
+                <div style="display: flex; gap: 2px"><sc-for list="{{ i.opts }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; min-height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ i.isBtn }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ i.act }}" style="width: 100%; min-height: 56px; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; background: transparent; color: #ffb951"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span></button>
+            </sc-if>
+            <sc-if value="{{ i.isInfo }}" hint-placeholder-val="{{ true }}">
+              <div style="min-height: 56px; box-sizing: border-box; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; line-height: 1.45; color: #d5c4b0">{{ i.help }}</span></div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const DATA = [["Motor", [{"k": "info", "name": "Motor de reproducción", "help": "Nepantla Core: Symphonia + AAudio"}, {"k": "sw", "name": "DSD ligero", "help": "Convierte DSD a 176.4 / 192 kHz en vez de 352.8 / 384 kHz: menos trabajo para el procesador. Se aplica a la siguiente canción que abras.", "on": false}, {"k": "sw", "name": "DSD en f32", "help": "Las dos últimas etapas de la conversión DSD en precisión simple (diferencia bajo −130 dBFS). Se aplica a la siguiente canción que abras.", "on": false}]], ["Crossfade", [{"k": "sl", "name": "Duración", "help": "Mezcla el final de una canción con el principio de la otra, también con «siguiente» y «anterior». En 0 s, gapless. Como mucho dura la mitad de la canción más corta.", "min": 0, "max": 12, "step": 1, "val": 6, "unit": " s"}, {"k": "ch", "name": "Curva", "help": "Natural mantiene el volumen durante la mezcla. Lineal lo baja un poco a la mitad.", "opts": ["Natural", "Lineal"], "sel": 0}, {"k": "sw", "name": "Respetar álbumes", "help": "Entre pistas seguidas de un mismo álbum, gapless. Con «siguiente» y «anterior» sí hay crossfade.", "on": false}, {"k": "sw", "name": "Regla de BitPerfect (prueba)", "help": "Anula el crossfade (solo gapless), la velocidad y el tono. No cambia nada más de la salida.", "on": false}]], ["Margen y limitador", [{"k": "sl", "name": "Margen antes de remuestrear", "help": "Solo cuando Core remuestrea: baja la señal para que los picos entre muestras no saturen. Si ReplayGain ya la baja, se aplica solo lo que falte.", "min": -9, "max": 0, "step": 0.5, "val": -3, "unit": " dB"}, {"k": "sw", "name": "Limitador suave de picos", "help": "Después del remuestreo, baja con suavidad lo que pasaría de −0.3 dBFS en lugar de recortarlo.", "on": false}, {"k": "btn", "name": "Restaurar margen y limitador", "help": "−3 dB con el limitador encendido", "reset": true}]], ["ReplayGain", [{"k": "ch", "name": "Modo", "help": "Sin etiquetas, Core mide la sonoridad (EBU R128) en segundo plano y la usa desde la siguiente reproducción; nunca se escribe en tus archivos.", "opts": ["Álbum", "Pista", "Apagado"], "sel": 2}]]];
+class Component extends DCLogic {
+  state = { v: {}, scanning: false };
+  renderVals() {
+    const set = (k, x) => this.setState({ v: { ...this.state.v, [k]: x } });
+    return {
+      scanning: this.state.scanning, scanClass: this.state.scanning ? 'box' : '',
+      scanText: this.state.scanning ? 'Acomodando tus discos…' : '930 archivos en tu biblioteca',
+      scanLabel: this.state.scanning ? 'Detener' : 'Volver a buscar',
+      scan: () => this.setState({ scanning: !this.state.scanning }),
+      sections: DATA.map(([title, items], a) => ({ title, items: items.map((it, b) => {
+        const key = a + '-' + b, last = b === items.length - 1;
+        const cur = this.state.v[key] !== undefined ? this.state.v[key] : (it.k === 'sw' ? it.on : it.k === 'sl' ? it.val : it.sel);
+        const out = { name: it.name, help: it.help, isSw: it.k === 'sw', isSl: it.k === 'sl', isCh: it.k === 'ch', isBtn: it.k === 'btn', isInfo: it.k === 'info',
+          radius: (b === 0 ? '24px 24px ' : '8px 8px ') + (last ? '24px 24px' : '8px 8px') };
+        if (it.k === 'sw') Object.assign(out, { on: cur, track: cur ? '#ffb951' : '#52422a', knob: cur ? '25px' : '3px', act: () => set(key, !cur) });
+        if (it.k === 'sl') Object.assign(out, { min: it.min, max: it.max, step: it.step, val: cur, shown: cur + it.unit, act: (e) => set(key, Number(e.target.value)) });
+        if (it.k === 'ch') out.opts = it.opts.map((label, n) => ({ label, sel: cur === n, bg: cur === n ? '#ffb951' : '#3b3329', fg: cur === n ? '#3f2800' : '#f0e0cf', radius: cur === n ? '22px' : '8px', pick: () => set(key, n) }));
+        if (it.k === 'btn') out.act = it.reset ? () => this.setState({ v: { ...this.state.v, [a + '-0']: -3, [a + '-1']: true } }) : () => {};
+        return out;
+      }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

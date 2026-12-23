@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Biblioteca</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:inherit;text-decoration:none}a:hover{color:inherit}
+button{font-family:inherit;border:0;cursor:pointer;padding:0}
+input[type=range]{width:100%;height:44px;accent-color:#ffb951}
+*{scrollbar-width:none}
+@keyframes lift{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.wave{animation:wave .8s linear infinite}@keyframes wave{to{transform:translateX(22px)}}
+@media (prefers-reduced-motion: reduce){.wave{animation:none}}
+.box{animation:lift .9s steps(3) infinite}
+@media (prefers-reduced-motion: reduce){.box{animation:none}}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; position: relative; overflow: hidden; box-sizing: border-box; display: flex; flex-direction: column; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+  <div style="display: flex; align-items: center; gap: 12px; padding: 24px 16px 14px">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg></a>
+    <h1 style="margin: 0; font-size: 28px">Biblioteca</h1>
+  </div>
+  <div style="flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; display: flex; flex-direction: column; gap: 16px; padding-top: 14px; padding-bottom: 48px; -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%); mask-image: linear-gradient(to bottom, transparent 0, #000 16px, #000 calc(100% - 48px), transparent 100%)">
+    <div style="flex-shrink: 0; background: #3b3329; border-radius: 32px; padding: 18px; display: flex; flex-direction: column; align-items: center; gap: 10px">
+      <svg width="176" height="104" viewBox="-2 -3 22 13" shape-rendering="crispEdges" role="img" aria-label="Ajolote con casco moviendo una caja"><path d="M3 1h8v1h1v4h-1v1h-1v1h-2v-1h-2v1h-2v-1h-1v-1h-1v-4h1z" fill="#ed93b0"></path><path d="M1 0h1v1h-1zM12 0h1v1h-1zM0 1h1v1h-1zM2 1h1v1h-1zM11 1h1v1h-1zM13 1h1v1h-1zM1 2h1v1h-1zM12 2h1v1h-1zM0 3h1v1h-1zM13 3h1v1h-1z" fill="#d4537e"></path><path d="M4 3h1v2h-1zM9 3h1v2h-1zM6 5h2v1h-2z" fill="#2b2b2b"></path><path d="M5-2h4v1h1v1h1v1h1v1h-10v-1h1v-1h1v-1h1z" fill="#ffc83d"></path><path d="M6-2h2v3h-2z" fill="#ffe08a"></path><path d="M14 4h5v5h-5z" fill="#b98550" class="{{ scanClass }}"></path><path d="M16 4h1v5h-1z" fill="#e8c48f" class="{{ scanClass }}"></path><path d="M12 6h2v1h-2z" fill="#ed93b0"></path></svg>
+      <b style="font-size: 16px; text-align: center">{{ scanText }}</b>
+      <span style="font-size: 13px; color: #d5c4b0; text-align: center">{{ scanDetail }}</span>
+      <sc-if value="{{ scanning }}" hint-placeholder-val="{{ false }}">
+        <div role="progressbar" aria-label="Avance del escaneo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ pct }}" style="position: relative; width: 100%; height: 12px">
+          <span style="position: absolute; top: 4px; right: 0; width: {{ rest }}; height: 4px; border-radius: 2px; background: #52422a"></span>
+          <span style="position: absolute; left: 0; top: 0; width: {{ done }}; height: 12px; overflow: hidden"><svg width="330" height="12" viewBox="0 0 330 12" fill="none" stroke="#ffb951" stroke-width="4" stroke-linecap="round" aria-hidden="true" class="wave"><path d="M-22 6q5.5-6 11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0t11 0"></path></svg></span>
+        </div>
+        <button onClick="{{ cancel }}" style="height: 44px; padding: 0 24px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Cancelar</button>
+      </sc-if>
+      <sc-if value="{{ idle }}" hint-placeholder-val="{{ true }}">
+        <div style="width: 100%; display: flex; flex-direction: column; gap: 6px">
+          <button onClick="{{ quick }}" style="height: 52px; border-radius: 26px; background: #ffb951; color: #3f2800; font-size: 15px; font-weight: 700">Buscar cambios</button>
+          <button onClick="{{ ask }}" style="height: 48px; border-radius: 24px; background: transparent; box-shadow: inset 0 0 0 2px #6b5a40; color: #ffdeb0; font-size: 14px; font-weight: 700">Reconstruir biblioteca</button>
+        </div>
+      </sc-if>
+    </div>
+    <a href="Analizador.dc.html" style="flex-shrink: 0; min-height: 68px; box-sizing: border-box; padding: 10px 16px; display: flex; align-items: center; gap: 14px; background: #2b241c; border-radius: 24px"><span style="flex-shrink: 0; width: 44px; height: 44px; border-radius: 16px; background: #52422a; color: #ffdeb0; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 17a7 7 0 1 0-.1 0M15 15l6 6M7 10h1.5l1.5-3 1.5 6 1-3H14"></path></svg></span><span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 16px">Analizar mi música</b><span style="font-size: 13px; color: #d5c4b0">Archivos dañados, ritmo y tono</span></span><b style="color: #ffb951">&#8250;</b></a>
+    <sc-for list="{{ sections }}" as="s" hint-placeholder-count="3">
+      <div style="flex-shrink: 0; display: flex; flex-direction: column; gap: 2px">
+        <h2 style="margin: 0 0 6px 8px; font-size: 15px; color: #ffb951">{{ s.title }}</h2>
+        <sc-for list="{{ s.items }}" as="i" hint-placeholder-count="2">
+          <div style="background: #2b241c; border-radius: {{ i.radius }}; overflow: hidden">
+            <sc-if value="{{ i.isSw }}" hint-placeholder-val="{{ false }}">
+              <button role="switch" aria-checked="{{ i.on }}" onClick="{{ i.act }}" style="width: 100%; min-height: 64px; padding: 12px 16px; display: flex; align-items: center; gap: 12px; text-align: left; background: transparent; color: #f0e0cf">
+                <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span></span>
+                <span style="position: relative; flex-shrink: 0; width: 52px; height: 30px; border-radius: 15px; background: {{ i.track }}"><span style="position: absolute; top: 3px; left: {{ i.knob }}; width: 24px; height: 24px; border-radius: 12px; background: #fff8f4"></span></span>
+              </button>
+            </sc-if>
+            <sc-if value="{{ i.isSl }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 12px 16px 6px"><div style="display: flex; justify-content: space-between; gap: 8px"><b style="font-size: 15px">{{ i.name }}</b><b style="font-size: 15px; color: #ffb951">{{ i.shown }}</b></div><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span>
+              <input type="range" aria-label="{{ i.name }}" min="{{ i.min }}" max="{{ i.max }}" step="{{ i.step }}" value="{{ i.val }}" onInput="{{ i.act }}" onChange="{{ i.act }}"></div>
+            </sc-if>
+            <sc-if value="{{ i.isCh }}" hint-placeholder-val="{{ false }}">
+              <div style="padding: 12px 16px; display: flex; flex-direction: column; gap: 8px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span>
+                <div style="display: flex; gap: 2px"><sc-for list="{{ i.opts }}" as="o" hint-placeholder-count="3"><button aria-pressed="{{ o.sel }}" onClick="{{ o.pick }}" style="flex: 1; min-height: 44px; font-size: 13px; font-weight: 700; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button></sc-for></div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ i.isBtn }}" hint-placeholder-val="{{ false }}">
+              <button style="width: 100%; min-height: 56px; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px; text-align: left; background: transparent; color: #ffb951"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; color: #d5c4b0">{{ i.help }}</span></button>
+            </sc-if>
+            <sc-if value="{{ i.isInfo }}" hint-placeholder-val="{{ true }}">
+              <div style="min-height: 56px; box-sizing: border-box; padding: 10px 16px; display: flex; flex-direction: column; justify-content: center; gap: 2px"><b style="font-size: 15px">{{ i.name }}</b><span style="font-size: 13px; line-height: 1.45; color: #d5c4b0">{{ i.help }}</span></div>
+            </sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-for>
+  </div>
+  <sc-if value="{{ asking }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.65); display: flex; align-items: center; justify-content: center; padding: 28px">
+      <div role="alertdialog" aria-label="Reconstruir biblioteca" style="background: #3b3329; border-radius: 32px; padding: 24px; display: flex; flex-direction: column; gap: 14px; text-align: center">
+        <h2 style="margin: 0; font-size: 22px">¿Reconstruir biblioteca?</h2>
+        <p style="margin: 0; font-size: 15px; line-height: 1.45; color: #d5c4b0">Se borra la base de datos y se crea desde cero. Tarda más. Tus archivos de música no se tocan.</p>
+        <button onClick="{{ full }}" style="height: 52px; border-radius: 26px; background: #ffb4ab; color: #410002; font-size: 15px; font-weight: 700">Borrar y reconstruir</button>
+        <button onClick="{{ back }}" style="height: 48px; border-radius: 24px; background: transparent; color: #ffb951; font-size: 14px; font-weight: 700">Cancelar</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const DATA = [["Carpetas de música", [{"k": "info", "name": "Music", "help": "Memoria interna › Music"}, {"k": "info", "name": "dsd-prueba", "help": "Memoria interna › Music › dsd-prueba"}, {"k": "sw", "name": "Solo estas carpetas", "help": "", "on": true}, {"k": "btn", "name": "Agregar carpeta", "help": "Solo lectura: APE, WavPack, DSD y letras."}]], ["Contenido", [{"k": "sw", "name": "Omitir grabaciones", "help": "", "on": true}]], ["Artistas", [{"k": "sw", "name": "Portadas como foto de artista", "help": "", "on": true}, {"k": "sw", "name": "Completar con MusicBrainz", "help": "", "on": true}, {"k": "sw", "name": "Permitir datos móviles", "help": "Apagado: solo con Wi-Fi.", "on": false}, {"k": "info", "name": "162 de 221 identificados", "help": "11 ambiguos · 44 sin coincidencia · 4 pendientes"}, {"k": "btn", "name": "Continuar", "help": ""}, {"k": "btn", "name": "Reintentar los que fallaron", "help": ""}, {"k": "btn", "name": "Borrar datos", "help": ""}]]];
+class Component extends DCLogic {
+  state = { v: {}, mode: null, pct: 0, asking: false, finished: false };
+  componentWillUnmount() { clearInterval(this.timer); }
+  start(mode) {
+    clearInterval(this.timer);
+    this.setState({ mode, pct: 0, asking: false, finished: false });
+    this.timer = setInterval(() => {
+      const pct = this.state.pct + (this.state.mode === 'full' ? 2 : 5);
+      if (pct >= 100) { clearInterval(this.timer); this.setState({ mode: null, pct: 100, finished: true }); } else this.setState({ pct });
+    }, 200);
+  }
+  renderVals() {
+    const set = (k, x) => this.setState({ v: { ...this.state.v, [k]: x } });
+    return {
+      scanning: !!this.state.mode, idle: !this.state.mode, asking: this.state.asking, scanClass: this.state.mode ? 'box' : '',
+      pct: this.state.pct, done: this.state.pct + '%', rest: Math.max(0, 98 - this.state.pct) + '%',
+      scanText: this.state.mode ? (this.state.mode === 'full' ? 'Construyendo tu biblioteca…' : 'Buscando cambios…') : this.state.finished ? '¡Listo! Todo acomodado' : '930 archivos en tu biblioteca',
+      scanDetail: this.state.mode ? Math.round(this.state.pct * 9.3) + ' de 930 · Music' : this.state.finished ? '930 archivos revisados' : 'Buscar cambios solo lee lo nuevo o modificado.',
+      quick: () => this.start('quick'), full: () => this.start('full'), ask: () => this.setState({ asking: true }), back: () => this.setState({ asking: false }),
+      cancel: () => { clearInterval(this.timer); this.setState({ mode: null, pct: 0 }); },
+      sections: DATA.map(([title, items], a) => ({ title, items: items.map((it, b) => {
+        const key = a + '-' + b, last = b === items.length - 1;
+        const cur = this.state.v[key] !== undefined ? this.state.v[key] : (it.k === 'sw' ? it.on : it.k === 'sl' ? it.val : it.sel);
+        const out = { name: it.name, help: it.help, isSw: it.k === 'sw', isSl: it.k === 'sl', isCh: it.k === 'ch', isBtn: it.k === 'btn', isInfo: it.k === 'info',
+          radius: (b === 0 ? '24px 24px ' : '8px 8px ') + (last ? '24px 24px' : '8px 8px') };
+        if (it.k === 'sw') Object.assign(out, { on: cur, track: cur ? '#ffb951' : '#52422a', knob: cur ? '25px' : '3px', act: () => set(key, !cur) });
+        if (it.k === 'sl') Object.assign(out, { min: it.min, max: it.max, step: it.step, val: cur, shown: cur + it.unit, act: (e) => set(key, Number(e.target.value)) });
+        if (it.k === 'ch') out.opts = it.opts.map((label, n) => ({ label, sel: cur === n, bg: cur === n ? '#ffb951' : '#3b3329', fg: cur === n ? '#3f2800' : '#f0e0cf', radius: cur === n ? '22px' : '8px', pick: () => set(key, n) }));
+        return out;
+      }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>

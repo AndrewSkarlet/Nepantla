@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ecualizador de Nepantla</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400..800&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#ffb951}a:hover{color:#ffdeb0}
+button{font-family:inherit;border:0;cursor:pointer;padding:0;transition:border-radius .2s,background-color .2s}
+input[type=range]{cursor:pointer;margin:0;accent-color:#ffb951}
+*{scrollbar-width:none}
+</style>
+</helmet>
+<div style="position: relative; overflow: hidden; width: 390px; height: 844px; box-sizing: border-box; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: #130f0a; color: #f0e0cf; font-family: 'Montserrat', system-ui, sans-serif">
+
+  <div style="display: flex; align-items: center; gap: 12px">
+    <a href="Ajustes.dc.html" aria-label="Volver" style="width: 48px; height: 48px; border-radius: 24px; background: #2b241c; color: #f0e0cf; display: flex; align-items: center; justify-content: center">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>
+    </a>
+    <h1 style="margin: 0; flex: 1; font-size: 28px; font-weight: 750">Ecualizador</h1>
+    <button onClick="{{ toggle }}" aria-label="Activar ecualizador" aria-pressed="{{ on }}" style="width: 60px; height: 44px; background: transparent; display: flex; align-items: center; justify-content: center">
+      <span style="width: 56px; height: 32px; border-radius: 16px; background: {{ swBg }}; box-shadow: inset 0 0 0 2px #ffb951; display: flex; align-items: center; justify-content: {{ swSide }}; padding: 0 4px; box-sizing: border-box"><span style="width: 24px; height: 24px; border-radius: 12px; background: {{ swDot }}"></span></span>
+    </button>
+  </div>
+
+  <div style="display: flex; gap: 2px">
+    <sc-for list="{{ scopes }}" as="s" hint-placeholder-count="2">
+      <button onClick="{{ s.pick }}" aria-pressed="{{ s.sel }}" style="flex: 1; height: 44px; font-size: 14px; font-weight: 600; background: {{ s.bg }}; color: {{ s.fg }}; border-radius: {{ s.radius }}">{{ s.label }}</button>
+    </sc-for>
+  </div>
+
+  <div style="background: #2b241c; border-radius: 28px; padding: 8px 12px 8px 16px; display: flex; flex-direction: column; gap: 4px; opacity: {{ dim }}">
+    <div style="display: flex; align-items: center; gap: 8px">
+      <button onClick="{{ openProfiles }}" aria-label="Mis perfiles" style="flex: 1; min-width: 0; height: 44px; background: transparent; color: #f0e0cf; display: flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 750"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{ presetName }}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true" style="flex-shrink: 0"><path d="M6 9l6 6 6-6"></path></svg></button>
+      <button onClick="{{ openImport }}" style="height: 44px; padding: 0 16px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Importar</button>
+    </div>
+    <svg width="330" height="128" viewBox="0 0 330 128" role="img" aria-label="Curva estimada del ecualizador">
+      <line x1="0" y1="56" x2="330" y2="56" stroke="#6b5a40" stroke-dasharray="4 5"></line>
+      <path d="M77 4V108M187 4V108M297 4V108" stroke="#52422a" fill="none"></path>
+      <g font-size="11" fill="#d5c4b0" text-anchor="middle"><text x="77" y="124">100</text><text x="187" y="124">1k</text><text x="297" y="124">10k</text></g>
+      <path d="{{ area }}" fill="#ffb951" fill-opacity="0.14"></path>
+      <path d="{{ line }}" fill="none" stroke="#ffb951" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"></path>
+      <sc-for list="{{ dots }}" as="d" hint-placeholder-count="3">
+        <circle cx="{{ d.x }}" cy="{{ d.y }}" r="{{ d.r }}" fill="{{ d.fill }}" stroke="#ffb951" stroke-width="2"></circle>
+        <text x="{{ d.x }}" y="{{ d.ty }}" font-size="11" font-weight="700" text-anchor="middle" fill="{{ d.fg }}">{{ d.n }}</text>
+      </sc-for>
+    </svg>
+    <div style="display: flex; align-items: center; gap: 8px; height: 44px">
+      <span style="font-size: 13px; white-space: nowrap; color: {{ preColor }}">Preamp <b>{{ preamp }} dB</b></span>
+      <div style="flex: 1; min-width: 0">
+        <sc-if value="{{ manual }}" hint-placeholder-val="{{ false }}"><input type="range" min="-18" max="6" step="0.1" value="{{ manualValue }}" onInput="{{ setPre }}" onChange="{{ setPre }}" aria-label="Preamp manual" style="width: 100%; height: 40px"></sc-if>
+      </div>
+      <button onClick="{{ toggleAuto }}" aria-pressed="{{ auto }}" style="height: 44px; background: transparent; color: #f0e0cf; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700">Margen auto
+        <span style="width: 44px; height: 26px; border-radius: 13px; background: {{ autoBg }}; box-shadow: inset 0 0 0 2px #ffb951; display: flex; align-items: center; justify-content: {{ autoSide }}; padding: 0 4px; box-sizing: border-box"><span style="width: 18px; height: 18px; border-radius: 9px; background: {{ autoDot }}"></span></span>
+      </button>
+    </div>
+  </div>
+
+  <sc-if value="{{ isGraphic }}" hint-placeholder-val="{{ true }}">
+  <div style="display: flex; gap: 6px; overflow-x: auto; flex-shrink: 0">
+    <sc-for list="{{ presets }}" as="p" hint-placeholder-count="5">
+      <button onClick="{{ p.pick }}" aria-pressed="{{ p.sel }}" style="flex-shrink: 0; height: 44px; padding: 0 16px; font-size: 14px; font-weight: 600; background: {{ p.bg }}; color: #ffdeb0; border-radius: {{ p.radius }}">{{ p.label }}</button>
+    </sc-for>
+  </div>
+  </sc-if>
+
+  <div style="flex: 1; min-height: 0; background: #2b241c; border-radius: 28px; padding: 12px; display: flex; flex-direction: column; gap: 10px; opacity: {{ dim }}">
+    <div style="display: flex; gap: 2px">
+      <sc-for list="{{ modes }}" as="m" hint-placeholder-count="2">
+        <button onClick="{{ m.pick }}" aria-pressed="{{ m.sel }}" style="flex: 1; height: 44px; font-size: 15px; font-weight: 700; background: {{ m.bg }}; color: {{ m.fg }}; border-radius: {{ m.radius }}">{{ m.label }}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{ isGraphic }}" hint-placeholder-val="{{ true }}">
+      <div style="flex: 1; min-height: 0; display: flex">
+        <sc-for list="{{ bands }}" as="b" hint-placeholder-count="10">
+          <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px">
+            <span style="font-size: 11px; font-weight: 700; padding: 3px 0; width: 30px; text-align: center; border-radius: 10px; background: {{ b.tagBg }}">{{ b.text }}</span>
+            <div style="position: relative; flex: 1; width: 30px">
+              <div style="position: absolute; left: 8px; width: 14px; top: 0; bottom: 0; border-radius: 7px; background: #52422a"></div>
+              <div style="position: absolute; left: 8px; width: 14px; top: {{ b.fillTop }}; height: {{ b.fillH }}; border-radius: 4px; background: #ffb951"></div>
+              <div style="position: absolute; left: 2px; width: 26px; height: 8px; margin-top: -4px; top: {{ b.pos }}; border-radius: 4px; background: #ffb951; box-shadow: 0 0 0 3px #2b241c"></div>
+              <input type="range" min="-12" max="12" step="0.5" value="{{ b.value }}" onInput="{{ b.set }}" onChange="{{ b.set }}" aria-label="{{ b.aria }}" style="position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; writing-mode: vertical-lr; direction: rtl">
+            </div>
+            <span style="font-size: 11px; color: #d5c4b0">{{ b.hz }}</span>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ isParam }}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; gap: 6px; align-items: center">
+        <div style="flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto">
+          <sc-for list="{{ tabs }}" as="t" hint-placeholder-count="3">
+            <button onClick="{{ t.pick }}" aria-pressed="{{ t.sel }}" aria-label="{{ t.aria }}" style="flex-shrink: 0; width: 44px; height: 44px; font-size: 14px; font-weight: 700; background: {{ t.bg }}; color: {{ t.fg }}; border-radius: {{ t.radius }}">{{ t.n }}</button>
+          </sc-for>
+          <button onClick="{{ addFilter }}" aria-label="Agregar filtro" style="flex-shrink: 0; width: 44px; height: 44px; border-radius: 22px; background: #52422a; color: #ffdeb0; font-size: 22px">+</button>
+        </div>
+        <button onClick="{{ removeFilter }}" style="height: 44px; padding: 0 14px; border-radius: 22px; background: transparent; color: #ffb4ab; font-size: 13px; font-weight: 700">Quitar</button>
+      </div>
+      <sc-if value="{{ hasFilter }}" hint-placeholder-val="{{ true }}">
+        <div style="display: flex; gap: 3px">
+          <sc-for list="{{ types }}" as="y" hint-placeholder-count="5">
+            <button onClick="{{ y.pick }}" aria-pressed="{{ y.sel }}" style="flex: 1; min-width: 0; height: 58px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 700; background: {{ y.bg }}; color: {{ y.fg }}; border-radius: {{ y.radius }}">
+              <svg width="30" height="18" viewBox="0 0 30 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="{{ y.icon }}"></path></svg>
+              <span>{{ y.label }}</span>
+            </button>
+          </sc-for>
+        </div>
+        <span style="font-size: 12px; color: #d5c4b0; text-align: center">{{ typeHelp }}</span>
+        <div style="display: flex; flex-direction: column; gap: 4px; font-size: 13px">
+          <label style="display: flex; flex-direction: column"><span style="display: flex; justify-content: space-between"><span>Frecuencia</span><b>{{ sel.hzText }}</b></span><input type="range" min="0" max="1000" step="1" value="{{ sel.pos }}" onInput="{{ setHz }}" onChange="{{ setHz }}" style="height: 30px"></label>
+          <label style="display: flex; flex-direction: column; opacity: {{ sel.gainDim }}"><span style="display: flex; justify-content: space-between"><span>Ganancia</span><b>{{ sel.gainText }}</b></span><input type="range" min="-12" max="12" step="0.5" value="{{ sel.g }}" disabled="{{ sel.noGain }}" onInput="{{ setG }}" onChange="{{ setG }}" style="height: 30px"></label>
+          <label style="display: flex; flex-direction: column"><span style="display: flex; justify-content: space-between"><span>Q (ancho)</span><b>{{ sel.q }}</b></span><input type="range" min="0.3" max="6" step="0.01" value="{{ sel.q }}" onInput="{{ setQ }}" onChange="{{ setQ }}" style="height: 30px"></label>
+        </div>
+      </sc-if>
+    </sc-if>
+  </div>
+
+  <div style="display: flex; gap: 8px">
+    <button onClick="{{ reset }}" style="height: 52px; padding: 0 20px; border-radius: 26px; background: #2b241c; color: #f0e0cf; font-size: 15px; font-weight: 700">Restablecer</button>
+    <button onClick="{{ openSave }}" style="flex: 1; height: 52px; border-radius: 26px; background: #ffb951; color: #3f2800; font-size: 15px; font-weight: 700">{{ saveText }}</button>
+  </div>
+
+  <sc-if value="{{ saving }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.65); display: flex; flex-direction: column; justify-content: flex-end">
+      <div style="background: #130f0a; border-radius: 28px 28px 0 0; padding: 24px; display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-size: 22px">Guardar perfil</h2>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 700">Nombre<input type="text" value="{{ name }}" onInput="{{ setName }}" onChange="{{ setName }}" placeholder="Ej. Mis audífonos" style="height: 48px; box-sizing: border-box; border: 2px solid #ffb951; border-radius: 14px; padding: 0 14px; font: inherit; font-size: 16px; background: #130f0a; color: #f0e0cf"></label>
+        <sc-if value="{{ isGlobal }}" hint-placeholder-val="{{ true }}">
+          <span style="font-size: 13px; font-weight: 700">Aplicar automáticamente con</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 6px">
+            <sc-for list="{{ outputs }}" as="o" hint-placeholder-count="5">
+              <button onClick="{{ o.pick }}" aria-pressed="{{ o.sel }}" style="height: 44px; padding: 0 16px; font-size: 14px; font-weight: 600; background: {{ o.bg }}; color: {{ o.fg }}; border-radius: {{ o.radius }}">{{ o.label }}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <button onClick="{{ confirmSave }}" style="height: 52px; border-radius: 26px; background: #ffb951; color: #3f2800; font-size: 15px; font-weight: 700">Guardar</button>
+        <button onClick="{{ closeSheet }}" style="height: 44px; background: transparent; color: #ffb951; font-size: 14px; font-weight: 700">Cancelar</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ listing }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.65); display: flex; flex-direction: column; justify-content: flex-end">
+      <div style="background: #130f0a; border-radius: 28px 28px 0 0; padding: 24px; display: flex; flex-direction: column; gap: 8px; max-height: 600px; overflow-y: auto">
+        <h2 style="margin: 0; font-size: 22px">Mis perfiles</h2>
+        <sc-if value="{{ empty }}" hint-placeholder-val="{{ true }}"><p style="margin: 0; font-size: 14px; color: #d5c4b0">Aún no hay perfiles. Ajusta el EQ y toca «Guardar perfil».</p></sc-if>
+        <sc-for list="{{ profiles }}" as="r" hint-placeholder-count="2">
+          <button onClick="{{ r.pick }}" style="flex-shrink: 0; min-height: 56px; padding: 8px 16px; border-radius: 16px; background: #2b241c; color: #f0e0cf; text-align: left; display: flex; flex-direction: column; gap: 2px"><b style="font-size: 15px">{{ r.name }}</b><span style="font-size: 12px; color: #d5c4b0">{{ r.use }}</span></button>
+        </sc-for>
+        <button onClick="{{ closeSheet }}" style="flex-shrink: 0; height: 44px; background: transparent; color: #ffb951; font-size: 14px; font-weight: 700">Cerrar</button>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ importing }}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,0.65); display: flex; flex-direction: column; justify-content: flex-end">
+      <div style="background: #130f0a; border-radius: 28px 28px 0 0; padding: 24px; display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font-size: 22px">Importar ecualización</h2>
+        <p style="margin: 0; font-size: 14px; line-height: 1.45; color: #d5c4b0">Archivo .txt con filtros ya hechos (formato Equalizer APO, como los ParametricEQ.txt de AutoEq para cada modelo de audífonos).</p>
+        <label style="display: flex; flex-direction: column; gap: 8px; background: #2b241c; border-radius: 20px; padding: 14px 16px; font-size: 14px; font-weight: 700">Elegir archivo<input type="file" accept=".txt,text/plain" onChange="{{ readFile }}" style="font-size: 13px"></label>
+        <sc-if value="{{ hasError }}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; color: #ffb4ab">No encontré filtros en ese archivo.</span></sc-if>
+        <button onClick="{{ sample }}" style="height: 48px; border-radius: 24px; background: #52422a; color: #ffdeb0; font-size: 14px; font-weight: 700">Probar con un ejemplo</button>
+        <button onClick="{{ closeImport }}" style="height: 48px; border-radius: 24px; background: transparent; color: #ffb951; font-size: 14px; font-weight: 700">Cancelar</button>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+const HZ = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+const SHAPES = {
+  'Plano': [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  'Graves': [5.5, 5, 3, 1, 0, 0, 0, 0, 0, 0],
+  'Agudos': [0, 0, 0, 0, 0, 0, 1.5, 3, 4.5, 6],
+  'Voz': [-1.5, -1, -0.5, 0, 1.5, 3, 4, 2, 0, -0.5],
+  'Rock': [4.5, 4, 3, 0.5, -1.5, -1, 1.5, 3, 3.5, 4]
+};
+const TYPES = [
+  ['PK', 'Campana', 'Sube o baja solo alrededor de una frecuencia', 'M2 13h7c3 0 3-9 6-9s3 9 6 9h7'],
+  ['LSC', 'Graves', 'Low shelf: todo lo que está por debajo', 'M2 4h8c5 0 5 9 10 9h8'],
+  ['HSC', 'Agudos', 'High shelf: todo lo que está por encima', 'M2 13h8c5 0 5-9 10-9h8'],
+  ['LP', 'P. bajo', 'Paso bajo: corta los agudos', 'M2 6h14c6 0 8 4 11 10'],
+  ['HP', 'P. alto', 'Paso alto: corta los graves', 'M3 16C6 10 8 6 14 6h14']
+];
+const SAMPLE = 'Preamp: -6.1 dB\nFilter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.70\nFilter 2: ON PK Fc 220 Hz Gain -2.5 dB Q 1.00\nFilter 3: ON PK Fc 3200 Hz Gain 4.0 dB Q 2.00\nFilter 4: ON HSC Fc 10000 Hz Gain -3.0 dB Q 0.70';
+const lg = Math.log10;
+const fmt = (v) => (v > 0 ? '+' : '') + v.toFixed(1);
+const khz = (f) => f >= 1000 ? +(f / 1000).toFixed(1) + 'k' : String(Math.round(f));
+const parse = (text) => {
+  const f = [];
+  const re = /^Filter\s*\d*:\s*ON\s+(PK|LSC|LS|HSC|HS|LPQ|LP|HPQ|HP)\s+Fc\s+([\d.]+)\s*Hz(?:\s+Gain\s+(-?[\d.]+)\s*dB)?(?:\s+Q\s+([\d.]+))?/gim;
+  let m;
+  while ((m = re.exec(text))) {
+    let t = m[1].toUpperCase().replace('LPQ', 'LP').replace('HPQ', 'HP');
+    if (t === 'LS') t = 'LSC';
+    if (t === 'HS') t = 'HSC';
+    f.push({ t, hz: Number(m[2]), g: Number(m[3] || 0), q: Number(m[4] || 0.7) });
+  }
+  const p = text.match(/Preamp:\s*(-?[\d.]+)/i);
+  return { f, pre: p ? Number(p[1]) : null };
+};
+const fresh = (preset) => ({ preset, mode: 'g', g: SHAPES[preset].slice(), open: 0, saved: false, auto: true, manual: 0,
+  f: [{ t: 'LSC', hz: 80, g: 4, q: 0.7 }, { t: 'PK', hz: 2000, g: 3, q: 1.4 }, { t: 'HSC', hz: 9000, g: 0, q: 0.7 }] });
+const group = (items, cur, pick) => items.map(([id, label], i) => {
+  const sel = id === cur;
+  const l = i === 0 ? 22 : 8, r = i === items.length - 1 ? 22 : 8;
+  return { id, label, sel, pick: () => pick(id), bg: sel ? '#ffb951' : '#2b241c', fg: sel ? '#3f2800' : '#f0e0cf',
+    radius: sel ? '22px' : l + 'px ' + r + 'px ' + r + 'px ' + l + 'px' };
+});
+const resp = (b, f) => {
+  const d = Math.log2(f / b.hz);
+  if (b.t === 'PK') return b.g * Math.exp(-d * d * b.q * b.q * 2);
+  if (b.t === 'LSC') return b.g / (1 + Math.exp(d * 3));
+  if (b.t === 'HSC') return b.g / (1 + Math.exp(-d * 3));
+  const r = b.t === 'LP' ? f / b.hz : b.hz / f;
+  return -10 * lg((1 - r * r) * (1 - r * r) + (r / b.q) * (r / b.q));
+};
+const xOf = (f) => lg(f / 20) / 3 * 330;
+const yOf = (v) => 56 - Math.max(-12, Math.min(12, v)) * 4.2;
+class Component extends DCLogic {
+  state = { on: true, scope: 'global', sheet: null, name: '', output: 'Ninguna', profiles: [], importing: false, error: false, global: fresh('Graves'), pista: fresh('Voz') };
+  renderVals() {
+    const { on, scope } = this.state;
+    const s = this.state[scope];
+    const upd = (patch) => this.setState({ [scope]: { ...s, saved: false, ...patch } });
+    const graphic = s.mode === 'g';
+    const curve = (f) => {
+      if (!graphic) return s.f.reduce((a, b) => a + resp(b, f), 0);
+      if (f <= HZ[0]) return s.g[0];
+      if (f >= HZ[9]) return s.g[9];
+      let k = 0;
+      while (f > HZ[k + 1]) k++;
+      const e = (1 - Math.cos(Math.PI * lg(f / HZ[k]) / lg(HZ[k + 1] / HZ[k]))) / 2;
+      return s.g[k] + (s.g[k + 1] - s.g[k]) * e;
+    };
+    const pts = [];
+    for (let i = 0; i <= 110; i++) {
+      const f = 20 * Math.pow(1000, i / 110);
+      pts.push((i * 3) + ' ' + yOf(curve(f)).toFixed(1));
+    }
+    const line = 'M' + pts.join(' L');
+    const open = Math.min(s.open, s.f.length - 1);
+    const cur = s.f[open];
+    const setF = (patch) => upd({ preset: 'Personalizado', f: s.f.map((b, j) => j === open ? { ...b, ...patch } : b) });
+    const noGain = !!cur && (cur.t === 'LP' || cur.t === 'HP');
+    let peak = 0;
+    for (let i = 0; i <= 200; i++) peak = Math.max(peak, curve(20 * Math.pow(1000, i / 200)));
+    const autoPre = peak > 0.05 ? -peak : 0;
+    const pre = s.auto ? autoPre : s.manual;
+    const clips = pre + peak > 0.05;
+    const scopeName = scope === 'global' ? 'Global' : 'Esta pista';
+    const load = (text, name) => {
+      const r = parse(text);
+      if (!r.f.length) return this.setState({ error: true });
+      this.setState({ importing: false, error: false, [scope]: { ...s, mode: 'p', f: r.f, pre: r.pre, open: 0, preset: name, saved: false, auto: r.pre === null, manual: r.pre === null ? 0 : r.pre } });
+    };
+    return {
+      on, toggle: () => this.setState({ on: !on }), dim: on ? 1 : 0.5,
+      swBg: on ? '#ffb951' : '#2b241c', swSide: on ? 'flex-end' : 'flex-start', swDot: on ? '#3f2800' : '#ffb951',
+      scopes: group([['global', 'Global'], ['pista', 'Esta pista']], scope, (id) => this.setState({ scope: id })),
+      modes: group([['g', 'Gráfico'], ['p', 'Paramétrico']], s.mode, (mode) => upd({ mode })),
+      presets: Object.keys(SHAPES).map((label) => {
+        const sel = s.preset === label;
+        return { label, sel, bg: sel ? '#52422a' : '#2b241c', radius: sel ? '14px' : '22px',
+          pick: () => upd({ preset: label, mode: 'g', g: SHAPES[label].slice() }) };
+      }),
+      presetName: s.preset, preamp: fmt(pre), preColor: clips ? '#ffb4ab' : '#f0e0cf',
+      auto: s.auto, manual: !s.auto, manualValue: s.manual,
+      autoBg: s.auto ? '#ffb951' : '#2b241c', autoSide: s.auto ? 'flex-end' : 'flex-start', autoDot: s.auto ? '#3f2800' : '#ffb951',
+      toggleAuto: () => upd({ auto: !s.auto, manual: Math.round(autoPre * 10) / 10 }),
+      setPre: (e) => upd({ manual: Number(e.target.value) }),
+      line, area: line + ' L330 56 L0 56 Z',
+      dots: graphic ? HZ.map((f, i) => ({ n: '', x: xOf(f), y: yOf(s.g[i]), ty: 0, r: 4.5, fill: '#ffb951', fg: '#ffb951' })) : s.f.map((b, i) => {
+        const x = Math.max(10, Math.min(320, xOf(b.hz))), y = yOf(curve(b.hz));
+        return { n: i + 1, x, y, ty: y + 4, r: i === open ? 10 : 8, fill: i === open ? '#ffb951' : '#130f0a', fg: i === open ? '#3f2800' : '#ffb951' };
+      }),
+      isGraphic: graphic, isParam: !graphic,
+      bands: HZ.map((f, i) => {
+        const v = s.g[i], pos = (12 - v) / 24 * 100;
+        return { value: v, text: (v > 0 ? '+' : '') + v, hz: khz(f), aria: khz(f) + ' hercios', pos: pos + '%',
+          fillTop: Math.min(pos, 50) + '%', fillH: Math.abs(50 - pos) + '%', tagBg: v ? '#52422a' : 'transparent',
+          set: (e) => { const g = s.g.slice(); g[i] = Number(e.target.value); upd({ g, preset: 'Personalizado' }); } };
+      }),
+      tabs: s.f.map((b, i) => ({ n: i + 1, aria: 'Filtro ' + (i + 1), sel: i === open, pick: () => upd({ open: i }),
+        bg: i === open ? '#ffb951' : '#130f0a', fg: i === open ? '#3f2800' : '#f0e0cf', radius: i === open ? '22px' : '12px' })),
+      addFilter: () => upd({ preset: 'Personalizado', open: s.f.length, f: [...s.f, { t: 'PK', hz: 500, g: 0, q: 1 }] }),
+      removeFilter: () => cur && upd({ preset: 'Personalizado', open: Math.max(0, open - 1), f: s.f.filter((_, j) => j !== open) }),
+      hasFilter: !!cur,
+      types: group(TYPES.map((t) => [t[0], t[1]]), cur ? cur.t : '', (t) => setF({ t })).map((y, i) => ({ ...y, icon: TYPES[i][3],
+        radius: y.sel ? '20px' : (i === 0 ? '20px 8px 8px 20px' : i === 4 ? '8px 20px 20px 8px' : '8px') })),
+      typeHelp: cur ? TYPES.find((t) => t[0] === cur.t)[2] : '',
+      sel: cur ? { hzText: khz(cur.hz) + ' Hz', pos: Math.round(lg(cur.hz / 20) / 3 * 1000), g: cur.g, q: cur.q, noGain,
+        gainDim: noGain ? 0.4 : 1, gainText: noGain ? 'No aplica' : fmt(cur.g) + ' dB' } : {},
+      setHz: (e) => setF({ hz: Math.round(20 * Math.pow(1000, Number(e.target.value) / 1000)) }),
+      setG: (e) => setF({ g: Number(e.target.value) }), setQ: (e) => setF({ q: Number(e.target.value) }),
+      importing: this.state.importing, hasError: this.state.error,
+      openImport: () => this.setState({ importing: true, error: false }),
+      closeImport: () => this.setState({ importing: false }),
+      sample: () => load(SAMPLE, 'Ejemplo importado'),
+      readFile: (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (file) file.text().then((text) => load(text, file.name.replace(/\.txt$/i, '')));
+      },
+      reset: () => upd({ ...fresh('Plano'), mode: s.mode, f: s.f.map((b) => ({ ...b, g: 0 })) }),
+      saveText: s.saved ? 'Perfil guardado' : 'Guardar perfil',
+      saving: this.state.sheet === 'save', listing: this.state.sheet === 'list', isGlobal: scope === 'global',
+      openSave: () => this.setState({ sheet: 'save', name: '', output: 'Ninguna' }),
+      openProfiles: () => this.setState({ sheet: 'list' }), closeSheet: () => this.setState({ sheet: null }),
+      name: this.state.name, setName: (e) => this.setState({ name: e.target.value }),
+      outputs: ['Ninguna', 'Altavoz', 'Audífonos con cable', 'Bluetooth', 'USB / DAC'].map((label) => {
+        const sel = this.state.output === label;
+        return { label, sel, pick: () => this.setState({ output: label }), bg: sel ? '#ffb951' : '#2b241c', fg: sel ? '#3f2800' : '#f0e0cf', radius: sel ? '14px' : '22px' };
+      }),
+      confirmSave: () => {
+        const name = this.state.name.trim() || 'Perfil ' + (this.state.profiles.length + 1);
+        const output = scope === 'global' ? this.state.output : 'Ninguna';
+        const data = { ...s, preset: name, g: s.g.slice(), f: s.f.map((b) => ({ ...b })), saved: false };
+        const others = this.state.profiles.filter((r) => r.name !== name).map((r) => output !== 'Ninguna' && r.output === output ? { ...r, output: 'Ninguna' } : r);
+        this.setState({ sheet: null, profiles: [...others, { name, output, scopeName, data }], [scope]: { ...s, preset: name, saved: true } });
+      },
+      empty: !this.state.profiles.length,
+      profiles: this.state.profiles.map((r) => ({ name: r.name,
+        use: r.output === 'Ninguna' ? 'Creado en ' + r.scopeName : 'Automático con ' + r.output,
+        pick: () => this.setState({ sheet: null, [scope]: { ...r.data } }) }))
+    };
+  }
+}
+</script>
+</body>
+</html>
