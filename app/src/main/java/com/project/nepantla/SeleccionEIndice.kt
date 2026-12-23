@@ -118,7 +118,10 @@ fun PanelSeleccion(
     // null: lo elegido es de varios álbumes, o ya se está en el suyo
     onIrAlAlbum: (() -> Unit)? = null,
     // null: hay más de una canción elegida
-    onEcualizar: (() -> Unit)? = null
+    onEcualizar: (() -> Unit)? = null,
+    // PRUEBA (23 dic): Detalles y Compartir del menú de canción, con una sola elegida. null = no se muestran
+    onDetalles: (() -> Unit)? = null,
+    onCompartir: (() -> Unit)? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -227,6 +230,14 @@ fun PanelSeleccion(
                             Spacer(Modifier.height(10.dp))
                             PildoraAccion(ESTABLECER_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
                         }
+                        // PRUEBA (23 dic): lo que el menú de canción tenía y el panel no
+                        if (onDetalles != null && onCompartir != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PildoraAccion("Detalles", R.drawable.ic_info, onDetalles, Modifier.weight(1f))
+                                PildoraAccion("Compartir", R.drawable.ic_share, onCompartir, Modifier.weight(1f))
+                            }
+                        }
                         if (audiolibro != null) {
                             Spacer(Modifier.height(10.dp))
                             PildoraAccion(
@@ -327,6 +338,12 @@ fun BoxScope.PanelSeleccionCanciones(
         derivedStateOf { seleccion.activa && elegidasActual().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } } }
     }
     val sonAudiolibros by remember(seleccion, *dependeDe) { derivedStateOf { seleccion.activa && sonTodasAudiolibros(elegidasActual()) } }
+    // PRUEBA (23 dic): Detalles y Compartir, solo con una canción elegida (un álbum de una pista no cuenta)
+    val sola by remember(seleccion, *dependeDe) {
+        derivedStateOf { if (seleccion.activa && seleccion.cantidad == 1) elegidasActual().singleOrNull() else null }
+    }
+    var detallesDe by remember { mutableStateOf<Cancion?>(null) }
+    detallesDe?.let { c -> HojaDetalles(c, info = null, duracionMs = c.duracionMs) { detallesDe = null } }
     AnimatedVisibility(
         visible = seleccion.activa,
         enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
@@ -369,6 +386,8 @@ fun BoxScope.PanelSeleccionCanciones(
             etiquetaEliminar = etiquetaEliminar,
             onIrAlAlbum = onIrAlAlbum,
             onEcualizar = onEcualizar,
+            onDetalles = sola?.takeIf { singular == "pista" }?.let { c -> { detallesDe = c; seleccion.salir() } },
+            onCompartir = sola?.takeIf { singular == "pista" }?.let { c -> { compartirArchivo(context, c); seleccion.salir() } },
             audiolibro = accionAudiolibro(context, sonAudiolibros, elegidas) { seleccion.salir() }
         )
     }
