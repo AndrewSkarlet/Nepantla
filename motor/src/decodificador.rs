@@ -490,6 +490,7 @@ pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack, también con DSD (libwavpack)"),
     ("ac3", "AC-3 (Nepantla Codecs)"), ("eac3", "E-AC-3 (Nepantla Codecs)"), ("ec3", "E-AC-3 (Nepantla Codecs)"),
     ("mpc", "Musepack (Nepantla Codecs)"), ("spx", "Speex (Nepantla Codecs)"),
+    ("amr", "AMR (Nepantla Codecs)"), ("awb", "AMR-WB (Nepantla Codecs)"),
     ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
 ];
 
@@ -761,7 +762,7 @@ pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
 
 /// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
 pub fn codec_con_perdida(codec: &str) -> bool {
-    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "Musepack" | "Speex")
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "Musepack" | "Speex" | "AMR" | "AMR-WB")
 }
 
 /// Entero con signo donde caben `bits` (FLAC y ALAC)

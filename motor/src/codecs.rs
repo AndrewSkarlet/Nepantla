@@ -4,7 +4,7 @@
 //! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
 //! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
 
-use nepantla_codecs::{ac3, musepack, speex, Channels as Canales, Error};
+use nepantla_codecs::{ac3, amr, musepack, speex, Channels as Canales, Error};
 use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
 use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
@@ -39,7 +39,7 @@ macro_rules! lectores {
         fn posicion(&self) -> u64 { self.position() }
     })* };
 }
-lectores!(ac3::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
+lectores!(ac3::Reader<Fuente>, amr::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
 
 struct Archivo<L> {
     lector: L,
@@ -119,6 +119,11 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
             let (h, frames) = (l.header().clone(), l.frames());
             let replaygain = crate::replaygain::de_pares(&comentarios(l.comments()), "Vorbis / ID3v2 / MP4 (estándar)");
             Ok(archivo(l, "OGG", "Speex", h.sample_rate, h.channels, frames, Some(replaygain).filter(EtiquetasRg::hay)))
+        }
+        Tipo::Amr => {
+            let l = amr::Reader::open(fuente).map_err(|e| error("AMR", e))?;
+            let (nombre, frecuencia, frames) = (if l.band() == amr::Band::Wide { "AMR-WB" } else { "AMR" }, l.band().sample_rate(), l.frames());
+            Ok(archivo(l, nombre, nombre, frecuencia, Canales::FRONT_CENTER, Some(frames), None))
         }
         _ => unreachable!("{tipo:?} no es de Nepantla Codecs"),
     }

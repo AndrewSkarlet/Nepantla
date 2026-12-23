@@ -62,3 +62,5 @@
 - `musepack.mpc` (0.29.0): 0,6 s de dos tonos y ruido hechos con ffmpeg y `mpcenc` 1.30.1 (calidad `standard`). Es
   `tests/musepack/standard_44100.mpc` de Nepantla Codecs.
 - `speex_estereo.spx` (0.29.0): `tests/speex/stereo_6.spx` de Nepantla Codecs, tonos y ruido hechos con ffmpeg.
+- `amr.amr`, `amr_wb.awb` (0.29.0): `narrow.amr` y `wide.awb` de `tests/amr` de Nepantla Codecs: 8 s de tonos con pausas, cambiando de
+  velocidad cada 7 tramas, hechos con ffmpeg y codificados con opencore-amr y vo-amrwbenc.

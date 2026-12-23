@@ -192,3 +192,22 @@ fn speex_en_la_biblioteca() {
     assert_eq!((m.titulo.as_deref(), m.pista, m.fuente.as_deref()), (Some("Ajolote"), Some(3), Some("Vorbis")));
     assert_eq!(abrir_bytes(bytes, "spx").replaygain.pista_db, Some(-6.5));
 }
+
+// ---------- AMR ----------
+
+#[test]
+fn amr_suena_y_busca_en_su_sitio() {
+    for (nombre, codec, frecuencia) in [("amr.amr", "AMR", 8_000), ("amr_wb.awb", "AMR-WB", 16_000)] {
+        let (x, canales, a) = todo(nombre);
+        assert_eq!((x.len(), canales, a.info.frecuencia), (8 * frecuencia as usize, 1, Some(frecuencia)), "{nombre}");
+        assert_eq!((a.info.codec.as_deref(), a.info.duracion_ms, a.info.bits), (Some(codec), Some(8_000), None), "{nombre}");
+        assert!(tono(&x, 1, 0, frecuencia).1 > 0.02 && decodificador::codec_con_perdida(codec), "{nombre}");
+        busca_en_su_sitio(nombre, 0.05); // el ruido de las pausas es al azar
+        let m = crate::metadatos::leer(lector(bytes_de(nombre)), "");
+        assert_eq!((m.codec.as_deref(), m.duracion_ms), (Some(codec), Some(8_000)), "{nombre}");
+        // Cortado: hasta la última trama entera
+        let bytes = bytes_de(nombre);
+        let c = correr(&mut abrir_bytes(bytes[..bytes.len() / 2].to_vec(), ""), SIN_BUSQUEDA);
+        assert!(c.fin == FinDecodificacion::FinNormal && c.salida.len() > x.len() / 3 && c.salida == x[..c.salida.len()], "{nombre}");
+    }
+}

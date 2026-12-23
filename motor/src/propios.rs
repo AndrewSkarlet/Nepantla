@@ -86,12 +86,14 @@ pub enum Tipo {
     Ac3,
     Musepack,
     Speex,
+    /// AMR y AMR-WB
+    Amr,
     /// Solo en las pruebas: paquetes enormes y lentos (como APE Insane en un teléfono)
     #[cfg(test)]
     Lenta,
 }
 
-/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «MPCK» o «MP+», «DSD », «FRM8»…«DSD »; en AC-3, la cabecera de una trama, y en Speex, la primera página del Ogg
+/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «MPCK» o «MP+», «#!AMR», «DSD », «FRM8»…«DSD »; en AC-3, la cabecera de una trama, y en Speex, la primera página del Ogg
 pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     let mut cabecera = [0u8; 64];
     let inicio = fuente.stream_position().ok()?;
@@ -121,6 +123,7 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
         [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
         [b'w', b'v', b'p', b'k', ..] => Some(Tipo::WavPack),
         [b'M', b'P', b'C', b'K', ..] | [b'M', b'P', b'+', ..] => Some(Tipo::Musepack),
+        c if c.starts_with(b"#!AMR") => Some(Tipo::Amr),
         [b'D', b'S', b'D', b' ', ..] => Some(Tipo::Dsf),
         [b'F', b'R', b'M', b'8', _, _, _, _, _, _, _, _, b'D', b'S', b'D', b' ', ..] => Some(Tipo::Dff),
         c if crate::codecs::es_speex(c) => Some(Tipo::Speex),
@@ -150,7 +153,7 @@ pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::Opci
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente, dsd),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
-        Tipo::Ac3 | Tipo::Musepack | Tipo::Speex => crate::codecs::abrir(tipo, fuente),
+        Tipo::Ac3 | Tipo::Musepack | Tipo::Speex | Tipo::Amr => crate::codecs::abrir(tipo, fuente),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }
