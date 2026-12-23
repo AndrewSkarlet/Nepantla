@@ -211,3 +211,120 @@ fn amr_suena_y_busca_en_su_sitio() {
         assert!(c.fin == FinDecodificacion::FinNormal && c.salida.len() > x.len() / 3 && c.salida == x[..c.salida.len()], "{nombre}");
     }
 }
+
+// ---------- HE-AAC, con un decodificador del sistema simulado ----------
+
+mod he_aac {
+    use super::*;
+    use crate::aac_sistema::pruebas::{con, valor, Simulacion};
+
+    /// Un M4A cuya configuración dice HE-AAC (tipo 5). Los paquetes son de AAC-LC: aquí da igual
+    fn m4a_he_aac(nombre: &str) -> Vec<u8> {
+        let mut b = bytes_de(nombre);
+        let i = b.windows(4).position(|w| w == [0x12, 0x10, 0x56, 0xe5]).expect("AudioSpecificConfig");
+        b[i..i + 5].copy_from_slice(&[0x2a, 0x12, 0x08, 0, 0]);
+        b
+    }
+
+    /// Cada muestra es la que toca: la del frame `desde` y las que siguen, en los dos canales
+    fn comprobar(salida: &[f64], desde: u64, que: &str) {
+        for (i, par) in salida.chunks_exact(2).enumerate() {
+            assert!(par.iter().all(|x| *x == valor(desde + i as u64)), "{que}: frame {i}: {par:?} y no {}", valor(desde + i as u64));
+        }
+    }
+
+    #[test]
+    fn suena_entero_sin_lo_que_agrego_el_codificador() {
+        con(Simulacion::default(), || {
+            let mut a = abrir_bytes(m4a_he_aac("aac_lc.m4a"), "m4a");
+            assert_eq!((a.info.codec.as_deref(), a.info.frecuencia, a.info.canales), (Some("aac"), Some(44_100), Some(2)));
+            assert_eq!((a.info.duracion_frames, a.info.duracion_ms, a.info.contenedor.as_deref()), (Some(44_100), Some(1_000), Some("M4A")));
+            assert!(a.info.decodificador.contains("Android"), "{}", a.info.decodificador);
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert_eq!((c.salida.len(), c.canales, c.fin, c.danados), (2 * 44_100, 2, FinDecodificacion::FinNormal, 0));
+            comprobar(&c.salida, 1024, "desde el principio"); // 1024: el retardo que declara el archivo
+        });
+    }
+
+    #[test]
+    fn busca_en_su_sitio_tambien_desde_el_final() {
+        con(Simulacion { retardo: 3, ..Default::default() }, || {
+            for ms in [0, 1, 20, 333, 700, 990] {
+                let mut a = abrir_bytes(m4a_he_aac("aac_lc.m4a"), "m4a");
+                for vuelta in 0..2 { // la segunda, con todo ya leído
+                    let c = correr(&mut a, ms);
+                    let desde = ms * 44_100 / 1000;
+                    assert_eq!((c.salida.len() as u64, c.fin), (2 * (44_100 - desde), FinDecodificacion::FinNormal), "{ms} ms, vuelta {vuelta}");
+                    comprobar(&c.salida, 1024 + desde, &format!("{ms} ms, vuelta {vuelta}"));
+                }
+            }
+        });
+    }
+
+    /// El archivo dice 22.05 kHz mono y sale a 44.1 kHz estéreo: es el SBR y el PS que van dentro
+    #[test]
+    fn sin_declarar_sale_con_la_frecuencia_y_los_canales_de_verdad() {
+        let bytes = bytes_de("he_aac_implicito.aac");
+        let abierto = || {
+            let a = abrir_bytes(bytes.clone(), "aac");
+            assert_eq!((a.info.frecuencia, a.info.canales), (Some(44_100), Some(2)));
+            a
+        };
+        con(Simulacion { veces: 2, ..Default::default() }, || {
+            let c = correr(&mut abierto(), SIN_BUSQUEDA);
+            assert!(c.fin == FinDecodificacion::FinNormal && c.salida.len() >= 2 * 2048 * 6, "{} frames", c.salida.len() / 2);
+            comprobar(&c.salida, 0, "suelto");
+            comprobar(&correr(&mut abierto(), 100).salida, 4_410, "suelto, a 100 ms");
+        });
+        // Los dos primeros bloques, antes del SBR, salen a la mitad y mono: cada muestra va dos veces y en los dos canales
+        con(Simulacion { veces: 2, a_medias: 2, ..Default::default() }, || {
+            let c = correr(&mut abierto(), SIN_BUSQUEDA);
+            for (i, par) in c.salida.chunks_exact(2).enumerate().take(4096) {
+                assert_eq!(par, [valor(i as u64 & !1); 2], "frame {i}");
+            }
+            comprobar(&c.salida[2 * 4096..], 4096, "con el SBR");
+        });
+    }
+
+    #[test]
+    fn en_matroska_tambien() {
+        let mut b = bytes_de("aac_con_cues.mka");
+        let i = b.windows(4).position(|w| w == [0x12, 0x10, 0x56, 0xe5]).unwrap();
+        b[i..i + 5].copy_from_slice(&[0x2a, 0x12, 0x08, 0, 0]);
+        con(Simulacion::default(), || {
+            let c = correr(&mut abrir_bytes(b.clone(), "mka"), SIN_BUSQUEDA);
+            assert!((44_100..=46_080).contains(&(c.salida.len() / 2)) && c.fin == FinDecodificacion::FinNormal, "{} {:?}", c.salida.len() / 2, c.fin);
+            // Sus marcas van al milisegundo
+            let cerca = |x: &[f64], desde: i64| x.iter().step_by(2).enumerate().all(|(i, x)| ((x * (1 << 22) as f64) as i64 - 1 - desde - i as i64).abs() <= 44);
+            assert!(cerca(&c.salida, 0));
+            assert!(cerca(&correr(&mut abrir_bytes(b, "mka"), 500).salida, 22_050));
+        });
+    }
+
+    #[test]
+    fn un_paquete_danado_va_en_silencio_y_si_no_responde_se_rechaza() {
+        // De los que entran, contando los de la prueba al abrir
+        con(Simulacion { pierde: Some(30), ..Default::default() }, || {
+            let c = correr(&mut abrir_bytes(m4a_he_aac("aac_lc.m4a"), "m4a"), SIN_BUSQUEDA);
+            assert_eq!((c.salida.len(), c.fin), (2 * 44_100, FinDecodificacion::FinNormal));
+            let mudos = c.salida.iter().filter(|x| **x == 0.0).count();
+            assert_eq!(mudos, 2 * 1024);
+            assert!(c.salida.chunks_exact(2).enumerate().all(|(i, p)| p[0] == 0.0 || p[0] == valor(1024 + i as u64)));
+        });
+        // No responde: se rechaza al abrir, como si no hubiera
+        con(Simulacion { muerto: true, ..Default::default() }, || {
+            assert!(decodificador::abrir(lector(m4a_he_aac("aac_lc.m4a")), "m4a").is_err_and(|e| e.codigo == "CODEC_NO_SOPORTADO"));
+        });
+    }
+
+    /// Si Android no puede, se dice lo de siempre
+    #[test]
+    fn sin_decodificador_se_rechaza_al_abrir() {
+        let rechazo = |b: Vec<u8>| match decodificador::abrir(lector(b), "m4a") {
+            Ok(_) => panic!("no debió abrir"),
+            Err(e) => (e.codigo, e.mensaje),
+        };
+        let (codigo, mensaje) = rechazo(m4a_he_aac("aac_lc.m4a"));
+        assert!(codigo == "CODEC_NO_SOPORTADO" && mensaje.starts_with("Formato aún no compatible: HE-AAC (SBR)"), "{mensaje}");
+    }
+}

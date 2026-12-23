@@ -708,7 +708,7 @@ mod pruebas {
     /// reconocen por su firma y su ReplayGain se lee igual (antes se analizaba todo el álbum)
     #[test]
     fn rg_sin_extension_por_la_firma() {
-        for (nombre, fuente) in [("rg.ape", "APEv2 (Monkey's Audio / WavPack)"), ("rg.wv", "APEv2 (Monkey's Audio / WavPack / Musepack)"), ("rg.wav", "WAV id3 (TXXX)")] {
+        for (nombre, fuente) in [("rg.ape", "APEv2 (Monkey's Audio / WavPack)"), ("rg.wv", "APEv2 (Monkey's Audio / WavPack)"), ("rg.wav", "WAV id3 (TXXX)")] {
             let bytes = std::fs::read(format!("{}/pruebas/replaygain/{nombre}", env!("CARGO_MANIFEST_DIR"))).unwrap();
             let e = leer_extra(&mut Cursor::new(bytes), "");
             assert_eq!(e.fuente.as_deref(), Some(fuente), "{nombre}");

@@ -14,6 +14,9 @@ pub mod dsd;
 pub mod ecualizador;
 pub mod propios;
 pub mod codecs;
+pub mod aac_sistema;
+#[cfg(target_os = "android")]
+pub mod aac_android;
 pub mod etiquetas;
 // Archivos WAV de prueba: solo para las pruebas del motor
 #[cfg(test)]

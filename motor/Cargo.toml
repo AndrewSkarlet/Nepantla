@@ -50,7 +50,7 @@ cc = "1"
 android_logger = "0.15"
 # Salida AAudio del motor (salida/aaudio.rs): AAudio en crudo, porque `ndk` 0.9 no
 # conoce PCM_I32; dlsym (libc) para las funciones de API 28 sin exigir Android 9
-ndk-sys = { version = "0.6", features = ["audio"] }
+ndk-sys = { version = "0.6", features = ["audio", "media"] }
 libc = "0.2"
 
 [profile.release]
