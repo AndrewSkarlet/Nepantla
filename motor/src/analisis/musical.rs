@@ -1,6 +1,6 @@
 //! BPM y tonalidad. La detección va detrás de `DetectorMusical`: para cambiar de librería se escribe otro
 //! archivo como stratum.rs, se cambia `detector()` y se sube la versión de BPM y TONALIDAD en la app
-//! (ClaseAnalisis), que vuelve a calcular solo esos dos datos.
+//! (ClaseAnalisis), que vuelve a analizar las canciones.
 
 use super::a44::{A44, FRECUENCIA};
 

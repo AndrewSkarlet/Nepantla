@@ -13,7 +13,7 @@ import org.json.JSONObject
 //   etiquetas  lo que Core lee del archivo: disco, tipo de lanzamiento, medio, formato…
 //   vista      qué se veía la última vez y en qué orden: al abrir no se vuelve a decidir
 //   letras     la incrustada y la de un .ttml o .lrc, cada una en su fila
-//   analisis   lugar para la huella, los BPM, la tonalidad y los archivos dañados (aún nadie escribe)
+//   analisis   si está dañado, sonoridad, huella, BPM, tonalidad…: una fila por dato (0.28.0, ver ClaseAnalisis)
 //   estado     por dónde va la lectura de MediaStore
 
 // ---------- Leer muchas filas ----------
@@ -132,7 +132,7 @@ class TablasBiblioteca(private val base: BaseSql) {
                 "CREATE TABLE IF NOT EXISTS letras (id INTEGER NOT NULL, fuente INTEGER NOT NULL, sincronizada INTEGER NOT NULL, " +
                     "lineas TEXT, firma TEXT, PRIMARY KEY (id, fuente))"
             )
-            // `clase`: HUELLA, BPM, TONALIDAD, DANADO… Vale para el archivo con ese tamaño y esa fecha
+            // `clase`: ClaseAnalisis. Vale para el archivo con ese tamaño y esa fecha
             base.ejecutar(
                 "CREATE TABLE IF NOT EXISTS analisis (id INTEGER NOT NULL, clase TEXT NOT NULL, valor TEXT, version INTEGER NOT NULL, " +
                     "tamano INTEGER NOT NULL, modificado INTEGER NOT NULL, fecha INTEGER NOT NULL, PRIMARY KEY (id, clase))"
@@ -148,6 +148,10 @@ class TablasBiblioteca(private val base: BaseSql) {
         private fun huecos(columnas: String) = columnas.split(',').joinToString(", ") { "?" }
         private fun Any?.largo() = (this as Number).toLong()
         private const val VISTA = "vista"
+        private const val EN_LA_MUSICA = "presente = 1 AND id IN (SELECT v.id FROM vista v WHERE v.libro = 0)"
+        // Cuántos de sus datos están con la versión de ahora
+        private val AL_DIA = "(SELECT COUNT(*) FROM analisis n WHERE n.id = archivos.id AND (" +
+            ClaseAnalisis.entries.joinToString(" OR ") { "n.clase = '${it.name}' AND n.version = ${it.version}" } + "))"
         private const val LETRAS = "letras"
         private fun Boolean.n() = if (this) 1 else 0
     }
@@ -178,9 +182,14 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     fun archivo(id: Long): FilaArchivo? = archivos("WHERE id = ?", id).firstOrNull()
 
-    fun aplicar(c: CambiosBiblioteca) {
-        if (c.vacio) return
-        base.transaccion {
+    // Devuelve los archivos que cambiaron de id sin cambiar ellos (viejo → nuevo): lo analizado pasa al nuevo
+    fun aplicar(c: CambiosBiblioteca): Map<Long, Long> {
+        if (c.vacio) return emptyMap()
+        return base.transaccion {
+            val mudados = mudados(c)
+            val analizado = mudados.keys.chunked(500).flatMap { ids ->
+                base.consultar("SELECT id, clase, valor, version, tamano, modificado, fecha FROM analisis WHERE id IN (${ids.joinToString(",")})")
+            }
             // Lo que se ve pudo cambiar: hasta que se vuelva a decidir, la vista guardada no vale
             olvidarEstado(VISTA)
             for (f in c.poner) {
@@ -198,7 +207,57 @@ class TablasBiblioteca(private val base: BaseSql) {
             c.borrar.forEach { id ->
                 for (t in listOf("archivos", "etiquetas", "letras", "analisis")) base.ejecutar("DELETE FROM $t WHERE id = ?", id)
             }
+            for (a in analizado) ponerAnalisis(listOf(mudados.getValue(a[0].largo())) + a.drop(1))
+            mudados
         }
+    }
+
+    // Mover un archivo, o que Android rehaga su base, le da otro id: es el mismo si coinciden nombre, tamaño y fecha
+    private fun mudados(c: CambiosBiblioteca): Map<Long, Long> {
+        fun clave(nombre: Any?, tamano: Any?, modificado: Any?) = Triple(nombre, tamano, modificado)
+        val antes = (c.borrar + c.poner.map { it.id }).chunked(500).flatMap { ids ->
+            base.consultar("SELECT id, nombre, tamano, modificado FROM archivos WHERE id IN (${ids.joinToString(",")})")
+        }.associate { clave(it[1], it[2], it[3]) to it[0].largo() }
+        if (antes.isEmpty()) return emptyMap()
+        return buildMap {
+            for (f in c.poner) antes[clave(f.nombre, f.tamano, f.modificado)]?.let { if (it != f.id) put(it, f.id) }
+        }
+    }
+
+    // ---------- Lo analizado (0.28.0) ----------
+
+    private fun ponerAnalisis(fila: List<Any?>) = base.ejecutar(
+        "INSERT OR REPLACE INTO analisis (id, clase, valor, version, tamano, modificado, fecha) VALUES (?, ?, ?, ?, ?, ?, ?)", *fila.toTypedArray()
+    )
+
+    // Solo si el archivo sigue siendo el que se analizó: false = cambió mientras tanto
+    fun guardarAnalisis(f: FilaArchivo, valores: Map<ClaseAnalisis, String>, fecha: Long): Boolean = base.transaccion {
+        val sigue = igual(f.id, f.tamano, f.modificado) != null
+        if (sigue) for ((clase, valor) in valores) ponerAnalisis(listOf(f.id, clase.name, valor, clase.version, f.tamano, f.modificado, fecha))
+        sigue
+    }
+
+    // La música que se ve (sin audiolibros) a la que le falta algún dato, o lo tiene de una versión anterior. Lo
+    // más nuevo primero
+    fun porAnalizar(): List<FilaArchivo> = archivos("WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.entries.size} ORDER BY agregado DESC, id")
+
+    fun cuantasMusica(): Int = base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA").single()[0].largo().toInt()
+
+    fun cuantasPorAnalizar(): Int =
+        base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA AND $AL_DIA < ${ClaseAnalisis.entries.size}").single()[0].largo().toInt()
+
+    // De cada canción analizada, ese dato. Con la versión que sea: uno anterior vale hasta que se rehaga
+    fun analisis(clase: ClaseAnalisis): Map<Long, String> = buildMap {
+        base.recorrer("SELECT id, valor FROM analisis WHERE clase = ? AND valor <> ''", clase.name) { r -> put(r.largo(0), r.texto(1)!!) }
+    }
+
+    fun analisisDe(id: Long): Map<ClaseAnalisis, String> = base.consultar("SELECT clase, valor FROM analisis WHERE id = ? AND valor <> ''", id)
+        .mapNotNull { f -> ClaseAnalisis.entries.firstOrNull { it.name == f[0] }?.let { it to f[1] as String } }.toMap()
+
+    // Los dañados, con su motivo
+    fun danados(): List<Pair<FilaArchivo, RevisionArchivo>> {
+        val r = analisis(ClaseAnalisis.DANADO).mapNotNull { (id, t) -> leerRevision(t)?.takeIf { it.estado == EstadoArchivo.DANADO }?.let { id to it } }.toMap()
+        return if (r.isEmpty()) emptyList() else archivos("WHERE presente = 1 ORDER BY titulo").mapNotNull { f -> r[f.id]?.let { f to it } }
     }
 
     // ---------- Lo que se ve al abrir ----------
