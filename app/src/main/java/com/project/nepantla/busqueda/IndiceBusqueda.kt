@@ -18,10 +18,13 @@ enum class TipoCampo(val peso: Float) {
     ARTISTA(0.8f),
     ALBUM(0.6f),
     ARTISTA_ALBUM(0.5f),
-    SECUNDARIO(0.3f)
+    SECUNDARIO(0.3f),
+    // La letra de la canción: en su propio índice (local/IndiceLetras.kt)
+    LETRA(0.3f)
 }
 
-class Campo(val tipo: TipoCampo, val texto: String)
+// `normalizado`: el texto ya pasó por Normalizacion (cada renglón por su cuenta)
+class Campo(val tipo: TipoCampo, val texto: String, val normalizado: Boolean = false)
 
 // La posición del documento en la lista con que se construye el índice es su identidad
 class Documento(val campos: List<Campo>)
@@ -68,7 +71,7 @@ class IndiceBusqueda private constructor(
                 val titulo = StringBuilder()
                 val principal = StringBuilder()
                 for (campo in doc.campos) {
-                    val norm = Normalizacion.normalizar(campo.texto)
+                    val norm = if (campo.normalizado) campo.texto else Normalizacion.normalizar(campo.texto)
                     if (norm.isEmpty()) continue
                     when (campo.tipo) {
                         TipoCampo.TITULO -> {
@@ -81,9 +84,10 @@ class IndiceBusqueda private constructor(
                             if (principal.isNotEmpty()) principal.append(' ')
                             principal.append(norm)
                         }
-                        TipoCampo.SECUNDARIO -> Unit
+                        TipoCampo.SECUNDARIO, TipoCampo.LETRA -> Unit
                     }
-                    for (palabra in norm.split(' ')) {
+                    for (palabra in if (campo.normalizado) norm.split(' ', '\n') else norm.split(' ')) {
+                        if (palabra.isEmpty()) continue
                         val id = ids.getOrPut(palabra) { vocabulario.add(palabra); vocabulario.size - 1 }
                         if (n == capacidad) {
                             capacidad *= 2

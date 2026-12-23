@@ -310,9 +310,13 @@ class AccionesReproductor(
     val saltarA: (indice: Int) -> Unit,                      // Reproducir un elemento de la fila
     val moverEnCola: (desde: Int, hasta: Int) -> Unit,
     // La playlist desde la que actúa esta vista (null = no es una playlist)
-    val playlist: String? = null
+    val playlist: String? = null,
+    // Desde un punto de la canción (0.27.0: la línea de una letra)
+    private val reproducirEnDesde: (lista: List<Cancion>, indice: Int, ms: Long, playlist: String?) -> Unit =
+        { lista, indice, _, p -> reproducirDesde(lista, indice, p) }
 ) {
     fun reproducir(lista: List<Cancion>, indice: Int) = reproducirDesde(lista, indice, playlist)
+    fun reproducir(lista: List<Cancion>, indice: Int, desdeMs: Long) = reproducirEnDesde(lista, indice, desdeMs, playlist)
     fun mezclar(lista: List<Cancion>) = mezclarDesde(lista, playlist)
     fun reproducirSiguiente(lista: List<Cancion>) = reproducirSiguienteDesde(lista, playlist)
     fun agregarAFila(lista: List<Cancion>) = agregarAFilaDesde(lista, playlist)
@@ -320,7 +324,7 @@ class AccionesReproductor(
     // Las mismas acciones, con lo que encolen marcado como venido de la playlist `clave`
     fun desdePlaylist(clave: String?): AccionesReproductor = if (clave == playlist) this else AccionesReproductor(
         reproducirDesde, mezclarDesde, alternar, siguiente, anterior, buscar, reproducirSiguienteDesde, agregarAFilaDesde,
-        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave
+        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde
     )
 }
 

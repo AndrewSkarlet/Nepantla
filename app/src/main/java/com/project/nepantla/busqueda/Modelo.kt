@@ -9,7 +9,8 @@ package com.project.nepantla.busqueda
 // Esta fase NO deduplica ni fusiona resultados de distintos proveedores: cada uno conserva su
 // proveedor, su identificador original y su procedencia.
 
-enum class TipoContenido { CANCION, ALBUM, ARTISTA, LISTA }
+// LETRA: una canción encontrada por lo que dice su letra (con la línea en `detalle`)
+enum class TipoContenido { CANCION, ALBUM, ARTISTA, LISTA, LETRA }
 
 // De dónde viene un resultado (para mostrarlo claramente en la interfaz)
 sealed interface Procedencia {
@@ -43,7 +44,9 @@ data class Resultado(
     val procedencia: Procedencia,
     val relevancia: Double,             // solo comparable con resultados del mismo proveedor
     val acceso: Acceso = Acceso.Ninguno,
-    val capacidades: Set<Capacidad> = emptySet()
+    val capacidades: Set<Capacidad> = emptySet(),
+    val detalle: String? = null,        // LETRA: la línea encontrada
+    val posicionMs: Long? = null        // LETRA: dónde se canta; null = la letra no está sincronizada
 )
 
 data class Consulta(

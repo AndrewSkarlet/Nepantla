@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
             }
         },
         moverEnCola = { desde, hasta -> controller?.moveMediaItem(desde, hasta) },
+        reproducirEnDesde = { lista, i, ms, playlist -> reproducir(lista, i, playlist, ms) },
         cambiarRepeticion = {
             controller?.let {
                 it.repeatMode = when (it.repeatMode) {
@@ -230,11 +231,11 @@ class MainActivity : ComponentActivity() {
 
     // Manda toda la lista como cola, empezando por la canción tocada.
     // Así funcionan "siguiente" y "anterior" en la notificación.
-    private fun reproducir(lista: List<Cancion>, indice: Int, playlist: String? = null) {
+    private fun reproducir(lista: List<Cancion>, indice: Int, playlist: String? = null, desdeMs: Long = 0L) {
         val c = controller ?: return
         if (!motorListo()) return
         c.shuffleModeEnabled = false
-        c.setMediaItems(aMediaItems(lista, playlist), indice, 0L)
+        c.setMediaItems(aMediaItems(lista, playlist), indice, desdeMs)
         c.prepare()
         c.play()
     }

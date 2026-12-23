@@ -48,6 +48,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -208,14 +209,20 @@ internal class ResultadoBusqueda(
     val listas: List<ListaBuscable>,
     // De qué datos de la biblioteca salió (si cambian, se vuelve a buscar)
     private val origen: List<Any>,
-    val fallo: Boolean = false
+    val fallo: Boolean = false,
+    // Canciones encontradas por su letra (0.27.0), y con qué índice de letras se buscó
+    val letras: List<LetraEncontrada> = emptyList(),
+    val versionLetras: Int = 0
 ) {
-    val vacio: Boolean get() = !fallo && artistas.isEmpty() && albumes.isEmpty() && canciones.isEmpty() && listas.isEmpty()
+    val vacio: Boolean get() = !fallo && artistas.isEmpty() && albumes.isEmpty() && canciones.isEmpty() && listas.isEmpty() && letras.isEmpty()
     fun esDe(
         canciones: List<Cancion>, albumes: List<GrupoAlbum>,
         artistas: List<Pair<String, List<Cancion>>>, listas: List<ListaBuscable>
     ): Boolean = origen[0] === canciones && origen[1] === albumes && origen[2] === artistas && origen[3] == listas
 }
+
+// Una canción y la línea de su letra. `ms`: cuándo se canta (null = letra sin sincronizar)
+class LetraEncontrada(val cancion: Cancion, val linea: String, val ms: Long?)
 
 // Tope por tipo de contenido; con búsqueda difusa conviene no devolver miles de coincidencias débiles
 internal const val LIMITE_RESULTADOS = 300
@@ -234,8 +241,9 @@ internal suspend fun buscarEnLocal(
 ): ResultadoBusqueda {
     val origen = listOf<Any>(canciones, albumes, artistas, listas)
     val biblioteca = BusquedaLocal.de(canciones, albumes, artistas)
+    val versionLetras = LetrasBiblioteca.version
     // Hoy solo está conectado el proveedor local; otros se añadirán a esta lista sin tocar nada más
-    val coordinador = CoordinadorBusqueda(ProveedorLocal(biblioteca.indice, { listas }), tiempoPorProveedorMs = TIEMPO_MAXIMO_BUSQUEDA_MS)
+    val coordinador = CoordinadorBusqueda(ProveedorLocal(biblioteca.indice, { listas }, letras = { LetrasBiblioteca.actual }), tiempoPorProveedorMs = TIEMPO_MAXIMO_BUSQUEDA_MS)
     val federada = coordinador.buscar(Consulta(q, limite = LIMITE_RESULTADOS))
     if (federada.estados.any { it is EstadoConsulta.Fallo && it.proveedorId == ProveedorLocal.ID }) {
         return ResultadoBusqueda(q, emptyList(), emptyList(), emptyList(), emptyList(), origen, fallo = true)
@@ -245,6 +253,7 @@ internal suspend fun buscarEnLocal(
     val rAlbumes = ArrayList<GrupoAlbum>()
     val rCanciones = ArrayList<Cancion>()
     val rListas = ArrayList<ListaBuscable>()
+    val rLetras = ArrayList<LetraEncontrada>()
     // La pantalla solo sabe abrir lo local; los resultados de otras fuentes se mostrarán cuando exista su interfaz
     for (r in federada.resultados.filter { it.acceso is Acceso.Local }) {
         when (r.tipo) {
@@ -252,9 +261,11 @@ internal suspend fun buscarEnLocal(
             TipoContenido.ALBUM -> biblioteca.albumPorClave[r.idOriginal]?.let { rAlbumes += it }
             TipoContenido.ARTISTA -> biblioteca.artistaPorNombre[r.idOriginal]?.let { rArtistas += r.idOriginal to it }
             TipoContenido.LISTA -> porLista[r.idOriginal]?.let { rListas += it }
+            TipoContenido.LETRA -> r.idOriginal.toLongOrNull()?.let { biblioteca.cancionPorId[it] }
+                ?.let { rLetras += LetraEncontrada(it, r.detalle.orEmpty(), r.posicionMs) }
         }
     }
-    return ResultadoBusqueda(q, rArtistas, rAlbumes, rCanciones, rListas, origen)
+    return ResultadoBusqueda(q, rArtistas, rAlbumes, rCanciones, rListas, origen, letras = rLetras, versionLetras = versionLetras)
 }
 
 // Espera tras la última tecla antes de buscar (solo mientras se escribe)
@@ -273,11 +284,15 @@ internal fun rememberResultadosBusqueda(
     listas: List<ListaBuscable>,
     calculo: CoroutineDispatcher = Dispatchers.Default,
     buscar: suspend (String, List<Cancion>, List<GrupoAlbum>, List<Pair<String, List<Cancion>>>, List<ListaBuscable>) -> ResultadoBusqueda = ::buscarEnLocal
-): State<ResultadoBusqueda?> = produceState<ResultadoBusqueda?>(null, q, canciones, albumes, artistas, listas) {
+): State<ResultadoBusqueda?> {
+    // Mientras se leen las letras por primera vez, lo que va llegando aparece sin volver a escribir
+    val versionLetras = LetrasBiblioteca.version
+    return produceState<ResultadoBusqueda?>(null, q, canciones, albumes, artistas, listas, versionLetras) {
     val previo = value
-    if (previo != null && previo.consulta == q && previo.esDe(canciones, albumes, artistas, listas)) return@produceState
+    if (previo != null && previo.consulta == q && previo.versionLetras == versionLetras && previo.esDe(canciones, albumes, artistas, listas)) return@produceState
     if (previo != null && previo.consulta != q) delay(ESPERA_TECLEO_MS)
     value = withContext(calculo) { buscar(q, canciones, albumes, artistas, listas) }
+    }
 }
 
 @Composable
@@ -297,7 +312,7 @@ fun ResultadosBusqueda(
 ) {
     val q = consulta.trim()
     if (q.isEmpty()) {
-        MensajeSuave("Busca canciones, álbumes o artistas")
+        MensajeSuave("Busca canciones, álbumes, artistas o un trozo de la letra")
         return
     }
     // El filtrado ya no corre en el hilo principal en cada tecla (ver rememberResultadosBusqueda)
@@ -318,6 +333,7 @@ fun ResultadosBusqueda(
     val rAlbumes = resultado.albumes
     val rCanciones = resultado.canciones
     val rListas = resultado.listas
+    val rLetras = resultado.letras
     LaunchedEffect(rCanciones) { seleccion.alcance = rCanciones.map { claveCancion(it) } }
 
     LazyColumn(contentPadding = PaddingValues(bottom = EspacioFinal)) {
@@ -377,6 +393,48 @@ fun ResultadosBusqueda(
                 )
                 if (i < rCanciones.lastIndex) Spacer(Modifier.height(3.dp))
             }
+        }
+        if (rLetras.isNotEmpty()) {
+            item { EncabezadoResultados("Letras") }
+            // Tocar reproduce esa canción desde la línea encontrada (si la letra está sincronizada)
+            itemsIndexed(rLetras, key = { _, l -> "le:" + l.cancion.id }) { i, l ->
+                FilaLetraEncontrada(l, primera = i == 0, ultima = i == rLetras.lastIndex) {
+                    acciones.reproducir(rLetras.map { it.cancion }, i, l.ms ?: 0L)
+                }
+                if (i < rLetras.lastIndex) Spacer(Modifier.height(3.dp))
+            }
+        }
+    }
+}
+
+// TEMPORAL, sin diseño (Andrew): la canción y, debajo, la línea encontrada
+@Composable
+private fun FilaLetraEncontrada(l: LetraEncontrada, primera: Boolean, ultima: Boolean, onClick: () -> Unit) {
+    val colores = MaterialTheme.colorScheme
+    val (grande, chica) = 28.dp to 6.dp
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(horizontal = 12.dp)
+            .fillMaxWidth()
+            .clip(
+                RoundedCornerShape(
+                    topStart = if (primera) grande else chica, topEnd = if (primera) grande else chica,
+                    bottomStart = if (ultima) grande else chica, bottomEnd = if (ultima) grande else chica
+                )
+            )
+            .background(colores.surfaceContainer)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
+        Caratula(l.cancion.titulo, tamano = 48.dp, esquinas = 12.dp, forma = null, id = l.cancion.id, resolucionMax = 144)
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text("«${l.linea}»", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                listOfNotNull(l.cancion.titulo, l.cancion.artista, l.ms?.let { textoDuracion(it) }).joinToString(" · "),
+                style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

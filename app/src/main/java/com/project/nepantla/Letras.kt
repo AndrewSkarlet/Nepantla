@@ -118,6 +118,28 @@ fun interpretarLetra(texto: String): Letra? {
     return if (planas.isEmpty()) null else Letra(planas.map { LineaLetra(0, it) }, false)
 }
 
+// ----- La letra guardada en la base (0.27.0) -----
+
+// Más que esto no es una letra (y una fila así no cabe en el cursor de Android)
+private const val MAXIMO_LETRA = 500_000
+
+// Una línea por renglón, «ms<tab>texto»: sin marcas ni tiempos por palabra. Los coros van en su propio
+// renglón, con el tiempo de su línea
+fun letraParaGuardar(id: Long, letra: Letra): LetraGuardada? {
+    fun limpio(t: String) = t.replace('\n', ' ').replace('\t', ' ').trim()
+    val texto = letra.lineas.flatMap { l ->
+        listOf(l.texto, l.coros.joinToString("") { it.texto }).mapIndexedNotNull { i, t ->
+            limpio(t).takeIf { it.isNotEmpty() || i == 0 }?.let { "${l.tiempoMs}\t$it" }
+        }
+    }.joinToString("\n")
+    return if (texto.length > MAXIMO_LETRA) null else LetraGuardada(id, letra.sincronizada, texto)
+}
+
+// (ms, texto) de cada renglón
+fun lineasGuardadas(lineas: String): List<Pair<Long, String>> = lineas.split('\n').map { r ->
+    (r.substringBefore('\t').toLongOrNull() ?: 0L) to r.substringAfter('\t', "")
+}
+
 // Línea que suena en `posicionMs` (-1 antes de la primera)
 fun lineaActual(lineas: List<LineaLetra>, posicionMs: Long): Int = lineas.indexOfLast { it.tiempoMs <= posicionMs }
 
