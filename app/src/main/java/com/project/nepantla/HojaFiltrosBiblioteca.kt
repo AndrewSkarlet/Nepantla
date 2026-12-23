@@ -69,21 +69,16 @@ fun HojaFiltrosBiblioteca(
 ) {
     var pestana by rememberSaveable { mutableStateOf(0) }
     var eligiendoArtista by remember { mutableStateOf(false) }
-    Solapa(onCerrar, completa = true) {
-        Column(
-            Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)
-        ) {
-            TituloHoja("Biblioteca", seccion.titulo)
-            GrupoConectado(
-                opciones = listOf("Ordenar", if (filtros.activo) "Avanzado · ${filtros.cantidadActivos}" else "Avanzado"),
-                seleccion = pestana,
-                onSeleccion = { pestana = it },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(14.dp))
-            if (pestana == 0) PestanaOrden(seccion, orden, onOrden, onCerrar)
-            else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis, audiolibros) { eligiendoArtista = true }
-        }
+    HojaConTitulo("Biblioteca", seccion.titulo, onCerrar = onCerrar, completa = true) {
+        GrupoConectado(
+            opciones = listOf("Ordenar", if (filtros.activo) "Avanzado · ${filtros.cantidadActivos}" else "Avanzado"),
+            seleccion = pestana,
+            onSeleccion = { pestana = it },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(14.dp))
+        if (pestana == 0) PestanaOrden(seccion, orden, onOrden, onCerrar)
+        else PestanaAvanzado(filtros, onFiltros, generos, progresoAnalisis, audiolibros) { eligiendoArtista = true }
     }
     if (eligiendoArtista) {
         SelectorArtista(

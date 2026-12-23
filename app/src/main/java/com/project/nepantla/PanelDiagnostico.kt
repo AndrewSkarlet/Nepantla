@@ -71,88 +71,80 @@ fun HojaDiagnostico(onCerrar: () -> Unit) {
             runCatching { DetectorSalida.detectar(context) }
         }
     }
-    Solapa(onCerrar) {
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
-        ) {
-            TituloHoja("Diagnóstico de reproducción")
-            // Grabar se activa en Ajustes › Nepantla Depuración
-            if (Depuracion.grabacion) {
-                TarjetaGrabacion(onHistorial = { verHistorial = true })
-                Spacer(Modifier.height(16.dp))
-            }
+    HojaConTitulo("Diagnóstico de reproducción", onCerrar = onCerrar, abajo = 12.dp) {
+        // Grabar se activa en Ajustes › Nepantla Depuración
+        if (Depuracion.grabacion) {
+            TarjetaGrabacion(onHistorial = { verHistorial = true })
+            Spacer(Modifier.height(16.dp))
+        }
 
-            val i = instantanea
-            if (i == null) {
-                Text("Leyendo…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            } else {
-                val dec = i.optJSONObject("decodificador")
-                val mot = i.optJSONObject("motor")
-                val rem = i.optJSONObject("remuestreador")
-                val sal = i.optJSONObject("salida")
-                BloqueDiagnostico("Decodificador", listOf(
-                    "Nombre" to texto(dec, "nombre"),
-                    "Versión" to texto(dec, "version"),
-                    "Códec" to texto(dec, "codec"),
-                    "Formato PCM" to texto(dec, "formato_pcm")
-                ))
-                BloqueDiagnostico("Motor", listOf(
-                    "Nombre" to texto(mot, "nombre"),
-                    "Versión" to texto(mot, "version"),
-                    "Versión de la interfaz" to texto(mot, "version_interfaz"),
-                    "Commit" to texto(mot, "commit")
-                ))
-                BloqueDiagnostico("Remuestreador", listOf(
-                    "Solicitado" to texto(rem, "solicitado"),
-                    "Activo" to siNo(rem, "activo"),
-                    "Algoritmo" to texto(rem, "algoritmo"),
-                    "Calidad" to texto(rem, "calidad"),
-                    "Fase" to texto(rem, "fase"),
-                    "Filtro empinado" to siNo(rem, "filtro_empinado"),
-                    "Entrada" to hz(rem, "entrada_hz"),
-                    "Salida" to hz(rem, "salida_hz"),
-                    "Motor interno" to texto(rem, "motor_interno")
-                ), nota = rem?.textoONulo("nota"))
-                BloqueDiagnostico("Salida", listOf(
-                    "Backend" to texto(sal, "backend"),
-                    "Dispositivo" to texto(sal, "dispositivo"),
-                    "Frecuencia solicitada" to hz(sal, "frecuencia_solicitada_hz"),
-                    "Frecuencia aceptada" to hz(sal, "frecuencia_aceptada_hz"),
-                    "Formato solicitado" to texto(sal, "formato_solicitado"),
-                    "Formato aceptado" to texto(sal, "formato_aceptado"),
-                    "Canales" to texto(sal, "canales"),
-                    "Compartido o exclusivo" to texto(sal, "modo"),
-                    "Ráfaga" to texto(sal, "rafaga_frames", " frames"),
-                    "Capacidad del búfer" to texto(sal, "capacidad_bufer_frames", " frames"),
-                    "Latencia (estimación)" to latencia(sal)
-                ))
-                BloqueDiagnostico("Hardware (flujo que suena)", filasHardware(i.optJSONObject("hardware")),
-                    nota = "Lo que Android entrega al controlador de audio del dispositivo; lo que recibe el DAC no se puede leer. Desde Android 14.")
-                BloqueDiagnostico("Hardware (sondeo)", filasHardware(i.optJSONObject("hardware_sondeo")),
-                    nota = "Un flujo aparte que se abre al cambiar de dispositivo, sin baja latencia: puede ir por otro mezclador.")
-                BloqueDiagnostico("Perfil de la salida", filasPerfilSalida(i.optJSONObject("perfil_salida")),
-                    nota = "Si el flujo y el sondeo no coinciden manda el flujo, desde la siguiente vez que se abre la salida.")
-                val tr = i.optJSONObject("transiciones")
-                BloqueDiagnostico("Transición entre pistas", listOf(
-                    "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
-                        null -> NO_DISPONIBLE
-                        "LISTA" -> "Preparada" + (tr?.largoONulo("ms_preparacion")?.let { " en $it ms" } ?: "")
-                        "PREPARANDO" -> "Preparando"
-                        "FALLIDA" -> "No se pudo preparar"
-                        else -> "Ninguna"
-                    },
-                    "Última transición" to (textoUltimaTransicion(tr) ?: NO_DISPONIBLE),
-                    "Bit-perfect (sin remuestreo ni EQ)" to siNo(tr, "ultima_bit_perfecta"),
-                    "Encoder delay / padding" to when (tr?.textoONulo("metadatos_gapless")) {
-                        null -> NO_DISPONIBLE
-                        "DECLARADOS_POR_EL_CONTENEDOR" -> "${tr?.largoONulo("retardo_codificador_frames") ?: 0} / ${tr?.largoONulo("relleno_codificador_frames") ?: 0} frames (se recortan)"
-                        else -> "El archivo no los declara"
-                    }
-                ), nota = tr?.textoONulo("nota"))
-            }
+        val i = instantanea
+        if (i == null) {
+            Text("Leyendo…", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val dec = i.optJSONObject("decodificador")
+            val mot = i.optJSONObject("motor")
+            val rem = i.optJSONObject("remuestreador")
+            val sal = i.optJSONObject("salida")
+            BloqueDiagnostico("Decodificador", listOf(
+                "Nombre" to texto(dec, "nombre"),
+                "Versión" to texto(dec, "version"),
+                "Códec" to texto(dec, "codec"),
+                "Formato PCM" to texto(dec, "formato_pcm")
+            ))
+            BloqueDiagnostico("Motor", listOf(
+                "Nombre" to texto(mot, "nombre"),
+                "Versión" to texto(mot, "version"),
+                "Versión de la interfaz" to texto(mot, "version_interfaz"),
+                "Commit" to texto(mot, "commit")
+            ))
+            BloqueDiagnostico("Remuestreador", listOf(
+                "Solicitado" to texto(rem, "solicitado"),
+                "Activo" to siNo(rem, "activo"),
+                "Algoritmo" to texto(rem, "algoritmo"),
+                "Calidad" to texto(rem, "calidad"),
+                "Fase" to texto(rem, "fase"),
+                "Filtro empinado" to siNo(rem, "filtro_empinado"),
+                "Entrada" to hz(rem, "entrada_hz"),
+                "Salida" to hz(rem, "salida_hz"),
+                "Motor interno" to texto(rem, "motor_interno")
+            ), nota = rem?.textoONulo("nota"))
+            BloqueDiagnostico("Salida", listOf(
+                "Backend" to texto(sal, "backend"),
+                "Dispositivo" to texto(sal, "dispositivo"),
+                "Frecuencia solicitada" to hz(sal, "frecuencia_solicitada_hz"),
+                "Frecuencia aceptada" to hz(sal, "frecuencia_aceptada_hz"),
+                "Formato solicitado" to texto(sal, "formato_solicitado"),
+                "Formato aceptado" to texto(sal, "formato_aceptado"),
+                "Canales" to texto(sal, "canales"),
+                "Compartido o exclusivo" to texto(sal, "modo"),
+                "Ráfaga" to texto(sal, "rafaga_frames", " frames"),
+                "Capacidad del búfer" to texto(sal, "capacidad_bufer_frames", " frames"),
+                "Latencia (estimación)" to latencia(sal)
+            ))
+            BloqueDiagnostico("Hardware (flujo que suena)", filasHardware(i.optJSONObject("hardware")),
+                nota = "Lo que Android entrega al controlador de audio del dispositivo; lo que recibe el DAC no se puede leer. Desde Android 14.")
+            BloqueDiagnostico("Hardware (sondeo)", filasHardware(i.optJSONObject("hardware_sondeo")),
+                nota = "Un flujo aparte que se abre al cambiar de dispositivo, sin baja latencia: puede ir por otro mezclador.")
+            BloqueDiagnostico("Perfil de la salida", filasPerfilSalida(i.optJSONObject("perfil_salida")),
+                nota = "Si el flujo y el sondeo no coinciden manda el flujo, desde la siguiente vez que se abre la salida.")
+            val tr = i.optJSONObject("transiciones")
+            BloqueDiagnostico("Transición entre pistas", listOf(
+                "Pista siguiente" to when (tr?.textoONulo("siguiente")) {
+                    null -> NO_DISPONIBLE
+                    "LISTA" -> "Preparada" + (tr?.largoONulo("ms_preparacion")?.let { " en $it ms" } ?: "")
+                    "PREPARANDO" -> "Preparando"
+                    "FALLIDA" -> "No se pudo preparar"
+                    else -> "Ninguna"
+                },
+                "Última transición" to (textoUltimaTransicion(tr) ?: NO_DISPONIBLE),
+                "Bit-perfect (sin remuestreo ni EQ)" to siNo(tr, "ultima_bit_perfecta"),
+                "Encoder delay / padding" to when (tr?.textoONulo("metadatos_gapless")) {
+                    null -> NO_DISPONIBLE
+                    "DECLARADOS_POR_EL_CONTENEDOR" -> "${tr?.largoONulo("retardo_codificador_frames") ?: 0} / ${tr?.largoONulo("relleno_codificador_frames") ?: 0} frames (se recortan)"
+                    else -> "El archivo no los declara"
+                }
+            ), nota = tr?.textoONulo("nota"))
         }
     }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })

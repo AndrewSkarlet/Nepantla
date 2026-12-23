@@ -45,12 +45,10 @@ import kotlinx.coroutines.withContext
 // ---------- Las hojas del ecualizador: perfiles, importar, guardar y todos los que hay (Interfaz 1.2.0 #19) ----------
 
 @Composable
-private fun Hoja(titulo: String, subtitulo: String? = null, onCerrar: () -> Unit, contenido: @Composable ColumnScope.() -> Unit) = Solapa(onCerrar, completa = true) {
-    Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-        TituloHoja(titulo, subtitulo)
+private fun Hoja(titulo: String, subtitulo: String? = null, onCerrar: () -> Unit, contenido: @Composable ColumnScope.() -> Unit) =
+    HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = contenido)
     }
-}
 
 @Composable
 private fun Ayuda(texto: String, error: Boolean = false) = Text(

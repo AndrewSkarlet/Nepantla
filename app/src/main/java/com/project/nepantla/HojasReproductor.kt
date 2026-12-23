@@ -141,35 +141,27 @@ fun GrupoTarjetas(
 @Composable
 fun HojaSalidaAudio(onCerrar: () -> Unit) {
     val context = LocalContext.current
-    Solapa(onCerrar) {
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            TituloHoja("Salida de audio")
-            GrupoTarjetas(
-                listOf(
-                    TarjetaOpcion("Este dispositivo y Bluetooth", R.drawable.ic_smartphone) {
-                        onCerrar()
-                        abrirSalidaDeAudio(context)
-                    },
-                    TarjetaOpcion("Transmitir a TV", R.drawable.ic_cast, subtitulo = "Dispositivos Google Cast en la misma red Wi-Fi") {
-                        onCerrar()
-                        try {
-                            context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "Tu teléfono no tiene ajustes de transmisión", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    TarjetaOpcion("Otras TV y bocinas", R.drawable.ic_speaker, subtitulo = "Dispositivos DLNA y FCast en la misma red Wi-Fi") {
-                        onCerrar()
-                        Toast.makeText(context, "La transmisión DLNA y FCast llegará pronto", Toast.LENGTH_SHORT).show()
+    HojaConTitulo("Salida de audio", onCerrar = onCerrar) {
+        GrupoTarjetas(
+            listOf(
+                TarjetaOpcion("Este dispositivo y Bluetooth", R.drawable.ic_smartphone) {
+                    onCerrar()
+                    abrirSalidaDeAudio(context)
+                },
+                TarjetaOpcion("Transmitir a TV", R.drawable.ic_cast, subtitulo = "Dispositivos Google Cast en la misma red Wi-Fi") {
+                    onCerrar()
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_CAST_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (e: Exception) {
+                        Toast.makeText(context, "Tu teléfono no tiene ajustes de transmisión", Toast.LENGTH_SHORT).show()
                     }
-                )
+                },
+                TarjetaOpcion("Otras TV y bocinas", R.drawable.ic_speaker, subtitulo = "Dispositivos DLNA y FCast en la misma red Wi-Fi") {
+                    onCerrar()
+                    Toast.makeText(context, "La transmisión DLNA y FCast llegará pronto", Toast.LENGTH_SHORT).show()
+                }
             )
-        }
+        )
     }
 }
 
@@ -228,32 +220,24 @@ object Temporizador {
 fun HojaTemporizador(acciones: AccionesReproductor, estado: EstadoReproductor, onCerrar: () -> Unit) {
     val context = LocalContext.current
     val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
-    Solapa(onCerrar) {
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            TituloHoja("Temporizador de apagado", Temporizador.descripcion()?.let { "Activo · $it" })
-            val opciones = listOf(15, 30, 45, 60).map { min ->
-                TarjetaOpcion("$min minutos", R.drawable.ic_timer, iconoFinal = null) {
-                    Temporizador.programar(min) { if (estado.reproduciendo) acciones.pausar() }
-                    Toast.makeText(context, "La música se pausará en $min minutos", Toast.LENGTH_SHORT).show()
-                    onCerrar()
-                }
-            } + TarjetaOpcion("Fin de la canción", R.drawable.ic_nota, iconoFinal = null) {
-                Temporizador.alFinal(estado.idActual)
-                Toast.makeText(context, "La música se pausará al terminar esta canción", Toast.LENGTH_SHORT).show()
+    HojaConTitulo("Temporizador de apagado", Temporizador.descripcion()?.let { "Activo · $it" }, onCerrar = onCerrar) {
+        val opciones = listOf(15, 30, 45, 60).map { min ->
+            TarjetaOpcion("$min minutos", R.drawable.ic_timer, iconoFinal = null) {
+                Temporizador.programar(min) { if (estado.reproduciendo) acciones.pausar() }
+                Toast.makeText(context, "La música se pausará en $min minutos", Toast.LENGTH_SHORT).show()
                 onCerrar()
-            } + (if (activo) listOf(
-                TarjetaOpcion("Desactivar temporizador", R.drawable.ic_close, iconoFinal = null) {
-                    Temporizador.cancelar()
-                    onCerrar()
-                }
-            ) else emptyList())
-            GrupoTarjetas(opciones, rellenoVertical = 18.dp)
-        }
+            }
+        } + TarjetaOpcion("Fin de la canción", R.drawable.ic_nota, iconoFinal = null) {
+            Temporizador.alFinal(estado.idActual)
+            Toast.makeText(context, "La música se pausará al terminar esta canción", Toast.LENGTH_SHORT).show()
+            onCerrar()
+        } + (if (activo) listOf(
+            TarjetaOpcion("Desactivar temporizador", R.drawable.ic_close, iconoFinal = null) {
+                Temporizador.cancelar()
+                onCerrar()
+            }
+        ) else emptyList())
+        GrupoTarjetas(opciones, rellenoVertical = 18.dp)
     }
 }
 
@@ -314,33 +298,25 @@ fun HojaDetalles(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerrar
     val filas by produceState(initialValue = emptyList<Pair<String, String>>(), cancion?.id) {
         value = cancion?.let { leerDetalles(context, it, info, duracionMs) } ?: emptyList()
     }
-    Solapa(onCerrar) {
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            TituloHoja("Detalles", cancion?.let { "${it.titulo} · ${it.artista}" })
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                filas.forEachIndexed { i, (etiqueta, valor) ->
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(i, filas.size))
-                            .background(colorTarjeta())
-                            .padding(horizontal = 18.dp, vertical = 16.dp)
-                    ) {
-                        Text(
-                            etiqueta,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.width(120.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(valor, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                    }
+    HojaConTitulo("Detalles", cancion?.let { "${it.titulo} · ${it.artista}" }, onCerrar = onCerrar) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            filas.forEachIndexed { i, (etiqueta, valor) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(formaEnGrupo(i, filas.size))
+                        .background(colorTarjeta())
+                        .padding(horizontal = 18.dp, vertical = 16.dp)
+                ) {
+                    Text(
+                        etiqueta,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(120.dp)
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(valor, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -438,45 +414,34 @@ fun HojaInfoAudio(cancion: Cancion?, info: InfoAudio?, duracionMs: Long, onCerra
     val secciones by produceState(initialValue = emptyList<SeccionInfo>(), cancion?.id, info) {
         value = if (cancion != null && info != null) leerInfoAudio(context, cancion, info, duracionMs) else emptyList()
     }
-    Solapa(onCerrar) {
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 20.dp)
-        ) {
-            TituloHoja(
-                "Información de audio",
-                info?.let { listOf(it.formato, it.detalle).filter { t -> t.isNotEmpty() }.joinToString(" · ") }
+    HojaConTitulo("Información de audio", info?.let { listOf(it.formato, it.detalle).filter { t -> t.isNotEmpty() }.joinToString(" · ") }, onCerrar = onCerrar) {
+        secciones.forEach { seccion ->
+            Text(
+                seccion.titulo,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 10.dp)
             )
-            secciones.forEach { seccion ->
-                Text(
-                    seccion.titulo,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 10.dp)
-                )
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    seccion.filas.forEachIndexed { i, (etiqueta, valor) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(formaEnGrupo(i, seccion.filas.size))
-                                .background(colorTarjeta())
-                                .padding(horizontal = 18.dp, vertical = 16.dp)
-                        ) {
-                            Text(etiqueta, style = MaterialTheme.typography.bodyLarge)
-                            Spacer(Modifier.width(16.dp))
-                            Text(
-                                valor,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (etiqueta == "Calidad") MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                seccion.filas.forEachIndexed { i, (etiqueta, valor) ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(formaEnGrupo(i, seccion.filas.size))
+                            .background(colorTarjeta())
+                            .padding(horizontal = 18.dp, vertical = 16.dp)
+                    ) {
+                        Text(etiqueta, style = MaterialTheme.typography.bodyLarge)
+                        Spacer(Modifier.width(16.dp))
+                        Text(
+                            valor,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (etiqueta == "Calidad") MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -516,134 +481,126 @@ fun HojaVelocidadTono(onCerrar: () -> Unit) {
     LaunchedEffect(ciclo) {
         sondearMientrasVisible(ciclo, 10_000, alDejarDeVerse = { MotorNepantla.pantallaEcualizador(false) }) { MotorNepantla.pantallaEcualizador(true) }
     }
-    Solapa(onCerrar) {
-        Column(
-            Modifier
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
-                .padding(bottom = 12.dp)
-        ) {
-            TituloHoja("Velocidad y tono")
-            // Con BitPerfect las muestras no se tocan: los controles se ven atenuados y no responden
-            val bloqueado = AjustesAudio.bitPerfectPrueba
-            if (bloqueado) {
-                Text(
-                    "Con BitPerfect la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 12.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MaterialTheme.colorScheme.secondaryContainer)
-                        .padding(horizontal = 18.dp, vertical = 14.dp)
-                )
-            }
-            Box {
-                Column(Modifier.graphicsLayer { alpha = if (bloqueado) 0.38f else 1f }) {
+    HojaConTitulo("Velocidad y tono", onCerrar = onCerrar, abajo = 12.dp) {
+        // Con BitPerfect las muestras no se tocan: los controles se ven atenuados y no responden
+        val bloqueado = AjustesAudio.bitPerfectPrueba
+        if (bloqueado) {
+            Text(
+                "Con BitPerfect la música sale sin tocar: no se aplican ni la velocidad ni el tono.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer)
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            )
+        }
+        Box {
+            Column(Modifier.graphicsLayer { alpha = if (bloqueado) 0.38f else 1f }) {
 
-                    // ----- Velocidad -----
+                // ----- Velocidad -----
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(colorTarjeta())
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                        ChipValor(textoVelocidad(ajuste.velocidad))
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Slider(
+                        value = ajuste.velocidad,
+                        onValueChange = {
+                            val v = (it * 20).roundToInt() / 20f
+                            if (v != ajuste.velocidad) cambiar(ajuste.copy(velocidad = v))
+                        },
+                        valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
+                        steps = 29 // de 0.05 en 0.05
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    GrupoConectado(
+                        opciones = predefinidas.map { textoVelocidad(it) },
+                        seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
+                        onSeleccion = { cambiar(ajuste.copy(velocidad = predefinidas[it])) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                Spacer(Modifier.height(14.dp))
+
+                // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(formaEnGrupo(0, 2))
+                            .background(colorTarjeta())
+                            .padding(horizontal = 20.dp, vertical = 18.dp)
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Switch(
+                            checked = ajuste.mantenerTono,
+                            onCheckedChange = { cambiar(ajuste.copy(mantenerTono = it)) },
+                            thumbContent = if (ajuste.mantenerTono) {
+                                { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
+                            } else null
+                        )
+                    }
                     Column(
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
+                            .clip(formaEnGrupo(1, 2))
                             .background(colorTarjeta())
                             .padding(horizontal = 20.dp, vertical = 18.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Velocidad", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            ChipValor(textoVelocidad(ajuste.velocidad))
+                            Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            ChipValor(textoTono(ajuste.semitonos))
                         }
                         Spacer(Modifier.height(8.dp))
                         Slider(
-                            value = ajuste.velocidad,
+                            value = ajuste.semitonos,
                             onValueChange = {
-                                val v = (it * 20).roundToInt() / 20f
-                                if (v != ajuste.velocidad) cambiar(ajuste.copy(velocidad = v))
+                                val s = it.roundToInt().toFloat()
+                                if (s != ajuste.semitonos) cambiar(ajuste.copy(semitonos = s))
                             },
-                            valueRange = VELOCIDAD_MINIMA..VELOCIDAD_MAXIMA,
-                            steps = 29 // de 0.05 en 0.05
+                            valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
+                            steps = 2 * SEMITONOS_MAXIMO - 1
                         )
-                        Spacer(Modifier.height(8.dp))
-                        GrupoConectado(
-                            opciones = predefinidas.map { textoVelocidad(it) },
-                            seleccion = predefinidas.indexOfFirst { kotlin.math.abs(it - ajuste.velocidad) < 0.01f },
-                            onSeleccion = { cambiar(ajuste.copy(velocidad = predefinidas[it])) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    // ----- Mantener tono + Tono (grupo de dos tarjetas) -----
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(formaEnGrupo(0, 2))
-                                .background(colorTarjeta())
-                                .padding(horizontal = 20.dp, vertical = 18.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Mantener tono", style = MaterialTheme.typography.titleLarge)
-                                Spacer(Modifier.height(2.dp))
-                                Text(
-                                    "Apagado, el tono sigue a la velocidad, como un disco tocado más rápido o más lento",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Switch(
-                                checked = ajuste.mantenerTono,
-                                onCheckedChange = { cambiar(ajuste.copy(mantenerTono = it)) },
-                                thumbContent = if (ajuste.mantenerTono) {
-                                    { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
-                                } else null
-                            )
-                        }
-                        Column(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(formaEnGrupo(1, 2))
-                                .background(colorTarjeta())
-                                .padding(horizontal = 20.dp, vertical = 18.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Tono", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                                ChipValor(textoTono(ajuste.semitonos))
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Slider(
-                                value = ajuste.semitonos,
-                                onValueChange = {
-                                    val s = it.roundToInt().toFloat()
-                                    if (s != ajuste.semitonos) cambiar(ajuste.copy(semitonos = s))
-                                },
-                                valueRange = -SEMITONOS_MAXIMO.toFloat()..SEMITONOS_MAXIMO.toFloat(),
-                                steps = 2 * SEMITONOS_MAXIMO - 1
-                            )
-                        }
-                    }
-
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(
-                            enabled = ajuste != AjusteTempo(),
-                            onClick = { cambiar(AjusteTempo()) }
-                        ) {
-                            Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Restablecer")
-                        }
                     }
                 }
-                if (bloqueado) Box(
-                    Modifier
-                        .matchParentSize()
-                        .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
-                )
+
+                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(
+                        enabled = ajuste != AjusteTempo(),
+                        onClick = { cambiar(AjusteTempo()) }
+                    ) {
+                        Icon(painterResource(R.drawable.ic_restablecer), null, Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Restablecer")
+                    }
+                }
             }
+            if (bloqueado) Box(
+                Modifier
+                    .matchParentSize()
+                    .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {}
+            )
         }
     }
 }
@@ -835,30 +792,27 @@ private var avisoRepeticion: Toast? = null
 // Al mantener el botón: los seis, con lo que hace cada uno
 @Composable
 fun HojaRepeticion(actual: ModoRepeticion, onElegir: (ModoRepeticion) -> Unit, onCerrar: () -> Unit) {
-    Solapa(onCerrar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja("Repetición")
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                ModoRepeticion.entries.forEachIndexed { i, m ->
-                    val elegido = m == actual
-                    val color = if (elegido) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(formaEnGrupo(i, ModoRepeticion.entries.size))
-                            .background(if (elegido) MaterialTheme.colorScheme.primaryContainer else colorTarjeta())
-                            .selectable(selected = elegido, role = androidx.compose.ui.semantics.Role.RadioButton) { onElegir(m); onCerrar() }
-                            .padding(horizontal = 18.dp, vertical = 13.dp)
-                    ) {
-                        Icon(painterResource(m.icono), null, tint = color, modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(18.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(m.titulo, style = MaterialTheme.typography.titleMedium, color = color)
-                            Text(m.detalle, style = MaterialTheme.typography.bodySmall, color = if (elegido) color else MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (elegido) Icon(painterResource(R.drawable.ic_check), null, tint = color, modifier = Modifier.size(22.dp))
+    HojaConTitulo("Repetición", onCerrar = onCerrar, completa = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ModoRepeticion.entries.forEachIndexed { i, m ->
+                val elegido = m == actual
+                val color = if (elegido) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(formaEnGrupo(i, ModoRepeticion.entries.size))
+                        .background(if (elegido) MaterialTheme.colorScheme.primaryContainer else colorTarjeta())
+                        .selectable(selected = elegido, role = androidx.compose.ui.semantics.Role.RadioButton) { onElegir(m); onCerrar() }
+                        .padding(horizontal = 18.dp, vertical = 13.dp)
+                ) {
+                    Icon(painterResource(m.icono), null, tint = color, modifier = Modifier.size(24.dp))
+                    Spacer(Modifier.width(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(m.titulo, style = MaterialTheme.typography.titleMedium, color = color)
+                        Text(m.detalle, style = MaterialTheme.typography.bodySmall, color = if (elegido) color else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (elegido) Icon(painterResource(R.drawable.ic_check), null, tint = color, modifier = Modifier.size(22.dp))
                 }
             }
         }

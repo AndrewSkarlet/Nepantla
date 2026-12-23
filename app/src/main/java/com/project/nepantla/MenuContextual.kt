@@ -99,13 +99,10 @@ fun HojaDeOpciones(
     grupos: List<List<TarjetaOpcion>>,
     onCerrar: () -> Unit
 ) {
-    Solapa(onCerrar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(titulo, subtitulo)
-            grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
-                if (i > 0) Spacer(Modifier.height(10.dp))
-                GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
-            }
+    HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
+        grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
+            if (i > 0) Spacer(Modifier.height(10.dp))
+            GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
         }
     }
 }
@@ -216,28 +213,22 @@ fun AnadirALista(
     }
 
     val listas = colecciones.listas.keys.filter { it != excluir }.sortedBy { it.lowercase() }
-    Solapa(onTerminar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(
-                "Añadir a la lista",
-                canciones.singleOrNull()?.titulo ?: "${canciones.size} canciones"
-            )
-            GrupoTarjetas(
-                listas.map { nombre ->
-                    val cuantas = colecciones.listas[nombre]?.size ?: 0
-                    TarjetaOpcion(
-                        nombre, R.drawable.ic_playlist,
-                        subtitulo = "$cuantas ${if (cuantas == 1) "canción" else "canciones"}",
-                        iconoFinal = null
-                    ) {
-                        colecciones.agregarALista(nombre, canciones.map { it.id })
-                        aviso("Agregado a \"$nombre\"")
-                        onTerminar()
-                    }
-                } + TarjetaOpcion("Nueva lista…", R.drawable.ic_add, iconoFinal = null) { creando = true },
-                separacion = 2.dp,
-                rellenoVertical = 14.dp
-            )
-        }
+    HojaConTitulo("Añadir a la lista", canciones.singleOrNull()?.titulo ?: "${canciones.size} canciones", onCerrar = onTerminar, completa = true) {
+        GrupoTarjetas(
+            listas.map { nombre ->
+                val cuantas = colecciones.listas[nombre]?.size ?: 0
+                TarjetaOpcion(
+                    nombre, R.drawable.ic_playlist,
+                    subtitulo = "$cuantas ${if (cuantas == 1) "canción" else "canciones"}",
+                    iconoFinal = null
+                ) {
+                    colecciones.agregarALista(nombre, canciones.map { it.id })
+                    aviso("Agregado a \"$nombre\"")
+                    onTerminar()
+                }
+            } + TarjetaOpcion("Nueva lista…", R.drawable.ic_add, iconoFinal = null) { creando = true },
+            separacion = 2.dp,
+            rellenoVertical = 14.dp
+        )
     }
 }
