@@ -700,6 +700,7 @@ fun PantallaBiblioteca(
             },
             onEliminar = { eliminar(cancionesSeleccionadas()) },
             onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::cancionesSeleccionadas) { abrirVista(PREFIJO_ALBUM + it) },
+            onEcualizar = ecualizarLaSeleccion(seleccion, ::cancionesSeleccionadas, sonAlbumes),
             audiolibro = accionAudiolibro(context, sonAudiolibros, ::cancionesSeleccionadas) { seleccion.salir() }
         )
     }

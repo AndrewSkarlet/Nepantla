@@ -467,6 +467,7 @@ fun PantallaAlbum(
                     else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
                     etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
                     onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) }.takeIf { subtituloLista != null },
+                    onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
                     audiolibro = accionAudiolibro(
                         context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
                     ) { seleccion.salir() }

@@ -142,6 +142,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+    // «Establecer EQ para esta canción», desde cualquier menú
+    var eqDeCancion by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
     LaunchedEffect(EstadoUI.abrirReproductorPedido) {
         if (EstadoUI.abrirReproductorPedido) {
@@ -250,6 +252,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
                 LocalOrigenes provides telefonos.origenes,
+                LocalEcualizarCancion provides remember { { c: Cancion -> eqDeCancion = c } },
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
                 LocalIrAlAlbum provides remember {
                     { album: String ->
@@ -415,6 +418,8 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 }
             }
             }
+
+            eqDeCancion?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { eqDeCancion = null } }
 
             // ----- Reproductor de radio: sube igual que el principal -----
             // La última se conserva para verla mientras baja

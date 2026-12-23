@@ -360,6 +360,7 @@ private fun ContenidoInicio(
             },
             onEliminar = { eliminar(elegidas()) },
             onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) },
+            onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
             audiolibro = accionAudiolibro(
                 context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
             ) { seleccion.salir() }
