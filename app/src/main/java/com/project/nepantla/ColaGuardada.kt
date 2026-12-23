@@ -34,7 +34,8 @@ data class EstadoCola(
     val posicionMs: Long,
     val repeticion: Int, // ModoRepeticion.codigo
     val aleatorio: Boolean,
-    val bloqueadas: Int = 0 // Las siguientes con candado (0.30.0 #1)
+    val bloqueadas: Int = 0, // Las siguientes con candado (0.30.0 #1)
+    val infinita: Boolean = false // ∞ (0.30.0 #2)
 )
 
 // Lo que se aplica al reproductor: índices (sobre las filas que se conservan) y posición
@@ -47,7 +48,8 @@ data class PlanRestauracion(
     val repeticion: Int,
     // Orden original como índices dentro de `conservadas` (null = sin aleatorio)
     val ordenOriginal: List<Int>?,
-    val bloqueadas: Int = 0
+    val bloqueadas: Int = 0,
+    val infinita: Boolean = false
 )
 
 // Decide qué restaurar. `existe(i)` dice si la fila i sigue existiendo. null = nada que restaurar
@@ -71,7 +73,8 @@ fun planRestauracion(filas: List<FilaCola>, estado: EstadoCola?, existe: (Int) -
         repeticion = ModoRepeticion.deCodigo(estado.repeticion).codigo,
         ordenOriginal = if (estado.aleatorio) ordenOriginalDe(filas, conservadas) else null,
         // Las que siguen ahí, detrás de la que queda como actual
-        bloqueadas = conservadas.drop(indice + 1).count { it in guardada + 1..guardada + estado.bloqueadas }
+        bloqueadas = conservadas.drop(indice + 1).count { it in guardada + 1..guardada + estado.bloqueadas },
+        infinita = estado.infinita
     )
 }
 

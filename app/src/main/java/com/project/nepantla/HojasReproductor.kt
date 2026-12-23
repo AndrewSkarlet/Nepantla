@@ -656,6 +656,10 @@ fun HojaFila(
                     acciones.alternarCandado()
                     avisarBreve(context, avisoDeCandado(if (conCandado) 1 else 0, estado.bloqueadas))
                 }
+                BotonAlternable(R.drawable.ic_all_inclusive, "Seguir con canciones parecidas", estado.infinita) {
+                    acciones.alternarInfinita()
+                    avisarBreve(context, avisoDeInfinita(estado.infinita, estado.repeticion))
+                }
             }
             Spacer(Modifier.height(12.dp))
 

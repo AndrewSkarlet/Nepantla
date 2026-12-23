@@ -30,7 +30,8 @@ class ColaRestaurada(
     val repeticion: Int,
     // Orden original como índices de `items` (null = sin aleatorio)
     val ordenOriginal: List<Int>?,
-    val bloqueadas: Int = 0
+    val bloqueadas: Int = 0,
+    val infinita: Boolean = false
 )
 
 // El SQL de la cola sobre BaseSql (0.16.0 #4A): lo usa AlmacenCola en el teléfono y las pruebas
@@ -59,6 +60,7 @@ class TablasCola(private val base: BaseSql) {
         }
 
         private const val BLOQUEADAS = "bloqueadas"
+        private const val INFINITA = "infinita"
     }
 
     // Filas en orden, estado (o null) y la firma guardada
@@ -72,7 +74,7 @@ class TablasCola(private val base: BaseSql) {
             EstadoCola(
                 version = (it[0] as Number).toInt(), indice = (it[1] as Number).toInt(), mediaIdActual = (it[2] as Number?)?.toLong(),
                 posicionMs = (it[3] as Number).toLong(), repeticion = (it[4] as Number).toInt(), aleatorio = (it[5] as Number).toInt() != 0,
-                bloqueadas = extras[BLOQUEADAS] ?: 0
+                bloqueadas = extras[BLOQUEADAS] ?: 0, infinita = extras[INFINITA] == 1
             )
         }
         return Triple(filas, estado, (e?.get(6) as Number?)?.toLong())
@@ -90,7 +92,9 @@ class TablasCola(private val base: BaseSql) {
             "INSERT OR REPLACE INTO estado (id, version, indice, media_id, posicion_ms, repeticion, aleatorio, firma, guardado_ms) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)",
             estado.version, estado.indice, estado.mediaIdActual, estado.posicionMs, estado.repeticion, if (estado.aleatorio) 1 else 0, firma, ahora
         )
-        base.ejecutar("INSERT OR REPLACE INTO extras (clave, valor) VALUES (?, ?)", BLOQUEADAS, estado.bloqueadas)
+        for ((clave, valor) in listOf(BLOQUEADAS to estado.bloqueadas, INFINITA to if (estado.infinita) 1 else 0)) {
+            base.ejecutar("INSERT OR REPLACE INTO extras (clave, valor) VALUES (?, ?)", clave, valor)
+        }
     }
 
     fun escribirPosicion(posicionMs: Long, ahora: Long) =
@@ -180,7 +184,7 @@ object AlmacenCola {
         val items = plan.conservadas.map { mediaItemDe(canciones[it]!!, filas[it].playlist) }
         Log.i(TAG, "Cola guardada: ${items.size} de ${filas.size} canciones, índice ${plan.indice}, ${plan.posicionMs} ms" +
             if (plan.ordenOriginal != null) ", aleatorio" else "")
-        return ColaRestaurada(items, plan.indice, plan.posicionMs, plan.repeticion, plan.ordenOriginal, plan.bloqueadas)
+        return ColaRestaurada(items, plan.indice, plan.posicionMs, plan.repeticion, plan.ordenOriginal, plan.bloqueadas, plan.infinita)
     }
 }
 
@@ -217,7 +221,7 @@ class GuardadoCola(private val context: Context, private val reproductor: Reprod
     fun activar() {
         if (activo) return
         activo = true
-        // Media3 no distingue los seis (Hasta el final → Una y parar no le cambia nada) ni sabe del candado
+        // Media3 no distingue los seis (Hasta el final → Una y parar no le cambia nada) ni sabe del candado ni de ∞
         reproductor.alCambiarModo = { guardarEstado() }
         if (reproductor.mediaItemCount > 0) guardarTodo()
         if (reproductor.isPlaying) programarPosicion()

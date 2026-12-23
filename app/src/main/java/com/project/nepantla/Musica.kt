@@ -67,6 +67,7 @@ class EstadoReproductor {
     var cola by mutableStateOf<List<Long>>(emptyList()) // Ids de la fila de reproducción, en orden
     var indiceCola by mutableStateOf(0)                 // Posición de la canción actual en la fila
     var bloqueadas by mutableStateOf(0)                 // Cuántas de las siguientes tienen candado (0 = abierto)
+    var infinita by mutableStateOf(false)               // ∞: al acabarse la fila, sigue con canciones parecidas
 }
 
 // Reducción en potencias de 2 que usa decodificarIncrustada(): la mayor que deja ambos
@@ -317,7 +318,8 @@ class AccionesReproductor(
     // Desde un punto de la canción (0.27.0: la línea de una letra)
     private val reproducirEnDesde: (lista: List<Cancion>, indice: Int, ms: Long, playlist: String?) -> Unit =
         { lista, indice, _, p -> reproducirDesde(lista, indice, p) },
-    val alternarCandado: () -> Unit = {}                     // Bloquear o soltar las siguientes de la fila
+    val alternarCandado: () -> Unit = {},                    // Bloquear o soltar las siguientes de la fila
+    val alternarInfinita: () -> Unit = {}
 ) {
     fun reproducir(lista: List<Cancion>, indice: Int) = reproducirDesde(lista, indice, playlist)
     fun reproducir(lista: List<Cancion>, indice: Int, desdeMs: Long) = reproducirEnDesde(lista, indice, desdeMs, playlist)
@@ -328,7 +330,7 @@ class AccionesReproductor(
     // Las mismas acciones, con lo que encolen marcado como venido de la playlist `clave`
     fun desdePlaylist(clave: String?): AccionesReproductor = if (clave == playlist) this else AccionesReproductor(
         reproducirDesde, mezclarDesde, alternar, siguiente, anterior, buscar, reproducirSiguienteDesde, agregarAFilaDesde,
-        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde, alternarCandado
+        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde, alternarCandado, alternarInfinita
     )
 }
 

@@ -89,18 +89,15 @@ fun continuacion(modo: ModoRepeticion, origen: OrigenFila, album: String?, enLaF
 object ContinuacionCola {
     private val hilo = Executors.newSingleThreadExecutor { r -> Thread(r, "nepantla-continua") }
 
-    fun pedir(context: Context, conocido: OrdenDeBiblioteca?, calcular: (OrdenDeBiblioteca) -> Unit) {
-        val app = context.applicationContext
-        hilo.execute {
-            runCatching { calcular(conocido ?: leerOrden(app)) }.onFailure { Log.w("NepantlaCola", "No se pudo continuar la fila", it) }
-        }
+    fun enSuHilo(tarea: () -> Unit) = hilo.execute {
+        runCatching(tarea).onFailure { Log.w("NepantlaCola", "No se pudo continuar la fila", it) }
     }
 
-    private fun leerOrden(app: Context): OrdenDeBiblioteca {
+    // Solo en su hilo
+    fun leerOrden(context: Context): OrdenDeBiblioteca {
+        val app = context.applicationContext
         PreferenciasBiblioteca.iniciar(app)
-        val repositorio = BibliotecaCompartida.de(app)
-        if (!repositorio.estado.value.cargada) runBlocking { repositorio.cargarSiHaceFalta()?.join() }
-        val datos = repositorio.estado.value.datos
+        val datos = runBlocking { bibliotecaCargada(app) }
         val porAlbum = PreferenciasBiblioteca.orden(SeccionBiblioteca.ALBUMES)
         val porCancion = PreferenciasBiblioteca.orden(SeccionBiblioteca.CANCIONES)
         val extras = if (porAlbum.criterio.necesitaExtras || porCancion.criterio.necesitaExtras) runBlocking { leerExtras(app, datos.unicas.map { it.id }) } else emptyMap()
@@ -110,4 +107,11 @@ object ContinuacionCola {
             ordenarBiblioteca(datos.unicas, porCancion) { metricasCancion(it, extras, veces, recientes) }
         )
     }
+}
+
+// La biblioteca, aunque la app esté cerrada y nadie la haya leído todavía
+suspend fun bibliotecaCargada(context: Context): DatosBiblioteca {
+    val repositorio = BibliotecaCompartida.de(context)
+    if (!repositorio.estado.value.cargada) repositorio.cargarSiHaceFalta()?.join()
+    return repositorio.estado.value.datos
 }
