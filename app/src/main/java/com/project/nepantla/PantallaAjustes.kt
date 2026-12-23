@@ -469,7 +469,14 @@ private fun AjustesApariencia() {
         }
         // De día no cambia nada
         if (PreferenciasVisuales.tema != ModoTema.DIA) fila("negro") {
-            FilaInterruptor("Negro AMOLED", "Fondo negro puro. Ahorra batería en pantallas OLED", PreferenciasVisuales.amoled) { PreferenciasVisuales.cambiarAmoled(it) }
+            FilaInterruptor("Negro AMOLED", detalleNegroAmoled(PreferenciasVisuales.fondoConPortada), PreferenciasVisuales.amoled) { PreferenciasVisuales.cambiarAmoled(it) }
+        }
+        fila("fondo") {
+            FilaInterruptor(
+                "Portada de fondo",
+                if (PreferenciasVisuales.fondoConPortada) "La portada de lo que suena, difuminada detrás de la app" else "Apagada: un fondo liso",
+                PreferenciasVisuales.fondoConPortada
+            ) { PreferenciasVisuales.cambiarFondoConPortada(it) }
         }
     }
     if (eligiendoEstilo) {

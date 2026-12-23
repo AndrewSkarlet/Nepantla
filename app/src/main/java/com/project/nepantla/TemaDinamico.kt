@@ -63,6 +63,9 @@ object PreferenciasVisuales {
     // Solo cambia algo con el tema oscuro
     var amoled by mutableStateOf(false)
         private set
+    // La portada difuminada detrás de la app; sin ella, un fondo liso
+    var fondoConPortada by mutableStateOf(true)
+        private set
 
     private var prefs: SharedPreferences? = null
 
@@ -75,6 +78,7 @@ object PreferenciasVisuales {
             ?.let { estilo = it }
         tema = ModoTema.entries.firstOrNull { it.name == p.getString("tema", null) } ?: ModoTema.AUTOMATICO
         amoled = p.getBoolean("negro_amoled", false)
+        fondoConPortada = p.getBoolean("fondo_con_portada", true)
     }
 
     fun cambiarTema(nuevo: ModoTema) {
@@ -85,6 +89,11 @@ object PreferenciasVisuales {
     fun cambiarAmoled(si: Boolean) {
         amoled = si
         prefs?.edit()?.putBoolean("negro_amoled", si)?.apply()
+    }
+
+    fun cambiarFondoConPortada(si: Boolean) {
+        fondoConPortada = si
+        prefs?.edit()?.putBoolean("fondo_con_portada", si)?.apply()
     }
 
     fun cambiarEstilo(nuevo: EstiloColor) {
@@ -124,12 +133,12 @@ fun TemaDesdePortada(idCancion: Long?, contenido: @Composable () -> Unit) {
 
     // El tema cambia UNA sola vez por canción (animar los colores del tema cuadro por
     // cuadro reconstruía toda la app y la trababa).
-    // Botones con el color de la portada y la portada borrosa de fondo (el único modo)
-    val negro = oscuro && PreferenciasVisuales.amoled
-    val esquema = remember(semilla, base, estilo, negro) {
+    // Botones con el color de la portada y, detrás, la portada borrosa. Sin ella las superficies van sólidas.
+    // `base` ya trae las superficies negras si toca (NepantlaTheme)
+    val conPortada = PreferenciasVisuales.fondoConPortada
+    val esquema = remember(semilla, base, estilo, conPortada) {
         val s = semilla
-        // Con negro AMOLED no hay portada detrás: las superficies van sólidas
-        if (s == null) base else soloAcentos(s, base, oscuro).let { if (negro) negroPuro(it) else superficiesTranslucidas(it) }
+        if (s == null) base else soloAcentos(s, base, oscuro).let { if (conPortada) superficiesTranslucidas(it) else it }
     }
 
     val fondoBase = base.background
@@ -158,8 +167,9 @@ val LocalFondoBase = compositionLocalOf<Color?> { null }
 // Portada actual muy borrosa y oscurecida, con fundido al cambiar de canción
 @Composable
 internal fun FondoDifuminado(idCancion: Long?, fondoBase: Color, oscuro: Boolean) {
-    if (oscuro && PreferenciasVisuales.amoled) {
-        Box(Modifier.fillMaxSize().background(Color.Black))
+    // Liso: el del tema, que con negro AMOLED es negro puro
+    if (!PreferenciasVisuales.fondoConPortada) {
+        Box(Modifier.fillMaxSize().background(fondoBase))
         return
     }
     val context = LocalContext.current

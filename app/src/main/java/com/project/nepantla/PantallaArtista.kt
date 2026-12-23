@@ -110,7 +110,8 @@ fun PantallaArtista(
         val tinte = semilla ?: base.primary
         if (negro) Color.Black else if (oscuro) lerp(Color(0xFF111114), tinte, 0.10f) else lerp(Color(0xFFF6F5F8), tinte, 0.06f)
     }
-    val colorArriba = lerp(semilla ?: fondo, Color.Black, 0.28f)
+    val conPortada = PreferenciasVisuales.fondoConPortada
+    val colorArriba = if (conPortada) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo
     val iconosClaros = colorArriba.luminance() <= 0.5f
     val pestanaActiva = LocalPestanaActiva.current
     DisposableEffect(iconosClaros, pestanaActiva) {
@@ -331,7 +332,7 @@ fun PantallaArtista(
 
             // ----- Velo superior y barra flotante -----
             val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            Box(
+            if (conPortada) Box(
                 Modifier
                     .fillMaxWidth()
                     .height(altoBarraEstado + 48.dp)

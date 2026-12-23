@@ -171,7 +171,8 @@ fun PantallaReproductor(
     // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
     // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
     // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
-    val negro = temaOscuro && PreferenciasVisuales.amoled
+    val conPortada = PreferenciasVisuales.fondoConPortada
+    val negro = fondoNegroPuro(temaOscuro, PreferenciasVisuales.amoled, conPortada)
     val fondoInferior = when {
         !temaOscuro -> superficieClara
         negro -> Color.Black
@@ -269,7 +270,7 @@ fun PantallaReproductor(
                         .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
                 )
                 // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                if (!negro) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
+                if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador)
                 Box(
                     Modifier
                         .fillMaxSize()

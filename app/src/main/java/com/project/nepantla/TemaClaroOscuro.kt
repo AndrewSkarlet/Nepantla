@@ -21,6 +21,13 @@ enum class ModoTema(val titulo: String) {
 @Composable
 fun temaOscuro(): Boolean = PreferenciasVisuales.tema.oscuro(isSystemInDarkTheme())
 
+// ¿El fondo es negro del todo? Con la portada detrás, el negro va debajo de ella, como en los demás modos
+fun fondoNegroPuro(oscuro: Boolean, amoled: Boolean, conPortada: Boolean): Boolean = oscuro && amoled && !conPortada
+
+fun detalleNegroAmoled(conPortada: Boolean): String =
+    if (conPortada) "Tarjetas y listas en negro, con la portada detrás. Para un fondo negro puro, quita la portada"
+    else "Fondo negro puro. Ahorra batería en pantallas OLED"
+
 // Fondo y superficies en negro; las tarjetas y los botones, apenas más claros: del todo negros no se distinguirían
 fun negroPuro(e: ColorScheme): ColorScheme = e.copy(
     background = Color.Black, surface = Color.Black, surfaceDim = Color.Black,

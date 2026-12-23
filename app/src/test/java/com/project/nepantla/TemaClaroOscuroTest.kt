@@ -31,4 +31,15 @@ class TemaClaroOscuroTest {
         val claro = lightColorScheme()
         assertSame(claro, conNegro(claro, oscuro = false, amoled = true))
     }
+
+    @Test fun `el fondo solo es negro puro de noche, con AMOLED y sin portada`() {
+        for (oscuro in listOf(true, false)) for (amoled in listOf(true, false)) for (portada in listOf(true, false))
+            assertEquals("$oscuro $amoled $portada", oscuro && amoled && !portada, fondoNegroPuro(oscuro, amoled, portada))
+        assertTrue(PreferenciasVisuales.fondoConPortada) // de fábrica, con portada
+    }
+
+    @Test fun `el texto de negro AMOLED solo promete negro puro si lo hay`() {
+        assertTrue(detalleNegroAmoled(conPortada = false).startsWith("Fondo negro puro"))
+        assertTrue(detalleNegroAmoled(conPortada = true).startsWith("Tarjetas y listas en negro, con la portada detrás"))
+    }
 }

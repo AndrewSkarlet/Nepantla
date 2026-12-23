@@ -158,7 +158,8 @@ fun PantallaAlbum(
     // Íconos de la barra de notificaciones según el color REAL de arriba: la portada
     // desenfocada con el velo de 28 % negro. Si es oscura → íconos blancos (también
     // en modo claro); si es clara → oscuros. Al salir se regresa a los del tema.
-    val colorArriba = lerp(semilla ?: fondo, Color.Black, 0.28f)
+    val conPortada = PreferenciasVisuales.fondoConPortada
+    val colorArriba = if (conPortada) lerp(semilla ?: fondo, Color.Black, 0.28f) else fondo
     val iconosClaros = colorArriba.luminance() <= 0.5f
     // Solo con la pestaña activa: al salir de Biblioteca (o durante la transición hacia
     // otra pestaña) se devuelven los íconos del tema
@@ -348,7 +349,7 @@ fun PantallaAlbum(
             // ----- Velo superior: garantiza que la hora/batería (íconos blancos)
             // siempre se lean, aunque la portada sea muy clara -----
             val altoBarraEstado = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-            Box(
+            if (conPortada) Box(
                 Modifier
                     .fillMaxWidth()
                     .height(altoBarraEstado + 48.dp)
@@ -727,6 +728,10 @@ private fun FilaPistaAlbum(
 // ~30 % de oscuridad arriba a la superficie de la lista abajo.
 @Composable
 internal fun FondoAlbumDesenfocado(idPortada: Long?, superficie: Color, respaldo: androidx.compose.ui.graphics.ImageBitmap? = null) {
+    if (!PreferenciasVisuales.fondoConPortada) {
+        Box(Modifier.fillMaxSize().background(superficie))
+        return
+    }
     Box(
         Modifier
             .fillMaxSize()
