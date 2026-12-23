@@ -145,6 +145,7 @@ fun PantallaReproductor(
     val semillaPortada = rememberSemillaPortada(idPortada)
     // cover.mp4, si el álbum lo trae
     val video = rememberVideoPortada(idPortada)
+    var videoCubre by remember { mutableStateOf(false) }
     val semilla = if (marcador != null && PreferenciasVisuales.origenColor == OrigenColor.PORTADA) colorSinPortada(tituloMarcador) else semillaPortada
     val primarioTema = MaterialTheme.colorScheme.primary
     val esquema = remember(semilla, primarioTema, temaOscuro, PreferenciasVisuales.amoled) {
@@ -221,7 +222,8 @@ fun PantallaReproductor(
                 .graphicsLayer {
                     // Al regresar tras bajar un poco, el rebote no sube la hoja por
                     // encima de su lugar: abajo nunca queda un hueco
-                    translationY = bajada.value.coerceAtLeast(0f)
+                    // Pixeles enteros: a la mitad de uno, la orilla de arriba se mezcla con lo de atrás y se ve una línea
+                    translationY = kotlin.math.round(bajada.value.coerceAtLeast(0f))
                     val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
                     shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
                     clip = true
@@ -310,8 +312,8 @@ fun PantallaReproductor(
                     modifier = Modifier.align(Alignment.TopCenter)
                 ) {
                     Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
-                        PortadaBordeABorde(idPortada, Modifier.fillMaxSize(), respaldo = marcador)
-                        video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) }
+                        PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador)
+                        video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) { cubre -> videoCubre = cubre } }
                     }
                 }
 
@@ -997,7 +999,8 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
             else Brush.verticalGradient(0f to colorSuperior, 1f to colorSuperior)
         )
     ) {
-        Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(350), label = "portadaGrande") { img ->
+        var videoCubre by remember { mutableStateOf(false) }
+        Crossfade(targetState = imagen ?: respaldo, animationSpec = tween(350), label = "portadaGrande", modifier = Modifier.salvo { videoCubre }) { img ->
             if (img != null) {
                 if (img.width.toFloat() / img.height.coerceAtLeast(1) > 1.15f) {
                     TarjetaPanoramica(img)
@@ -1012,7 +1015,7 @@ private fun PortadaReproductor(id: Long?, colorSuperior: Color, colorFondo: Colo
                 }
             }
         }
-        video?.let { VideoDePortada(it, Modifier.fillMaxSize()) }
+        video?.let { VideoDePortada(it, Modifier.fillMaxSize()) { cubre -> videoCubre = cubre } }
         // Degradado superior: del tono del encabezado (opaco) a transparente
         Box(
             Modifier

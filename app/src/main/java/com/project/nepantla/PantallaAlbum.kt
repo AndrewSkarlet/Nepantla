@@ -183,10 +183,11 @@ fun PantallaAlbum(
             val anchoVentana = with(LocalDensity.current) { androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width.toDp() }
             video?.let { v ->
                 // Quieto, como el fondo: lo que sube es la tarjeta de pistas. Se desvanece donde empieza el nombre: también se lee de día
-                Box(Modifier.fillMaxWidth().aspectRatio(PROPORCION_VIDEO).desvanecerAbajo(0.45f, 0.84f)) {
+                Box(Modifier.fillMaxWidth().aspectRatio(PROPORCION_VIDEO).desvanecerAbajo(0.60f, 0.92f)) {
+                    var videoCubre by remember { mutableStateOf(false) }
                     // La portada, hasta que se ve el primer cuadro
-                    PortadaBordeABorde(primera?.id, Modifier.fillMaxSize())
-                    VideoDePortada(v, Modifier.fillMaxSize())
+                    PortadaBordeABorde(primera?.id, Modifier.fillMaxSize().salvo { videoCubre })
+                    VideoDePortada(v, Modifier.fillMaxSize()) { cubre -> videoCubre = cubre }
                 }
             }
             LazyColumn(
@@ -197,13 +198,11 @@ fun PantallaAlbum(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
+                        // Desde la mitad de la última pista, que ya es de ese color. Más arriba, al estirar la lista en su tope
+                        // (Android 12 o más) este relleno, que no se estira, asomaba como una línea sobre el panel
                         val info = estadoLista.layoutInfo
-                        val panel = info.visibleItemsInfo.firstOrNull { it.key == "panelArriba" }
-                        val desde = when {
-                            panel != null -> (panel.offset + panel.size).toFloat()
-                            estadoLista.firstVisibleItemIndex > 1 -> 0f
-                            else -> null
-                        }
+                        val desde = info.visibleItemsInfo.lastOrNull()?.takeIf { it.index == info.totalItemsCount - 1 && it.key is Long }
+                            ?.let { it.offset + it.size / 2f }
                         if (desde != null && desde < size.height) {
                             drawRect(fondo, topLeft = Offset(0f, desde), size = androidx.compose.ui.geometry.Size(size.width, size.height - desde))
                         }
@@ -221,7 +220,7 @@ fun PantallaAlbum(
                     ) {
                         // El nombre empieza donde el video ya se desvanece
                         if (video != null) Spacer(
-                            Modifier.height((anchoVentana / PROPORCION_VIDEO * 0.76f - 84.dp - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).coerceAtLeast(0.dp))
+                            Modifier.height((anchoVentana / PROPORCION_VIDEO * 0.83f - 84.dp - WindowInsets.statusBars.asPaddingValues().calculateTopPadding()).coerceAtLeast(0.dp))
                         ) else Box(
                             Modifier
                                 .fillMaxWidth(0.72f)
@@ -367,7 +366,8 @@ fun PantallaAlbum(
             if (conPortada || video != null) Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(altoBarraEstado + 48.dp)
+                    // Con video, más corto: tapa menos
+                    .height(altoBarraEstado + if (video != null) 24.dp else 48.dp)
                     .background(
                         Brush.verticalGradient(
                             0f to Color.Black.copy(alpha = 0.30f),

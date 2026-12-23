@@ -20,12 +20,14 @@ import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -62,6 +64,22 @@ fun escalaParaLlenar(ancho: Int, alto: Int, anchoVista: Int, altoVista: Int): Pa
     val escala = maxOf(anchoVista.toFloat() / ancho, altoVista.toFloat() / alto)
     return ancho * escala / anchoVista to alto * escala / altoVista
 }
+
+// Qué hacer con el cuadro que ya está decodificado
+enum class PasoVideo { ESPERAR, DIBUJAR, SALTAR }
+
+// La vista toma UN cuadro cada vez que se dibuja. Si la interfaz se atora (al poner una canción cambian los colores, aparece
+// el mini reproductor…) y se le siguen mandando, se quedan formados, el decodificador se queda sin dónde escribir y el video
+// se congela. Por eso el siguiente solo se manda cuando ya tomó el anterior; si no llega a tiempo, se salta.
+fun pasoDelCuadro(faltaMs: Long, anteriorTomado: Boolean): PasoVideo = when {
+    faltaMs > 2 -> PasoVideo.ESPERAR
+    anteriorTomado -> PasoVideo.DIBUJAR
+    faltaMs > -ESPERA_POR_LA_VISTA_MS -> PasoVideo.ESPERAR
+    else -> PasoVideo.SALTAR
+}
+
+// Más o menos un cuadro de un video de 30 por segundo
+private const val ESPERA_POR_LA_VISTA_MS = 30L
 
 // Los tiempos siguen creciendo de una vuelta a otra; dentro del video, la posición es el resto
 fun posicionEnBucle(tiempoUs: Long, duracionUs: Long): Long = if (duracionUs <= 0) 0 else tiempoUs.mod(duracionUs)
@@ -104,14 +122,17 @@ fun rememberVideoPortada(id: Long?): Uri? {
     return video.takeIf { animar }
 }
 
-// Transparente hasta que hay un cuadro: debajo va la portada. Con la app fuera de la vista no se decodifica nada
+// Transparente hasta que hay un cuadro: debajo va la portada. Con la app fuera de la vista no se decodifica nada.
+// `alCubrir`: true cuando ya tapa por completo lo de abajo, que entonces no hace falta dibujar (Modifier.salvo)
 @Composable
-fun VideoDePortada(video: Uri, modifier: Modifier = Modifier) {
+fun VideoDePortada(video: Uri, modifier: Modifier = Modifier, alCubrir: (Boolean) -> Unit = {}) {
     val estado by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     if (!estado.isAtLeast(Lifecycle.State.STARTED)) return
     key(video) {
         var tamano by remember { mutableStateOf<IntSize?>(null) }
-        val opacidad by animateFloatAsState(if (tamano != null) 1f else 0f, tween(350), label = "videoPortada")
+        val avisar by rememberUpdatedState(alCubrir)
+        val opacidad by animateFloatAsState(if (tamano != null) 1f else 0f, tween(350), label = "videoPortada") { if (it == 1f) avisar(true) }
+        DisposableEffect(Unit) { onDispose { avisar(false) } }
         AndroidView(
             factory = { c -> VistaDeVideo(c, video) { ancho, alto -> tamano = IntSize(ancho, alto) } },
             // Lo que sobra al llenar la vista se recorta: la TextureView lo dibujaría por fuera
@@ -119,6 +140,10 @@ fun VideoDePortada(video: Uri, modifier: Modifier = Modifier) {
         )
     }
 }
+
+// La portada que está debajo del video deja de dibujarse cuando ya no se ve: su orilla asomaba arriba como una línea clara
+// al mover la pantalla
+fun Modifier.salvo(tapada: () -> Boolean): Modifier = drawWithContent { if (!tapada()) drawContent() }
 
 // Se funde con el fondo hacia abajo, como la portada del reproductor
 fun Modifier.desvanecerAbajo(desde: Float = 0.62f, hasta: Float = 1f): Modifier = this
@@ -141,7 +166,8 @@ private class VistaDeVideo(context: Context, private val video: Uri, private val
 
     private fun ajustar() {
         val (x, y) = escalaParaLlenar(ancho, alto, width, height)
-        setTransform(Matrix().apply { setScale(x, y, width / 2f, height / 2f) })
+        // Un poco más grande: la última fila de pixeles de un video se mezcla con lo de afuera y se ve como una línea
+        setTransform(Matrix().apply { setScale(x * SOBRANTE, y * SOBRANTE, width / 2f, height / 2f) })
     }
 
     override fun onSurfaceTextureAvailable(textura: SurfaceTexture, w: Int, h: Int) {
@@ -153,7 +179,7 @@ private class VistaDeVideo(context: Context, private val video: Uri, private val
     }
 
     override fun onSurfaceTextureSizeChanged(textura: SurfaceTexture, w: Int, h: Int) = ajustar()
-    override fun onSurfaceTextureUpdated(textura: SurfaceTexture) = Unit
+    override fun onSurfaceTextureUpdated(textura: SurfaceTexture) { surface?.let(MotorVideoPortada::tomado) }
 
     // Se libera cuando el decodificador ya no la usa
     override fun onSurfaceTextureDestroyed(textura: SurfaceTexture): Boolean {
@@ -162,6 +188,8 @@ private class VistaDeVideo(context: Context, private val video: Uri, private val
         MotorVideoPortada.soltar(s) { s.release(); textura.release() }
         return false
     }
+
+    private companion object { const val SOBRANTE = 1.01f }
 }
 
 // El único decodificador. Todo pasa en su hilo: no hace falta ningún candado
@@ -173,11 +201,16 @@ private object MotorVideoPortada {
     private val salidas = ArrayList<Salida>() // la última es la que se ve encima
     private var actual: DecodificadorVideo? = null
     private val puntos = HashMap<Uri, Long>() // dónde se quedó cada video
+    private var fallos = 0
+    private const val INTENTOS = 3
 
     fun mostrar(context: Context, video: Uri, surface: Surface, alPrimerCuadro: (Int, Int) -> Unit) {
         val aplicacion = context.applicationContext
-        manos.post { app = aplicacion; salidas += Salida(video, surface, alPrimerCuadro); acomodar() }
+        manos.post { app = aplicacion; fallos = 0; salidas += Salida(video, surface, alPrimerCuadro); acomodar() }
     }
+
+    // La vista ya tomó el último cuadro
+    fun tomado(surface: Surface) { manos.post { actual?.takeIf { it.surface === surface }?.tomado() } }
 
     fun soltar(surface: Surface, despues: () -> Unit) {
         manos.post { salidas.removeAll { it.surface === surface }; acomodar(); despues() }
@@ -213,6 +246,8 @@ private object MotorVideoPortada {
             val espera = runCatching { d.paso() }.getOrElse {
                 android.util.Log.w("NepantlaVideo", "Se detuvo $NOMBRE_VIDEO_PORTADA", it)
                 cerrar()
+                // Android le puede quitar el decodificador a una app: se vuelve a abrir donde iba
+                if (fallos++ < INTENTOS) manos.postDelayed({ if (actual == null) acomodar() }, 500)
                 return
             }
             if (d.dibujados > 0) salidas.lastOrNull()?.takeIf { !it.avisada && it.surface === d.surface }?.let { it.avisada = true; it.alPrimerCuadro(d.ancho, d.alto) }
@@ -231,6 +266,9 @@ private class DecodificadorVideo(context: Context, val video: Uri, surface: Surf
     private var vueltasUs = 0L         // lo que suman las vueltas anteriores
     private var pendiente = -1         // un cuadro ya decodificado al que aún no le toca
     private var inicioNs = 0L          // reloj − tiempo del video; 0 = se fija con el próximo cuadro
+    private var mandadoNs = 0L         // cuándo se mandó el último cuadro
+    private var tomado = true          // si la vista ya lo tomó
+    private var insistio = false       // sin respuesta en un segundo se manda uno más, y ya
 
     var surface: Surface = surface
         private set
@@ -268,7 +306,9 @@ private class DecodificadorVideo(context: Context, val video: Uri, surface: Surf
         }
     }
 
-    fun cambiarSalida(nueva: Surface): Boolean = runCatching { codec.setOutputSurface(nueva); surface = nueva; dibujados = 0 }.isSuccess
+    fun cambiarSalida(nueva: Surface): Boolean = runCatching { codec.setOutputSurface(nueva); surface = nueva; dibujados = 0; tomado() }.isSuccess
+
+    fun tomado() { tomado = true; insistio = false }
 
     // Hace lo que toque ahora y devuelve en cuántos ms volver
     fun paso(): Long {
@@ -282,10 +322,13 @@ private class DecodificadorVideo(context: Context, val video: Uri, surface: Surf
         // Primer cuadro, o se quedó muy atrás (el teléfono estuvo ocupado): se sigue desde aquí, sin correr para alcanzar
         if (inicioNs == 0L || ahora - (inicioNs + tiempoNs) > ATRASO_MAXIMO_NS) inicioNs = ahora - tiempoNs
         val falta = (inicioNs + tiempoNs - ahora) / 1_000_000
-        if (falta > 2) return falta
-        posicionUs = posicionEnBucle(info.presentationTimeUs, duracionUs)
-        entregar(System.nanoTime())
-        dibujados++
+        if (!tomado && !insistio && ahora - mandadoNs > SIN_RESPUESTA_NS) { tomado = true; insistio = true }
+        when (pasoDelCuadro(falta, tomado)) {
+            PasoVideo.ESPERAR -> return falta.coerceAtLeast(3)
+            PasoVideo.SALTAR -> entregar(null)
+            PasoVideo.DIBUJAR -> { entregar(System.nanoTime()); dibujados++; tomado = false; mandadoNs = ahora }
+        }
+        posicionUs = posicionEnBucle(tiempoNs / 1000, duracionUs)
         return 1
     }
 
@@ -322,5 +365,6 @@ private class DecodificadorVideo(context: Context, val video: Uri, surface: Surf
     private companion object {
         const val CUADRO_US = 33_333L
         const val ATRASO_MAXIMO_NS = 150_000_000L
+        const val SIN_RESPUESTA_NS = 1_000_000_000L
     }
 }

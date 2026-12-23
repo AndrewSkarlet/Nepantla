@@ -38,4 +38,14 @@ class VideoPortadaTest {
         assertEquals(7L, posicionEnBucle(37, 10))
         assertEquals(0L, posicionEnBucle(37, 0)) // sin duración conocida todavía
     }
+
+    // Sin esto, los cuadros se formaban mientras la interfaz estaba ocupada y el video se congelaba
+    @Test
+    fun soloSeMandaUnCuadroCuandoLaVistaYaTomoElAnterior() {
+        assertEquals(PasoVideo.ESPERAR, pasoDelCuadro(20, anteriorTomado = true))
+        assertEquals(PasoVideo.DIBUJAR, pasoDelCuadro(1, anteriorTomado = true))
+        assertEquals(PasoVideo.DIBUJAR, pasoDelCuadro(-100, anteriorTomado = true))
+        assertEquals(PasoVideo.ESPERAR, pasoDelCuadro(-10, anteriorTomado = false))
+        assertEquals(PasoVideo.SALTAR, pasoDelCuadro(-40, anteriorTomado = false))
+    }
 }
