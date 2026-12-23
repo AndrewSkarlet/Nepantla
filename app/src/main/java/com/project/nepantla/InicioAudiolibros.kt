@@ -161,11 +161,7 @@ internal fun ListaDeAudiolibros(
         modifier = Modifier.fillMaxSize()
     ) {
         item(key = "titulo") {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp)) {
-                BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-                Spacer(Modifier.width(14.dp))
-                Text("Audiolibros", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            }
+            EncabezadoBurbuja("Audiolibros", onAtras, Modifier.padding(horizontal = 16.dp))
         }
         item(key = "busqueda") {
             BarraBusqueda(
@@ -194,7 +190,7 @@ internal fun ListaDeAudiolibros(
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(clave),
                 onClick = { if (seleccion.activa) seleccion.alternar(clave) else acciones.reproducir(visibles, i) },
-                onMantener = { if (seleccion.activa) seleccion.alternar(clave) else seleccion.empezar(clave) }
+                onMantener = { seleccion.mantener(clave) }
             )
         }
     }

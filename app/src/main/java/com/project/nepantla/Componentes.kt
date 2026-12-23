@@ -381,6 +381,16 @@ fun GrupoConectado(
 
 // ---------- Botones e interacción ----------
 
+// Encabezado de página con la burbuja de atrás y el título grande (Inicio › Ver todo, Audiolibros, Perfil)
+@Composable
+fun EncabezadoBurbuja(titulo: String, onAtras: () -> Unit, modifier: Modifier = Modifier, unaLinea: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
+        BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
+        Spacer(Modifier.width(14.dp))
+        Text(titulo, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = if (unaLinea) 1 else Int.MAX_VALUE)
+    }
+}
+
 @Composable
 fun BotonBurbuja(
     @DrawableRes icono: Int,

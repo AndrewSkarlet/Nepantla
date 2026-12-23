@@ -293,7 +293,7 @@ fun PantallaArtista(
                                 favorito = colecciones.esFavorito(c.id),
                                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(populares.canciones, i) },
-                                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
+                                onMantener = { seleccion.mantener(claveCancion(c)) }
                             )
                         }
                     }
@@ -395,7 +395,7 @@ fun PantallaCancionesDeArtista(
                 favorito = colecciones.esFavorito(c.id),
                 seleccionado = seleccion.activa && seleccion.contiene(claveCancion(c)),
                 onClick = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(todas, i) },
-                onMantener = { if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c)) }
+                onMantener = { seleccion.mantener(claveCancion(c)) }
             )
         }
     }
