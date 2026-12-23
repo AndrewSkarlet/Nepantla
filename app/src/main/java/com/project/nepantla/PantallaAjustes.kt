@@ -311,129 +311,6 @@ internal fun AjustesSalidas() {
 }
 
 @Composable
-private fun AjustesBiblioteca(canciones: List<Cancion>, onAnalizar: () -> Unit) {
-    val context = LocalContext.current
-    // Carpetas de música (0.12.0, bloque 5b): MediaStore no indexa APE, WavPack ni DSD, así
-    // que la app también recorre estas carpetas
-    var carpetas by remember { mutableStateOf(CarpetasMusica.lista(context)) }
-    var solo by remember { mutableStateOf(CarpetasMusica.soloEstas(context)) }
-    var omitir by remember { mutableStateOf(CarpetasMusica.omitirGrabaciones(context)) }
-    var confirmarReconstruir by remember { mutableStateOf(false) }
-    var reconstruyendo by remember { mutableStateOf(false) }
-    val alcance = rememberCoroutineScope()
-    val elegir = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { arbol ->
-        if (arbol != null) {
-            CarpetasMusica.agregar(context, arbol)
-            carpetas = CarpetasMusica.lista(context)
-            BibliotecaCompartida.de(context).actualizar()
-            Toast.makeText(context, "Buscando música en ${CarpetasMusica.nombre(arbol)}…", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    SeccionDeFilas("Carpetas de música") {
-        carpetas.forEach { c ->
-            fila("carpeta:$c") {
-                FilaAjuste(CarpetasMusica.nombre(c), icono = R.drawable.ic_folder) {
-                    IconButton(onClick = {
-                        CarpetasMusica.quitar(context, c)
-                        carpetas = CarpetasMusica.lista(context)
-                        BibliotecaCompartida.de(context).actualizar()
-                    }) { Icon(painterResource(R.drawable.ic_close), "Quitar carpeta") }
-                }
-            }
-        }
-        if (carpetas.isNotEmpty()) fila("solo") {
-            FilaInterruptor(
-                "Solo estas carpetas",
-                if (solo) "La biblioteca muestra solo lo que está dentro de estas carpetas"
-                else "Toda la música que Android conoce, más lo que Core encuentra en estas carpetas",
-                solo,
-                icono = R.drawable.ic_album
-            ) {
-                solo = it
-                CarpetasMusica.fijarSoloEstas(context, it)
-                BibliotecaCompartida.de(context).actualizar()
-            }
-        }
-        fila("agregar") {
-            FilaAjuste(
-                "Agregar carpeta",
-                "Para ver APE, WavPack y DSD, que Android no indexa, y las letras .lrc o .ttml. Solo lectura: nada se escribe en tus archivos",
-                icono = R.drawable.ic_add,
-                onClick = {
-                    // Empieza en la carpeta Música de la memoria interna
-                    val inicio = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
-                    runCatching { elegir.launch(inicio) }.onFailure { runCatching { elegir.launch(null) } }
-                }
-            )
-        }
-        fila("buscar") {
-            FilaAjuste(
-                "Volver a buscar",
-                if (carpetas.isEmpty()) "Actualiza la biblioteca con los archivos nuevos o borrados"
-                else EscaneoPropio.ultimoResumen,
-                icono = R.drawable.ic_search,
-                onClick = { BibliotecaCompartida.de(context).actualizar() }
-            )
-        }
-        // TEMPORAL (0.27.0): para probar la base de la biblioteca
-        fila("reconstruir") {
-            val leyendo = AnalisisArchivos.progreso
-            FilaAjuste(
-                "Reconstruir la biblioteca (temporal)",
-                when {
-                    reconstruyendo -> "Buscando toda tu música…"
-                    leyendo != null -> "Leyendo etiquetas y letras: ${leyendo.first} de ${leyendo.second}"
-                    else -> "Vuelve a leer todos los archivos. No borra playlists, favoritos, ecualizadores ni perfiles"
-                },
-                icono = R.drawable.ic_restablecer,
-                onClick = if (reconstruyendo) null else ({ confirmarReconstruir = true })
-            )
-        }
-    }
-    GrupoDeFilas {
-        fila("analizar") { FilaAjuste("Analizar mi música", "Archivos dañados, ritmo y tono", icono = R.drawable.ic_analyze, onClick = onAnalizar) }
-    }
-    if (confirmarReconstruir) AlertDialog(
-        onDismissRequest = { confirmarReconstruir = false },
-        title = { BarrasDeHoja(ajustarBordes = false); Text("¿Reconstruir la biblioteca?") },
-        text = {
-            Text(
-                "Se olvida lo leído de tus archivos y se lee todo otra vez; con mucha música puede tardar varios minutos. " +
-                    "Tus playlists, favoritos, historial, ecualizadores y perfiles se quedan como están, y tus archivos no se tocan."
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmarReconstruir = false
-                reconstruyendo = true
-                alcance.launch {
-                    try { BibliotecaCompartida.reconstruir(context) } finally { reconstruyendo = false }
-                }
-            }) { Text("Reconstruir") }
-        },
-        dismissButton = { TextButton(onClick = { confirmarReconstruir = false }) { Text("Cancelar") } }
-    )
-
-    SeccionDeFilas("Contenido") {
-        fila("grabaciones") {
-            FilaInterruptor(
-                "Omitir grabaciones",
-                "No muestra lo que está en las carpetas «Records», «Recordings» o «Call recordings»",
-                omitir,
-                icono = R.drawable.ic_waveform
-            ) {
-                omitir = it
-                CarpetasMusica.fijarOmitirGrabaciones(context, it)
-                BibliotecaCompartida.de(context).actualizar()
-            }
-        }
-    }
-
-    AjustesDeArtistas(canciones)
-}
-
-@Composable
 private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Cancion>) {
     val context = LocalContext.current
     var historialDiagnostico by remember { mutableStateOf(false) }
@@ -521,7 +398,7 @@ private fun AjustesAcercaDe(acciones: AccionesReproductor?, canciones: List<Canc
 //  · portadas de álbumes como imagen de artista: todo local, funciona sin Internet;
 //  · enriquecer con MusicBrainz: servicio externo opcional (apagado de fábrica).
 @Composable
-private fun AjustesDeArtistas(canciones: List<Cancion>) {
+internal fun AjustesDeArtistas(canciones: List<Cancion>) {
     val context = LocalContext.current
     val almacenMb = remember { EnriquecimientoArtistas.almacen(context) }
     val versionMb by almacenMb.version.collectAsState()
@@ -536,7 +413,7 @@ private fun AjustesDeArtistas(canciones: List<Cancion>) {
     SeccionDeFilas("Artistas") {
         fila("portadas") {
             FilaInterruptor(
-                "Usar portadas de álbumes como imágenes de artistas",
+                "Portadas como foto de artista",
                 "Si un artista no tiene imagen propia, se usa la portada de uno de sus álbumes. Funciona sin Internet. La imagen que tú elijas siempre tiene prioridad",
                 AjustesArtistas.usarPortadasDeAlbum,
                 icono = R.drawable.ic_artist
@@ -544,7 +421,7 @@ private fun AjustesDeArtistas(canciones: List<Cancion>) {
         }
         fila("musicbrainz") {
             FilaInterruptor(
-                "Enriquecer información con MusicBrainz",
+                "Completar con MusicBrainz",
                 "Identifica a tus artistas en MusicBrainz y guarda su identificador, tipo, país y año de inicio. Es opcional y no trae fotografías",
                 mb,
                 icono = R.drawable.ic_info
