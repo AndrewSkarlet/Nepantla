@@ -8,8 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering::Re
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use ringbuf::traits::{Observer, Producer, Split};
-use ringbuf::{HeapCons, HeapRb};
+use crate::salida::bufer::{self, Escritor, Lector};
 use symphonia::core::io::MediaSource;
 use serde::Serialize;
 use serde_json::json;
@@ -1712,7 +1711,7 @@ impl Vigia {
 
 /// Abre la salida: (petición, consumidor del búfer, estado compartido) → flujo + lo que aceptó.
 /// En Android es AAudio; en las pruebas, una salida simulada.
-pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
+pub type AbrirSalida<'a> = dyn FnMut(Peticion, Lector, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
@@ -1802,7 +1801,7 @@ pub fn datos_gapless(a: &Abierto) -> serde_json::Value {
 struct SalidaAbierta {
     flujo: Box<dyn FlujoActivo>,
     /// El búfer lleva la salida final: entero de 32 o de 16 bits, o los bits del float 32
-    productor: ringbuf::HeapProd<i32>,
+    productor: Escritor,
     frecuencia: u32,
     /// Formato con que quedó abierta (AAUDIO_FORMAT_*): el del plan o uno de respaldo
     formato: i32,
@@ -2147,7 +2146,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
         for (n, &rend) in intentos.iter().enumerate() {
-            let (productor, consumidor) = HeapRb::<i32>::new(muestras_bufer).split();
+            let (productor, consumidor) = bufer::crear(muestras_bufer);
             let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo };
             match abrir(peticion, consumidor, s.compartido.clone()) {
                 Ok((flujo, info_salida)) => {
@@ -2304,14 +2303,18 @@ fn a_estereo_con_ganancia(muestras: &[f64], canales: usize, downmix: Option<&cra
     }
 }
 
-/// Después de convertir: limitador suave (con remuestreo), nivel (pico, RMS, saturadas) y
-/// paso a entero de 32 bits, que es lo que lleva el búfer
+/// Audio listo para el búfer, en f64. `dither`: lo lleva si la salida es de 16 bits (el callback convierte)
+struct Trozo<'a> {
+    datos: &'a [f64],
+    dither: bool,
+}
+
+/// Después de convertir: limitador suave (con remuestreo), nivel (pico, RMS, saturadas) y si hace falta dither
 struct Nivelador {
     limitador: Option<crate::limitador::Limitador>,
     destino: u32,
     token: u64,
     limitado: Vec<f64>,
-    enteros: Vec<i32>,
     saturadas: u64,
     /// Pico de la pista en f64 antes de convertir a 32 bits (solo lectura: no cambia nada)
     pico_pista: f64,
@@ -2322,7 +2325,7 @@ struct Nivelador {
     /// Suma de cuadrados, muestras y muestras a la última publicación (RMS de la pista)
     energia: (f64, u64, u64),
     /// Salida de 16 bits con dither TPDF (plan con bits_16, si el audio se procesa)
-    dither: Option<crate::contratos::DitherTpdf>,
+    dither: bool,
     /// Salida de 16 bits: si el ecualizador altera el audio se agrega el dither
     salida_16: bool,
     /// 0.16.0 #4D: el dither está solo por el ecualizador (la pista sin él sería 16 bits exacto):
@@ -2356,14 +2359,13 @@ impl Nivelador {
             destino: p.destino,
             token: p.token,
             limitado: Vec::with_capacity(if con_limitador { 16384 } else { 0 }),
-            enteros: Vec::with_capacity(16384),
             saturadas: 0,
             pico_pista: 0.0,
             limitadas_previas: 0,
             limitadas_reportadas: 0,
             pico_previo: 0.0,
             energia: (0.0, 0, 0),
-            dither: (p.dither_16 || (con_eq && p.salida_16)).then(crate::contratos::DitherTpdf::default),
+            dither: p.dither_16 || (con_eq && p.salida_16),
             salida_16: p.salida_16,
             dither_por_eq: !p.dither_16 && con_eq && p.salida_16,
             flotante: p.salida_flotante,
@@ -2405,13 +2407,13 @@ impl Nivelador {
     }
 
     /// `datos`: f64 estéreo ya convertido (o sin convertir si no hay remuestreo).
-    /// `ultimo`: fin de la pista (el limitador entrega su anticipación). Devuelve los enteros.
+    /// `ultimo`: fin de la pista (el limitador entrega su anticipación).
     /// `ecualizado`: el ecualizador alteró este trozo (a 16 bits hace falta dither desde ahí)
-    fn procesar(&mut self, s: &Sesion, datos: &[f64], ultimo: bool, ecualizado: bool) -> &[i32] {
+    fn procesar<'a>(&'a mut self, s: &Sesion, datos: &'a [f64], ultimo: bool, ecualizado: bool) -> Trozo<'a> {
         // Una mezcla de dos pistas se trata igual: necesita dither y limitador mientras dure
         let alterado = ecualizado || self.mezclando;
-        if alterado && self.salida_16 && self.dither.is_none() {
-            self.dither = Some(crate::contratos::DitherTpdf::default());
+        if alterado && self.salida_16 && !self.dither {
+            self.dither = true;
             self.dither_por_eq = !self.dither_fijo;
         }
         // La primera vez que el EQ toca esta pista, su lista de conversiones lo dice (y deja de
@@ -2473,16 +2475,13 @@ impl Nivelador {
             None => datos,
         } };
         s.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
-        let (sat, pico, cuadrados) = match self.dither.as_mut() {
-            Some(d) => crate::contratos::cuantizar_i16_tpdf_con_nivel(datos, &mut self.enteros, d),
-            None if self.flotante => crate::contratos::cuantizar_f32_con_nivel(datos, &mut self.enteros),
-            None => crate::contratos::cuantizar_i32_con_nivel(datos, &mut self.enteros),
-        };
+        let (sat, pico, cuadrados) = crate::contratos::medir_nivel(datos);
+        let dither = self.dither;
         // 0.16.0 #4D: el EQ se apagó y el dither era solo suyo: sale DESPUÉS de este trozo (que
         // aún lleva lo último que pasó por el EQ dentro de la anticipación del limitador). Desde el
         // siguiente, la pista de 16 bits vuelve a salir exacta, sin ruido agregado.
         if self.dither_por_eq && !alterado && !self.limitador_por_eq && self.limitador.is_none() {
-            self.dither = None;
+            self.dither = false;
             self.dither_por_eq = false;
         }
         s.metricas.registrar_nivel(sat, pico);
@@ -2506,7 +2505,7 @@ impl Nivelador {
                 r.pico_dbfs = crate::diagnostico::metricas::a_dbfs(p);
             });
         }
-        &self.enteros
+        Trozo { datos, dither }
     }
 
     fn cerrar(&self, s: &Sesion) {
@@ -2800,8 +2799,8 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             posicion += dados;
             let ecualizado = ecualizar(&sesion, eq, datos);
             historial.agregar(datos, sesion.crossfade_ms.load(Relaxed) > 0);
-            let enteros = nivelador.procesar(&sesion, datos, false, ecualizado);
-            if !empujar(enteros, productor, &sesion, vigia, flujo, umbral) {
+            let trozo = nivelador.procesar(&sesion, datos, false, ecualizado);
+            if !empujar(trozo, productor, &sesion, vigia, flujo, umbral) {
                 return false;
             }
             if pedido.is_none() && sesion.salto_listo().is_some() {
@@ -2916,14 +2915,14 @@ fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbi
         // El limitador guarda su anticipación (1.5 ms): se entrega también
         let ecualizado = !cola.is_empty() && ecualizar(s, &mut salida.eq, &mut cola);
         salida.historial.agregar(&cola, s.crossfade_ms.load(Relaxed) > 0);
-        let enteros = nivelador.procesar(s, &cola, true, ecualizado);
-        let frames = (enteros.len() / 2) as u64;
+        let trozo = nivelador.procesar(s, &cola, true, ecualizado);
+        let frames = (trozo.datos.len() / 2) as u64;
         if vaciado {
             s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
             s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
         }
-        if !enteros.is_empty() {
-            empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
+        if !trozo.datos.is_empty() {
+            empujar(trozo, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
         }
     }
     nivelador.cerrar(s);
@@ -3435,7 +3434,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
 pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>,
     dsd: crate::dsd::OpcionesDsd) {
     let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia).con_dsd(dsd);
-    let mut abrir = |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
+    let mut abrir = |p: Peticion, c: Lector, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
     correr_cadena(s, fuente, &crate::salida::mezclador_conocido, &mut abrir);
 }
 
@@ -3597,14 +3596,14 @@ fn remuestreo_del_plan(
 
 /// Escribe en el búfer circular esperando si está lleno. false si la sesión se detuvo.
 fn empujar(
-    datos: &[i32],
-    productor: &mut ringbuf::HeapProd<i32>,
+    trozo: Trozo<'_>,
+    productor: &mut Escritor,
     sesion: &Sesion,
     vigia: &mut Vigia,
     flujo: &dyn crate::salida::FlujoActivo,
     umbral_inicio: usize,
 ) -> bool {
-    let mut resto: &[i32] = datos;
+    let mut resto = trozo.datos;
     loop {
         let marca = sesion.marca_aviso();
         // Una búsqueda tiene prioridad sobre la espera de espacio: lo que falta por
@@ -3623,7 +3622,7 @@ fn empujar(
         // Lo que el callback se va a saltar no cuenta: ya hay una versión nueva detrás
         let viejos = sesion.compartido.corte_frames.load(Relaxed) as usize * 2;
         let libre = objetivo.saturating_sub(productor.occupied_len().saturating_sub(viejos)).min(productor.vacant_len()) & !1;
-        let n = productor.push_slice(&resto[..resto.len().min(libre)]);
+        let n = productor.escribir(&resto[..resto.len().min(libre)], trozo.dither);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len().saturating_sub(viejos);

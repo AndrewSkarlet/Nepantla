@@ -775,8 +775,8 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
         mezclar(&voces, n, frames, s.crossfade_lineal.load(Relaxed), &mut mezcla, &mut trozo);
         nivelador.mezclando = n < fin || con_tempo;
         n = hasta;
-        let enteros = nivelador.procesar(s, &mezcla, false, ecualizado || voces[ultima].eq.altera());
-        if !empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral) {
+        let trozo = nivelador.procesar(s, &mezcla, false, ecualizado || voces[ultima].eq.altera());
+        if !empujar(trozo, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral) {
             return None;
         }
         if let Some((pedida, ms, desde)) = por_oirse.take() {
@@ -945,7 +945,7 @@ impl Nivelador {
         self.mezclando = true;
         self.fijar_etapas(p);
         self.limitador_por_eq = self.limitador.is_some() && !self.limitador_fijo;
-        self.dither_por_eq = self.dither.is_some() && !self.dither_fijo;
+        self.dither_por_eq = self.dither && !self.dither_fijo;
     }
 
     /// Se vuelve a mezclar desde el frame `desde`: el limitador se rehace y oye un poco de lo

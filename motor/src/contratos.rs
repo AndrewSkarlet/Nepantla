@@ -288,27 +288,10 @@ pub fn a_i32(v: f64) -> i32 {
     (v * 2_147_483_648.0).round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
 }
 
-/// Conversión final del motor (f64 → entero de 32 bits). Reemplaza `salida`.
-/// Devuelve cuántas muestras pasaban de escala completa (se saturaron).
-#[cfg(test)]
-pub fn cuantizar_i32(entrada: &[f64], salida: &mut Vec<i32>) -> u64 {
-    cuantizar_i32_con_pico(entrada, salida).0
-}
-
-/// Igual, y además el pico absoluto del bloque medido en f64 (antes de recortar)
-pub fn cuantizar_i32_con_pico(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64) {
-    let (s, p, _) = cuantizar_i32_con_nivel(entrada, salida);
-    (s, p)
-}
-
-/// Igual, y además la suma de cuadrados del bloque (para el nivel RMS, bloque 6)
-pub fn cuantizar_i32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64, f64) {
-    salida.clear();
-    salida.reserve(entrada.len());
-    let mut saturadas = 0u64;
-    let mut pico = 0f64;
-    let mut cuadrados = 0f64;
-    for &v in entrada {
+/// Nivel de un bloque antes de entregarlo: muestras que pasan de escala completa, pico y suma de cuadrados
+pub fn medir_nivel(datos: &[f64]) -> (u64, f64, f64) {
+    let (mut saturadas, mut pico, mut cuadrados) = (0u64, 0f64, 0f64);
+    for &v in datos {
         let a = v.abs();
         if a > pico {
             pico = a;
@@ -317,30 +300,6 @@ pub fn cuantizar_i32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, 
             saturadas += 1;
         }
         cuadrados += v * v;
-        salida.push(a_i32(v));
-    }
-    (saturadas, pico, cuadrados)
-}
-
-/// 0.15.0 #4: conversión final a float de 32 bits (salida AAudio PCM_FLOAT, sin dither). El
-/// búfer lleva i32: aquí van los BITS del f32 (`f32::to_bits`), que el callback reinterpreta.
-/// No se recorta: el float admite pasar de escala completa y Android decide (se cuentan igual).
-pub fn cuantizar_f32_con_nivel(entrada: &[f64], salida: &mut Vec<i32>) -> (u64, f64, f64) {
-    salida.clear();
-    salida.reserve(entrada.len());
-    let mut saturadas = 0u64;
-    let mut pico = 0f64;
-    let mut cuadrados = 0f64;
-    for &v in entrada {
-        let a = v.abs();
-        if a > pico {
-            pico = a;
-        }
-        if a > 1.0 {
-            saturadas += 1;
-        }
-        cuadrados += v * v;
-        salida.push((v as f32).to_bits() as i32);
     }
     (saturadas, pico, cuadrados)
 }
@@ -375,30 +334,6 @@ impl DitherTpdf {
     pub fn ruido(&mut self) -> f64 {
         self.uniforme() + self.uniforme()
     }
-}
-
-/// Como cuantizar_i32_con_nivel, pero a 16 bits con dither TPDF: cada valor queda en la
-/// rejilla de 16 bits (múltiplo de 65536 en el entero de 32 que lleva el búfer), así la
-/// salida de 16 bits es exacta. El nivel (pico, RMS, saturadas) se mide antes del dither.
-pub fn cuantizar_i16_tpdf_con_nivel(entrada: &[f64], salida: &mut Vec<i32>, dither: &mut DitherTpdf) -> (u64, f64, f64) {
-    salida.clear();
-    salida.reserve(entrada.len());
-    let mut saturadas = 0u64;
-    let mut pico = 0f64;
-    let mut cuadrados = 0f64;
-    for &v in entrada {
-        let a = v.abs();
-        if a > pico {
-            pico = a;
-        }
-        if a > 1.0 {
-            saturadas += 1;
-        }
-        cuadrados += v * v;
-        let q = (v * 32_768.0 + dither.ruido()).round().clamp(-32_768.0, 32_767.0) as i32;
-        salida.push(q << 16);
-    }
-    (saturadas, pico, cuadrados)
 }
 
 /// Convierte muestras entrelazadas de `canales` canales a estéreo entrelazado
@@ -598,9 +533,8 @@ mod pruebas {
 
     #[test]
     fn cuantizacion_a_32_bits_escala_redondea_y_satura() {
-        let mut v = Vec::new();
-        assert_eq!(cuantizar_i32_con_pico(&[0.1, -0.75, 0.5], &mut v), (0, 0.75));
-        assert_eq!(cuantizar_i32_con_pico(&[1.2, -1.0], &mut v), (1, 1.2));
+        assert_eq!(medir_nivel(&[0.1, -0.75, 0.5]).1, 0.75);
+        assert_eq!(medir_nivel(&[1.2, -1.0]), (1, 1.2, 1.2 * 1.2 + 1.0));
         assert_eq!(a_i32(0.0), 0);
         assert_eq!(a_i32(0.5), 1 << 30);
         assert_eq!(a_i32(-0.5), -(1 << 30));
@@ -609,9 +543,7 @@ mod pruebas {
         // 16 y 24 bits pasan exactos: un valor de 16 bits ocupa los 16 bits altos
         assert_eq!(a_i32(12_345.0 / 32_768.0), 12_345 << 16);
         assert_eq!(a_i32(-4_000_000.0 / 8_388_608.0), -4_000_000 << 8);
-        let mut s = Vec::new();
-        assert_eq!(cuantizar_i32(&[0.25, 1.5, -2.0, -1.0], &mut s), 2);
-        assert_eq!(s, vec![1 << 29, i32::MAX, i32::MIN, i32::MIN]);
+        assert_eq!([0.25, 1.5, -2.0, -1.0].map(a_i32), [1 << 29, i32::MAX, i32::MIN, i32::MIN]);
     }
 }
 
@@ -648,25 +580,21 @@ mod pruebas_downmix {
 #[cfg(test)]
 mod pruebas_dither {
     use super::*;
+    use crate::salida::MuestraSalida;
 
-    /// TPDF: todo queda en la rejilla de 16 bits; el promedio sigue a la señal aunque esté por
+    /// TPDF: el promedio sigue a la señal aunque esté por
     /// debajo de 1 LSB (sin dither se perdería) y el error tiene la varianza de TPDF (¼ LSB²)
     #[test]
     fn dither_tpdf_a_16_bits() {
         let mut d = DitherTpdf::default();
         let lsb = 1.0 / 32_768.0;
-        let x = vec![0.3 * lsb; 200_000];
-        let mut y = Vec::new();
-        cuantizar_i16_tpdf_con_nivel(&x, &mut y, &mut d);
-        assert!(y.iter().all(|v| v % 65_536 == 0), "en la rejilla de 16 bits");
-        let q: Vec<f64> = y.iter().map(|v| (*v >> 16) as f64).collect();
+        let q: Vec<f64> = (0..200_000).map(|_| <i16 as MuestraSalida>::con_dither(0.3 * lsb, &mut d) as f64).collect();
         let media = q.iter().sum::<f64>() / q.len() as f64;
         assert!((media - 0.3).abs() < 0.01, "media {media} (sin dither sería 0)");
         let var = q.iter().map(|v| (v - 0.3).powi(2)).sum::<f64>() / q.len() as f64;
         assert!((var - 0.25).abs() < 0.02, "varianza {var} LSB²");
         assert!(q.iter().all(|v| (-1.0..=2.0).contains(v)), "a lo más ±1 LSB de ruido");
         // Satura sin desbordar
-        cuantizar_i16_tpdf_con_nivel(&[1.5, -1.5], &mut y, &mut d);
-        assert_eq!(y, vec![32_767 << 16, -32_768 << 16]);
+        assert_eq!([1.5, -1.5].map(|v| <i16 as MuestraSalida>::con_dither(v, &mut d)), [i16::MAX, i16::MIN]);
     }
 }

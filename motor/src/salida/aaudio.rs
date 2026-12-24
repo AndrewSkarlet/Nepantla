@@ -10,16 +10,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ringbuf::HeapCons;
-
 use super::aaudio_ffi::{self as af, ffi};
+use super::bufer::Lector;
 use super::codigos::*;
 use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
 struct Fuente {
-    consumidor: HeapCons<i32>,
+    consumidor: Lector,
     compartido: Arc<Compartido>,
 }
 
@@ -160,7 +159,7 @@ pub fn descartar_estacionado_si(condicion: impl Fn(&ClaveFlujo) -> bool) {
 
 /// Toma el flujo estacionado si sirve para `clave`: se vacía (búfer nuevo de la sesión),
 /// se le da la fuente nueva y se arranca. None si no hay o no sirve (entonces se cierra).
-fn adoptar(clave: &ClaveFlujo, consumidor: HeapCons<i32>, compartido: Arc<Compartido>) -> Result<(Crudo, InfoSalida), (HeapCons<i32>, Arc<Compartido>)> {
+fn adoptar(clave: &ClaveFlujo, consumidor: Lector, compartido: Arc<Compartido>) -> Result<(Crudo, InfoSalida), (Lector, Arc<Compartido>)> {
     let e = ESTACIONADO.lock().ok().and_then(|mut e| e.take());
     let Some(Estacionado { mut crudo, .. }) = e else { return Err((consumidor, compartido)) };
     // El dispositivo REAL del flujo: si Android lo desvió (p. ej. se desconectaron los
@@ -261,7 +260,7 @@ unsafe extern "C" fn al_fallar(_flujo: *mut ffi::AAudioStream, usuario: *mut c_v
 
 pub fn abrir(
     peticion: Peticion,
-    consumidor: HeapCons<i32>,
+    consumidor: Lector,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     let canales = peticion.canales.max(1) as usize;

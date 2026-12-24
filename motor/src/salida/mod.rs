@@ -6,15 +6,16 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::Arc;
 
-use ringbuf::traits::{Consumer, Observer};
-use ringbuf::HeapCons;
 use serde::Serialize;
 
 use crate::contratos::InfoHardware;
+use crate::contratos::DitherTpdf;
 #[cfg(target_os = "android")]
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
+use bufer::Lector;
 
+pub mod bufer;
 pub mod codigos;
 pub mod plan;
 #[cfg(target_os = "android")]
@@ -82,62 +83,41 @@ impl Compartido {
     }
 }
 
-/// Tipo de muestra que pide la salida. El búfer del motor lleva entero de 32 bits (0.12.0) o,
-/// con salida float, los bits del f32: AAudio recibe i32, I24Empacado, i16 o F32Crudo.
+/// Tipo de muestra que pide la salida. El búfer del motor lleva f64 (salida/bufer.rs): esta es la única
+/// conversión de toda la cadena.
 pub trait MuestraSalida: Copy {
     const SILENCIO: Self;
-    fn desde_i32(v: i32) -> Self;
-    /// Multiplica por una ganancia entre 0 y 1 (fundidos de una búsqueda)
-    fn escalar(self, g: f64) -> Self;
-    /// De esta (g = 0) a `otra` (g = 1)
-    fn hacia(self, otra: Self, g: f64) -> Self;
-    /// Saca del búfer y convierte; devuelve las muestras copiadas
+    /// Redondea al más cercano; satura en los extremos
+    fn desde_f64(v: f64) -> Self;
+    /// Igual, con dither si este formato lo necesita
     #[inline]
-    fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
-        copiar(destino, consumidor)
-    }
+    fn con_dither(v: f64, _ruido: &mut DitherTpdf) -> Self { Self::desde_f64(v) }
 }
 
 impl MuestraSalida for i32 {
     const SILENCIO: Self = 0;
     #[inline]
-    fn desde_i32(v: i32) -> Self { v }
-    #[inline]
-    fn escalar(self, g: f64) -> Self { (self as f64 * g) as i32 }
-    #[inline]
-    fn hacia(self, otra: Self, g: f64) -> Self { (self as f64 * (1.0 - g) + otra as f64 * g) as i32 }
-    /// Mismo formato que el búfer: directo, sin tramo intermedio
-    #[inline]
-    fn copiar_desde(destino: &mut [Self], consumidor: &mut HeapCons<i32>) -> usize {
-        consumidor.pop_slice(destino)
-    }
+    fn desde_f64(v: f64) -> Self { crate::contratos::a_i32(v) }
 }
 
-/// Perfil eficiente: entero de 16 bits (redondeo de los 16 bits altos, con saturación)
 impl MuestraSalida for i16 {
     const SILENCIO: Self = 0;
+    // `as` satura (y un NaN es 0)
     #[inline]
-    fn desde_i32(v: i32) -> Self { ((v as i64 + 0x8000) >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16 }
+    fn desde_f64(v: f64) -> Self { (v * 32_768.0).round() as i16 }
     #[inline]
-    fn escalar(self, g: f64) -> Self { (self as f64 * g) as i16 }
-    #[inline]
-    fn hacia(self, otra: Self, g: f64) -> Self { (self as f64 * (1.0 - g) + otra as f64 * g) as i16 }
+    fn con_dither(v: f64, ruido: &mut DitherTpdf) -> Self { (v * 32_768.0 + ruido.ruido()).round() as i16 }
 }
 
 /// 0.24.0: entero de 24 bits en 3 bytes seguidos, el menos significativo primero (así lo pide AAudio en
-/// PCM_I24_PACKED). Redondeo de los 24 bits altos, con saturación: lo que ya es de 24 pasa exacto.
+/// PCM_I24_PACKED). Lo que ya es de 24 pasa exacto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
 pub struct I24Empacado(pub [u8; 3]);
 
 impl I24Empacado {
-    #[inline]
-    fn nuevo(v: i32) -> Self {
-        let [a, b, c, _] = v.to_le_bytes();
-        Self([a, b, c])
-    }
     /// Su valor, de −8 388 608 a 8 388 607
-    #[inline]
+    #[cfg(test)]
     pub fn valor(self) -> i32 {
         let [a, b, c] = self.0;
         i32::from_le_bytes([0, a, b, c]) >> 8
@@ -147,15 +127,13 @@ impl I24Empacado {
 impl MuestraSalida for I24Empacado {
     const SILENCIO: Self = Self([0; 3]);
     #[inline]
-    fn desde_i32(v: i32) -> Self { Self::nuevo(((v as i64 + 0x80) >> 8).min(0x7f_ffff) as i32) }
-    #[inline]
-    fn escalar(self, g: f64) -> Self { Self::nuevo((self.valor() as f64 * g) as i32) }
-    #[inline]
-    fn hacia(self, otra: Self, g: f64) -> Self { Self::nuevo((self.valor() as f64 * (1.0 - g) + otra.valor() as f64 * g) as i32) }
+    fn desde_f64(v: f64) -> Self {
+        let [a, b, c, _] = ((v * 8_388_608.0).round().clamp(-8_388_608.0, 8_388_607.0) as i32).to_le_bytes();
+        Self([a, b, c])
+    }
 }
 
-/// 0.15.0 #4: muestra float de la salida AAudio PCM_FLOAT cuando el búfer lleva los bits del
-/// f32 (la sesión ya convirtió f64 → f32; aquí solo se reinterpreta, sin pasar por entero).
+/// Salida AAudio PCM_FLOAT. No se recorta: el float admite pasar de escala completa y Android decide.
 /// Mismo diseño en memoria que f32: el callback recibe el puntero de AAudio como `[F32Crudo]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(transparent)]
@@ -164,40 +142,7 @@ pub struct F32Crudo(pub f32);
 impl MuestraSalida for F32Crudo {
     const SILENCIO: Self = F32Crudo(0.0);
     #[inline]
-    fn desde_i32(v: i32) -> Self { F32Crudo(f32::from_bits(v as u32)) }
-    #[inline]
-    fn escalar(self, g: f64) -> Self { F32Crudo((self.0 as f64 * g) as f32) }
-    #[inline]
-    fn hacia(self, otra: Self, g: f64) -> Self { F32Crudo((self.0 as f64 * (1.0 - g) + otra.0 as f64 * g) as f32) }
-}
-
-/// Fundido lineal sobre frames estéreo: el frame `i` (de `total`) lleva `ganancia(i)`
-#[inline]
-fn fundir<T: MuestraSalida>(frames: &mut [T], ganancia: impl Fn(usize) -> f64) {
-    for (i, f) in frames.chunks_exact_mut(2).enumerate() {
-        let g = ganancia(i);
-        f[0] = f[0].escalar(g);
-        f[1] = f[1].escalar(g);
-    }
-}
-
-/// Copia del búfer al destino convirtiendo por tramos (sin asignar memoria). Devuelve las muestras copiadas.
-#[inline]
-fn copiar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>) -> usize {
-    let mut tramo = [0i32; 256];
-    let mut hechas = 0;
-    while hechas < destino.len() {
-        let n = (destino.len() - hechas).min(tramo.len());
-        let leidas = consumidor.pop_slice(&mut tramo[..n]);
-        for (d, v) in destino[hechas..hechas + leidas].iter_mut().zip(&tramo[..leidas]) {
-            *d = T::desde_i32(*v);
-        }
-        hechas += leidas;
-        if leidas < n {
-            break;
-        }
-    }
-    hechas
+    fn desde_f64(v: f64) -> Self { F32Crudo(v as f32) }
 }
 
 /// Llena el búfer que entrega AAudio (`n` muestras en `formato`) desde el de la sesión; sin fuente
@@ -206,9 +151,9 @@ fn copiar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>) -
 /// # Safety
 /// `audio` debe apuntar a `n` muestras escribibles de `formato`, alineadas para su tipo.
 #[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
-pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente: Option<(&mut HeapCons<i32>, &Compartido)>) {
+pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente: Option<(&mut Lector, &Compartido)>) {
     // SAFETY: lo garantiza quien llama
-    unsafe fn como<T: MuestraSalida>(audio: *mut u8, n: usize, fuente: Option<(&mut HeapCons<i32>, &Compartido)>) {
+    unsafe fn como<T: MuestraSalida>(audio: *mut u8, n: usize, fuente: Option<(&mut Lector, &Compartido)>) {
         let destino = std::slice::from_raw_parts_mut(audio as *mut T, n);
         match fuente {
             Some((consumidor, compartido)) => llenar(destino, consumidor, compartido),
@@ -218,7 +163,6 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
     match formato {
         codigos::FORMATO_I16 => como::<i16>(audio, n, fuente),
         codigos::FORMATO_I24 => como::<I24Empacado>(audio, n, fuente),
-        // El búfer lleva los bits del f32 (la sesión ya convirtió): solo se reinterpretan
         codigos::FORMATO_FLOTANTE => como::<F32Crudo>(audio, n, fuente),
         _ => como::<i32>(audio, n, fuente),
     }
@@ -226,7 +170,7 @@ pub(crate) unsafe fn llenar_crudo(audio: *mut u8, n: usize, formato: i32, fuente
 
 /// Corazón del callback (estéreo entrelazado). Seguro para tiempo real.
 /// `destino.len() / 2` es el tamaño REAL de esta llamada (puede variar).
-pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32>, c: &Compartido) {
+pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut Lector, c: &Compartido) {
     let m = &c.metricas;
     let solicitados = (destino.len() / 2) as u64;
     if c.descartar.load(Relaxed) {
@@ -238,11 +182,10 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
             let n = (c.fundido_frames.load(Relaxed) as usize)
                 .min(consumidor.occupied_len() / 2)
                 .min(destino.len() / 2);
-            fundidos = T::copiar_desde(&mut destino[..n * 2], consumidor) / 2;
-            fundir(&mut destino[..fundidos * 2], |i| 1.0 - (i + 1) as f64 / fundidos as f64);
+            fundidos = consumidor.entregar(&mut destino[..n * 2], |i| 1.0 - (i + 1) as f64 / n as f64) / 2;
         }
         destino[fundidos * 2..].fill(T::SILENCIO);
-        let tirados = consumidor.skip(consumidor.occupied_len() & !1);
+        let tirados = consumidor.saltar(consumidor.occupied_len() & !1);
         // Lo que se iba a saltar ya lo contó la sesión (frames_rehechos)
         let corte = c.corte_frames.swap(0, Relaxed);
         m.frames_descartados_busqueda.fetch_add(((tirados / 2) as u64).saturating_sub(corte), Relaxed);
@@ -261,6 +204,10 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
         m.registrar_callback(solicitados, 0);
         return;
     }
+    // Fundido de entrada tras una búsqueda: los primeros frames de este callback
+    let rampa = c.rampa_entrada.load(Relaxed) as usize;
+    let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
+    let entrada = |i: usize| if i < rampa { (total - rampa + i + 1) as f64 / total as f64 } else { 1.0 };
     // 0.23.0: hasta el corte suena lo que había; ahí se salta lo que se rehízo, si la versión nueva ya
     // llegó. Si no, sigue la vieja: más tarde se salta lo mismo (lo viejo que quede más lo nuevo que
     // ya sonó en su versión vieja), así que la posición siempre cuadra
@@ -279,30 +226,18 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
             let cruzar = if faltan > 0 || c.posicion_frames.load(Relaxed) == c.corte_en.load(Relaxed) { 0 } else {
                 (c.fundido_frames.load(Relaxed) as usize).min(pedidos).min(corte).min(consumidor.occupied_len() / 2 - corte)
             };
-            antes = T::copiar_desde(&mut destino[..(faltan + cruzar) * 2], consumidor);
-            consumidor.skip((corte - cruzar) * 2);
-            let mut nuevas = [T::SILENCIO; 256];
-            for (k, tramo) in destino[..cruzar * 2].chunks_mut(256).enumerate() {
-                T::copiar_desde(&mut nuevas[..tramo.len()], consumidor);
-                for (i, (x, y)) in tramo.iter_mut().zip(&nuevas).enumerate() {
-                    *x = x.hacia(*y, (k * 128 + i / 2 + 1) as f64 / cruzar as f64);
-                }
-            }
+            antes = consumidor.entregar(&mut destino[..faltan * 2], entrada);
+            consumidor.cruzar(&mut destino[antes..antes + cruzar * 2], corte * 2, |i| entrada(faltan + i));
+            antes += cruzar * 2;
             c.corte_frames.store(0, Release);
         }
     }
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
     let a_leer = disponibles.min((destino.len() - antes) & !1);
-    let leidos = antes + T::copiar_desde(&mut destino[antes..antes + a_leer], consumidor);
-    // Fundido de entrada tras una búsqueda
-    let rampa = c.rampa_entrada.load(Relaxed) as usize;
-    if rampa > 0 && leidos > 0 {
-        let total = (c.fundido_frames.load(Relaxed) as usize).max(rampa);
-        let n = rampa.min(leidos / 2);
-        let hecho = total - rampa;
-        fundir(&mut destino[..n * 2], |i| (hecho + i + 1) as f64 / total as f64);
-        c.rampa_entrada.store((rampa - n) as u32, Relaxed);
+    let leidos = antes + consumidor.entregar(&mut destino[antes..antes + a_leer], |i| entrada(antes / 2 + i));
+    if rampa > 0 {
+        c.rampa_entrada.store((rampa - rampa.min(leidos / 2)) as u32, Relaxed);
     }
     if leidos < destino.len() {
         destino[leidos..].fill(T::SILENCIO);
@@ -403,7 +338,7 @@ pub trait FlujoActivo {
 #[cfg(target_os = "android")]
 pub fn abrir(
     peticion: Peticion,
-    consumidor: HeapCons<i32>,
+    consumidor: Lector,
     compartido: Arc<Compartido>,
 ) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
     aaudio::abrir(peticion, consumidor, compartido)
@@ -498,8 +433,6 @@ pub fn mezclador_conocido() -> Option<u32> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use ringbuf::traits::{Producer, Split};
-    use ringbuf::HeapRb;
 
     /// 0.25.0: Android 14 da los tres; en uno anterior dlsym no los encuentra y no hay dato
     #[test]
@@ -590,9 +523,15 @@ mod pruebas {
         preparar_apertura(&ClaveFlujo::de(&p));
     }
 
-    fn preparar(cap: usize) -> (ringbuf::HeapProd<i32>, HeapCons<i32>, Compartido) {
-        let (p, c) = HeapRb::<i32>::new(cap).split();
-        (p, c, Compartido::nuevo(Arc::new(Metricas::nuevas())))
+    /// Escribe enteros de 32 bits: en f64 caben exactos, y así las cuentas se leen
+    struct EnEnteros(bufer::Escritor);
+    impl EnEnteros {
+        fn push_slice(&mut self, v: &[i32]) { self.0.escribir(&v.iter().map(|x| *x as f64 / 2f64.powi(31)).collect::<Vec<_>>(), false); }
+    }
+
+    fn preparar(cap: usize) -> (EnEnteros, Lector, Compartido) {
+        let (p, c) = bufer::crear(cap);
+        (EnEnteros(p), c, Compartido::nuevo(Arc::new(Metricas::nuevas())))
     }
 
     #[test]
@@ -655,7 +594,7 @@ mod pruebas {
             let frames = |desde: i32, hasta: i32, base: i32| (desde..hasta).flat_map(|n| [base + n; 2]).collect::<Vec<_>>();
             p.push_slice(&frames(0, 20, 1000));
             let mut sono = Vec::new();
-            let mut pedir = |n: usize, c: &mut HeapCons<i32>| {
+            let mut pedir = |n: usize, c: &mut Lector| {
                 let mut d = vec![0i32; n * 2];
                 llenar(&mut d, c, &comp);
                 sono.extend(d.chunks(2).map(|f| f[0]));
@@ -690,7 +629,7 @@ mod pruebas {
             // Viejo: frames 0..20; nuevo: del 8 al 11, y ya no hay más
             p.push_slice(&frames(0, 20, 1000));
             let mut sono = Vec::new();
-            let mut pedir = |n: usize, c: &mut HeapCons<i32>| {
+            let mut pedir = |n: usize, c: &mut Lector| {
                 let mut d = vec![0i32; n * 2];
                 llenar(&mut d, c, &comp);
                 sono.extend(d.chunks(2).map(|f| f[0]).filter(|x| *x != 0));
@@ -853,7 +792,8 @@ mod pruebas {
         p.push_slice(&[0x0001_8000, -0x0001_8000, i32::MAX, i32::MIN, 0x7fff_7fff, 0]);
         let mut d = [9i16; 6];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d, [2, -1, i16::MAX, i16::MIN, i16::MAX, 0]);
+        // El medio se aleja del cero en los dos sentidos (antes subía siempre)
+        assert_eq!(d, [2, -2, i16::MAX, i16::MIN, i16::MAX, 0]);
     }
 
     /// 0.24.0: a 24 bits se escriben 3 bytes por muestra, seguidos y con el menos significativo primero.
@@ -870,7 +810,7 @@ mod pruebas {
             0x56, 0x34, 0x12, 0xff, 0xff, 0xff,
             0x00, 0x00, 0x80, 0xff, 0xff, 0x7f,
             0xff, 0xff, 0x7f, 0x02, 0x00, 0x00,
-            0x01, 0x00, 0x00, 0xff, 0xff, 0xff,
+            0x01, 0x00, 0x00, 0xfe, 0xff, 0xff,
             0x00, 0x02, 0x01, 0x00, 0x00, 0x00,
             0, 0, 0, 0, 0, 0, // lo que faltó, en silencio
         ]);
@@ -886,7 +826,7 @@ mod pruebas {
     #[test]
     fn a_24_bits_exacto_y_con_fundido() {
         for v in (-8_388_608..=8_388_607).step_by(101).chain((-32_768..=32_767).map(|x| x << 8)).chain([8_388_607, -8_388_608]) {
-            assert_eq!(I24Empacado::desde_i32(v << 8).valor(), v);
+            assert_eq!(I24Empacado::desde_f64(v as f64 / 8_388_608.0).valor(), v);
         }
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
@@ -898,19 +838,18 @@ mod pruebas {
         assert_eq!(d.map(|x| x.valor()), [500_000, -500_000, 0, 0, 0, 0]);
     }
 
-    /// 0.15.0 #4: con salida float el búfer lleva los bits del f32: se reinterpretan tal cual
-    /// (sin pasar por entero) y el fundido de una búsqueda los escala igual
+    /// Con salida float no se recorta ni se redondea a entero, y el fundido de una búsqueda escala igual
     #[test]
-    fn aaudio_float_reinterpreta_los_bits() {
+    fn a_float_sin_recortar() {
         let (mut p, mut c, comp) = preparar(64);
         comp.listo.store(true, Relaxed);
         let valores = [0.123_456_79f32, -0.5, 1.25, -1.0e-9];
-        p.push_slice(&valores.map(|v| v.to_bits() as i32));
+        p.0.escribir(&valores.map(|v| v as f64), false);
         let mut d = [F32Crudo(9.0); 4];
         llenar(&mut d, &mut c, &comp);
         assert_eq!(d.map(|x| x.0), valores, "exacto, incluso > 1.0 y valores muy pequeños");
         // Fundido de salida de una búsqueda: el último frame del fundido queda en 0
-        p.push_slice(&[0.5f32, 0.5, 0.5, 0.5].map(|v| v.to_bits() as i32));
+        p.0.escribir(&[0.5; 4], false);
         comp.fundido_frames.store(2, Relaxed);
         comp.descartar.store(true, Relaxed);
         let mut d = [F32Crudo(9.0); 4];
