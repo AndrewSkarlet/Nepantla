@@ -79,6 +79,7 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
         Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).map(|e| de_vorbis(&e)),
+        Some(Tipo::Sacd) => crate::sacd::etiquetas(&mut *fuente),
         Some(Tipo::Ac3 | Tipo::Dts | Tipo::Amr) => None, // no llevan
         Some(Tipo::Adpcm) => None,
         #[cfg(test)]

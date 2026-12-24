@@ -92,6 +92,8 @@ pub enum Tipo {
     Amr,
     /// WAV con ADPCM
     Adpcm,
+    /// La ISO de un SACD
+    Sacd,
     /// Solo en las pruebas: paquetes enormes y lentos (como APE Insane en un teléfono)
     #[cfg(test)]
     Lenta,
@@ -123,6 +125,11 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     if c.starts_with(b"NEPANTLA_LENTA") {
         return Some(Tipo::Lenta);
     }
+    if crate::sacd::puede_ser(c) && crate::sacd::es_sacd(fuente) {
+        let _ = fuente.seek(SeekFrom::Start(inicio));
+        return Some(Tipo::Sacd);
+    }
+    let _ = fuente.seek(SeekFrom::Start(inicio));
     let es_wav = (c.starts_with(b"RIFF") || c.starts_with(b"RF64")) && c.get(8..12) == Some(b"WAVE");
     if es_wav || !c.is_empty() && c.iter().all(|x| *x == 0) {
         let tipo = if es_wav && crate::codecs::es_adpcm(fuente) { Some(Tipo::Adpcm) } else { crate::codecs::hay_dts(fuente).then_some(Tipo::Dts) };
@@ -144,9 +151,12 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
 }
 
 /// Como `detectar`, con la extensión para lo que la firma no dice: un `.dts` puede empezar a media trama, y Symphonia encuentra
-/// en él tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada)
+/// en él tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada). En una ISO cualquiera, igual
 pub fn detectar_con(fuente: &mut dyn MediaSource, extension: &str) -> Option<Tipo> {
     detectar(fuente).or_else(|| {
+        if extension.eq_ignore_ascii_case("iso") {
+            return Some(Tipo::Sacd);
+        }
         let es_ext = ["dts", "dtshd", "dtsma"].iter().any(|e| extension.eq_ignore_ascii_case(e));
         let mut firma = [0u8; 4];
         let inicio = fuente.stream_position().ok()?;
@@ -177,6 +187,7 @@ pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::Opci
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente, dsd),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
+        Tipo::Sacd => crate::sacd::abrir(fuente, dsd),
         Tipo::Ac3 | Tipo::Dts | Tipo::Musepack | Tipo::Speex | Tipo::Amr | Tipo::Adpcm => crate::codecs::abrir(tipo, fuente),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
@@ -535,7 +546,7 @@ impl WavPack {
             bufer: vec![0; 4096 * canales.max(1) as usize], errores: 0,
         };
         if unsafe { WavpackGetQualifyMode(ctx) } & QMODE_DSD_AUDIO != 0 {
-            return WavPackDsd::abrir(wv, unsafe { WavpackGetNativeSampleRate(ctx) }, total, posiciones, dsd);
+            return abrir_wavpack_dsd(wv, unsafe { WavpackGetNativeSampleRate(ctx) }, total, posiciones, dsd);
         }
         let (formato_muestra, conversion) = texto_formato(if flotante { 32 } else { bits.max(1) as u32 }, flotante);
         let desc = Descripcion {
@@ -661,27 +672,25 @@ impl MediaSource for FlujoDsd {
     fn byte_len(&self) -> Option<u64> { Some(self.total * self.wv.canales as u64) }
 }
 
-/// El conversor DSD sobre un WavPack, que además dice los bloques dañados que notó libwavpack
-struct WavPackDsd {
-    dsd: Box<dyn FuentePropia>,
-    danos: std::sync::Arc<std::sync::atomic::AtomicU32>,
+/// El conversor DSD sobre lo que entrega otro lector (WavPack o SACD), que además dice los bloques dañados que ese notó
+pub(crate) struct DsdConDanos {
+    pub(crate) dsd: Box<dyn FuentePropia>,
+    pub(crate) danos: std::sync::Arc<std::sync::atomic::AtomicU32>,
 }
 
-impl WavPackDsd {
-    fn abrir(wv: WavPack, frecuencia: u32, total: i64, posiciones: Vec<u64>, opciones: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
-        // Hecho a una tubería, no dice cuánto dura
-        let total = u64::try_from(total).map_err(|_| ErrorMotor::fatal("CODEC_NO_SOPORTADO", "WavPack DSD que no dice cuánto dura"))?;
-        let bits_canal = total.checked_mul(8).ok_or_else(|| ErrorMotor::fatal("ARCHIVO_CORRUPTO", "WavPack DSD con una duración imposible"))?;
-        let cab = crate::dsd::CabeceraDsd { frecuencia, canales: wv.canales, bits_canal, datos: 0, metadatos: 0, posiciones };
-        let danos = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-        let flujo = FlujoDsd { wv, total, pos: 0, en: 0, danos: danos.clone() };
-        let (dsd, mut d) = crate::dsd::abrir_flujo(Box::new(flujo), &cab, "WV", opciones)?;
-        d.decodificador = format!("libwavpack {} + {}", version_libwavpack(), d.decodificador);
-        Ok((Box::new(WavPackDsd { dsd, danos }), d))
-    }
+fn abrir_wavpack_dsd(wv: WavPack, frecuencia: u32, total: i64, posiciones: Vec<u64>, opciones: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    // Hecho a una tubería, no dice cuánto dura
+    let total = u64::try_from(total).map_err(|_| ErrorMotor::fatal("CODEC_NO_SOPORTADO", "WavPack DSD que no dice cuánto dura"))?;
+    let bits_canal = total.checked_mul(8).ok_or_else(|| ErrorMotor::fatal("ARCHIVO_CORRUPTO", "WavPack DSD con una duración imposible"))?;
+    let cab = crate::dsd::CabeceraDsd { frecuencia, canales: wv.canales, bits_canal, datos: 0, metadatos: 0, posiciones };
+    let danos = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let flujo = FlujoDsd { wv, total, pos: 0, en: 0, danos: danos.clone() };
+    let (dsd, mut d) = crate::dsd::abrir_flujo(Box::new(flujo), &cab, "WV", opciones)?;
+    d.decodificador = format!("libwavpack {} + {}", version_libwavpack(), d.decodificador);
+    Ok((Box::new(DsdConDanos { dsd, danos }), d))
 }
 
-impl FuentePropia for WavPackDsd {
+impl FuentePropia for DsdConDanos {
     fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> { self.dsd.siguiente(salida) }
     fn buscar(&mut self, frame: u64) -> Result<u64, String> { self.dsd.buscar(frame) }
     fn fijar_hilos(&mut self, hilos: usize) { self.dsd.fijar_hilos(hilos) }

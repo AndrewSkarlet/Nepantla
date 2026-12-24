@@ -13,6 +13,7 @@ pub mod decodificador;
 pub mod dsd;
 pub mod ecualizador;
 pub mod propios;
+pub mod sacd;
 pub mod codecs;
 pub mod contenedores;
 pub mod aac_sistema;
