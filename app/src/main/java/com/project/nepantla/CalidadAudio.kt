@@ -511,7 +511,8 @@ object AjustesAudio {
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
         bitPerfectPrueba = p.getBoolean(CLAVE_BITPERFECT_PRUEBA, false)
-        perfilEcualizador = p.getString(CLAVE_ECUALIZADOR, "") ?: ""
+        // Pasa por PerfilEq por si es uno de 10 bandas: Core ya solo lee 12. Uno que no se entienda va tal cual, y Core dice por qué
+        perfilEcualizador = (p.getString(CLAVE_ECUALIZADOR, "") ?: "").let { t -> if (t.isBlank()) t else PerfilEq.desdeJson(t).valor?.aJson() ?: t }
         tempoPedido = AjusteTempo(p.getFloat(CLAVE_VELOCIDAD, 1f), p.getFloat(CLAVE_SEMITONOS, 0f), p.getBoolean(CLAVE_MANTENER_TONO, true)).acotado()
         aplicarEcualizador()
         aplicarCrossfade()

@@ -33,7 +33,7 @@ class PerfilEqTest {
     fun ida_y_vuelta_conserva_todo() {
         val p = PerfilEq(
             activo = false, modo = ModoEq.PARAMETRICO, preampAutomatico = false, preampDb = -4.5,
-            graficoDb = List(10) { it - 5.0 },
+            graficoDb = List(12) { it - 5.0 },
             bandas = listOf(
                 BandaEq(TipoFiltroEq.SHELF_BAJO, 105.0, 0.7, pendiente = 0.8, gananciaDb = 5.5),
                 BandaEq(TipoFiltroEq.NOTCH, 60.0, 25.0),
@@ -62,7 +62,7 @@ class PerfilEqTest {
         assertTrue(validarPerfilEq(PerfilEq(bandas = listOf(BandaEq(TipoFiltroEq.PASO_ALTO, 30.0, gananciaDb = 99.0), BandaEq(TipoFiltroEq.NOTCH, 50.0, 30.0)))).isEmpty())
         // Solo cuenta la sección del modo
         assertTrue(validarPerfilEq(PerfilEq(modo = ModoEq.GRAFICO, bandas = listOf(BandaEq(frecuenciaHz = 5.0)))).isEmpty())
-        assertEquals("FUERA_DE_RANGO", validarPerfilEq(PerfilEq(modo = ModoEq.GRAFICO, graficoDb = List(10) { if (it == 3) 12.5 else 0.0 })).single().codigo)
+        assertEquals("FUERA_DE_RANGO", validarPerfilEq(PerfilEq(modo = ModoEq.GRAFICO, graficoDb = List(12) { if (it == 3) 12.5 else 0.0 })).single().codigo)
     }
 
     @Test
@@ -107,7 +107,7 @@ class PerfilEqTest {
         assertEquals("FUERA_DE_RANGO", EditorEq.preampManual(p, -30.0).errores.single().codigo)
         assertEquals(-6.0, EditorEq.preampManual(p, -6.0).valor!!.preampDb, 0.0)
         assertTrue(EditorEq.preampAutomatico(EditorEq.preampManual(p, -6.0).valor!!).preampAutomatico)
-        assertEquals(5.0, EditorEq.cambiarGrafico(p, 9, 5.0).valor!!.graficoDb[9], 0.0)
+        assertEquals(5.0, EditorEq.cambiarGrafico(p, 11, 5.0).valor!!.graficoDb[11], 0.0)
         // Como en Core, solo se revisan los rangos de la sección del modo
         assertTrue(EditorEq.cambiarGrafico(p, 9, 13.0).ok)
         assertEquals("FUERA_DE_RANGO", EditorEq.cambiarGrafico(p.copy(modo = ModoEq.GRAFICO), 9, 13.0).errores.single().codigo)
@@ -134,6 +134,25 @@ class PerfilEqTest {
     @Test
     fun ocho_tipos_con_sus_codigos_apo() {
         assertEquals(listOf("PK", "LSC", "HSC", "LPQ", "HPQ", "BP", "NO", "AP"), TipoFiltroEq.entries.map { it.codigoApo })
-        assertEquals(listOf(31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0), CENTROS_GRAFICO_EQ)
+        assertEquals(listOf(31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0), CENTROS_10_BANDAS_EQ)
+        // Los mismos que Core: con otros, los deslizadores dirían una frecuencia y sonaría otra
+        val motor = java.io.File("../motor/src/ecualizador.rs").readText()
+        val centros = Regex("CENTROS_GRAFICO: \\[f64; 12\\] = \\[([^\\]]+)]").find(motor)!!.groupValues[1].split(',').map { it.trim().replace("_", "").toDouble() }
+        assertEquals(centros, CENTROS_GRAFICO_EQ)
+        assertEquals(Regex("Q_GRAFICO: f64 = ([0-9.]+);").find(motor)!!.groupValues[1].toDouble(), Q_GRAFICO_EQ, 0.0)
+    }
+
+    @Test
+    fun los_perfiles_de_10_bandas_pasan_a_12() {
+        assertEquals("parejo sigue parejo", List(12) { 6.0 }, aDoceBandas(List(10) { 6.0 }))
+        assertEquals(listOf(5.5, 5.0, 4.5, 2.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), aDoceBandas(listOf(5.5, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)))
+        assertEquals("250 Hz y 8 kHz están en las dos", listOf(4.0, -3.0), aDoceBandas(listOf(0.0, 0.0, 0.0, 4.0, 0.0, 0.0, 0.0, 0.0, -3.0, 0.0)).let { listOf(it[4], it[10]) })
+        // Al leer un perfil guardado, con sus filtros paramétricos intactos
+        val viejo = """{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[3,0,0,0,0,0,0,0,0,-2]},"parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000}]}}"""
+        val p = PerfilEq.desdeJson(viejo).valor!!
+        assertEquals(12, p.graficoDb.size)
+        assertEquals(1, p.bandas.size)
+        assertEquals("lo que va a Core ya es de 12", p, PerfilEq.desdeJson(p.aJson()).valor)
+        assertEquals("BANDAS_NO_ADMITIDAS", PerfilEq.desdeJson("""{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0]}}""").errores.single().codigo)
     }
 }

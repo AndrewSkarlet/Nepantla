@@ -117,7 +117,7 @@ fun DibujoDeCurva(curva: CurvaEq?, puntos: List<PuntoEq>, modifier: Modifier = M
     }
 }
 
-// Las 10 bandas del modo gráfico. Se arrastra desde donde está (tocar no la hace saltar: al desplazar la página no se mueve
+// Las 12 bandas del modo gráfico. Se arrastra desde donde está (tocar no la hace saltar: al desplazar la página no se mueve
 // sola) y con dos toques vuelve a 0
 @Composable
 fun BandasGraficas(gananciasDb: List<Double>, onCambio: (Int, Double) -> Unit) {

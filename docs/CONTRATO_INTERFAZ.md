@@ -1578,3 +1578,10 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - El formato que se entrega, los campos del informe y las reglas del dither no cambian. A 24 bits ya no se redondea dos veces.
 - El medio paso se redondea alejándose del cero en los dos sentidos (antes, siempre hacia arriba).
 - **La fase y el filtro empinado de SoXR no se aplicaban** hasta la 0.31.0: la fase mínima (el estilo Cálido) usaba otro motor de libsoxr, de 32 bits.
+
+## Ecualizador gráfico de 12 bandas (0.32.0)
+
+- `BANDAS_GRAFICO_EQ` es 12 y `CENTROS_GRAFICO_EQ` va de 25 Hz a 14 kHz, con `Q_GRAFICO_EQ` = 1.71. Son los de Core; lo comprueba `PerfilEqTest`.
+- Un perfil de 10 bandas se convierte **al leerlo** (`aDoceBandas`), también al importarlo. Lo guardado no se reescribe hasta que se vuelva a guardar, así
+  que una APK anterior lo abre. Uno ya guardado con 12 no: la APK anterior lo omite.
+- Core rechaza cualquier otra cantidad (`BANDAS_NO_ADMITIDAS`).

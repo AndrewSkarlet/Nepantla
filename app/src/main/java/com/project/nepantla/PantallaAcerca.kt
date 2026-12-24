@@ -95,6 +95,7 @@ val NOVEDADES = listOf(
     "Motor 0.32.0" to listOf(
         "Todo el sonido se procesa en 64 bits, y se convierte una sola vez al entregarlo.",
         "La fase y el filtro empinado de SoXR ahora sí se aplican: el estilo Cálido suena como debía.",
+        "Ecualizador gráfico de 12 bandas. Los perfiles de 10 se convierten solos.",
         "Ahorro para teléfonos modestos, en Motor y mezcla."
     ),
     "Motor 0.31.0" to listOf(

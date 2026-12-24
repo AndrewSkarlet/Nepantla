@@ -87,13 +87,23 @@ class ApoEqTest {
 
     @Test
     fun ida_y_vuelta_del_grafico_apagado_y_automatico() {
-        val p = PerfilEq(activo = false, modo = ModoEq.GRAFICO, graficoDb = listOf(1.0, -2.5, 3.0, 0.0, 12.0, -12.0, 0.5, 0.0, 0.0, 4.0))
+        val p = PerfilEq(activo = false, modo = ModoEq.GRAFICO, graficoDb = listOf(1.0, -2.5, 3.0, 0.0, 12.0, -12.0, 0.5, 0.0, 0.0, 0.0, 0.0, 4.0))
         val texto = ApoEq.exportar(p)
         assertFalse("automático: sin línea Preamp", texto.lines().any { it.startsWith("Preamp") })
-        assertTrue(texto, "Filter 1: ON PK Fc 31.25 Hz Gain 1 dB Q 1.4142135623730951" in texto)
+        assertTrue(texto, "Filter 12: ON PK Fc 14000 Hz Gain 4 dB Q 1.71" in texto)
         val r = ok(texto)
         assertEquals(p, r.perfil)
         assertTrue(r.avisos.single().contains("automático"))
+    }
+
+    @Test
+    fun un_grafico_de_10_bandas_exportado_antes_vuelve_como_grafico() {
+        val db = listOf(6.0, 6.0, 6.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, -3.0)
+        val texto = "# Nepantla-modo: GRAFICO\n" + db.mapIndexed { i, g -> "Filter ${i + 1}: ON PK Fc ${CENTROS_10_BANDAS_EQ[i]} Hz Gain $g dB Q $Q_10_BANDAS_EQ" }.joinToString("\n")
+        val p = ok(texto).perfil
+        assertEquals(ModoEq.GRAFICO, p.modo)
+        assertEquals(aDoceBandas(db), p.graficoDb)
+        assertTrue(p.bandas.isEmpty())
     }
 
     @Test

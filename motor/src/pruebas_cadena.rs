@@ -1882,7 +1882,7 @@ fn con_ecualizador(perfil: &str) -> (Arc<Sesion>, Arc<crate::ecualizador::Fuente
     (Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone()), fuente_eq)
 }
 
-const EQ_PLANO: &str = r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#;
+const EQ_PLANO: &str = r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0,0,0]}}"#;
 const EQ_CORTE: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":1,"ganancia_db":-6}]}}"#;
 
 #[test]
@@ -2133,7 +2133,7 @@ fn cambios_de_perfil_seguidos_con_senal_fuerte_no_saturan() {
     let perfiles = [
         r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}"#,
         r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#,
-        r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,3,0,0,0,0,0,3,6]}}"#,
+        r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,3,0,0,0,0,0,0,0,3,6]}}"#,
     ];
     fuente_eq.fijar(crate::ecualizador::leer_perfil(perfiles[0]).unwrap());
     let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));

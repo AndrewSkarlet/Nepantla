@@ -266,16 +266,11 @@ fn q_butterworth() -> f64 {
     std::f64::consts::FRAC_1_SQRT_2
 }
 
-/// Centros del modo gráfico según el número de bandas. El número sale de la longitud de
-/// `ganancias_db`, así que ofrecer 15 (2/3 de octava) o 31 (1/3 de octava) es agregar su
-/// tabla aquí; el resto del motor no cambia. v1: solo 10 (una octava).
-pub fn tabla_grafico(bandas: usize) -> Option<(Vec<f64>, f64)> {
-    match bandas {
-        // 31.25 Hz … 16 kHz, octavas exactas desde 1 kHz; Q de una octava = √2 / (2 − 1)
-        10 => Some(((0..10).map(|k| 1000.0 * 2f64.powi(k - 5)).collect(), std::f64::consts::SQRT_2)),
-        _ => None,
-    }
-}
+/// Las 12 bandas del modo gráfico (0.32.0; antes 10, de una octava). A la misma distancia, 0.83 de octava, y
+/// redondeadas: así dos vecinas se suman igual en toda la gama
+pub const CENTROS_GRAFICO: [f64; 12] = [25.0, 45.0, 80.0, 140.0, 250.0, 450.0, 800.0, 1_400.0, 2_500.0, 4_500.0, 8_000.0, 14_000.0];
+/// La Q de una banda tan ancha como esa distancia
+pub const Q_GRAFICO: f64 = 1.71;
 
 fn en_rango(nombre: &str, valor: f64, min: f64, max: f64) -> Result<f64, ErrorPerfil> {
     if valor.is_finite() && valor >= min && valor <= max {
@@ -304,10 +299,12 @@ pub fn leer_perfil(texto: &str) -> Result<Option<Perfil>, ErrorPerfil> {
     let bandas = match c.modo {
         Modo::Grafico => {
             let g = c.grafico.ok_or_else(|| ErrorPerfil::nuevo("FALTA_SECCION", "modo GRAFICO sin la sección «grafico»"))?;
-            let (centros, q) = tabla_grafico(g.ganancias_db.len()).ok_or_else(|| ErrorPerfil::nuevo("BANDAS_NO_ADMITIDAS",
-                format!("El gráfico tiene {} bandas; v1 admite 10", g.ganancias_db.len())))?;
-            centros.into_iter().zip(g.ganancias_db).map(|(f, db)| {
-                Ok(Banda { tipo: TipoFiltro::Pico, frecuencia_hz: f, q, pendiente: None,
+            if g.ganancias_db.len() != CENTROS_GRAFICO.len() {
+                return Err(ErrorPerfil::nuevo("BANDAS_NO_ADMITIDAS",
+                    format!("El gráfico tiene {} bandas; este motor usa {}", g.ganancias_db.len(), CENTROS_GRAFICO.len())));
+            }
+            CENTROS_GRAFICO.into_iter().zip(g.ganancias_db).map(|(f, db)| {
+                Ok(Banda { tipo: TipoFiltro::Pico, frecuencia_hz: f, q: Q_GRAFICO, pendiente: None,
                     ganancia_db: en_rango("ganancias_db", db, -GANANCIA_GRAFICO_DB, GANANCIA_GRAFICO_DB)? })
             }).collect::<Result<Vec<_>, _>>()?
         }
@@ -1631,15 +1628,22 @@ mod pruebas {
 
     // ---- Perfil ----
 
+    /// Todas arriba lo mismo: la curva queda pareja, sin que unas vecinas se sumen más que otras
     #[test]
-    fn perfil_grafico_de_10_bandas() {
-        let p = leer_perfil(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[1,0,0,0,0,0,0,0,0,-2]},"campo_futuro":"se ignora"}"#).unwrap().unwrap();
-        assert_eq!(p.bandas.len(), 10);
-        assert_eq!(p.bandas[0].frecuencia_hz, 31.25);
-        assert_eq!(p.bandas[5].frecuencia_hz, 1000.0);
-        assert_eq!(p.bandas[9].frecuencia_hz, 16_000.0);
-        assert_eq!(p.bandas[9].ganancia_db, -2.0);
-        assert!(p.bandas.iter().all(|b| b.tipo == TipoFiltro::Pico));
+    fn las_12_bandas_se_suman_parejo() {
+        let bandas: Vec<Banda> = CENTROS_GRAFICO.iter().map(|&f| Banda { tipo: TipoFiltro::Pico, frecuencia_hz: f, q: Q_GRAFICO, pendiente: None, ganancia_db: 6.0 }).collect();
+        for fs in [44_100.0, 48_000.0, 192_000.0] {
+            let pico = pico_db(&bandas, fs);
+            assert!((8.0..9.5).contains(&pico), "a {fs} Hz: {pico:.2} dB");
+        }
+    }
+
+    #[test]
+    fn perfil_grafico_de_12_bandas() {
+        let p = leer_perfil(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[1,0,0,0,0,0,0,0,0,0,0,-2]},"campo_futuro":"se ignora"}"#).unwrap().unwrap();
+        assert_eq!(p.bandas.iter().map(|b| b.frecuencia_hz).collect::<Vec<_>>(), CENTROS_GRAFICO);
+        assert_eq!((p.bandas[0].ganancia_db, p.bandas[11].ganancia_db), (1.0, -2.0));
+        assert!(p.bandas.iter().all(|b| b.tipo == TipoFiltro::Pico && b.q == Q_GRAFICO));
         assert_eq!(p.preamp, Preamp::Automatico);
         assert!(p.activo);
         assert!(!p.plano());
@@ -1673,8 +1677,8 @@ mod pruebas {
         assert_eq!(codigo(r#"{"version":2,"modo":"GRAFICO"}"#), "VERSION_DESCONOCIDA");
         assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO"}"#), "FALTA_SECCION");
         assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0]}}"#), "BANDAS_NO_ADMITIDAS");
-        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[13,0,0,0,0,0,0,0,0,0]}}"#), "FUERA_DE_RANGO");
-        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","preamp":{"modo":"MANUAL","db":20},"grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[13,0,0,0,0,0,0,0,0,0,0,0]}}"#), "FUERA_DE_RANGO");
+        assert_eq!(codigo(r#"{"version":1,"modo":"GRAFICO","preamp":{"modo":"MANUAL","db":20},"grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0,0,0]}}"#), "FUERA_DE_RANGO");
         assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":10,"q":1}]}}"#), "FUERA_DE_RANGO");
         assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":100,"q":11}]}}"#), "FUERA_DE_RANGO");
         assert_eq!(codigo(r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":100,"pendiente":0.5}]}}"#), "FUERA_DE_RANGO");
@@ -1855,12 +1859,12 @@ mod pruebas {
     #[test]
     fn resumen_para_la_app() {
         let fuente = FuentePerfil::nueva();
-        fuente.fijar(leer_perfil(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,6,0,0,0,0]}}"#).unwrap());
+        fuente.fijar(leer_perfil(r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,6,0,0,0,0]}}"#).unwrap());
         let eq = Ecualizador::nuevo(48_000, 2, fuente);
         let r = eq.resumen();
         assert_eq!(r["activo"], true);
         assert_eq!(r["modo"], "GRAFICO");
-        assert_eq!(r["bandas"], 10);
+        assert_eq!(r["bandas"], 12);
         assert!(r["preamp_db"].as_f64().unwrap() < -5.9);
     }
 
@@ -1868,7 +1872,7 @@ mod pruebas {
     #[test]
     #[ignore]
     fn costo_por_frame() {
-        for (fs, n) in [(48_000u32, 10usize), (192_000, 10), (48_000, 16)] {
+        for (fs, n) in [(48_000u32, 12usize), (192_000, 12), (48_000, 16)] {
             let bandas = (0..n).map(|k| banda(TipoFiltro::Pico, 30.0 * 2f64.powi(k as i32 % 10), 1.4, 3.0)).collect();
             let (mut eq, _) = con_perfil(fs, Some(perfil(bandas, Preamp::Automatico)));
             let datos = seno(1000.0, fs as f64, fs as usize * 10, 0.5);
@@ -1901,11 +1905,11 @@ mod pruebas {
     #[test]
     fn cambiar_entre_perfiles_nunca_deja_un_preamp_viejo() {
         let perfiles = [
-            r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#,
+            r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0,0,0]}}"#,
             r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}"#,
             r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#,
             r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PASO_ALTO","frecuencia_hz":200,"q":0.7071}]}}"#,
-            r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,0,0,0,0,0,0,0,0]}}"#,
+            r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,0,0,0,0,0,0,0,0,0,0]}}"#,
             "",
         ];
         // El preamp automático del de graves sí se calcula

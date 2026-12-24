@@ -69,7 +69,7 @@ se toca. Al abrir la pantalla, lo que ya estaba en el búfer (≤1 s) se vacía 
   "activo": true,
   "modo": "GRAFICO",
   "preamp": {"modo": "AUTOMATICO"},
-  "grafico": {"ganancias_db": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
+  "grafico": {"ganancias_db": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]},
   "parametrico": {"bandas": [
     {"tipo": "PICO", "frecuencia_hz": 1000, "q": 1.0, "ganancia_db": 3.0, "activa": true}
   ]}
@@ -82,7 +82,7 @@ se toca. Al abrir la pantalla, lo que ya estaba en el búfer (≤1 s) se vacía 
 | `activo` | `true` / `false` | Opcional (true). `false` = se salta |
 | `modo` | `GRAFICO` / `PARAMETRICO` | Solo suena la sección del modo; la otra se conserva (cambiar de modo no pierde ajustes) |
 | `preamp` | `{"modo": "AUTOMATICO"}` o `{"modo": "MANUAL", "db": x}` | Opcional (automático). Manual: −24 … +12 dB |
-| `grafico.ganancias_db` | 10 valores, −12 … +12 dB | El número de bandas sale de la longitud (v1: 10) |
+| `grafico.ganancias_db` | 12 valores, −12 … +12 dB | Otra cantidad es `BANDAS_NO_ADMITIDAS`. Los de 10 los convierte la app |
 | `parametrico.bandas` | hasta 16 | Ver la tabla de tipos |
 | `banda.tipo` | ver abajo | |
 | `banda.frecuencia_hz` | 20 … 20 000 | En tiempo de ejecución no pasa de 0.45 × la frecuencia de salida |
@@ -99,9 +99,10 @@ se toca. Al abrir la pantalla, lo que ya estaba en el búfer (≤1 s) se vacía 
 
 ### Modo gráfico
 
-10 bandas de pico, una octava, centros exactos `1000 · 2^k` Hz: 31.25, 62.5, 125, 250, 500, 1000, 2000,
-4000, 8000, 16 000; Q = √2 (una octava). Ofrecer 15 (2/3 de octava) o 31 (1/3 de octava) es agregar su
-tabla en `tabla_grafico`: el perfil, la validación y el procesamiento no cambian.
+12 bandas de pico (0.32.0): 25, 45, 80, 140, 250, 450, 800, 1400, 2500, 4500, 8000 y 14 000 Hz, con Q = 1.71. Están a la misma
+distancia (0.83 de octava), así que se suman parejo: todas a +6 dB dan un pico de unos 9 dB, casi como las 10 de antes (`las_12_bandas_se_suman_parejo`).
+
+Hasta la 0.31.0 eran 10, de una octava, de 31.25 Hz a 16 kHz. La app convierte esos perfiles al leerlos (`aDoceBandas`, `PerfilEq.kt`).
 
 ### Tipos del paramétrico y Equalizer APO / AutoEq
 
@@ -168,4 +169,4 @@ tienen equivalente directo aquí.
 
 `cargo test --lib ecualizador` (módulo) y `cargo test --lib pruebas_cadena::ecualizador` (cadena).
 Costo en la PC: `cargo test --release --lib -- --ignored costo --nocapture` (≈ 60 ns por frame estéreo
-con 10 bandas; en el teléfono hay que medirlo).
+con 12 bandas; en el teléfono hay que medirlo).
