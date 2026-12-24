@@ -96,17 +96,11 @@ impl InfoRemuestreo {
     }
 }
 
-/// 0.15.0 #5: precisión interna del remuestreador. libsoxr solo usa doble precisión en Muy alta
-/// (motor «cr64»); en Alta y menos calcula en float de 32 bits («cr32»). Rubato es f64.
+/// Precisión interna del remuestreador. Todos calculan en f64; si libsoxr dijera otra cosa, manda él
 pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
     match r {
-        Remuestreador::Soxr { calidad, .. } => match motor {
-            Some(m) if m.contains("cr64") => 64,
-            Some(m) if m.contains("cr32") => 32,
-            _ if *calidad == CalidadSoxr::MuyAlta => 64,
-            _ => 32,
-        },
-        Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => 64,
+        Remuestreador::Soxr { .. } if motor.is_some_and(|m| m.contains("cr32") || m.contains("vr32")) => 32,
+        Remuestreador::Soxr { .. } | Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => 64,
         Remuestreador::Ninguno => 0,
     }
 }

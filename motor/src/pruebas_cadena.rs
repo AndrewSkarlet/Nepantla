@@ -3190,12 +3190,11 @@ fn tabla_preparacion() {
 
 // ---------- La cadena real para la pestaña Audio (0.15.0 #5) ----------
 
-/// La foto ligera dice la precisión real: 64 bits con SoXR Muy alta y Rubato; con SoXR Alta el
-/// remuestreo es de 32 bits (libsoxr cr32). Y el formato pedido y el entregado
+/// La foto ligera dice la precisión real: 64 bits en todos los remuestreadores. Y el formato pedido y el entregado
 #[test]
 fn la_cadena_dice_la_precision_y_el_formato_reales() {
     let a = wav(44_100, 8_820, 5, None);
-    for (r, bits) in [(SOXR, 64), (SOXR_ALTA, 32), (RUBATO_FFT, 64), (RUBATO_SINC, 64)] {
+    for (r, bits) in [(SOXR, 64), (SOXR_ALTA, 64), (RUBATO_FFT, 64), (RUBATO_SINC, 64)] {
         let s = Sesion::nueva(Backend::AAudio, r);
         s.fijar_plan(Some(plan_flotante()));
         let (_reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
@@ -3233,10 +3232,9 @@ fn la_cadena_dice_la_precision_y_el_formato_reales() {
 fn bits_de_cada_remuestreador() {
     use crate::sesion::bits_de_remuestreo as b;
     assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr64)")), 64);
-    assert_eq!(b(&SOXR_ALTA, Some("libsoxr 0.1.3 (cr32)")), 32);
-    // Lo que diga libsoxr manda sobre la calidad pedida
+    // Lo que diga libsoxr manda
     assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr32)")), 32);
-    assert_eq!(b(&SOXR_ALTA, None), 32);
+    assert_eq!(b(&SOXR_ALTA, None), 64);
     assert_eq!(b(&RUBATO_FFT, None), 64);
     assert_eq!(b(&RUBATO_SINC, None), 64);
 }
@@ -3330,7 +3328,7 @@ fn soxr_de_calidad_baja_se_respeta() {
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), media, 44_100, 48_000), "media");
-    assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 32);
+    assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 64);
 }
 
 // ---------- Ecualizador por pista: API (0.16.0 #4B) ----------
