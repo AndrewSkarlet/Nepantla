@@ -6,14 +6,14 @@ Al **23 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 - Los formatos nuevos están programados y sus pruebas pasan, menos DST y WMA.
 - **`main` ya va en la 0.30.0** (23 dic), con la interfaz nueva y las hojas `.cue`. Al juntar esta rama hay que darle otro número de versión.
-- **Esta noche la PC prueba esta rama** ([qué probar](#prueba-de-esta-noche-en-la-pc)). Hasta entonces, ninguno se ha oído en un teléfono.
+- **Probado en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Falta que Andrew diga cómo suenan.
 - Andrew pasó archivos reales y pidió trabajar con ellos (24 dic): [resultados](#con-archivos-reales-en-el-servidor-24-dic-2026). También aprobó **DTS** y el lector de la **ISO de SACD**, que ya están. DST espera la norma.
 
 ## Ramas y commits
 
 | Repositorio | Rama | Qué es |
 |---|---|---|
-| Nepantla | `motor/0.29.0` | Este trabajo. Sale de `d651371`. Último commit de código: `2355a1f` |
+| Nepantla | `motor/0.29.0` | Este trabajo. Sale de `d651371`. Último commit de código: `b855d04` |
 | Nepantla | `main` | `62ca6c6` (0.30.0): commits que esta rama **no tiene** (interfaz, limpieza del motor, `.cue`…) |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su `main` solo tiene la licencia |
 
@@ -90,12 +90,12 @@ Así compilaba con el DTS (`bd90466`), y pasaba la suite del motor: 536 pasan, 0
 - Créditos en Acerca de, y resumen para Symphonia en [Observaciones-Symphonia.md](Observaciones-Symphonia.md), **sin enviar**.
 - Una etiqueta ID3 pegada delante de un MKA, WebM o MP4 ya no impide que suene. Salió al probar un WebM real.
 
-**Pruebas:** motor, 530 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
+**Pruebas:** motor, 531 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
 
 ## Falta
 
 **Para probar o cerrar 0.29.0**
-1. Oír los formatos en un teléfono. **HE-AAC es el primero**: solo se probó con un decodificador simulado.
+1. Que Andrew oiga los formatos en el teléfono: ya se probó que abren, que suenan sin cortes y que saltan.
 2. Los textos de las licencias: «Ver licencias» en Acerca de dice «Próximamente». BSD y Apache piden que acompañen a la app: hay que ponerlos
    antes de repartirla. Están en `LICENSES/` de Nepantla-Codecs.
 3. Las novedades de Motor 0.29.0 en Acerca de.
@@ -113,6 +113,29 @@ SACD, que usaría lo mismo.
 
 Lo que falta dentro de la librería, lo que falló y las propuestas están en el `CLAUDE.md` de Nepantla-Codecs.
 
+### En un teléfono (24 dic 2026)
+
+Motorola Edge 60 Fusion, Android 17. El motor de `f941a2e` compilado como programa suelto y corrido con `adb`, con la salida de audio de verdad. Los números dicen que no
+falla ni se corta; **cómo suena lo tiene que decir alguien**.
+
+| Formato | Decodifica (veces el tiempo real) | Suena 6 s, con un salto en medio |
+|---|---|---|
+| HE-AAC v1 y v2, con el decodificador de Android | 34 a 98 | Sin cortes |
+| DTS y DTS en MKA | 65 a 91 | Sin probar: solo decodificado |
+| DTS-HD Master Audio 7.1 | 40 | Sin cortes |
+| AC-3 (un archivo de Andrew, 7 min) y E-AC-3 7.1 | 110 y 64 | Sin cortes |
+| AMR | 830 | Sin cortes |
+| Musepack 7 y 8 | 208 y 230 | El 8, sin cortes |
+| Speex | 280 | Sin probar: solo decodificado |
+| DFF DSD128 | 25 | Sin probar: solo decodificado |
+| AMR-WB dentro de un 3GP | No abre: «El archivo no tiene pista de audio» | |
+| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso | |
+
+Salió un fallo, ya arreglado: en un DTS-HD 7.1 con altavoces «anchos» (y en un E-AC-3 con «anchos» o «directos»), esos dos canales se perdían en la mezcla a estéreo.
+
+Una ISO, un DFF o cualquier otro archivo que Android no indexa solo sale en la biblioteca si está en una **carpeta elegida** en la app. Android no deja elegir Descargas
+entera: hay que ponerlo en Música, por ejemplo.
+
 ### Con archivos reales, en el servidor (24 dic 2026)
 
 Se abren con el motor y se comparan con FFmpeg, muestra por muestra. **No dice cómo suenan en un teléfono.**
@@ -127,7 +150,7 @@ Se abren con el motor y se comparan con FFmpeg, muestra por muestra. **No dice c
 | ISO de SACD | 2 | La de Andrew (DST): título, artista, año, 12 pistas y 62:39, y el aviso. La de FFmpeg: suena igual, muestra por muestra, que un DFF con sus datos |
 | DTS y DTS-HD (de la colección de FFmpeg) | 22 | Todas sus tramas suenan. El núcleo, a unos 135 dB bajo el máximo. Los saltos, bien. En MKA, igual que sueltos |
 
-Faltan archivos reales de HE-AAC, AMR, Speex, Musepack 8, E-AC-3 y DST, y DTS de un disco propio.
+Faltan archivos propios de HE-AAC, AMR, Speex, Musepack 8, E-AC-3 y DST, y DTS de un disco propio.
 
 ### ISO de SACD: lo que se sabe
 
@@ -170,7 +193,7 @@ git fetch origin
 git switch motor/0.29.0
 git pull --ff-only
 
-# Motor: deben pasar 530, con 7 ignoradas
+# Motor: deben pasar 531, con 7 ignoradas
 cd motor
 $env:CARGO_PROFILE_TEST_OPT_LEVEL=1
 cargo test --lib
