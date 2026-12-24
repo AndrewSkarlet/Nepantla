@@ -70,18 +70,19 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     let mut m = Metadatos::default();
     // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack/Musepack, ID3 de DSF/DFF/WAV)
     // (las de un WAV con ADPCM son las de cualquier WAV)
-    let tipo = crate::propios::detectar(&mut *fuente).filter(|t| *t != Tipo::Adpcm);
+    let tipo = crate::propios::detectar_con(&mut *fuente, &ext).filter(|t| *t != Tipo::Adpcm);
     let firma = firma(&mut *fuente);
     let crudas = match tipo {
+        // Un WAV, también si lleva DTS
+        None | Some(Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
         Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
         Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).map(|e| de_vorbis(&e)),
-        Some(Tipo::Ac3 | Tipo::Amr) => None, // no llevan
+        Some(Tipo::Ac3 | Tipo::Dts | Tipo::Amr) => None, // no llevan
         Some(Tipo::Adpcm) => None,
         #[cfg(test)]
         Some(Tipo::Lenta) => None,
-        None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
         None => None,
     };
     if let Some(c) = crudas {
@@ -107,8 +108,6 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
                 });
             }
         }
-        // Un DTS le parece un MP3: sus datos serían inventados
-        None if crate::decodificador::sin_decodificador_por_firma(&mut *fuente, &ext).is_some() => {}
         None => m.completar(de_symphonia(fuente, &ext)),
     }
     if let Some(d) = delante {

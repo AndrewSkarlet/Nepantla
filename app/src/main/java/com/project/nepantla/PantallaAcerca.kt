@@ -63,7 +63,7 @@ val CREDITOS_INTERFAZ = listOf(
 val CREDITOS_MOTOR = listOf(
     Credito("Rust", "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
     Credito("Symphonia", "MPL 2.0", "FLAC, MP3, AAC, ALAC, Vorbis, PCM y sus archivos"),
-    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores y lectores propios: AC-3, E-AC-3, Matroska y más"),
+    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores y lectores propios: AC-3, E-AC-3, DTS, Matroska y más"),
     Credito("libmpcdec", "BSD", "Musepack, pasado a Rust en Nepantla Codecs"),
     Credito("libspeex", "BSD", "Speex, pasado a Rust en Nepantla Codecs"),
     Credito("opencore-amr", "Apache 2.0", "AMR, pasado a Rust en Nepantla Codecs"),

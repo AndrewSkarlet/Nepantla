@@ -84,6 +84,8 @@ pub enum Tipo {
     Dff,
     /// AC-3 y E-AC-3 (Nepantla Codecs, como los que siguen)
     Ac3,
+    /// DTS y DTS-HD, sueltos o en un WAV
+    Dts,
     Musepack,
     Speex,
     /// AMR y AMR-WB
@@ -95,7 +97,7 @@ pub enum Tipo {
     Lenta,
 }
 
-/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «MPCK» o «MP+», «#!AMR», «DSD », «FRM8»…«DSD »; en AC-3, la cabecera de una trama, y en Speex, la primera página del Ogg
+/// Por la firma del archivo (no por la extensión): «MAC », «wvpk», «MPCK» o «MP+», «#!AMR», «DSD », «FRM8»…«DSD »; en AC-3 y DTS, la cabecera de una trama, y en Speex, la primera página del Ogg
 pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     let mut cabecera = [0u8; 64];
     let inicio = fuente.stream_position().ok()?;
@@ -121,10 +123,11 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
     if c.starts_with(b"NEPANTLA_LENTA") {
         return Some(Tipo::Lenta);
     }
-    if c.starts_with(b"RIFF") && c.get(8..12) == Some(b"WAVE") {
-        let es = crate::codecs::es_adpcm(fuente);
+    let es_wav = (c.starts_with(b"RIFF") || c.starts_with(b"RF64")) && c.get(8..12) == Some(b"WAVE");
+    if es_wav || !c.is_empty() && c.iter().all(|x| *x == 0) {
+        let tipo = if es_wav && crate::codecs::es_adpcm(fuente) { Some(Tipo::Adpcm) } else { crate::codecs::hay_dts(fuente).then_some(Tipo::Dts) };
         let _ = fuente.seek(SeekFrom::Start(inicio));
-        return es.then_some(Tipo::Adpcm);
+        return tipo;
     }
     match c {
         [b'M', b'A', b'C', b' ', ..] => Some(Tipo::Ape),
@@ -135,8 +138,22 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
         [b'F', b'R', b'M', b'8', _, _, _, _, _, _, _, _, b'D', b'S', b'D', b' ', ..] => Some(Tipo::Dff),
         c if crate::codecs::es_speex(c) => Some(Tipo::Speex),
         c if crate::codecs::es_ac3(c) => Some(Tipo::Ac3),
+        c if crate::codecs::es_dts(c) => Some(Tipo::Dts),
         _ => None,
     }
+}
+
+/// Como `detectar`, con la extensión para lo que la firma no dice: un `.dts` puede empezar a media trama, y Symphonia encuentra
+/// en él tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada)
+pub fn detectar_con(fuente: &mut dyn MediaSource, extension: &str) -> Option<Tipo> {
+    detectar(fuente).or_else(|| {
+        let es_ext = ["dts", "dtshd", "dtsma"].iter().any(|e| extension.eq_ignore_ascii_case(e));
+        let mut firma = [0u8; 4];
+        let inicio = fuente.stream_position().ok()?;
+        leer_lo_que_haya(fuente, &mut firma);
+        let _ = fuente.seek(SeekFrom::Start(inicio));
+        (es_ext && &firma != b"RIFF").then_some(Tipo::Dts)
+    })
 }
 
 fn leer_lo_que_haya(r: &mut dyn MediaSource, b: &mut [u8]) -> usize {
@@ -160,7 +177,7 @@ pub fn abrir_con(tipo: Tipo, fuente: Box<dyn MediaSource>, dsd: crate::dsd::Opci
         Tipo::Ape => Ape::abrir(fuente),
         Tipo::WavPack => WavPack::abrir(fuente, dsd),
         Tipo::Dsf | Tipo::Dff => crate::dsd::abrir_con(tipo, fuente, dsd),
-        Tipo::Ac3 | Tipo::Musepack | Tipo::Speex | Tipo::Amr | Tipo::Adpcm => crate::codecs::abrir(tipo, fuente),
+        Tipo::Ac3 | Tipo::Dts | Tipo::Musepack | Tipo::Speex | Tipo::Amr | Tipo::Adpcm => crate::codecs::abrir(tipo, fuente),
         #[cfg(test)]
         Tipo::Lenta => pruebas::Lenta::abrir(fuente),
     }

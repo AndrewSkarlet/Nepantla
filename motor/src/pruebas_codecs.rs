@@ -109,6 +109,97 @@ fn ac3_en_la_biblioteca() {
     }
 }
 
+// ---------- DTS ----------
+
+/// Las palabras de 16 bits al revés, como van en un CD y en un WAV
+fn al_reves(b: &[u8]) -> Vec<u8> {
+    b.chunks_exact(2).flat_map(|p| [p[1], p[0]]).collect()
+}
+
+fn wav(datos: &[u8]) -> Vec<u8> {
+    let mut v = b"RIFF".to_vec();
+    v.extend((datos.len() as u32 + 36).to_le_bytes());
+    v.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0\x44\xac\0\0\x10\xb1\x02\0\x04\0\x10\0data");
+    v.extend((datos.len() as u32).to_le_bytes());
+    v.extend(datos);
+    v
+}
+
+/// Suelto se abría como MP3 (no sonaba y terminaba como si nada), y dentro de un WAV, como PCM: sonaba a ruido
+#[test]
+fn dts_suena_igual_de_todas_las_formas_en_que_se_guarda() {
+    let dts = bytes_de("dts.dts");
+    let (esperado, canales, a) = todo("dts.dts");
+    assert_eq!((posiciones(&a), a.info.frecuencia, a.info.codec.as_deref()), ((Some(2), Some("FL FR")), Some(44_100), Some("dts")));
+    assert_eq!((a.info.bits, a.info.formato_muestra.as_deref(), a.info.duracion_frames), (None, None, Some(esperado.len() as u64 / 2)));
+    assert!(decodificador::codec_con_perdida("dts") && a.info.decodificador.starts_with("Nepantla Codecs"));
+    for canal in 0..2 {
+        assert!(tono(&esperado, canales, canal, 44_100).1 > 0.02);
+    }
+    let con_ceros = |b: Vec<u8>| [vec![0u8; 100_000], b].concat();
+    let media_trama = [&dts[300..700], &dts].concat();
+    let hd = [&b"DTSHDHDR\0\0\0\0\0\0\0\x04abcdSTRMDATA"[..], &(dts.len() as u64).to_be_bytes(), &dts].concat();
+    let casos = [(dts.clone(), ""), (al_reves(&dts), "dts"), (al_reves(&dts), ""), (con_ceros(dts.clone()), "dts"), (con_ceros(dts.clone()), ""),
+        (media_trama, "dts"), (hd, ""), (wav(&al_reves(&dts)), "wav"), (wav(&con_ceros(al_reves(&dts))), "wav"), (wav(&dts), "dts")];
+    for (i, (bytes, ext)) in casos.into_iter().enumerate() {
+        let m = crate::metadatos::leer(lector(bytes.clone()), ext);
+        let c = correr(&mut abrir_bytes(bytes, ext), SIN_BUSQUEDA);
+        assert_eq!((c.canales, c.salida.len(), c.fin), (canales, esperado.len(), FinDecodificacion::FinNormal), "caso {i}");
+        assert!(c.salida == esperado, "caso {i}");
+        assert_eq!((m.codec.as_deref(), m.duracion_ms, m.frecuencia, m.canales, m.bits), (Some("dts"), a.info.duracion_ms, Some(44_100), Some(2), None), "caso {i}");
+    }
+}
+
+/// En un Matroska van las mismas tramas
+#[test]
+fn dts_suena_igual_en_un_matroska_y_busca_en_su_sitio() {
+    let (suelto, canales, _) = todo("cinco1.dts");
+    let (mka, _, a) = todo("cinco1.mka");
+    assert_eq!((posiciones(&a), a.info.codec.as_deref()), ((Some(6), Some("FL FR FC LFE SL SR")), Some("dts")));
+    for (canal, hz) in [300.0, 500.0, 700.0, 50.0, 1100.0, 1500.0].into_iter().enumerate() {
+        let (medido, rms) = tono(&suelto, canales, canal, 48_000);
+        // El codificador de ffmpeg baja los graves a menos de la mitad: su decodificador da ese mismo nivel
+        let nivel = if canal == 3 { 0.032 } else { 0.1 / 2f64.sqrt() };
+        assert!((medido - hz).abs() < 3.0 && (rms - nivel).abs() < 0.002, "canal {canal}: {medido:.1} Hz, {rms:.4}");
+    }
+    assert_eq!((mka.len(), a.info.duracion_ms.map(|ms| ms / 10)), (suelto.len(), Some(suelto.len() as u64 / canales as u64 / 480)));
+    assert!(mka == suelto);
+    busca_en_su_sitio("cinco1.dts", 1e-5);
+    // Matroska redondea al ms dónde empieza cada trama
+    for ms in (0..1_990).step_by(131) {
+        let c = correr(&mut abrir("cinco1.mka"), ms);
+        let desde = suelto.len() - c.salida.len();
+        assert!((desde / canales).abs_diff(ms as usize * 48) <= 48 && desde % canales == 0, "a {ms} ms: {desde}");
+        let lejos = c.salida.iter().zip(&suelto[desde..]).fold(0f64, |m, (a, b)| m.max((a - b).abs()));
+        assert!(lejos <= 1e-5, "a {ms} ms: {lejos} de diferencia");
+    }
+}
+
+#[test]
+fn dts_danado_sigue_en_su_sitio() {
+    let bueno = bytes_de("cinco1.dts");
+    let (sano, canales, a) = todo("cinco1.dts");
+    let trama = bueno.len() / (a.info.duracion_frames.unwrap() as usize / 512);
+    let mut malo = bueno.clone();
+    malo[100 * trama..103 * trama].fill(0x55);
+    let c = correr(&mut abrir_bytes(malo, "dts"), SIN_BUSQUEDA);
+    assert_eq!((c.salida.len(), c.fin), (sano.len(), FinDecodificacion::FinNormal));
+    assert!(c.salida[..100 * 512 * canales] == sano[..100 * 512 * canales] && c.salida[105 * 512 * canales..] == sano[105 * 512 * canales..]);
+    assert!(c.salida[101 * 512 * canales..102 * 512 * canales].iter().all(|x| *x == 0.0));
+
+    // Lo que no es DTS se dice, y un WAV normal sigue siendo PCM
+    let e = decodificador::abrir(lector(vec![0x55; 5_000]), "dts").err().unwrap();
+    assert_eq!(e.codigo, "ARCHIVO_CORRUPTO");
+    for nombre in ["fuente16.wav", "adpcm_ima.wav"] {
+        assert_ne!(crate::propios::detectar(&mut *lector(bytes_de(nombre))), Some(crate::propios::Tipo::Dts));
+    }
+    let silencio = abrir_bytes(wav(&[0; 400_000]), "wav");
+    assert_eq!(silencio.info.codec.as_deref(), Some("pcm_s16le"));
+    for extension in ["dts", "dtshd"] {
+        assert!(decodificador::EXTENSIONES_SOPORTADAS.iter().any(|(e, _)| *e == extension));
+    }
+}
+
 // ---------- Musepack ----------
 
 #[test]

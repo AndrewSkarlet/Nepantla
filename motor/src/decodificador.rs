@@ -320,11 +320,8 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
     let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
     // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
-    if let Some(tipo) = crate::propios::detectar(&mut *fuente) {
+    if let Some(tipo) = crate::propios::detectar_con(&mut *fuente, extension) {
         return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
-    }
-    if let Some(nombre) = sin_decodificador_por_firma(&mut *fuente, extension) {
-        return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: {nombre}")));
     }
     let sin_final = ogg_sin_final(&mut *fuente);
     let fuente = flac_sin_etiquetas_al_final(fuente)
@@ -353,11 +350,11 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         .and_then(|c| c.audio())
         .ok_or_else(|| ErrorMotor::fatal("SIN_PISTA_DE_AUDIO", "La pista no tiene parámetros de audio"))?
         .clone();
-    // AC-3 y E-AC-3: los canales están en cada paquete, y el contenedor no los dice bien
-    let paquete_ac3 = matches!(p.codec, CODEC_ID_AC3 | CODEC_ID_EAC3).then(|| primer_paquete(&mut formato, elegida.id)).flatten();
-    let p = paquete_ac3.as_ref().map_or(p.clone(), |x| crate::codecs::completar(&p, &x.data));
+    // AC-3, E-AC-3 y DTS: los canales están en cada paquete, y el contenedor no los dice bien
+    let paquete_visto = crate::codecs::es_de_paquetes(p.codec).then(|| primer_paquete(&mut formato, elegida.id)).flatten();
+    let (p, nombre_codec) = paquete_visto.as_ref().map_or((p.clone(), None), |x| crate::codecs::completar(&p, &x.data));
     let registro_codecs = codecs();
-    let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| d.codec.info.short_name.to_string());
+    let codec = registro_codecs.get_audio_decoder(p.codec).map(|d| nombre_codec.unwrap_or(d.codec.info.short_name).to_string());
     let decodificador = match registro_codecs.get_audio_decoder(p.codec) {
         // Symphonia no trae decodificador para este códec (p. ej. Opus en 0.6.1)
         None => {
@@ -412,7 +409,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         None
     };
     let empieza_en = primero.as_ref().map_or(0, |p| p.pts.get().max(0) as u64);
-    let primero = primero.or(paquete_ac3);
+    let primero = primero.or(paquete_visto);
     // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
     let duracion_frames = elegida.num_frames.map(|n| n.saturating_sub(empieza_en)).filter(|n| *n > 0);
     let biblioteca = biblioteca_de(codec.as_deref());
@@ -487,11 +484,12 @@ fn primer_paquete(formato: &mut Box<dyn FormatReader + 'static>, pista: u32) -> 
 pub const EXTENSIONES_SOPORTADAS: &[(&str, &str)] = &[
     ("flac", "FLAC"), ("mp3", "MP3"), ("mp2", "MP2"), ("mp1", "MP1"),
     ("m4a", "AAC / ALAC en MP4 (HE-AAC, con Android)"), ("mp4", "AAC / ALAC en MP4 (HE-AAC, con Android)"), ("m4b", "AAC en MP4"), ("aac", "AAC (ADTS)"),
-    ("wav", "WAV (PCM / float / ADPCM)"), ("wave", "WAV"), ("aif", "AIFF"), ("aiff", "AIFF"), ("aifc", "AIFF-C"), ("caf", "CAF"),
+    ("wav", "WAV (PCM / float / ADPCM / DTS)"), ("wave", "WAV"), ("aif", "AIFF"), ("aiff", "AIFF"), ("aifc", "AIFF-C"), ("caf", "CAF"),
     ("ogg", "Ogg Vorbis / Opus / FLAC"), ("oga", "Ogg Vorbis / Opus / FLAC"), ("opus", "Opus (libopus)"),
-    ("mka", "Matroska (FLAC, Vorbis, Opus, AAC, AC-3…)"), ("webm", "WebM (Vorbis / Opus)"),
+    ("mka", "Matroska (FLAC, Vorbis, Opus, AAC, AC-3, DTS…)"), ("webm", "WebM (Vorbis / Opus)"),
     ("ape", "Monkey's Audio (ape-decoder)"), ("wv", "WavPack, también con DSD (libwavpack)"),
     ("ac3", "AC-3 (Nepantla Codecs)"), ("eac3", "E-AC-3 (Nepantla Codecs)"), ("ec3", "E-AC-3 (Nepantla Codecs)"),
+    ("dts", "DTS (Nepantla Codecs)"), ("dtshd", "DTS-HD (Nepantla Codecs)"),
     ("mpc", "Musepack (Nepantla Codecs)"), ("spx", "Speex (Nepantla Codecs)"),
     ("amr", "AMR (Nepantla Codecs)"), ("awb", "AMR-WB (Nepantla Codecs)"),
     ("dsf", "DSD (DSF) → PCM en Core"), ("dff", "DSD (DSDIFF, sin DST) → PCM en Core"),
@@ -502,14 +500,14 @@ pub fn formatos_soportados() -> serde_json::Value {
         .map(|(e, d)| serde_json::json!({"extension": e, "descripcion": d})).collect())
 }
 
-/// Códecs de Symphonia, más Opus con libopus (bloque 5a) y AC-3 con Nepantla Codecs
+/// Códecs de Symphonia, más Opus con libopus (bloque 5a), y AC-3 y DTS con Nepantla Codecs
 pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
     static REGISTRO: std::sync::OnceLock<symphonia::core::codecs::registry::CodecRegistry> = std::sync::OnceLock::new();
     REGISTRO.get_or_init(|| {
         let mut r = symphonia::core::codecs::registry::CodecRegistry::new();
         symphonia::default::register_enabled_codecs(&mut r);
         r.register_audio_decoder::<symphonia_adapter_libopus::OpusDecoder>();
-        r.register_audio_decoder::<crate::codecs::Ac3>();
+        r.register_audio_decoder::<crate::codecs::Paquetes>();
         r
     })
 }
@@ -518,7 +516,7 @@ pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
 fn biblioteca_de(codec: Option<&str>) -> String {
     match codec {
         Some(c) if c.eq_ignore_ascii_case("opus") || c.contains("libopus") => "libopus (adaptador de Symphonia)".into(),
-        Some("ac3" | "eac3") => crate::codecs::BIBLIOTECA.into(),
+        Some("ac3" | "eac3" | "dts" | "dts-hd") => crate::codecs::BIBLIOTECA.into(),
         _ => format!("Symphonia {VERSION_SYMPHONIA}"),
     }
 }
@@ -601,29 +599,6 @@ fn etiquetas_de(formato: &mut Box<dyn FormatReader + 'static>) -> Vec<symphonia:
 /// Comienzo de los mensajes de formatos que Core aún no lee (los cubrirá FFmpeg). La app muestra
 /// la línea que empieza así
 pub const AUN_NO_COMPATIBLE: &str = "Formato aún no compatible";
-
-/// Hasta dónde se busca la primera trama de un archivo «.dts» (algunos llevan ceros o media trama delante)
-const PRINCIPIO_DTS: usize = 64 * 1024;
-
-/// Formatos que se reconocen por su firma y Core aún no lee. Hay que mirarlos antes que Symphonia: en un DTS
-/// encuentra tramas de MP3 donde no las hay (se abría, no sonaba y terminaba como si nada). Vuelve al inicio.
-pub(crate) fn sin_decodificador_por_firma(f: &mut dyn MediaSource, extension: &str) -> Option<&'static str> {
-    let es_ext_dts = ["dts", "dtshd", "dtsma"].iter().any(|e| extension.eq_ignore_ascii_case(e));
-    let mut b = Vec::new();
-    let _ = f.seek(SeekFrom::Start(0));
-    let _ = f.take(if es_ext_dts { PRINCIPIO_DTS as u64 } else { 64 }).read_to_end(&mut b);
-    let _ = f.seek(SeekFrom::Start(0));
-    (es_dts(&b) || es_ext_dts && (0..b.len()).any(|i| es_dts(&b[i..]))).then_some("DTS")
-}
-
-/// Una trama del núcleo de DTS (de 16 o de 14 bits por palabra, en los dos órdenes de bytes), una extensión
-/// suelta (DTS-HD sin núcleo) o un archivo DTS-HD
-fn es_dts(b: &[u8]) -> bool {
-    b.starts_with(&[0x7f, 0xfe, 0x80, 0x01]) || b.starts_with(&[0xfe, 0x7f, 0x01, 0x80])
-        || b.starts_with(&[0x1f, 0xff, 0xe8, 0x00]) && b.get(4) == Some(&0x07) && b.get(5).is_some_and(|x| x >> 4 == 0xf)
-        || b.starts_with(&[0xff, 0x1f, 0x00, 0xe8]) && b.get(5) == Some(&0x07) && b.get(4).is_some_and(|x| x >> 4 == 0xf)
-        || b.starts_with(&[0x64, 0x58, 0x20, 0x25]) || b.starts_with(b"DTSHDHDR")
-}
 
 /// Paquetes de una pista AAC que se miran al abrir buscando SBR (casi todas las tramas de HE-AAC lo traen)
 const PAQUETES_REVISION_AAC: usize = 16;
@@ -754,7 +729,6 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
     match id {
         CODEC_ID_OPUS => "Opus".into(),
         CODEC_ID_TRUEHD => "Dolby TrueHD".into(),
-        CODEC_ID_DCA => "DTS".into(),
         CODEC_ID_WMA => "WMA".into(),
         CODEC_ID_AAC => "AAC (variante)".into(),
         otro => format!("el códec {otro:?}"),
@@ -783,9 +757,10 @@ pub fn bits_por_nombre_pcm(nombre: &str) -> Option<u32> {
     resto[1..].chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().ok()
 }
 
-/// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen
+/// Códecs con pérdida: entregan float de 32 bits y los bits que declare el contenedor no valen. DTS-HD no pierde, pero también
+/// entrega float, y al buscar necesita lo anterior, por su núcleo
 pub fn codec_con_perdida(codec: &str) -> bool {
-    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "Musepack" | "Speex" | "AMR" | "AMR-WB")
+    matches!(codec, "mp1" | "mp2" | "mp3" | "aac" | "vorbis" | "opus" | "ac3" | "eac3" | "dts" | "dts-hd" | "Musepack" | "Speex" | "AMR" | "AMR-WB")
 }
 
 /// Entero con signo donde caben `bits` (FLAC y ALAC)

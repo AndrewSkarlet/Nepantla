@@ -4,9 +4,9 @@
 //! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
 //! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
 
-use nepantla_codecs::{ac3, adpcm, amr, musepack, speex, Channels as Canales, Error};
+use nepantla_codecs::{ac3, adpcm, amr, dts, musepack, speex, Channels as Canales, Error};
 use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
-use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_EAC3};
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_DCA, CODEC_ID_EAC3};
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
 use symphonia::core::codecs::registry::{RegisterableAudioDecoder, SupportedAudioCodec};
 use symphonia::core::codecs::CodecInfo;
@@ -39,7 +39,7 @@ macro_rules! lectores {
         fn posicion(&self) -> u64 { self.position() }
     })* };
 }
-lectores!(ac3::Reader<Fuente>, adpcm::Reader<Fuente>, amr::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
+lectores!(ac3::Reader<Fuente>, adpcm::Reader<Fuente>, amr::Reader<Fuente>, dts::Reader<Fuente>, musepack::Reader<Fuente>, speex::Reader<Fuente>);
 
 struct Archivo<L> {
     lector: L,
@@ -107,6 +107,12 @@ pub fn abrir(tipo: Tipo, fuente: Fuente) -> Result<(Box<dyn FuentePropia>, Descr
             let codec = nombre_dolby(l.header().format);
             let (frecuencia, canales, frames) = (l.header().sample_rate, l.channels(), l.frames());
             listo(archivo(l, "AC-3", codec, frecuencia, canales, Some(frames), None))
+        }
+        Tipo::Dts => {
+            let l = dts::Reader::with_options(fuente, OPCIONES_DTS).map_err(|e| error("DTS", e))?;
+            let (contenedor, codec) = (if l.is_wav() { "WAV" } else { "DTS" }, nombre_dts(l.is_lossless()));
+            let (frecuencia, canales, frames) = (l.sample_rate(), l.channels(), l.frames());
+            listo(archivo(l, contenedor, codec, frecuencia, canales, Some(frames), None))
         }
         Tipo::Musepack => {
             let l = musepack::Reader::open(fuente).map_err(|e| error("Musepack", e))?;
@@ -227,15 +233,48 @@ pub fn es_ac3(principio: &[u8]) -> bool {
     ac3::FrameHeader::parse(principio).is_ok()
 }
 
-/// Lo que un paquete de AC-3 dice de sí mismo: el contenedor no da las posiciones de los canales, y con E-AC-3 puede
-/// quedarse corto (cuenta los del núcleo)
-pub fn completar(p: &AudioCodecParameters, paquete: &[u8]) -> AudioCodecParameters {
+// ---------- DTS ----------
+
+/// Como en AC-3, sin la compresión de rango
+const OPCIONES_DTS: dts::Options = dts::Options { dynamic_range_control: 0.0 };
+
+/// Con la parte sin pérdida de DTS-HD Master Audio, o solo el núcleo
+fn nombre_dts(sin_perdida: bool) -> &'static str {
+    if sin_perdida { "dts-hd" } else { "dts" }
+}
+
+/// El principio de un `.dts` o un `.dtshd`
+pub fn es_dts(principio: &[u8]) -> bool {
+    dts::Packing::detect(principio).is_some() || principio.starts_with(b"DTSHDHDR")
+}
+
+/// DTS donde irían las muestras de un WAV, como sale de un CD: leído como PCM es ruido. También si algo empieza en silencio
+pub fn hay_dts(fuente: &mut dyn MediaSource) -> bool {
+    dts::is_dts(fuente)
+}
+
+// ---------- Paquetes de un Matroska o un MP4 ----------
+
+/// Los que llegan en paquetes
+pub fn es_de_paquetes(codec: AudioCodecId) -> bool {
+    matches!(codec, CODEC_ID_AC3 | CODEC_ID_EAC3 | CODEC_ID_DCA)
+}
+
+/// Lo que un paquete dice de sí mismo, y el nombre del códec si el contenedor no lo distingue. El contenedor no da las
+/// posiciones de los canales, y puede quedarse corto: cuenta los del núcleo
+pub fn completar(p: &AudioCodecParameters, paquete: &[u8]) -> (AudioCodecParameters, Option<&'static str>) {
+    let datos = std::io::Cursor::new(paquete);
+    let (frecuencia, canales, nombre) = if p.codec == CODEC_ID_DCA {
+        let Ok(l) = dts::Reader::open(datos) else { return (p.clone(), None) };
+        (l.sample_rate(), l.channels(), Some(nombre_dts(l.is_lossless())))
+    } else {
+        let Ok(l) = ac3::Reader::open(datos) else { return (p.clone(), None) };
+        (l.header().sample_rate, l.channels(), None)
+    };
     let mut p = p.clone();
-    if let Ok(l) = ac3::Reader::open(std::io::Cursor::new(paquete)) {
-        p.sample_rate = Some(l.header().sample_rate);
-        p.channels = Some(posiciones(l.channels()));
-    }
-    p
+    p.sample_rate = Some(frecuencia);
+    p.channels = Some(posiciones(canales));
+    (p, nombre)
 }
 
 /// Los bits de las posiciones son los mismos
@@ -243,18 +282,24 @@ fn posiciones(c: Canales) -> Channels {
     Position::from_bits(c.bits() as u64).map_or(Channels::Discrete(c.count() as u16), Channels::Positioned)
 }
 
-/// Los paquetes de un Matroska o un MP4
-pub struct Ac3 {
-    parametros: AudioCodecParameters,
-    decodificador: ac3::Decoder,
-    /// Del tamaño y los canales del último paquete
-    bufer: AudioBuffer<f32>,
+enum Decodificador {
+    Ac3(ac3::Decoder),
+    Dts(dts::Decoder),
 }
 
-impl AudioDecoder for Ac3 {
+/// Decodifica los paquetes que encuentra Symphonia
+pub struct Paquetes {
+    parametros: AudioCodecParameters,
+    decodificador: Decodificador,
+    /// Del tamaño y los canales del último paquete
+    bufer: AudioBuffer<f32>,
+    muestras: Vec<f32>,
+}
+
+impl AudioDecoder for Paquetes {
     fn codec_info(&self) -> &CodecInfo {
-        let i = (self.parametros.codec == CODEC_ID_EAC3) as usize;
-        &Self::supported_codecs()[i].info
+        let codec = self.parametros.codec;
+        &Self::supported_codecs().iter().find(|c| c.id == codec).unwrap_or(&Self::supported_codecs()[0]).info
     }
 
     fn codec_params(&self) -> &AudioCodecParameters {
@@ -262,23 +307,42 @@ impl AudioDecoder for Ac3 {
     }
 
     fn reset(&mut self) {
-        self.decodificador.reset();
+        match &mut self.decodificador {
+            Decodificador::Ac3(d) => d.reset(),
+            Decodificador::Dts(d) => d.reset(),
+        }
     }
 
     fn decode_ref(&mut self, paquete: &PacketRef<'_>) -> ResultSym<GenericAudioBufferRef<'_>> {
         self.bufer.clear();
-        let audio = self.decodificador.decode(paquete.data).map_err(|e| ErrorSym::DecodeError(match e {
-            Error::Checksum => "ac3: check sum",
-            Error::Truncated => "ac3: truncated frame",
+        let audio = match &mut self.decodificador {
+            Decodificador::Ac3(d) => d.decode(paquete.data),
+            Decodificador::Dts(d) => d.decode(paquete.data),
+        };
+        let audio = audio.map_err(|e| ErrorSym::DecodeError(match e {
+            Error::Checksum => "check sum",
+            Error::Truncated => "truncated frame",
             Error::Invalid(e) | Error::Unsupported(e) => e,
-            _ => "ac3",
+            _ => "frame",
         }))?;
-        let (canales, frames) = (posiciones(audio.channels()), audio.frames());
+        let frames = audio.frames();
+        // Una trama puede traer menos canales que la pista (se dañó lo que lleva los demás): cada uno sigue en su sitio
+        let (canales, muestras) = match &self.parametros.channels {
+            Some(c @ Channels::Positioned(p)) if p.bits() != audio.channels().bits() as u64 => {
+                let sitios: Vec<_> = (0..64).filter(|b| p.bits() >> b & 1 == 1)
+                    .map(|b| audio.channels().iter().position(|x| x.bits() as u64 == 1 << b)).collect();
+                self.muestras.clear();
+                self.muestras.extend(audio.samples().chunks_exact(audio.channels().count().max(1))
+                    .flat_map(|f| sitios.iter().map(|s| s.map_or(0.0, |i| f[i]))));
+                (c.clone(), &self.muestras[..])
+            }
+            _ => (posiciones(audio.channels()), audio.samples()),
+        };
         if self.bufer.spec().rate() != audio.sample_rate() || self.bufer.spec().channels() != &canales || self.bufer.capacity() < frames {
             self.bufer = AudioBuffer::new(AudioSpec::new(audio.sample_rate(), canales), frames);
         }
         self.bufer.render_uninit(Some(frames));
-        self.bufer.copy_from_slice_interleaved(&audio.samples());
+        self.bufer.copy_from_slice_interleaved(&muestras);
         self.bufer.trim(paquete.trim_start.get() as usize, paquete.trim_end.get() as usize);
         Ok(self.bufer.as_generic_audio_buffer_ref())
     }
@@ -292,15 +356,22 @@ impl AudioDecoder for Ac3 {
     }
 }
 
-impl RegisterableAudioDecoder for Ac3 {
+impl RegisterableAudioDecoder for Paquetes {
     fn try_registry_new(p: &AudioCodecParameters, _: &AudioDecoderOptions) -> ResultSym<Box<dyn AudioDecoder>> {
-        Ok(Box::new(Ac3 { parametros: p.clone(), decodificador: ac3::Decoder::with_options(OPCIONES_AC3), bufer: AudioBuffer::new(AudioSpec::new(48_000, Channels::Discrete(1)), 1) }))
+        let decodificador = if p.codec == CODEC_ID_DCA {
+            Decodificador::Dts(dts::Decoder::with_options(OPCIONES_DTS))
+        } else {
+            Decodificador::Ac3(ac3::Decoder::with_options(OPCIONES_AC3))
+        };
+        let bufer = AudioBuffer::new(AudioSpec::new(48_000, Channels::Discrete(1)), 1);
+        Ok(Box::new(Paquetes { parametros: p.clone(), decodificador, bufer, muestras: Vec::new() }))
     }
 
     fn supported_codecs() -> &'static [SupportedAudioCodec] {
         const fn uno(id: AudioCodecId, short_name: &'static str, long_name: &'static str) -> SupportedAudioCodec {
             SupportedAudioCodec { id, info: CodecInfo { short_name, long_name, profiles: &[] } }
         }
-        &[const { uno(CODEC_ID_AC3, "ac3", "AC-3 (Dolby Digital)") }, const { uno(CODEC_ID_EAC3, "eac3", "E-AC-3 (Dolby Digital Plus)") }]
+        &[const { uno(CODEC_ID_AC3, "ac3", "AC-3 (Dolby Digital)") }, const { uno(CODEC_ID_EAC3, "eac3", "E-AC-3 (Dolby Digital Plus)") },
+            const { uno(CODEC_ID_DCA, "dts", "DTS") }]
     }
 }

@@ -55,7 +55,9 @@
   lista de edición (`ffmpeg -i ENTRADA -c copy -movflags frag_keyframe+delay_moov -frag_duration 500000 SALIDA`).
   `fragmentado.m4a` no lo declara.
 - `dts.dts`, `speex.spx` (0.29.0): 0,2 y 0,3 s de `fuente16.wav` con ffmpeg (`-strict -2 -c:a dca -b:a 768k`, y `-ac 1 -ar 16000 -c:a libspeex`).
-  El primero, para reconocerlo por su firma.
+  El DTS se prueba también con los bytes al revés, dentro de un WAV y con cosas delante: eso lo arma la prueba.
+- `cinco1.dts` (0.29.0): 2 s de los mismos tonos que `cinco1.ac3`, en 5.1, con ffmpeg (`-strict -2 -c:a dca -b:a 768k`). `cinco1.mka`: lo mismo en un
+  Matroska, sin recodificar.
 - `tono.ac3` (0.29.0): `../tono_ac3.mka` sin el contenedor (`ffmpeg -i ENTRADA -c copy SALIDA`). `cinco1.ac3`, `cinco1.eac3`: 2 y 1 s de 5.1 a 48 kHz,
   con un tono distinto en cada canal (300, 500, 700, 50, 1100 y 1500 Hz) con ffmpeg (`aevalsrc`, `-c:a ac3 -b:a 192k` y `-c:a eac3 -b:a 128k`).
   `cinco1.mp4`: el E-AC-3 en un MP4, sin recodificar.

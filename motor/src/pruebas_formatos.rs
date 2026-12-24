@@ -723,27 +723,6 @@ fn he_aac_implicito_se_rechaza_al_abrir() {
     assert!(e.mensaje.starts_with("Formato aún no compatible: HE-AAC"), "{}", e.mensaje);
 }
 
-/// Un DTS suelto se abría como MP3: no sonaba nada y terminaba como si nada. Se reconoce y se rechaza al
-/// abrir, también sin extensión
-#[test]
-fn dts_se_reconoce_y_no_se_abre_como_otra_cosa() {
-    let dts = std::fs::read(ruta("dts.dts")).unwrap();
-    // De palabras de 16 bits a los otros órdenes en que se guarda
-    let al_reves: Vec<u8> = dts.chunks_exact(2).flat_map(|p| [p[1], p[0]]).collect();
-    let con_ceros = [vec![0u8; 5_000], dts.clone()].concat();
-    let hd = [&b"DTSHDHDR"[..], &[0; 200]].concat();
-    let casos = [(dts.clone(), "dts", "DTS"), (dts, "", "DTS"), (al_reves.clone(), "dts", "DTS"), (al_reves, "", "DTS"), (con_ceros, "dts", "DTS"),
-        (hd, "dtshd", "DTS")];
-    for (i, (bytes, ext, nombre)) in casos.into_iter().enumerate() {
-        let m = crate::metadatos::leer(lector(bytes.clone()), ext);
-        assert_eq!((m.codec, m.duracion_ms, m.sin_audio), (None, None, false), "caso {i}: sin datos inventados");
-        match decodificador::abrir(lector(bytes), ext) {
-            Ok(a) => panic!("caso {i}: se abrió como {:?}", a.info.codec),
-            Err(e) => assert_eq!((e.codigo, e.mensaje), ("CODEC_NO_SOPORTADO", format!("Formato aún no compatible: {nombre}")), "caso {i}"),
-        }
-    }
-}
-
 /// El AAC-LC de siempre se sigue leyendo completo (MP4 y ADTS), también a 22.05 kHz: la revisión
 /// de SBR vuelve al inicio y no se pierde nada
 #[test]
