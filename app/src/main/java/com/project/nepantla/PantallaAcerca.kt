@@ -84,6 +84,11 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.3.0" to listOf(
+        "Conectar teléfonos: con un QR, con su dirección o sin código si ya se conocen.",
+        "Enviar canciones y álbumes al otro teléfono, guardarlos aquí y ver cómo van.",
+        "El volumen del reproductor mueve el del teléfono que controlas."
+    ),
     "Interfaz 1.2.0" to listOf(
         "Ajustes nuevos, en Simple o Avanzado, con el ajolote.",
         "Tema de día, de noche y negro AMOLED, y de dónde sale el color.",

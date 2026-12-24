@@ -693,6 +693,7 @@ fun HojaFila(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            EtiquetaDeRed(listOf(id))
                         }
                         if (i in estado.indiceCola + 1..estado.indiceCola + estado.bloqueadas) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
                             Icon(painterResource(R.drawable.ic_lock), "Bloqueada", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)

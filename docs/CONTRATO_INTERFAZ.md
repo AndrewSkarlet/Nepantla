@@ -1554,3 +1554,14 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
 - **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
+
+# Interfaz 1.3.0
+
+## Nepantla Red en la interfaz
+
+- **Pantalla**: `PantallaConectar.kt`. Todo sale de `EstadoTelefonos`, y cada botón es una orden de `ConexionTelefonos`.
+- **Menús**: `opcionesDeRed(canciones, estado)` dice qué se puede hacer (enviar, guardar, conservar) y `tarjetasDeRed` lo dibuja. El álbum y la selección abren
+  `HojaOtroTelefono`. Con álbumes enteros van también sus imágenes y sus `.cue`.
+- **Etiquetas**: `EtiquetaDeRed(ids)` dice «De <teléfono>», «Temporal» y «Disponible en…», también en la fila. Lee `LocalOrigenes` y `LocalMarcasRed`.
+- **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo.
+- **QR**: `HojaLectorQr` lo lee; `NepantlaApp` pregunta antes de aceptarlo, venga de la cámara o de un enlace.

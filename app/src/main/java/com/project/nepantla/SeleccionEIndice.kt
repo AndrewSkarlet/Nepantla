@@ -121,7 +121,9 @@ fun PanelSeleccion(
     onEcualizar: (() -> Unit)? = null,
     // PRUEBA (23 dic): Detalles y Compartir del menú de canción, con una sola elegida. null = no se muestran
     onDetalles: (() -> Unit)? = null,
-    onCompartir: (() -> Unit)? = null
+    onCompartir: (() -> Unit)? = null,
+    // null: no hay otro teléfono con quien enviar o guardar
+    onOtroTelefono: (() -> Unit)? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -230,12 +232,16 @@ fun PanelSeleccion(
                             Spacer(Modifier.height(10.dp))
                             PildoraAccion(ESTABLECER_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
                         }
+                        if (onOtroTelefono != null) {
+                            Spacer(Modifier.height(10.dp))
+                            PildoraAccion("Enviar o guardar", R.drawable.ic_conectar, onOtroTelefono, Modifier.fillMaxWidth())
+                        }
                         // PRUEBA (23 dic): lo que el menú de canción tenía y el panel no
-                        if (onDetalles != null && onCompartir != null) {
+                        if (onDetalles != null) {
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 PildoraAccion("Detalles", R.drawable.ic_info, onDetalles, Modifier.weight(1f))
-                                PildoraAccion("Compartir", R.drawable.ic_share, onCompartir, Modifier.weight(1f))
+                                if (onCompartir != null) PildoraAccion("Compartir", R.drawable.ic_share, onCompartir, Modifier.weight(1f))
                             }
                         }
                         if (audiolibro != null) {
@@ -329,6 +335,8 @@ fun BoxScope.PanelSeleccionCanciones(
     singular: String = "pista",
     plural: String = "pistas",
     etiquetaEliminar: ((Int) -> String)? = null,
+    // Se eligieron álbumes enteros: al enviarlos van también todas sus imágenes y las hojas .cue
+    albumCompleto: Boolean = false,
     // De qué listas sale `elegidas`: si cambian, se recalcula aunque la selección sea la misma
     dependeDe: Array<out Any?> = emptyArray()
 ) {
@@ -342,6 +350,14 @@ fun BoxScope.PanelSeleccionCanciones(
     val sola by remember(seleccion, *dependeDe) {
         derivedStateOf { if (seleccion.activa && seleccion.cantidad == 1) elegidasActual().singleOrNull() else null }
     }
+    // Nepantla Red: qué se puede hacer con lo elegido entre los dos teléfonos, y si todo está en el otro
+    val red = Telefonos.conexion.estado.collectAsState()
+    val hayOtroTelefono by remember(seleccion, *dependeDe) { derivedStateOf { seleccion.activa && opcionesDeRed(elegidasActual(), red.value).isNotEmpty() } }
+    val todasDeOtro by remember(seleccion, *dependeDe) {
+        derivedStateOf { seleccion.activa && elegidasActual().let { l -> l.isNotEmpty() && l.all { com.project.nepantla.red.esUriRemota(it.uri) } } }
+    }
+    var enviando by remember { mutableStateOf<List<Cancion>?>(null) }
+    enviando?.let { l -> HojaOtroTelefono(l, l.singleOrNull()?.titulo ?: textoPistas(l.size), albumCompleto) { enviando = null } }
     var detallesDe by remember { mutableStateOf<Cancion?>(null) }
     detallesDe?.let { c -> HojaDetalles(c, info = null, duracionMs = c.duracionMs) { detallesDe = null } }
     AnimatedVisibility(
@@ -382,12 +398,14 @@ fun BoxScope.PanelSeleccionCanciones(
                 Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
                 seleccion.salir()
             },
-            onEliminar = onEliminar,
+            // Los archivos de otro teléfono no se borran desde aquí; quitar de una lista sí se puede
+            onEliminar = onEliminar.takeUnless { todasDeOtro && etiquetaEliminar == null },
             etiquetaEliminar = etiquetaEliminar,
+            onOtroTelefono = if (hayOtroTelefono) ({ enviando = elegidas(); seleccion.salir() }) else null,
             onIrAlAlbum = onIrAlAlbum,
             onEcualizar = onEcualizar,
             onDetalles = sola?.takeIf { singular == "pista" }?.let { c -> { detallesDe = c; seleccion.salir() } },
-            onCompartir = sola?.takeIf { singular == "pista" }?.let { c -> { compartirArchivo(context, c); seleccion.salir() } },
+            onCompartir = sola?.takeIf { singular == "pista" && !todasDeOtro }?.let { c -> { compartirArchivo(context, c); seleccion.salir() } },
             audiolibro = accionAudiolibro(context, sonAudiolibros, elegidas) { seleccion.salir() }
         )
     }

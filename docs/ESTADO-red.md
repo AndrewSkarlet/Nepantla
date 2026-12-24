@@ -4,13 +4,13 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 
 | # | Bloque | Lógica | Interfaz |
 |---|---|---|---|
-| 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
+| 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Conectada |
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
-| 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos, paso entre pistas y 40 s sin Wi-Fi a media canción sin que se note | Conectada: suenan como las demás. La caché: falta |
-| 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | **Falta**: no hay botón de enviar |
-| 6 | Repetidas | Lista. **Probada por adb** en los dos (24 dic 2026): 234 repetidas entre 484 y 3461 canciones; «Preferir la mejor» con un DSD, y al cortar el Wi-Fi sigue la de aquí. Sin probar: por Bluetooth, que pide tres teléfonos | Conectada: salen una vez y suena la de aquí. «Disponible en…» y el ajuste: faltan |
-| 7 | Temporales en modo control | Lista. **Probada por adb** (24 dic 2026): el Motorola controla al LG sin compartir la biblioteca; suena, se conserva con su letra y se borra al terminar | Conectada: suenan. «Conservar»: falta |
+| 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos, paso entre pistas y 40 s sin Wi-Fi a media canción sin que se note | Conectada, con la caché |
+| 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | Conectada: menús de canción, álbum y selección, y «Envíos» |
+| 6 | Repetidas | Lista. **Probada por adb** en los dos (24 dic 2026): 234 repetidas entre 484 y 3461 canciones; «Preferir la mejor» con un DSD, y al cortar el Wi-Fi sigue la de aquí. Sin probar: por Bluetooth, que pide tres teléfonos | Conectada: salen una vez y suena la de aquí. Con «Disponible en…» y el ajuste |
+| 7 | Temporales en modo control | Lista. **Probada por adb** (24 dic 2026): el Motorola controla al LG sin compartir la biblioteca; suena, se conserva con su letra y se borra al terminar | Conectada, con «Conservar» |
 
 ## Decisiones de Andrew (23 dic 2026)
 
@@ -26,22 +26,29 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 
 ## Qué debes conectar
 
+**Todo conectado en la interfaz 1.3.0 (24 dic 2026)**, en su pantalla y con el diseño de siempre; Andrew lo acomoda después. **Sin probar en un teléfono**: la
+pantalla se dibujó en la PC y sus botones mandan la orden que toca. La cámara y el volumen del otro teléfono no se han visto funcionar.
+
+- Las opciones de una canción, un álbum o una selección salen de `opcionesDeRed` (`OpcionesRed.kt`): sin otro teléfono conectado no aparece ninguna.
+- El QR lo lee `LectorQr.kt` con camera2 y ZXing, sin librerías nuevas. El permiso de cámara se pide al tocar «Leer».
+- «Editar etiquetas» no existe todavía en la app: no había nada que ocultar.
+
 Todo está en `Telefonos.conexion` (`ConectarTelefonos.kt`): datos en `estado`, órdenes en `ConexionTelefonos`.
 
 ### 1 · Conexión
 
-- [ ] **Escribir la IP** si el teléfono no aparece: `escucharEn(direccion, codigo)` y `controlarEn(direccion, codigo)`. Devuelven
+- [x] **Escribir la IP** si el teléfono no aparece: `escucharEn(direccion, codigo)` y `controlarEn(direccion, codigo)`. Devuelven
       `false` si está mal escrita. Mostrar en el otro teléfono `estado.direccion`.
-- [ ] **Mostrar el QR**: `estado.qrParaCompartir` y `estado.qrParaControlar` son su texto; `CuadrosQr.de(texto)` da los cuadros para
+- [x] **Mostrar el QR**: `estado.qrParaCompartir` y `estado.qrParaControlar` son su texto; `CuadrosQr.de(texto)` da los cuadros para
       dibujarlo. Va siempre oscuro sobre blanco, también en modo noche. Cambia junto con los seis dígitos.
-- [ ] **Leer el QR**: es un enlace `nepantla://`, que algunas cámaras abren y otras solo muestran como texto. Para no depender de
+- [x] **Leer el QR**: es un enlace `nepantla://`, que algunas cámaras abren y otras solo muestran como texto. Para no depender de
       eso, conviene un lector propio, que pide permiso de cámara: lo leído va a `recibirEnlace(texto)`.
-- [ ] **Preguntar antes de aceptar un QR**: con `estado.enlacePendiente`, mostrar «¿Conectar con <nombre>?» y llamar a
+- [x] **Preguntar antes de aceptar un QR**: con `estado.enlacePendiente`, mostrar «¿Conectar con <nombre>?» y llamar a
       `responderEnlace(true o false)`. Sin esto, abrir un QR no hace nada: cualquier página web podría abrir uno.
-- [ ] **Olvidar**: `estado.emparejados` y `olvidar(telefono)`. `estado.conectados` dice cuáles están ahora.
-- [ ] **«Solo compartir»**: `estado.soloCompartir` y `fijarSoloCompartir(si)`.
-- [ ] **Interruptor de todo**: `estado.encendida` y `encender(si)`. Recuerda el papel de cada teléfono.
-- [ ] Opcional: `estado.emparejando` (esperando al otro) y `estado.esperaSegundos` (tras muchos códigos malos). Hoy el resultado sale
+- [x] **Olvidar**: `estado.emparejados` y `olvidar(telefono)`. `estado.conectados` dice cuáles están ahora.
+- [x] **«Solo compartir»**: `estado.soloCompartir` y `fijarSoloCompartir(si)`.
+- [x] **Interruptor de todo**: `estado.encendida` y `encender(si)`. Recuerda el papel de cada teléfono.
+- [x] Opcional: `estado.emparejando` (esperando al otro) y `estado.esperaSegundos` (tras muchos códigos malos). Hoy el resultado sale
       en un aviso corto.
 
 ### 2 · Control remoto
@@ -49,44 +56,44 @@ Todo está en `Telefonos.conexion` (`ConectarTelefonos.kt`): datos en `estado`, 
 No hay que conectar nada para usarlo: mientras se controla, el reproductor, la fila, el mini reproductor y la notificación son los del
 otro teléfono. Queda, si quieres:
 
-- [ ] **Volver a controlar (o a escuchar) sin código**, desde la lista de emparejados: `volverAControlar(telefono)` y
+- [x] **Volver a controlar (o a escuchar) sin código**, desde la lista de emparejados: `volverAControlar(telefono)` y
       `volverAEscuchar(telefono)`. `estado.puedoControlar` y `estado.puedoEscuchar` dicen con cuáles se puede.
-- [ ] **Volumen del otro teléfono** en la pantalla: `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`. Las teclas de volumen ya lo mueven.
+- [x] **Volumen del otro teléfono** en la pantalla: `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`. Las teclas de volumen ya lo mueven.
 
 ### 3 · Biblioteca
 
 Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <teléfono>» y el filtro ya funcionan. Queda, si quieres:
 
-- [ ] **Avance de la primera copia**: `estado.copiando`, de 0 a 1; `null` = al día. Buen lugar para la mascota.
-- [ ] **Menú de una canción de otro teléfono** (está en `estado.origenes`): ocultar «Eliminar», «Compartir» y «Editar etiquetas», que son del
+- [x] **Avance de la primera copia**: `estado.copiando`, de 0 a 1; `null` = al día. Buen lugar para la mascota.
+- [x] **Menú de una canción de otro teléfono** (está en `estado.origenes`): ocultar «Eliminar», «Compartir» y «Editar etiquetas», que son del
       archivo. «Eliminar» no borra nada, pero avisa que es de una carpeta elegida, y no es verdad.
 
 ### 4 · Escuchar por la red y caché
 
-- [ ] **Caché de canciones**: `estado.cacheUsada` y `estado.cacheMaxima` (bytes; se miden al ver la pantalla), `fijarCache(bytes)` y `vaciarCache()`.
+- [x] **Caché de canciones**: `estado.cacheUsada` y `estado.cacheMaxima` (bytes; se miden al ver la pantalla), `fijarCache(bytes)` y `vaciarCache()`.
       De fábrica, 2 GB. Sugerencia: 0 (solo lo que suena), 1, 2, 5, 10 y 20 GB. Nunca deja el teléfono con menos de 500 MB.
 
 ### 5 · Enviar
 
-- [ ] **Enviar** (menú de una canción, de un álbum y de la selección): `enviar(telefono, canciones, albumCompleto)`. A quién: `estado.emparejados` que estén
+- [x] **Enviar** (menú de una canción, de un álbum y de la selección): `enviar(telefono, canciones, albumCompleto)`. A quién: `estado.emparejados` que estén
       en `estado.conectados`. Con `albumCompleto` van todas las imágenes y los `.cue`; sin él, la letra, la portada y el video de cada canción.
-- [ ] **Guardar en este teléfono** (las que están en `estado.origenes`): `guardarAqui(canciones, albumCompleto)`.
-- [ ] **Cómo va**, con la mascota: `estado.envios`, lo último primero. Cada `Envio` trae `titulo`, `telefono`, `recibo` (llega o sale), `estado`, `avance` (0 a 1),
+- [x] **Guardar en este teléfono** (las que están en `estado.origenes`): `guardarAqui(canciones, albumCompleto)`.
+- [x] **Cómo va**, con la mascota: `estado.envios`, lo último primero. Cada `Envio` trae `titulo`, `telefono`, `recibo` (llega o sale), `estado`, `avance` (0 a 1),
       `hechos` de `total` archivos, `bytes` de `bytesTotal` y `motivo` si falló. `ESPERANDO`: el otro se fue y sigue solo cuando vuelva. `LISTO` con `motivo` `YA_ESTABA`: el otro
       ya tenía esos archivos, en cualquier carpeta. `cancelarEnvio(envio)` y
       `limpiarEnvios()`.
 
 ### 6 · Repetidas
 
-- [ ] **«Disponible en FLAC 24/96»**: `estado.disponibles[cancion.id]`, de una canción de aquí que en el otro teléfono está mejor. El texto es
+- [x] **«Disponible en FLAC 24/96»**: `estado.disponibles[cancion.id]`, de una canción de aquí que en el otro teléfono está mejor. El texto es
       `textoDisponible(d)`; `d.telefono` dice en cuál, y `d.cancion` es esa copia, por si se quiere `guardarAqui(listOf(d.cancion))`.
-- [ ] **Ajuste «Preferir siempre la mejor disponible»**: `estado.preferirMejor` y `fijarPreferirMejor(si)`. Apagado de fábrica.
+- [x] **Ajuste «Preferir siempre la mejor disponible»**: `estado.preferirMejor` y `fijarPreferirMejor(si)`. Apagado de fábrica.
 
 ### 7 · Temporales
 
-- [ ] **«Conservar»**: en una canción que esté en `estado.temporales` (en el teléfono que suena) o en `estado.prestadas` (en el que controla):
+- [x] **«Conservar»**: en una canción que esté en `estado.temporales` (en el teléfono que suena) o en `estado.prestadas` (en el que controla):
       `conservar(canciones)`. Se guarda en el que suena, con su letra y su portada, y se ve en `estado.envios` como cualquier envío.
-- [ ] Opcional: marcar esas canciones en la fila como «Temporal».
+- [x] Opcional: marcar esas canciones en la fila como «Temporal».
 
 Mientras tanto se puede probar por adb, solo con la APK de depuración:
 `adb shell am broadcast -n com.project.nepantla/.PruebasRed --es hacer enviar --es titulo "…"` (o `guardar`, `cancelar`, `estado`; con `--ez album true`, el
@@ -185,8 +192,7 @@ Anotados por Andrew el 24 dic 2026.
 ### Por hacer (sin empezar)
 
 - [ ] **Opción «Preguntar antes de recibir» archivos.** Hoy, si los dos comparten su música, lo que envía el otro se recibe sin preguntar.
-- [ ] **No pedir código al volver a conectar un teléfono ya emparejado.** Hoy la pantalla lo pide, aunque la conexión ya reconoce la llave. La
-      lógica existe: `volverAEscuchar(telefono)` y `volverAControlar(telefono)`.
+- [x] **No pedir código al volver a conectar un teléfono ya emparejado.** Hecho en la interfaz 1.3.0: sale con «Volver».
 
 ## Límites
 

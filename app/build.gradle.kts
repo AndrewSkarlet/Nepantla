@@ -43,7 +43,7 @@ android {
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"1.2.0\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"1.3.0\"")
     }
 
     signingConfigs {
@@ -121,7 +121,7 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.7.2")
     // Entre teléfonos: emparejar con un código corto (J-PAKE). Solo se usa eso; R8 quita el resto (packageScope)
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
-    // El QR para emparejar (solo dibujarlo: lo lee la cámara del teléfono)
+    // El QR para emparejar: dibujarlo, y leerlo si la cámara del teléfono no abre el enlace
     implementation("com.google.zxing:core:3.6.0")
     testImplementation(libs.junit)
     // Certificados para las pruebas de la conexión en la PC (en el teléfono los hace Android)

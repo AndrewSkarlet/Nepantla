@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -251,7 +252,13 @@ class MainActivity : ComponentActivity() {
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)
         estado.posicionMs = player.currentPosition
+        // Mientras se controla otro teléfono, la sesión es de reproducción remota y su volumen es el de allá
+        val remoto = player.deviceInfo.takeIf { it.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE }
+            ?.let { VolumenRemoto(player.deviceVolume, it.maxVolume, ::fijarVolumenRemoto) }
+        if (remoto != estado.volumenRemoto) estado.volumenRemoto = remoto
     }
+
+    private fun fijarVolumenRemoto(v: Int) { controller?.takeIf { it.isCommandAvailable(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS) }?.setDeviceVolume(v, 0) }
 
     // El mismo MediaItem que arma el servicio al restaurar la cola (Musica.kt)
     private fun aMediaItems(lista: List<Cancion>, playlist: String? = null): List<MediaItem> = lista.map { mediaItemDe(it, playlist) }

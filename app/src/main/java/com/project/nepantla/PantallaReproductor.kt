@@ -632,6 +632,8 @@ fun PantallaReproductor(
             favorita = cancionActual?.let { colecciones.esFavorito(it.id) } == true,
             enReproductor = true,
             onCerrar = { menuAbierto = false },
+            deRed = cancionActual?.let { c -> tarjetasDeRed(listOf(c)) { menuAbierto = false } }.orEmpty(),
+            deOtroTelefono = cancionActual?.let { com.project.nepantla.red.esUriRemota(it.uri) } == true,
             onOpcion = { opcion ->
                 menuAbierto = false
                 when (opcion) {
@@ -919,6 +921,8 @@ internal fun BotonCuadro(
 // Volumen de música del teléfono, con la misma barra (sin onda) que el progreso
 @Composable
 internal fun ControlVolumen() {
+    // Controlando otro teléfono, el que cuenta es el suyo
+    LocalEstadoReproductor.current?.volumenRemoto?.let { return ControlVolumenRemoto(it) }
     val context = LocalContext.current
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     val maximo = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
@@ -938,6 +942,26 @@ internal fun ControlVolumen() {
         audio.setStreamVolume(AudioManager.STREAM_MUSIC, (volumen * maximo).roundToInt(), 0)
     }
 
+    BarraVolumen(volumen, arrastrando, remember { { f: Float -> fijar(f) } }) { arrastrando = it }
+}
+
+// El volumen del teléfono que se controla. Mientras se arrastra manda el dedo: la confirmación tarda lo que la red
+@Composable
+internal fun ControlVolumenRemoto(volumen: VolumenRemoto) {
+    var elegido by remember { mutableStateOf<Float?>(null) }
+    var arrastrando by remember { mutableStateOf(false) }
+    val actual by rememberUpdatedState(volumen)
+    LaunchedEffect(volumen, arrastrando) { if (!arrastrando) { kotlinx.coroutines.delay(600); elegido = null } }
+    BarraVolumen(elegido ?: volumen.fraccion, arrastrando, remember { { f: Float ->
+        val v = f.coerceIn(0f, 1f)
+        // Una orden por paso de volumen, no por cada movimiento del dedo
+        if (Math.round(v * actual.maximo) != Math.round((elegido ?: actual.fraccion) * actual.maximo)) actual.fijarFraccion(v)
+        elegido = v
+    } }) { arrastrando = it }
+}
+
+@Composable
+private fun BarraVolumen(volumen: Float, arrastrando: Boolean, onFijar: (Float) -> Unit, onArrastre: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
         Icon(
             painterResource(R.drawable.ic_volume_down), null,
@@ -949,15 +973,15 @@ internal fun ControlVolumen() {
                 .weight(1f)
                 .height(36.dp)
                 .padding(horizontal = 10.dp)
-                .pointerInput(Unit) {
-                    detectTapGestures { o -> fijar(o.x / size.width) }
+                .pointerInput(onFijar) {
+                    detectTapGestures { o -> onFijar(o.x / size.width) }
                 }
-                .pointerInput(Unit) {
+                .pointerInput(onFijar) {
                     detectHorizontalDragGestures(
-                        onDragStart = { o -> arrastrando = true; fijar(o.x / size.width) },
-                        onHorizontalDrag = { cambio, _ -> cambio.consume(); fijar(cambio.position.x / size.width) },
-                        onDragEnd = { arrastrando = false },
-                        onDragCancel = { arrastrando = false }
+                        onDragStart = { o -> onArrastre(true); onFijar(o.x / size.width) },
+                        onHorizontalDrag = { cambio, _ -> cambio.consume(); onFijar(cambio.position.x / size.width) },
+                        onDragEnd = { onArrastre(false) },
+                        onDragCancel = { onArrastre(false) }
                     )
                 },
             contentAlignment = Alignment.Center
