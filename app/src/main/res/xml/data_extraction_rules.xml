@@ -4,7 +4,9 @@
    for details.
 -->
 <data-extraction-rules>
+    <!-- Los teléfonos emparejados: la llave no sale de este teléfono, y sin ella no sirven en otro -->
     <cloud-backup>
+        <exclude domain="sharedpref" path="nepantla_red.xml"/>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
@@ -16,4 +18,7 @@
         <exclude .../>
     </device-transfer>
     -->
+    <device-transfer>
+        <exclude domain="sharedpref" path="nepantla_red.xml"/>
+    </device-transfer>
 </data-extraction-rules>

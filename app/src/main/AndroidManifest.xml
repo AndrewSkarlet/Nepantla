@@ -17,6 +17,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
     <!-- Solo para ver su avance y el botón de pausar; se pide al empezarlo -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Conectar teléfonos: la red local (se pide desde Android 17, al usarla) y el servicio mientras está encendido -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <!-- Core retiene la CPU solo mientras suena (pantalla apagada) -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
@@ -41,6 +45,13 @@
 
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- El QR para emparejar teléfonos (EnlaceQr). Abrirlo no empareja: hay que aceptarlo -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="nepantla" android:host="emparejar" />
+            </intent-filter>
         </activity>
 
         <!-- Servicio de reproducción: la música vive aquí -->
@@ -62,6 +73,12 @@
             android:name=".TrabajoAnalisis"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- Conectar teléfonos: solo mientras está encendido -->
+        <service
+            android:name=".red.ServicioRed"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- Botón de los audífonos (play/pausa) con la app cerrada (0.14.0 #4b): el receptor de
              Media3 arranca PlaybackService y le pasa la tecla; con la cola vacía, la sesión pide

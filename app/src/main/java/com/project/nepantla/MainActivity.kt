@@ -37,6 +37,11 @@ class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
 
+    // Conectar teléfonos: Android 17 pide permiso para la red local, y Android 13 para la notificación
+    private val pedirPermisosRed = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) {
+        Telefonos.red?.alResponderPermiso()
+    }
+
     private val estado = EstadoReproductor()
     // Tras soltar la barra, la posición elegida manda hasta que el motor la confirma
     private val sincronizador = SincronizadorPosicion()
@@ -135,6 +140,7 @@ class MainActivity : ComponentActivity() {
         MemoriaAdaptativo.iniciar(this) // preamp adaptativo del EQ recordado por canción
         PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         Depuracion.iniciar(this)
+        Telefonos.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
         enableEdgeToEdge(
@@ -169,6 +175,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun atenderIntent(intent: android.content.Intent?) {
+        // Un QR de otro teléfono: solo queda pendiente, porque cualquier página puede abrir un enlace así
+        intent?.data?.takeIf { it.scheme == "nepantla" }?.let { Telefonos.conexion.recibirEnlace(it.toString()) }
         if (intent?.action == ACCION_ABRIR_REPRODUCTOR) EstadoUI.abrirReproductorPedido = true
     }
 
@@ -177,6 +185,7 @@ class MainActivity : ComponentActivity() {
         EscalaAnimaciones.leerSistema(this)
         VideosPortada.alAbrir(this)
         AnalizadorBiblioteca.alAbrir(this) // si se pidió y falta algo, sigue
+        Telefonos.red?.alAbrir { pedirPermisosRed.launch(it) }
         val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
         val future = MediaController.Builder(this, token).buildAsync()
         future.addListener(
@@ -196,6 +205,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         // Solo en depuración (P0): resumen de la instrumentación de portadas en logcat
         if (BuildConfig.DEBUG) DiagnosticoPortadas.resumen("app_en_segundo_plano")
+        Telefonos.red?.alCerrar()
         // Soltamos el control remoto; la música sigue en el servicio
         controller?.removeListener(escucha)
         controllerFuture?.let { MediaController.releaseFuture(it) }

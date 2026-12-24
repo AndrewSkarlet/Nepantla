@@ -1,0 +1,67 @@
+package com.project.nepantla.red
+
+import com.project.nepantla.EstadoTelefonos
+import com.project.nepantla.Telefono
+import com.project.nepantla.codigoCompleto
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.net.InetAddress
+
+// Nepantla Red #1: lo que ve la pantalla «Conectar teléfonos»
+class ConexionRedTest {
+    private val sala = "s".repeat(43)
+    private val bib = setOf(Permiso.BIBLIOTECA)
+    private val con = setOf(Permiso.CONTROL)
+    private fun foto(d: DatosRed, vararg c: Pair<String, FotoRed.Conectado>, codigos: Map<Permiso, String> = emptyMap(), direcciones: List<Direccion> = emptyList()) =
+        FotoRed(datos = d, conectados = c.toMap(), codigos = codigos, direcciones = direcciones)
+    private fun estado(f: FotoRed) = estadoDe(f, EstadoTelefonos(disponible = true))
+
+    @Test
+    fun cada_teléfono_sale_en_su_sitio() {
+        val d = DatosRed(compartir = true, controlable = true, emparejados = listOf(Emparejado(sala, "Sala", leDejo = bib, meDeja = bib + con, quiero = bib + con)))
+        val t = Telefono(sala, "Sala")
+        val lejos = estado(foto(d))
+        assertEquals(listOf(t), lejos.emparejados)
+        assertTrue("emparejado no es conectado", lejos.invitados.isEmpty() && lejos.biblioteca == null && lejos.controlando == null)
+        val cerca = estado(foto(d, sala to FotoRed.Conectado("Sala", quiere = bib, deja = bib + con)))
+        assertEquals(listOf(listOf(t), t, t, setOf(sala)), listOf(cerca.invitados, cerca.biblioteca, cerca.controlando, cerca.conectados))
+        // Dejó de compartir y de dejarse controlar, pero sigue oyendo
+        val menos = estado(foto(d, sala to FotoRed.Conectado("Sala", quiere = bib, deja = emptySet())))
+        assertEquals(listOf(t), menos.invitados)
+        assertTrue(menos.biblioteca == null && menos.controlando == null)
+        // «Solo compartir»
+        assertNull(estado(foto(d.copy(soloCompartir = true), sala to FotoRed.Conectado("Sala", bib, bib))).biblioteca)
+    }
+
+    @Test
+    fun los_interruptores_siguen_al_codigo() {
+        val e = estado(foto(DatosRed(compartir = true), codigos = mapOf(Permiso.BIBLIOTECA to "048219")))
+        assertTrue(codigoCompleto(e.codigoParaCompartir!!) && e.codigoParaControlar == null && e.disponible)
+        fun en(puerto: Int) = estado(foto(DatosRed(), direcciones = listOf(Direccion(InetAddress.getByName("192.168.1.5"), puerto)))).direccion
+        assertEquals("con el puerto de siempre basta la IP", listOf("192.168.1.5", "192.168.1.5:5000"), listOf(en(PUERTO_RED), en(5000)))
+        assertEquals(PUERTO_RED, direccionDeTexto(en(PUERTO_RED))?.puerto)
+    }
+
+    @Test
+    fun los_avisos_dicen_que_hacer() {
+        assertEquals("Conectado con Sala", textoDe(Resultado.Listo("Sala")))
+        assertTrue("30 s" in textoDe(Resultado.Espera(30)))
+        assertTrue("2 min" in textoDe(Resultado.Espera(61)))
+    }
+
+    @Test
+    fun el_nucleo_no_usa_android() {
+        // Para que una versión de PC pueda usarlo tal cual
+        val deAndroid = setOf("PiezasAndroid.kt", "ConexionRed.kt", "ServicioRed.kt")
+        for (f in File("src/main/java/com/project/nepantla/red").listFiles()!!.filter { it.name !in deAndroid })
+            assertTrue(f.name, f.readLines().none { it.startsWith("import android") || it.startsWith("import com.project") })
+    }
+
+    @Test
+    fun lo_emparejado_no_va_en_las_copias_de_seguridad() {
+        for (f in listOf("backup_rules", "data_extraction_rules")) assertTrue(f, "exclude domain=\"sharedpref\" path=\"nepantla_red.xml\"" in File("src/main/res/xml/$f.xml").readText())
+    }
+}

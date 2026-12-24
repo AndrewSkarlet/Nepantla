@@ -1,0 +1,568 @@
+package com.project.nepantla.red
+
+import org.json.JSONObject
+import java.io.DataInputStream
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.EnumMap
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.SSLSocket
+
+// ---------- Un teléfono en la red ----------
+//
+// Escucha, llama, empareja y mantiene las conexiones. No sabe nada de canciones ni del reproductor.
+//
+// - Con todo apagado (DatosRed.activo) no hay puerto abierto, ni anuncio, ni búsqueda (salvo con la pantalla abierta).
+// - De un teléfono sin emparejar solo se atiende «emparejar», de uno en uno y con límite de tiempo.
+// - Por cada teléfono hay una conexión, la abra quien la abra: los dos lados piden por ella.
+
+class FotoRed(
+    val datos: DatosRed = DatosRed(),
+    val conectados: Map<String, Conectado> = emptyMap(),
+    // Los que se pueden emparejar ahora
+    val cercanos: List<Visto> = emptyList(),
+    val codigos: Map<Permiso, String> = emptyMap(),
+    val enlaces: Map<Permiso, EnlaceQr> = emptyMap(),
+    val direcciones: List<Direccion> = emptyList(),
+    val emparejando: Boolean = false,
+    val esperaMs: Long = 0,        // tras muchos códigos malos
+    val escuchando: Boolean = false
+) {
+    // `quiere`: lo que usa de este; `deja`: lo que deja usar. null = acaba de conectarse y aún no lo dice
+    class Conectado(val nombre: String, val quiere: Set<Permiso>, val deja: Set<Permiso>)
+}
+
+sealed interface Resultado {
+    data class Listo(val nombre: String) : Resultado
+    data object NoAparece : Resultado
+    data object CodigoMal : Resultado
+    data object Cerrado : Resultado          // no está compartiendo (o no se deja controlar)
+    data object OtraVersion : Resultado
+    data class Espera(val segundos: Int) : Resultado
+}
+
+sealed interface Destino {
+    data class Cercano(val clave: String) : Destino
+    data class En(val direccion: Direccion) : Destino
+    data class Qr(val enlace: EnlaceQr) : Destino
+    data object Cualquiera : Destino         // solo se sabe el código: se prueba con los cercanos
+}
+
+const val VERSION_PROTOCOLO = 1
+
+class Nodo(
+    private val identidad: Identidad, private val entorno: Entorno, private val almacen: AlmacenRed, private val descubridor: Descubridor,
+    // `alCambiar`: en un hilo cualquiera, y sin llamar desde ahí a este Nodo
+    private val reloj: () -> Long, private val alCambiar: (FotoRed) -> Unit
+) {
+    private class Remoto(val conexion: Conexion) { var quiere: Set<Permiso>? = null; var deja: Set<Permiso> = emptySet() }
+    private class Reintento(var espera: Long = 0, var cuando: Long = 0, var llamando: Boolean = false)
+
+    private val cuenta = AtomicInteger()
+    private val hilos = Executors.newCachedThreadPool { Thread(it, "nepantla-red-${cuenta.incrementAndGet()}").apply { isDaemon = true } }
+    // Un error sin atrapar en un hilo cierra la app: aquí se quedan todos
+    private fun correr(que: () -> Unit) { runCatching { hilos.execute { runCatching(que) } } }
+    private val agenda = Executors.newSingleThreadScheduledExecutor { Thread(it, "nepantla-red-agenda").apply { isDaemon = true } }
+    private val sinAutorizar = Semaphore(MAXIMO_SIN_AUTORIZAR)
+    private val unoEmparejando = Semaphore(1)
+    private val limite = LimiteDeIntentos(reloj)
+
+    // Todo lo de abajo, con el candado de `this`; la red, siempre fuera de él
+    private var datos = almacen.leer()
+    private val conectados = HashMap<String, Remoto>()
+    private val reintentos = HashMap<String, Reintento>()
+    private val porRegistrar = HashSet<String>()
+    private val vistos = LinkedHashMap<String, Visto>()
+    private val codigos = EnumMap<Permiso, CodigoEmparejar>(Permiso::class.java)
+    private var servidor: ServerSocket? = null
+    private var anunciado: Anuncio? = null
+    private var buscando = false
+    private var mirando = false
+    private var emparejando = 0
+    private var cerrado = false
+
+    // Lo pone quien atiende las funciones (control, biblioteca, archivos). Solo le llegan pedidos con permiso
+    @Volatile var alPedir: (id: String, permisos: Set<Permiso>, que: String, datos: JSONObject) -> JSONObject = { _, _, _, _ -> throw ErrorRemoto("DESCONOCIDO") }
+
+    init { agenda.scheduleWithFixedDelay({ runCatching(::revisar) }, PASO_MS, PASO_MS, TimeUnit.MILLISECONDS) }
+
+    // ---------- Órdenes ----------
+
+    fun empezar() = ajustar()
+
+    // La pantalla de conectar se ve: se busca aunque todo esté apagado
+    fun mirar(si: Boolean) = ajustar { mirando = si }
+
+    // El interruptor de todo. Apagado no se olvida nada: al encenderlo, cada uno vuelve a su papel
+    fun encender(si: Boolean) = ajustar { datos = datos.copy(encendida = si) }
+    fun compartir(si: Boolean) = ajustar { datos = datos.copy(compartir = si, encendida = datos.encendida || si) }
+    fun dejarControlar(si: Boolean) = ajustar { datos = datos.copy(controlable = si, encendida = datos.encendida || si) }
+    fun soloCompartir(si: Boolean) = ajustar { datos = datos.copy(soloCompartir = si) }
+
+    // Ya no le dejo
+    fun quitar(id: String, p: Permiso) = ajustar { datos = datos.cambiar(id) { it.copy(leDejo = it.leDejo - p) } }
+
+    // Ya no lo uso, de nadie. Sigue emparejado
+    fun dejar(p: Permiso) = ajustar { datos = datos.copy(emparejados = datos.emparejados.map { it.copy(quiero = it.quiero - p) }) }
+
+    // Otra vez, sin código: ya está emparejado y me dejaba. false = hace falta el código
+    fun retomar(id: String, p: Permiso): Boolean {
+        synchronized(this) { if (datos[id]?.meDeja?.contains(p) != true) return false }
+        ajustar { querer(id, p); datos = datos.copy(encendida = true); reintentos.remove(id) }
+        return true
+    }
+
+    fun olvidar(id: String) {
+        val c = synchronized(this) { conectados[id]?.conexion }
+        c?.avisar("olvidar")
+        ajustar { datos = datos.sin(id); reintentos.remove(id) }
+        c?.cerrarAlTerminar()
+    }
+
+    // Cambió el Wi-Fi: lo abierto puede estar muerto y lo que no se encontraba puede estar aquí
+    fun cambioLaRed() {
+        val muertas = synchronized(this) {
+            reintentos.clear(); vistos.clear()
+            val mias = entorno.direcciones()
+            conectados.values.map { it.conexion }.filter { c -> mias.isEmpty() || c.local !in mias }
+        }
+        muertas.forEach { it.cerrar() }
+        ajustar { anunciado = null; if (buscando) { buscando = false; descubridor.dejarDeBuscar() } }
+    }
+
+    fun cerrar() {
+        synchronized(this) { cerrado = true }
+        ajustar()
+        agenda.shutdownNow()
+        hilos.shutdown()
+    }
+
+    fun pedir(id: String, que: String, d: JSONObject = JSONObject(), esperaMs: Long = 10_000): JSONObject =
+        (synchronized(this) { conectados[id]?.conexion } ?: throw ErrorDeProtocolo("No está conectado")).pedir(que, d, esperaMs)
+
+    // ---------- Poner todo como dicen los datos ----------
+
+    private fun ajustar(cambio: () -> Unit = {}) {
+        val sobran = ArrayList<Conexion>()
+        synchronized(this) {
+            cambio()
+            almacen.guardar(datos)
+            val activo = datos.activo && !cerrado
+            if (activo && servidor == null) escuchar() else if (!activo) { servidor?.let { runCatching { it.close() } }; servidor = null }
+            for ((p, si) in listOf(Permiso.BIBLIOTECA to datos.compartir, Permiso.CONTROL to datos.controlable).map { it.first to (it.second && activo) })
+                if (!si) codigos.remove(p) else if (p !in codigos) codigos[p] = CodigoEmparejar()
+            val anuncio = servidor?.let { Anuncio(identidad.id, limpiarNombre(entorno.nombre()), it.localPort, codigos.isNotEmpty()) }
+            if (anuncio != anunciado) {
+                anunciado = anuncio
+                if (anuncio == null) descubridor.dejarDeAnunciar() else descubridor.anunciar(anuncio)
+            }
+            val buscar = (activo || mirando) && !cerrado
+            if (buscar != buscando) {
+                buscando = buscar
+                if (buscar) descubridor.buscar(::visto, ::perdido) else { descubridor.dejarDeBuscar(); vistos.clear() }
+            }
+            for ((id, r) in conectados) {
+                val e = datos[id]
+                val quiere = r.quiere
+                // Nada que hacer juntos, o ya no está emparejado
+                if (!activo || e == null || quiere != null && (datos.quieroDe(e) intersect r.deja).isEmpty() && (datos.dejoA(e) intersect quiere).isEmpty()) {
+                    sobran += r.conexion
+                    // Que no la vuelva a abrir enseguida
+                    if (e != null) reintentos[id] = Reintento(ESPERA_MAXIMA_MS / 5, reloj() + ESPERA_MAXIMA_MS / 5)
+                } else decirEstado(r.conexion, e)
+            }
+        }
+        sobran.forEach { it.cerrarAlTerminar() }
+        publicar()
+        agenda.runCatching { execute { runCatching(::revisar) } }
+    }
+
+    private var serie = 0L
+    private var publicada = 0L
+    private val entrega = Any()
+
+    private fun publicar() {
+        var n = 0L
+        val f = synchronized(this) {
+            n = ++serie
+            val puerto = servidor?.localPort
+            val mias = if (puerto == null) emptyList() else entorno.direcciones().map { Direccion(it, puerto) }
+            FotoRed(
+                datos = datos,
+                conectados = conectados.mapValues { (id, r) -> FotoRed.Conectado(datos[id]?.nombre ?: "", r.quiere.orEmpty(), r.deja) },
+                cercanos = vistos.values.filter { it.abierto && it.id != identidad.id && it.id !in conectados }.distinctBy { it.id ?: it.clave },
+                codigos = codigos.mapValues { it.value.digitos },
+                enlaces = if (mias.isEmpty()) emptyMap() else codigos.mapValues { (p, c) -> EnlaceQr(identidad.id, limpiarNombre(entorno.nombre()), mias, p, c.secretoQr) },
+                direcciones = mias, emparejando = emparejando > 0, esperaMs = limite.esperaMs(), escuchando = servidor != null
+            )
+        }
+        // Dos hilos pueden llegar aquí en desorden: una foto vieja nunca tapa a otra más nueva
+        synchronized(entrega) { if (n > publicada) { publicada = n; alCambiar(f) } }
+    }
+
+    private fun querer(id: String, p: Permiso) {
+        // Se controla un solo teléfono a la vez
+        if (p == Permiso.CONTROL) datos = datos.copy(emparejados = datos.emparejados.map { it.copy(quiero = it.quiero - p) })
+        datos = datos.cambiar(id) { it.copy(quiero = it.quiero + p) }
+    }
+
+    private val dichos = java.util.WeakHashMap<Conexion, String>()
+    private fun decirEstado(c: Conexion, e: Emparejado) {
+        val j = JSONObject().put("nombre", limpiarNombre(entorno.nombre())).put("puerto", servidor?.localPort ?: 0)
+            .put("quiero", DatosRed.aJson(datos.quieroDe(e))).put("dejo", DatosRed.aJson(datos.dejoA(e)))
+        if (dichos.put(c, j.toString()) != j.toString()) c.avisar("estado", j)
+    }
+
+    // ---------- La búsqueda ----------
+
+    private fun visto(v: Visto) {
+        val bien = v.copy(id = v.id?.takeIf(::esIdDeTelefono), nombre = limpiarNombre(v.nombre), direcciones = v.direcciones.filter { entorno.permitida(it.ip) && esPuerto(it.puerto) }.take(8))
+        if (bien.id == identidad.id || bien.direcciones.isEmpty()) return
+        synchronized(this) {
+            if (!buscando || vistos.size >= MAXIMO_VISTOS && v.clave !in vistos) return
+            // El mismo teléfono se anuncia con otro nombre cuando algo cambia: vale el último
+            if (bien.id != null) vistos.values.removeAll { it.id == bien.id && it.clave != v.clave }
+            if (vistos.put(v.clave, bien) != bien) bien.id?.let { reintentos.remove(it) } // Acaba de aparecer: se le llama ya
+        }
+        publicar()
+        agenda.runCatching { execute { runCatching(::revisar) } }
+    }
+
+    private fun perdido(clave: String) {
+        if (synchronized(this) { vistos.remove(clave) } != null) publicar()
+    }
+
+    // ---------- Cada par de segundos ----------
+
+    private fun revisar() {
+        val (abiertas, llamar) = synchronized(this) {
+            if (cerrado) return
+            val ahora = reloj()
+            val hayRed = entorno.direcciones().isNotEmpty()
+            conectados.values.map { it.conexion } to if (!hayRed) emptyList() else datos.emparejados.filter { e ->
+                if (datos.quieroDe(e).isEmpty() || e.id in conectados || e.id in porRegistrar) return@filter false
+                val r = reintentos.getOrPut(e.id) { Reintento() }
+                (!r.llamando && ahora >= r.cuando).also { if (it) r.llamando = true }
+            }
+        }
+        abiertas.forEach { it.revisar() }
+        for (e in llamar) correr {
+            val lista = runCatching { llamar(e) }.getOrDefault(false)
+            synchronized(this) {
+                reintentos[e.id]?.let { r ->
+                    r.llamando = false
+                    // Cada vez se espera el doble: fuera de casa no debe gastar batería. Al aparecer en la búsqueda, o al cambiar de red, empieza de nuevo
+                    r.espera = if (lista) 0 else (r.espera * 2).coerceIn(PASO_MS, ESPERA_MAXIMA_MS)
+                    if (!lista) r.cuando = reloj() + r.espera
+                }
+            }
+        }
+    }
+
+    // ---------- Llamar ----------
+
+    private fun donde(e: Emparejado): List<Direccion> = synchronized(this) {
+        (vistos.values.filter { it.id == e.id }.flatMap { it.direcciones } + direccionesDeTextos(e.direcciones, entorno::permitida)).distinct()
+    }
+
+    private class Abierta(val crudo: Socket, val tls: SSLSocket, val id: String) {
+        val entrada = DataInputStream(tls.inputStream)
+        fun mandar(j: JSONObject) = Tramas.escribir(tls.outputStream, j)
+        fun leer(): JSONObject = Tramas.leerMensaje(entrada, MAXIMO_SIN_CONFIANZA)
+    }
+
+    // Con un tiempo límite para todo: un aparato lento a propósito no deja el hilo ocupado
+    private fun <T> conLimite(crudo: Socket, ms: Long, que: () -> T): T {
+        val corte = agenda.schedule({ runCatching { crudo.close() } }, ms, TimeUnit.MILLISECONDS)
+        try { return que() } finally { corte.cancel(false) }
+    }
+
+    private fun <T> conSocket(d: Direccion, idEsperado: String?, que: (Abierta) -> T): T {
+        if (!entorno.permitida(d.ip)) throw ErrorDeProtocolo("Fuera de la red local")
+        val crudo = entorno.socket()
+        try {
+            crudo.connect(InetSocketAddress(d.ip, d.puerto), ESPERA_CONECTAR_MS)
+            return conLimite(crudo, ESPERA_SALUDO_MS) { que(tls(crudo, idEsperado, comoServidor = false)) }
+        } catch (e: Throwable) {
+            runCatching { crudo.close() }
+            throw e
+        }
+    }
+
+    private fun tls(crudo: Socket, idEsperado: String?, comoServidor: Boolean): Abierta {
+        crudo.soTimeout = ESPERA_SALUDO_MS.toInt()
+        crudo.tcpNoDelay = true
+        val s = identidad.contexto(idEsperado).socketFactory.createSocket(crudo, crudo.inetAddress.hostAddress, crudo.port, true) as SSLSocket
+        s.exigirTls13(comoServidor)
+        s.startHandshake()
+        val id = s.idDelOtro()
+        if (id == identidad.id) throw ErrorDeProtocolo("Es este mismo teléfono")
+        return Abierta(crudo, s, id)
+    }
+
+    // A uno emparejado. false = no contestó
+    private fun llamar(e: Emparejado): Boolean {
+        for (d in donde(e)) {
+            val r = runCatching {
+                conSocket(d, e.id) { a ->
+                    a.mandar(JSONObject().put("hacer", "seguir").put("version", VERSION_PROTOCOLO))
+                    val r = a.leer()
+                    when {
+                        r.optBoolean("ok") -> { registrar(a, saliente = true, d); true }
+                        // Lo dice él mismo, con su llave: ya me olvidó
+                        r.opt("error") == "SIN_EMPAREJAR" -> { ajustar { datos = datos.sin(e.id) }; a.crudo.close(); false }
+                        else -> { a.crudo.close(); false }
+                    }
+                }
+            }
+            if (r.getOrDefault(false)) return true
+        }
+        return false
+    }
+
+    // Bloqueante (varios segundos). Empareja con lo escrito, o con lo que dice el QR
+    fun emparejar(destino: Destino, permiso: Permiso, codigo: String): Resultado {
+        synchronized(this) { emparejando++ }
+        publicar()
+        try {
+            val (metodo, sitios) = synchronized(this) {
+                when (destino) {
+                    is Destino.En -> Metodo.CODIGO to listOf(listOf(destino.direccion) to null)
+                    is Destino.Qr -> Metodo.QR to listOf(destino.enlace.direcciones to destino.enlace.id)
+                    is Destino.Cercano -> Metodo.CODIGO to listOfNotNull(vistos[destino.clave]).map { it.direcciones to null }
+                    Destino.Cualquiera -> Metodo.CODIGO to vistos.values.filter { it.abierto }.take(MAXIMO_A_PROBAR).map { it.direcciones to null }
+                }
+            }
+            var peor: Resultado = Resultado.NoAparece
+            for ((direcciones, id) in sitios) {
+                val r = emparejarCon(direcciones, id, permiso, metodo, codigo)
+                if (r is Resultado.Listo) return r
+                if (importancia(r) > importancia(peor)) peor = r
+            }
+            return peor
+        } finally {
+            synchronized(this) { emparejando-- }
+            publicar()
+        }
+    }
+
+    private fun importancia(r: Resultado) = when (r) {
+        is Resultado.Listo -> 5; Resultado.CodigoMal -> 4; is Resultado.Espera -> 3; Resultado.OtraVersion -> 2; Resultado.Cerrado -> 1; Resultado.NoAparece -> 0
+    }
+
+    private fun emparejarCon(direcciones: List<Direccion>, id: String?, permiso: Permiso, metodo: Metodo, codigo: String): Resultado {
+        for (d in direcciones) {
+            val r = runCatching { conSocket(d, id) { a -> emparejarComoCliente(a, d, permiso, metodo, codigo).also { if (it !is Resultado.Listo) a.crudo.close() } } }
+            r.getOrNull()?.let { return it }
+            if (r.exceptionOrNull() is CodigoIncorrecto) return Resultado.CodigoMal
+            // Esa dirección no contestó: la siguiente
+        }
+        return Resultado.NoAparece
+    }
+
+    private fun emparejarComoCliente(a: Abierta, d: Direccion, permiso: Permiso, metodo: Metodo, codigo: String): Resultado {
+        fun error(j: JSONObject): Resultado? = when (j.opt("error")) {
+            null -> null
+            "CODIGO" -> Resultado.CodigoMal
+            "ESPERA" -> Resultado.Espera(j.optInt("segundos", 60).coerceIn(1, 3600))
+            "VERSION" -> Resultado.OtraVersion
+            "OCUPADO" -> Resultado.Espera(5)
+            else -> Resultado.Cerrado
+        }
+        a.mandar(
+            JSONObject().put("hacer", "emparejar").put("version", VERSION_PROTOCOLO).put("permiso", permiso.clave).put("metodo", metodo.clave)
+                .put("nombre", limpiarNombre(entorno.nombre()))
+        )
+        val r1 = a.leer()
+        error(r1)?.let { return it }
+        val x = IntercambioJpake(identidad.id, a.id, codigo)
+        val mia1 = x.ronda1()
+        x.recibir1(r1.getJSONObject("r1"))
+        a.mandar(JSONObject().put("r1", mia1).put("r2", x.ronda2()))
+        val r2 = a.leer()
+        error(r2)?.let { return it }
+        x.recibir2(r2.getJSONObject("r2"))
+        a.mandar(JSONObject().put("r3", x.ronda3()))
+        val r3 = a.leer()
+        error(r3)?.let { return it }
+        x.recibir3(r3.getJSONObject("r3"))
+        val nombre = limpiarNombre(r1.optString("nombre"))
+        ajustar { guardarPar(a.id, nombre, permiso, yoLlame = true) }
+        registrar(a, saliente = true, d)
+        return Resultado.Listo(nombre)
+    }
+
+    // Emparejar para la biblioteca es en los dos sentidos: cada uno la comparte y la ve (salvo «Solo compartir»). Para el
+    // control, no: manda quien escribió el código
+    private fun guardarPar(id: String, nombre: String, permiso: Permiso, yoLlame: Boolean) {
+        val e = (datos[id] ?: Emparejado(id, nombre)).copy(nombre = nombre)
+        val ambos = permiso == Permiso.BIBLIOTECA
+        datos = datos.con(
+            e.copy(
+                leDejo = if (ambos || !yoLlame) e.leDejo + permiso else e.leDejo,
+                meDeja = if (ambos || yoLlame) e.meDeja + permiso else e.meDeja
+            )
+        )
+        datos = datos.copy(compartir = datos.compartir || ambos, encendida = true)
+        if (ambos || yoLlame) querer(id, permiso)
+        // Se sigue por esta misma conexión: que nadie abra otra mientras se registra
+        porRegistrar += id
+    }
+
+    // ---------- Escuchar ----------
+
+    private fun escuchar() {
+        val s = (0 until PUERTOS_A_PROBAR).firstNotNullOfOrNull { i -> abrir(PUERTO_RED + i) } ?: abrir(0) ?: return
+        servidor = s
+        correr {
+            while (true) {
+                val crudo = try { s.accept() } catch (e: Exception) { if (s.isClosed) break else { Thread.sleep(200); continue } }
+                val bien = entorno.permitida(crudo.inetAddress) && crudo.localAddress in entorno.direcciones() && sinAutorizar.tryAcquire()
+                if (!bien) { runCatching { crudo.close() }; continue }
+                correr {
+                    try { conLimite(crudo, ESPERA_SALUDO_MS) { atender(crudo) } }
+                    catch (e: Throwable) { runCatching { crudo.close() } }
+                    finally { sinAutorizar.release() }
+                }
+            }
+        }
+    }
+
+    private fun abrir(puerto: Int): ServerSocket? = runCatching { ServerSocket().apply { reuseAddress = true; try { bind(InetSocketAddress(puerto), 16) } catch (e: Exception) { close(); throw e } } }.getOrNull()
+
+    private fun atender(crudo: Socket) {
+        val a = tls(crudo, null, comoServidor = true)
+        fun no(clave: String, segundos: Int? = null) {
+            a.mandar(JSONObject().put("error", clave).apply { segundos?.let { put("segundos", it) } })
+            cerrarBien(a)
+        }
+        val m = a.leer()
+        if (m.optInt("version") != VERSION_PROTOCOLO) return no("VERSION")
+        when (m.opt("hacer")) {
+            "seguir" -> {
+                if (synchronized(this) { datos[a.id] } == null) return no("SIN_EMPAREJAR")
+                a.mandar(JSONObject().put("ok", true))
+                registrar(a, saliente = false, null)
+            }
+            "emparejar" -> {
+                val permiso = Permiso.de(m.opt("permiso") as? String) ?: return no("CERRADO")
+                val metodo = Metodo.de(m.opt("metodo") as? String) ?: return no("CERRADO")
+                limite.esperaMs().let { if (it > 0) return no("ESPERA", (it / 1000).toInt() + 1) }
+                if (!unoEmparejando.tryAcquire()) return no("OCUPADO")
+                try { emparejarComoServidor(a, m, permiso, metodo, ::no) } finally { unoEmparejando.release() }
+            }
+            else -> no("DESCONOCIDO")
+        }
+    }
+
+    // Deja que lea el motivo antes de cortar
+    private fun cerrarBien(a: Abierta) {
+        runCatching { a.tls.shutdownOutput(); a.crudo.soTimeout = 1_000; a.entrada.read() }
+        runCatching { a.crudo.close() }
+    }
+
+    private fun emparejarComoServidor(a: Abierta, m: JSONObject, permiso: Permiso, metodo: Metodo, no: (String, Int?) -> Unit) {
+        val codigo = synchronized(this) {
+            if (datos[a.id] == null && datos.emparejados.size >= DatosRed.MAXIMO_EMPAREJADOS) null else codigos[permiso]
+        } ?: return no("CERRADO", null)
+        val x = IntercambioJpake(identidad.id, a.id, codigo.secreto(metodo))
+        a.mandar(JSONObject().put("ok", true).put("nombre", limpiarNombre(entorno.nombre())).put("r1", x.ronda1()))
+        try {
+            val r12 = a.leer()
+            x.recibir1(r12.getJSONObject("r1"))
+            val mia2 = x.ronda2()
+            x.recibir2(r12.getJSONObject("r2"))
+            a.mandar(JSONObject().put("r2", mia2))
+            // Él lo demuestra primero: si no lo sabe, de aquí no sale nada que le diga si se acercó
+            x.recibir3(a.leer().getJSONObject("r3"))
+        } catch (e: CodigoIncorrecto) {
+            limite.fallo()
+            gastar(permiso, codigo)
+            return no("CODIGO", null)
+        }
+        // Mientras tanto se apagó, o se gastó en otro intento
+        if (synchronized(this) { codigos[permiso] } !== codigo) return no("CERRADO", null)
+        limite.acierto()
+        a.mandar(JSONObject().put("r3", x.ronda3()))
+        gastar(permiso, codigo)
+        ajustar { guardarPar(a.id, limpiarNombre(m.opt("nombre") as? String), permiso, yoLlame = false) }
+        registrar(a, saliente = false, null)
+    }
+
+    // Un código sirve para un intento, salga bien o mal
+    private fun gastar(p: Permiso, usado: CodigoEmparejar) = ajustar { if (codigos[p] === usado) codigos[p] = CodigoEmparejar() }
+
+    // ---------- Conectados ----------
+
+    private val oyente = object : OyenteConexion {
+        override fun alPedir(c: Conexion, que: String, datos: JSONObject): JSONObject {
+            val permisos = synchronized(this@Nodo) {
+                val d = this@Nodo.datos
+                if (conectados[c.idRemoto]?.conexion !== c) null else d[c.idRemoto]?.let(d::dejoA)
+            } ?: throw ErrorRemoto("SIN_PERMISO")
+            return this@Nodo.alPedir(c.idRemoto, permisos, que, datos)
+        }
+
+        override fun alAviso(c: Conexion, que: String, datos: JSONObject) {
+            if (synchronized(this@Nodo) { conectados[c.idRemoto]?.conexion } !== c) return
+            when (que) {
+                "estado" -> recibirEstado(c, datos)
+                "olvidar" -> { ajustar { this@Nodo.datos = this@Nodo.datos.sin(c.idRemoto) }; c.cerrar() }
+            }
+        }
+
+        override fun alCerrar(c: Conexion) {
+            synchronized(this@Nodo) { if (conectados[c.idRemoto]?.conexion === c) conectados.remove(c.idRemoto) else return }
+            publicar()
+        }
+    }
+
+    private fun recibirEstado(c: Conexion, j: JSONObject) = ajustar {
+        val r = conectados[c.idRemoto]
+        if (r?.conexion === c) {
+            r.quiere = DatosRed.permisos(j, "quiero")
+            r.deja = DatosRed.permisos(j, "dejo")
+            val puerto = j.optInt("puerto")
+            val sitio = c.ip?.takeIf { esPuerto(puerto) }?.let { Direccion(it, puerto).texto() }
+            datos = datos.cambiar(c.idRemoto) { e ->
+                e.copy(nombre = limpiarNombre(j.opt("nombre") as? String, e.nombre), meDeja = r.deja, direcciones = (listOfNotNull(sitio) + e.direcciones).distinct().take(4))
+            }
+        }
+    }
+
+    private fun registrar(a: Abierta, saliente: Boolean, d: Direccion?) {
+        val c = Conexion(a.crudo, a.tls, a.id, saliente, hilos, oyente, reloj)
+        val sobra = synchronized(this) {
+            porRegistrar -= a.id
+            val antes = conectados[a.id]?.conexion?.takeIf { it.viva }
+            // Los dos llamaron a la vez: queda la que abrió el de id menor, y así los dos cierran la misma. Si la que había ya
+            // llevaba un rato, es que se cortó y el otro lo notó antes
+            val menor = if (identidad.id < a.id) identidad.id else a.id
+            fun laAbrio(x: Conexion) = if (x.saliente) identidad.id else a.id
+            val gana = antes == null || antes.saliente == saliente || reloj() - antes.desdeMs > A_LA_VEZ_MS || laAbrio(c) == menor
+            if (cerrado || datos[a.id] == null || !gana) c else { conectados[a.id] = Remoto(c); antes }
+        }
+        if (sobra !== c) {
+            d?.let { s -> synchronized(this) { datos = datos.cambiar(a.id) { e -> e.copy(direcciones = (listOf(s.texto()) + e.direcciones).distinct().take(4)) } } }
+            c.empezar()
+        }
+        sobra?.cerrar()
+        ajustar()
+    }
+
+    companion object {
+        private const val PASO_MS = 2_000L
+        private const val ESPERA_MAXIMA_MS = 300_000L
+        private const val ESPERA_CONECTAR_MS = 3_000
+        private const val ESPERA_SALUDO_MS = 20_000L
+        private const val A_LA_VEZ_MS = 5_000L
+        private const val MAXIMO_SIN_AUTORIZAR = 8
+        private const val MAXIMO_SIN_CONFIANZA = 16 * 1024
+        private const val MAXIMO_VISTOS = 50
+        private const val MAXIMO_A_PROBAR = 5
+    }
+}

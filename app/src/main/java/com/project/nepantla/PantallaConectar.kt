@@ -55,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
 
 // ---------- Conectar teléfonos: la pantalla (Interfaz 1.2.0 #12) ----------
 //
@@ -70,9 +71,11 @@ internal fun AjustesConectar() {
     val conexion = Telefonos.conexion
     val estado by conexion.estado.collectAsState()
     var pestana by rememberSaveable { mutableIntStateOf(0) }
-    // Solo mientras no está disponible: lo que se movió para probar
-    var medioPrueba by rememberSaveable { mutableStateOf(estado.medio) }
-    val medio = if (estado.disponible) estado.medio else medioPrueba
+    // Los teléfonos se buscan solo mientras se ve esta pantalla (o si algo está encendido)
+    LifecycleStartEffect(conexion) {
+        conexion.mirar(true)
+        onStopOrDispose { conexion.mirar(false) }
+    }
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         GrupoConectado(
@@ -89,11 +92,7 @@ internal fun AjustesConectar() {
                 style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
             )
             Text(
-                medio.ayuda, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
-            )
-            GrupoConectado(
-                opciones = MedioConexion.entries.map { it.titulo }, seleccion = medio.ordinal, fondoSinElegir = colorSobreTarjeta(),
-                onSeleccion = { medioPrueba = MedioConexion.entries[it]; conexion.elegirMedio(medioPrueba) }
+                AYUDA_CONECTAR, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
             if (!estado.disponible) Text(
                 "$PROXIMAMENTE: puedes ver cómo será, pero todavía no conecta.",

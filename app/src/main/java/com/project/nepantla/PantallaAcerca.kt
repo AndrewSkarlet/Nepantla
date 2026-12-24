@@ -58,7 +58,9 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("AndroidX", "Apache 2.0", "Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer"),
     Credito("Media3 Session", "Apache 2.0", "Sesión multimedia y notificación"),
     Credito("Material Components", "Apache 2.0", "Esquemas de color HCT"),
-    Credito("Haze, de Chris Banes", "Apache 2.0", "Efecto de vidrio")
+    Credito("Haze, de Chris Banes", "Apache 2.0", "Efecto de vidrio"),
+    Credito("Bouncy Castle", "MIT", "Emparejar teléfonos con un código"),
+    Credito("ZXing", "Apache 2.0", "Código QR para emparejar")
 )
 
 val CREDITOS_MOTOR = listOf(
