@@ -16,6 +16,13 @@ class ModosRepeticionTest {
         )
     }
 
+    // En «A continuación» están juntos: ninguno puede confundirse con el botón de ∞
+    @Test fun `cada modo tiene su icono y ninguno es el de la fila sin fin`() {
+        val iconos = ModoRepeticion.entries.map { it.icono }
+        assertEquals(iconos.size, iconos.toSet().size)
+        assertFalse(R.drawable.ic_all_inclusive in iconos)
+    }
+
     @Test fun `a Media3 se le dice el mas parecido`() {
         assertEquals(
             listOf(Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ALL, Player.REPEAT_MODE_OFF, Player.REPEAT_MODE_ONE, Player.REPEAT_MODE_ALL),

@@ -25,12 +25,12 @@ val LocalIrAlAlbum = compositionLocalOf<(String) -> Unit> { {} }
 // Es uno solo en toda la app: lo abren los tres puntos del reproductor y la pulsación larga
 // en Biblioteca, búsqueda, listas, página del artista e Inicio. Cambian las opciones que
 // no tienen sentido en cada lugar: el reproductor ofrece temporizador, ecualizador,
-// velocidad y volumen; el resto, «Reproducir después» y «Agregar a la fila».
+// velocidad y volumen; el resto, «Reproducir siguiente» y «Agregar a la fila».
 
 const val ESTABLECER_EQ = "Establecer EQ para esta canción"
 
 enum class OpcionPista {
-    REPRODUCIR_DESPUES, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
+    REPRODUCIR_SIGUIENTE, AGREGAR_A_FILA, FAVORITA, ANADIR_A_LISTA, QUITAR_DE_LISTA,
     IR_AL_ALBUM, DETALLES, COMPARTIR, COMPARTIR_LETRA,
     TEMPORIZADOR, ECUALIZADOR, VELOCIDAD, VOLUMEN,
     EQ_DE_CANCION
@@ -52,7 +52,7 @@ fun HojaOpcionesPista(
 
     val acciones = buildList {
         if (!enReproductor) {
-            add(tarjeta("Reproducir después", R.drawable.ic_play_next, OpcionPista.REPRODUCIR_DESPUES))
+            add(tarjeta("Reproducir siguiente", R.drawable.ic_play_next, OpcionPista.REPRODUCIR_SIGUIENTE))
             add(tarjeta("Agregar a la fila", R.drawable.ic_queue_add, OpcionPista.AGREGAR_A_FILA))
         }
         add(
@@ -62,7 +62,7 @@ fun HojaOpcionesPista(
                 OpcionPista.FAVORITA
             )
         )
-        add(tarjeta("Añadir a la lista", R.drawable.ic_playlist_add, OpcionPista.ANADIR_A_LISTA))
+        add(tarjeta("Agregar a la lista", R.drawable.ic_playlist_add, OpcionPista.ANADIR_A_LISTA))
         if (quitarDe != null) add(tarjeta("Quitar de \"$quitarDe\"", R.drawable.ic_playlist, OpcionPista.QUITAR_DE_LISTA))
     }
 
@@ -99,13 +99,10 @@ fun HojaDeOpciones(
     grupos: List<List<TarjetaOpcion>>,
     onCerrar: () -> Unit
 ) {
-    Solapa(onCerrar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(titulo, subtitulo)
-            grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
-                if (i > 0) Spacer(Modifier.height(10.dp))
-                GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
-            }
+    HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
+        grupos.filter { it.isNotEmpty() }.forEachIndexed { i, grupo ->
+            if (i > 0) Spacer(Modifier.height(10.dp))
+            GrupoTarjetas(grupo, separacion = 2.dp, rellenoVertical = 14.dp)
         }
     }
 }
@@ -137,9 +134,9 @@ fun MenuCancion(
             onCerrar = onCerrar,
             onOpcion = { opcion ->
                 when (opcion) {
-                    OpcionPista.REPRODUCIR_DESPUES -> {
+                    OpcionPista.REPRODUCIR_SIGUIENTE -> {
                         acciones.reproducirSiguiente(listOf(cancion))
-                        aviso("Sonará después de la canción actual")
+                        aviso(acciones.avisoDeSiguiente(varias = false))
                         onCerrar()
                     }
                     OpcionPista.AGREGAR_A_FILA -> {
@@ -216,28 +213,22 @@ fun AnadirALista(
     }
 
     val listas = colecciones.listas.keys.filter { it != excluir }.sortedBy { it.lowercase() }
-    Solapa(onTerminar, completa = true) {
-        Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-            TituloHoja(
-                "Añadir a la lista",
-                canciones.singleOrNull()?.titulo ?: "${canciones.size} canciones"
-            )
-            GrupoTarjetas(
-                listas.map { nombre ->
-                    val cuantas = colecciones.listas[nombre]?.size ?: 0
-                    TarjetaOpcion(
-                        nombre, R.drawable.ic_playlist,
-                        subtitulo = "$cuantas ${if (cuantas == 1) "canción" else "canciones"}",
-                        iconoFinal = null
-                    ) {
-                        colecciones.agregarALista(nombre, canciones.map { it.id })
-                        aviso("Agregado a \"$nombre\"")
-                        onTerminar()
-                    }
-                } + TarjetaOpcion("Nueva lista…", R.drawable.ic_add, iconoFinal = null) { creando = true },
-                separacion = 2.dp,
-                rellenoVertical = 14.dp
-            )
-        }
+    HojaConTitulo("Agregar a la lista", canciones.singleOrNull()?.titulo ?: "${canciones.size} canciones", onCerrar = onTerminar, completa = true) {
+        GrupoTarjetas(
+            listas.map { nombre ->
+                val cuantas = colecciones.listas[nombre]?.size ?: 0
+                TarjetaOpcion(
+                    nombre, R.drawable.ic_playlist,
+                    subtitulo = "$cuantas ${if (cuantas == 1) "canción" else "canciones"}",
+                    iconoFinal = null
+                ) {
+                    colecciones.agregarALista(nombre, canciones.map { it.id })
+                    aviso("Agregado a \"$nombre\"")
+                    onTerminar()
+                }
+            } + TarjetaOpcion("Nueva lista…", R.drawable.ic_add, iconoFinal = null) { creando = true },
+            separacion = 2.dp,
+            rellenoVertical = 14.dp
+        )
     }
 }

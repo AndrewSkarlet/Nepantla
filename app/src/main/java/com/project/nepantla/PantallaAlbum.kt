@@ -352,7 +352,7 @@ fun PantallaAlbum(
                                 if (seleccion.activa) seleccion.alternar(claveCancion(c)) else acciones.reproducir(ordenadas, i)
                             },
                             onMantener = {
-                                if (seleccion.activa) seleccion.alternar(claveCancion(c)) else seleccion.empezar(claveCancion(c))
+                                seleccion.mantener(claveCancion(c))
                             },
                             onAlternar = acciones.alternar
                         )
@@ -406,7 +406,7 @@ fun PantallaAlbum(
                         onOrden = { orden = it },
                         onReproducirSiguiente = {
                             acciones.reproducirSiguiente(ordenadas)
-                            Toast.makeText(context, "Se reproducirá después de la canción actual", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, acciones.avisoDeSiguiente(varias = false), Toast.LENGTH_SHORT).show()
                         },
                         onAgregarAFila = {
                             acciones.agregarAFila(ordenadas)
@@ -424,55 +424,24 @@ fun PantallaAlbum(
 
             // ----- Panel de selección múltiple (el mismo de Biblioteca) -----
             fun elegidas() = ordenadas.filter { seleccion.contiene(claveCancion(it)) }
-            AnimatedVisibility(
-                visible = seleccion.activa,
-                enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
-                exit = slideOutVertically { it } + fadeOut(),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .onSizeChanged { altoPanel = it.height }
-            ) {
-                PanelSeleccion(
-                    cantidad = seleccion.cantidad,
-                    singular = "pista",
-                    plural = "pistas",
-                    expandido = panelExpandido,
-                    onCambiarExpandido = { panelExpandido = it },
-                    onSalir = { seleccion.salir() },
-                    onSeleccionarTodo = { seleccion.elegirTodos(ordenadas.map { claveCancion(it) }) },
-                    onAnadirALista = {
-                        onAnadirALista(elegidas())
-                        seleccion.salir()
-                    },
-                    onReproducirSiguiente = {
-                        acciones.reproducirSiguiente(elegidas())
-                        Toast.makeText(context, "Sonarán después de la canción actual", Toast.LENGTH_SHORT).show()
-                        seleccion.salir()
-                    },
-                    onAgregarAFila = {
-                        acciones.agregarAFila(elegidas())
-                        Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
-                        seleccion.salir()
-                    },
-                    todosFavoritos = seleccion.activa && elegidas().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } },
-                    onFavoritos = {
-                        val lista = elegidas()
-                        val quitar = lista.all { colecciones.esFavorito(it.id) }
-                        colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
-                        Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
-                        seleccion.salir()
-                    },
-                    // En una lista el botón rojo quita de la lista; en un álbum borra los archivos
-                    onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
-                    else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
-                    etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
-                    onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) }.takeIf { subtituloLista != null },
-                    onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
-                    audiolibro = accionAudiolibro(
-                        context, seleccion.activa && sonTodasAudiolibros(elegidas()), ::elegidas
-                    ) { seleccion.salir() }
-                )
-            }
+            PanelSeleccionCanciones(
+                seleccion = seleccion,
+                elegidas = ::elegidas,
+                acciones = acciones,
+                colecciones = colecciones,
+                expandido = panelExpandido,
+                onCambiarExpandido = { panelExpandido = it },
+                onAlto = { altoPanel = it },
+                onSeleccionarTodo = { seleccion.elegirTodos(ordenadas.map { claveCancion(it) }) },
+                onAnadirALista = onAnadirALista,
+                // En una lista el botón rojo quita de la lista; en un álbum borra los archivos
+                onEliminar = if (subtituloLista == null) ({ eliminar(elegidas()) })
+                else onQuitarDeLista?.let { quitar -> { quitar(elegidas()); seleccion.salir() } },
+                etiquetaEliminar = if (subtituloLista == null) null else { n -> "Quitar $n de la lista" },
+                onIrAlAlbum = irAlAlbumDeLaSeleccion(seleccion, ::elegidas) { irAlAlbum(it) }.takeIf { subtituloLista != null },
+                onEcualizar = ecualizarLaSeleccion(seleccion, ::elegidas),
+                dependeDe = arrayOf(ordenadas)
+            )
         }
     }
 }
@@ -526,13 +495,7 @@ private fun MenuAlbum(
     var eligiendoOrden by remember { mutableStateOf(false) }
     LaunchedEffect(abierto) { if (!abierto) eligiendoOrden = false }
 
-    DropdownMenu(
-        expanded = abierto,
-        onDismissRequest = onCerrar,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        offset = DpOffset(0.dp, 8.dp)
-    ) {
+    MenuFlotante(abierto, onCerrar) {
         AnimatedContent(
             targetState = eligiendoOrden,
             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
@@ -541,7 +504,7 @@ private fun MenuAlbum(
             Column(Modifier.width(260.dp)) {
                 if (ordenando) {
                     OrdenPistas.entries.forEach { o ->
-                        ItemMenuAlbum(
+                        ItemMenuFlotante(
                             texto = o.titulo,
                             icono = if (o == orden) R.drawable.ic_check else null
                         ) {
@@ -550,31 +513,31 @@ private fun MenuAlbum(
                         }
                     }
                 } else {
-                    ItemMenuAlbum("Ordenar canciones", R.drawable.ic_sort) {
+                    ItemMenuFlotante("Ordenar canciones", R.drawable.ic_sort) {
                         if (onPedirOrden != null) { onPedirOrden(); onCerrar() } else eligiendoOrden = true
                     }
-                    HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                    ItemMenuAlbum("Reproducir siguiente", R.drawable.ic_play_next) {
+                    SeparadorMenu()
+                    ItemMenuFlotante("Reproducir siguiente", R.drawable.ic_play_next) {
                         onReproducirSiguiente(); onCerrar()
                     }
-                    ItemMenuAlbum("Agregar a la fila", R.drawable.ic_queue_add) {
+                    ItemMenuFlotante("Agregar a la fila", R.drawable.ic_queue_add) {
                         onAgregarAFila(); onCerrar()
                     }
                     if (onAnadirALista != null) {
-                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Añadir a la lista", R.drawable.ic_playlist_add) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Agregar a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
                         }
                     }
                     if (onExportar != null) {
-                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Exportar como .m3u8", R.drawable.ic_file_upload) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Exportar como .m3u8", R.drawable.ic_file_upload) {
                             onExportar(); onCerrar()
                         }
                     }
                     if (onEditar != null) {
-                        HorizontalDivider(Modifier.padding(horizontal = 8.dp))
-                        ItemMenuAlbum("Editar lista", R.drawable.ic_edit) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Editar lista", R.drawable.ic_edit) {
                             onEditar(); onCerrar()
                         }
                     }
@@ -582,22 +545,6 @@ private fun MenuAlbum(
             }
         }
     }
-}
-
-@Composable
-private fun ItemMenuAlbum(texto: String, @DrawableRes icono: Int?, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(texto, style = MaterialTheme.typography.titleMedium) },
-        leadingIcon = {
-            if (icono != null) {
-                Icon(painterResource(icono), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-            } else {
-                Spacer(Modifier.size(24.dp))
-            }
-        },
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp)
-    )
 }
 
 // Una pista: número (o ecualizador si está sonando), título + duración, artistas y botón de play.

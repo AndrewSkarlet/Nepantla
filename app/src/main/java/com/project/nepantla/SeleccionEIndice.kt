@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -15,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -29,6 +32,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -60,6 +64,11 @@ class SeleccionBiblioteca {
         elegidos.clear()
         elegidos[clave] = true
         activa = true
+    }
+
+    // Mantener presionado: empieza la selección con esa, o la agrega o quita si ya hay una
+    fun mantener(clave: String) {
+        if (activa) alternar(clave) else empezar(clave)
     }
 
     fun alternar(clave: String) {
@@ -109,7 +118,10 @@ fun PanelSeleccion(
     // null: lo elegido es de varios álbumes, o ya se está en el suyo
     onIrAlAlbum: (() -> Unit)? = null,
     // null: hay más de una canción elegida
-    onEcualizar: (() -> Unit)? = null
+    onEcualizar: (() -> Unit)? = null,
+    // PRUEBA (23 dic): Detalles y Compartir del menú de canción, con una sola elegida. null = no se muestran
+    onDetalles: (() -> Unit)? = null,
+    onCompartir: (() -> Unit)? = null
 ) {
     val onCambiarActual by rememberUpdatedState(onCambiarExpandido)
 
@@ -197,7 +209,7 @@ fun PanelSeleccion(
                         Spacer(Modifier.height(16.dp))
                         // Acciones en cuadrícula 2×2 de píldoras tonales
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PildoraAccion("Añadir a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
+                            PildoraAccion("Agregar a la lista", R.drawable.ic_playlist_add, onAnadirALista, Modifier.weight(1f))
                             PildoraAccion("Reproducir siguiente", R.drawable.ic_play_next, onReproducirSiguiente, Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(10.dp))
@@ -217,6 +229,14 @@ fun PanelSeleccion(
                         if (onEcualizar != null) {
                             Spacer(Modifier.height(10.dp))
                             PildoraAccion(ESTABLECER_EQ, R.drawable.ic_equalizer, onEcualizar, Modifier.fillMaxWidth())
+                        }
+                        // PRUEBA (23 dic): lo que el menú de canción tenía y el panel no
+                        if (onDetalles != null && onCompartir != null) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PildoraAccion("Detalles", R.drawable.ic_info, onDetalles, Modifier.weight(1f))
+                                PildoraAccion("Compartir", R.drawable.ic_share, onCompartir, Modifier.weight(1f))
+                            }
                         }
                         if (audiolibro != null) {
                             Spacer(Modifier.height(10.dp))
@@ -286,6 +306,91 @@ fun ecualizarLaSeleccion(seleccion: SeleccionBiblioteca, elegidas: () -> List<Ca
     val abrir = LocalEcualizarCancion.current
     val cancion by remember(seleccion) { derivedStateOf { if (seleccion.activa && seleccion.cantidad == 1) elegidasActual().singleOrNull() else null } }
     return cancion?.takeIf { !sonAlbumes }?.let { c -> { seleccion.salir(); abrir(c) } }
+}
+
+// El panel de selección de canciones con su animación y lo que hace igual en Inicio, Biblioteca y
+// Álbum (reproducir después, a la fila, favoritos, audiolibro). Cada pantalla pone lo que cambia:
+// qué se elige, «Seleccionar todo», a qué lista se añade, el botón rojo, ir al álbum y el EQ.
+// Lo que recorre toda la selección se recalcula solo cuando cambia la selección o las marcas.
+@Composable
+fun BoxScope.PanelSeleccionCanciones(
+    seleccion: SeleccionBiblioteca,
+    elegidas: () -> List<Cancion>,
+    acciones: AccionesReproductor,
+    colecciones: Colecciones,
+    expandido: Boolean,
+    onCambiarExpandido: (Boolean) -> Unit,
+    onAlto: (Int) -> Unit,
+    onSeleccionarTodo: () -> Unit,
+    onAnadirALista: (List<Cancion>) -> Unit,
+    onEliminar: (() -> Unit)?,
+    onIrAlAlbum: (() -> Unit)?,
+    onEcualizar: (() -> Unit)?,
+    singular: String = "pista",
+    plural: String = "pistas",
+    etiquetaEliminar: ((Int) -> String)? = null,
+    // De qué listas sale `elegidas`: si cambian, se recalcula aunque la selección sea la misma
+    dependeDe: Array<out Any?> = emptyArray()
+) {
+    val context = LocalContext.current
+    val elegidasActual by rememberUpdatedState(elegidas)
+    val todosFavoritos by remember(seleccion, *dependeDe) {
+        derivedStateOf { seleccion.activa && elegidasActual().let { l -> l.isNotEmpty() && l.all { colecciones.esFavorito(it.id) } } }
+    }
+    val sonAudiolibros by remember(seleccion, *dependeDe) { derivedStateOf { seleccion.activa && sonTodasAudiolibros(elegidasActual()) } }
+    // PRUEBA (23 dic): Detalles y Compartir, solo con una canción elegida (un álbum de una pista no cuenta)
+    val sola by remember(seleccion, *dependeDe) {
+        derivedStateOf { if (seleccion.activa && seleccion.cantidad == 1) elegidasActual().singleOrNull() else null }
+    }
+    var detallesDe by remember { mutableStateOf<Cancion?>(null) }
+    detallesDe?.let { c -> HojaDetalles(c, info = null, duracionMs = c.duracionMs) { detallesDe = null } }
+    AnimatedVisibility(
+        visible = seleccion.activa,
+        enter = slideInVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) { it } + fadeIn(),
+        exit = slideOutVertically { it } + fadeOut(),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .onSizeChanged { onAlto(it.height) }
+    ) {
+        PanelSeleccion(
+            cantidad = seleccion.cantidad,
+            singular = singular,
+            plural = plural,
+            expandido = expandido,
+            onCambiarExpandido = onCambiarExpandido,
+            onSalir = { seleccion.salir() },
+            onSeleccionarTodo = onSeleccionarTodo,
+            onAnadirALista = {
+                onAnadirALista(elegidas())
+                seleccion.salir()
+            },
+            onReproducirSiguiente = {
+                acciones.reproducirSiguiente(elegidas())
+                Toast.makeText(context, acciones.avisoDeSiguiente(varias = true), Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onAgregarAFila = {
+                acciones.agregarAFila(elegidas())
+                Toast.makeText(context, "Agregadas a la fila", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            todosFavoritos = todosFavoritos,
+            onFavoritos = {
+                val lista = elegidas()
+                val quitar = lista.all { colecciones.esFavorito(it.id) }
+                colecciones.fijarFavoritos(lista.map { it.id }, favorito = !quitar)
+                Toast.makeText(context, if (quitar) "Quitadas de favoritos" else "Agregadas a favoritos", Toast.LENGTH_SHORT).show()
+                seleccion.salir()
+            },
+            onEliminar = onEliminar,
+            etiquetaEliminar = etiquetaEliminar,
+            onIrAlAlbum = onIrAlAlbum,
+            onEcualizar = onEcualizar,
+            onDetalles = sola?.takeIf { singular == "pista" }?.let { c -> { detallesDe = c; seleccion.salir() } },
+            onCompartir = sola?.takeIf { singular == "pista" }?.let { c -> { compartirArchivo(context, c); seleccion.salir() } },
+            audiolibro = accionAudiolibro(context, sonAudiolibros, elegidas) { seleccion.salir() }
+        )
+    }
 }
 
 // Al hacer scroll en la lista de fondo, el panel se colapsa (no se cancela la selección)

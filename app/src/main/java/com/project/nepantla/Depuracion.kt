@@ -111,7 +111,7 @@ object ConsolaDepuracion {
 const val SIN_MEDIDA = "—"
 
 private fun JSONObject?.en(vararg claves: String): JSONObject? = claves.fold(this) { o, k -> o?.optJSONObject(k) }
-private fun miles(n: Long?): String = n?.let { NumberFormat.getIntegerInstance(Locale("es", "MX")).format(it) } ?: SIN_MEDIDA
+private fun miles(n: Long?): String = n?.let { NumberFormat.getIntegerInstance(Locale.forLanguageTag("es-MX")).format(it) } ?: SIN_MEDIDA
 private fun decimal(n: Double?, unidad: String = "", cifras: Int = 1): String = n?.let { String.format(Locale.US, "%.${cifras}f", it) + unidad } ?: SIN_MEDIDA
 private fun conUnidad(n: Long?, unidad: String) = n?.let { miles(it) + unidad } ?: SIN_MEDIDA
 private fun khz(n: Long?) = n?.takeIf { it > 0 }?.let { textoKhz(it.toInt()) }

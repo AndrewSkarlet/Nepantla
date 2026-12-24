@@ -38,7 +38,9 @@ data class Cancion(
     val tipoLanzamiento: String? = null, // RELEASETYPE del archivo: «album; live»
     val medio: String? = null,           // MEDIA: «CD»
     // Dónde está el archivo: «/storage/…». En una carpeta elegida, el id del documento («primary:Music/a.ape»); ver rutaDeArchivo
-    val ruta: String? = null
+    val ruta: String? = null,
+    // 0.30.0: solo ese trozo del archivo (una pista de una hoja .cue)
+    val tramo: TramoCue? = null
 )
 
 // Tiempo transcurrido que se muestra. Sin duración (un WebM escrito de corrido no la dice) la barra no
@@ -66,6 +68,8 @@ class EstadoReproductor {
     var tono by mutableStateOf(1f)
     var cola by mutableStateOf<List<Long>>(emptyList()) // Ids de la fila de reproducción, en orden
     var indiceCola by mutableStateOf(0)                 // Posición de la canción actual en la fila
+    var bloqueadas by mutableStateOf(0)                 // Cuántas de las siguientes tienen candado (0 = abierto)
+    var infinita by mutableStateOf(false)               // ∞: al acabarse la fila, sigue con canciones parecidas
 }
 
 // Reducción en potencias de 2 que usa decodificarIncrustada(): la mayor que deja ambos
@@ -220,7 +224,8 @@ object Caratulas {
         return imagen
     }
 
-    private fun leer(context: Context, id: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
+    private fun leer(context: Context, pedido: Long, tamano: Int, m: DiagnosticoPortadas.Medicion?): ImageBitmap? {
+        val id = UrisCanciones.archivoDe(pedido)
         // Archivos fuera de MediaStore (APE, WavPack, DSD…): la portada la lee Core; si el
         // archivo no trae, la de su carpeta (bloque 7, punto 8)
         if (UrisCanciones.esPropia(id)) {
@@ -315,18 +320,22 @@ class AccionesReproductor(
     val playlist: String? = null,
     // Desde un punto de la canción (0.27.0: la línea de una letra)
     private val reproducirEnDesde: (lista: List<Cancion>, indice: Int, ms: Long, playlist: String?) -> Unit =
-        { lista, indice, _, p -> reproducirDesde(lista, indice, p) }
+        { lista, indice, _, p -> reproducirDesde(lista, indice, p) },
+    val alternarCandado: () -> Unit = {},                    // Bloquear o soltar las siguientes de la fila
+    val alternarInfinita: () -> Unit = {},
+    private val bloqueadas: () -> Int = { 0 }
 ) {
     fun reproducir(lista: List<Cancion>, indice: Int) = reproducirDesde(lista, indice, playlist)
     fun reproducir(lista: List<Cancion>, indice: Int, desdeMs: Long) = reproducirEnDesde(lista, indice, desdeMs, playlist)
     fun mezclar(lista: List<Cancion>) = mezclarDesde(lista, playlist)
     fun reproducirSiguiente(lista: List<Cancion>) = reproducirSiguienteDesde(lista, playlist)
     fun agregarAFila(lista: List<Cancion>) = agregarAFilaDesde(lista, playlist)
+    fun avisoDeSiguiente(varias: Boolean): String = avisoDeSiguiente(varias, bloqueadas())
 
     // Las mismas acciones, con lo que encolen marcado como venido de la playlist `clave`
     fun desdePlaylist(clave: String?): AccionesReproductor = if (clave == playlist) this else AccionesReproductor(
         reproducirDesde, mezclarDesde, alternar, siguiente, anterior, buscar, reproducirSiguienteDesde, agregarAFilaDesde,
-        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde
+        cerrar, alternarAleatorio, cambiarRepeticion, pausar, saltarA, moverEnCola, clave, reproducirEnDesde, alternarCandado, alternarInfinita, bloqueadas
     )
 }
 
@@ -364,6 +373,7 @@ fun mediaItemDe(cancion: Cancion, playlist: String? = null): MediaItem =
                     putString(EXTRA_ALBUM, cancion.identidadAlbum)
                     putInt(EXTRA_PISTA, lugarEnDisco(cancion.disco, cancion.pista))
                     if (playlist == ORIGEN_CANCIONES) putBoolean(EXTRA_DE_CANCIONES, true) else playlist?.let { putString(EXTRA_PLAYLIST, it) }
+                    cancion.tramo?.let { putString(EXTRA_TRAMO, it.texto()) }
                 })
                 // La portada la carga CargadorPortadas (notificación y pantalla de bloqueo)
                 .setArtworkUri(CargadorPortadas.uriDe(cancion.id))

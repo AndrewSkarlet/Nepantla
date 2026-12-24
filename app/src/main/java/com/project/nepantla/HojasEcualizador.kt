@@ -45,12 +45,10 @@ import kotlinx.coroutines.withContext
 // ---------- Las hojas del ecualizador: perfiles, importar, guardar y todos los que hay (Interfaz 1.2.0 #19) ----------
 
 @Composable
-private fun Hoja(titulo: String, subtitulo: String? = null, onCerrar: () -> Unit, contenido: @Composable ColumnScope.() -> Unit) = Solapa(onCerrar, completa = true) {
-    Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
-        TituloHoja(titulo, subtitulo)
+private fun Hoja(titulo: String, subtitulo: String? = null, onCerrar: () -> Unit, contenido: @Composable ColumnScope.() -> Unit) =
+    HojaConTitulo(titulo, subtitulo, onCerrar = onCerrar, completa = true) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), content = contenido)
     }
-}
 
 @Composable
 private fun Ayuda(texto: String, error: Boolean = false) = Text(
@@ -109,10 +107,13 @@ private fun MenuDePerfil(p: PerfilGuardado, onRenombrar: () -> Unit, onDuplicar:
     // Al lado de la palomita, sin separarse del borde
     Box {
         IconButton({ abierto = true }) { Icon(painterResource(R.drawable.ic_more_vert), "Opciones de ${p.nombre}") }
-        DropdownMenu(abierto, { abierto = false }) {
-            listOf("Renombrar" to onRenombrar, "Duplicar" to onDuplicar, "Exportar .txt" to onExportar, "Borrar" to onBorrar).forEach { (texto, accion) ->
-                DropdownMenuItem({ Text(texto, color = if (texto == "Borrar") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) }, { abierto = false; accion() })
-            }
+        // El mismo menú flotante del álbum
+        MenuFlotante(abierto, { abierto = false }) {
+            ItemMenuFlotante("Renombrar", R.drawable.ic_edit) { abierto = false; onRenombrar() }
+            ItemMenuFlotante("Duplicar", R.drawable.ic_content_copy) { abierto = false; onDuplicar() }
+            ItemMenuFlotante("Exportar .txt", R.drawable.ic_file_upload) { abierto = false; onExportar() }
+            SeparadorMenu()
+            ItemMenuFlotante("Borrar", R.drawable.ic_delete, peligro = true) { abierto = false; onBorrar() }
         }
     }
 }

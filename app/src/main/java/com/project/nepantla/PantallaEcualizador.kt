@@ -212,7 +212,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Volver", onClick = onAtras)
             Text("Ecualizador", Modifier.weight(1f).padding(horizontal = 14.dp), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1)
-            Switch(perfil.activo, { mover(perfil.copy(activo = it)) }, Modifier.semantics { contentDescription = "Activar ecualizador" }, enabled = d != null)
+            Interruptor(perfil.activo, { mover(perfil.copy(activo = it)) }, Modifier.semantics { contentDescription = "Activar ecualizador" }, enabled = d != null)
         }
         if (destino != null) AvisoAjustando(destino, tieneSuyo = borrador != null || d?.asignado != null) { reemplazar { asignar(null) } }
         else {
@@ -431,7 +431,11 @@ private fun TarjetaCurva(
                 ?: textoEstadoEq(perfil, curva, respuestaGlobal?.optJSONObject("ecualizador")?.decimalONulo("preamp_adaptativo_db")),
             style = MaterialTheme.typography.bodySmall, color = if (falla != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val cambiarMargen: (Boolean) -> Unit = { auto ->
+            // Al pasar a manual se empieza en lo que ponía Core
+            onCambio(if (auto) perfil.copy(preampAutomatico = true) else perfil.copy(preampAutomatico = false, preampDb = decimas(curva?.preampDb ?: 0.0)))
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(perfil.preampAutomatico, onCambio = cambiarMargen)) {
             Column(Modifier.weight(1f)) {
                 Text("Margen automático", style = MaterialTheme.typography.bodyLarge)
                 Text(
@@ -439,10 +443,7 @@ private fun TarjetaCurva(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Switch(perfil.preampAutomatico, { auto ->
-                // Al pasar a manual se empieza en lo que ponía Core
-                onCambio(if (auto) perfil.copy(preampAutomatico = true) else perfil.copy(preampAutomatico = false, preampDb = decimas(curva?.preampDb ?: 0.0)))
-            }, Modifier.semantics { contentDescription = "Margen automático" })
+            Interruptor(perfil.preampAutomatico, null, Modifier.semantics { contentDescription = "Margen automático" })
         }
         if (!perfil.preampAutomatico) Slider(
             perfil.preampDb.toFloat(), { onCambio(perfil.copy(preampDb = decimas(it.toDouble()))) }, valueRange = PREAMP_MIN_EQ_DB.toFloat()..PREAMP_MAX_EQ_DB.toFloat(),
@@ -501,7 +502,7 @@ private fun Parametrico(perfil: PerfilEq, onCambio: (PerfilEq) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Filtro ${i + 1} de ${perfil.bandas.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
         TextButton({ EditorEq.quitarBanda(perfil, i).valor?.let { abierto = maxOf(0, i - 1); onCambio(it) } }) { Text("Quitar", color = c.error, fontWeight = FontWeight.Bold) }
-        Switch(banda.activa, { cambiar(banda.copy(activa = it)) }, Modifier.semantics { contentDescription = "Filtro ${i + 1} encendido" })
+        Interruptor(banda.activa, { cambiar(banda.copy(activa = it)) }, Modifier.semantics { contentDescription = "Filtro ${i + 1} encendido" })
     }
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         TipoFiltroEq.entries.chunked(4).forEach { fila ->
@@ -548,9 +549,9 @@ private fun BotonTipo(t: TipoFiltroEq, elegido: Boolean, modifier: Modifier, onC
 @Composable
 private fun Deslizador(titulo: String, valor: String, posicion: Float, rango: ClosedFloatingPointRange<Float>, habilitado: Boolean = true, onCambio: (Float) -> Unit) {
     Column(Modifier.alpha(if (habilitado) 1f else 0.4f)) {
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            Text(valor, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            ValorEnPastilla(valor)
         }
         Slider(posicion.coerceIn(rango), onCambio, Modifier.semantics { contentDescription = "$titulo: $valor" }, enabled = habilitado, valueRange = rango)
     }
@@ -575,9 +576,6 @@ private fun TusEcualizadores(r: ResumenEq, onVer: () -> Unit, onRestablecer: () 
         }
         Nota("Los perfiles que tienes guardados, y cuántas canciones, álbumes y listas tienen su propio EQ.")
         BotonTonal("Ver todos", onClick = onVer)
-        Button(
-            onRestablecer, Modifier.fillMaxWidth().height(48.dp),
-            colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-        ) { Text("Restablecer todos los EQ", fontWeight = FontWeight.Bold) }
+        BotonReiniciar("Restablecer todos los EQ", Modifier, onClick = onRestablecer)
     }
 }

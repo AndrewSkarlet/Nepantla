@@ -21,7 +21,7 @@ const val ESPERA_GUARDAR_COLA_MS = 2_000L
 const val TANDA_CONSULTA_COLA = 500
 
 // Una fila de la cola, en el orden en que suena. `uri` solo en las canciones propias (id < 0):
-// su id es un hash del URI y no se puede deshacer. `posOriginal`: su lugar en el orden original
+// su id es un hash del URI y no se puede deshacer; en las de un .cue, con PREFIJO_CUE. `posOriginal`: su lugar en el orden original
 // (solo con el aleatorio encendido). `playlist` (0.16.0 #4A): la clave de la playlist desde la que se
 // eligió (para su EQ) u ORIGEN_CANCIONES; null = de ninguna de las dos (y todas las colas guardadas antes).
 data class FilaCola(val mediaId: Long, val uri: String?, val posOriginal: Int?, val playlist: String? = null)
@@ -33,7 +33,9 @@ data class EstadoCola(
     val mediaIdActual: Long?,
     val posicionMs: Long,
     val repeticion: Int, // ModoRepeticion.codigo
-    val aleatorio: Boolean
+    val aleatorio: Boolean,
+    val bloqueadas: Int = 0, // Las siguientes con candado (0.30.0 #1)
+    val infinita: Boolean = false // ∞ (0.30.0 #2)
 )
 
 // Lo que se aplica al reproductor: índices (sobre las filas que se conservan) y posición
@@ -45,7 +47,9 @@ data class PlanRestauracion(
     val posicionMs: Long,
     val repeticion: Int,
     // Orden original como índices dentro de `conservadas` (null = sin aleatorio)
-    val ordenOriginal: List<Int>?
+    val ordenOriginal: List<Int>?,
+    val bloqueadas: Int = 0,
+    val infinita: Boolean = false
 )
 
 // Decide qué restaurar. `existe(i)` dice si la fila i sigue existiendo. null = nada que restaurar
@@ -67,7 +71,10 @@ fun planRestauracion(filas: List<FilaCola>, estado: EstadoCola?, existe: (Int) -
         indice = indice,
         posicionMs = posicion,
         repeticion = ModoRepeticion.deCodigo(estado.repeticion).codigo,
-        ordenOriginal = if (estado.aleatorio) ordenOriginalDe(filas, conservadas) else null
+        ordenOriginal = if (estado.aleatorio) ordenOriginalDe(filas, conservadas) else null,
+        // Las que siguen ahí, detrás de la que queda como actual
+        bloqueadas = conservadas.drop(indice + 1).count { it in guardada + 1..guardada + estado.bloqueadas },
+        infinita = estado.infinita
     )
 }
 

@@ -100,6 +100,19 @@ class ColaEnriquecimientoTest {
         assertEquals(EstadoMB.RESUELTO, almacen["alfa"]!!.estado)
     }
 
+    @Test fun `con red pero sin respuesta del servicio no dice esperando red y lleva el motivo`() {
+        val falla = AtomicBoolean(true)
+        val cliente = ClienteFalso(artistas = { n -> if (falla.get()) throw SinConexionMB("certificado") else listOf(candidato("id-$n", n.replaceFirstChar { it.uppercase() })) }, reloj = tiempo.reloj)
+        val c = cola(cliente)
+        c.iniciar(alcance, trabajos("alfa"))
+        runBlocking { withTimeout(5000) { while (c.estado.value.fase != FaseCola.SIN_RESPUESTA) delay(5) } }
+        assertEquals("certificado", c.estado.value.motivo)
+        assertEquals(null, almacen["alfa"])
+        falla.set(false)
+        esperarFin(c)
+        assertEquals(EstadoMB.RESUELTO, almacen["alfa"]!!.estado)
+    }
+
     @Test fun `si el servicio pide esperar se espera lo pedido y se reintenta`() {
         val esperas = ArrayList<Long>()
         var primera = true

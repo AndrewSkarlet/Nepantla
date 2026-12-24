@@ -1,0 +1,183 @@
+package com.project.nepantla
+
+import androidx.media3.common.MediaItem
+import org.json.JSONObject
+import java.net.URLDecoder
+
+// ---------- Hojas .cue como pistas virtuales (0.30.0 #4) ----------
+//
+// Un disco entero en un solo archivo, con una hoja .cue al lado que dice dónde empieza cada canción. Cada una es una
+// Cancion normal con el `uri` del archivo y su `tramo`: se reproduce, se encola y se guarda en listas como las demás, y
+// Core toca solo ese trozo (motor/src/virtuales.rs), sin cortes entre una y la siguiente. Los archivos no se tocan.
+//
+// - Las hojas se leen en las carpetas elegidas, como los .lrc: Android no deja verlas en otro sitio.
+// - Las pistas están en DatosBiblioteca.cue y en `porId`. Las listas de la biblioteca siguen mostrando el archivo entero
+//   hasta que se use conPistasDeCue.
+// - Un archivo por canción no necesita pistas virtuales: esa hoja no cambia nada.
+
+const val CUADROS_POR_SEGUNDO = 75 // Los del CD: la hoja cuenta así, y son frames exactos
+
+// Un trozo de un archivo, en cuadros. `fin` null = hasta el final
+data class TramoCue(val inicio: Int, val fin: Int? = null) {
+    fun texto(): String = "$inicio-${fin ?: ""}"
+
+    companion object {
+        fun deTexto(texto: String?): TramoCue? {
+            val p = texto?.split('-')?.takeIf { it.size == 2 } ?: return null
+            return TramoCue(p[0].toIntOrNull() ?: return null, p[1].ifEmpty { null }?.let { it.toIntOrNull() ?: return null })
+        }
+    }
+}
+
+// ---------- Leer la hoja ----------
+
+data class PistaDeHoja(val numero: Int, val titulo: String?, val artista: String?, val tramo: TramoCue)
+data class ArchivoDeHoja(val nombre: String, val pistas: List<PistaDeHoja>)
+data class HojaCue(val titulo: String?, val artista: String?, val disco: Int, val archivos: List<ArchivoDeHoja>)
+
+// El texto de una línea: entre la primera y la última comilla (un título puede llevar otras dentro), o tal cual
+private fun textoDeLinea(resto: String): String? =
+    (if (resto.startsWith('"')) resto.drop(1).let { if ('"' in it) it.substringBeforeLast('"') else it } else resto).trim().ifEmpty { null }
+
+// «mm:ss:cc»; los minutos pueden pasar de 99
+private fun cuadros(t: String): Int? {
+    val p = t.split(':').map { it.toIntOrNull() ?: return null }
+    if (p.size != 3 || p.any { it < 0 } || p[1] > 59 || p[2] >= CUADROS_POR_SEGUNDO) return null
+    return ((p[0].toLong() * 60 + p[1]) * CUADROS_POR_SEGUNDO + p[2]).takeIf { it <= Int.MAX_VALUE }?.toInt()
+}
+
+// Cada canción va de su INDEX 01 al de la siguiente: la pausa (INDEX 00) suena al final de la anterior, como en un
+// reproductor de CD. Lo que no se entiende se salta
+fun leerCue(texto: String): HojaCue {
+    class Pista(val numero: Int, val audio: Boolean) { var titulo: String? = null; var artista: String? = null; var archivo = -1; var inicio = -1 }
+    var titulo: String? = null; var artista: String? = null; var disco = 0
+    val archivos = ArrayList<String>()
+    val pistas = ArrayList<Pista>()
+    for (l in texto.removePrefix("\uFEFF").lineSequence().map { it.trim() }) {
+        val resto = l.substringAfter(' ', "").trim()
+        val partes = resto.split(' ', '\t').filter { it.isNotEmpty() }
+        val pista = pistas.lastOrNull()
+        when (l.substringBefore(' ').uppercase()) {
+            // Sin comillas, lo último es el tipo (WAVE)
+            "FILE" -> archivos += textoDeLinea(if (resto.startsWith('"')) resto else resto.substringBeforeLast(' ')).orEmpty()
+            "TRACK" -> pistas += Pista(partes.getOrNull(0)?.toIntOrNull() ?: (pistas.size + 1), partes.getOrNull(1)?.equals("AUDIO", true) != false)
+            "TITLE" -> textoDeLinea(resto).let { if (pista == null) titulo = it else pista.titulo = it }
+            "PERFORMER" -> textoDeLinea(resto).let { if (pista == null) artista = it else pista.artista = it }
+            "INDEX" -> if (partes.getOrNull(0)?.toIntOrNull() == 1) cuadros(partes.getOrNull(1).orEmpty())?.let { pista?.archivo = archivos.lastIndex; pista?.inicio = it }
+            "REM" -> if (partes.getOrNull(0).equals("DISCNUMBER", true)) disco = partes.getOrNull(1)?.toIntOrNull() ?: 0
+        }
+    }
+    return HojaCue(titulo, artista, disco, archivos.mapIndexed { i, nombre ->
+        val suyas = pistas.filter { it.archivo == i && it.inicio >= 0 }.sortedBy { it.inicio }
+        ArchivoDeHoja(nombre, suyas.mapIndexedNotNull { k, x ->
+            val fin = suyas.getOrNull(k + 1)?.inicio
+            if (!x.audio || fin == x.inicio) null else PistaDeHoja(x.numero, x.titulo, x.artista, TramoCue(x.inicio, fin))
+        })
+    })
+}
+
+// ---------- Unirla con la biblioteca ----------
+
+// Una hoja como está en la base
+data class HojaGuardada(val uri: String, val ruta: String, val arbol: String, val firma: String, val texto: String)
+
+// Las hojas que hay ahora en las carpetas. Solo se abren las nuevas y las que cambiaron; las de una carpeta que no se pudo
+// leer entera se conservan. `leer`: el texto de un uri, o null
+fun hojasAlDia(guardadas: List<HojaGuardada>, archivos: List<ArchivoEncontrado>, incompletos: Set<String>, leer: (String) -> String?): List<HojaGuardada> {
+    val antes = guardadas.associateBy { it.uri }
+    val ahora = archivos.filter { extensionDeNombre(it.nombre) == "cue" && it.tamano <= MAXIMO_CUE }.distinctBy { it.uri }.mapNotNull { a ->
+        val firma = "${a.tamano},${a.modificadoMs}"
+        antes[a.uri]?.takeIf { it.firma == firma } ?: rutaLegible(a.documento ?: a.uri)?.let { ruta -> leer(a.uri)?.let { HojaGuardada(a.uri, ruta, a.arbol, firma, it) } }
+    }
+    val vistas = ahora.mapTo(HashSet()) { it.uri }
+    return ahora + guardadas.filter { it.uri !in vistas && it.arbol in incompletos }
+}
+
+const val MAXIMO_CUE = 1024 * 1024 // Una hoja no pasa de unos KB
+
+data class PistaVirtual(
+    val id: Long, val titulo: String, val artista: String, val album: String, val artistaAlbum: String?,
+    val pista: Int, val disco: Int, val duracionMs: Long, val tramo: TramoCue
+)
+
+// `archivo`: la canción que es el disco entero
+class DiscoDeCue(val archivo: Cancion, val pistas: List<Cancion>)
+
+// La ruta tal como se escribe: la de un «file://» viene codificada
+fun rutaLegible(ruta: String?): String? = rutaDeArchivo(ruta)?.let {
+    if (ruta!!.startsWith("file://")) runCatching { URLDecoder.decode(it.replace("+", "%2B"), "UTF-8") }.getOrDefault(it) else it
+}
+
+// Cada hoja con su archivo, en la misma carpeta: el que dice; si no, el mismo nombre con otra extensión (se copió a .wav
+// y se guardó en .flac); si no, el que se llama como la hoja
+fun unirCue(hojas: List<HojaGuardada>, canciones: Collection<Cancion>): List<Pair<Cancion, List<PistaVirtual>>> {
+    if (hojas.isEmpty()) return emptyList()
+    fun carpeta(ruta: String) = ruta.substringBeforeLast('/').lowercase()
+    fun nombre(ruta: String) = java.text.Normalizer.normalize(ruta.replace('\\', '/').substringAfterLast('/'), java.text.Normalizer.Form.NFC).lowercase()
+    fun base(nombre: String) = nombre.substringBeforeLast('.')
+    val conHoja = hojas.mapTo(HashSet()) { carpeta(it.ruta) }
+    val porCarpeta = canciones.mapNotNull { c -> rutaLegible(c.ruta)?.let { it to c } }.filter { carpeta(it.first) in conHoja }
+        .groupBy({ carpeta(it.first) }) { nombre(it.first) to it.second }
+    val usados = HashSet<Long>()
+    return hojas.sortedBy { it.ruta }.flatMap { h ->
+        val aqui = porCarpeta[carpeta(h.ruta)] ?: return@flatMap emptyList()
+        val hoja = leerCue(h.texto)
+        hoja.archivos.filter { a -> a.pistas.size > 1 || a.pistas.any { it.tramo.inicio > 0 } }.mapNotNull { a ->
+            val pedido = nombre(a.nombre)
+            val archivo = (aqui.firstOrNull { it.first == pedido } ?: aqui.firstOrNull { base(it.first) == base(pedido) }
+                ?: aqui.firstOrNull { hoja.archivos.size == 1 && base(it.first) == base(nombre(h.ruta)) })?.second
+            if (archivo == null || !usados.add(archivo.id)) null else archivo to virtuales(hoja, a, archivo)
+        }
+    }
+}
+
+private fun virtuales(hoja: HojaCue, a: ArchivoDeHoja, archivo: Cancion): List<PistaVirtual> {
+    fun ms(cuadros: Int) = cuadros * 1000L / CUADROS_POR_SEGUNDO
+    return a.pistas.mapNotNull { p ->
+        val desde = ms(p.tramo.inicio)
+        val hasta = p.tramo.fin?.let(::ms) ?: archivo.duracionMs
+        // Más allá del archivo: la hoja no es de este
+        if (archivo.duracionMs in 1..desde) return@mapNotNull null
+        PistaVirtual(
+            // Por la ruta y no por el id del archivo, que cambia si Android rehace su base
+            id = idArchivoPropio("cue:${rutaLegible(archivo.ruta)?.lowercase()}#${p.numero}"),
+            titulo = p.titulo ?: "Pista ${p.numero}", artista = p.artista ?: hoja.artista ?: archivo.artista,
+            album = hoja.titulo ?: archivo.album, artistaAlbum = hoja.artista ?: archivo.artistaAlbum,
+            pista = p.numero, disco = if (hoja.disco > 0) hoja.disco else archivo.disco, duracionMs = (hasta - desde).coerceAtLeast(0), tramo = p.tramo
+        )
+    }
+}
+
+fun discosDeCue(hojas: List<HojaGuardada>, canciones: Collection<Cancion>): List<DiscoDeCue> = unirCue(hojas, canciones).map { (archivo, pistas) ->
+    DiscoDeCue(archivo, pistas.map { p ->
+        UrisCanciones.registrarVirtual(p.id, archivo.id, archivo.uri)
+        // Sin el ALBUM_ID del archivo: el álbum es el que dice la hoja
+        archivo.copy(
+            id = p.id, titulo = p.titulo, artista = p.artista, album = p.album, artistaAlbum = p.artistaAlbum, albumId = 0,
+            pista = p.pista, disco = p.disco, duracionMs = p.duracionMs, tramo = p.tramo
+        )
+    })
+}
+
+// La biblioteca con cada disco cambiado por sus pistas, en el mismo lugar
+fun conPistasDeCue(canciones: List<Cancion>, cue: List<DiscoDeCue>): List<Cancion> {
+    if (cue.isEmpty()) return canciones
+    val porArchivo = cue.associateBy { it.archivo.id }
+    return canciones.flatMap { c -> porArchivo[c.id]?.pistas?.ifEmpty { null } ?: listOf(c) }
+}
+
+// ---------- Hacia Core y la cola ----------
+
+const val EXTRA_TRAMO = "nepantla.tramo"
+
+val MediaItem.tramoCue: TramoCue? get() = TramoCue.deTexto(mediaMetadata.extras?.getString(EXTRA_TRAMO))
+
+// El trozo que toca Core va en la petición de la pista (campo `tramo`)
+fun peticionConTramo(peticion: String, tramo: TramoCue?): String {
+    if (tramo == null) return peticion
+    return (runCatching { JSONObject(peticion) }.getOrNull() ?: JSONObject())
+        .put("tramo", JSONObject().put("inicio", tramo.inicio).apply { tramo.fin?.let { put("fin", it) } }).toString()
+}
+
+// En la cola guardada, el uri de una pista virtual: con él no se confunde con el archivo entero
+const val PREFIJO_CUE = "cue:"

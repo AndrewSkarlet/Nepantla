@@ -304,9 +304,9 @@ private fun CambioDeCancion(conDetalles: Boolean) {
         if (conDetalles && segundos > 0) {
             HorizontalDivider()
             DuracionDeMezcla("Duración de la mezcla", minimo = 1)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.alternable(AjustesAudio.crossfadeRespetaAlbumes) { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) }) {
                 Text("No mezclar dentro de un álbum", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                Switch(AjustesAudio.crossfadeRespetaAlbumes, { AjustesAudio.cambiarCrossfade(respetaAlbumes = it) })
+                Interruptor(AjustesAudio.crossfadeRespetaAlbumes, null)
             }
         }
     }
@@ -319,9 +319,9 @@ internal fun DuracionDeMezcla(titulo: String, detalle: String? = null, minimo: I
     val valor = arrastre ?: AjustesAudio.crossfadeS.toFloat()
     val segundos = Math.round(valor)
     Column {
-        Row {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-            Text(if (segundos == 0) "Apagado" else "$segundos s", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            ValorEnPastilla(if (segundos == 0) "Apagado" else "$segundos s")
         }
         detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Slider(

@@ -208,7 +208,7 @@ fun EditarLista(
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 8.dp)
             ) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Cancelar", onClick = cerrar)
                 Spacer(Modifier.width(14.dp))
@@ -376,7 +376,9 @@ fun EditarLista(
         HojaOrdenLista(actual = orden, subtitulo = titulo.ifBlank { nombre }, onElegir = { orden = it }, onCerrar = { eligiendoOrden = false })
     }
     if (eligiendo) {
-        SelectorDeCanciones(porId.values.sortedBy { it.titulo.lowercase() }, ids.toSet(), onCerrar = { eligiendo = false }) { elegidas ->
+        // Toda la biblioteca por título: una vez por biblioteca, no en cada recomposición
+        val todas = remember(porId) { porId.values.sortedBy { it.titulo.lowercase() } }
+        SelectorDeCanciones(todas, ids.toSet(), onCerrar = { eligiendo = false }) { elegidas ->
             ids.retainAll(elegidas.toSet())
             ids.addAll(elegidas.filter { it !in ids })
         }
@@ -399,10 +401,10 @@ private fun SelectorDeCanciones(
     }
     PantallaCompleta(onCerrar = onCerrar) { cerrar ->
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 32.dp, bottom = 8.dp)) {
                 BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Cancelar", onClick = cerrar)
                 Spacer(Modifier.width(14.dp))
-                Text("Agregar canciones", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Agregar canciones", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Button(onClick = { onListo(marcadas.toList()); cerrar() }) { Text("Listo (${marcadas.size})") }
             }
             OutlinedTextField(

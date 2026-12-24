@@ -120,7 +120,7 @@ pub fn exacta_en_formato(formato_muestra: Option<&str>, bits: Option<u32>, forma
     let flotante = formato_muestra.is_some_and(|f| f.starts_with("FLOTANTE"));
     let hasta = |max: u32| match formato_muestra {
         Some(f) if f.starts_with("FLOTANTE") => f == "FLOTANTE_32" && max >= 24,
-        Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).map_or(false, |b| b <= max),
+        Some(f) => f.rsplit('_').next().and_then(|n| n.parse::<u32>().ok()).is_some_and(|b| b <= max),
         // Sin formato declarado: con pérdida (llega en f32) o por los bits del archivo
         None => bits.map_or(max >= 24, |b| b <= max),
     };
@@ -1736,6 +1736,9 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
     if let Some(f) = a.info.frecuencia.filter(|f| *f > crate::salida::plan::FRECUENCIA_MAX) {
         return Err(crate::salida::plan::frecuencia_no_soportada(f, "El archivo declara su audio"));
     }
+    if let Some(t) = a.peticion_ganancia.as_ref().and_then(|p| p.tramo) {
+        crate::virtuales::aplicar(&mut a, t)?;
+    }
     Ok(a)
 }
 
@@ -2733,7 +2736,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     estereo.extend_from_slice(datos);
                     None
                 }
-                Entrega::Busqueda { ms } => {
+                Entrega::Busqueda { ms, .. } => {
                     // El filtro del remuestreador trae audio de la posición anterior: se rehace
                     if convertidor.is_some() {
                         *convertidor = crate::remuestreo::crear(remuestreador, frecuencia, destino).ok().flatten();
@@ -3683,11 +3686,6 @@ fn tirar_bufer(s: &Sesion, vigia: &mut Vigia, flujo: &dyn FlujoActivo) {
 /// ¿Hay una búsqueda pedida que el decodificador todavía no atiende?
 fn busqueda_pendiente(s: &Sesion) -> bool {
     s.buscar_ms.load(Relaxed) != decodificador::SIN_BUSQUEDA || s.buscar_cruce.load(Relaxed) != decodificador::SIN_BUSQUEDA
-}
-
-#[derive(Serialize)]
-pub struct SinSesion {
-    pub estado: EstadoPipeline,
 }
 
 #[cfg(test)]

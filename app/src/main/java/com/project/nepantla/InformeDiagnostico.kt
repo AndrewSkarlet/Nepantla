@@ -88,7 +88,7 @@ object InformeDiagnostico {
         if (o == null || o.isNull(clave)) "desconocido" else o.opt(clave).let { x ->
             when (x) {
                 is Double -> String.format(Locale.US, "%.2f", x)
-                else -> x.toString()
+                else -> "$x"
             } + unidad
         }
 

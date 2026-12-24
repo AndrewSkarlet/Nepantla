@@ -103,7 +103,20 @@ class MainActivity : ComponentActivity() {
         cambiarRepeticion = { modo ->
             ReproductorNepantla.activo?.get()?.fijarModo(modo)
             estado.repeticion = modo
-        }
+        },
+        alternarCandado = {
+            ReproductorNepantla.activo?.get()?.let {
+                it.alternarCandado()
+                estado.bloqueadas = it.bloqueadas
+            }
+        },
+        alternarInfinita = {
+            ReproductorNepantla.activo?.get()?.let {
+                it.fijarInfinita(!it.infinita)
+                estado.infinita = it.infinita
+            }
+        },
+        bloqueadas = { estado.bloqueadas }
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -222,6 +235,8 @@ class MainActivity : ComponentActivity() {
         if (ids != estado.cola) estado.cola = ids
         estado.indiceCola = player.currentMediaItemIndex
         estado.repeticion = ReproductorNepantla.activo?.get()?.modo ?: ModoRepeticion.deMedia3(player.repeatMode, estado.repeticion)
+        estado.bloqueadas = ReproductorNepantla.activo?.get()?.bloqueadas ?: 0
+        estado.infinita = ReproductorNepantla.activo?.get()?.infinita ?: false
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)

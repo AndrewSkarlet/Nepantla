@@ -258,7 +258,7 @@ pub fn categoria_error(codigo: &str) -> &'static str {
         "ERROR_INICIALIZACION_DECODIFICADOR" => "ERROR_INICIALIZACION_DECODIFICADOR",
         "ERROR_DECODIFICADOR" | "ERROR_DECODIFICACION" | "REMUESTREO_ERROR" => "ERROR_DECODIFICACION",
         c if c.contains("FLUJO") || c.contains("AAUDIO") || c.contains("DISPOSITIVO") || c.contains("ACEPTAD")
-            || c.contains("SALIDA") || c.contains("CPAL") => "ERROR_SALIDA_AUDIO",
+            || c.contains("SALIDA") => "ERROR_SALIDA_AUDIO",
         _ => "DESCONOCIDO",
     }
 }

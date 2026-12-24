@@ -51,13 +51,14 @@ class DatosBiblioteca private constructor(
     // Lo mismo como (nombre, canciones) para el motor de búsqueda, que no conoce el modelo de artistas
     val artistasParaBusqueda: List<Pair<String, List<Cancion>>>,
     val porId: Map<Long, Cancion>,
-    val audiolibros: List<Cancion>
+    val audiolibros: List<Cancion>,
+    val cue: List<DiscoDeCue>                         // Los discos en un solo archivo con su hoja .cue
 ) {
     companion object {
-        val VACIOS = DatosBiblioteca(emptyList(), emptyList(), emptyList(), BibliotecaArtistas.VACIA, emptyList(), emptyMap(), emptyList())
+        val VACIOS = DatosBiblioteca(emptyList(), emptyList(), emptyList(), BibliotecaArtistas.VACIA, emptyList(), emptyMap(), emptyList(), emptyList())
 
         // Mismos cálculos que hacía PantallaBiblioteca en cada composición
-        fun desde(canciones: List<Cancion>, audiolibros: List<Cancion>): DatosBiblioteca {
+        fun desde(canciones: List<Cancion>, audiolibros: List<Cancion>, cue: List<DiscoDeCue> = emptyList()): DatosBiblioteca {
             val distintas = canciones.distinctBy { it.id }
             val unicas = if (distintas.size == canciones.size) canciones else distintas
             val albumes = agruparAlbumes(unicas)
@@ -68,9 +69,10 @@ class DatosBiblioteca private constructor(
                 albumes = albumes,
                 artistas = artistas,
                 artistasParaBusqueda = artistasParaBusqueda(artistas),
-                // Con los audiolibros: se reproducen y pueden estar en tus listas
-                porId = (unicas + audiolibros).associateBy { it.id },
-                audiolibros = audiolibros
+                // Con los audiolibros y las pistas de los .cue: se reproducen y pueden estar en tus listas
+                porId = (unicas + audiolibros + cue.flatMap { it.pistas }).associateBy { it.id },
+                audiolibros = audiolibros,
+                cue = cue
             )
         }
     }
@@ -93,7 +95,7 @@ data class EstadoBiblioteca(
 
 // Resultado de leer el teléfono
 sealed interface LecturaBiblioteca {
-    class Correcta(val canciones: List<Cancion>, val audiolibros: List<Cancion>) : LecturaBiblioteca
+    class Correcta(val canciones: List<Cancion>, val audiolibros: List<Cancion>, val cue: List<DiscoDeCue> = emptyList()) : LecturaBiblioteca
     // Se comprobó y todo sigue igual que en la última lectura: no hay nada que calcular ni publicar
     data object SinCambios : LecturaBiblioteca
     data object SinPermiso : LecturaBiblioteca
@@ -202,7 +204,7 @@ class RepositorioBiblioteca(
         val t1 = System.nanoTime()
         when (lectura) {
             is LecturaBiblioteca.Correcta -> {
-                val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(lectura.canciones, lectura.audiolibros) }
+                val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(lectura.canciones, lectura.audiolibros, lectura.cue) }
                 _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = false, problema = null, version = it.version + 1) }
                 registrar("Lectura #$numero: ${datos.canciones.size} canciones, ${datos.albumes.size} álbumes, " +
                     "${datos.artistas.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
@@ -234,7 +236,7 @@ class RepositorioBiblioteca(
             null
         } as? LecturaBiblioteca.Correcta ?: return
         val t1 = System.nanoTime()
-        val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(g.canciones, g.audiolibros) }
+        val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(g.canciones, g.audiolibros, g.cue) }
         _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = true, problema = null, version = it.version + 1) }
         registrar("De la base: ${datos.canciones.size} canciones en ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
     }

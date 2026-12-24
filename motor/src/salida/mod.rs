@@ -293,7 +293,7 @@ pub fn llenar<T: MuestraSalida>(destino: &mut [T], consumidor: &mut HeapCons<i32
     }
     // Solo frames completos (nunca dejar un canal a medias)
     let disponibles = consumidor.occupied_len() & !1;
-    let a_leer = disponibles.min(destino.len() - antes & !1);
+    let a_leer = disponibles.min((destino.len() - antes) & !1);
     let leidos = antes + T::copiar_desde(&mut destino[antes..antes + a_leer], consumidor);
     // Fundido de entrada tras una búsqueda
     let rampa = c.rampa_entrada.load(Relaxed) as usize;

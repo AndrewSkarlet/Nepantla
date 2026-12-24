@@ -146,8 +146,9 @@ private fun RowScope.Banda(hz: Double, db: Double, onCambio: (Double) -> Unit) {
     ) {
         Text(
             textoDbCorto(db), autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(7.sp, 10.sp, 0.5.sp), lineHeight = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false,
-            color = if (db == 0.0) c.onSurfaceVariant else c.onSecondaryContainer,
-            modifier = Modifier.background(if (db == 0.0) Color.Transparent else c.secondaryContainer, RoundedCornerShape(10.dp)).padding(horizontal = 2.dp, vertical = 2.dp)
+            // El valor en pastilla, del mismo color que el de las barras horizontales (ValorEnPastilla)
+            color = if (db == 0.0) c.onSurfaceVariant else c.onPrimaryContainer,
+            modifier = Modifier.background(if (db == 0.0) Color.Transparent else c.primaryContainer, RoundedCornerShape(10.dp)).padding(horizontal = 2.dp, vertical = 2.dp)
         )
         Box(
             Modifier.weight(1f).fillMaxWidth()
@@ -161,19 +162,20 @@ private fun RowScope.Banda(hz: Double, db: Double, onCambio: (Double) -> Unit) {
                     }
                 }
                 .drawBehind {
-                    val ancho = 14.dp.toPx()
+                    // Como las barras horizontales (Slider de Material 3): carril de 16 dp, lo elegido en el color
+                    // principal (aquí desde 0 dB), y la perilla es una raya delgada separada del carril por un hueco
+                    val ancho = 16.dp.toPx()
                     val x = (size.width - ancho) / 2
-                    val margen = 4.dp.toPx()
+                    val perilla = Size(minOf(44.dp.toPx(), size.width - 2.dp.toPx()), 4.dp.toPx())
+                    val hueco = 6.dp.toPx()
+                    val margen = perilla.height / 2 + hueco
                     val y = margen + ((GANANCIA_GRAFICO_MAX_DB - db) / (GANANCIA_GRAFICO_MAX_DB * 2)).toFloat() * (size.height - margen * 2)
                     val medio = size.height / 2
                     drawRoundRect(carril, Offset(x, 0f), Size(ancho, size.height), CornerRadius(ancho / 2))
-                    if (db != 0.0) drawRoundRect(relleno, Offset(x, minOf(y, medio)), Size(ancho, abs(medio - y)), CornerRadius(4.dp.toPx()))
-                    // La perilla, con una orilla del color de la tarjeta para separarla del carril
-                    val perilla = Size(minOf(26.dp.toPx(), size.width - 2.dp.toPx()), 8.dp.toPx())
-                    val esquina = Offset((size.width - perilla.width) / 2, y - perilla.height / 2)
-                    val o = 3.dp.toPx()
-                    drawRoundRect(orilla, esquina - Offset(o, o), Size(perilla.width + o * 2, perilla.height + o * 2), CornerRadius(7.dp.toPx()))
-                    drawRoundRect(relleno, esquina, perilla, CornerRadius(4.dp.toPx()))
+                    if (db != 0.0) drawRoundRect(relleno, Offset(x, minOf(y, medio)), Size(ancho, abs(medio - y)), CornerRadius(2.dp.toPx()))
+                    // El hueco alrededor de la perilla, del color de la tarjeta
+                    drawRect(orilla, Offset(x, y - perilla.height / 2 - hueco), Size(ancho, perilla.height + hueco * 2))
+                    drawRoundRect(relleno, Offset((size.width - perilla.width) / 2, y - perilla.height / 2), perilla, CornerRadius(perilla.height / 2))
                 }
         )
         Text(nombre, fontSize = 10.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, color = c.onSurfaceVariant)

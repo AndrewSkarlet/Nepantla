@@ -1424,13 +1424,10 @@ repite la que quedó a medias.
 `rasgos` (cuánto se parece en cada cosa, para decir por qué). Compara BPM (25 %), tonalidad (20 %), energía (25 %), género (20 %) e
 historial (10 %). Vacía si de la canción no se sabe nada. Aún no tiene pantalla.
 
-## Informe de 30 canciones
+## Informe de 30 canciones (retirado)
 
-`AnalizadorBiblioteca.pedirInforme`, `informe` (estado de Compose) y `compartirInforme`: un CSV con dos columnas para escribir el BPM y la
-tonalidad reales, y un resumen de cuántas acierta contra lo corregido a mano o, si no hay, contra la etiqueta.
-
-**Temporal, sin diseño** (`AnalisisTemporal.kt`, en Ajustes › Biblioteca): analizar o pausar, solo mientras carga, el informe, corregir la
-última canción que sonó y la lista de dañados.
+Era una prueba para comparar el BPM y la tonalidad detectados con los reales (sección «Diagnóstico técnico» de Analizar mi música).
+Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `compartirInforme`.
 
 ## Motor
 

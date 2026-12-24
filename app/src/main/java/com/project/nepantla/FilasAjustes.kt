@@ -5,7 +5,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -23,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
@@ -47,7 +51,7 @@ class FilasDeSeccion {
 fun SeccionDeFilas(titulo: String, contenido: FilasDeSeccion.() -> Unit) {
     if (FilasDeSeccion().apply(contenido).filas.isEmpty()) return
     TituloSeccion(titulo)
-    GrupoDeFilas(arriba = 0.dp, contenido)
+    GrupoDeFilas(arriba = 0.dp, contenido = contenido)
 }
 
 @Composable
@@ -60,9 +64,9 @@ fun TituloSeccion(titulo: String) = Text(
 
 // Las filas, sin título: se separan de lo de arriba y lo de abajo igual que una tarjeta
 @Composable
-fun GrupoDeFilas(arriba: Dp = MARGEN_DE_BLOQUE, contenido: FilasDeSeccion.() -> Unit) {
+fun GrupoDeFilas(arriba: Dp = MARGEN_DE_BLOQUE, lados: Dp = 16.dp, contenido: FilasDeSeccion.() -> Unit) {
     val filas = FilasDeSeccion().apply(contenido).filas
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = arriba, bottom = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(Modifier.padding(start = lados, end = lados, top = arriba, bottom = MARGEN_DE_BLOQUE), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         filas.forEachIndexed { i, (clave, fila) ->
             key(clave) {
                 Column(
@@ -121,15 +125,29 @@ fun FilaInterruptor(
     @DrawableRes icono: Int? = null,
     onCambio: (Boolean) -> Unit
 ) {
-    FilaAjuste(titulo, detalle, icono = icono) {
-        Switch(
-            checked = activo,
-            onCheckedChange = onCambio,
-            thumbContent = if (activo) {
-                { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
-            } else null
-        )
+    // Toda la fila prende y apaga (como en Filtros de Biblioteca); el interruptor solo lo muestra
+    FilaAjuste(titulo, detalle, icono = icono, onClick = { onCambio(!activo) }) {
+        Interruptor(activo, null)
     }
+}
+
+// Para una fila propia con un Interruptor (pasándole onCheckedChange = null): toda la fila lo prende y apaga
+fun Modifier.alternable(activo: Boolean, habilitado: Boolean = true, onCambio: (Boolean) -> Unit): Modifier =
+    toggleable(value = activo, enabled = habilitado, role = Role.Switch, onValueChange = onCambio)
+
+// El interruptor de toda la app: encendido lleva la palomita (como en Android). Mismos parámetros que
+// Switch para poder cambiarlo sin más
+@Composable
+fun Interruptor(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        thumbContent = if (checked) {
+            { Icon(painterResource(R.drawable.ic_check), null, Modifier.size(SwitchDefaults.IconSize)) }
+        } else null
+    )
 }
 
 // Un control que ocupa todo el ancho (selector, deslizador): título, control y explicación
@@ -140,12 +158,25 @@ fun FilaControl(
     valor: String? = null, control: @Composable ColumnScope.() -> Unit
 ) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-        Row(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(titulo, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            valor?.let { Text(it, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            valor?.let { ValorEnPastilla(it) }
         }
         detalle?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         Spacer(Modifier.height(10.dp))
         control()
+    }
+}
+
+// El valor de una barra que se arrastra, en una pastilla a la derecha del título (como en Velocidad y tono).
+// Todas las barras de la app lo muestran así
+@Composable
+fun ValorEnPastilla(texto: String) {
+    Box(
+        Modifier
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+    ) {
+        Text(texto, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }

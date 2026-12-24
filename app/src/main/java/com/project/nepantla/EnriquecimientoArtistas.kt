@@ -50,13 +50,15 @@ object EnriquecimientoArtistas {
         ).also { colaInterna = it }
     }
 
-    // Wi-Fi o Ethernet siempre; datos móviles solo si el usuario lo permitió
+    // Wi-Fi o Ethernet siempre; datos móviles solo si el usuario lo permitió. Con una VPN (Proton, etc.)
+    // la red activa es la VPN y muchas no dicen qué hay debajo: si no se cobra por datos, es Wi-Fi o cable
     fun redPermitida(context: Context): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val red = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(red) ?: return false
         if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return false
-        val enCasa = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        val enCasa = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && !cm.isActiveNetworkMetered)
         return enCasa || AjustesArtistas.permitirDatosMoviles
     }
 

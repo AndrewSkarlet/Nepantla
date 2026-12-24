@@ -153,11 +153,7 @@ fun PantallaPerfil(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         // Encabezado igual al de las páginas de Ajustes
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-            BotonBurbuja(icono = R.drawable.ic_back, descripcion = "Atrás", onClick = onAtras)
-            Spacer(Modifier.width(14.dp))
-            Text("Perfil", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        }
+        EncabezadoBurbuja("Perfil", onAtras, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), unaLinea = false)
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             AvatarPerfil(76.dp, onClick = { editando = true })
             Spacer(Modifier.width(14.dp))

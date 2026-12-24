@@ -90,6 +90,14 @@ object UrisCanciones {
         if (id < 0) propios[id] ?: Uri.EMPTY
         else ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id)
 
+    // Las pistas de una hoja .cue: su id y el de la canción que es el archivo entero
+    private val virtuales = ConcurrentHashMap<Long, Long>()
+
+    fun registrarVirtual(id: Long, archivo: Long, uri: Uri) { virtuales[id] = archivo; registrar(id, uri) }
+
+    // La misma, salvo en una pista virtual: ahí, la del archivo (su portada, su sonoridad)
+    fun archivoDe(id: Long): Long = virtuales[id] ?: id
+
     fun esPropia(id: Long) = id < 0
     fun conoce(id: Long) = propios.containsKey(id)
 }
@@ -275,19 +283,3 @@ object EscaneoPropio {
 fun unirConPropias(mediaStore: List<Cancion>, propias: List<Cancion>): List<Cancion> =
     if (propias.isEmpty()) mediaStore
     else (mediaStore + propias).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.titulo })
-
-// Un archivo elegido a mano (Laboratorio › Abrir archivo): canción temporal, con lo que lea Core
-fun cancionDeUri(context: Context, uri: Uri): Cancion {
-    var nombre = uri.lastPathSegment?.substringAfterLast('/') ?: "Archivo"
-    var tamano = -1L
-    runCatching {
-        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                c.getString(0)?.let { nombre = it }
-                if (!c.isNull(1)) tamano = c.getLong(1)
-            }
-        }
-    }
-    val a = ArchivoEncontrado(uri.toString(), nombre, tamano, System.currentTimeMillis())
-    return cancionPropia(a, MotorNepantla.metadatos(context, uri)).also { UrisCanciones.registrar(it.id, it.uri) }
-}
