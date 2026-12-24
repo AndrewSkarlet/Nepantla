@@ -29,7 +29,7 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
         let sin_etiqueta = Desde::nuevo(flujo, inicio)?;
         return abrir(MediaSourceStream::new(Box::new(sin_etiqueta), Default::default()), extension);
     }
-    match &firma[..leidos] {
+    let formato: Result<Box<dyn FormatReader + 'static>> = match &firma[..leidos] {
         [b'I', b'D', b'3', ..] | [0xff, 0xe0..=0xff, ..] => {
             let declara = mpeg::declares_its_length(&mut flujo);
             flujo.seek(SeekFrom::Start(0))?;
@@ -52,7 +52,27 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
             Ok(con_recortes(con_symphonia(flujo, extension)?, &pistas))
         }
         _ => con_tramas_contadas(con_symphonia(flujo, extension)?, None, extension),
+    };
+    formato.map(sin_duracion_inventada)
+}
+
+/// Lo mismo, solo para leer sus etiquetas: sin contar las tramas de un MP3 que no dice cuánto dura, que es lo que tarda
+pub fn abrir_para_etiquetas(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    let mut firma = [0u8; 4];
+    let leidos = leer_lo_que_haya(&mut flujo, &mut firma)?;
+    flujo.seek(SeekFrom::Start(0))?;
+    let es_mp3 = matches!(&firma[..leidos], [b'I', b'D', b'3', ..] | [0xff, 0xe0..=0xff, ..]) && inicio_tras_id3(&mut flujo)?.is_none();
+    if es_mp3 { con_symphonia(flujo, extension) } else { abrir(flujo, extension) }
+}
+
+/// Un `.aac` suelto no dice cuánto dura: Symphonia lo calcula con el tamaño de unas pocas tramas y lo da como exacto. Vale para
+/// enseñarlo; para decidir si falta audio o dónde acaba, no
+fn sin_duracion_inventada(formato: Box<dyn FormatReader + 'static>) -> Box<dyn FormatReader + 'static> {
+    if formato.format_info().short_name != "aac" {
+        return formato;
     }
+    let pistas = formato.tracks().iter().cloned().map(|p| Track { num_frames: None, ..p }).collect();
+    Box::new(ConPistas { formato, pistas })
 }
 
 /// Dónde empieza un Matroska o un MP4 al que otro programa le puso una etiqueta ID3 delante. Sus posiciones cuentan desde ahí:
@@ -248,12 +268,13 @@ impl FormatReader for Mp3Contado {
 
 // ---------- MP4: lo que agregó el codificador ----------
 
-/// Symphonia lee la lista de edición y no la usa. Este es su lector, con el retardo y el relleno en cada pista
-struct ConRecortes {
+/// El lector de Symphonia, con las pistas corregidas
+struct ConPistas {
     formato: Box<dyn FormatReader + 'static>,
     pistas: Vec<Track>,
 }
 
+/// Symphonia lee la lista de edición y no la usa: el retardo y el relleno van en cada pista
 fn con_recortes(formato: Box<dyn FormatReader + 'static>, declaradas: &[mp4::Track]) -> Box<dyn FormatReader + 'static> {
     let mut pistas = formato.tracks().to_vec();
     for p in &mut pistas {
@@ -265,10 +286,10 @@ fn con_recortes(formato: Box<dyn FormatReader + 'static>, declaradas: &[mp4::Tra
             p.padding = recorte.and_then(|r| r.padding).map(|_| relleno);
         }
     }
-    Box::new(ConRecortes { formato, pistas })
+    Box::new(ConPistas { formato, pistas })
 }
 
-impl FormatReader for ConRecortes {
+impl FormatReader for ConPistas {
     fn format_info(&self) -> &FormatInfo {
         self.formato.format_info()
     }

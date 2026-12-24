@@ -175,6 +175,43 @@ fn dts_suena_igual_en_un_matroska_y_busca_en_su_sitio() {
     }
 }
 
+/// Como lo que se graba de la televisión: de estéreo a 5.1 y de vuelta. Sonaba acelerado y con los canales revueltos
+#[test]
+fn un_ac3_que_cambia_de_canales_sigue_en_su_sitio() {
+    let (cinco, estereo) = (bytes_de("cinco1.ac3"), bytes_de("estereo48.ac3"));
+    let frames = |b: &[u8]| abrir_bytes(b.to_vec(), "ac3").info.duracion_frames.unwrap();
+    for (a, b) in [(&cinco, &estereo), (&estereo, &cinco)] {
+        let mut todo = abrir_bytes([&a[..], b].concat(), "ac3");
+        assert_eq!((todo.info.canales, todo.info.duracion_frames), (Some(6), Some(frames(a) + frames(b))));
+        let c = correr(&mut todo, SIN_BUSQUEDA);
+        assert_eq!((c.salida.len() as u64, c.fin, c.danados), (6 * (frames(a) + frames(b)), FinDecodificacion::FinNormal, 0));
+        // Lo estéreo, solo en los de delante
+        let desde = if a == &estereo { 0 } else { frames(a) as usize } + 4 * 1536;
+        let trozo = &c.salida[6 * desde..][..6 * 1536];
+        assert!(trozo.chunks_exact(6).all(|f| f[2..] == [0.0; 4]) && trozo.iter().any(|x| x.abs() > 0.05));
+    }
+    // A otra frecuencia (44.1 kHz) no se puede seguir: avisa y va en silencio
+    let c = correr(&mut abrir_bytes([&cinco[..], &bytes_de("tono.ac3")].concat(), "ac3"), SIN_BUSQUEDA);
+    assert!(c.danados > 0 && c.salida[6 * frames(&cinco) as usize..].iter().all(|x| *x == 0.0));
+}
+
+/// Un archivo roto a propósito: cajas dentro de cajas sin fin. Acababa con la memoria de la pila, y eso cierra la app
+#[test]
+fn un_mp4_con_cajas_sin_fin_no_cierra_la_app() {
+    let mut b = [&[0, 0, 0, 16][..], b"ftypM4A ", &[0; 4]].concat();
+    let dentro = [&[0; 4][..], b"mdia"].concat().repeat(100_000);
+    for (caja, mas) in [(b"moov", 16), (b"trak", 8)] {
+        b.extend((dentro.len() as u32 + mas).to_be_bytes());
+        b.extend(caja);
+    }
+    b.extend(dentro);
+    for ext in ["m4a", ""] {
+        assert!(decodificador::abrir(lector(b.clone()), ext).is_err());
+        assert!(crate::metadatos::leer(lector(b.clone()), ext).codec.is_none());
+        assert!(crate::metadatos::portada(lector(b.clone()), ext).is_none());
+    }
+}
+
 /// En un 7.1 con altavoces «anchos» (así vienen algunos DTS-HD), los ocho canales llegan al estéreo
 #[test]
 fn los_altavoces_que_un_wav_no_tiene_se_mezclan_como_laterales() {
@@ -398,6 +435,44 @@ mod he_aac {
             }
             comprobar(&c.salida[2 * 4096..], 4096, "con el SBR");
         });
+    }
+
+    /// Un `.aac` suelto no dice cuánto dura: Symphonia lo calcula con unas pocas tramas. Con esa cuenta, a uno entero le
+    /// faltaba el final, o parecía cortado
+    #[test]
+    fn suelto_y_de_velocidad_variable_suena_entero() {
+        // Las tramas de verdad al principio, para que se vea el SBR, y luego otras más largas o más cortas
+        let base = bytes_de("he_aac_implicito.aac");
+        let largo = |b: &[u8]| (b[3] as usize & 3) << 11 | (b[4] as usize) << 3 | b[5] as usize >> 5;
+        let mut tramas = Vec::new();
+        let mut resto = &base[..];
+        while resto.len() > 7 {
+            let (t, r) = resto.split_at(largo(resto));
+            tramas.push(t);
+            resto = r;
+        }
+        let de = |n: usize| {
+            let mut t = tramas[0].to_vec();
+            t.resize(n, 0);
+            t[3] = t[3] & !3 | (n >> 11) as u8;
+            t[4] = (n >> 3) as u8;
+            t[5] = t[5] & 0x1f | (n << 5) as u8;
+            t
+        };
+        for (corta, larga) in [(60, 1500), (1500, 60)] {
+            let mut bytes = base.clone();
+            // Se miran cien tramas en cuatro sitios: las distintas van donde no se mira
+            let cuantas = 12 * 400;
+            for i in 0..cuantas {
+                bytes.extend(de(if i % 1200 < 150 { larga } else { corta }));
+            }
+            con(Simulacion { veces: 2, ..Default::default() }, || {
+                let mut a = abrir_bytes(bytes.clone(), "aac");
+                assert!(a.info.duracion_frames.is_none() && a.info.duracion_ms.is_some_and(|ms| ms > 0));
+                let c = correr(&mut a, SIN_BUSQUEDA);
+                assert_eq!((c.salida.len() / 2, c.fin), ((tramas.len() + cuantas) * 2048, FinDecodificacion::FinNormal), "{corta} y {larga}");
+            });
+        }
     }
 
     #[test]
