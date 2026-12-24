@@ -366,6 +366,9 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         }
     }
 
+    // Lo que se sabe de una canción sin pedirla: abrir cada una de un álbum solo para decir «FLAC» sería empezar a bajarlas todas
+    fun ficha(uri: Uri): FichaBiblioteca? = uri.pathSegments.takeIf { it.size == 2 }?.let { (telefono, id) -> tablas.suya(telefono, id.substringBefore('.')) }
+
     // Una canción de aquí, para otro teléfono
     fun abrirParaMandar(id: String, p: PedidoArchivo): ArchivoAbierto {
         // Solo lo que se comparte, y el mismo archivo que se contó

@@ -64,6 +64,15 @@ class ConexionRedTest {
     }
 
     @Test
+    fun la_calidad_de_una_cancion_de_otro_telefono_sale_de_su_ficha() {
+        fun info(formato: String, bits: Int?, hz: Int?) = com.project.nepantla.infoDe(formato, bits, hz).let { "${it.formato} ${it.detalle} ${it.categoria}" }
+        assertEquals("FLAC 24-bit · 96 kHz HR", info("FLAC", 24, 96_000))
+        assertEquals("FLAC 16-bit · 44.1 kHz SQ", info("FLAC", 16, 44_100))
+        assertEquals("Opus 48 kHz LOSSY", info("Opus", 16, 48_000))
+        assertEquals("DSD  DSD", info("DSD", null, null))
+    }
+
+    @Test
     fun el_nucleo_no_usa_android() {
         // Para que una versión de PC pueda usarlo tal cual
         val deAndroid = setOf("PiezasAndroid.kt", "ConexionRed.kt", "ServicioRed.kt", "TocadorAndroid.kt", "ReproductorRemoto.kt", "ControlRemoto.kt", "BaseRed.kt", "BibliotecaRemota.kt", "ProveedorRemoto.kt")

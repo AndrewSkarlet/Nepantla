@@ -3,8 +3,10 @@ package com.project.nepantla.red
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
+import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.provider.OpenableColumns
 import com.project.nepantla.Telefonos
 import java.io.FileNotFoundException
 
@@ -23,7 +25,12 @@ class ProveedorRemoto : ContentProvider() {
     }
 
     override fun getType(uri: Uri): String? = null // La extensión va en la dirección
-    override fun query(u: Uri, c: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? = null
+    // El tamaño, para los detalles. Lo demás no se sabe: null
+    override fun query(u: Uri, c: Array<out String>?, s: String?, a: Array<out String>?, o: String?): Cursor? {
+        val f = Telefonos.red?.biblioteca?.ficha(u) ?: return null
+        val columnas = c ?: arrayOf(OpenableColumns.SIZE)
+        return MatrixCursor(columnas).apply { addRow(columnas.map { if (it == OpenableColumns.SIZE) f.tamano else null }) }
+    }
     override fun insert(u: Uri, v: ContentValues?): Uri? = null
     override fun delete(u: Uri, s: String?, a: Array<out String>?) = 0
     override fun update(u: Uri, v: ContentValues?, s: String?, a: Array<out String>?) = 0

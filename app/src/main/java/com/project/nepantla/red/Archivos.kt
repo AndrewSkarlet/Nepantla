@@ -152,6 +152,8 @@ class CacheDeCanciones(private val carpeta: File, private val maximo: () -> Long
         val todos = mapas().sortedBy { it.lastModified() }
         var usado = todos.sumOf(::ocupa)
         val tope = maximo()
+        // Restos de una que no llegó a bajar nada
+        for (m in todos) m.name.removeSuffix(".mapa").let { n -> if (m.length() == 0L && n != salvo && n !in enUso) borrar(n) }
         for (m in todos) {
             if (usado + para <= tope) return
             val n = m.name.removeSuffix(".mapa")
