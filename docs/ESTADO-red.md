@@ -8,7 +8,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
 | 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos y paso entre pistas | Conectada: suenan como las demás. La caché: falta |
-| 5 | Envío de canciones y álbumes | Lista, **sin probar en teléfonos** | **Falta**: no hay botón de enviar |
+| 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | **Falta**: no hay botón de enviar |
 | 6 | Repetidas | — | — |
 | 7 | Temporales en modo control | — | — |
 
@@ -72,7 +72,8 @@ Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <telé
       en `estado.conectados`. Con `albumCompleto` van todas las imágenes y los `.cue`; sin él, la letra, la portada y el video de cada canción.
 - [ ] **Guardar en este teléfono** (las que están en `estado.origenes`): `guardarAqui(canciones, albumCompleto)`.
 - [ ] **Cómo va**, con la mascota: `estado.envios`, lo último primero. Cada `Envio` trae `titulo`, `telefono`, `recibo` (llega o sale), `estado`, `avance` (0 a 1),
-      `hechos` de `total` archivos, `bytes` de `bytesTotal` y `motivo` si falló. `ESPERANDO`: el otro se fue y sigue solo cuando vuelva. `cancelarEnvio(envio)` y
+      `hechos` de `total` archivos, `bytes` de `bytesTotal` y `motivo` si falló. `ESPERANDO`: el otro se fue y sigue solo cuando vuelva. `LISTO` con `motivo` `YA_ESTABA`: el otro
+      ya tenía esos archivos, en cualquier carpeta. `cancelarEnvio(envio)` y
       `limpiarEnvios()`.
 
 Mientras tanto se puede probar por adb, solo con la APK de depuración:

@@ -94,7 +94,7 @@ enum class EstadoEnvio(val clave: String) {
 data class Envio(
     val id: String, val telefono: String, val recibo: Boolean, val titulo: String,
     val estado: EstadoEnvio = EstadoEnvio.EN_FILA, val hechos: Int = 0, val total: Int = 0, val bytes: Long = 0, val bytesTotal: Long = 0,
-    // SIN_ESPACIO, SIN_PERMISO, NO_ESTA, CAMBIO, SE_FUE…
+    // Con FALLO: SIN_ESPACIO, SIN_PERMISO, NO_ESTA, CAMBIO, SE_FUE… Con LISTO: YA_ESTABA, si no hizo falta bajar nada
     val motivo: String? = null
 ) {
     val avance: Float get() = if (estado == EstadoEnvio.LISTO) 1f else if (bytesTotal <= 0) 0f else (bytes.toFloat() / bytesTotal).coerceIn(0f, 1f)
@@ -120,6 +120,8 @@ interface DestinoDeEnvios {
     // Bytes que se pueden usar
     fun espacio(): Long
     fun yaEsta(carpetas: List<String>, nombre: String, tamano: Long): Boolean
+    // ¿Está ese mismo archivo de música en cualquier otra carpeta de este teléfono?
+    fun yaEnLaBiblioteca(nombre: String, tamano: Long): Boolean
     // El archivo completo ya está en `datos`: se copia a su sitio. IOException si no se pudo
     fun guardar(carpetas: List<String>, nombre: String, datos: File)
     fun alTerminar()
@@ -150,7 +152,7 @@ class RecibeEnvios(
                 mirar(id)
                 val plan = PlanDeEnvio.de(conRed(e, ::decir) { pedirPlan(telefono, canciones, album) })
                 if (plan.archivos.isEmpty()) throw Alto("NO_ESTA")
-                val faltan = plan.archivos.filterNot { destino.yaEsta(plan.carpetas(it), it.nombre, it.pedido.tamano) }
+                val faltan = losQueFaltan(plan)
                 // Uno se guarda dos veces por un momento: la copia y el definitivo
                 if (faltan.sumOf { it.pedido.tamano } + (faltan.maxOfOrNull { it.pedido.tamano } ?: 0) > destino.espacio()) throw Alto("SIN_ESPACIO")
                 var antes = plan.bytes - faltan.sumOf { it.pedido.tamano }
@@ -162,7 +164,7 @@ class RecibeEnvios(
                     antes += a.pedido.tamano
                     decir(e.copy(estado = EstadoEnvio.PASANDO, hechos = e.hechos + 1, bytes = antes))
                 }
-                decir(e.copy(estado = EstadoEnvio.LISTO, bytes = plan.bytes))
+                decir(e.copy(estado = EstadoEnvio.LISTO, bytes = plan.bytes, motivo = if (faltan.isEmpty()) "YA_ESTABA" else null))
             } catch (x: Alto) {
                 decir(if (x.motivo == CANCELADO) e.copy(estado = EstadoEnvio.CANCELADO) else e.copy(estado = EstadoEnvio.FALLO, motivo = x.motivo))
             } catch (x: ErrorRemoto) {
@@ -172,9 +174,20 @@ class RecibeEnvios(
             } finally {
                 cancelados -= id
                 // Aunque fallara a la mitad: lo que alcanzó a llegar ya está
-                if (e.hechos > 0) runCatching { destino.alTerminar() }
+                if (e.hechos > 0 && e.motivo != "YA_ESTABA") runCatching { destino.alTerminar() }
             }
         }
+    }
+
+    // Lo que ya tiene no se baja, esté donde esté. Con la canción en otra carpeta, su letra y su portada sueltas aquí no servirían
+    private fun losQueFaltan(plan: PlanDeEnvio): List<ArchivoDeEnvio> {
+        val (musica, compania) = plan.archivos.partition { !it.pedido.id.startsWith("x") }
+        val porBajar = musica.filterNot { destino.yaEnLaBiblioteca(it.nombre, it.pedido.tamano) }
+        fun base(a: ArchivoDeEnvio) = a.carpeta to a.nombre.substringBeforeLast('.').lowercase()
+        val bases = porBajar.mapTo(HashSet(), ::base)
+        val carpetas = porBajar.mapTo(HashSet()) { it.carpeta }
+        val conEllas = compania.filter { a -> if (a.nombre.substringAfterLast('.') in setOf("lrc", "ttml")) base(a) in bases else a.carpeta in carpetas }
+        return (porBajar + conEllas).filterNot { destino.yaEsta(plan.carpetas(it), it.nombre, it.pedido.tamano) }
     }
 
     private fun mirar(id: String) { if (id in cancelados) throw Alto(CANCELADO) }

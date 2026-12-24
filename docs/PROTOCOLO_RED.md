@@ -208,7 +208,7 @@ Siempre baja quien recibe, por conexiones de datos (sección 8). Todo pide el pe
    `carpeta`: la del disco, si el álbum tiene varias. Con `album`, van además todas las imágenes y los `.cue` de su carpeta.
 3. Pide cada archivo como en la sección 8.
 4. Si lo empezó el otro, le cuenta cómo va con avisos `envio.avance`: `{"envio","estado","hechos","total","bytes","bytes_total","motivo"}`. `estado`:
-   `en_fila`, `pasando`, `esperando`, `listo`, `fallo`, `cancelado`.
+   `en_fila`, `pasando`, `esperando`, `listo` (con motivo `YA_ESTABA` si no hubo que bajar nada), `fallo`, `cancelado`.
 
 Aviso `envio.cancelar`, `{"envio":…}`: de quien envía.
 

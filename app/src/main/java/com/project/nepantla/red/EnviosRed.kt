@@ -200,6 +200,8 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
         // Lo escribió esta app: lo ve por su ruta
         override fun yaEsta(carpetas: List<String>, nombre: String, tamano: Long) = File(raiz, (carpetas + nombre).joinToString("/")).length() == tamano
 
+        override fun yaEnLaBiblioteca(nombre: String, tamano: Long) = BibliotecaCompartida.fuente(app).tablas.hayArchivo(nombre, tamano)
+
         override fun guardar(carpetas: List<String>, nombre: String, datos: File) {
             val cr = app.contentResolver
             val coleccion = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -261,7 +263,7 @@ internal fun acompanantesDe(carpeta: Collection<String>, canciones: List<String>
 }
 
 internal fun textoDelFinal(e: Envio): String? = when (e.estado) {
-    EstadoEnvio.LISTO -> if (e.recibo) "Llegó «${e.titulo}»" else "«${e.titulo}» ya está en ${e.telefono}"
+    EstadoEnvio.LISTO -> if (e.motivo == "YA_ESTABA") "«${e.titulo}» ya estaba en ${if (e.recibo) "este teléfono" else e.telefono}" else if (e.recibo) "Llegó «${e.titulo}»" else "«${e.titulo}» ya está en ${e.telefono}"
     EstadoEnvio.FALLO -> "«${e.titulo}» no se pudo ${if (e.recibo) "recibir" else "enviar"}: " + when (e.motivo) {
         "SIN_ESPACIO" -> "no hay espacio"
         "SE_FUE" -> "el otro teléfono no volvió"

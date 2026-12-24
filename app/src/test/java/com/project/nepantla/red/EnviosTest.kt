@@ -28,6 +28,8 @@ class EnviosTest {
     private inner class Destino(var libre: Long = 1L shl 40) : DestinoDeEnvios {
         val raiz = File(dir, "Nepantla")
         var terminados = 0
+        val enOtraCarpeta = HashSet<String>()
+        override fun yaEnLaBiblioteca(nombre: String, tamano: Long) = nombre in enOtraCarpeta
         fun de(c: List<String>, n: String) = File(raiz, (c + n).joinToString("/"))
         override fun espacio() = libre
         override fun yaEsta(carpetas: List<String>, nombre: String, tamano: Long) = de(carpetas, nombre).length() == tamano
@@ -75,6 +77,24 @@ class EnviosTest {
         recibe().poner("envio-01", "t", "Luz", listOf("1", "2"), true)
         esperar("ya estaba") { fin("envio-01")?.estado == EstadoEnvio.LISTO }
         assertEquals(antes, pedidos); assertEquals(4, destino.todo().size)
+        assertEquals("YA_ESTABA", fin("envio-01")!!.motivo)
+    }
+
+    @Test
+    fun lo_que_ya_tiene_en_otra_carpeta_no_se_duplica() {
+        album()
+        // Como el LG, que ya tenía el álbum en su tarjeta
+        destino.enOtraCarpeta += "01 - Uno.flac"
+        recibe().poner("envio-00", "t", "Luz", listOf("1", "2"), true)
+        esperar("llega") { fin() != null }
+        assertEquals("solo la que falta, y sin la letra de la otra", listOf("Ana/Luz/02 - Dos.flac", "Ana/Luz/cover.jpg"), destino.todo())
+        assertEquals(1f, fin()!!.avance)
+        destino.enOtraCarpeta += "02 - Dos.flac"; destino.raiz.deleteRecursively()
+        recibe().poner("envio-01", "t", "Luz", listOf("1", "2"), true)
+        esperar("nada que hacer") { fin("envio-01") != null }
+        assertEquals(EstadoEnvio.LISTO to "YA_ESTABA", fin("envio-01")!!.let { it.estado to it.motivo })
+        assertTrue("ni la portada suelta", destino.todo().isEmpty())
+        assertTrue("ya estaba" in textoDelFinal(fin("envio-01")!!)!!)
     }
 
     @Test

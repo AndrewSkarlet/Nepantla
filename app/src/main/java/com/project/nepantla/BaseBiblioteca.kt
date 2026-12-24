@@ -188,6 +188,10 @@ class TablasBiblioteca(private val base: BaseSql) {
     fun igual(id: Long, tamano: Long, modificado: Long): FilaArchivo? =
         archivos("WHERE id = ? AND tamano = ? AND modificado = ?", id, tamano, modificado).firstOrNull()
 
+    // El mismo archivo en cualquier carpeta, como en claveArchivo
+    fun hayArchivo(nombre: String, tamano: Long): Boolean =
+        base.consultar("SELECT nombre FROM archivos WHERE tamano = ? AND presente = 1 AND musica = 1", tamano).any { (it[0] as String).equals(nombre, ignoreCase = true) }
+
     fun archivo(id: Long): FilaArchivo? = archivos("WHERE id = ?", id).firstOrNull()
 
     // Devuelve los archivos que cambiaron de id sin cambiar ellos (viejo → nuevo): lo analizado pasa al nuevo
