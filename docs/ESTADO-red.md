@@ -151,11 +151,6 @@ revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código�
 
 Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléfono) o «contestó, pero la conexión se cortó (motivo)».
 
-## Fallos encontrados probando
-
-- **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
-  de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
-
 ### 6 · Repetidas
 
 1. Un álbum que esté en los dos: sale una vez, y suena el de este teléfono (con el Wi-Fi apagado, igual).
@@ -172,11 +167,32 @@ A suena y B controla, **sin** compartir la biblioteca.
 3. En B, «Salir»: A termina la que suena y las demás se van de su fila. En Ajustes de Android, el espacio de Nepantla en A vuelve a ser el de antes.
 4. Con «Conservar» (o `--es hacer conservar`): la canción aparece en la biblioteca de A.
 
+## Fallos encontrados probando
+
+- **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
+  de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
+
+## Pendientes
+
+Anotados por Andrew el 24 dic 2026.
+
+### Por probar
+
+- [ ] **Consumo de batería**: con otro teléfono conectado, en reposo y sonando por la red, con la pantalla apagada.
+- [ ] **Red mesh (Deco)**: los dos teléfonos en nodos distintos, y pasar de un nodo a otro mientras suena.
+- [ ] **Copia ligera por Bluetooth**: entre dos copias remotas, la más ligera. Pide tres teléfonos y unos audífonos.
+
+### Por hacer (sin empezar)
+
+- [ ] **Opción «Preguntar antes de recibir» archivos.** Hoy, si los dos comparten su música, lo que envía el otro se recibe sin preguntar.
+- [ ] **No pedir código al volver a conectar un teléfono ya emparejado.** Hoy la pantalla lo pide, aunque la conexión ya reconoce la llave. La
+      lógica existe: `volverAEscuchar(telefono)` y `volverAControlar(telefono)`.
+
 ## Límites
 
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
 - **Al reiniciar el teléfono, o si Android cierra la app**, hay que abrirla una vez: desde el fondo no podría hacer sonar nada.
-- **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería.
+- **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería (Pendientes).
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
 - **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista y hasta 2 s de diferencia. En otro álbum (un sencillo, un
