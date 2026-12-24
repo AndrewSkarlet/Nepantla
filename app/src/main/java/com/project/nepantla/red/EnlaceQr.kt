@@ -11,7 +11,7 @@ import java.net.URLEncoder
 // ---------- El QR ----------
 //
 // Lleva todo para conectar aunque la búsqueda no encuentre el teléfono: dónde está, qué llave tiene y un secreto que sirve
-// una vez. Es un enlace: lo abre la cámara del teléfono, sin permiso de cámara. Como cualquier página web puede poner un
+// una vez. Es un enlace: lo abre la cámara del teléfono, y si no puede, el lector de la app (LectorQr.kt). Como cualquier página web puede poner un
 // enlace igual, abrirlo no empareja: hay que aceptarlo en la app.
 
 data class EnlaceQr(val id: String, val nombre: String, val direcciones: List<Direccion>, val permiso: Permiso, val secreto: String) {

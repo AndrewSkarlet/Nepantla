@@ -1585,3 +1585,14 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - Un perfil de 10 bandas se convierte **al leerlo** (`aDoceBandas`), también al importarlo. Lo guardado no se reescribe hasta que se vuelva a guardar, así
   que una APK anterior lo abre. Uno ya guardado con 12 no: la APK anterior lo omite.
 - Core rechaza cualquier otra cantidad (`BANDAS_NO_ADMITIDAS`).
+
+# Interfaz 1.3.0
+
+## Nepantla Red en la interfaz
+
+- **Pantalla**: `PantallaConectar.kt`. Todo sale de `EstadoTelefonos`, y cada botón es una orden de `ConexionTelefonos`.
+- **Menús**: `opcionesDeRed(canciones, estado)` dice qué se puede hacer (enviar, guardar, conservar) y `tarjetasDeRed` lo dibuja. El álbum y la selección abren
+  `HojaOtroTelefono`. Con álbumes enteros van también sus imágenes y sus `.cue`.
+- **Etiquetas**: `EtiquetaDeRed(ids)` dice «De <teléfono>», «Temporal» y «Disponible en…», también en la fila. Lee `LocalOrigenes` y `LocalMarcasRed`.
+- **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo.
+- **QR**: `HojaLectorQr` lo lee; `NepantlaApp` pregunta antes de aceptarlo, venga de la cámara o de un enlace.

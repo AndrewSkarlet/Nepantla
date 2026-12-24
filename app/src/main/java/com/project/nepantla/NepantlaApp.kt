@@ -230,7 +230,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     // y el estado del reproductor queda disponible para cualquier pantalla.
     // Con la portada del álbum (no cambia entre pistas del mismo álbum: sin destellos de color)
     TemaDesdePortada(estado.idPortada ?: estado.idActual) {
-    CompositionLocalProvider(LocalEstadoReproductor provides estado) {
+    // Aquí y no en las pestañas: la fila del reproductor también dice de qué teléfono es cada canción
+    CompositionLocalProvider(
+        LocalEstadoReproductor provides estado,
+        LocalOrigenes provides telefonos.origenes,
+        LocalMarcasRed provides remember(telefonos.temporales, telefonos.prestadas, telefonos.disponibles) {
+            MarcasRed(telefonos.temporales + telefonos.prestadas, telefonos.disponibles)
+        }
+    ) {
     // Un solo reloj para ondas y barritas: solo avanza mientras suena la música
     ProveerRelojAnimacion(activo = estado.reproduciendo) {
     Scaffold(
@@ -251,7 +258,6 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         ) {
             CompositionLocalProvider(
                 LocalEspacioInferior provides espacioInferior,
-                LocalOrigenes provides telefonos.origenes,
                 LocalEcualizarCancion provides remember { { c: Cancion -> eqDeCancion = c } },
                 // Desde el menú de una canción fuera de Biblioteca: cambia de pestaña y abre el álbum
                 LocalIrAlAlbum provides remember {
@@ -417,6 +423,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                     )
                 }
             }
+            }
+
+            // Se leyó o se abrió un QR: nunca se conecta solo, porque cualquier página puede traer un enlace así
+            telefonos.enlacePendiente?.let { e ->
+                DialogoPregunta(
+                    "¿Conectar con ${e.nombre}?",
+                    if (e.permiso == com.project.nepantla.red.Permiso.CONTROL) "Podrás controlar lo que suena en ese teléfono." else "Verás su música en Biblioteca. Si compartes la tuya, allá también se verá.",
+                    "Conectar", "Cancelar", onRechazar = { Telefonos.conexion.responderEnlace(false) }
+                ) { Telefonos.conexion.responderEnlace(true) }
             }
 
             eqDeCancion?.let { c -> PantallaEqCompleta(DestinoEq.cancion(c)) { eqDeCancion = null } }

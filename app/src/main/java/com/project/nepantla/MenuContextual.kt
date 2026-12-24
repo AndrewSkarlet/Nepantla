@@ -45,7 +45,11 @@ fun HojaOpcionesPista(
     onOpcion: (OpcionPista) -> Unit,
     enReproductor: Boolean = false,
     // Lista abierta de la que se puede quitar la canción
-    quitarDe: String? = null
+    quitarDe: String? = null,
+    // Lo de Nepantla Red (tarjetasDeRed): vacío sin otro teléfono conectado
+    deRed: List<TarjetaOpcion> = emptyList(),
+    // El archivo está en otro teléfono: no hay nada que compartir desde aquí
+    deOtroTelefono: Boolean = false
 ) {
     fun tarjeta(texto: String, icono: Int, opcion: OpcionPista, subtitulo: String? = null) =
         TarjetaOpcion(texto, icono, subtitulo = subtitulo) { onOpcion(opcion) }
@@ -71,7 +75,7 @@ fun HojaOpcionesPista(
         add(tarjeta("Detalles", R.drawable.ic_info, OpcionPista.DETALLES))
         // En el reproductor está «Ecualizador», que ya tiene «Esta pista»
         if (!enReproductor) add(tarjeta("Establecer EQ", R.drawable.ic_equalizer, OpcionPista.EQ_DE_CANCION, "Para esta canción"))
-        add(tarjeta("Compartir", R.drawable.ic_share, OpcionPista.COMPARTIR))
+        if (!deOtroTelefono) add(tarjeta("Compartir", R.drawable.ic_share, OpcionPista.COMPARTIR))
         add(tarjeta("Compartir letra", R.drawable.ic_lyrics, OpcionPista.COMPARTIR_LETRA))
         if (enReproductor) {
             add(tarjeta("Temporizador de apagado", R.drawable.ic_timer, OpcionPista.TEMPORIZADOR, Temporizador.descripcion()))
@@ -88,7 +92,7 @@ fun HojaOpcionesPista(
         }
     }
 
-    HojaDeOpciones(titulo, artista, listOf(acciones, sobreLaPista), onCerrar)
+    HojaDeOpciones(titulo, artista, listOf(acciones, deRed, sobreLaPista), onCerrar)
 }
 
 // La forma del menú contextual: título y grupos de tarjetas
@@ -131,6 +135,8 @@ fun MenuCancion(
             artista = cancion.artista,
             favorita = colecciones.esFavorito(cancion.id),
             quitarDe = listaActual,
+            deRed = tarjetasDeRed(listOf(cancion), alElegir = onCerrar),
+            deOtroTelefono = com.project.nepantla.red.esUriRemota(cancion.uri),
             onCerrar = onCerrar,
             onOpcion = { opcion ->
                 when (opcion) {

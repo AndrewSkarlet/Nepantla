@@ -379,6 +379,11 @@ fun PantallaAlbum(
 
             // ----- Barra superior flotante (solo ella se separa de la barra de estado) -----
             var menuAbierto by remember { mutableStateOf(false) }
+            // Nepantla Red: enviar el álbum, o guardarlo aquí. En una lista, solo sus canciones
+            val red by Telefonos.conexion.estado.collectAsState()
+            val hayOtroTelefono = menuAbierto && remember(ordenadas, red) { opcionesDeRed(ordenadas, red).isNotEmpty() }
+            var enviando by remember { mutableStateOf(false) }
+            if (enviando) HojaOtroTelefono(ordenadas, album, albumCompleto = subtituloLista == null) { enviando = false }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -417,6 +422,7 @@ fun PantallaAlbum(
                         onAnadirALista = if (subtituloLista == null) ({ onAnadirALista(ordenadas) }) else null,
                         onEditar = onEditar,
                         onExportar = onExportar?.let { exportar -> { exportar(ordenadas) } },
+                        onOtroTelefono = if (hayOtroTelefono) ({ enviando = true }) else null,
                         onPedirOrden = onPedirOrden
                     )
                 }
@@ -490,6 +496,7 @@ private fun MenuAlbum(
     onAnadirALista: (() -> Unit)?,
     onEditar: (() -> Unit)? = null,
     onExportar: (() -> Unit)? = null,
+    onOtroTelefono: (() -> Unit)? = null,
     onPedirOrden: (() -> Unit)? = null
 ) {
     var eligiendoOrden by remember { mutableStateOf(false) }
@@ -527,6 +534,12 @@ private fun MenuAlbum(
                         SeparadorMenu()
                         ItemMenuFlotante("Agregar a la lista", R.drawable.ic_playlist_add) {
                             onAnadirALista(); onCerrar()
+                        }
+                    }
+                    if (onOtroTelefono != null) {
+                        SeparadorMenu()
+                        ItemMenuFlotante("Enviar o guardar", R.drawable.ic_conectar) {
+                            onOtroTelefono(); onCerrar()
                         }
                     }
                     if (onExportar != null) {
