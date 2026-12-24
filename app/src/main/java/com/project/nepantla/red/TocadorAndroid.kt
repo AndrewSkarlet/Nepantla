@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
@@ -125,6 +126,7 @@ class TocadorAndroid(private val app: Context, private val temporales: Temporale
     }
 
     override fun hacer(o: Orden, de: String): Int {
+        if (o is Orden.Volumen) { cambiarVolumen(o.nivel); return 0 }
         val pedidas = when (o) { is Orden.Poner -> o.canciones; is Orden.Agregar -> o.canciones; else -> null }
         val halladas = pedidas?.let { p -> buscador().let { b -> p.map { b.buscar(it, conId = true) ?: it.id?.toLongOrNull()?.let(temporales::cancion) } } }?.let { l ->
             // Las que no están: prestadas, si el control las ofreció
@@ -151,10 +153,23 @@ class TocadorAndroid(private val app: Context, private val temporales: Temporale
                 is Orden.Mixta -> r.shuffleModeEnabled = o.si
                 is Orden.Infinita -> r.fijarInfinita(o.si)
                 is Orden.Candado -> if ((r.bloqueadas > 0) != o.si) r.alternarCandado()
-                is Orden.Volumen -> audio?.setStreamVolume(AudioManager.STREAM_MUSIC, o.nivel.coerceAtMost(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)), 0)
+                is Orden.Volumen -> Unit // Arriba: no necesita el reproductor
             }
         }
         return (pedidas?.size ?: 0) - items.size
+    }
+
+    // Android puede no hacer caso y no decir nada: un volumen fijo, el límite para audífonos o, desde el 17, una app en segundo plano cuyo
+    // servicio no empezó con ella a la vista. Se comprueba, para que el otro teléfono lo diga en vez de regresar la barra
+    private fun cambiarVolumen(nivel: Int) {
+        val a = audio ?: throw ErrorRemoto("VOLUMEN")
+        val pedido = nivel.coerceAtMost(a.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+        val obedecio = volumenObedecido(pedido, ::volumen, { a.setStreamVolume(AudioManager.STREAM_MUSIC, pedido, 0) }, Thread::sleep)
+        Log.i("NepantlaRed", "Volumen pedido $pedido, quedó en ${volumen()}")
+        if (!obedecio) {
+            Log.w("NepantlaRed", "Android no cambió el volumen: pedido $pedido, sigue en ${volumen()}; fijo: ${a.isVolumeFixed}, servicio: ${ServicioRed.vivo}")
+            throw ErrorRemoto("VOLUMEN")
+        }
     }
 
     override fun portada(id: String): ByteArray? {
@@ -163,6 +178,15 @@ class TocadorAndroid(private val app: Context, private val temporales: Temporale
         if (n !in runBlocking { bibliotecaCargada(app) }.porIdPropias && enPrincipal { r -> r.itemsCola().none { it.mediaId == id } }) return null
         return portadaJpeg(app, n, 512)
     }
+}
+
+// Pone el volumen y mira si cambió. Aunque se quede a medio camino (el límite para audífonos), algo hizo
+internal fun volumenObedecido(pedido: Int, leer: () -> Int, poner: () -> Unit, dormir: (Long) -> Unit): Boolean {
+    val antes = leer()
+    if (antes == pedido) return true
+    poner()
+    repeat(6) { if (leer() != antes) return true; dormir(50) }
+    return leer() != antes
 }
 
 internal fun portadaJpeg(app: Context, id: Long, lado: Int): ByteArray? {

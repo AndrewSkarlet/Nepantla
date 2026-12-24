@@ -178,7 +178,7 @@ fun textoMedicion(m: Medicion): String = listOfNotNull(
 ).joinToString(" · ")
 
 // Los hilos que más gastaron, en segundos de CPU por hora
-fun textoHilos(m: Medicion, cuantos: Int = 5): String {
+fun textoHilos(m: Medicion, cuantos: Int = 12): String {
     fun porHora(ms: Long) = d(ms / 1000.0 * 3_600_000 / m.duracionMs, 1)
     val primeros = m.hilosMs.entries.sortedByDescending { it.value }.take(cuantos)
     val resto = m.cpuMs - primeros.sumOf { it.value }

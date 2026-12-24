@@ -66,7 +66,11 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     // En el hilo principal
     internal fun alAbrir(pedir: (Array<String>) -> Unit) {
         this.pedir = pedir
-        orden.execute { if (nodo == null && tienePermiso() && almacen.leer().activo) conNodo { } else principal.post { ponerServicio(foto) } }
+        orden.execute { if (nodo == null && tienePermiso() && almacen.leer().activo) conNodo { } else principal.post {
+            ponerServicio(foto)
+            // También si ya estaba: empezado desde el fondo no puede cambiar el volumen (Android 17). Con la app a la vista recupera ese permiso
+            if (this.pedir != null && debeSeguir(foto)) ServicioRed.empezar(app)
+        } }
     }
 
     internal fun alCerrar() { pedir = null }

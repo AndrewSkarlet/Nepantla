@@ -126,9 +126,14 @@ class ControlRemoto(
         runCatching { a.cliente.seguir(); mostrar(a) }.onFailure { Log.w(TAG, "No se pudo seguir a ${a.id.take(6)}: ${it.message}") }
     }
 
+    // Arrastrar la barra pide muchos niveles seguidos: solo se manda el último
+    private val volumenes = java.util.concurrent.atomic.AtomicInteger()
+
     private fun mandar(a: Controlado, o: Orden, alTerminar: (Boolean) -> Unit) {
         val dada = ahora()
+        val turno = if (o is Orden.Volumen) volumenes.incrementAndGet() else 0
         hilo.execute {
+            if (o is Orden.Volumen && turno != volumenes.get()) { principal.post { alTerminar(true) }; return@execute }
             // «Tocar esta lista» son varias órdenes seguidas: si la lista no se pudo poner, las que venían con ella tampoco valen
             val vale = actual === a && a.perdidoMs == 0L && (a.falloMs == 0L || dada > a.falloMs)
             val hecha = vale && try {
@@ -140,11 +145,13 @@ class ControlRemoto(
                 when (e.clave) {
                     "NO_ESTA" -> avisar("Esa canción no está en ${a.nombre}")
                     "CAMBIO" -> Unit // La fila ya era otra: la nueva viene en camino
+                    "VOLUMEN" -> avisar("${a.nombre} no cambió su volumen: Android no lo dejó")
                     else -> avisar("${a.nombre} no pudo hacerlo (${e.clave})")
                 }
                 false
             } catch (e: Exception) {
                 if (o is Orden.Poner) a.falloMs = ahora()
+                Log.w(TAG, "Orden sin contestar: ${o::class.simpleName}: ${e.message}")
                 false // Sin conexión: se ve en la pantalla
             }
             runCatching { mostrar(a) }

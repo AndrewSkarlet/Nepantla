@@ -140,6 +140,7 @@ duración. Entre varias, la del mismo álbum y, después, la de duración más p
 
 - `hasta` no se incluye. `v` es la versión de la fila que vio el control: si ya es otra, `CAMBIO`, y no se hace nada.
 - `modo`: `hasta_el_final`, `una_y_parar`, `repetir_lista`, `continua`, `repetir_cancion`, `bucle`.
+- `VOLUMEN`: el anfitrión pidió el cambio a Android y el volumen siguió igual.
 - `NO_ESTA`: la canción que se pidió tocar no está en el anfitrión. Lo que sonaba sigue igual.
 
 **Avisos del anfitrión**
