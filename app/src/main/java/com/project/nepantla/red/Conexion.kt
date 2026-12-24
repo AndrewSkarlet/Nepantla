@@ -73,7 +73,7 @@ class Conexion(
         }
     }
 
-    // De vez en cuando: un teléfono que se fue del Wi-Fi no avisa. Con un latido cada 10 s, 25 s de silencio es que ya no está
+    // De vez en cuando: un teléfono que se fue del Wi-Fi no avisa. Con un latido cada 4 s, 12 s de silencio es que ya no está
     fun revisar() {
         val ahora = reloj()
         if (ahora - ultimoRecibido.get() > SILENCIO_MS) cerrar()
@@ -162,8 +162,8 @@ class Conexion(
     }
 
     companion object {
-        const val LATIDO_MS = 10_000L
-        const val SILENCIO_MS = 25_000L
+        const val LATIDO_MS = 4_000L
+        const val SILENCIO_MS = 12_000L
         private const val MAXIMO_POR_MANDAR = 256
         private const val MAXIMO_A_LA_VEZ = 16
         private val FIN = ByteArray(0)

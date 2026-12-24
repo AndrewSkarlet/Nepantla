@@ -126,9 +126,12 @@ object CausasError {
 enum class AccionRecuperacion { REINTENTO, SALTO_DE_PISTA, REABRIR_SALIDA }
 
 object PoliticaErrores {
-    fun decidir(causa: String, intentosPrevios: Int): AccionRecuperacion = when (causa) {
+    // Una canción de otro teléfono (Nepantla Red): un corte de Wi-Fi se ve como un error de lectura, y suele volver
+    const val INTENTOS_POR_LA_RED = 4
+
+    fun decidir(causa: String, intentosPrevios: Int, porLaRed: Boolean = false): AccionRecuperacion = when (causa) {
         CausasError.ERROR_SALIDA_AUDIO -> AccionRecuperacion.REABRIR_SALIDA
-        CausasError.ERROR_LECTURA -> if (intentosPrevios < 1) AccionRecuperacion.REINTENTO else AccionRecuperacion.SALTO_DE_PISTA
+        CausasError.ERROR_LECTURA -> if (intentosPrevios < (if (porLaRed) INTENTOS_POR_LA_RED else 1)) AccionRecuperacion.REINTENTO else AccionRecuperacion.SALTO_DE_PISTA
         else -> AccionRecuperacion.SALTO_DE_PISTA
     }
 

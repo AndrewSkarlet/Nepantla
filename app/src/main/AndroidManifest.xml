@@ -81,6 +81,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Las canciones de otro teléfono, como archivos. Solo para esta app -->
+        <provider
+            android:name=".red.ProveedorRemoto"
+            android:authorities="com.project.nepantla.red"
+            android:exported="false" />
+
         <!-- Botón de los audífonos (play/pausa) con la app cerrada (0.14.0 #4b): el receptor de
              Media3 arranca PlaybackService y le pasa la tecla; con la cola vacía, la sesión pide
              onPlaybackResumption y suena la cola guardada. -->

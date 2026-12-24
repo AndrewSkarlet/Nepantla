@@ -151,13 +151,11 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
     // ----- La vista: cada canción, la de esta biblioteca si está -----
 
     private var buscador: Pair<DatosBiblioteca, MismaCancion<Cancion>>? = null
-    private fun aqui(conRemotas: Boolean = true): MismaCancion<Cancion> {
+    private fun aqui(): MismaCancion<Cancion> {
         val datos = runBlocking { bibliotecaCargada(app) }
-        fun con(c: Collection<Cancion>) = MismaCancion(c.map { it to fichaDe(it, conId = false) })
-        if (!conRemotas) return con(datos.porIdPropias.values.filter { it.id !in datos.remotas })
         buscador?.takeIf { it.first.porIdPropias === datos.porIdPropias }?.let { return it.second }
-        // Las de aquí primero: entre dos iguales gana la primera
-        return con(datos.porIdPropias.values.sortedBy { it.id in datos.remotas }).also { buscador = datos to it }
+        // Las de este teléfono primero: entre dos iguales gana la primera
+        return MismaCancion(datos.porIdPropias.values.sortedBy { it.id in datos.remotas }.map { it to fichaDe(it, conId = false) }).also { buscador = datos to it }
     }
 
     private fun mostrar(a: Controlado) {
@@ -201,7 +199,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
         runCatching {
             val a = actual ?: return@execute
             val foto = a.cliente.foto ?: return@execute
-            val m = aqui(conRemotas = false)
+            val m = aqui()
             val halladas = foto.fila.map { m.buscar(it, conId = false) }
             if (halladas.getOrNull(foto.estado.indice) == null) return@execute avisar("Esa canción no está en este teléfono")
             val items = halladas.filterNotNull().map { mediaItemDe(it) }

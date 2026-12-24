@@ -28,7 +28,7 @@ data class DatosRed(
     val activo: Boolean get() = encendida && (compartir || controlable || emparejados.any { quieroDe(it).isNotEmpty() })
 
     fun quieroDe(e: Emparejado): Set<Permiso> = if (soloCompartir) e.quiero - Permiso.BIBLIOTECA else e.quiero
-    fun dejoA(e: Emparejado): Set<Permiso> = e.leDejo.filterTo(HashSet()) { if (it == Permiso.BIBLIOTECA) compartir else controlable }
+    fun dejoA(e: Emparejado): Set<Permiso> = e.leDejo.filterTo(HashSet()) { encendida && if (it == Permiso.BIBLIOTECA) compartir else controlable }
 
     operator fun get(id: String): Emparejado? = emparejados.firstOrNull { it.id == id }
     fun con(e: Emparejado) = copy(emparejados = if (get(e.id) == null) emparejados + e else emparejados.map { if (it.id == e.id) e else it })

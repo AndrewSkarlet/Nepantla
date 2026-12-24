@@ -19,18 +19,23 @@ data class FichaBiblioteca(
     val ficha: Ficha,                // con `id`: el de quien comparte
     val album: String? = null,       // qué álbum es, para juntar sus canciones. Solo vale en ese teléfono
     val genero: String? = null, val agregada: Long = 0, val tipoLanzamiento: String? = null, val medio: String? = null,
-    val formato: String? = null, val frecuencia: Int = 0, val bits: Int = 0, val tamano: Long = 0
+    val formato: String? = null, val frecuencia: Int = 0, val bits: Int = 0, val tamano: Long = 0,
+    val modificado: Long = 0,        // con el tamaño, dice si el archivo sigue siendo el mismo
+    val extension: String? = null
 ) {
     val id: String get() = ficha.id!!
+    // null = no se sabe cuánto mide: no se puede escuchar por la red
+    val pedido: PedidoArchivo? get() = if (tamano > 0) PedidoArchivo(id, tamano, "$modificado") else null
 
     fun aJson(): JSONObject = ficha.aJson().apply {
         fun texto(clave: String, v: String?) { if (!v.isNullOrEmpty()) put(clave, v) }
         fun numero(clave: String, v: Long) { if (v > 0) put(clave, v) }
-        texto("ab", album); texto("ge", genero); texto("tl", tipoLanzamiento); texto("me", medio); texto("fo", formato)
-        numero("ag", agregada); numero("fr", frecuencia.toLong()); numero("bi", bits.toLong()); numero("ta", tamano)
+        texto("ab", album); texto("ge", genero); texto("tl", tipoLanzamiento); texto("me", medio); texto("fo", formato); texto("ex", extension)
+        numero("ag", agregada); numero("fr", frecuencia.toLong()); numero("bi", bits.toLong()); numero("ta", tamano); numero("mo", modificado)
     }
 
     companion object {
+        private val FORMA_EXTENSION = Regex("[a-z0-9]{1,5}")
         // null = sin un id que valga
         fun de(j: JSONObject): FichaBiblioteca? {
             val f = Ficha.de(j)
@@ -38,7 +43,8 @@ data class FichaBiblioteca(
             fun texto(clave: String) = limpiarTexto(j.opt(clave) as? String).ifEmpty { null }
             return FichaBiblioteca(
                 f, texto("ab"), texto("ge"), j.optLong("ag").coerceIn(0, 100_000_000_000), texto("tl"), texto("me"), texto("fo"),
-                j.optInt("fr").coerceIn(0, 100_000_000), j.optInt("bi").coerceIn(0, 64), j.optLong("ta").coerceIn(0, 1L shl 40)
+                j.optInt("fr").coerceIn(0, 100_000_000), j.optInt("bi").coerceIn(0, 64), j.optLong("ta").coerceIn(0, 1L shl 40),
+                j.optLong("mo").coerceAtLeast(0), (j.opt("ex") as? String)?.takeIf(FORMA_EXTENSION::matches)
             )
         }
     }

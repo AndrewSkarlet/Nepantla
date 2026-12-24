@@ -120,7 +120,8 @@ class TocadorAndroid(private val app: Context, private val alCambiar: () -> Unit
         val datos = runBlocking { bibliotecaCargada(app) }
         // Solo cambia cuando cambia la biblioteca
         indice?.takeIf { it.first.porIdPropias === datos.porIdPropias }?.let { return it.second }
-        return MismaCancion(datos.porIdPropias.values.filter { it.id !in datos.remotas }.map { it to fichaDe(it, conId = true) }).also { indice = datos to it }
+        // También las que comparte otro teléfono: suenan por la red. Las de aquí, primero
+        return MismaCancion(datos.porIdPropias.values.sortedBy { it.id in datos.remotas }.map { it to fichaDe(it, conId = true) }).also { indice = datos to it }
     }
 
     override fun hacer(o: Orden): Int {

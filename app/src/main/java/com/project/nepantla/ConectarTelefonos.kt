@@ -48,6 +48,9 @@ data class EstadoTelefonos(
     val qrParaControlar: String? = null,
     val emparejando: Boolean = false,              // esperando respuesta del otro
     val esperaSegundos: Int = 0,                   // tras muchos códigos malos: lo que falta para aceptar otro
+    // Lo que ocupan las canciones escuchadas de otros teléfonos, y su tope (bytes). Se mide al ver la pantalla
+    val cacheUsada: Long = 0,
+    val cacheMaxima: Long = 0,
     val enlacePendiente: EnlaceQr? = null          // se abrió un QR: hay que preguntar antes de aceptarlo
 )
 
@@ -76,6 +79,9 @@ interface ConexionTelefonos {
     fun escucharEn(direccion: String, codigo: String): Boolean = false
     fun controlarEn(direccion: String, codigo: String): Boolean = false
     fun olvidar(telefono: Telefono) = Unit
+    // El tope de la caché, en bytes (0 = no guardar más que lo que suena), y vaciarla
+    fun fijarCache(bytes: Long) = Unit
+    fun vaciarCache() = Unit
     // `telefono`: uno de `emparejados`
     fun volverAEscuchar(telefono: Telefono) = Unit
     fun volverAControlar(telefono: Telefono) = Unit

@@ -92,6 +92,14 @@ class Nodo(
     // Los avisos de las funciones («control.estado»…), en el orden en que llegan. No esperar aquí una respuesta
     @Volatile var alAvisar: (id: String, que: String, datos: JSONObject) -> Unit = { _, _, _ -> }
 
+    // Un archivo que pide otro, por la conexión de datos. ErrorRemoto si no puede ser
+    @Volatile var alPedirArchivo: (id: String, p: PedidoArchivo) -> ArchivoAbierto = { _, _ -> throw ErrorRemoto("DESCONOCIDO") }
+
+    fun conectadoA(id: String): Boolean = synchronized(this) { id in conectados }
+
+    // Lo que ese teléfono puede hacer con este ahora mismo
+    fun leDejo(id: String): Set<Permiso> = synchronized(this) { datos[id]?.let(datos::dejoA) }.orEmpty()
+
     init { agenda.scheduleWithFixedDelay({ runCatching(::revisar) }, PASO_MS, PASO_MS, TimeUnit.MILLISECONDS) }
 
     // ---------- Órdenes ----------
@@ -138,6 +146,7 @@ class Nodo(
             conectados.values.map { it.conexion }.filter { c -> mias.isEmpty() || c.local !in mias }
         }
         muertas.forEach { it.cerrar() }
+        synchronized(this) { canales.map { it.first } }.forEach { runCatching { it.close() } }
         ajustar { anunciado = null; if (buscando) { buscando = false; descubridor.dejarDeBuscar() } }
     }
 
@@ -161,6 +170,7 @@ class Nodo(
 
     private fun ajustar(cambio: () -> Unit = {}) {
         val sobran = ArrayList<Conexion>()
+        val canalesQueSobran: List<Socket>
         synchronized(this) {
             cambio()
             almacen.guardar(datos)
@@ -188,7 +198,9 @@ class Nodo(
                     if (e != null) reintentos[id] = Reintento(ESPERA_MAXIMA_MS / 5, reloj() + ESPERA_MAXIMA_MS / 5)
                 } else decirEstado(r.conexion, e)
             }
+            canalesQueSobran = canales.filter { (_, id) -> !activo || datos[id] == null }.map { it.first }
         }
+        canalesQueSobran.forEach { runCatching { it.close() } }
         sobran.forEach { it.cerrarAlTerminar() }
         publicar()
         agenda.runCatching { execute { runCatching(::revisar) } }
@@ -483,6 +495,13 @@ class Nodo(
                 a.mandar(JSONObject().put("ok", true))
                 registrar(a, saliente = false, null)
             }
+            "datos" -> {
+                if (synchronized(this) { datos[a.id] } == null) return no("SIN_EMPAREJAR")
+                if (synchronized(this) { canales.count { it.second == a.id } } >= MAXIMO_CANALES) return no("OCUPADO")
+                if (leDejo(a.id).isEmpty()) return no("SIN_PERMISO")
+                a.mandar(JSONObject().put("ok", true))
+                servir(a)
+            }
             "emparejar" -> {
                 val permiso = Permiso.de(m.opt("permiso") as? String) ?: return no("CERRADO")
                 val metodo = Metodo.de(m.opt("metodo") as? String) ?: return no("CERRADO")
@@ -492,6 +511,67 @@ class Nodo(
             }
             else -> no("DESCONOCIDO")
         }
+    }
+
+    // ---------- Conexiones de datos ----------
+
+    // Las abiertas, de los dos lados, con el teléfono de cada una
+    private val canales = ArrayList<Pair<Socket, String>>()
+    private fun anotar(s: Socket, id: String) { synchronized(this) { canales += s to id } }
+    private fun quitarCanal(s: Socket) { synchronized(this) { canales.removeAll { it.first === s } }; runCatching { s.close() } }
+
+    // En su propio hilo, y ya fuera del límite de los que no están autorizados
+    private fun servir(a: Abierta) {
+        anotar(a.crudo, a.id)
+        correr {
+            val sirve = SirveArchivos { p -> alPedirArchivo(a.id, p) }
+            try {
+                a.crudo.soTimeout = ESPERA_CANAL_MS
+                while (true) sirve.atender(a.leer(), a::mandar) { b -> Tramas.escribir(a.tls.outputStream, Tramas.DATOS, b) }
+            } finally {
+                sirve.close()
+                quitarCanal(a.crudo)
+            }
+        }
+    }
+
+    // Bloqueante. Una conexión de datos a un emparejado
+    fun abrirCanal(id: String): CanalDatos {
+        val (e, ip) = synchronized(this) { datos[id] to conectados[id]?.conexion?.ip }
+        if (e == null || ip == null) throw ErrorDeProtocolo("No está conectado")
+        var error: Exception = ErrorDeProtocolo("No contesta")
+        // Primero, por donde ya se habla con él
+        for (d in donde(e).sortedBy { it.ip != ip }) {
+            try {
+                return conSocket(d, id) { a ->
+                    a.mandar(JSONObject().put("hacer", "datos").put("version", VERSION_PROTOCOLO))
+                    a.leer().let { r -> if (!r.optBoolean("ok")) throw ErrorRemoto((r.opt("error") as? String).orEmpty().take(40)) }
+                    anotar(a.crudo, id)
+                    Canal(a)
+                }
+            } catch (e: ErrorRemoto) { throw e } catch (e: Exception) { error = e }
+        }
+        throw error
+    }
+
+    private inner class Canal(private val a: Abierta) : CanalDatos {
+        init { a.crudo.soTimeout = ESPERA_DATOS_MS }
+
+        override fun pedir(p: PedidoArchivo, desde: Long, hasta: Long, recibir: (ByteArray) -> Unit) {
+            a.mandar(JSONObject().put("pide", "archivo").put("id", p.id).put("tamano", p.tamano).put("version", p.version).put("desde", desde).put("hasta", hasta))
+            val r = a.leer()
+            if (!r.optBoolean("ok")) throw ErrorRemoto((r.opt("error") as? String).orEmpty().take(40))
+            var faltan = hasta - desde
+            if (r.optLong("bytes") != faltan) throw ErrorDeProtocolo("Otro rango")
+            while (faltan > 0) {
+                val t = Tramas.leer(a.entrada)
+                if (t.tipo != Tramas.DATOS || t.contenido.isEmpty() || t.contenido.size > faltan) throw ErrorDeProtocolo("Datos que no son los pedidos")
+                recibir(t.contenido)
+                faltan -= t.contenido.size
+            }
+        }
+
+        override fun close() = quitarCanal(a.crudo)
     }
 
     // Deja que lea el motivo antes de cortar
@@ -596,6 +676,9 @@ class Nodo(
         private const val ESPERA_MAXIMA_MS = 300_000L
         private const val ESPERA_CONECTAR_MS = 3_000
         private const val ESPERA_SALUDO_MS = 20_000L
+        private const val ESPERA_CANAL_MS = 120_000 // sin pedidos: se cierra
+        private const val ESPERA_DATOS_MS = 5_000   // a mitad de un pedido
+        private const val MAXIMO_CANALES = 6
         private const val A_LA_VEZ_MS = 5_000L
         private const val MAXIMO_SIN_AUTORIZAR = 8
         private const val MAXIMO_SIN_CONFIANZA = 16 * 1024

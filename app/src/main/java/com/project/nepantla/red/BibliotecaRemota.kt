@@ -5,8 +5,15 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.net.Uri
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.os.ProxyFileDescriptorCallback
 import android.os.SystemClock
+import android.os.storage.StorageManager
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import com.project.nepantla.BaseSqlAndroid
 import com.project.nepantla.BibliotecaCompartida
@@ -23,7 +30,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import java.io.EOFException
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -37,11 +49,12 @@ private const val TAG = "NepantlaRed"
 internal fun idRemoto(telefono: String, id: String): Long = idArchivoPropio("red:$telefono/$id")
 
 private const val AUTORIDAD = "com.project.nepantla.red"
-internal fun uriRemota(telefono: String, id: String): Uri = Uri.parse("content://$AUTORIDAD/$telefono/$id")
+// La extensión va para el motor, que la usa de pista
+internal fun uriRemota(telefono: String, id: String, extension: String?): Uri = Uri.parse("content://$AUTORIDAD/$telefono/$id" + if (extension == null) "" else ".$extension")
 internal fun esUriRemota(u: Uri?): Boolean = u?.authority == AUTORIDAD
 
 internal fun cancionRemota(telefono: String, f: FichaBiblioteca, id: String = f.id): Cancion = Cancion(
-    id = idRemoto(telefono, id), titulo = f.ficha.titulo, artista = f.ficha.artista, album = f.ficha.album, fechaAgregada = f.agregada, uri = uriRemota(telefono, id),
+    id = idRemoto(telefono, id), titulo = f.ficha.titulo, artista = f.ficha.artista, album = f.ficha.album, fechaAgregada = f.agregada, uri = uriRemota(telefono, id, f.extension),
     duracionMs = f.ficha.duracionMs, pista = f.ficha.pista, artistaAlbum = f.ficha.artistaAlbum, disco = f.ficha.disco, tipoLanzamiento = f.tipoLanzamiento, medio = f.medio,
     // Positivo, como un ALBUM_ID, pero de 63 bits: no coincide con los de aquí
     albumId = f.album?.let { -idArchivoPropio("red-album:$telefono/$it") } ?: 0
@@ -103,7 +116,7 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         val l = repositorio.propia.value ?: runBlocking { bibliotecaCargada(app) }.let { repositorio.propia.value } ?: throw ErrorRemoto("SIN_BIBLIOTECA")
         if (l !== puesta) {
             val detalles = BibliotecaCompartida.fuente(app).detalles()
-            tablas.actualizarMias(l.canciones.map { c -> fichaDeBiblioteca(c, detalles[c.id]?.let { Detalles(it.genero, it.formato, it.frecuencia, it.bits, it.tamano) }) })
+            tablas.actualizarMias(l.canciones.map { c -> fichaDeBiblioteca(c, detalles[c.id]?.let { Detalles(it.genero, it.formato, it.frecuencia, it.bits, it.tamano, it.modificado, it.extension) }) })
             puesta = l
         }
         return tablas
@@ -220,9 +233,97 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         origenes = nuevos
         contar()
         if (seFueron.isNotEmpty()) Handler(Looper.getMainLooper()).post {
-            ReproductorNepantla.activo?.get()?.quitarDeLaFila { i -> i.mediaId.toLongOrNull() in seFueron }
+            // Si vuelve mientras termina la que suena, se queda
+            ReproductorNepantla.activo?.get()?.quitarDeLaFila { i -> i.mediaId.toLongOrNull().let { it in seFueron && it !in origenes } }
         }
     }
+
+    // ---------- Escuchar: el archivo que lee el motor (#4) ----------
+
+    private val ajustes = AjustesRed(app)
+    private val carpeta = File(app.cacheDir, "canciones_red")
+    // El tope elegido, sin dejar el teléfono sin espacio
+    private val canciones = CacheDeCanciones(carpeta) { minOf(ajustes.cache, ocupado() + app.cacheDir.usableSpace - RESERVA) }
+    // Lo que ocupan de verdad: los archivos tienen huecos
+    private fun ocupado() = carpeta.listFiles().orEmpty().sumOf { f -> runCatching { Os.stat(f.path).st_blocks * 512 }.getOrDefault(0) }
+
+    private class EnUso(val cancion: CancionRemota, val copia: CopiaDeCancion) { var veces = 0 }
+    private val abiertas = HashMap<String, EnUso>()
+
+    // Bloqueante, pero corto: la descarga va por su cuenta. FileNotFoundException si no se puede
+    fun abrir(telefono: String, id: String): ParcelFileDescriptor {
+        val p = tablas.suya(telefono, id)?.pedido ?: throw FileNotFoundException("No está en la biblioteca del otro teléfono")
+        val clave = "$telefono/$id/${p.version}"
+        val u = synchronized(abiertas) {
+            abiertas.getOrPut(clave) {
+                val copia = canciones.abrir(telefono, p)
+                // Entera: es un archivo como cualquiera (si la caché lo borra mientras suena, sigue sonando)
+                if (copia.completa) {
+                    copia.close(); canciones.soltar(telefono, p)
+                    return ParcelFileDescriptor.open(copia.archivo, ParcelFileDescriptor.MODE_READ_ONLY)
+                }
+                EnUso(CancionRemota(copia, p, { (nodo ?: throw ErrorDeProtocolo("Sin red")).abrirCanal(telefono) }, { nodo?.conectadoA(telefono) == true }), copia)
+            }.also { it.veces++ }
+        }
+        fun soltar() = synchronized(abiertas) {
+            if (--u.veces == 0) { abiertas -= clave; u.cancion.close(); u.copia.close(); canciones.soltar(telefono, p) }
+        }
+        // Cada uno con su hilo: una lectura que espera a la red no hace esperar a otra canción
+        val hilo = HandlerThread("nepantla-red-leer").apply { start() }
+        try {
+            return app.getSystemService(StorageManager::class.java).openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, object : ProxyFileDescriptorCallback() {
+                override fun onGetSize(): Long = p.tamano
+                override fun onRead(desde: Long, n: Int, b: ByteArray): Int {
+                    var hechos = 0
+                    // Para toda la lectura, no para cada parte: el motor cuenta desde que la pidió
+                    val limite = SystemClock.elapsedRealtime() + CancionRemota.ESPERA_LECTURA_MS
+                    // Android da por final una lectura corta
+                    while (hechos < n) {
+                        val k = try { u.cancion.leer(desde + hechos, b, hechos, n - hechos, limite - SystemClock.elapsedRealtime()) } catch (e: IOException) {
+                            Log.w(TAG, "Lectura por la red: ${e.message}")
+                            throw ErrnoException("read", OsConstants.EIO)
+                        }
+                        if (k < 0) break
+                        hechos += k
+                    }
+                    return hechos
+                }
+                override fun onRelease() { soltar(); hilo.quitSafely() }
+            }, Handler(hilo.looper))
+        } catch (e: Exception) {
+            // Algún teléfono sin esta función: se baja entera antes de tocarla
+            Log.w(TAG, "Sin lectura por partes: ${e.message}")
+            hilo.quitSafely()
+            try {
+                val b = ByteArray(TROZO); var en = 0L
+                while (en < p.tamano) en += u.cancion.leer(en, b, 0, b.size).also { if (it < 0) throw EOFException() }
+                return ParcelFileDescriptor.open(u.copia.archivo, ParcelFileDescriptor.MODE_READ_ONLY)
+            } catch (e: IOException) {
+                throw FileNotFoundException("No llegó del otro teléfono: ${e.message}")
+            } finally { soltar() }
+        }
+    }
+
+    // Una canción de aquí, para otro teléfono
+    fun abrirParaMandar(id: String, p: PedidoArchivo): ArchivoAbierto {
+        // Solo lo que se comparte, y el mismo archivo que se contó
+        val f = tablas.mia(p.id) ?: throw ErrorRemoto("NO_ESTA")
+        if (f.pedido != p) throw ErrorRemoto("CAMBIO")
+        val fd = app.contentResolver.openFileDescriptor(UrisCanciones.de(p.id.toLong()), "r") ?: throw ErrorRemoto("NO_SE_PUEDE")
+        return object : ArchivoAbierto {
+            private val canal = FileInputStream(fd.fileDescriptor).channel
+            override val tamano = fd.statSize
+            override val vale get() = nodo?.leDejo(id)?.contains(Permiso.BIBLIOTECA) == true
+            override fun leer(posicion: Long, destino: ByteArray, n: Int): Int = canal.read(ByteBuffer.wrap(destino, 0, n), posicion)
+            override fun close() = fd.close()
+        }
+    }
+
+    fun cacheUsada(): Long = canciones.usado()
+    var cacheMaxima: Long
+        get() = ajustes.cache
+        set(v) { ajustes.cache = v; canciones.recortar() }
+    fun vaciarCache() { canciones.vaciar(); portadas.vaciar() }
 
     private fun portada(telefono: String, id: String, lado: Int): ByteArray? {
         val clave = "$telefono/$id/$lado"
@@ -233,16 +334,18 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
     private fun ahora() = SystemClock.elapsedRealtime()
 
     private companion object {
-        const val GRACIA_MS = 8_000L
+        const val RESERVA = 500L * 1024 * 1024
+        const val GRACIA_MS = 5_000L
         const val REINTENTO_MS = 15_000L
     }
 }
 
-internal class Detalles(val genero: String?, val formato: String?, val frecuencia: Int, val bits: Int, val tamano: Long)
+internal class Detalles(val genero: String?, val formato: String?, val frecuencia: Int, val bits: Int, val tamano: Long, val modificado: Long, val extension: String)
 
 // Lo que se cuenta de una canción propia. Ni su ruta ni el nombre del archivo
 internal fun fichaDeBiblioteca(c: Cancion, d: Detalles?) = FichaBiblioteca(
     fichaDe(c, conId = true).let { it.copy(titulo = limpiarTexto(it.titulo), artista = limpiarTexto(it.artista), album = limpiarTexto(it.album), artistaAlbum = it.artistaAlbum?.let(::limpiarTexto)) },
     album = c.albumId.takeIf { it > 0 }?.toString(), genero = d?.genero, agregada = c.fechaAgregada, tipoLanzamiento = c.tipoLanzamiento, medio = c.medio,
-    formato = d?.formato, frecuencia = d?.frecuencia ?: 0, bits = d?.bits ?: 0, tamano = d?.tamano ?: 0
+    formato = d?.formato, frecuencia = d?.frecuencia ?: 0, bits = d?.bits ?: 0, tamano = d?.tamano ?: 0,
+    modificado = d?.modificado ?: 0, extension = d?.extension?.ifEmpty { null }
 )

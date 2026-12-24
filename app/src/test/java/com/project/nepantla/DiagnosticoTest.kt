@@ -336,6 +336,10 @@ class PoliticaErroresTest {
     @Test
     fun cada_causa_tiene_su_recuperacion() {
         assertEquals(AccionRecuperacion.SALTO_DE_PISTA, PoliticaErrores.decidir(CausasError.CODEC_NO_SOPORTADO, 0))
+        // De otro teléfono (Nepantla Red): un corte de Wi-Fi suele volver. Un archivo malo, no
+        assertEquals(AccionRecuperacion.REINTENTO, PoliticaErrores.decidir(CausasError.ERROR_LECTURA, 3, porLaRed = true))
+        assertEquals(AccionRecuperacion.SALTO_DE_PISTA, PoliticaErrores.decidir(CausasError.ERROR_LECTURA, 4, porLaRed = true))
+        assertEquals(AccionRecuperacion.SALTO_DE_PISTA, PoliticaErrores.decidir(CausasError.ARCHIVO_CORRUPTO, 0, porLaRed = true))
         assertEquals(AccionRecuperacion.SALTO_DE_PISTA, PoliticaErrores.decidir(CausasError.ERROR_INICIALIZACION_DECODIFICADOR, 0))
         assertEquals(AccionRecuperacion.SALTO_DE_PISTA, PoliticaErrores.decidir(CausasError.ARCHIVO_CORRUPTO, 0))
         assertEquals(AccionRecuperacion.SALTO_DE_PISTA, PoliticaErrores.decidir(CausasError.ERROR_DECODIFICACION, 0))

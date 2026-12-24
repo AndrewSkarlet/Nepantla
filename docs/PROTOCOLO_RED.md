@@ -1,10 +1,11 @@
 # Protocolo de Nepantla Red · versión 1
 
-Cómo se hablan dos Nepantla en la misma red local. No depende de Android: con esto se puede escribir una versión de PC.
-En la app está en `app/src/main/java/com/project/nepantla/red/`; solo `PiezasAndroid.kt`, `ConexionRed.kt` y
-`ServicioRed.kt` usan Android.
+Cómo se hablan dos Nepantla en la misma red local. No depende de Android: con esto se puede escribir una versión de PC. En la app está
+en `app/src/main/java/com/project/nepantla/red/`; los archivos que no usan Android (los comprueba `ConexionRedTest`) son el núcleo que
+serviría tal cual en una PC.
 
-Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6) y **#3, biblioteca** (7).
+Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6), **#3, biblioteca** (7) y
+**#4, escuchar por la red** (8).
 
 ## 1. Quién es cada uno
 
@@ -52,7 +53,7 @@ TLS **1.3** y ninguna otra versión, con certificado de los dos lados. No se mir
 | Tipo | Contenido | Máximo |
 |---|---|---|
 | 1 | JSON en UTF-8, siempre un objeto | 1 MiB (16 KiB antes de estar autorizado) |
-| 2 | Datos (reservado para el #4) | 256 KiB |
+| 2 | Datos, solo en una conexión de datos (sección 8) | 256 KiB |
 
 Un largo mayor, otro tipo o algo que no es JSON cierran la conexión. Todo lo anterior a estar autorizado tiene 20 s en total.
 
@@ -61,6 +62,8 @@ Un largo mayor, otro tipo o algo que no es JSON cierran la conexión. Todo lo an
 `{"hacer":"seguir","version":1}`: ya estamos emparejados. Respuesta: `{"ok":true}` y se pasa a la sección 5, o un error.
 
 `{"hacer":"emparejar",…}`: sección 4.
+
+`{"hacer":"datos","version":1}`: una conexión de datos, de un emparejado. Sección 8.
 
 Errores, `{"error":"…"}` y se cierra: `SIN_EMPAREJAR` (quien llama debe olvidarlo también), `VERSION`, `CERRADO` (no lo tiene
 encendido), `CODIGO`, `ESPERA` (con `segundos`), `OCUPADO`, `DESCONOCIDO`.
@@ -105,7 +108,7 @@ Avisos:
 
 - `estado`: `{"nombre":…,"puerto":…,"quiero":[…],"dejo":[…]}`, con los permisos `biblioteca` y `control`. Al conectar y cada vez
   que cambia algo. Si ninguno usa nada del otro, se cierra.
-- `latido`: tras 10 s sin mandar nada. Con 25 s de silencio, el otro ya no está.
+- `latido`: tras 4 s sin mandar nada. Con 12 s de silencio, el otro ya no está.
 - `olvidar`: quien lo recibe también olvida a quien lo manda.
 
 Un permiso se comprueba en cada pedido, con lo que hay en ese momento: apagar un interruptor vale al instante.
@@ -152,7 +155,8 @@ Todo pide el permiso `biblioteca`. Quien comparte numera cada cambio: una canci�
 **revisión**). Los números valen dentro de una **época**, un texto al azar que cambia si se rehace la base.
 
 **Ficha de biblioteca**: la de la sección 6, siempre con `id`, y además, si se saben: `ab` (qué álbum es: junta sus canciones, y solo vale en ese
-aparato), `ge` género, `ag` cuándo se agregó (segundos), `tl` tipo de lanzamiento, `me` medio, `fo` formato, `fr` Hz, `bi` bits, `ta` bytes. Nunca
+aparato), `ge` género, `ag` cuándo se agregó (segundos), `tl` tipo de lanzamiento, `me` medio, `fo` formato, `fr` Hz, `bi` bits, `ta` bytes, `mo` fecha del archivo y `ex` su
+extensión. Nunca
 la ruta ni el nombre del archivo. No se cuentan favoritas, historial, listas ni audiolibros.
 
 | `q` | `d` | Respuesta |
@@ -166,3 +170,22 @@ la ruta ni el nombre del archivo. No se cuentan favoritas, historial, listas ni 
 - `SIN_BIBLIOTECA`: no la puede leer (le falta el permiso de música).
 
 Aviso `biblioteca.cambio`, `{"revision":n}`: hay algo nuevo. Quien escucha pide `biblioteca.cambios`.
+
+## 8. Escuchar por la red
+
+Por conexiones aparte, para que una descarga no haga esperar a una orden: las abre quien escucha, hasta 6 por aparato, con el mismo TLS. Tras
+`{"hacer":"datos","version":1}` y `{"ok":true}` (o `SIN_EMPAREJAR`, `SIN_PERMISO`, `OCUPADO`), van pedidos de uno en uno. Se cierran con 2
+minutos sin pedidos.
+
+Pedido: `{"pide":"archivo","id":…,"tamano":ta,"version":"mo","desde":0,"hasta":262144}`, con los valores de la ficha. `hasta` no se incluye; hasta 4 MiB
+por pedido.
+
+Respuesta: `{"ok":true,"bytes":n}` y después tramas de tipo 2 que suman `n`. O un error, y la conexión sigue sirviendo:
+
+| Error | |
+|---|---|
+| `NO_ESTA` | No es una canción que se comparta. Se pide siempre por id: no hay forma de pedir una ruta |
+| `CAMBIO` | El archivo ya no mide eso o no es de esa fecha: hay que poner la biblioteca al día |
+| `SIN_PERMISO`, `MAL_ESCRITO`, `NO_SE_PUEDE`, `DESCONOCIDO` | |
+
+El permiso `biblioteca` se mira en cada pedido y en cada trama: al quitarlo, se corta a la mitad. Se manda el archivo original, sin tocarlo.

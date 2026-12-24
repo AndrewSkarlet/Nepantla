@@ -829,6 +829,11 @@ fun HojaRepeticion(actual: ModoRepeticion, onElegir: (ModoRepeticion) -> Unit, o
 // ---------- Acciones ----------
 
 fun compartirArchivo(context: Context, cancion: Cancion) {
+    // Es de otro teléfono (Nepantla Red): aquí no hay un archivo que dar
+    if (com.project.nepantla.red.esUriRemota(cancion.uri)) {
+        android.widget.Toast.makeText(context, "Esta canción está en el otro teléfono", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "audio/*"
         putExtra(Intent.EXTRA_STREAM, cancion.uri)

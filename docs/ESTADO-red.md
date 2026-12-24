@@ -6,8 +6,8 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 |---|---|---|---|
 | 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
-| 3 | Biblioteca compartida | Lista, **sin probar en teléfonos** | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
-| 4 | Streaming y caché | — | — |
+| 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
+| 4 | Streaming y caché | Lista, **sin probar en teléfonos** | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | — | — |
 | 6 | Repetidas | — | — |
 | 7 | Temporales en modo control | — | — |
@@ -61,9 +61,14 @@ Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <telé
 - [ ] **Menú de una canción de otro teléfono** (está en `estado.origenes`): ocultar «Eliminar», «Compartir» y «Editar etiquetas», que son del
       archivo. «Eliminar» no borra nada, pero avisa que es de una carpeta elegida, y no es verdad.
 
+### 4 · Escuchar por la red y caché
+
+- [ ] **Caché de canciones**: `estado.cacheUsada` y `estado.cacheMaxima` (bytes; se miden al ver la pantalla), `fijarCache(bytes)` y `vaciarCache()`.
+      De fábrica, 2 GB. Sugerencia: 0 (solo lo que suena), 1, 2, 5, 10 y 20 GB. Nunca deja el teléfono con menos de 500 MB.
+
 ## Cómo probar
 
-Los dos teléfonos en el mismo Wi-Fi común (o uno en el AP del otro), con esta misma APK. Todavía no hay música compartida.
+Los dos teléfonos en el mismo Wi-Fi común (o uno en el AP del otro), con esta misma APK.
 
 ### 1 · Conexión
 
@@ -98,13 +103,22 @@ A es el que suena; B, el control.
 2. En Biblioteca aparecen mezcladas, con «De <teléfono>». Los filtros «Solo este teléfono» y «Solo compartidas». Buscar una de A desde B.
 3. Las carátulas llegan al ir bajando; la segunda vez, al momento.
 4. En A, copiar una canción nueva y borrar otra: en B cambian en unos segundos, sin copiar todo.
-5. Apagar el Wi-Fi de B más de 8 s: las de A desaparecen de las listas, las playlists y la fila, sin nada en gris. Al volver, están
+5. Apagar el Wi-Fi de B más de 5 s: las de A desaparecen de las listas, las playlists y la fila, sin nada en gris. Al volver, están
    enseguida.
 6. Marcar como favorita una de A: al irse A desaparece de Favoritas, y al volver está ahí.
 7. «Desconectar» en B: se van las de A; A sigue viendo las de B.
 8. Medir cuánto tarda la primera copia, y con cuántas canciones.
 
-**Todavía no suenan**: tocar una de A desde B la salta. Eso es el #4.
+### 4 · Escuchar por la red
+
+1. En B, tocar una canción de A: MP3, FLAC y, si hay, DSD o APE. ¿Cuánto tarda en empezar?
+2. Mover la barra a la mitad y casi al final nada más empezar.
+3. Un álbum de A sin cortes entre pistas, y con crossfade.
+4. Mezclar toda la biblioteca: pasa de unas a otras sin notarlo.
+5. Apagar el Wi-Fi a media canción: sigue hasta donde haya llegado, que suele ser hasta el final. Prenderlo antes de unos 20 s: retoma.
+6. Tocar otra vez la misma: empieza al momento, sin pedirla.
+7. Con la pantalla de B apagada, un álbum entero.
+8. Con el control remoto: desde B, tocar en A una canción que solo tiene B. Suena en A, por la red.
 
 **Con el AP de uno de los dos** (sin router): encender el AP en A y conectar B a él. Después, lo mismo desde el paso 1, y también al
 revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código» en B llama a A directamente.
@@ -119,9 +133,15 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
 - **Biblioteca: las repetidas salen dos veces**, y el mismo álbum en los dos teléfonos, como dos álbumes, hasta el #6.
-- **Biblioteca: los filtros de formato y calidad, el BPM y la letra** no conocen las canciones del otro teléfono.
+- **Biblioteca: los filtros de formato y calidad, el BPM y la búsqueda por letra** no conocen las canciones del otro teléfono. Al sonar se ve
+  la letra que traiga el archivo; un `.lrc` aparte, todavía no.
+- **Escuchar: usa una función de Android para leer un archivo por partes** (`openProxyFileDescriptor`). Si un teléfono no la tiene, la canción se baja
+  entera antes de empezar.
+- **Escuchar: el motor no se tocó.** Espera hasta 6 s por los datos; después, el reproductor lo intenta 4 veces más donde iba y pasa a la
+  siguiente.
 - **Biblioteca: una canción del otro teléfono en la fila** se quita al irse él, y no vuelve sola a la fila.
-- **Control: solo canciones que estén en los dos teléfonos**, hasta el #7. Se reconocen por título, artista y duración.
+- **Control: solo canciones que estén en los dos teléfonos, o que el otro comparta.** Las demás, en el #7. Se reconocen por título, artista y
+  duración.
 - **Control: el ecualizador, la calidad y «Velocidad y tono»** de la pantalla son los del teléfono que se tiene en la mano, no los del que suena.
 - **Control: el historial** lo anota el que suena.
 - **Redes de invitados**, y algunas mesh, no dejan que dos aparatos se vean: ahí no conecta ni con la IP.

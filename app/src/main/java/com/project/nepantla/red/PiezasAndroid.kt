@@ -72,6 +72,15 @@ class AlmacenRedAndroid(context: Context) : AlmacenRed {
     }
 }
 
+// El tope de la caché de canciones
+const val CACHE_PREDETERMINADA = 2L * 1024 * 1024 * 1024
+class AjustesRed(context: Context) {
+    private val prefs = context.getSharedPreferences("nepantla_red", Context.MODE_PRIVATE)
+    var cache: Long
+        get() = prefs.getLong("cache", CACHE_PREDETERMINADA)
+        set(v) = prefs.edit().putLong("cache", v.coerceAtLeast(0)).apply()
+}
+
 // ---------- La red de este teléfono ----------
 
 class EntornoAndroid(private val app: Context) : Entorno {

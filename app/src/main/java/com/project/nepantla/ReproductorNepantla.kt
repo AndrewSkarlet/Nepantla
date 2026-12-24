@@ -703,6 +703,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // Las de un teléfono que se fue (Nepantla Red). La que suena se queda: puede estar ya descargada
     internal fun quitarDeLaFila(cuales: (MediaItem) -> Boolean) {
         val actual = lista.getOrNull(indice) ?: return
+        // Cuando deje de sonar, también se va (si no volvió antes)
+        if (cuales(actual.item) && lista.size > 1) principal.postDelayed({ if (!liberado) quitarDeLaFila(cuales) }, 5_000)
         val sobran = lista.filterIndexedTo(HashSet()) { i, e -> i != indice && cuales(e.item) }
         if (sobran.isEmpty()) return
         mezcla.alQuitar(sobran.toList())
@@ -935,7 +937,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                     decidirTrasError(el, causa, fase, err.optString("mensaje"), enPreparacion = true)
                 }
                 // Terminó antes de tiempo: lo legible ya sonó y la cadena sigue sola
-                "DECODIFICACION" -> {
+                "DECODIFICACION" -> if (causa == CausasError.ERROR_LECTURA && porLaRed(el) && el === lista.getOrNull(indice) && token == tokenActual &&
+                    (intentos[el] ?: 0) < PoliticaErrores.INTENTOS_POR_LA_RED) {
+                    // Se cortó el Wi-Fi a la mitad: se abre otra vez donde iba, en lugar de pasar a la siguiente
+                    decidirTrasError(el, causa, fase, err.optString("mensaje"), enPreparacion = false)
+                } else {
                     if (!CausasError.sonoLoLegible(causa)) fallidas += el
                     DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.INFO, "CONTINUACION_COLA",
                         if (causa == CausasError.ARCHIVO_INCOMPLETO) "La pista está incompleta: sonó lo que había y la cola sigue"
@@ -961,6 +967,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             motor = MotoresDiag.NEPANTLA, sesion = sesionPropia, pista = el.item.mediaId)
     }
 
+    private fun porLaRed(el: Elemento) = com.project.nepantla.red.esUriRemota(el.item.localConfiguration?.uri)
+
     // Aplica la política: reintentar, saltar o reabrir la salida
     private fun decidirTrasError(el: Elemento, causa: String, fase: String, mensaje: String, enPreparacion: Boolean) {
         // Bloque 6: un formato que Core no decodifica ya no se salta en silencio
@@ -971,7 +979,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 org.json.JSONObject().put("mensaje", mensaje).put("fase", fase), pista = el.item.mediaId)
         }
         val previos = intentos[el] ?: 0
-        val accion = PoliticaErrores.decidir(causa, previos)
+        val accion = PoliticaErrores.decidir(causa, previos, porLaRed(el))
         val datos = org.json.JSONObject().apply {
             put("causa", causa); put("fase", fase); put("intentos_previos", previos); put("mensaje", mensaje)
         }

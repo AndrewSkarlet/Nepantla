@@ -36,7 +36,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private val entorno = EntornoAndroid(app)
     private var nodo: Nodo? = null
     private val control = ControlRemoto(app, ::avisar)
-    private val biblioteca = BibliotecaRemota(app) { origenes, copiando -> _estado.update { it.copy(origenes = origenes, copiando = copiando) } }
+    internal val biblioteca = BibliotecaRemota(app) { origenes, copiando -> _estado.update { it.copy(origenes = origenes, copiando = copiando) } }
     @Volatile private var foto = FotoRed()
     @Volatile private var mirando = false
     private var servicioPuesto = false
@@ -82,6 +82,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
             Nodo(LlaveAndroid.identidad(), entorno, almacen, VariosDescubridores(DescubridorNsd(app), Eco(entorno)), SystemClock::elapsedRealtime, ::cambio).also {
                 it.alPedir = ::atender
                 it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) }
+                it.alPedirArchivo = biblioteca::abrirParaMandar
                 control.conectar(it)
                 biblioteca.conectar(it)
                 nodo = it
@@ -136,6 +137,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
     override fun mirar(si: Boolean) {
         mirando = si
+        if (si) orden.execute { medirCache() }
         if (Build.VERSION.SDK_INT < 29) return
         if (si && !tienePermiso()) {
             // Una vez al entrar; después, solo al tocar algo
@@ -180,6 +182,10 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         conPermiso { hacer { emparejar(it, Destino.En(d), permiso, codigo) } }
         return true
     }
+
+    private fun medirCache() { _estado.update { it.copy(cacheUsada = biblioteca.cacheUsada(), cacheMaxima = biblioteca.cacheMaxima) } }
+    override fun fijarCache(bytes: Long) { orden.execute { runCatching { biblioteca.cacheMaxima = bytes }; medirCache() } }
+    override fun vaciarCache() { orden.execute { runCatching { biblioteca.vaciarCache() }; medirCache() } }
 
     override fun recibirEnlace(texto: String): Boolean {
         val e = EnlaceQr.de(texto) ?: return false

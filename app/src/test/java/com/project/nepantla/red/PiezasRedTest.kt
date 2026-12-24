@@ -122,6 +122,8 @@ class PiezasRedTest {
         assertFalse(d.activo)
         assertTrue(d.copy(encendida = true).activo)
         assertFalse(DatosRed().activo)
+        assertTrue("apagada, no se deja nada", d.dejoA(d.emparejados[0]).isEmpty())
+        assertEquals(setOf(Permiso.BIBLIOTECA), d.copy(encendida = true).let { it.dejoA(it.emparejados[0]) })
         // «Solo compartir»: lo suyo no se pide, pero se recuerda
         assertEquals(setOf(Permiso.CONTROL), d.quieroDe(d.emparejados[0]))
         assertEquals(2, d.copy(soloCompartir = false).let { it.quieroDe(it.emparejados[0]) }.size)

@@ -79,6 +79,13 @@ class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroD
     @Synchronized fun suyas(telefono: String): List<FichaBiblioteca> =
         base.consultar("SELECT ficha FROM suyas WHERE telefono = ? ORDER BY id", telefono).mapNotNull { f -> runCatching { FichaBiblioteca.de(JSONObject(f[0] as String)) }.getOrNull() }
 
+    @Synchronized fun suya(telefono: String, id: String): FichaBiblioteca? =
+        base.consultar("SELECT ficha FROM suyas WHERE telefono = ? AND id = ?", telefono, id).firstOrNull()?.let { f -> runCatching { FichaBiblioteca.de(JSONObject(f[0] as String)) }.getOrNull() }
+
+    // La propia, como se contó
+    @Synchronized fun mia(id: String): FichaBiblioteca? =
+        base.consultar("SELECT ficha FROM mias WHERE id = ? AND ficha IS NOT NULL", id).firstOrNull()?.let { f -> FichaBiblioteca.de(JSONObject(f[0] as String)) }
+
     // De los teléfonos que ya no están emparejados no queda nada
     @Synchronized fun quedarseCon(telefonos: Set<String>) {
         for (t in base.consultar("SELECT telefono FROM telefonos").map { it[0] as String }) if (t !in telefonos) base.transaccion {
