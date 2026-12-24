@@ -438,8 +438,8 @@ funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracio
 |---|---|---|
 | Automático | El de la salida: 16 con dither si trabaja a 16, float en las demás (0.26.0) | ✓ |
 | Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
-| 16 bits | Entero 16 con dither TPDF | ✓ |
-| 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), sin dither. Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
+| 16 bits | Entero 16 con dither TPDF y noise shaping (0.32.0) | ✓ |
+| 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), con dither si se procesa (0.32.0). Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
 | 32 bits | Entero 32 | ✓ |
 | 32 float | Float 32, sin dither | ✓ |
 
@@ -1575,7 +1575,9 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 ## Una sola conversión (0.32.0)
 
 - El búfer lleva f64 (`motor/src/salida/bufer.rs`) y el callback convierte al entregar, con los fundidos y el dither ya hechos.
-- El formato que se entrega, los campos del informe y las reglas del dither no cambian. A 24 bits ya no se redondea dos veces.
+- El formato que se entrega y los campos del informe no cambian. A 24 bits ya no se redondea dos veces.
+- **Dither** si algo cambia las muestras, o si no caben exactas: a 16 bits, TPDF con noise shaping; a 24, TPDF. La lista de conversiones lo dice («Entero 16 con dither TPDF
+  y noise shaping», «Entero 24 con dither TPDF», «Entero 24 exacto»).
 - El medio paso se redondea alejándose del cero en los dos sentidos (antes, siempre hacia arriba).
 - **La fase y el filtro empinado de SoXR no se aplicaban** hasta la 0.31.0: la fase mínima (el estilo Cálido) usaba otro motor de libsoxr, de 32 bits.
 

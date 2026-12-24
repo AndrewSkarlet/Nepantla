@@ -26,7 +26,7 @@ decodificador → a estéreo + ReplayGain + margen → remuestreador (SoXR) → 
 | Cambio a mitad de un fundido | Si es de la misma estructura va por rampa; si no, se aplica al terminar el fundido |
 | Búsqueda | El estado de los filtros vuelve a cero (el audio anterior ya no sigue) |
 | Silencio largo | Estados bajo 1e-30 pasan a 0 (sin números subnormales) |
-| EQ activo | Limitador (techo −0.3 dBFS) en la pista; a 16 bits, dither TPDF; `bit_perfecta: false` en las transiciones |
+| EQ activo | Limitador (techo −0.3 dBFS) en la pista; a 16 y 24 bits, dither; `bit_perfecta: false` en las transiciones |
 
 **Plano** = todas las bandas de pico o shelf a 0 dB y preamp efectivo 0 dB, sin filtros de paso alto, paso
 bajo, paso banda, notch ni paso todo (estos cambian las muestras aunque no tengan ganancia).

@@ -10,8 +10,8 @@
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 
+use super::ruido::Ruido;
 use super::MuestraSalida;
-use crate::contratos::DitherTpdf;
 
 /// Desde la muestra `en` (contando todas las escritas), con dither o sin él
 #[derive(Clone, Copy)]
@@ -23,11 +23,12 @@ struct Marca {
 /// Cambios que caben sin leer. Solo hay uno al encender o apagar el EQ, al mezclar o al cambiar de pista
 const MARCAS: usize = 128;
 
-pub fn crear(muestras: usize) -> (Escritor, Lector) {
+/// `frecuencia`: la de la salida (de ella sale el noise shaping)
+pub fn crear(muestras: usize, frecuencia: u32) -> (Escritor, Lector) {
     let (audio_p, audio_c) = HeapRb::<f64>::new(muestras).split();
     let (marcas_p, marcas_c) = HeapRb::<Marca>::new(MARCAS).split();
     (Escritor { audio: audio_p, marcas: marcas_p, escritas: 0, dither: false },
-     Lector { audio: audio_c, marcas: marcas_c, leidas: 0, dither: false, ruido: DitherTpdf::default() })
+     Lector { audio: audio_c, marcas: marcas_c, leidas: 0, dither: false, ruido: Ruido::nuevo(frecuencia) })
 }
 
 /// Lado de la sesión
@@ -61,7 +62,7 @@ pub struct Lector {
     marcas: HeapCons<Marca>,
     leidas: u64,
     dither: bool,
-    ruido: DitherTpdf,
+    ruido: Ruido,
 }
 
 impl Lector {
@@ -80,13 +81,14 @@ impl Lector {
         while let Some(m) = self.marcas.try_peek().filter(|m| m.en <= self.leidas) {
             self.dither = m.dither;
             self.marcas.skip(1);
+            self.ruido.olvidar();
         }
     }
 
     #[inline]
-    fn convertir<T: MuestraSalida>(&mut self, v: f64, fundida: bool) -> T {
+    fn convertir<T: MuestraSalida>(&mut self, v: f64, canal: usize, fundida: bool) -> T {
         // Un fundido cambia las muestras: también las de una pista que iba exacta
-        if self.dither || fundida { T::con_dither(v, &mut self.ruido) } else { T::desde_f64(v) }
+        if self.dither || fundida { T::con_dither(v, canal, &mut self.ruido) } else { T::desde_f64(v) }
     }
 
     /// Llena `destino` con lo que haya, multiplicado por `ganancia(frame)`; 1 = sin tocar. Devuelve las
@@ -100,7 +102,7 @@ impl Lector {
             for (k, v) in tramo[..leidas].iter().enumerate() {
                 self.al_dia();
                 let g = ganancia((hechas + k) / 2);
-                destino[hechas + k] = if g == 1.0 { self.convertir(*v, false) } else { self.convertir(*v * g, true) };
+                destino[hechas + k] = if g == 1.0 { self.convertir(*v, hechas + k, false) } else { self.convertir(*v * g, hechas + k, true) };
                 self.leidas += 1;
             }
             hechas += leidas;
@@ -118,7 +120,7 @@ impl Lector {
         for (i, d) in destino.iter_mut().enumerate() {
             let (vieja, nueva) = (self.mirar(i), self.mirar(distancia + i));
             let g = (i / 2 + 1) as f64 / frames;
-            *d = self.convertir((vieja * (1.0 - g) + nueva * g) * ganancia(i / 2), true);
+            *d = self.convertir((vieja * (1.0 - g) + nueva * g) * ganancia(i / 2), i, true);
         }
         self.saltar(distancia + destino.len());
     }
@@ -141,7 +143,7 @@ mod pruebas {
     #[test]
     fn el_dither_empieza_y_termina_en_su_muestra() {
         // Un cuarto de LSB: sin dither siempre redondea a 0; con dither, a veces no
-        let (mut e, mut l) = crear(8_192);
+        let (mut e, mut l) = crear(8_192, 48_000);
         for (n, dither) in [(1_001, false), (3_000, true), (999, false)] {
             assert_eq!(e.escribir(&vec![LSB / 4.0; n], dither), n);
         }
@@ -158,22 +160,22 @@ mod pruebas {
         assert!(d[..3_950].iter().all(|x| *x == 0), "la marca de lo saltado también cuenta");
     }
 
-    /// Un fundido a 16 bits lleva dither aunque la pista vaya exacta: truncado, la distorsión se quedaba
+    /// Un fundido lleva dither aunque la pista vaya exacta: truncado, la distorsión se quedaba
     #[test]
     fn el_fundido_lleva_dither_y_lo_demas_sigue_exacto() {
-        let (mut e, mut l) = crear(8_192);
+        let (mut e, mut l) = crear(8_192, 48_000);
         e.escribir(&[LSB; 4_000], false);
         let mut d = vec![9i16; 4_000];
         l.entregar(&mut d, |i| if i < 1_000 { 0.3 } else { 1.0 });
         let media = d[..2_000].iter().map(|x| *x as f64).sum::<f64>() / 2_000.0;
-        assert!((media - 0.3).abs() < 0.06, "media {media}: truncado sería 0");
+        assert!((media - 0.3).abs() < 0.12, "media {media}: truncado sería 0");
         assert!(d[2_000..].iter().all(|x| *x == 1));
     }
 
     /// Una sola conversión a 24 bits: pasando por 32 se redondeaba dos veces, y este valor subía de más
     #[test]
     fn a_24_bits_se_redondea_una_vez() {
-        let (mut e, mut l) = crear(8);
+        let (mut e, mut l) = crear(8, 48_000);
         let v = (5.0 + 0.5 - 1e-4) / 8_388_608.0;
         e.escribir(&[v, v], false);
         let mut d = [I24Empacado([0; 3]); 2];
@@ -188,7 +190,7 @@ mod pruebas {
     #[ignore]
     fn costo_de_entregar() {
         fn medir<T: MuestraSalida>(que: &str, dither: bool) {
-            let (mut e, mut l) = crear(96_000);
+            let (mut e, mut l) = crear(96_000, 48_000);
             let datos: Vec<f64> = (0..96_000).map(|i| 0.4 * (i as f64 * 0.01).sin()).collect();
             let mut d = [T::SILENCIO; 192];
             let mut t = std::time::Duration::ZERO;
@@ -200,16 +202,17 @@ mod pruebas {
             }
             println!("{que}: {:.0} ns por callback de 96 frames (2 ms); {:.2} ms por minuto de música", t.as_nanos() as f64 / 100.0 / 500.0, t.as_secs_f64() * 600.0);
         }
-        medir::<i16>("16 bits con dither", true);
+        medir::<i16>("16 bits con dither y noise shaping", true);
         medir::<i16>("16 bits exacto", false);
-        medir::<I24Empacado>("24 bits", false);
+        medir::<I24Empacado>("24 bits con dither", true);
+        medir::<I24Empacado>("24 bits exacto", false);
         medir::<F32Crudo>("float", false);
     }
 
     /// El cruce mira también lo que el búfer circular guarda dando la vuelta
     #[test]
     fn el_cruce_da_la_vuelta_al_bufer() {
-        let (mut e, mut l) = crear(20);
+        let (mut e, mut l) = crear(20, 48_000);
         e.escribir(&[0.0; 14], false);
         l.saltar(14);
         assert_eq!(e.escribir(&[[0.0; 10], [0.5; 10]].concat(), false), 20);

@@ -1167,8 +1167,9 @@ fn rg_positivo_sin_pico_no_satura_en_16_32_ni_float() {
         } else {
             consumido.iter().fold(0f64, |m, v| m.max((*v as f64).abs() / 2_147_483_648.0))
         };
-        // Bajo la escala completa (en 16 bits el dither suma algún LSB)
-        assert!(pico < techo + 1e-4, "{salida}: pico {pico:.6} ({:.2} dBFS)", 20.0 * pico.log10());
+        // Bajo la escala completa. A 16 bits, el dither con noise shaping mueve cada muestra 8 LSB como mucho: 1.5 · (1 + Σ|c|)
+        let margen = if salida == "entero 16" { 8.0 / 32_768.0 } else { 1e-4 };
+        assert!(pico < techo + margen, "{salida}: pico {pico:.6} ({:.2} dBFS)", 20.0 * pico.log10());
         let foto = s.foto();
         let g = &foto["ganancia"];
         assert!(g["ganancia_db"].as_f64().unwrap() > 10.0, "{salida}: {g}");
@@ -2290,10 +2291,12 @@ fn con_el_eq_activo_un_archivo_de_16_bits_lleva_dither() {
     assert!(conv.contains("Ecualizador v1"), "{conv}");
 }
 
-/// Error de una salida de 16 bits frente a la misma cadena en 32 (sin dither), en LSB de 16: (máximo, varianza)
+/// Error de cada redondeo de una salida de 16 bits a 48 kHz frente a la misma cadena en 32 (sin dither), en LSB de 16: (máximo,
+/// varianza). Se deshace el noise shaping; el principio no cuenta, por si el trozo empieza a media pista
 fn error_en_lsb(de_16: &[i32], de_32: &[i32]) -> (f64, f64) {
     assert_eq!(de_16.len(), de_32.len());
-    let e: Vec<f64> = de_16.iter().zip(de_32).map(|(a, b)| (*a as f64 - *b as f64) / 65_536.0).collect();
+    let error: Vec<f64> = de_16.iter().zip(de_32).map(|(a, b)| (*a as f64 - *b as f64) / 65_536.0).collect();
+    let e: Vec<f64> = (0..2).flat_map(|c| crate::salida::ruido::blanquear(error.iter().skip(c).step_by(2).copied(), 48_000).split_off(2_000)).collect();
     let media = e.iter().sum::<f64>() / e.len() as f64;
     (e.iter().fold(0f64, |m, v| m.max(v.abs())), e.iter().map(|v| (v - media).powi(2)).sum::<f64>() / e.len() as f64)
 }
@@ -2961,7 +2964,7 @@ fn a_24_bits_los_archivos_de_24_y_16_salen_exactos() {
     assert_eq!(i["bit_perfecta"], true);
     let foto = s.foto();
     assert_eq!((foto["cadena"]["formato_pedido"].as_str(), foto["cadena"]["formato_entregado"].as_str()), (Some("ENTERO_24_EMPACADO"), Some("ENTERO_24_EMPACADO")));
-    assert!(foto["conversiones"].to_string().contains("Entero 24"), "{}", foto["conversiones"]);
+    assert!(foto["conversiones"].to_string().contains("Entero 24 exacto"), "{}", foto["conversiones"]);
     assert_eq!(subdesbordamientos(&s), 0);
 
     use crate::sesion::exacta_en_formato;
@@ -2970,7 +2973,7 @@ fn a_24_bits_los_archivos_de_24_y_16_salen_exactos() {
     assert!(!en_24(Some("ENTERO_32"), Some(32)) && !en_24(Some("FLOTANTE_32"), Some(32)) && !en_24(None, None) && !en_24(None, Some(32)));
 }
 
-/// Remuestreada (y con la siguiente, otra familia), sale lo mismo que a 32 bits, a medio paso de 24 o menos. La mezcla
+/// Remuestreada (y con la siguiente, otra familia), sale lo mismo que a 32 bits con un solo dither TPDF. La mezcla
 /// de un crossfade también
 #[test]
 fn a_24_bits_lo_procesado_sale_redondeado() {
@@ -2989,8 +2992,10 @@ fn a_24_bits_lo_procesado_sale_redondeado() {
     for crossfade in [0, 500] {
         let (en_24, en_32) = (sonar(plan_24(), crossfade), sonar(plan_mezclador(), crossfade));
         assert_eq!(en_24.len(), en_32.len());
-        // Medio paso de 24 bits son 128 pasos de 32, y medio más del redondeo de la referencia
-        assert!(en_24.iter().zip(&en_32).all(|(a, b)| a & 0xFF == 0 && a.abs_diff(*b) <= 129), "24 bits = 32 redondeado");
+        // Paso y medio de 24 bits son 384 pasos de 32, y medio más del redondeo de la referencia
+        assert!(en_24.iter().zip(&en_32).all(|(a, b)| a & 0xFF == 0 && a.abs_diff(*b) <= 385), "24 bits = 32 con dither");
+        let varianza = en_24.iter().zip(&en_32).map(|(a, b)| ((*a as f64 - *b as f64) / 256.0).powi(2)).sum::<f64>() / en_24.len() as f64;
+        assert!((0.23..0.26).contains(&varianza), "un solo TPDF: {varianza}");
         assert!(en_32.iter().any(|x| x & 0xFF != 0), "la de 32 llevaba más");
     }
 }

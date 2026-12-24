@@ -8,7 +8,7 @@ Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 | 1 | 64 bits de punta a punta, una sola conversión al entregar y «Ahorro» (0.32.0) | Hecho. **Sin probar en un teléfono** |
 | 2 | EQ gráfico de 12 bandas, y los perfiles de 10 convertidos | Hecho. **Sin probar en un teléfono** |
 | 3 | Crossfeed para audífonos: suave, medio y fuerte | Hecho. **Sin probar en un teléfono** |
-| 4 | Noise shaping a 16 bits y dither TPDF a 24 | Falta |
+| 4 | Noise shaping a 16 bits y dither TPDF a 24 | Hecho. **Sin probar en un teléfono** |
 
 Después, en otra rama y con esta ya en `main`: `motor/usb-exclusivo`. AudioTrack, DoP y UPnP/DLNA van al final, cada uno con su plan.
 
@@ -45,6 +45,14 @@ se hacía en el hilo de decodificación. El búfer ocupa el doble de memoria: 1.
 - Pasa los graves (paso bajo de primer orden en 700 Hz) de un canal al otro: 9.5 dB más bajos en suave, 6 en medio y 4.5 en fuerte.
 - Lo que es igual en los dos canales no cambia ni un bit. Con él encendido la pista no es bit-perfect: lleva limitador y, a 16 bits, dither.
 - Va por salida: cable y USB cuentan como audífonos. Lo demás se marca en Audio y salida, o en Perfil › Mis dispositivos.
+
+## Dither y noise shaping
+
+- **A 16 bits**: dither TPDF y noise shaping. El filtro (8 coeficientes, `motor/src/salida/ruido.rs`) se calcula para cada frecuencia de salida con el umbral
+  de audición de Terhardt; es nuestro, no una tabla de otro. Calculado a 48 kHz: el ruido que se oye baja 13 dB (17 entre 2 y 5 kHz) y el total sube 7.
+- **A 24 bits**: solo dither TPDF.
+- Si la pista cabe exacta en la salida y nada la cambia, ni una cosa ni la otra. A 32 bits y en float, tampoco.
+- Android puede bajar el volumen después, por su cuenta: con el volumen muy bajo se gana menos. En el Motorola (sale en float) no se usa.
 
 ## Pendientes
 

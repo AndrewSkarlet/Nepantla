@@ -90,7 +90,7 @@ object ReglaSalida {
         val bits16: Boolean = false,
         // Si no: float de 32 bits sin dither
         val flotante: Boolean = !bits16,
-        // 0.24.0 (modo Avanzado): entero de 24 bits, sin dither
+        // 0.24.0 (modo Avanzado): entero de 24 bits, con dither si el audio se procesa
         val bits24: Boolean = false,
         // 0.15.0 #6 (modo Avanzado): frecuencia fija, seguir la de la pista y bits de la pista
         val frecuenciaFija: Int? = null,

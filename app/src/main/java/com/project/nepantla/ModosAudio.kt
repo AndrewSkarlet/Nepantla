@@ -189,8 +189,8 @@ fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, disposi
 enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val detalle: String) {
     AUTOMATICO("Automático", detalle = "El de la salida: 16 bits con dither si trabaja a 16; si no, float"),
     PISTA("Seguir pista", detalle = "16 bits para archivos de 16; 32 bits para 24 y 32; float para float, DSD y MP3/AAC/Opus. Si cambia entre canciones, la salida se reabre (sin gapless)"),
-    B16("16 bits", detalle = "Entero de 16 bits con dither TPDF (exacto, sin dither, para archivos de 16 bits sin procesar)"),
-    B24("24 bits", detalle = "Entero de 24 bits, sin dither (exacto para archivos de 16 y 24 bits sin procesar). Desde Android 12; antes, Core entrega 32 float"),
+    B16("16 bits", detalle = "Entero de 16 bits con dither y noise shaping (exacto, sin nada de eso, para archivos de 16 bits sin procesar)"),
+    B24("24 bits", detalle = "Entero de 24 bits con dither (exacto, sin dither, para archivos de 16 y 24 bits sin procesar). Desde Android 12; antes, Core entrega 32 float"),
     B32("32 bits", detalle = "Entero de 32 bits"),
     F32("32 float", detalle = "Float de 32 bits, sin dither");
 

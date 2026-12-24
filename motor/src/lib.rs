@@ -1,7 +1,7 @@
 //! Nepantla Core: el motor de audio de Nepantla (versión en Cargo.toml).
 //!
 //! Pipeline: archivo → lector (Symphonia, libopus, APE, WavPack, DSD) → PCM f64 → estéreo con ReplayGain
-//! y margen → remuestreo SoXR (f64) → ecualizador → limitador → búfer en f64 → callback, que convierte al formato de salida (a 16 bits, con dither TPDF)
+//! y margen → remuestreo SoXR (f64) → ecualizador → limitador → búfer en f64 → callback, que convierte al formato de salida (con dither a 16 y 24 bits, y noise shaping a 16)
 //! → búfer SPSC → salida AAudio → Android.
 //!
 //! Kotlin lo controla por JNI (clase com.project.nepantla.MotorNepantla). Toda

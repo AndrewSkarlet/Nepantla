@@ -50,9 +50,8 @@ fn a_16_bits_lleva_dither() {
     let mut esperado = decodificado_f64(&a, "wav");
     Crossfeed::nuevo(48_000).procesar(Nivel::Fuerte, &mut esperado);
     let sono = reg.lock().unwrap()[0].consumido.clone();
-    let e: Vec<f64> = sono.iter().zip(&esperado).map(|(x, y)| *x as f64 / 65_536.0 - y * 32_768.0).collect();
-    assert!(e.iter().all(|x| x.abs() <= 1.5 + 1e-6));
-    let varianza = e.iter().map(|x| x * x).sum::<f64>() / e.len() as f64;
+    let (maximo, varianza) = error_en_lsb(&sono, &a_enteros(&esperado));
+    assert!(maximo <= 1.5 + 1e-3, "{maximo}");
     assert!((0.24..0.26).contains(&varianza), "un solo TPDF: {varianza}");
     assert!(s.foto()["conversiones"].to_string().contains("dither TPDF"));
 }

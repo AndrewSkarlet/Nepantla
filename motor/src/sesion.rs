@@ -483,7 +483,8 @@ pub fn cadena_formatos(pedido: i32) -> &'static [i32] {
 }
 
 /// Textos de la conversión final a 24 bits y a float (lista de conversiones de la pista)
-pub const CONVERSION_24: &str = "Float64 → Entero 24 (sin dither: error de redondeo ~−149 dBFS)";
+pub const CONVERSION_24_EXACTO: &str = "Float64 → Entero 24 exacto, sin dither (el audio ya es de 24 bits o menos y no se procesa)";
+pub const CONVERSION_24_DITHER: &str = "Float64 → Entero 24 con dither TPDF";
 pub const CONVERSION_FLOTANTE: &str = "Float64 → Float 32 (sin dither: 24 bits de mantisa, el formato del mezclador)";
 
 /// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
@@ -1196,7 +1197,7 @@ impl Sesion {
             c.retain(|x| !x.starts_with(crate::tempo::CONVERSION));
             let paso_final = c.iter().position(|x| x.starts_with("Float64 → ")).unwrap_or(c.len());
             c.insert(paso_final, format!("{} en f64: {} (y limitador)", crate::tempo::CONVERSION, a.describir()));
-            for x in c.iter_mut().filter(|x| **x == CONVERSION_16_EXACTO) { *x = CONVERSION_16_DITHER.into(); }
+            ya_no_es_exacta(c);
         });
     }
 
@@ -1847,10 +1848,10 @@ struct PistaConfigurada {
     tramo_previo: Option<TramoPrevio>,
     /// Limitador, nivel y paso a 32 bits; puede venir de la pista anterior (gapless)
     nivelador: Option<Nivelador>,
-    /// Salida de 16 bits (plan con bits_16) con dither TPDF
-    dither_16: bool,
-    /// La salida es de 16 bits (con o sin dither): si el ecualizador altera el audio, hace falta
-    salida_16: bool,
+    /// Salida de 16 o de 24 bits con dither
+    dither: bool,
+    /// La salida es de 16 o de 24 bits (con o sin dither): si el ecualizador altera el audio, hace falta
+    salida_corta: bool,
     /// 0.15.0 #4: la salida es float de 32 bits (sin dither)
     salida_flotante: bool,
     /// Formato de salida fijado (AAUDIO_FORMAT_*; 0 = aún no)
@@ -2010,7 +2011,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
             crate::limitador::TECHO_DBFS).replace('-', "−"));
     }
     remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
-    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0, eq_diferido: 0, posicion_salida: 0 };
+    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither: false, salida_corta: false, salida_flotante: false, formato: 0, eq_diferido: 0, posicion_salida: 0 };
     fijar_formato(s, &mut p, formato_salida);
     p
 }
@@ -2022,30 +2023,30 @@ fn fijar_formato(_s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     if p.formato == formato {
         return;
     }
-    let salida_16 = formato == crate::salida::codigos::FORMATO_I16;
-    let salida_flotante = formato == crate::salida::codigos::FORMATO_FLOTANTE;
-    // A 16 bits hace falta dither salvo que el audio ya sea de 16 bits y nada lo cambie
-    // (entonces el paso es exacto y el dither solo agregaría ruido)
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24};
+    let salida_corta = formato == FORMATO_I16 || formato == FORMATO_I24;
+    // A 16 y a 24 bits hace falta dither, salvo que el audio ya quepa exacto y nada lo cambie (entonces solo agregaría ruido)
     // El ecualizador NO cuenta aquí (0.16.0 #4D): el Nivelador agrega el dither en cuanto el EQ
     // altera el audio (el global o el de la pista) y lo quita si se apaga
-    let exacto_16 = p.info.bits.is_some_and(|b| b <= 16) && p.convertidor.is_none() && p.downmix.is_none() && !p.ganancia.activa();
-    let dither_16 = salida_16 && !exacto_16;
+    let cabe = exacta_en_formato(p.info.formato_muestra.as_deref(), p.info.bits, formato);
+    let dither = salida_corta && !(cabe && p.convertidor.is_none() && p.downmix.is_none() && !p.ganancia.activa());
     // El último paso de la lista es el de la salida: se reemplaza si ya estaba
     if p.formato != 0 {
         p.conversiones.pop();
     }
-    p.conversiones.push(match (salida_16, dither_16, salida_flotante) {
-        (false, _, true) => CONVERSION_FLOTANTE.into(),
-        _ if formato == crate::salida::codigos::FORMATO_I24 => CONVERSION_24.into(),
-        (false, _, false) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
-        (true, true, _) => CONVERSION_16_DITHER.into(),
-        (true, false, _) => CONVERSION_16_EXACTO.into(),
-    });
-    p.remuestreo.salida_exacta = Some(exacta_en_formato(p.info.formato_muestra.as_deref(), p.info.bits, formato));
+    p.conversiones.push(match (formato, dither) {
+        (FORMATO_FLOTANTE, _) => CONVERSION_FLOTANTE,
+        (FORMATO_I24, false) => CONVERSION_24_EXACTO,
+        (FORMATO_I24, true) => CONVERSION_24_DITHER,
+        (FORMATO_I16, false) => CONVERSION_16_EXACTO,
+        (FORMATO_I16, true) => CONVERSION_16_DITHER,
+        _ => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)",
+    }.into());
+    p.remuestreo.salida_exacta = Some(cabe);
     p.remuestreo.formato_salida = Some(crate::salida::codigos::texto_formato(formato));
-    p.salida_16 = salida_16;
-    p.salida_flotante = salida_flotante;
-    p.dither_16 = dither_16;
+    p.salida_corta = salida_corta;
+    p.salida_flotante = formato == FORMATO_FLOTANTE;
+    p.dither = dither;
     p.formato = formato;
 }
 
@@ -2159,7 +2160,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
         for (n, &rend) in intentos.iter().enumerate() {
-            let (productor, consumidor) = bufer::crear(muestras_bufer);
+            let (productor, consumidor) = bufer::crear(muestras_bufer, destino);
             let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo };
             match abrir(peticion, consumidor, s.compartido.clone()) {
                 Ok((flujo, info_salida)) => {
@@ -2316,7 +2317,7 @@ fn a_estereo_con_ganancia(muestras: &[f64], canales: usize, downmix: Option<&cra
     }
 }
 
-/// Audio listo para el búfer, en f64. `dither`: lo lleva si la salida es de 16 bits (el callback convierte)
+/// Audio listo para el búfer, en f64. `dither`: lo lleva si la salida es de 16 o 24 bits (el callback convierte)
 struct Trozo<'a> {
     datos: &'a [f64],
     dither: bool,
@@ -2337,10 +2338,10 @@ struct Nivelador {
     pico_previo: f64,
     /// Suma de cuadrados, muestras y muestras a la última publicación (RMS de la pista)
     energia: (f64, u64, u64),
-    /// Salida de 16 bits con dither TPDF (plan con bits_16, si el audio se procesa)
+    /// Lo que se escribe lleva dither (salida de 16 o 24 bits, si el audio se procesa)
     dither: bool,
-    /// Salida de 16 bits: si el ecualizador altera el audio se agrega el dither
-    salida_16: bool,
+    /// Salida de 16 o 24 bits: si el ecualizador altera el audio se agrega el dither
+    salida_corta: bool,
     /// 0.16.0 #4D: el dither está solo por el ecualizador (la pista sin él sería 16 bits exacto):
     /// sale cuando el EQ se apaga, como su limitador
     dither_por_eq: bool,
@@ -2381,9 +2382,9 @@ impl Nivelador {
             limitadas_reportadas: 0,
             pico_previo: 0.0,
             energia: (0.0, 0, 0),
-            dither: p.dither_16 || (con_eq && p.salida_16),
-            salida_16: p.salida_16,
-            dither_por_eq: !p.dither_16 && con_eq && p.salida_16,
+            dither: p.dither || (con_eq && p.salida_corta),
+            salida_corta: p.salida_corta,
+            dither_por_eq: !p.dither && con_eq && p.salida_corta,
             flotante: p.salida_flotante,
             limitador_por_eq: con_eq && !por_remuestreo,
             eq_en_conversiones: false,
@@ -2391,7 +2392,7 @@ impl Nivelador {
             cruzado: None,
             crossfeed_dicho: None,
             limitador_fijo: por_remuestreo,
-            dither_fijo: p.dither_16,
+            dither_fijo: p.dither,
             saltar_salida: 0,
         }
     }
@@ -2399,7 +2400,7 @@ impl Nivelador {
     /// Las etapas que pide `p` por sí misma
     fn fijar_etapas(&mut self, p: &PistaConfigurada) {
         self.limitador_fijo = p.remuestreo.limitador == Some(true) && (p.convertidor.is_some() || sube_sin_pico(&p.ganancia));
-        self.dither_fijo = p.dither_16;
+        self.dither_fijo = p.dither;
     }
 
     /// Sigue en la pista siguiente (gapless con el mismo remuestreador): el limitador conserva
@@ -2431,7 +2432,7 @@ impl Nivelador {
     fn procesar<'a>(&'a mut self, s: &Sesion, datos: &'a [f64], ultimo: bool, ecualizado: bool) -> Trozo<'a> {
         // Una mezcla de dos pistas se trata igual: necesita dither y limitador mientras dure
         let alterado = ecualizado || self.mezclando || self.cruzado.is_some();
-        if alterado && self.salida_16 && !self.dither {
+        if alterado && self.salida_corta && !self.dither {
             self.dither = true;
             self.dither_por_eq = !self.dither_fijo;
         }
@@ -2559,17 +2560,22 @@ fn umbral_vaciado_frames(capacidad_frames: usize, objetivo_frames: usize) -> usi
 }
 
 pub(crate) const CONVERSION_16_EXACTO: &str = "Float64 → Entero 16 exacto, sin dither (el audio ya es de 16 bits y no se procesa)";
-pub(crate) const CONVERSION_16_DITHER: &str = "Float64 → Entero 16 con dither TPDF (salida de 16 bits; piso de ruido ~−98 dBFS)";
+pub(crate) const CONVERSION_16_DITHER: &str = "Float64 → Entero 16 con dither TPDF y noise shaping (el ruido se lleva a donde menos se oye)";
 
 /// La pista pasó por el ecualizador: su lista de conversiones lo agrega antes del paso a entero
 /// y, si decía «16 bits exacto», pasa a decir dither (el nivelador ya lo aplica)
+/// Algo cambió las muestras: el último paso lleva dither (el nivelador ya lo pide)
+fn ya_no_es_exacta(conversiones: &mut [String]) {
+    for c in conversiones.iter_mut() {
+        if c == CONVERSION_16_EXACTO { *c = CONVERSION_16_DITHER.into(); } else if c == CONVERSION_24_EXACTO { *c = CONVERSION_24_DITHER.into(); }
+    }
+}
+
 fn marcar_crossfeed(conversiones: &mut Vec<String>, nivel: &str) {
     conversiones.retain(|c| !c.starts_with("Crossfeed "));
     let final_ = conversiones.iter().position(|c| c.starts_with("Float64 → ")).unwrap_or(conversiones.len());
     conversiones.insert(final_, format!("Crossfeed {nivel} en f64 (lo que es igual en los dos canales no cambia)"));
-    for c in conversiones.iter_mut() {
-        if c == CONVERSION_16_EXACTO { *c = CONVERSION_16_DITHER.into(); }
-    }
+    ya_no_es_exacta(conversiones);
 }
 
 fn marcar_ecualizada(conversiones: &mut Vec<String>, con_limitador: bool) {
@@ -2584,11 +2590,7 @@ fn marcar_ecualizada(conversiones: &mut Vec<String>, con_limitador: bool) {
     for (k, n) in nuevas.into_iter().enumerate() {
         conversiones.insert(paso_a_entero + k, n);
     }
-    for c in conversiones.iter_mut() {
-        if c == CONVERSION_16_EXACTO {
-            *c = CONVERSION_16_DITHER.into();
-        }
-    }
+    ya_no_es_exacta(conversiones);
 }
 
 /// Búfer bajo según el formato: APE y DSD tienen bloques que tardan en decodificarse

@@ -45,7 +45,7 @@ pub struct PlanSalida {
     /// Gana sobre `flotante`.
     #[serde(default)]
     pub bits_16: bool,
-    /// 0.24.0 (Avanzado): salida en entero de 24 bits empacado, sin dither. Gana sobre `flotante`.
+    /// 0.24.0 (Avanzado): salida en entero de 24 bits empacado, con dither si el audio se procesa. Gana sobre `flotante`.
     #[serde(default)]
     pub bits_24: bool,
     /// 0.15.0 #4: salida en float de 32 bits (AAudio PCM_FLOAT), sin dither: el formato del

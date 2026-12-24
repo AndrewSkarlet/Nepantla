@@ -9,15 +9,16 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::contratos::InfoHardware;
-use crate::contratos::DitherTpdf;
 #[cfg(target_os = "android")]
 use crate::contratos::{ErrorMotor, InfoSalida};
 use crate::diagnostico::metricas::Metricas;
 use bufer::Lector;
+use ruido::Ruido;
 
 pub mod bufer;
 pub mod codigos;
 pub mod plan;
+pub mod ruido;
 #[cfg(target_os = "android")]
 pub mod aaudio_ffi;
 #[cfg(target_os = "android")]
@@ -91,7 +92,7 @@ pub trait MuestraSalida: Copy {
     fn desde_f64(v: f64) -> Self;
     /// Igual, con dither si este formato lo necesita
     #[inline]
-    fn con_dither(v: f64, _ruido: &mut DitherTpdf) -> Self { Self::desde_f64(v) }
+    fn con_dither(v: f64, _canal: usize, _ruido: &mut Ruido) -> Self { Self::desde_f64(v) }
 }
 
 impl MuestraSalida for i32 {
@@ -106,7 +107,7 @@ impl MuestraSalida for i16 {
     #[inline]
     fn desde_f64(v: f64) -> Self { (v * 32_768.0).round() as i16 }
     #[inline]
-    fn con_dither(v: f64, ruido: &mut DitherTpdf) -> Self { (v * 32_768.0 + ruido.ruido()).round() as i16 }
+    fn con_dither(v: f64, canal: usize, ruido: &mut Ruido) -> Self { ruido.moldear(v * 32_768.0, canal) as i16 }
 }
 
 /// 0.24.0: entero de 24 bits en 3 bytes seguidos, el menos significativo primero (así lo pide AAudio en
@@ -124,13 +125,21 @@ impl I24Empacado {
     }
 }
 
+impl I24Empacado {
+    /// `x` en pasos de 24 bits, ya redondeado
+    #[inline]
+    fn de(x: f64) -> Self {
+        let [a, b, c, _] = (x.clamp(-8_388_608.0, 8_388_607.0) as i32).to_le_bytes();
+        Self([a, b, c])
+    }
+}
+
 impl MuestraSalida for I24Empacado {
     const SILENCIO: Self = Self([0; 3]);
     #[inline]
-    fn desde_f64(v: f64) -> Self {
-        let [a, b, c, _] = ((v * 8_388_608.0).round().clamp(-8_388_608.0, 8_388_607.0) as i32).to_le_bytes();
-        Self([a, b, c])
-    }
+    fn desde_f64(v: f64) -> Self { Self::de((v * 8_388_608.0).round()) }
+    #[inline]
+    fn con_dither(v: f64, _canal: usize, ruido: &mut Ruido) -> Self { Self::de(ruido.redondear(v * 8_388_608.0)) }
 }
 
 /// Salida AAudio PCM_FLOAT. No se recorta: el float admite pasar de escala completa y Android decide.
@@ -530,7 +539,7 @@ mod pruebas {
     }
 
     fn preparar(cap: usize) -> (EnEnteros, Lector, Compartido) {
-        let (p, c) = bufer::crear(cap);
+        let (p, c) = bufer::crear(cap, 48_000);
         (EnEnteros(p), c, Compartido::nuevo(Arc::new(Metricas::nuevas())))
     }
 
@@ -835,7 +844,9 @@ mod pruebas {
         comp.descartar.store(true, Relaxed);
         let mut d = [I24Empacado([7; 3]); 6];
         llenar(&mut d, &mut c, &comp);
-        assert_eq!(d.map(|x| x.valor()), [500_000, -500_000, 0, 0, 0, 0]);
+        // Con dither: a lo más 1.5 pasos. El último del fundido es 0 más su dither
+        for (x, y) in d.iter().zip([500_000, -500_000, 0, 0]) { assert!(x.valor().abs_diff(y) <= 1, "{d:?}"); }
+        assert_eq!(d[4..], [I24Empacado([0; 3]); 2]);
     }
 
     /// Con salida float no se recorta ni se redondea a entero, y el fundido de una búsqueda escala igual
