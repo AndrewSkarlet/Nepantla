@@ -111,9 +111,13 @@ class CopiaDeCancion internal constructor(val archivo: File, private val mapa: F
     @Synchronized fun poner(i: Int) { tiene.set(i) }
 
     // El archivo primero: un mapa que diga de más daría ruido
-    @Synchronized fun guardarMapa() { runCatching { mapa.writeBytes(tiene.toByteArray()); mapa.setLastModified(System.currentTimeMillis()) } }
+    @Synchronized fun guardarMapa() { if (tiene.isEmpty) return; runCatching { mapa.writeBytes(tiene.toByteArray()); mapa.setLastModified(System.currentTimeMillis()) } }
 
-    @Synchronized override fun close() { guardarMapa(); runCatching { raf.close() } }
+    // Sin nada guardado no queda ni el archivo
+    @Synchronized override fun close() {
+        if (tiene.isEmpty) { archivo.delete(); mapa.delete() } else guardarMapa()
+        runCatching { raf.close() }
+    }
 }
 
 // La carpeta de las canciones escuchadas de otros teléfonos. Al pasar del tope se borra la que hace más que no suena

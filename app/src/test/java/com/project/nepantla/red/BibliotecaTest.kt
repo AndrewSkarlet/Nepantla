@@ -90,6 +90,28 @@ class BibliotecaTest {
     }
 
     @Test
+    fun al_actualizar_la_app_se_copia_otra_vez_lo_que_la_anterior_no_guardaba() {
+        // Lo que pasó del Motorola al LG: la versión de antes copió, tiró la fecha del archivo y anotó que estaba al día
+        val sala = tablas().apply { actualizarMias((1..700).map { ficha(it).copy(modificado = 5, extension = "flac") }) }
+        val base = BaseSqlPrueba()
+        TablasRed(base) { "x" }.let { vieja ->
+            vieja.aplicar("sala", sala.epoca, sala.revision, true, (1..700).map { ficha(it) }, emptyList())
+            base.ejecutar("DELETE FROM estado WHERE clave = 'lector'")
+        }
+        val nueva = TablasRed(base) { "x" }
+        assertEquals("mientras, se sigue viendo", 700, nueva.cuantas("sala"))
+        assertTrue(unir({ sala }, nueva).ponerAlDia("sala"))
+        assertTrue(nueva.suyas("sala").all { it.pedido == sala.mia(it.id)!!.pedido && it.extension == "flac" } && nueva.cuantas("sala") == 700)
+        // La próxima vez que se abre, ya no
+        assertFalse(unir({ sala }, TablasRed(base) { "x" }).ponerAlDia("sala"))
+        // Y si aun así no coincide, se puede pedir entera
+        nueva.olvidarMarca("sala")
+        assertTrue(unir({ sala }, nueva).ponerAlDia("sala"))
+        nueva.olvidarMarca("sala"); nueva.quedarseCon(emptySet())
+        assertEquals("olvidar el teléfono borra también lo que quedó sin marca", 0, nueva.cuantas("sala"))
+    }
+
+    @Test
     fun la_de_cada_telefono_va_aparte_y_se_olvida_con_el() {
         val cocina = tablas()
         for (t in listOf("sala", "baño")) cocina.aplicar(t, "e", 1, true, listOf(ficha(1, t)), emptyList())

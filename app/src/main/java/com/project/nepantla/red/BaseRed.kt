@@ -21,6 +21,10 @@ class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroD
             base.ejecutar("CREATE TABLE IF NOT EXISTS telefonos (telefono TEXT PRIMARY KEY, epoca TEXT NOT NULL, revision INTEGER NOT NULL)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS estado (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
         }
+        // Sube cada vez que FichaBiblioteca guarda un dato más. Una versión anterior tira lo que no conoce y aun así anota que está
+        // al día: sin esto, al actualizar la app ese dato no llegaría nunca. 2: fecha del archivo y extensión (#4)
+        const val LECTOR = 2
+        private const val CLAVE_LECTOR = "lector"
         private const val EPOCA = "epoca"
         private const val REVISION = "revision"
         private fun Any?.largo() = (this as Number).toLong()
@@ -30,6 +34,12 @@ class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroD
 
     private fun estado(clave: String): String? = base.consultar("SELECT valor FROM estado WHERE clave = ?", clave).firstOrNull()?.get(0) as String?
     private fun ponerEstado(clave: String, valor: String) = base.ejecutar("INSERT OR REPLACE INTO estado (clave, valor) VALUES (?, ?)", clave, valor)
+
+    // Lo copiado se sigue viendo mientras llega otra vez
+    init { if (estado(CLAVE_LECTOR) != "$LECTOR") { base.ejecutar("DELETE FROM telefonos"); ponerEstado(CLAVE_LECTOR, "$LECTOR") } }
+
+    // La próxima vez, entera
+    @Synchronized fun olvidarMarca(telefono: String) = base.ejecutar("DELETE FROM telefonos WHERE telefono = ?", telefono)
 
     // ----- La propia -----
 
@@ -88,7 +98,7 @@ class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroD
 
     // De los teléfonos que ya no están emparejados no queda nada
     @Synchronized fun quedarseCon(telefonos: Set<String>) {
-        for (t in base.consultar("SELECT telefono FROM telefonos").map { it[0] as String }) if (t !in telefonos) base.transaccion {
+        for (t in base.consultar("SELECT telefono FROM telefonos UNION SELECT DISTINCT telefono FROM suyas").map { it[0] as String }) if (t !in telefonos) base.transaccion {
             base.ejecutar("DELETE FROM suyas WHERE telefono = ?", t)
             base.ejecutar("DELETE FROM telefonos WHERE telefono = ?", t)
         }

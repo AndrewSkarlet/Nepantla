@@ -353,11 +353,17 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         }
     }
 
-    private fun fallo(telefono: String, motivo: String?) {
+    private var recopiada = 0L
+
+    // El motor vuelve a leer varias veces antes de rendirse: se cuenta una
+    @Synchronized private fun fallo(telefono: String, motivo: String?) {
+        if (motivo != ultimoFallo) anotar("DESCARGA", "No llegó del otro teléfono: $motivo")
         ultimoFallo = motivo
-        anotar("DESCARGA", "No llegó del otro teléfono: $motivo")
-        // La copia de su biblioteca quedó vieja: se pone al día
-        if (motivo == "CAMBIO" || motivo == "NO_ESTA") enHilo { mostradas[telefono]?.let { it.sinCopiar = true; copiar(it) } }
+        // La copia de su biblioteca no coincide con lo que él tiene. Si creía estar al día, solo se arregla copiándola entera
+        if ((motivo == "CAMBIO" || motivo == "NO_ESTA") && (recopiada == 0L || ahora() - recopiada > RECOPIAR_MS)) {
+            recopiada = ahora()
+            enHilo { mostradas[telefono]?.let { tablas.olvidarMarca(telefono); it.sinCopiar = true; copiar(it) } }
+        }
     }
 
     // Una canción de aquí, para otro teléfono
@@ -393,6 +399,7 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         // Sube cada vez que el reproductor pide otra canción: la que se estaba bajando entera ya no interesa
         val turnoDeAbrir = java.util.concurrent.atomic.AtomicInteger()
         private const val RESERVA = 500L * 1024 * 1024
+        private const val RECOPIAR_MS = 60_000L
         private const val GRACIA_MS = 5_000L
         private const val REINTENTO_MS = 15_000L
     }

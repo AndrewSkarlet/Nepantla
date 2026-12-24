@@ -169,6 +169,9 @@ la ruta ni el nombre del archivo. No se cuentan favoritas, historial, listas ni 
 - `entera`: empieza desde cero (la época es otra, o es la primera página). Hay que borrar lo que se tenía de ese aparato antes de guardarla.
 - `SIN_BIBLIOTECA`: no la puede leer (le falta el permiso de música).
 
+**Datos nuevos en la ficha.** Quien no conoce un dato lo ignora. Cuando una versión empieza a usar uno nuevo, tiene que olvidar hasta dónde copió y pedir
+todo otra vez: lo copiado por la anterior no lo trae. Lo mismo si un archivo contesta `CAMBIO` y la biblioteca dice estar al día.
+
 Aviso `biblioteca.cambio`, `{"revision":n}`: hay algo nuevo. Quien escucha pide `biblioteca.cambios`.
 
 ## 8. Escuchar por la red

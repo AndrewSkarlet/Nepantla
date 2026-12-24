@@ -7,7 +7,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
-| 4 | Streaming y caché | Lista. **En prueba**: del LG al Motorola suena; del Motorola al LG no sonaba (23 dic 2026), corregido sin confirmar | Conectada: suenan como las demás. La caché: falta |
+| 4 | Streaming y caché | Lista. Del Motorola al LG no sonaba (23 dic 2026): al actualizar un teléfono antes que el otro, la copia quedaba sin la fecha de los archivos. Corregido | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | — | — |
 | 6 | Repetidas | — | — |
 | 7 | Temporales en modo control | — | — |
