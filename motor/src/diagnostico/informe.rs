@@ -90,7 +90,9 @@ impl SeccionDsd {
 
 #[derive(Serialize)]
 pub struct SeccionDecodificador {
-    pub backend: &'static str,
+    /// Quién decodifica, como en `origen.decodificador`
+    pub backend: Option<String>,
+    /// El códec
     pub nombre: Option<String>,
 }
 
@@ -161,7 +163,7 @@ mod pruebas {
             estado_final: "COMPLETADO".into(),
             motivo_terminacion: Some("FIN_NORMAL".into()),
             origen: None,
-            decodificador: SeccionDecodificador { backend: "symphonia", nombre: None },
+            decodificador: SeccionDecodificador { backend: None, nombre: None },
             pcm: None,
             conversiones_aplicadas: vec![],
             remuestreo: None,

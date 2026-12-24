@@ -1484,7 +1484,7 @@ impl Sesion {
             // El backend avisó que el dispositivo de salida se desconectó (el flujo murió)
             "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
             "duracion_ms": origen.as_ref().and_then(|o| o.duracion_ms),
-            "decodificador": {"nombre": "Symphonia", "version": crate::decodificador::VERSION_SYMPHONIA},
+            "decodificador": nombre_y_version(origen.as_ref().map(|o| o.decodificador.as_str())),
             "version_motor": env!("CARGO_PKG_VERSION"),
             "tiempo_sesion_ms": self.inicio.elapsed().as_millis() as u64,
             "origen": origen,
@@ -1539,7 +1539,7 @@ impl Sesion {
             duracion_sesion_ms: if fin > 0 { fin } else { self.inicio.elapsed().as_millis() as u64 },
             estado_final: serde_json::to_value(self.estado()).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
             motivo_terminacion: motivo,
-            decodificador: SeccionDecodificador { backend: "symphonia", nombre: origen.as_ref().and_then(|o| o.codec.clone()) },
+            decodificador: SeccionDecodificador { backend: origen.as_ref().map(|o| o.decodificador.clone()), nombre: origen.as_ref().and_then(|o| o.codec.clone()) },
             origen,
             pcm,
             conversiones_aplicadas: conversiones,
@@ -3750,6 +3750,22 @@ mod pruebas {
         assert!(s.necesita_la_cpu(), "APE");
     }
 
+    /// El panel de diagnóstico decía «Symphonia» con cualquier formato
+    #[test]
+    fn la_foto_dice_quien_decodifica_la_pista() {
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::RubatoFft);
+        let (nuestra, symphonia) = (crate::codecs::BIBLIOTECA, crate::decodificador::VERSION_SYMPHONIA);
+        let nuestra = nuestra.rsplit_once(' ').unwrap();
+        for (archivo, nombre, version) in [("cinco1.mp4", nuestra.0, Some(nuestra.1)), ("cinco1.dts", nuestra.0, Some(nuestra.1)), ("flac24.flac", "Symphonia", Some(symphonia)),
+            ("opus.opus", "libopus", None), ("ape16.ape", "ape-decoder", Some("0.3")), ("wavpack16.wv", "libwavpack", Some("5.6.0"))] {
+            s.con_datos(|d| d.origen = Some(crate::pruebas_formatos::abrir(archivo).info));
+            let f = s.foto();
+            assert_eq!((f["decodificador"]["nombre"].as_str(), f["decodificador"]["version"].as_str()), (Some(nombre), version), "{archivo}");
+        }
+        assert_eq!(nombre_y_version(Some("Decodificador de AAC de Android")), json!({"nombre": "Decodificador de AAC de Android", "version": null}));
+        assert_eq!(nombre_y_version(Some("Nepantla Codecs 0.1.0 + DSD → PCM de Nepantla Core (A ×8)")), json!({"nombre": "Nepantla Codecs", "version": "0.1.0"}));
+    }
+
     #[test]
     fn foto_e_informe_son_json() {
         let s = Sesion::nueva(Backend::AAudio, Remuestreador::RubatoFft);
@@ -3758,11 +3774,23 @@ mod pruebas {
         assert_eq!(f["estado"], "INACTIVO");
         assert!(f["origen"].is_null());
         assert_eq!(f["salida_desconectada"], false);
-        assert_eq!(f["decodificador"]["version"], crate::decodificador::VERSION_SYMPHONIA);
+        // Sin una pista abierta no se sabe
+        assert!(f["decodificador"]["nombre"].is_null() && f["decodificador"]["version"].is_null());
         let i = serde_json::to_value(s.informe()).unwrap();
         assert_eq!(i["estado_final"], "INACTIVO");
         assert_eq!(i["version_motor"], env!("CARGO_PKG_VERSION"));
     }
+}
+
+/// Quién decodifica la pista, de lo que dice `origen.decodificador`: «Nepantla Codecs 0.1.0», «libwavpack 5.6.0 + DSD → PCM…»,
+/// «ape-decoder 0.3 (Rust)». Lo que va después es el detalle. Sin número al final, la versión no se sabe
+fn nombre_y_version(quien: Option<&str>) -> serde_json::Value {
+    let corto = quien.map(|q| q.split(" (").next().unwrap_or(q)).map(|q| q.split(" + ").next().unwrap_or(q));
+    let (nombre, version) = match corto.and_then(|q| q.rsplit_once(' ')) {
+        Some((n, v)) if v.starts_with(|c: char| c.is_ascii_digit()) => (Some(n), Some(v)),
+        _ => (corto, None),
+    };
+    json!({"nombre": nombre, "version": version})
 }
 
 /// Prioridad baja para el hilo actual (nice 10 en Android; sin efecto en la PC)
