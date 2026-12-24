@@ -1999,7 +1999,7 @@ fn una_id3_delante_no_estorba_a_matroska_ni_a_mp4() {
             let (mut v, mut en) = (Vec::new(), None);
             decodificador::avanzar(&mut a, u64::MAX, ms, &Metricas::nuevas(), &AtomicBool::new(false), |e| match e {
                 Entrega::Audio(m, _) => v.extend_from_slice(m),
-                Entrega::Busqueda { ms } => en = Some(ms),
+                Entrega::Busqueda { ms, .. } => en = Some(ms),
                 _ => {}
             }, |_, _, _| {});
             (a.info.duracion_ms, en, v)
