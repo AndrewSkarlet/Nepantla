@@ -73,7 +73,7 @@ object MotorNepantla {
             false
         }
         // El perfil guardado del ecualizador (si Ajustes ya se cargó; si no, lo aplica Ajustes al cargarse)
-        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarTempo() }
+        if (disponible) { AjustesAudio.aplicarEcualizador(); AjustesAudio.aplicarCrossfade(); AjustesAudio.aplicarCrossfeed(); AjustesAudio.aplicarTempo() }
     }
 
     // Empieza una sesión. Devuelve null si arrancó, o el error en texto.
@@ -146,6 +146,9 @@ object MotorNepantla {
     // Crossfade de Ajustes (0.23.0): ms (0 = apagado) y si la curva es lineal. Vale para lo que suena y
     // para las sesiones que vengan
     fun crossfade(ms: Int, lineal: Boolean) { if (disponible) runCatching { nativeCrossfade(ms, lineal) } }
+
+    // Crossfeed para audífonos: 0 = apagado, 1 a 3. Lo que suena cambia cuando se acaba lo que ya estaba en el búfer (1 s o menos)
+    fun crossfeed(nivel: Int) { if (disponible) runCatching { nativeCrossfeed(nivel) } }
 
     // Velocidad (0.5 a 2) y tono (−12 a 12 semitonos). Lo que suena cambia ya, con rampa; a 1 y 0 vuelve
     // a salir tal cual (0.23.0)
@@ -343,6 +346,7 @@ object MotorNepantla {
     @Keep private external fun nativePrepararSiguiente(fd: Int, extension: String, ganancia: String, token: Long): String
     @Keep private external fun nativeCancelarSiguiente(): Boolean
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
+    @Keep private external fun nativeCrossfeed(nivel: Int)
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
     @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean)

@@ -11,6 +11,7 @@ pub mod analisis;
 pub mod contratos;
 pub mod decodificador;
 pub mod dsd;
+pub mod crossfeed;
 pub mod ecualizador;
 pub mod propios;
 pub mod sacd;
@@ -324,6 +325,7 @@ fn reproducir(
     let sesion = Sesion::nueva(Backend::AAudio, remuestreador);
     sesion.fijar_plan(plan);
     aplicar_crossfade(&sesion);
+    aplicar_crossfeed(&sesion);
     aplicar_tempo(&sesion);
     // 0.15.0 #3: reabre la canción que sonaba (otra configuración): entra con fundido
     if fundido_entrada {
@@ -371,6 +373,7 @@ fn publicar(sesion: Arc<Sesion>, hilo: JoinHandle<()>) {
         *a = Some(Actual { sesion: sesion.clone(), hilo: Some(hilo) });
     }
     aplicar_crossfade(&sesion);
+    aplicar_crossfeed(&sesion);
     aplicar_tempo(&sesion);
 }
 
@@ -516,6 +519,24 @@ fn aplicar_crossfade(s: &Sesion) {
 fn cambiar_crossfade(ms: u32, lineal: bool) {
     if let Ok(mut g) = CROSSFADE.lock() { *g = (ms, lineal); }
     if let Some(s) = sesion_actual() { aplicar_crossfade(&s); }
+}
+
+/// Crossfeed para audífonos: 0 = apagado, 1 suave, 2 medio, 3 fuerte. Si la salida son audífonos lo decide la app, que manda 0
+/// en las demás. Igual que el crossfade: lo toman la sesión que suena y las que vengan
+static CROSSFEED: Mutex<u32> = Mutex::new(0);
+
+fn aplicar_crossfeed(s: &Sesion) {
+    if let Ok(g) = CROSSFEED.lock() { s.crossfeed.store(*g, Relaxed); }
+}
+
+fn cambiar_crossfeed(nivel: u32) {
+    if let Ok(mut g) = CROSSFEED.lock() { *g = nivel; }
+    if let Some(s) = sesion_actual() { aplicar_crossfeed(&s); }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeCrossfeed(mut env: EnvUnowned, _yo: JObject, nivel: jint) {
+    nativa(&mut env, "nativeCrossfeed", || (), |_| cambiar_crossfeed(nivel.max(0) as u32))
 }
 
 /// Los segundos de crossfade de Ajustes en ms (0 = apagado; más de 12 000 se queda en 12 000) y si la
@@ -965,16 +986,20 @@ mod pruebas {
         let (vieja, nueva) = (sesion(), sesion());
         publicar(vieja.clone(), hilo());
         aplicar_crossfade(&nueva);
+        aplicar_crossfeed(&nueva);
         aplicar_tempo(&nueva);
         cambiar_crossfade(5_000, true);
+        cambiar_crossfeed(2);
         cambiar_tempo(tempo::Ajuste::valido(1.25, 2.0, false));
         publicar(nueva.clone(), hilo());
         for s in [&vieja, &nueva] {
             assert_eq!((s.crossfade_ms.load(Relaxed), s.crossfade_lineal.load(Relaxed)), (5_000, true));
+            assert_eq!(s.crossfeed.load(Relaxed), 2);
             let t = &s.foto()["tempo"];
             assert_eq!((t["velocidad"].as_f64(), t["tono"].as_f64(), t["mantener_tono"].as_bool()), (Some(1.25), Some(2.0), Some(false)));
         }
         cambiar_crossfade(0, false);
+        cambiar_crossfeed(0);
         *TEMPO.lock().unwrap() = None;
         *ACTUAL.lock().unwrap() = None;
     }

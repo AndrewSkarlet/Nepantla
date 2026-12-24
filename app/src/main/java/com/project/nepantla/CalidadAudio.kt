@@ -271,11 +271,28 @@ object AjustesAudio {
             ?.putBoolean(CLAVE_CROSSFADE_ALBUMES, respetaAlbumes)?.putBoolean(CLAVE_BITPERFECT_PRUEBA, bitPerfect)?.apply()
         aplicarCrossfade()
         alCambiarCrossfade?.invoke()
-        // BitPerfect también anula la velocidad y el tono
+        // BitPerfect también anula el crossfeed, la velocidad y el tono
+        aplicarCrossfeed()
         aplicarTempo()
     }
 
     fun aplicarCrossfade() = MotorNepantla.crossfade(crossfadeMs, crossfadeLineal)
+
+    // ----- Crossfeed para audífonos (0.32.0; Crossfeed.kt) -----
+    var crossfeed by mutableStateOf(NivelCrossfeed.APAGADO)
+        private set
+
+    fun cambiarCrossfeed(nivel: NivelCrossfeed) {
+        crossfeed = nivel
+        prefs?.edit()?.putString(CLAVE_CROSSFEED, nivel.name)?.apply()
+        aplicarCrossfeed()
+    }
+
+    // También cada vez que se detecta la salida (DetectorSalida.detectar): al pasar de los audífonos a la bocina se quita solo
+    fun aplicarCrossfeed(deteccion: DetectorSalida.Deteccion? = PropiedadesAudio.enCache("deteccion")) {
+        val clave = Audifonos.salidaActual(deteccion)?.first
+        MotorNepantla.crossfeed(crossfeedVigente(crossfeed, clave, Audifonos.marca(clave), bitPerfectPrueba).ordinal)
+    }
 
     // ----- Velocidad y tono (0.23.0): la hoja del reproductor (HojaVelocidadTono) -----
     var tempoPedido by mutableStateOf(AjusteTempo())
@@ -507,6 +524,8 @@ object AjustesAudio {
         ahorro = p.getBoolean(CLAVE_AHORRO, false)
         // Los dos interruptores temporales de DSD (0.20.0) los reemplaza «Ahorro»
         p.edit().remove("dsd_ligero").remove("dsd_f32").apply()
+        Audifonos.iniciar(context)
+        crossfeed = NivelCrossfeed.desdeClave(p.getString(CLAVE_CROSSFEED, null))
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
@@ -516,11 +535,13 @@ object AjustesAudio {
         tempoPedido = AjusteTempo(p.getFloat(CLAVE_VELOCIDAD, 1f), p.getFloat(CLAVE_SEMITONOS, 0f), p.getBoolean(CLAVE_MANTENER_TONO, true)).acotado()
         aplicarEcualizador()
         aplicarCrossfade()
+        aplicarCrossfeed()
         aplicarTempo()
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
     const val CLAVE_AHORRO = "ahorro_modesto"
+    const val CLAVE_CROSSFEED = "crossfeed"
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"

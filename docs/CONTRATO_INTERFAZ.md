@@ -1586,6 +1586,13 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
   que una APK anterior lo abre. Uno ya guardado con 12 no: la APK anterior lo omite.
 - Core rechaza cualquier otra cantidad (`BANDAS_NO_ADMITIDAS`).
 
+## Crossfeed para audífonos (0.32.0)
+
+- `AjustesAudio.crossfeed` y `cambiarCrossfeed(nivel)` (`NivelCrossfeed`: `APAGADO`, `SUAVE`, `MEDIO`, `FUERTE`); clave `crossfeed`, apagado de fábrica.
+- Solo se manda a Core si la salida son audífonos (`crossfeedVigente`) y sin la regla de BitPerfect. Se revisa cada vez que se detecta la salida.
+- `Audifonos.fijar(clave, si)` marca una salida; `esAudifonos(clave, marca)` dice qué cuenta. Las marcas no entran en la copia de seguridad.
+- Un cambio se oye cuando termina lo que ya estaba en el búfer: 1 s o menos.
+
 # Interfaz 1.3.0
 
 ## Nepantla Red en la interfaz

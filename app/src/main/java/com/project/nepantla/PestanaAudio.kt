@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
@@ -96,6 +97,7 @@ fun AjustesAudioPestana() {
         SalidaDelMotor()
     }
     if (!avanzado) { CambioDeCancion(conDetalles = !simple); VolumenParejo(simple) }
+    Crossfeed(salida.nombre)
     if (!simple) CadenaReal(salida)
     AjustesSalidas()
     if (!simple) BotonReiniciar(if (avanzado) "Restaurar todo a automático" else "Restablecer a automático") { AjustesAudio.reiniciarSalida() }
@@ -346,6 +348,38 @@ private fun VolumenParejo(simple: Boolean) {
         }, fondoSinElegir = colorSobreTarjeta())
     } else TarjetaFuncion("Volumen parejo", "ReplayGain. No modifica tus archivos.") {
         GrupoConectado(listOf("Por álbum", "Por canción", "Apagado"), modo.ordinal, { AjustesAudio.cambiarModoRg(ModoRg.entries[it]) }, fondoSinElegir = colorSobreTarjeta())
+    }
+}
+
+// Para audífonos: se elige aquí, y solo se aplica si la salida lo es
+@Composable
+private fun Crossfeed(salida: String?) {
+    val nivel = AjustesAudio.crossfeed
+    // `salida` cambia al conectar otra; `version`, al marcarla
+    val (clave, nombre) = remember(salida, Audifonos.version) { Audifonos.salidaActual() } ?: (null to null)
+    val marca = Audifonos.marca(clave)
+    TarjetaFuncion(
+        "Crossfeed para audífonos",
+        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfectPrueba)).joinToString("\n")
+    ) {
+        GrupoConectado(
+            NivelCrossfeed.entries.map { it.titulo }, nivel.ordinal, { AjustesAudio.cambiarCrossfeed(NivelCrossfeed.entries[it]) }, fondoSinElegir = colorSobreTarjeta()
+        )
+        if (clave != null) SonAudifonos(clave, nombre ?: "Esta salida")
+    }
+}
+
+// También en Perfil › Mis dispositivos
+@Composable
+internal fun SonAudifonos(clave: String, titulo: String) {
+    val si = remember(clave, Audifonos.version) { esAudifonos(clave, Audifonos.marca(clave)) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(titulo, style = MaterialTheme.typography.bodyLarge)
+            Text(if (si) "Son audífonos: el crossfeed se puede aplicar" else "No son audífonos: sin crossfeed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Interruptor(si, { Audifonos.fijar(clave, it) }, Modifier.semantics { contentDescription = "$titulo: son audífonos" })
     }
 }
 

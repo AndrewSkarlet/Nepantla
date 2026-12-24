@@ -301,10 +301,13 @@ private fun MisDispositivos() {
                     )
                 }
                 AnimatedVisibility(abierto == d.clave) {
-                    Text(
-                        listOfNotNull(d.formato?.let { "Trabaja a $it." }, "$PROXIMAMENTE: un ecualizador para cada dispositivo.").joinToString("\n"),
-                        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 56.dp, top = 8.dp, bottom = 4.dp)
-                    )
+                    Column(Modifier.padding(start = 56.dp, top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            listOfNotNull(d.formato?.let { "Trabaja a $it." }, "$PROXIMAMENTE: un ecualizador para cada dispositivo.").joinToString("\n"),
+                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        SonAudifonos(d.clave, "Audífonos")
+                    }
                 }
             }
         }

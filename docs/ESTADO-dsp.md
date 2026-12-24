@@ -7,7 +7,7 @@ Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 | 0 | Medidor de consumo, en Nepantla Depuración | Hecho. Andrew lo prueba en el teléfono |
 | 1 | 64 bits de punta a punta, una sola conversión al entregar y «Ahorro» (0.32.0) | Hecho. **Sin probar en un teléfono** |
 | 2 | EQ gráfico de 12 bandas, y los perfiles de 10 convertidos | Hecho. **Sin probar en un teléfono** |
-| 3 | Crossfeed para audífonos | Falta |
+| 3 | Crossfeed para audífonos: suave, medio y fuerte | Hecho. **Sin probar en un teléfono** |
 | 4 | Noise shaping a 16 bits y dither TPDF a 24 | Falta |
 
 Después, en otra rama y con esta ya en `main`: `motor/usb-exclusivo`. AudioTrack, DoP y UPnP/DLNA van al final, cada uno con su plan.
@@ -38,6 +38,13 @@ Medido en una PC x86 el 24 dic 2026. **En un teléfono no se ha medido**, y ahí
 
 Medido en la misma PC (`cargo test --release --lib costo_de_entregar -- --ignored --nocapture`): 0.4 a 1.3 µs por callback de 2 ms. Antes esa cuenta
 se hacía en el hilo de decodificación. El búfer ocupa el doble de memoria: 1.5 MB a 48 kHz.
+
+## Crossfeed
+
+- Código nuestro (`motor/src/crossfeed.rs`), con la idea de Bauer que también usa bs2b. No se copió nada.
+- Pasa los graves (paso bajo de primer orden en 700 Hz) de un canal al otro: 9.5 dB más bajos en suave, 6 en medio y 4.5 en fuerte.
+- Lo que es igual en los dos canales no cambia ni un bit. Con él encendido la pista no es bit-perfect: lleva limitador y, a 16 bits, dither.
+- Va por salida: cable y USB cuentan como audífonos. Lo demás se marca en Audio y salida, o en Perfil › Mis dispositivos.
 
 ## Pendientes
 

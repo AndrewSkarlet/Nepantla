@@ -67,7 +67,7 @@ internal fun AjustesMotor() {
         fila("bitperfect_prueba") {
             FilaInterruptor(
                 "Regla de BitPerfect (prueba)",
-                "Anula el crossfade (solo gapless), la velocidad y el tono. No cambia nada más de la salida",
+                "Anula el crossfade (solo gapless), el crossfeed, la velocidad y el tono. No cambia nada más de la salida",
                 AjustesAudio.bitPerfectPrueba, icono = R.drawable.ic_check
             ) { AjustesAudio.cambiarCrossfade(bitPerfect = it) }
         }

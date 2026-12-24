@@ -20,6 +20,7 @@ use crate::remuestreo::{CalidadSoxr, FaseSoxr, Remuestreador};
 use crate::salida::{llenar, Backend, Compartido, FlujoActivo, Peticion};
 use crate::sesion::{correr_cadena, Fuente, Sesion};
 
+mod crossfeed;
 mod cruce;
 mod tempo;
 mod virtuales;
