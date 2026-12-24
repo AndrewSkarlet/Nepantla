@@ -38,7 +38,7 @@ import kotlinx.coroutines.runBlocking
 // La cola nunca se detiene por acumular errores: solo si TODAS las que quedan fallaron.
 // Si el dispositivo de salida desaparece (USB, audífonos, Bluetooth), el flujo de
 // AAudio muere: el reproductor abre una sesión nueva en la misma posición.
-class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Looper.getMainLooper()) {
+class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Looper.getMainLooper()), ReproductorConFila {
 
     // Duración inicial: la de los metadatos (MediaStore), para mostrar la posición antes de que
     // suene (cola restaurada, 0.14.0 #4). El motor la corrige en cuanto la lee.
@@ -47,6 +47,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // `parecida`: lo agregó ∞
     private class Elemento(var item: MediaItem, val lote: Int = 0, val parecida: Boolean = false, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
+        // Nepantla Red #6: la copia que se abrió de verdad, y si la del otro teléfono ya falló una vez
+        var usada: android.net.Uri? = null
+        var soloLaDeAqui = false
     }
 
     // ----- Gapless: tokens de pista -----
@@ -83,12 +86,12 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var preparado = false
     private var terminado = false
     // El modo de repetición (1.2.0 #6). `repeticion`: cómo se avanza por la fila, en constantes de Media3
-    internal var modo = ModoRepeticion.HASTA_EL_FINAL
+    override var modo = ModoRepeticion.HASTA_EL_FINAL
         private set
     // ∞: al acabarse la fila, seguir con canciones parecidas (0.30.0 #2)
-    internal var infinita = false
+    override var infinita = false
         private set
-    internal var alCambiarModo: (() -> Unit)? = null
+    internal val alCambiarModo = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val origenDeLaFila: OrigenFila get() = lista.lastOrNull()?.item?.origenFila ?: OrigenFila.ALBUM
     private val repeticion: Int get() = repeticionDeLaFila(modo, origenDeLaFila, agotada = lista.lastOrNull()?.let { it === sinContinuacion } == true)
     // Continua, Bucle y ∞: la última de la fila para la que ya se pidió con qué seguir, y la última que se quedó sin nada
@@ -102,7 +105,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private val aleatorio: Boolean get() = mezcla.activa
     // Las siguientes que no se mueven (0.30.0 #1)
     private val candado = CandadoFila<Elemento>()
-    internal val bloqueadas: Int get() = candado.fijas(lista, indice)
+    override val bloqueadas: Int get() = candado.fijas(lista, indice)
     private var posicionMs = 0L
     // Último estado del pipeline del motor para la sesión propia (null = sin sesión). Lo usa
     // getState() para decidir BUFFERING (0.15.0 #1); se pone en alArrancar y en cada sondeo.
@@ -501,6 +504,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     companion object {
         // El reproductor vivo (el del servicio), para renombrar playlists en la cola y la fila
         // temporal del EQ en Ajustes. Solo hilo principal.
+        private val POR_BLUETOOTH = setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)
         @Volatile internal var activo: java.lang.ref.WeakReference<ReproductorNepantla>? = null
         private const val SALTO_FALLIDO = "SALTO_CON_CROSSFADE_FALLIDO"
     }
@@ -655,13 +659,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // ----- Modos de repetición (1.2.0 #6) -----
 
-    internal fun fijarModo(nuevo: ModoRepeticion) {
+    override fun fijarModo(nuevo: ModoRepeticion) {
         if (liberado || nuevo == modo) return
         modo = nuevo
         alCambiarComoSigue("MODO_REPETICION", "Repetición: ${nuevo.titulo}")
     }
 
-    internal fun fijarInfinita(si: Boolean) {
+    override fun fijarInfinita(si: Boolean) {
         if (liberado || si == infinita) return
         infinita = si
         alCambiarComoSigue("FILA_INFINITA", "Seguir con canciones parecidas: ${if (si) "sí" else "no"}")
@@ -673,15 +677,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, codigo, texto, OrigenDiag.USUARIO)
         invalidateState()
         alCambiarCola()
-        alCambiarModo?.invoke()
+        alCambiarModo.forEach { it() }
     }
 
     // Bloquea las siguientes, o las suelta
-    internal fun alternarCandado() {
+    override fun alternarCandado() {
         if (liberado) return
         if (bloqueadas > 0) candado.abrir() else candado.cerrar(lista, indice)
         DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, "CANDADO", "Siguientes bloqueadas: $bloqueadas", OrigenDiag.USUARIO)
-        alCambiarModo?.invoke()
+        alCambiarModo.forEach { it() }
     }
 
     private fun olvidarContinuacion() {
@@ -698,6 +702,21 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         mezcla.alQuitar(sobran)
         lista.removeAll(sobran.toSet())
         fallidas.removeAll(sobran.toSet())
+    }
+
+    // Las de un teléfono que se fue (Nepantla Red). La que suena se queda: puede estar ya descargada
+    internal fun quitarDeLaFila(insistir: Boolean = true, cuales: (MediaItem) -> Boolean) {
+        val actual = lista.getOrNull(indice) ?: return
+        // Cuando deje de sonar, también se va (si no volvió antes)
+        if (insistir && cuales(actual.item) && lista.size > 1) principal.postDelayed({ if (!liberado) quitarDeLaFila(cuales = cuales) }, 5_000)
+        val sobran = lista.filterIndexedTo(HashSet()) { i, e -> i != indice && cuales(e.item) }
+        if (sobran.isEmpty()) return
+        mezcla.alQuitar(sobran.toList())
+        lista.removeAll(sobran)
+        fallidas.removeAll(sobran)
+        indice = lista.indexOf(actual).coerceAtLeast(0)
+        invalidateState()
+        alCambiarCola()
     }
 
     // Continua, Bucle y ∞, con la última de la fila sonando: el siguiente álbum (o la siguiente canción, o las parecidas)
@@ -778,7 +797,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
         }
         if (esperado == null) return
-        val uri = esperado.item.localConfiguration?.uri ?: return
+        val uri = uriPara(esperado) ?: return
         val token = nuevoToken(esperado)
         siguientePedido = token to esperado
         tokenSiguienteVigente = token
@@ -832,13 +851,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (ms == 0 || !esOrdenDeSalto(seekCommand) || !playWhenReady || !preparado || arrancando || terminado || sesionPropia < 0) return false
         if (estadoMotor != "REPRODUCIENDO" && saltoPendiente == 0L) return false
         val el = lista.getOrNull(destino) ?: return false
-        val uri = el.item.localConfiguration?.uri ?: return false
+        if (el.item.localConfiguration?.uri == null) return false
         haciaAtras = esOrdenAnterior(seekCommand)
         indice = destino
         posicionMs = 0
         sincronizador.olvidar()
         // Si es la que ya se preparaba, no se abre otra vez
         val pedida = siguientePedido?.takeIf { it.second === el && saltoPendiente == 0L }?.first
+        val uri = el.usada?.takeIf { pedida != null } ?: uriPara(el) ?: return false
         val token = pedida ?: nuevoToken(el)
         siguientePedido = token to el
         tokenSiguienteVigente = token
@@ -922,7 +942,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                     decidirTrasError(el, causa, fase, err.optString("mensaje"), enPreparacion = true)
                 }
                 // Terminó antes de tiempo: lo legible ya sonó y la cadena sigue sola
-                "DECODIFICACION" -> {
+                "DECODIFICACION" -> if (causa == CausasError.ERROR_LECTURA && porLaRed(el) && el === lista.getOrNull(indice) && token == tokenActual &&
+                    (intentos[el] ?: 0) < PoliticaErrores.INTENTOS_POR_LA_RED) {
+                    // Se cortó el Wi-Fi a la mitad: se abre otra vez donde iba, en lugar de pasar a la siguiente
+                    decidirTrasError(el, causa, fase, err.optString("mensaje"), enPreparacion = false)
+                } else {
                     if (!CausasError.sonoLoLegible(causa)) fallidas += el
                     DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.INFO, "CONTINUACION_COLA",
                         if (causa == CausasError.ARCHIVO_INCOMPLETO) "La pista está incompleta: sonó lo que había y la cola sigue"
@@ -948,6 +972,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             motor = MotoresDiag.NEPANTLA, sesion = sesionPropia, pista = el.item.mediaId)
     }
 
+    private fun porLaRed(el: Elemento) = com.project.nepantla.red.esUriRemota(el.usada ?: el.item.localConfiguration?.uri)
+
+    internal val uriQueSuena: android.net.Uri? get() = lista.getOrNull(indice)?.usada
+
+    // Qué archivo abrir: el de la fila, u otra copia de la misma canción en otro teléfono (Nepantla Red #6)
+    private fun uriPara(el: Elemento): android.net.Uri? {
+        val suya = el.item.localConfiguration?.uri ?: return null
+        val otra = if (el.soloLaDeAqui || el.item.tramoCue != null) null else el.item.mediaId.toLongOrNull()?.let { id ->
+            Telefonos.red?.biblioteca?.elegir(id, bluetooth = dispositivoEnCache().second in POR_BLUETOOTH)
+        }
+        return (otra ?: suya).also { el.usada = it }
+    }
+
     // Aplica la política: reintentar, saltar o reabrir la salida
     private fun decidirTrasError(el: Elemento, causa: String, fase: String, mensaje: String, enPreparacion: Boolean) {
         // Bloque 6: un formato que Core no decodifica ya no se salta en silencio
@@ -957,8 +994,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             DiagnosticoReproduccion.registrar("ERROR_PISTA", NivelDiag.ADVERTENCIA, "FORMATO_NO_COMPATIBLE", texto, OrigenDiag.MOTOR,
                 org.json.JSONObject().put("mensaje", mensaje).put("fase", fase), pista = el.item.mediaId)
         }
+        // La copia mejor del otro teléfono no llegó: suena la de aquí
+        if (porLaRed(el) && !com.project.nepantla.red.esUriRemota(el.item.localConfiguration?.uri)) {
+            el.soloLaDeAqui = true
+            DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "COPIA_DE_AQUI", "La copia del otro teléfono no llegó: se usa la de aquí", OrigenDiag.AUTOMATICO, pista = el.item.mediaId)
+            if (enPreparacion) principal.post { revisarSiguiente() } else { indice = lista.indexOf(el).coerceAtLeast(0); arrancar(posicionMs) }
+            return
+        }
         val previos = intentos[el] ?: 0
-        val accion = PoliticaErrores.decidir(causa, previos)
+        val accion = PoliticaErrores.decidir(causa, previos, porLaRed(el))
         val datos = org.json.JSONObject().apply {
             put("causa", causa); put("fase", fase); put("intentos_previos", previos); put("mensaje", mensaje)
         }
@@ -976,6 +1020,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
             AccionRecuperacion.SALTO_DE_PISTA -> {
                 fallidas += el
+                if (porLaRed(el)) avisar("«${el.item.mediaMetadata.title}» no llegó del otro teléfono (${Telefonos.red?.biblioteca?.ultimoFallo ?: mensaje})")
                 DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "SALTO_AUTOMATICO_POR_ERROR",
                     "Se salta «${el.item.mediaMetadata.title}» ($causa)", OrigenDiag.AUTOMATICO, datos = datos, pista = el.item.mediaId)
                 if (enPreparacion) {
@@ -1106,6 +1151,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val buscando = sincronizador.pendiente || saltoPendiente != 0L
         saltoPendiente = 0
         val orden = ordenMotor.incrementAndGet()
+        com.project.nepantla.red.BibliotecaRemota.turnoDeAbrir.incrementAndGet()
         arrancando = true
         sesionPropia = -1
         estadoMotor = null
@@ -1221,7 +1267,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // en cadena por toda la cola; el reproductor sigue siendo un Player válido, en pausa
         if (!MotorNepantla.disponible) { sinMotor(); return }
         val el = lista.getOrNull(indice) ?: return
-        val uri = el.item.localConfiguration?.uri ?: return
+        val uri = uriPara(el) ?: return
         terminado = false
         siguientePedido = null
         tokenSiguienteVigente = 0

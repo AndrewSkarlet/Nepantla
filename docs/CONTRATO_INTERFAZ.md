@@ -1472,14 +1472,22 @@ Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El 
 `Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
 mide cuánto tarda cada callback: se muestra cuántos frames pide.
 
-## Conectar teléfonos (la función aún no existe)
+## Conectar teléfonos
 
-La interfaz está completa y solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). Hoy `Telefonos.conexion` es `SinConexion`: no abre red ni
-Bluetooth, no pide permisos y todo avisa «Próximamente». Para conectarla se escribe otra `ConexionTelefonos` con `estado.disponible = true`.
+La interfaz solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). `Telefonos.conexion` es `ConexionRed` (Nepantla Red): solo por la red local, con
+seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada bloque, está en `ESTADO-red.md`.
 
+- **Interruptores**: están encendidos mientras hay código (`codigoParaCompartir`, `codigoParaControlar`). El código cambia tras cada intento.
+- **`cercanos`**: su `id` vale solo para `escucharDe` y `controlar`. El de `emparejados`, `invitados`, `biblioteca` y `controlando` es el del teléfono.
+- **`mirar(si)`**: la pantalla lo llama al verse y al dejar de verse; mientras, se buscan teléfonos.
 - **Código**: 6 dígitos (`limpiarCodigo`, `codigoCompleto`). La pantalla solo entrega códigos completos y nunca inventa uno.
 - **`origenes`** (id de canción → teléfono): de ahí salen la etiqueta «De \<teléfono\>» y el filtro «Origen». La biblioteca compartida se mezcla con la
   local. Al desconectarse, la conexión quita esas canciones de `origenes` y de la biblioteca.
+- **Mientras se controla**, la sesión de Media3 usa `ReproductorRemoto`: el `MediaController` de siempre muestra y maneja la fila del otro. Lo que Media3
+  no conoce (modos, candado, ∞) se pide a `ReproductorEnUso.actual`, no a `ReproductorNepantla.activo`. Las canciones que solo están en el otro
+  teléfono están en `DatosBiblioteca.porId`, y no en las listas.
+- **Las canciones de otro teléfono** son `Cancion` normales, con id negativo (siempre el mismo), en todas las listas de `DatosBiblioteca`;
+  `DatosBiblioteca.remotas` dice cuáles son. `RepositorioBiblioteca.propia` es lo de este teléfono, sin mezclar.
 - **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
   suena allá sigue aquí, en la misma posición.
 

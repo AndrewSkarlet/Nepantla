@@ -1,0 +1,224 @@
+# Estado de Nepantla Red (biblioteca compartida y control remoto)
+
+Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
+
+| # | Bloque | Lógica | Interfaz |
+|---|---|---|---|
+| 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
+| 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
+| 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
+| 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos, paso entre pistas y 40 s sin Wi-Fi a media canción sin que se note | Conectada: suenan como las demás. La caché: falta |
+| 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | **Falta**: no hay botón de enviar |
+| 6 | Repetidas | Lista. **Probada por adb** en los dos (24 dic 2026): 234 repetidas entre 484 y 3461 canciones; «Preferir la mejor» con un DSD, y al cortar el Wi-Fi sigue la de aquí. Sin probar: por Bluetooth, que pide tres teléfonos | Conectada: salen una vez y suena la de aquí. «Disponible en…» y el ajuste: faltan |
+| 7 | Temporales en modo control | Lista. **Probada por adb** (24 dic 2026): el Motorola controla al LG sin compartir la biblioteca; suena, se conserva con su letra y se borra al terminar | Conectada: suenan. «Conservar»: falta |
+
+## Decisiones de Andrew (23 dic 2026)
+
+- Solo por la red local, con seis dígitos o QR. Sin Bluetooth: se quitó de la pantalla.
+- TLS 1.3, con la llave de cada teléfono en Android Keystore y fijada al emparejar. Intentos limitados. Todo lo recibido se valida,
+  aunque venga de un emparejado.
+- Emparejar la biblioteca comparte en los dos sentidos. Opción «Solo compartir».
+- Repetidas: suena siempre la local. La más ligera se elige solo entre copias remotas; si no hay ligera, la que exista, avisando
+  que puede tardar.
+- Caché interna amplia y configurable, con opción de vaciarla. Exponer el estado y el avance del envío, para mostrar ahí la mascota.
+- Se envía `cover.mp4` o `canvas.mp4`, el que exista.
+- Bouncy Castle (MIT) y ZXing (Apache 2.0), con su crédito en Acerca de.
+
+## Qué debes conectar
+
+Todo está en `Telefonos.conexion` (`ConectarTelefonos.kt`): datos en `estado`, órdenes en `ConexionTelefonos`.
+
+### 1 · Conexión
+
+- [ ] **Escribir la IP** si el teléfono no aparece: `escucharEn(direccion, codigo)` y `controlarEn(direccion, codigo)`. Devuelven
+      `false` si está mal escrita. Mostrar en el otro teléfono `estado.direccion`.
+- [ ] **Mostrar el QR**: `estado.qrParaCompartir` y `estado.qrParaControlar` son su texto; `CuadrosQr.de(texto)` da los cuadros para
+      dibujarlo. Va siempre oscuro sobre blanco, también en modo noche. Cambia junto con los seis dígitos.
+- [ ] **Leer el QR**: es un enlace `nepantla://`, que algunas cámaras abren y otras solo muestran como texto. Para no depender de
+      eso, conviene un lector propio, que pide permiso de cámara: lo leído va a `recibirEnlace(texto)`.
+- [ ] **Preguntar antes de aceptar un QR**: con `estado.enlacePendiente`, mostrar «¿Conectar con <nombre>?» y llamar a
+      `responderEnlace(true o false)`. Sin esto, abrir un QR no hace nada: cualquier página web podría abrir uno.
+- [ ] **Olvidar**: `estado.emparejados` y `olvidar(telefono)`. `estado.conectados` dice cuáles están ahora.
+- [ ] **«Solo compartir»**: `estado.soloCompartir` y `fijarSoloCompartir(si)`.
+- [ ] **Interruptor de todo**: `estado.encendida` y `encender(si)`. Recuerda el papel de cada teléfono.
+- [ ] Opcional: `estado.emparejando` (esperando al otro) y `estado.esperaSegundos` (tras muchos códigos malos). Hoy el resultado sale
+      en un aviso corto.
+
+### 2 · Control remoto
+
+No hay que conectar nada para usarlo: mientras se controla, el reproductor, la fila, el mini reproductor y la notificación son los del
+otro teléfono. Queda, si quieres:
+
+- [ ] **Volver a controlar (o a escuchar) sin código**, desde la lista de emparejados: `volverAControlar(telefono)` y
+      `volverAEscuchar(telefono)`. `estado.puedoControlar` y `estado.puedoEscuchar` dicen con cuáles se puede.
+- [ ] **Volumen del otro teléfono** en la pantalla: `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`. Las teclas de volumen ya lo mueven.
+
+### 3 · Biblioteca
+
+Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <teléfono>» y el filtro ya funcionan. Queda, si quieres:
+
+- [ ] **Avance de la primera copia**: `estado.copiando`, de 0 a 1; `null` = al día. Buen lugar para la mascota.
+- [ ] **Menú de una canción de otro teléfono** (está en `estado.origenes`): ocultar «Eliminar», «Compartir» y «Editar etiquetas», que son del
+      archivo. «Eliminar» no borra nada, pero avisa que es de una carpeta elegida, y no es verdad.
+
+### 4 · Escuchar por la red y caché
+
+- [ ] **Caché de canciones**: `estado.cacheUsada` y `estado.cacheMaxima` (bytes; se miden al ver la pantalla), `fijarCache(bytes)` y `vaciarCache()`.
+      De fábrica, 2 GB. Sugerencia: 0 (solo lo que suena), 1, 2, 5, 10 y 20 GB. Nunca deja el teléfono con menos de 500 MB.
+
+### 5 · Enviar
+
+- [ ] **Enviar** (menú de una canción, de un álbum y de la selección): `enviar(telefono, canciones, albumCompleto)`. A quién: `estado.emparejados` que estén
+      en `estado.conectados`. Con `albumCompleto` van todas las imágenes y los `.cue`; sin él, la letra, la portada y el video de cada canción.
+- [ ] **Guardar en este teléfono** (las que están en `estado.origenes`): `guardarAqui(canciones, albumCompleto)`.
+- [ ] **Cómo va**, con la mascota: `estado.envios`, lo último primero. Cada `Envio` trae `titulo`, `telefono`, `recibo` (llega o sale), `estado`, `avance` (0 a 1),
+      `hechos` de `total` archivos, `bytes` de `bytesTotal` y `motivo` si falló. `ESPERANDO`: el otro se fue y sigue solo cuando vuelva. `LISTO` con `motivo` `YA_ESTABA`: el otro
+      ya tenía esos archivos, en cualquier carpeta. `cancelarEnvio(envio)` y
+      `limpiarEnvios()`.
+
+### 6 · Repetidas
+
+- [ ] **«Disponible en FLAC 24/96»**: `estado.disponibles[cancion.id]`, de una canción de aquí que en el otro teléfono está mejor. El texto es
+      `textoDisponible(d)`; `d.telefono` dice en cuál, y `d.cancion` es esa copia, por si se quiere `guardarAqui(listOf(d.cancion))`.
+- [ ] **Ajuste «Preferir siempre la mejor disponible»**: `estado.preferirMejor` y `fijarPreferirMejor(si)`. Apagado de fábrica.
+
+### 7 · Temporales
+
+- [ ] **«Conservar»**: en una canción que esté en `estado.temporales` (en el teléfono que suena) o en `estado.prestadas` (en el que controla):
+      `conservar(canciones)`. Se guarda en el que suena, con su letra y su portada, y se ve en `estado.envios` como cualquier envío.
+- [ ] Opcional: marcar esas canciones en la fila como «Temporal».
+
+Mientras tanto se puede probar por adb, solo con la APK de depuración:
+`adb shell am broadcast -n com.project.nepantla/.PruebasRed --es hacer enviar --es titulo "…"` (o `guardar`, `cancelar`, `estado`; con `--ez album true`, el
+álbum). Contesta en `adb logcat -s NepantlaPrueba`.
+
+## Cómo probar
+
+Los dos teléfonos en el mismo Wi-Fi común (o uno en el AP del otro), con esta misma APK.
+
+### 1 · Conexión
+
+1. En los dos: Ajustes › Conectar teléfonos. Android 17 pide permiso de dispositivos cercanos.
+2. En A, encender «Compartir mi música». Sale un código y una notificación.
+3. En B, A aparece en la lista. Tocar «Conectar» y escribir el código. En los dos debe decir que están conectados.
+4. Código malo: avisa, y A muestra otro. Al quinto, hay que esperar un minuto.
+5. Apagar el Wi-Fi de B y encenderlo: vuelve solo, en unos segundos.
+6. Cerrar la app en B y abrirla: vuelve sin código.
+7. Pantallas apagadas 10 minutos: al volver, siguen conectados.
+8. Apagar todo en los dos: desaparece la notificación.
+9. Si hay una VPN, repetir el 3 con ella encendida.
+
+### 2 · Control remoto
+
+A es el que suena; B, el control.
+
+1. En A: Conectar teléfonos › Control remoto › «Dejar que me controlen». En B: «Conectar» y el código.
+2. B muestra «Controlando A» y lo que tenga A en la fila. Lo que sonaba en B se pausa.
+3. Desde B: play, pausa, siguiente, anterior, mover la barra, y las teclas de volumen. Suena en A.
+4. Desde B: abrir «A continuación», arrastrar, quitar, tocar otra; mixta, repetición, candado e ∞. A debe quedar igual.
+5. Cambiar algo en A: B lo muestra.
+6. En B, tocar una canción de su biblioteca que A también tenga: suena en A. Una que A no tenga: avisa y no cambia nada.
+7. **A con la pantalla apagada y en pausa unos minutos**: play desde B. Es lo que Android 17 vigila más.
+8. Apagar el Wi-Fi de B menos de 8 s: sigue igual. Más: vuelve el reproductor de B, en pausa; al volver el Wi-Fi, controla otra vez.
+9. «Enviar a este teléfono» en B: sigue en B, en la misma posición, y A se pausa. Solo si B tiene esa canción.
+10. «Salir»: B vuelve a lo suyo.
+
+### 3 · Biblioteca
+
+1. En A, «Compartir mi música»; en B, conectar con el código. Desde ahí los dos ven las canciones de los dos.
+2. En Biblioteca aparecen mezcladas, con «De <teléfono>». Los filtros «Solo este teléfono» y «Solo compartidas». Buscar una de A desde B.
+3. Las carátulas llegan al ir bajando; la segunda vez, al momento.
+4. En A, copiar una canción nueva y borrar otra: en B cambian en unos segundos, sin copiar todo.
+5. Apagar el Wi-Fi de B más de 5 s: las de A desaparecen de las listas, las playlists y la fila, sin nada en gris. Al volver, están
+   enseguida.
+6. Marcar como favorita una de A: al irse A desaparece de Favoritas, y al volver está ahí.
+7. «Desconectar» en B: se van las de A; A sigue viendo las de B.
+8. Medir cuánto tarda la primera copia, y con cuántas canciones.
+
+### 4 · Escuchar por la red
+
+1. En B, tocar una canción de A: MP3, FLAC y, si hay, DSD o APE. ¿Cuánto tarda en empezar?
+2. Mover la barra a la mitad y casi al final nada más empezar.
+3. Un álbum de A sin cortes entre pistas, y con crossfade.
+4. Mezclar toda la biblioteca: pasa de unas a otras sin notarlo.
+5. Apagar el Wi-Fi a media canción: sigue hasta donde haya llegado, que suele ser hasta el final. Prenderlo antes de unos 20 s: retoma.
+6. Tocar otra vez la misma: empieza al momento, sin pedirla.
+7. Con la pantalla de B apagada, un álbum entero.
+8. Con el control remoto: desde B, tocar en A una canción que solo tiene B. Suena en A, por la red.
+
+**Con el AP de uno de los dos** (sin router): encender el AP en A y conectar B a él. Después, lo mismo desde el paso 1, y también al
+revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código» en B llama a A directamente.
+
+Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléfono) o «contestó, pero la conexión se cortó (motivo)».
+
+### 6 · Repetidas
+
+1. Un álbum que esté en los dos: sale una vez, y suena el de este teléfono (con el Wi-Fi apagado, igual).
+2. Un álbum con unas canciones aquí y otras allá: sale completo, en uno solo.
+3. Con «Preferir la mejor», una canción que aquí es MP3 y allá FLAC: suena la del otro. Los dos tienen que haber estado un rato cargando y conectados.
+4. Con tres teléfonos y audífonos Bluetooth: entre dos copias remotas, suena la más ligera.
+
+### 7 · Temporales
+
+A suena y B controla, **sin** compartir la biblioteca.
+
+1. En B, tocar una canción que A no tenga: suena en A, con su portada.
+2. Un álbum entero de B: suena seguido en A.
+3. En B, «Salir»: A termina la que suena y las demás se van de su fila. En Ajustes de Android, el espacio de Nepantla en A vuelve a ser el de antes.
+4. Con «Conservar» (o `--es hacer conservar`): la canción aparece en la biblioteca de A.
+
+## Fallos encontrados probando
+
+- **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
+  de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
+
+## Pendientes
+
+Anotados por Andrew el 24 dic 2026.
+
+### Por probar
+
+- [ ] **Consumo de batería**: con otro teléfono conectado, en reposo y sonando por la red, con la pantalla apagada.
+- [ ] **Red mesh (Deco)**: los dos teléfonos en nodos distintos, y pasar de un nodo a otro mientras suena.
+- [ ] **Copia ligera por Bluetooth**: entre dos copias remotas, la más ligera. Pide tres teléfonos y unos audífonos.
+
+### Por hacer (sin empezar)
+
+- [ ] **Opción «Preguntar antes de recibir» archivos.** Hoy, si los dos comparten su música, lo que envía el otro se recibe sin preguntar.
+- [ ] **No pedir código al volver a conectar un teléfono ya emparejado.** Hoy la pantalla lo pide, aunque la conexión ya reconoce la llave. La
+      lógica existe: `volverAEscuchar(telefono)` y `volverAControlar(telefono)`.
+
+## Límites
+
+- **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
+- **Al reiniciar el teléfono, o si Android cierra la app**, hay que abrirla una vez: desde el fondo no podría hacer sonar nada.
+- **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería (Pendientes).
+- **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
+  porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
+- **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista y hasta 2 s de diferencia. En otro álbum (un sencillo, un
+  recopilatorio) salen las dos, para no dejar huecos.
+- **Repetidas: la huella de audio** solo se calcula con el teléfono cargando, y solo de las que se parecen. Mientras falta, la canción sale una vez y suena
+  la de aquí; pero no se cambia por la del otro, ni con «Preferir la mejor», hasta estar seguros. El mismo archivo en los dos no la necesita.
+- **Repetidas: con «Preferir la mejor»**, si la del otro no llega, suena la de aquí desde donde iba.
+- **Biblioteca: los filtros de formato y calidad, el BPM y la búsqueda por letra** no conocen las canciones del otro teléfono. Al sonar se ve
+  la letra que traiga el archivo; un `.lrc` aparte, todavía no.
+- **Escuchar: usa una función de Android para leer un archivo por partes** (`openProxyFileDescriptor`). Se prueba una vez en cada teléfono, con datos
+  inventados; donde no sirve, la canción se baja entera antes de empezar. Lo dice el registro de Depuración (`LECTURA_POR_PARTES`), y también por qué no
+  llegó una canción (`DESCARGA`).
+- **Escuchar: el motor no se tocó.** Espera hasta 6 s por los datos; después, el reproductor lo intenta 4 veces más donde iba y pasa a la
+  siguiente.
+- **Biblioteca: una canción del otro teléfono en la fila** se quita al irse él, y no vuelve sola a la fila.
+- **Enviar: lo recibido va a `Descargas/Nepantla/Artista/Álbum`**. En Música, Android solo deja a una app poner audio, y la letra, la portada y el video no
+  podrían ir con su canción. Se ve siempre, también con «Solo estas carpetas».
+- **Enviar: la letra, la portada y el video que van son los que la app puede ver** en el teléfono que envía: los de las carpetas elegidas en Ajustes ›
+  Biblioteca, o los que recibió. La portada de dentro del archivo va siempre.
+- **Enviar: quien recibe no tiene que aceptar**, si los dos se comparten la música. Se avisa al llegar.
+- **Enviar: `canvas.mp4` se envía y se guarda, pero la app solo muestra `cover.mp4`.**
+- **Enviar: al desinstalar la app, lo recibido se queda**, pero la reinstalada ya no puede leer sus letras y portadas sueltas sin que se elija la carpeta.
+- **Control: las canciones se reconocen por título, artista y duración.** Las que el otro no tiene suenan prestadas.
+- **Temporales: se borran al dejar de controlar**, también si se conservó una: la guardada queda en la biblioteca, pero sale de la fila.
+- **Temporales: si el control se va a media canción**, suena hasta donde llegó, que suele ser hasta el final.
+- **Control: el ecualizador, la calidad y «Velocidad y tono»** de la pantalla son los del teléfono que se tiene en la mano, no los del que suena.
+- **Control: el historial** lo anota el que suena.
+- **Redes de invitados**, y algunas mesh, no dejan que dos aparatos se vean: ahí no conecta ni con la IP.
+- **El anuncio en la red** lleva el nombre del teléfono: lo ve quien esté en el mismo Wi-Fi, solo mientras está encendido.

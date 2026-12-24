@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Probar Nepantla Red por adb. Solo en la versión de depuración, y DUMP lo tiene adb: ninguna otra app puede llamarlo -->
+        <receiver
+            android:name=".PruebasRed"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

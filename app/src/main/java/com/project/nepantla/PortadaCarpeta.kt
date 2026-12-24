@@ -113,6 +113,28 @@ object PortadaCarpeta {
     // Canción de MediaStore: su carpeta, si cae dentro de una carpeta elegida en Ajustes
     private fun deMediaStore(context: Context, uri: Uri): ByteArray? =
         carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deArbol(context, arbol, carpeta) }
+            // Lo que escribió esta misma app se ve por su ruta (lo recibido de otro teléfono)
+            ?: rutaDeMediaStore(context, uri)?.let { deArchivo(Uri.fromFile(File(it))) }
+
+    private fun rutaDeMediaStore(context: Context, uri: Uri): String? = @Suppress("DEPRECATION")
+        context.contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+
+    // Todo lo que se ve en la carpeta de una canción, por nombre: para enviarla con lo suyo (Nepantla Red #5)
+    fun junto(context: Context, id: Long, uri: Uri): Map<String, Uri> = buildMap {
+        fun deRuta(ruta: String?) { ruta?.let { File(it).parentFile }?.listFiles()?.forEach { if (it.isFile) put(it.name, Uri.fromFile(it)) } }
+        fun deArbol(arbol: Uri, carpeta: String) { hijos(context, arbol, carpeta).forEach { (n, doc) -> put(n, DocumentsContract.buildDocumentUriUsingTree(arbol, doc)) } }
+        runCatching {
+            when {
+                uri.scheme == "file" -> deRuta(uri.path)
+                DocumentsContract.isDocumentUri(context, uri) && esDeArbol(uri) -> deArbol(uri, carpetaPadre(DocumentsContract.getDocumentId(uri)))
+                !UrisCanciones.esPropia(id) -> {
+                    deRuta(rutaDeMediaStore(context, uri))
+                    video(context, id, uri)?.let { if (keys.none(::esVideoDePortada)) put(NOMBRE_VIDEO_PORTADA, it) }
+                    carpetaDeMediaStore(context, uri)?.let { (arbol, carpeta) -> deArbol(arbol, carpeta) }
+                }
+            }
+        }
+    }
 
     // Volumen y carpeta de una canción de MediaStore
     @androidx.annotation.RequiresApi(29)

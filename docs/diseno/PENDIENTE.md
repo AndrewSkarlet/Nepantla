@@ -21,7 +21,7 @@ Reglas
 
 Bloque B (pasos 12 a 16)
 
-12. Conectar teléfonos: compartir y control remoto visibles con "Próximamente"; contrato en el código sin red ni lógica; código de 6 dígitos; grupo "Origen" en los filtros; etiqueta "De <teléfono>" (vista mezclada); "Enviar a este teléfono"; aviso "Controlando <nombre>"; opción Bluetooth.
+12. Conectar teléfonos: compartir y control remoto visibles con "Próximamente"; contrato en el código sin red ni lógica; código de 6 dígitos; grupo "Origen" en los filtros; etiqueta "De <teléfono>" (vista mezclada); "Enviar a este teléfono"; aviso "Controlando <nombre>". (La opción Bluetooth se quitó el 23 dic 2026: solo red local.)
 13. Radio: quitar FM. Las estaciones que ya muestra la app se quedan marcadas "ejemplo". Reproductor en "Detenida" y "Próximamente" al dar play. En vivo: sin barra, aleatorio ni repetir; sin título, ocultar "Está sonando"; si no conecta, "No se pudo conectar" con reintentar.
 14. Listas: etiqueta Estándar/Personalizada; Editar lista Simple/Avanzada. Solo conecta el EQ por lista que ya existe; velocidad y tono, cambio de canción y volumen parejo quedan en "Próximamente".
 15. Apariencia según la maqueta: vista previa, Día/Noche/Automático, Negro AMOLED, color, intensidad, Portada ligera, Animaciones, Mostrar al ajolote.

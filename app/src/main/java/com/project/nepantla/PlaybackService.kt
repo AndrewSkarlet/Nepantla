@@ -63,6 +63,8 @@ class PlaybackService : MediaSessionService() {
             .setSessionActivity(intentAbrirReproductor())
             .setCallback(LlamadasSesion())
             .build()
+        vivo = this
+        ponerReproductor()
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
         restaurarCola(player)
@@ -96,6 +98,8 @@ class PlaybackService : MediaSessionService() {
         override fun onPlaybackResumption(
             mediaSession: MediaSession, controller: MediaSession.ControllerInfo, isForPlayback: Boolean
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            // Controlando otro teléfono: la fila es la suya
+            if (remoto != null) return Futures.immediateFuture(sinCola())
             val player = reproductor ?: return Futures.immediateFuture(sinCola())
             return Futures.transform(restauracion, { r ->
                 r?.let { player.restaurarCola(it) }
@@ -121,6 +125,26 @@ class PlaybackService : MediaSessionService() {
         )
     }
 
+    // El que ven la pantalla, la notificación y los audífonos: el de este teléfono, o el que refleja al que se controla
+    @OptIn(UnstableApi::class)
+    private fun ponerReproductor() {
+        val sesion = mediaSession ?: return
+        val propio = reproductor ?: return
+        val toca = remoto ?: propio
+        if (sesion.player === toca) return
+        // Al empezar a controlar, lo de aquí se calla; al dejarlo, su fila sigue donde estaba, en pausa
+        if (toca !== propio) propio.pause()
+        sesion.player = toca
+    }
+
+    companion object {
+        private var vivo: PlaybackService? = null
+        private var remoto: Player? = null
+
+        // null = volver al de este teléfono. En el hilo principal
+        internal fun usarRemoto(p: Player?) { remoto = p; vivo?.ponerReproductor() }
+    }
+
     private fun crearReproductor(): ReproductorNepantla = ReproductorNepantla(this)
 
     private fun conectarDiagnostico(player: Player) {
@@ -139,12 +163,12 @@ class PlaybackService : MediaSessionService() {
         // Lo último de la cola, antes de soltar el reproductor
         guardado?.cerrar()
         guardado = null
-        reproductor = null
+        if (vivo === this) vivo = null
         DiagnosticoReproduccion.reproductor = null
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        // El de este teléfono; el que refleja a otro (Nepantla Red) sigue hasta que se deja de controlar
+        reproductor?.release()
+        reproductor = null
+        mediaSession?.release()
         mediaSession = null
         cargadorPortadas?.liberar()
         cargadorPortadas = null

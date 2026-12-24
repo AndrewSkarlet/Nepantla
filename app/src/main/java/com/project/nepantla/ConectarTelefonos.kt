@@ -1,26 +1,25 @@
 package com.project.nepantla
 
+import android.content.Context
+import com.project.nepantla.red.ConexionRed
+import com.project.nepantla.red.EnlaceQr
+import com.project.nepantla.red.Envio
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 // ---------- Conectar teléfonos: el contrato (Interfaz 1.2.0 #12) ----------
 //
-// La interfaz ya está hecha y solo habla con ConexionTelefonos. La función todavía no existe: SinConexion no hace
-// nada (ni red, ni Bluetooth, ni permisos) y la pantalla avisa «Próximamente». Para conectarla basta con escribir otra
-// ConexionTelefonos y ponerla en Telefonos.conexion.
+// La interfaz solo habla con ConexionTelefonos. La de verdad es ConexionRed (Nepantla Red, docs/ESTADO-red.md): solo por la
+// red local, emparejando con seis dígitos o con un QR. SinConexion no hace nada: es la de antes de iniciar.
 
 // `id`: el que use la conexión. `nombre`: el que se muestra
 data class Telefono(val id: String, val nombre: String)
 
-enum class MedioConexion(val titulo: String, val ayuda: String) {
-    WIFI("Wi-Fi", "Los dos teléfonos deben estar en el mismo Wi-Fi."),
-    BLUETOOTH("Bluetooth", "Para cuando no hay Wi-Fi: los dos teléfonos deben estar cerca.")
-}
+const val AYUDA_CONECTAR = "Los dos teléfonos deben estar en el mismo Wi-Fi."
 
 data class EstadoTelefonos(
     // false: la función aún no existe y todo avisa «Próximamente»
     val disponible: Boolean = false,
-    val medio: MedioConexion = MedioConexion.WIFI,
     // Los que se pueden conectar ahora mismo
     val cercanos: List<Telefono> = emptyList(),
 
@@ -28,19 +27,52 @@ data class EstadoTelefonos(
     val codigoParaCompartir: String? = null,       // mientras se comparte; 6 dígitos
     val invitados: List<Telefono> = emptyList(),   // quienes escuchan esta biblioteca
     val biblioteca: Telefono? = null,              // de quién se escucha
+    val copiando: Float? = null,                   // de 0 a 1, mientras llega su biblioteca; null = al día
     // Id de canción → teléfono del que viene. Las suyas se mezclan con las locales; si el teléfono se desconecta, la
     // conexión las saca de aquí Y de la biblioteca: nunca se quedan como disponibles
     val origenes: Map<Long, String> = emptyMap(),
 
     // --- Control remoto ---
     val codigoParaControlar: String? = null,       // mientras se deja controlar; 6 dígitos
-    val controlando: Telefono? = null              // el que se maneja desde aquí
+    val controlando: Telefono? = null,             // el que se maneja desde aquí
+
+    // --- Listo para la interfaz, sin conectar todavía (docs/ESTADO-red.md) ---
+    val encendida: Boolean = true,                 // el interruptor de todo
+    val emparejados: List<Telefono> = emptyList(), // para «Olvidar»; su `id` no es el de `cercanos`
+    val conectados: Set<String> = emptySet(),      // ids de los emparejados que están ahora
+    // De los emparejados, a cuáles se puede volver sin código (volverAEscuchar, volverAControlar)
+    val puedoEscuchar: Set<String> = emptySet(),
+    val puedoControlar: Set<String> = emptySet(),
+    val soloCompartir: Boolean = false,            // paso mis canciones y no veo las del otro
+    val direccion: String? = null,                 // la de este teléfono, para escribirla en el otro si no aparece
+    val qrParaCompartir: String? = null,           // el texto del QR (se dibuja con CuadrosQr.de)
+    val qrParaControlar: String? = null,
+    val emparejando: Boolean = false,              // esperando respuesta del otro
+    val esperaSegundos: Int = 0,                   // tras muchos códigos malos: lo que falta para aceptar otro
+    // Lo que ocupan las canciones escuchadas de otros teléfonos, y su tope (bytes). Se mide al ver la pantalla
+    val cacheUsada: Long = 0,
+    val cacheMaxima: Long = 0,
+    // «Preferir siempre la mejor disponible»: si el otro teléfono la tiene mejor, suena esa. Apagado, siempre la de aquí
+    val preferirMejor: Boolean = false,
+    // Id de una canción de aquí → la copia mejor que hay en otro teléfono, para decir «Disponible en FLAC 24/96» (textoDisponible)
+    val disponibles: Map<Long, Disponible> = emptyMap(),
+    // Mientras se controla: ids de las canciones que suenan prestadas y se borrarán al terminar. `temporales`: aquí, las del
+    // teléfono que controla. `prestadas`: las de este, en el que se controla. Las dos llevan «Conservar» (conservar)
+    val temporales: Set<Long> = emptySet(),
+    val prestadas: Set<Long> = emptySet(),
+    // Lo que se envía y lo que llega, lo último primero. Aquí va la mascota
+    val envios: List<Envio> = emptyList(),
+    val enlacePendiente: EnlaceQr? = null          // se abrió un QR: hay que preguntar antes de aceptarlo
 )
+
+// `cancion`: esa copia, por si se quiere guardar aquí (guardarAqui) o tocar
+data class Disponible(val calidad: String, val telefono: String, val cancion: Cancion)
+
+fun textoDisponible(d: Disponible) = "Disponible en ${d.calidad}"
 
 interface ConexionTelefonos {
     val estado: StateFlow<EstadoTelefonos>
 
-    fun elegirMedio(medio: MedioConexion)
     fun compartir(si: Boolean)
     fun quitarInvitado(telefono: Telefono)
     // `telefono` null: solo se sabe el código. El código ya viene completo (codigoCompleto)
@@ -52,11 +84,41 @@ interface ConexionTelefonos {
     fun dejarDeControlar()
     // «Enviar a este teléfono»: lo que suena en el controlado sigue aquí, en la misma posición
     fun enviarAqui()
+
+    // La pantalla de conectar se ve: mientras, se buscan teléfonos
+    fun mirar(si: Boolean) = Unit
+
+    // --- Listo para la interfaz, sin conectar todavía ---
+    fun encender(si: Boolean) = Unit
+    fun fijarSoloCompartir(si: Boolean) = Unit
+    // `direccion`: lo que se escribe, «192.168.1.20» o «192.168.1.20:47816». false = está mal escrita
+    fun escucharEn(direccion: String, codigo: String): Boolean = false
+    fun controlarEn(direccion: String, codigo: String): Boolean = false
+    fun olvidar(telefono: Telefono) = Unit
+    // Enviar canciones de aquí a un teléfono conectado, con su letra, su portada y su video si los hay. `albumCompleto`: además,
+    // todas las imágenes y el .cue de la carpeta. Una por álbum: varias canciones pueden ser varios envíos
+    fun enviar(telefono: Telefono, canciones: List<Cancion>, albumCompleto: Boolean = false) = Unit
+    // Al revés: guardar aquí canciones del otro teléfono (las de `origenes`)
+    fun guardarAqui(canciones: List<Cancion>, albumCompleto: Boolean = false) = Unit
+    // Que una temporal se quede en el teléfono que la suena, con su letra y su portada. Vale desde los dos
+    fun conservar(canciones: List<Cancion>) = Unit
+    fun cancelarEnvio(envio: Envio) = Unit
+    // Quita de la lista los que ya terminaron
+    fun limpiarEnvios() = Unit
+    fun fijarPreferirMejor(si: Boolean) = Unit
+    // El tope de la caché, en bytes (0 = no guardar más que lo que suena), y vaciarla
+    fun fijarCache(bytes: Long) = Unit
+    fun vaciarCache() = Unit
+    // `telefono`: uno de `emparejados`
+    fun volverAEscuchar(telefono: Telefono) = Unit
+    fun volverAControlar(telefono: Telefono) = Unit
+    // Lo que se leyó de un QR; queda en enlacePendiente hasta que se acepte. false = no es de Nepantla
+    fun recibirEnlace(texto: String): Boolean = false
+    fun responderEnlace(aceptar: Boolean) = Unit
 }
 
 object SinConexion : ConexionTelefonos {
     override val estado: StateFlow<EstadoTelefonos> = MutableStateFlow(EstadoTelefonos())
-    override fun elegirMedio(medio: MedioConexion) = Unit
     override fun compartir(si: Boolean) = Unit
     override fun quitarInvitado(telefono: Telefono) = Unit
     override fun escucharDe(telefono: Telefono?, codigo: String) = Unit
@@ -68,7 +130,12 @@ object SinConexion : ConexionTelefonos {
 }
 
 object Telefonos {
-    val conexion: ConexionTelefonos = SinConexion
+    var conexion: ConexionTelefonos = SinConexion
+        private set
+    internal val red: ConexionRed? get() = conexion as? ConexionRed
+
+    // Antes de dibujar nada. No abre ninguna conexión: eso, al abrir la app y solo si estaba encendida (alAbrir)
+    fun iniciar(context: Context) { if (conexion === SinConexion) conexion = ConexionRed(context.applicationContext) }
 }
 
 // ----- El código de emparejar -----

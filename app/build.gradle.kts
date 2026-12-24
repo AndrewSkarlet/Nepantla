@@ -67,7 +67,7 @@ android {
             signingConfigs.findByName("andrewdev")?.let { signingConfig = it }
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
+                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**", "org.bouncycastle.**", "com.google.zxing.**")
             }
         }
         // "Rápida": igual de optimizada que release (R8, sin depuración), pero firmada
@@ -119,7 +119,13 @@ dependencies {
     implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     // Desenfoque real de lo que hay detrás (mini reproductor de vidrio esmerilado)
     implementation("dev.chrisbanes.haze:haze:1.7.2")
+    // Entre teléfonos: emparejar con un código corto (J-PAKE). Solo se usa eso; R8 quita el resto (packageScope)
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    // El QR para emparejar (solo dibujarlo: lo lee la cámara del teléfono)
+    implementation("com.google.zxing:core:3.6.0")
     testImplementation(libs.junit)
+    // Certificados para las pruebas de la conexión en la PC (en el teléfono los hace Android)
+    testImplementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     testImplementation("org.json:json:20240303") // org.json real (el de android.jar es un esqueleto)
     // SQLite real en la PC para probar el SQL de los ecualizadores guardados (0.16.0)
     testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")

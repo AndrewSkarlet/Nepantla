@@ -51,6 +51,12 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
     cacheInfo[id]?.let { return@withContext it }
     val uri = UrisCanciones.de(id)
 
+    // De otro teléfono (Nepantla Red): él ya dijo cómo es, y abrirla sería empezar a bajarla
+    if (com.project.nepantla.red.esUriRemota(uri)) {
+        val f = runCatching { Telefonos.red?.biblioteca?.ficha(uri) }.getOrNull() ?: return@withContext null
+        return@withContext infoDe(f.formato ?: formatoDeArchivo(f.extension.orEmpty(), null), f.bits.takeIf { it > 1 }, f.frecuencia.takeIf { it > 0 })
+    }
+
     // Extensión del archivo (para WavPack / DSD, que Android no sabe abrir)
     val nombre = try {
         context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.DISPLAY_NAME), null, null, null)
@@ -113,6 +119,12 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
         extension.isNotEmpty() -> extension.uppercase(Locale.ROOT)
         else -> "Audio"
     }
+    infoDe(formato, bits, tasa)
+        .also { cacheInfo[id] = it }
+}
+
+// Con el formato como lo dice formatoDeArchivo
+internal fun infoDe(formato: String, bits: Int?, tasa: Int?): InfoAudio {
     val perdida = formato in setOf("MP3", "AAC", "OGG", "Opus")
     val categoria = when {
         formato == "WavPack" -> CategoriaCalidad.WV
@@ -122,8 +134,7 @@ suspend fun infoDeAudio(context: Context, id: Long): InfoAudio? = withContext(Di
         else -> CategoriaCalidad.SQ
     }
     // En formatos con pérdida la "profundidad de bits" no significa nada: no se muestra
-    InfoAudio(formato, if (perdida) null else bits, tasa?.takeIf { it > 0 }, categoria)
-        .also { cacheInfo[id] = it }
+    return InfoAudio(formato, if (perdida) null else bits, tasa?.takeIf { it > 0 }, categoria)
 }
 
 // ---------- Ruta de salida activa (0.12.0, bloque 3) ----------

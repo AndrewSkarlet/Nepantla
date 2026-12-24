@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// Interfaz 1.2.0 #12: el contrato de Conectar teléfonos. Aún no conecta nada
+// Interfaz 1.2.0 #12: el contrato de Conectar teléfonos. La conexión de verdad se prueba en red/
 class ConectarTelefonosTest {
     private val origenes = mapOf(1L to "Sala", 2L to "Sala", 3L to "Cocina")
 
@@ -27,9 +27,9 @@ class ConectarTelefonosTest {
     }
 
     @Test
-    fun laConexionDeHoyNoHaceNada() {
+    fun sinIniciarNoHaceNada() {
         val c: ConexionTelefonos = SinConexion
-        c.compartir(true); c.permitirControl(true); c.elegirMedio(MedioConexion.BLUETOOTH)
+        c.compartir(true); c.permitirControl(true); c.mirar(true)
         c.escucharDe(null, "482193"); c.controlar(Telefono("x", "Sala"), "482193"); c.enviarAqui()
         assertEquals(EstadoTelefonos(), c.estado.value)
         assertFalse(c.estado.value.disponible)

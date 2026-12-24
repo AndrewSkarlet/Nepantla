@@ -4,6 +4,7 @@ Reproductor de música para Android: la app (Kotlin, Jetpack Compose) en `app/` 
 Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en los documentos de estado:**
 
 - Formatos y códecs: [docs/ESTADO-codecs.md](docs/ESTADO-codecs.md)
+- Nepantla Red (biblioteca compartida y control remoto): [docs/ESTADO-red.md](docs/ESTADO-red.md)
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
 
 ## Con Andrew
@@ -38,6 +39,12 @@ El repositorio es **público**.
 - La interfaz habla con el reproductor solo por Media3 (`MediaController` y `Player`). Lo que puede observar está en
   `docs/CONTRATO_INTERFAZ.md`: si cambia, se cambia ahí en el mismo commit.
 - Entre pistas seguidas de un álbum va gapless, no crossfade, mientras «Respetar álbumes» esté encendido (`motor/GAPLESS.md`).
+
+## Interfaz
+
+- **Antes de cualquier trabajo de interfaz, recuérdale a Andrew los pendientes de «Qué debes conectar»** de
+  [docs/ESTADO-red.md](docs/ESTADO-red.md): los que sigan sin marcar (`- [ ]`), en una lista corta. Después se empieza.
+- Al conectar uno, se marca ahí (`- [x]`) en el mismo commit.
 
 ## Código ajeno y licencias
 

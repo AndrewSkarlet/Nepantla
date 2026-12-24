@@ -71,6 +71,9 @@ funcionan sin cambios.
 
 ## Límites conocidos
 
+- **Codificación de un `.cue`**: se leen UTF-8, UTF-16, Windows-1252 y Shift-JIS. Una hoja no dice cuál usa: gana aquella
+  con la que existe el archivo que nombra y, si el nombre no lo aclara, la que parece por su contenido. Otras (chino,
+  coreano, cirílico antiguos) salen con letras cambiadas.
 - **`.cue` dentro del FLAC** (etiqueta CUESHEET): no se lee, solo el archivo aparte.
 - **ReplayGain de un `.cue`**: todas las pistas usan el del archivo entero, como un álbum. No se leen los `REM REPLAYGAIN`.
 - **Análisis de un `.cue`**: el BPM, la tonalidad y la energía son del archivo entero, así que sus pistas no salen en las
