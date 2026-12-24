@@ -178,7 +178,8 @@ A suena y B controla, **sin** compartir la biblioteca.
 
 - **La barra de volumen del control remoto regresa** (24 dic 2026, Andrew: el LG G8 suena y el Motorola controla). **Sin causa confirmada.** En la PC la
   barra, la sesión y las órdenes funcionan, también con 150 ms de retraso; regresa igual si el teléfono que suena no cambia su volumen. Ahora el anfitrión
-  comprueba que cambió, y si no, el control lo avisa. Falta repetirlo con la misma APK en los dos.
+  comprueba que cambió, y si no, el control lo avisa. **Después dijo que falla solo la barra de esta pantalla**: la del reproductor y la de Android sirven, así
+  que la orden llega. Tampoco se reprodujo dentro de la página completa. Se cambió por el deslizador de Ajustes, que espera la confirmación. Falta probarlo.
 
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.

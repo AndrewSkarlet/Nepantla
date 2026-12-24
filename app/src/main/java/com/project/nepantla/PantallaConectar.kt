@@ -29,6 +29,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -198,7 +200,7 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
         if (otro == null) ParaConectar(estado, estado.puedoControlar, "Controlar otro teléfono", conexion::volverAControlar, conexion::controlar, conexion::controlarEn)
         else {
             Text("Volumen de ${otro.nombre}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            LocalEstadoReproductor.current?.volumenRemoto?.let { v -> ControlVolumenRemoto(v) }
+            LocalEstadoReproductor.current?.volumenRemoto?.let { v -> VolumenDelOtro(v) }
             BotonAncho("Enviar a este teléfono") { conexion.enviarAqui() }
             Text(
                 "Lo que suena en el otro teléfono seguirá en este.",
@@ -254,6 +256,36 @@ private fun MisTelefonos(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
 }
 
 // ----- Piezas -----
+
+// El volumen del teléfono que se controla, con el deslizador de Ajustes. Al soltarlo se queda donde se dejó hasta que el otro lo
+// confirma; si en 3 s no lo hace, vuelve a lo que diga
+@Composable
+internal fun VolumenDelOtro(v: VolumenRemoto) {
+    val actual by rememberUpdatedState(v)
+    var elegido by remember { mutableStateOf<Float?>(null) }
+    var suelto by remember { mutableStateOf(true) }
+    val nivel = elegido?.let { Math.round(it) }
+    LaunchedEffect(nivel, suelto, v.actual) {
+        if (nivel == null || !suelto) return@LaunchedEffect
+        if (v.actual != nivel) kotlinx.coroutines.delay(3_000)
+        elegido = null
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = elegido ?: v.actual.toFloat(), valueRange = 0f..v.maximo.coerceAtLeast(1).toFloat(),
+            onValueChange = {
+                val antes = Math.round(elegido ?: actual.actual.toFloat())
+                suelto = false
+                elegido = it
+                // Una orden por paso, no por cada movimiento del dedo
+                if (Math.round(it) != antes) actual.fijar(Math.round(it))
+            },
+            onValueChangeFinished = { suelto = true },
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Volumen del otro teléfono" }
+        )
+        ValorEnPastilla("${nivel ?: v.actual} de ${v.maximo}")
+    }
+}
 
 @Composable
 private fun Tarjeta(contenido: @Composable ColumnScope.() -> Unit) = Column(
