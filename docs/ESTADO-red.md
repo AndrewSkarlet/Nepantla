@@ -7,7 +7,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
-| 4 | Streaming y caché | Lista. Del Motorola al LG no sonaba (23 dic 2026): al actualizar un teléfono antes que el otro, la copia quedaba sin la fecha de los archivos. Corregido | Conectada: suenan como las demás. La caché: falta |
+| 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos y paso entre pistas | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | — | — |
 | 6 | Repetidas | — | — |
 | 7 | Temporales en modo control | — | — |
@@ -124,6 +124,11 @@ A es el que suena; B, el control.
 revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código» en B llama a A directamente.
 
 Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléfono) o «contestó, pero la conexión se cortó (motivo)».
+
+## Fallos encontrados probando
+
+- **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
+  de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
 
 ## Límites
 
