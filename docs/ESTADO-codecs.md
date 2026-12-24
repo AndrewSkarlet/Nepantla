@@ -7,7 +7,7 @@ Al **23 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 - Los formatos nuevos están programados y sus pruebas pasan, menos DTS, DST, ISO de SACD y WMA.
 - **La interfaz ya está en `main`.** Con eso se cumple lo que esperaban las pistas virtuales.
 - **Esta noche la PC prueba esta rama** ([qué probar](#prueba-de-esta-noche-en-la-pc)). Hasta entonces, ninguno se ha oído en un teléfono.
-- Andrew pidió **no empezar nada nuevo** todavía.
+- Andrew pasó archivos reales y pidió trabajar con ellos (24 dic): [resultados](#con-archivos-reales-en-el-servidor-24-dic-2026). Lo nuevo (ISO de SACD, DST) **espera su OK**.
 
 ## Ramas y commits
 
@@ -57,6 +57,7 @@ Las pruebas de la app no se corrieron sobre la copia.
 | 23 dic 2026 | ISO de SACD: primero como una sola canción, con su lista de pistas lista; luego, con pistas virtuales |
 | 23 dic 2026 | **La norma de DST no se compra por ahora.** Se buscan [otras formas](#dst-otras-formas) |
 | 23 dic 2026 | Andrew consigue una ISO de SACD para deducir su estructura ([qué archivos](#archivos-que-hacen-falta)) |
+| 24 dic 2026 | De la norma de DST, solo una copia legítima (propia o de biblioteca). Mientras, DST espera |
 | Sin decidir | De dónde sale la tabla que le falta a DTS |
 | Sin decidir | La licencia de este repositorio |
 
@@ -77,8 +78,9 @@ Las pruebas de la app no se corrieron sobre la copia.
 - **MKA y WebM** los lee Nepantla Codecs (`0a5ed34`): saltos exactos, y también cortados.
 - Un `.dts` suelto ya no se abre como MP3: avisa «Formato aún no compatible: DTS» (`4d2f099`).
 - Créditos en Acerca de, y resumen para Symphonia en [Observaciones-Symphonia.md](Observaciones-Symphonia.md), **sin enviar**.
+- Una etiqueta ID3 pegada delante de un MKA, WebM o MP4 ya no impide que suene. Salió al probar un WebM real.
 
-**Pruebas:** motor, 524 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
+**Pruebas:** motor, 525 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
 
 ## Falta
 
@@ -95,7 +97,8 @@ Las pruebas de la app no se corrieron sobre la copia.
 6. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
 7. **HE-AAC en MP4 con los canales descritos aparte** (`program config element`): no abre, por un límite de Symphonia.
 8. **MKA hechos con ffmpeg:** no salen el título, el álbum ni la carátula, y el artista aparece como artista del álbum. Es de antes de esta rama.
-9. **ISO de SACD:** falta deducir la estructura con discos propios. Sin DST solo sonaría el estéreo sin comprimir.
+9. **ISO de SACD:** [la estructura ya se entiende](#iso-de-sacd-lo-que-se-sabe), con un disco. Falta programarla (espera el OK de Andrew) y ver un disco sin
+   comprimir. El primero trae DST: sin DST no suena.
 10. **DST** (en SACD y en `.dff`) y **WMA.**
 
 **Al final: pistas virtuales** (archivo, inicio y fin, en 1/75 de segundo), para los `.cue` y el índice de la ISO. Aquí sí se tocan la biblioteca, la cola y el
@@ -106,6 +109,34 @@ reproductor, en una rama nueva desde `main`. Lo acordado:
 
 Lo que falta dentro de la librería, lo que falló y las propuestas están en el `CLAUDE.md` de Nepantla-Codecs.
 
+### Con archivos reales, en el servidor (24 dic 2026)
+
+Se abren con el motor y se comparan con FFmpeg, muestra por muestra. **No dice cómo suenan en un teléfono.**
+
+| Formato | Archivos | Resultado |
+|---|---|---|
+| Musepack 7 | 3 | Iguales (73 a 85 dB; FFmpeg redondea a 16 bits). Duración, etiquetas y 180 saltos, bien |
+| Opus en WebM | 2 | Idénticos a libopus. 120 saltos, bien |
+| AC-3 5.1 en Matroska, cortado | 1 | Suena hasta el corte y avisa. No abría por una ID3 delante: arreglado. Los agudos solo se diferencian en su ruido aleatorio |
+| WavPack 5.1 a 96 kHz | 1 | El archivo llegó dañado (93 % ceros): avisa y no se cuelga. Su parte buena, idéntica |
+| DFF DSD128 | 1 | Abre, dura lo que debe, y 30 saltos bien. No trae DST |
+
+Faltan archivos reales de HE-AAC, AMR, Speex, Musepack 8, E-AC-3, DTS y DST.
+
+### ISO de SACD: lo que se sabe
+
+Deducido de los datos de un disco. Se comprobó armando 110 s de audio: 8289 tramas seguidas, que FFmpeg decodifica sin errores.
+De código ajeno, antes se vieron la cabecera de `sacddec.c` de FFmpeg (LGPL) y unas 40 líneas sueltas de `sacd-rs` (nombres de las marcas y
+tamaños de bloque). Ningún algoritmo, y no hay que abrir más.
+
+- **Bloques** de 2048 bytes, o de 2064 (12 de cabecera, 2048 de datos y 4 al final), según quién hizo la copia. Hay que leer los dos.
+- **Índice del disco** (`SACDMTOC`), en el bloque 510, con copias en 520 y 530: título, artista, fecha, y dónde está cada área (estéreo y
+  multicanal), también con copia.
+- **Índice del área** (`TWOCHTOC`): canales, duración, número de pistas, primer y último bloque. Le siguen el bloque donde empieza y cuánto ocupa cada pista
+  (`SACDTRL1`), su inicio y duración en 1/75 s (`SACDTRL2`), una lista para saltar cada 50 tramas (`SACD_ACC`) y los títulos (`SACDTTxt`).
+- **Audio:** cada bloque dice cuántos trozos trae, su tamaño y si es DST. Una trama es 1/75 s, y lleva su tiempo.
+- **Sin ver todavía:** un disco sin comprimir, títulos que no estén en inglés y el área multicanal por dentro.
+
 ### DST: otras formas
 
 Nada de esto está empezado ni comprobado, salvo donde se dice.
@@ -113,8 +144,9 @@ Nada de esto está empezado ni comprobado, salvo donde se dice.
 | Camino | Qué se sabe |
 |---|---|
 | Pasar el disco a DSF en la PC, con otro programa | **Sirve hoy**: Nepantla ya lee DSF, y salen las pistas separadas |
-| Consultar la norma (ISO/IEC 14496-3) sin comprarla | Bibliotecas de universidades u organismos de normas. Por averiguar |
-| Las patentes de Philips y los artículos técnicos sobre DST | Son públicos y suelen describir el método. Por ver si alcanzan |
+| Consultar la norma (ISO/IEC 14496-3) sin comprarla | Bibliotecas de universidades u organismos de normas. Por averiguar. DST es su parte 10, desde la edición de 2009 |
+| Comprar solo lo de DST | Es la enmienda 6 de 2005 (41 páginas), que se vende suelta: unos 135 USD en iTeh. La de 2009 completa aparece en Nueva Zelanda por unos 142 NZD (sin comprobar) |
+| Las patentes de Philips (US 6,269,338 y US 6,348,879, vencidas) | **No alcanzan solas**: explican el método y cómo se reparten filtros y tablas, pero no los detalles exactos del decodificador aritmético ni de los coeficientes |
 | El programa de referencia de la ISO (14496-5) | Por ver si se descarga gratis. Su aviso solo da permiso para productos que cumplan MPEG-4 Audio, y advierte de patentes |
 | Crate `dst-decoder` | **No como está**: dice Apache 2.0, pero su README cuenta que es una versión en Rust del código de referencia, tomado de `sacd-ripper` |
 | Crate `sacd-rs` (lee la ISO) | **Tampoco**: su README dice que se basa en `sacd-ripper` y en la especificación marcada como confidencial |
@@ -128,7 +160,7 @@ git fetch origin
 git switch motor/0.29.0
 git pull --ff-only
 
-# Motor: deben pasar 524, con 7 ignoradas
+# Motor: deben pasar 525, con 7 ignoradas
 cd motor
 $env:CARGO_PROFILE_TEST_OPT_LEVEL=1
 cargo test --lib
