@@ -122,6 +122,24 @@ class AnalisisBibliotecaTest {
     }
 
     @Test
+    fun con_otro_motor_solo_se_repite_lo_que_el_anterior_no_leia() {
+        guardar(fila(1), fila(2))
+        tablas.ponerVista("x", listOf(1, 2), emptyList())
+        val nada = JSONObject("""{"estado":"NO_COMPATIBLE","motivo":null,"detalles":["Formato no compatible: AC-3"],"danos":0,"parcial":false}""")
+        tablas.guardarAnalisis(fila(1), filasDeInforme(informe), 9)
+        tablas.guardarAnalisis(fila(2), filasDeInforme(nada), 9)
+        assertEquals(0, tablas.cuantasPorAnalizar())
+        tablas.repetirNoCompatibles("0.31.0")
+        assertEquals(listOf(2L), tablas.porAnalizar().map { it.id })
+        // Si tampoco puede, no se insiste hasta el siguiente
+        tablas.guardarAnalisis(fila(2), filasDeInforme(nada), 10)
+        tablas.repetirNoCompatibles("0.31.0")
+        assertEquals(0, tablas.cuantasPorAnalizar())
+        tablas.repetirNoCompatibles("0.32.0")
+        assertEquals(listOf(2L), tablas.porAnalizar().map { it.id })
+    }
+
+    @Test
     fun el_analisis_sigue_al_archivo_si_android_le_cambia_el_id() {
         guardar(fila(1, "a.flac", 10), fila(2, "b.flac", 20), fila(3, "c.flac", 30))
         for ((id, n) in listOf(1L to "a.flac", 2L to "b.flac", 3L to "c.flac")) {
