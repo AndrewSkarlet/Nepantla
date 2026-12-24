@@ -14,7 +14,7 @@ use symphonia::core::errors::{Error as ErrorSym, Result as ResultSym};
 use symphonia::core::io::MediaSource;
 use symphonia::core::packet::PacketRef;
 
-use crate::contratos::ErrorMotor;
+use crate::contratos::{ErrorMotor, BL, BR, SL, SR};
 use crate::propios::{Descripcion, FuentePropia, Tipo};
 use crate::replaygain::EtiquetasRg;
 
@@ -163,7 +163,7 @@ fn archivo<L: LectorDeArchivo + 'static>(lector: L, contenedor: &'static str, co
         formato_muestra: None,
         conversion: "Decodificado a Float64 (el códec no declara profundidad)".into(),
         duracion_frames: frames,
-        posiciones: canales.iter().map(|c| c.bits() as u64).collect(),
+        posiciones: en_wav(canales),
         diagnostico: None,
     };
     (Archivo { lector, replaygain, fin_real: None, frecuencia: frecuencia as u64, perdidos: 0, seguidos: 0, fallo_lectura: false }, descripcion)
@@ -277,9 +277,33 @@ pub fn completar(p: &AudioCodecParameters, paquete: &[u8]) -> (AudioCodecParamet
     (p, nombre)
 }
 
-/// Los bits de las posiciones son los mismos
+/// Las posiciones de cada canal, con los bits de un WAV, que son los que conoce el motor. DTS-HD y E-AC-3 tienen además otros
+/// altavoces: con los «anchos» o los «directos», esos son los laterales de un 7.1, y los que decían ser laterales van detrás. Sin
+/// esto se perdían al mezclar a estéreo
+pub fn en_wav(c: Canales) -> Vec<u64> {
+    let bits = |c: Canales| c.bits() as u64;
+    let mut v: Vec<u64> = c.iter().map(bits).collect();
+    for (izquierdo, derecho) in [(Canales::WIDE_LEFT, Canales::WIDE_RIGHT), (Canales::SURROUND_DIRECT_LEFT, Canales::SURROUND_DIRECT_RIGHT)] {
+        if c.contains(izquierdo | derecho) && !v.contains(&bits(Canales::BACK_LEFT)) && !v.contains(&bits(Canales::BACK_RIGHT)) {
+            for x in &mut v {
+                *x = match *x {
+                    SL => BL,
+                    SR => BR,
+                    x if x == bits(izquierdo) => SL,
+                    x if x == bits(derecho) => SR,
+                    x => x,
+                };
+            }
+        }
+    }
+    v
+}
+
+/// Lo mismo, como lo dice Symphonia, que los quiere en el orden de los bits
 fn posiciones(c: Canales) -> Channels {
-    Position::from_bits(c.bits() as u64).map_or(Channels::Discrete(c.count() as u16), Channels::Positioned)
+    let v = en_wav(c);
+    let en_orden = v.windows(2).all(|p| p[0] < p[1]);
+    Position::from_bits(v.iter().sum()).filter(|_| en_orden).map_or(Channels::Discrete(c.count() as u16), Channels::Positioned)
 }
 
 enum Decodificador {
@@ -328,9 +352,9 @@ impl AudioDecoder for Paquetes {
         let frames = audio.frames();
         // Una trama puede traer menos canales que la pista (se dañó lo que lleva los demás): cada uno sigue en su sitio
         let (canales, muestras) = match &self.parametros.channels {
-            Some(c @ Channels::Positioned(p)) if p.bits() != audio.channels().bits() as u64 => {
-                let sitios: Vec<_> = (0..64).filter(|b| p.bits() >> b & 1 == 1)
-                    .map(|b| audio.channels().iter().position(|x| x.bits() as u64 == 1 << b)).collect();
+            Some(c @ Channels::Positioned(p)) if *c != posiciones(audio.channels()) => {
+                let hay = en_wav(audio.channels());
+                let sitios: Vec<_> = (0..64).filter(|b| p.bits() >> b & 1 == 1).map(|b| hay.iter().position(|x| *x == 1 << b)).collect();
                 self.muestras.clear();
                 self.muestras.extend(audio.samples().chunks_exact(audio.channels().count().max(1))
                     .flat_map(|f| sitios.iter().map(|s| s.map_or(0.0, |i| f[i]))));

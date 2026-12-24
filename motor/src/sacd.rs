@@ -43,7 +43,7 @@ pub fn abrir(fuente: Box<dyn MediaSource>, opciones: OpcionesDsd) -> Result<(Box
     let Area { channel_count: canales, channels, frames, .. } = *lector.area();
     let cabecera = CabeceraDsd {
         frecuencia: SAMPLE_RATE, canales, bits_canal: frames * FRAME_BYTES as u64 * 8, datos: 0, metadatos: 0,
-        posiciones: channels.iter().map(|c| c.bits() as u64).collect(),
+        posiciones: crate::codecs::en_wav(channels),
     };
     let danos = Arc::new(AtomicU32::new(0));
     let flujo = Flujo { lector, tamano: canales * FRAME_BYTES, hay, pos: 0, trama: None, otra: None, danos: danos.clone() };

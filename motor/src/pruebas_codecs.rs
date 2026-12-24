@@ -175,6 +175,29 @@ fn dts_suena_igual_en_un_matroska_y_busca_en_su_sitio() {
     }
 }
 
+/// En un 7.1 con altavoces «anchos» (así vienen algunos DTS-HD), los ocho canales llegan al estéreo
+#[test]
+fn los_altavoces_que_un_wav_no_tiene_se_mezclan_como_laterales() {
+    use crate::contratos::{nombre_posicion, Downmix};
+    use nepantla_codecs::Channels as C;
+    let nombres = |c: C| crate::codecs::en_wav(c).into_iter().map(nombre_posicion).collect::<Vec<_>>().join(" ");
+    let cinco1 = C::STEREO | C::FRONT_CENTER | C::LFE | C::SIDE_LEFT | C::SIDE_RIGHT;
+    assert_eq!(nombres(cinco1), "FL FR FC LFE SL SR");
+    assert_eq!(nombres(cinco1 | C::BACK_LEFT | C::BACK_RIGHT), "FL FR FC LFE BL BR SL SR");
+    for par in [C::WIDE_LEFT | C::WIDE_RIGHT, C::SURROUND_DIRECT_LEFT | C::SURROUND_DIRECT_RIGHT] {
+        assert_eq!(nombres(cinco1 | par), "FL FR FC LFE BL BR SL SR");
+        let mezcla = Downmix::para(&crate::codecs::en_wav(cinco1 | par));
+        for (canal, lado) in [(4, 0), (5, 1), (6, 0), (7, 1)] {
+            let mut cuadro = [0.0; 8];
+            cuadro[canal] = 1.0;
+            let mut salida = Vec::new();
+            mezcla.aplicar(&cuadro, &mut salida);
+            assert!(salida[lado] > 0.1 && salida[1 - lado] == 0.0, "canal {canal}: {salida:?}");
+        }
+        assert!(!mezcla.descripcion.contains("sin posición"), "{}", mezcla.descripcion);
+    }
+}
+
 #[test]
 fn dts_danado_sigue_en_su_sitio() {
     let bueno = bytes_de("cinco1.dts");
