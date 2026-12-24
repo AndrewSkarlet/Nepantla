@@ -4,46 +4,51 @@ Al **23 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 ## Dónde estamos
 
-- Los formatos nuevos están programados y sus pruebas pasan, menos DTS, DST, ISO de SACD y WMA.
-- **La interfaz ya está en `main`.** Con eso se cumple lo que esperaban las pistas virtuales.
+- Los formatos nuevos están programados y sus pruebas pasan, menos DST, ISO de SACD y WMA.
+- **`main` ya va en la 0.30.0** (23 dic), con la interfaz nueva y las hojas `.cue`. Al juntar esta rama hay que darle otro número de versión.
 - **Esta noche la PC prueba esta rama** ([qué probar](#prueba-de-esta-noche-en-la-pc)). Hasta entonces, ninguno se ha oído en un teléfono.
-- Andrew pasó archivos reales y pidió trabajar con ellos (24 dic): [resultados](#con-archivos-reales-en-el-servidor-24-dic-2026). Lo nuevo (ISO de SACD, DST) **espera su OK**.
+- Andrew pasó archivos reales y pidió trabajar con ellos (24 dic): [resultados](#con-archivos-reales-en-el-servidor-24-dic-2026). También **aprobó DTS**, que ya suena. Lo nuevo (ISO de SACD, DST) **espera su OK**.
 
 ## Ramas y commits
 
 | Repositorio | Rama | Qué es |
 |---|---|---|
-| Nepantla | `motor/0.29.0` | Este trabajo. Sale de `d651371`. Último commit de código: `91ba669` |
-| Nepantla | `main` | `ece8480`: 27 commits que esta rama **no tiene** (interfaz y limpieza del motor) |
+| Nepantla | `motor/0.29.0` | Este trabajo. Sale de `d651371`. Último commit de código: `3a5d021` |
+| Nepantla | `main` | `62ca6c6` (0.30.0): commits que esta rama **no tiene** (interfaz, limpieza del motor, `.cue`…) |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su `main` solo tiene la licencia |
 
-**Commit fijado de Nepantla-Codecs:** `a7a8b4ca9762188e90259c240edbdaacc0aa5aff`, en `motor/Cargo.toml`. El siguiente de su rama, `57f9517`, solo
-agrega su `CLAUDE.md`. Para cambiarlo: se cambia `rev`, se corre `cargo update -p nepantla-codecs` y toda la suite.
+**Commit fijado de Nepantla-Codecs:** `9a32253fb14d3bc744d0d5855edb09a1638ecc1b`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
+`cargo update -p nepantla-codecs` y toda la suite.
 
 Sin merge ni PR en ninguno de los dos.
 
 ### Cuando se junte con `main`
 
-Probado el 23 de diciembre en una copia, sin tocar las ramas. Git las junta sin conflictos, **pero no compila**: en `main` hay una función
-nueva, `metadatos::portada`, que no conoce los formatos nuevos. Con este cambio en `motor/src/metadatos.rs` compila, y pasa la suite del
-motor (527 pasan, 0 fallan y 8 ignoradas):
+Probado el 24 de diciembre con `62ca6c6` (0.30.0) en una copia, sin tocar las ramas. Ya **no se juntan solas**:
+
+1. **Versión** (`motor/Cargo.toml` y `Cargo.lock`): `main` va en 0.30.0. Hay que escoger otra, mayor.
+2. **`motor/src/decodificador.rs`**, dos sitios donde se crea `Abierto`: se deja lo de esta rama y se agrega `tramo: None`. `main` cambió además la forma de abrir (`abrir_todo`),
+   y eso se junta bien.
+3. **`motor/src/metadatos.rs`**, sin conflicto pero no compila: `portada` es nueva en `main` y no conoce los formatos nuevos.
 
 ```diff
-+use symphonia::core::formats::probe::Hint;
-+use symphonia::core::formats::FormatOptions;
+-use symphonia::core::formats::TrackType;
++use symphonia::core::formats::{probe::Hint, FormatOptions, TrackType};
 -use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
 +use symphonia::core::meta::{MetadataOptions, RawValue, StandardTag, StandardVisualKey};
 
  pub fn portada(…)
 -    let tipo = crate::propios::detectar(&mut *fuente);
-+    let tipo = crate::propios::detectar(&mut *fuente).filter(|t| *t != Tipo::Adpcm);
++    let tipo = crate::propios::detectar_con(&mut *fuente, &ext);
+     let propia = match tipo {
++        None | Some(Tipo::Adpcm | Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(…)   // la línea de RIFF, aquí arriba
 -        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(…)
-+        Some(Tipo::Ape) | Some(Tipo::WavPack) | Some(Tipo::Musepack) => apev2(…)
++        Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(…)
 +        Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).and_then(|e| de_vorbis(&e).imagen),
-+        Some(Tipo::Ac3) | Some(Tipo::Amr) | Some(Tipo::Adpcm) => None,
++        Some(Tipo::Ac3 | Tipo::Dts | Tipo::Amr | Tipo::Adpcm) => None,
 ```
 
-Las pruebas de la app no se corrieron sobre la copia.
+Así compila, y pasa la suite del motor: 536 pasan, 0 fallan y 8 ignoradas. Las pruebas de la app no se corrieron sobre la copia.
 
 ## Decisiones
 
@@ -58,7 +63,8 @@ Las pruebas de la app no se corrieron sobre la copia.
 | 23 dic 2026 | **La norma de DST no se compra por ahora.** Se buscan [otras formas](#dst-otras-formas) |
 | 23 dic 2026 | Andrew consigue una ISO de SACD para deducir su estructura ([qué archivos](#archivos-que-hacen-falta)) |
 | 24 dic 2026 | De la norma de DST, solo una copia legítima (propia o de biblioteca). Mientras, DST espera |
-| Sin decidir | De dónde sale la tabla que le falta a DTS |
+| 24 dic 2026 | **DTS:** su tabla se midió con FFmpeg como programa aparte, y va en Nepantla Codecs con el programa que la mide |
+| 24 dic 2026 | No se porta nada de `dcadec` ni de las tablas de FFmpeg: son LGPL |
 | Sin decidir | La licencia de este repositorio |
 
 ## Hecho
@@ -72,15 +78,17 @@ Las pruebas de la app no se corrieron sobre la copia.
 | ADPCM (IMA y Microsoft) | `wav` | Nepantla Codecs | `c4a4c76` |
 | HE-AAC v1 y v2 | `m4a`, `mp4`, `aac` | Android (`AMediaCodec`) | `e2be0e8` |
 | WavPack con DSD | `wv` | libwavpack | `a6884e5` |
+| DTS y DTS-HD Master Audio | `dts`, `dtshd`, y dentro de MKA y de un WAV de CD | Nepantla Codecs | `3a5d021` |
 
 - **Symphonia sin fork** (`91ba669`): es la 0.6.1 publicada. Los 13 parches los reemplaza Nepantla Codecs; cuál a cuál, en
   [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md).
 - **MKA y WebM** los lee Nepantla Codecs (`0a5ed34`): saltos exactos, y también cortados.
-- Un `.dts` suelto ya no se abre como MP3: avisa «Formato aún no compatible: DTS» (`4d2f099`).
+- **DTS:** suelto se abría como MP3 sin sonar, y en un WAV o un CD sonaba a ruido. De DTS-ES, 96/24 y High Resolution suena su núcleo, y de
+  Master Audio a más de 48 kHz, también. DTS Express no suena.
 - Créditos en Acerca de, y resumen para Symphonia en [Observaciones-Symphonia.md](Observaciones-Symphonia.md), **sin enviar**.
 - Una etiqueta ID3 pegada delante de un MKA, WebM o MP4 ya no impide que suene. Salió al probar un WebM real.
 
-**Pruebas:** motor, 525 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
+**Pruebas:** motor, 527 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
 
 ## Falta
 
@@ -91,21 +99,17 @@ Las pruebas de la app no se corrieron sobre la copia.
 3. Las novedades de Motor 0.29.0 en Acerca de.
 
 **Formatos**
-4. **DTS y DTS-HD.** El decodificador está en la librería, sin conectar. Le faltan una tabla que la norma no publica (la usan 21 de 21 archivos reales con
-   núcleo) y un lector de archivos.
-5. **DTS dentro de un WAV o un CD:** se abre como PCM y suena a ruido. Se puede avisar sin tener la tabla.
-6. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
-7. **HE-AAC en MP4 con los canales descritos aparte** (`program config element`): no abre, por un límite de Symphonia.
-8. **MKA hechos con ffmpeg:** no salen el título, el álbum ni la carátula, y el artista aparece como artista del álbum. Es de antes de esta rama.
-9. **ISO de SACD:** [la estructura ya se entiende](#iso-de-sacd-lo-que-se-sabe), con un disco. Falta programarla (espera el OK de Andrew) y ver un disco sin
+4. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
+5. **HE-AAC en MP4 con los canales descritos aparte** (`program config element`): no abre, por un límite de Symphonia.
+6. **MKA hechos con ffmpeg:** no salen el título, el álbum ni la carátula, y el artista aparece como artista del álbum. Es de antes de esta rama.
+7. **ISO de SACD:** [la estructura ya se entiende](#iso-de-sacd-lo-que-se-sabe), con un disco. Falta programarla (espera el OK de Andrew) y ver un disco sin
    comprimir. El primero trae DST: sin DST no suena.
-10. **DST** (en SACD y en `.dff`) y **WMA.**
+8. **DST** (en SACD y en `.dff`) y **WMA.**
 
-**Al final: pistas virtuales** (archivo, inicio y fin, en 1/75 de segundo), para los `.cue` y el índice de la ISO. Aquí sí se tocan la biblioteca, la cola y el
-reproductor, en una rama nueva desde `main`. Lo acordado:
-- Gapless con el mismo decodificador si la pista siguiente continúa en el mismo archivo.
-- `.cue` de varios archivos, y que no vienen en UTF-8 (UTF-16, Windows-1252, Shift-JIS…): gana la codificación con la que existe el nombre del archivo.
-- Borrar una pista nunca borra el disco entero.
+**Para la interfaz:** la etiqueta de calidad trata como sin pérdida a AC-3, DTS, Musepack y los demás formatos nuevos (`CalidadAudio.kt`).
+
+**Pistas virtuales:** las hojas `.cue` ya están en `main` (0.30.0, `efbe117`), hechas en otra rama; aquí no se han revisado. Falta el índice de la ISO de
+SACD, que usaría lo mismo.
 
 Lo que falta dentro de la librería, lo que falló y las propuestas están en el `CLAUDE.md` de Nepantla-Codecs.
 
@@ -120,8 +124,9 @@ Se abren con el motor y se comparan con FFmpeg, muestra por muestra. **No dice c
 | AC-3 5.1 en Matroska, cortado | 1 | Suena hasta el corte y avisa. No abría por una ID3 delante: arreglado. Los agudos solo se diferencian en su ruido aleatorio |
 | WavPack 5.1 a 96 kHz | 1 | El archivo llegó dañado (93 % ceros): avisa y no se cuelga. Su parte buena, idéntica |
 | DFF DSD128 | 1 | Abre, dura lo que debe, y 30 saltos bien. No trae DST |
+| DTS y DTS-HD (de la colección de FFmpeg) | 22 | Todas sus tramas suenan. El núcleo, a unos 135 dB bajo el máximo. Los saltos, bien. En MKA, igual que sueltos |
 
-Faltan archivos reales de HE-AAC, AMR, Speex, Musepack 8, E-AC-3, DTS y DST.
+Faltan archivos reales de HE-AAC, AMR, Speex, Musepack 8, E-AC-3 y DST, y DTS de un disco propio.
 
 ### ISO de SACD: lo que se sabe
 
@@ -160,7 +165,7 @@ git fetch origin
 git switch motor/0.29.0
 git pull --ff-only
 
-# Motor: deben pasar 525, con 7 ignoradas
+# Motor: deben pasar 527, con 7 ignoradas
 cd motor
 $env:CARGO_PROFILE_TEST_OPT_LEVEL=1
 cargo test --lib
@@ -200,7 +205,7 @@ anótalo como tal.
 | ADPCM | `adpcm_ima.wav`, `adpcm_ms.wav` | 4 s, y buscar cae en su sitio | |
 | Matroska | `flac12s.mka`, `opus_mkvmerge.webm` | Buscar cae en su sitio | |
 | MP3 sin duración | `vbr_sin_xing_fuerte.mp3` | Suena hasta el final | |
-| DTS | `dts.dts` | Avisa «Formato aún no compatible: DTS» y no suena ruido | |
+| DTS | `cinco1.dts`, `cinco1.mka` | Suena 2 s, un tono distinto por canal | |
 | Lo de siempre | FLAC, MP3, AAC, Opus, WavPack, APE y DSD tuyos | Igual que antes | |
 
 Si algo falla: el nombre del formato, qué dijo la app y el informe de diagnóstico, **sin subirlo al repositorio**.
