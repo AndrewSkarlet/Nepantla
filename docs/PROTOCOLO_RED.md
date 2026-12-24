@@ -111,6 +111,9 @@ Avisos:
 - `latido`: tras 4 s sin mandar nada. Con 12 s de silencio, el otro ya no está.
 - `olvidar`: quien lo recibe también olvida a quien lo manda.
 
+**`control` incluye `biblioteca`**, en un solo sentido (0.32.0): el control ve y usa la música del anfitrión aunque este no la comparta, y el anfitrión no ve la
+del control. No se guarda: cada lado lo calcula, y termina con el control. Un teléfono con una versión anterior no lo ofrece.
+
 Un permiso se comprueba en cada pedido, con lo que hay en ese momento: apagar un interruptor vale al instante.
 
 **Volver a conectar.** Llama quien usa algo del otro, a donde lo ve mDNS y a las últimas direcciones conocidas. Si no contesta,

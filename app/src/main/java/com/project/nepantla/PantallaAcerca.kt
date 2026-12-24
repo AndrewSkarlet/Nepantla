@@ -87,6 +87,7 @@ val NOVEDADES = listOf(
     "Interfaz 1.3.0" to listOf(
         "Conectar teléfonos: con un QR, con su dirección o sin código si ya se conocen.",
         "Enviar canciones y álbumes al otro teléfono, guardarlos aquí y ver cómo van.",
+        "Al controlar otro teléfono ves también su música, para ponerla ahí.",
         "El volumen del reproductor mueve el del teléfono que controlas."
     ),
     "Interfaz 1.2.0" to listOf(

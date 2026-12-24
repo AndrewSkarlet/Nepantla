@@ -377,7 +377,9 @@ class Nodo(
                 when (destino) {
                     is Destino.En -> Metodo.CODIGO to listOf(listOf(destino.direccion) to null)
                     is Destino.Qr -> Metodo.QR to listOf(destino.enlace.direcciones to destino.enlace.id)
-                    is Destino.Cercano -> Metodo.CODIGO to listOfNotNull(vistos[destino.clave]).map { it.direcciones to null }
+                    is Destino.Cercano -> Metodo.CODIGO to (vistos[destino.clave]?.let { listOf(it.direcciones to null) }
+                        // Uno ya emparejado, para darle otro permiso: donde esté, y con su llave
+                        ?: listOfNotNull(datos[destino.clave]).map { donde(it) to it.id })
                     // También la puerta de enlace: si la red es el AP del otro teléfono, es él, aunque no aparezca
                     Destino.Cualquiera -> {
                         val cerca = vistos.values.filter { it.abierto }.take(MAXIMO_A_PROBAR).map { it.direcciones }

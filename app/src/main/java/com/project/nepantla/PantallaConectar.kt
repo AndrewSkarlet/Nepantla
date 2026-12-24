@@ -147,6 +147,10 @@ private fun BibliotecaCompartidaConTelefonos(conexion: ConexionTelefonos, estado
         Titulo("Escuchar de otro teléfono")
         val de = estado.biblioteca
         if (de == null) ParaConectar(estado, estado.puedoEscuchar, "Escuchar de otro teléfono", conexion::volverAEscuchar, conexion::escucharDe, conexion::escucharEn)
+        else if (estado.bibliotecaPorControl) Text(
+            "La música de ${de.nombre} aparece en Biblioteca mientras lo controlas.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         else FilaTelefono(de.nombre, "Conectado. Su música aparece en Biblioteca.", "Desconectar") { conexion.dejarDeEscuchar() }
         estado.copiando?.let { avance ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -191,7 +195,7 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
     val context = LocalContext.current
     Tarjeta {
         InterruptorConCodigo(
-            "Dejar que me controlen", "Este teléfono toca y otro lo maneja.", estado, estado.codigoParaControlar, estado.qrParaControlar, conexion::permitirControl
+            "Dejar que me controlen", "Este teléfono toca, y el otro lo maneja y ve tu música.", estado, estado.codigoParaControlar, estado.qrParaControlar, conexion::permitirControl
         )
     }
     Tarjeta {
@@ -380,6 +384,10 @@ private fun ParaConectar(
     var telefono by remember { mutableStateOf<Telefono?>(null) }
     val conocidos = estado.emparejados.filter { it.id in sinCodigo }
     conocidos.forEach { t -> FilaTelefono(t.nombre, if (t.id in estado.conectados) "Conectado. No hace falta el código" else "Sin código, cuando aparezca", "Volver") { onVolver(t) } }
+    // Conectado para otra cosa: ya no sale entre los cercanos, y parecía que no se podía vincular
+    estado.emparejados.filter { it.id in estado.conectados && it.id !in sinCodigo }.forEach { t ->
+        FilaTelefono(t.nombre, "Conectado. Falta el código para esto", "Conectar") { telefono = t; entrada = Entrada.CODIGO }
+    }
     cercanosNuevos(estado.cercanos, conocidos).forEach { t -> FilaTelefono(t.nombre, "Disponible", "Conectar") { telefono = t; entrada = Entrada.CODIGO } }
     FilaTelefono(
         "Con un código", if (estado.disponible) "El que muestra el otro teléfono" else "Aquí aparecerán también los teléfonos cercanos", "Escribir"

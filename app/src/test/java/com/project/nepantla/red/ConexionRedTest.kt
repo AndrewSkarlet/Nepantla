@@ -32,6 +32,10 @@ class ConexionRedTest {
         val menos = estado(foto(d, sala to FotoRed.Conectado("Sala", quiere = bib, deja = emptySet())))
         assertEquals(listOf(t), menos.invitados)
         assertTrue(menos.biblioteca == null && menos.controlando == null)
+        // Solo control: su música se ve, y el que suena no lo cuenta entre los que escuchan la suya
+        val manda = estado(foto(DatosRed(emparejados = listOf(Emparejado(sala, "Sala", meDeja = bib + con, quiero = con))), sala to FotoRed.Conectado("Sala", emptySet(), bib + con)))
+        assertTrue(manda.biblioteca == t && manda.bibliotecaPorControl && !cerca.bibliotecaPorControl)
+        assertTrue(estado(foto(DatosRed(compartir = true, controlable = true, emparejados = listOf(Emparejado(sala, "Sala", leDejo = con))), sala to FotoRed.Conectado("Sala", bib + con, emptySet()))).invitados.isEmpty())
         // «Solo compartir»
         assertNull(estado(foto(d.copy(soloCompartir = true), sala to FotoRed.Conectado("Sala", bib, bib))).biblioteca)
     }

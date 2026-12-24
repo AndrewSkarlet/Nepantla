@@ -22,6 +22,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
   que puede tardar.
 - Caché interna amplia y configurable, con opción de vaciarla. Exponer el estado y el avance del envío, para mostrar ahí la mascota.
 - Se envía `cover.mp4` o `canvas.mp4`, el que exista.
+- **Controlar incluye ver la música del que suena** (24 dic 2026), sin otro código y solo mientras se controla. Al revés no: para eso se comparte la biblioteca.
 - Bouncy Castle (MIT) y ZXing (Apache 2.0), con su crédito en Acerca de.
 
 ## Qué debes conectar
@@ -179,6 +180,9 @@ A suena y B controla, **sin** compartir la biblioteca.
 - **La barra de volumen del control remoto regresaba** (24 dic 2026, Andrew). **Causa encontrada y repetida en la PC**: si la app ya estaba abierta al empezar a
   controlar, su `MediaController` no se entera de que el reproductor nuevo acepta órdenes de volumen, y las descarta sin avisar. Reabrir la app lo arreglaba, y
   la barra de Android va por otro camino. Ahora la orden va directo al reproductor remoto (`ReproductorEnUso.fijarVolumenRemoto`). Falta probarlo en los teléfonos.
+
+- **Vinculando primero el control, la biblioteca no aparecía** (24 dic 2026, Andrew). El control no la incluía, y el otro teléfono, ya conectado, no salía en la
+  lista para vincularla. Ahora la incluye, y sale con «Falta el código para esto». Falta probarlo en los teléfonos.
 
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.

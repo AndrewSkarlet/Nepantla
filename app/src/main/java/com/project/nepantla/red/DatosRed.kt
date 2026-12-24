@@ -27,8 +27,11 @@ data class DatosRed(
     // Con esto en false no hay nada escuchando, ni buscando, ni servicio
     val activo: Boolean get() = encendida && (compartir || controlable || emparejados.any { quieroDe(it).isNotEmpty() })
 
-    fun quieroDe(e: Emparejado): Set<Permiso> = if (soloCompartir) e.quiero - Permiso.BIBLIOTECA else e.quiero
-    fun dejoA(e: Emparejado): Set<Permiso> = e.leDejo.filterTo(HashSet()) { encendida && if (it == Permiso.BIBLIOTECA) compartir else controlable }
+    // Controlar incluye ver la música del que suena, para ponerla ahí (Andrew, 24 dic 2026). Se calcula y no se guarda: al dejar el control se va con
+    // él. En un solo sentido: el que suena no ve la del control
+    fun quieroDe(e: Emparejado): Set<Permiso> = conBiblioteca(e.quiero).let { if (soloCompartir) it - Permiso.BIBLIOTECA else it }
+    fun dejoA(e: Emparejado): Set<Permiso> = conBiblioteca(e.leDejo.filterTo(HashSet()) { encendida && if (it == Permiso.BIBLIOTECA) compartir else controlable })
+    private fun conBiblioteca(p: Set<Permiso>) = if (Permiso.CONTROL in p) p + Permiso.BIBLIOTECA else p
 
     operator fun get(id: String): Emparejado? = emparejados.firstOrNull { it.id == id }
     fun con(e: Emparejado) = copy(emparejados = if (get(e.id) == null) emparejados + e else emparejados.map { if (it.id == e.id) e else it })
