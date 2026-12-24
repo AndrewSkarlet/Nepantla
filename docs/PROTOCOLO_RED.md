@@ -26,6 +26,14 @@ mDNS/DNS-SD, servicio `_nepantla._tcp`. Atributos del TXT:
 El nombre de la instancia cambia cada vez que cambia un dato. Todo el anuncio es una pista sin comprobar: lo que vale es la
 llave que aparece al conectar.
 
+**Búsqueda propia.** mDNS muchas veces no pasa por el AP de un teléfono. Por eso, quien busca también pregunta por UDP, al puerto 47815
+de la dirección «para todos» de cada red local y de la puerta de enlace: `{"nepantla":1,"hacer":"buscar"}`, relleno con espacios hasta
+512 bytes. Quien está anunciado contesta, a la dirección y el puerto de donde vino: `{"nepantla":1,"id":…,"n":…,"p":puerto TCP,"e":true|false}`.
+Una pregunta de menos de 512 bytes no se contesta, y no se contestan más de 20 por segundo. Se pregunta cada 2 s durante medio minuto, y
+después cada 30 s; con 3 silencios seguidos, ya no está.
+
+Con solo el código, se prueba también la puerta de enlace en el 47815: si la red es el AP del otro aparato, es él.
+
 Puerto TCP: **47815**; si está ocupado, uno de los nueve siguientes; si no, cualquiera. Solo IPv4 y solo direcciones de red
 local (10/8, 172.16/12, 192.168/16, 169.254/16). Cualquier otra se rechaza, al llamar y al recibir.
 

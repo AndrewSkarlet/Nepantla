@@ -78,7 +78,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
     private fun conNodo(que: (Nodo) -> Unit) {
         val n = nodo ?: runCatching {
-            Nodo(LlaveAndroid.identidad(), entorno, almacen, DescubridorNsd(app), SystemClock::elapsedRealtime, ::cambio).also { nodo = it; it.empezar() }
+            Nodo(LlaveAndroid.identidad(), entorno, almacen, VariosDescubridores(DescubridorNsd(app), Eco(entorno)), SystemClock::elapsedRealtime, ::cambio).also { nodo = it; it.empezar() }
         }.onFailure { Log.e(TAG, "Sin llave o sin red", it); avisar("Este teléfono no pudo preparar la conexión segura.") }.getOrNull()
         n?.let { runCatching { que(it) }.onFailure { e -> Log.w(TAG, "Orden sin hacer", e) } }
     }
@@ -97,6 +97,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         foto = f
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
+        entorno.oirParaTodos(f.escuchando)
         entorno.vigilar(f.datos.activo || mirando) { hacer { it.cambioLaRed() } }
     }
 
@@ -183,7 +184,8 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
 internal fun textoDe(r: Resultado): String = when (r) {
     is Resultado.Listo -> "Conectado con ${r.nombre}"
-    Resultado.NoAparece -> "No aparece el otro teléfono. Revisa que los dos estén en el mismo Wi-Fi."
+    Resultado.NoAparece -> "No aparece el otro teléfono. Revisa que los dos estén en el mismo Wi-Fi, o uno en el AP del otro."
+    is Resultado.Fallo -> "El otro teléfono contestó, pero la conexión se cortó (${r.motivo})."
     Resultado.CodigoMal -> "El código no coincide. El otro teléfono ya muestra uno nuevo."
     Resultado.Cerrado -> "El otro teléfono no lo tiene encendido."
     Resultado.OtraVersion -> "Los dos teléfonos necesitan la misma versión de Nepantla."

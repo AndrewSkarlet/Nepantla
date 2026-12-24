@@ -67,8 +67,10 @@ fun direccionesDeTextos(textos: List<String>, permitida: (InetAddress) -> Boolea
 private val NO_LOCALES = listOf("rmnet", "ccmni", "pdp", "ppp", "tun", "tap", "wg", "ipsec", "clat", "v4-", "dummy", "lo")
 fun esInterfazLocal(nombre: String): Boolean = NO_LOCALES.none { nombre.lowercase().startsWith(it) }
 
+// Si no dice si está activa, se cuenta: su dirección lo dirá
+internal fun esLocalYActiva(i: NetworkInterface) = runCatching { i.isUp && !i.isLoopback }.getOrDefault(true) && esInterfazLocal(i.name)
+
 fun direccionesPropias(): List<InetAddress> = runCatching {
-    NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-        .filter { runCatching { it.isUp && !it.isLoopback }.getOrDefault(false) && esInterfazLocal(it.name) }
+    NetworkInterface.getNetworkInterfaces()?.toList().orEmpty().filter(::esLocalYActiva)
         .flatMap { it.inetAddresses.toList() }.filter { it is Inet4Address && it.isSiteLocalAddress }.distinct()
 }.getOrDefault(emptyList())

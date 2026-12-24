@@ -48,8 +48,11 @@ class RedDePrueba {
     private fun en(que: () -> Unit) { Thread(que).apply { isDaemon = true }.start() }
 }
 
-class TelefonoDePrueba(red: RedDePrueba, val nombre: String, val identidad: Identidad = identidadDePrueba(), var guardado: DatosRed = DatosRed()) : AutoCloseable {
+class TelefonoDePrueba(
+    red: RedDePrueba, val nombre: String, val identidad: Identidad = identidadDePrueba(), var guardado: DatosRed = DatosRed(), otro: Descubridor? = null
+) : AutoCloseable {
     val descubridor = red.UnoDeLaRed(nombre)
+    @Volatile var puertas = emptyList<InetAddress>()
     @Volatile var conRed = true
     @Volatile var foto = FotoRed()
     @Volatile var adelanto = 0L
@@ -61,9 +64,10 @@ class TelefonoDePrueba(red: RedDePrueba, val nombre: String, val identidad: Iden
     private val entorno = object : Entorno {
         override fun nombre() = nombre
         override fun direcciones() = if (conRed) listOf(LOCAL) else emptyList()
+        override fun puertas() = this@TelefonoDePrueba.puertas
         override fun permitida(a: InetAddress) = a.isLoopbackAddress
     }
-    val nodo = Nodo(identidad, entorno, almacen, descubridor, { System.nanoTime() / 1_000_000 + adelanto }) { if (foto.conectados.isNotEmpty() && it.conectados.isEmpty()) cortes++; foto = it }.also { it.empezar() }
+    val nodo = Nodo(identidad, entorno, almacen, otro ?: descubridor, { System.nanoTime() / 1_000_000 + adelanto }) { if (foto.conectados.isNotEmpty() && it.conectados.isEmpty()) cortes++; foto = it }.also { it.empezar() }
     val id get() = identidad.id
     fun conectadoA(t: TelefonoDePrueba) = foto.conectados[t.id]?.quiere?.let { true } == true
     override fun close() = nodo.cerrar()

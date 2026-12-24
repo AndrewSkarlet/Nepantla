@@ -61,6 +61,11 @@ Los dos teléfonos en el mismo Wi-Fi común, con esta misma APK. Todavía no hay
 9. En «Control remoto», lo mismo. Va a decir «Controlando…», pero los botones siguen manejando el teléfono propio hasta el #2.
 10. Si hay una VPN, repetir el 3 con ella encendida.
 
+**Con el AP de uno de los dos** (sin router): encender el AP en A y conectar B a él. Después, lo mismo desde el paso 1, y también al
+revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código» en B llama a A directamente.
+
+Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléfono) o «contestó, pero la conexión se cortó (motivo)».
+
 ## Límites
 
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
@@ -68,5 +73,7 @@ Los dos teléfonos en el mismo Wi-Fi común, con esta misma APK. Todavía no hay
 - **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
+- **AP de un teléfono**: Andrew lo probó el 23 dic 2026 y no conectó. Se agregó una búsqueda propia, además de la de Android; falta volver a
+  probarlo.
 - **Redes de invitados**, y algunas mesh, no dejan que dos aparatos se vean: ahí no conecta ni con la IP.
 - **El anuncio en la red** lleva el nombre del teléfono: lo ve quien esté en el mismo Wi-Fi, solo mientras está encendido.

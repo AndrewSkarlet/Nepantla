@@ -17,6 +17,7 @@ import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.Socket
 import java.security.KeyPairGenerator
@@ -90,8 +91,24 @@ class EntornoAndroid(private val app: Context) : Entorno {
         return direcciones
     }
 
-    // Por el Wi-Fi: con una VPN, Android lo mandaría por ella y el otro teléfono no estaría ahí
-    override fun socket(): Socket = Socket().also { s -> wifi?.let { runCatching { it.bindSocket(s) } } }
+    // Con una VPN, o si el Wi-Fi no tiene internet, Android lo mandaría por otra red y el otro teléfono no estaría ahí. Pero solo
+    // si está en ese Wi-Fi: el AP de este teléfono es otra red, y a esa se llega sin elegir ninguna
+    private fun redDe(destino: InetAddress): Network? = wifi?.takeIf { w ->
+        runCatching { conectividad?.getLinkProperties(w)?.routes?.any { !it.isDefaultRoute && it.matches(destino) } }.getOrNull() == true
+    }
+    override fun socket(destino: InetAddress): Socket = Socket().also { s -> redDe(destino)?.let { runCatching { it.bindSocket(s) } } }
+    override fun datagrama(destino: InetAddress): DatagramSocket = DatagramSocket().also { s -> redDe(destino)?.let { runCatching { it.bindSocket(s) } } }
+
+    override fun puertas(): List<InetAddress> = runCatching {
+        val p = wifi?.let { conectividad?.getLinkProperties(it) } ?: return emptyList()
+        (p.routes.filter { it.isDefaultRoute }.map { it.gateway } + (if (Build.VERSION.SDK_INT >= 30) p.dhcpServerAddress else null))
+            .filterIsInstance<java.net.Inet4Address>().filter { !it.isAnyLocalAddress }.distinct()
+    }.getOrDefault(emptyList())
+
+    // Muchos teléfonos tiran lo que se manda «para todos» si nadie lo pide
+    private val paraTodos = app.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+        ?.createMulticastLock("Nepantla:red")?.apply { setReferenceCounted(false) }
+    fun oirParaTodos(si: Boolean) { runCatching { if (si) paraTodos?.acquire() else if (paraTodos?.isHeld == true) paraTodos.release() } }
 
     @Synchronized fun vigilar(si: Boolean, alCambiar: () -> Unit) {
         val c = conectividad ?: return

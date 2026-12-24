@@ -124,7 +124,7 @@ class NodoTest {
         assertEquals("solo con el código no aparece", Resultado.NoAparece, b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
         val e = a.foto.enlaces.getValue(Permiso.BIBLIOTECA)
         // La llave del QR es de otro: no se le llega a decir nada
-        assertEquals(Resultado.NoAparece, b.nodo.emparejar(Destino.Qr(e.copy(id = b.id.reversed())), e.permiso, e.secreto))
+        assertTrue(b.nodo.emparejar(Destino.Qr(e.copy(id = b.id.reversed())), e.permiso, e.secreto) is Resultado.Fallo)
         assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Qr(e), e.permiso, e.secreto))
         esperar("conectados") { a.conectadoA(b) && b.conectadoA(a) }
         assertTrue("sirve una vez", a.foto.enlaces.getValue(Permiso.BIBLIOTECA).secreto != e.secreto)
@@ -201,6 +201,65 @@ class NodoTest {
         val otra = telefono("Cocina", d.identidad, viejo)
         esperar("se entera", 15_000) { otra.guardado.emparejados.isEmpty() }
         assertTrue(c.guardado.emparejados.isEmpty())
+    }
+
+    // ----- Con el AP de uno de los dos -----
+
+    @Test
+    fun en_el_ap_del_otro_basta_el_codigo_aunque_no_aparezca() {
+        red.funciona = false
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        // La puerta de enlace se llama siempre en el puerto de siempre
+        org.junit.Assume.assumeTrue(a.foto.direcciones.single().puerto == PUERTO_RED)
+        assertEquals(Resultado.NoAparece, b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        b.puertas = listOf(LOCAL)
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        esperar("conectados") { a.conectadoA(b) && b.conectadoA(a) }
+    }
+
+    @Test
+    fun se_nota_el_ap_al_encenderlo() {
+        val a = telefono("Sala").apply { conRed = false; nodo.compartir(true) }
+        assertTrue(a.foto.direcciones.isEmpty() && a.foto.enlaces.isEmpty())
+        Thread.sleep(2_500) // Una revisión sin red
+        a.conRed = true
+        esperar("sin que nadie avise") { a.foto.direcciones.isNotEmpty() && a.foto.enlaces.isNotEmpty() }
+    }
+
+    @Test
+    fun la_busqueda_propia_encuentra_sin_mdns_en_los_dos_sentidos() {
+        val libre = java.net.DatagramSocket(0).use { it.localPort }
+        val entorno = object : Entorno {
+            override fun nombre() = "x"
+            override fun permitida(a: java.net.InetAddress) = a.isLoopbackAddress
+            override fun aQuienPreguntar() = listOf(LOCAL)
+        }
+        red.funciona = false
+        val (ea, eb) = Eco(entorno, libre, 100) to Eco(entorno, libre, 100)
+        val a = TelefonoDePrueba(red, "Sala", otro = ea).also { abiertos += it }
+        val b = TelefonoDePrueba(red, "Cocina", otro = VariosDescubridores(red.UnoDeLaRed("b"), eb)).also { abiertos += it }
+        b.nodo.mirar(true)
+        Thread.sleep(300)
+        assertTrue("apagado no contesta", b.foto.cercanos.isEmpty())
+        a.nodo.compartir(true)
+        esperar("aparece") { b.foto.cercanos.map { it.nombre to it.id } == listOf("Sala" to a.id) }
+        assertEquals(a.foto.direcciones, b.foto.cercanos.single().direcciones)
+        a.nodo.compartir(false)
+        esperar("y se va") { b.foto.cercanos.isEmpty() }
+        a.nodo.compartir(true)
+        esperar("vuelve") { b.foto.cercanos.isNotEmpty() }
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Cercano(b.foto.cercanos.single().clave), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        // Preguntas raras: ni contesta ni se cae
+        java.net.DatagramSocket().use { s ->
+            s.soTimeout = 300
+            for (m in listOf("", "x", """{"nepantla":1,"hacer":"buscar"}""", "[".repeat(900), """{"nepantla":2,"hacer":"buscar"}""".padEnd(512))) s.send(java.net.DatagramPacket(m.toByteArray(), m.length, LOCAL, libre))
+            assertTrue(runCatching { s.receive(java.net.DatagramPacket(ByteArray(600), 600)) }.isFailure)
+            val bien = """{"nepantla":1,"hacer":"buscar"}""".padEnd(512)
+            s.send(java.net.DatagramPacket(bien.toByteArray(), bien.length, LOCAL, libre))
+            val p = java.net.DatagramPacket(ByteArray(600), 600).also { s.receive(it) }
+            assertTrue("la respuesta no es más larga que la pregunta", p.length < 512)
+        }
     }
 
     // ----- Quien no debe -----

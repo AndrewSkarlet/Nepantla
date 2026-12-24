@@ -39,6 +39,7 @@ class FotoRed(
 sealed interface Resultado {
     data class Listo(val nombre: String) : Resultado
     data object NoAparece : Resultado
+    data class Fallo(val motivo: String) : Resultado // contestó, pero la conexión se rompió
     data object CodigoMal : Resultado
     data object Cerrado : Resultado          // no está compartiendo (o no se deja controlar)
     data object OtraVersion : Resultado
@@ -95,7 +96,10 @@ class Nodo(
     fun empezar() = ajustar()
 
     // La pantalla de conectar se ve: se busca aunque todo esté apagado
-    fun mirar(si: Boolean) = ajustar { mirando = si }
+    fun mirar(si: Boolean) {
+        ajustar { mirando = si }
+        if (si) descubridor.insistir()
+    }
 
     // El interruptor de todo. Apagado no se olvida nada: al encenderlo, cada uno vuelve a su papel
     fun encender(si: Boolean) = ajustar { datos = datos.copy(encendida = si) }
@@ -238,7 +242,17 @@ class Nodo(
 
     // ---------- Cada par de segundos ----------
 
+    private var misDirecciones: Set<java.net.InetAddress>? = null
+
     private fun revisar() {
+        // Android no avisa al encender el AP de este teléfono: se nota porque hay una dirección nueva
+        val ahora = entorno.direcciones().toSet()
+        val cambio = synchronized(this) {
+            val antes = misDirecciones
+            misDirecciones = ahora
+            antes != null && antes != ahora && !cerrado && (datos.activo || mirando)
+        }
+        if (cambio) cambioLaRed()
         val (abiertas, llamar) = synchronized(this) {
             if (cerrado) return
             val ahora = reloj()
@@ -275,6 +289,8 @@ class Nodo(
         fun leer(): JSONObject = Tramas.leerMensaje(entrada, MAXIMO_SIN_CONFIANZA)
     }
 
+    private class NoContesta : java.io.IOException()
+
     // Con un tiempo límite para todo: un aparato lento a propósito no deja el hilo ocupado
     private fun <T> conLimite(crudo: Socket, ms: Long, que: () -> T): T {
         val corte = agenda.schedule({ runCatching { crudo.close() } }, ms, TimeUnit.MILLISECONDS)
@@ -283,9 +299,9 @@ class Nodo(
 
     private fun <T> conSocket(d: Direccion, idEsperado: String?, que: (Abierta) -> T): T {
         if (!entorno.permitida(d.ip)) throw ErrorDeProtocolo("Fuera de la red local")
-        val crudo = entorno.socket()
+        val crudo = entorno.socket(d.ip)
         try {
-            crudo.connect(InetSocketAddress(d.ip, d.puerto), ESPERA_CONECTAR_MS)
+            try { crudo.connect(InetSocketAddress(d.ip, d.puerto), ESPERA_CONECTAR_MS) } catch (e: java.io.IOException) { throw NoContesta() }
             return conLimite(crudo, ESPERA_SALUDO_MS) { que(tls(crudo, idEsperado, comoServidor = false)) }
         } catch (e: Throwable) {
             runCatching { crudo.close() }
@@ -334,7 +350,12 @@ class Nodo(
                     is Destino.En -> Metodo.CODIGO to listOf(listOf(destino.direccion) to null)
                     is Destino.Qr -> Metodo.QR to listOf(destino.enlace.direcciones to destino.enlace.id)
                     is Destino.Cercano -> Metodo.CODIGO to listOfNotNull(vistos[destino.clave]).map { it.direcciones to null }
-                    Destino.Cualquiera -> Metodo.CODIGO to vistos.values.filter { it.abierto }.take(MAXIMO_A_PROBAR).map { it.direcciones to null }
+                    // También la puerta de enlace: si la red es el AP del otro teléfono, es él, aunque no aparezca
+                    Destino.Cualquiera -> {
+                        val cerca = vistos.values.filter { it.abierto }.take(MAXIMO_A_PROBAR).map { it.direcciones }
+                        val puertas = entorno.puertas().filter { p -> entorno.permitida(p) && cerca.none { d -> d.any { it.ip == p } } }.map { listOf(Direccion(it, PUERTO_RED)) }
+                        Metodo.CODIGO to (cerca + puertas).map { it to null }
+                    }
                 }
             }
             var peor: Resultado = Resultado.NoAparece
@@ -351,17 +372,22 @@ class Nodo(
     }
 
     private fun importancia(r: Resultado) = when (r) {
-        is Resultado.Listo -> 5; Resultado.CodigoMal -> 4; is Resultado.Espera -> 3; Resultado.OtraVersion -> 2; Resultado.Cerrado -> 1; Resultado.NoAparece -> 0
+        is Resultado.Listo -> 6; Resultado.CodigoMal -> 5; is Resultado.Espera -> 4; Resultado.OtraVersion -> 3; Resultado.Cerrado -> 2; is Resultado.Fallo -> 1; Resultado.NoAparece -> 0
     }
 
     private fun emparejarCon(direcciones: List<Direccion>, id: String?, permiso: Permiso, metodo: Metodo, codigo: String): Resultado {
+        var fallo: Resultado = Resultado.NoAparece
         for (d in direcciones) {
             val r = runCatching { conSocket(d, id) { a -> emparejarComoCliente(a, d, permiso, metodo, codigo).also { if (it !is Resultado.Listo) a.crudo.close() } } }
             r.getOrNull()?.let { return it }
-            if (r.exceptionOrNull() is CodigoIncorrecto) return Resultado.CodigoMal
-            // Esa dirección no contestó: la siguiente
+            // Esa dirección no contestó, o se rompió a medias: la siguiente
+            when (val e = r.exceptionOrNull()) {
+                is CodigoIncorrecto -> return Resultado.CodigoMal
+                is NoContesta, null -> Unit
+                else -> fallo = Resultado.Fallo(e.javaClass.simpleName)
+            }
         }
-        return Resultado.NoAparece
+        return fallo
     }
 
     private fun emparejarComoCliente(a: Abierta, d: Direccion, permiso: Permiso, metodo: Metodo, codigo: String): Resultado {

@@ -79,6 +79,8 @@ interface Descubridor {
     fun dejarDeAnunciar()
     fun buscar(alVer: (Visto) -> Unit, alPerder: (String) -> Unit)
     fun dejarDeBuscar()
+    // Alguien está mirando: buscar seguido otra vez
+    fun insistir() = Unit
 }
 
 // Lo que cambia entre Android y una PC
@@ -86,7 +88,11 @@ interface Entorno {
     fun nombre(): String
     // Las de este aparato en la red local; vacía = sin Wi-Fi
     fun direcciones(): List<InetAddress> = direccionesPropias()
-    // Sin conectar todavía. En Android sale por el Wi-Fi aunque haya una VPN
-    fun socket(): java.net.Socket = java.net.Socket()
+    // Sin conectar todavía. En Android sale por la red donde está `destino`, aunque haya una VPN o datos móviles
+    fun socket(destino: InetAddress): java.net.Socket = java.net.Socket()
+    fun datagrama(destino: InetAddress): java.net.DatagramSocket = java.net.DatagramSocket()
+    // La puerta de enlace del Wi-Fi: si es el AP de un teléfono, es ese teléfono
+    fun puertas(): List<InetAddress> = emptyList()
+    fun aQuienPreguntar(): List<InetAddress> = (puertas() + direccionesParaTodos()).distinct()
     fun permitida(a: InetAddress): Boolean = esDeRedLocal(a)
 }
