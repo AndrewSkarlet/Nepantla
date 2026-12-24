@@ -255,11 +255,9 @@ class MainActivity : ComponentActivity() {
         estado.posicionMs = player.currentPosition
         // Mientras se controla otro teléfono, la sesión es de reproducción remota y su volumen es el de allá
         val remoto = player.deviceInfo.takeIf { it.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE }
-            ?.let { VolumenRemoto(player.deviceVolume, it.maxVolume, ::fijarVolumenRemoto) }
+            ?.let { VolumenRemoto(player.deviceVolume, it.maxVolume, ReproductorEnUso::fijarVolumenRemoto) }
         if (remoto != estado.volumenRemoto) estado.volumenRemoto = remoto
     }
-
-    private fun fijarVolumenRemoto(v: Int) { controller?.takeIf { it.isCommandAvailable(Player.COMMAND_SET_DEVICE_VOLUME_WITH_FLAGS) }?.setDeviceVolume(v, 0) }
 
     // El mismo MediaItem que arma el servicio al restaurar la cola (Musica.kt)
     private fun aMediaItems(lista: List<Cancion>, playlist: String? = null): List<MediaItem> = lista.map { mediaItemDe(it, playlist) }

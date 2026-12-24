@@ -58,7 +58,7 @@ otro teléfono. Queda, si quieres:
 
 - [x] **Volver a controlar (o a escuchar) sin código**, desde la lista de emparejados: `volverAControlar(telefono)` y
       `volverAEscuchar(telefono)`. `estado.puedoControlar` y `estado.puedoEscuchar` dicen con cuáles se puede.
-- [x] **Volumen del otro teléfono** en la pantalla: `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`. Las teclas de volumen ya lo mueven.
+- [x] **Volumen del otro teléfono** en la pantalla: se lee de `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`, y se cambia con `ReproductorEnUso.fijarVolumenRemoto`. Las teclas de volumen ya lo mueven.
 
 ### 3 · Biblioteca
 
@@ -176,10 +176,9 @@ A suena y B controla, **sin** compartir la biblioteca.
 
 ## Fallos encontrados probando
 
-- **La barra de volumen del control remoto regresa** (24 dic 2026, Andrew: el LG G8 suena y el Motorola controla). **Sin causa confirmada.** En la PC la
-  barra, la sesión y las órdenes funcionan, también con 150 ms de retraso; regresa igual si el teléfono que suena no cambia su volumen. Ahora el anfitrión
-  comprueba que cambió, y si no, el control lo avisa. **Después dijo que falla solo la barra de esta pantalla**: la del reproductor y la de Android sirven, así
-  que la orden llega. Tampoco se reprodujo dentro de la página completa. Se cambió por el deslizador de Ajustes, que espera la confirmación. Falta probarlo.
+- **La barra de volumen del control remoto regresaba** (24 dic 2026, Andrew). **Causa encontrada y repetida en la PC**: si la app ya estaba abierta al empezar a
+  controlar, su `MediaController` no se entera de que el reproductor nuevo acepta órdenes de volumen, y las descarta sin avisar. Reabrir la app lo arreglaba, y
+  la barra de Android va por otro camino. Ahora la orden va directo al reproductor remoto (`ReproductorEnUso.fijarVolumenRemoto`). Falta probarlo en los teléfonos.
 
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.

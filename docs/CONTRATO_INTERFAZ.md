@@ -1603,5 +1603,6 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **Menús**: `opcionesDeRed(canciones, estado)` dice qué se puede hacer (enviar, guardar, conservar) y `tarjetasDeRed` lo dibuja. El álbum y la selección abren
   `HojaOtroTelefono`. Con álbumes enteros van también sus imágenes y sus `.cue`.
 - **Etiquetas**: `EtiquetaDeRed(ids)` dice «De <teléfono>», «Temporal» y «Disponible en…», también en la fila. Lee `LocalOrigenes` y `LocalMarcasRed`.
-- **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo.
+- **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo. Se cambia con su `fijar`, nunca con
+  `MediaController.setDeviceVolume`: si se conectó antes de empezar a controlar, no hace nada.
 - **QR**: `HojaLectorQr` lo lee; `NepantlaApp` pregunta antes de aceptarlo, venga de la cámara o de un enlace.

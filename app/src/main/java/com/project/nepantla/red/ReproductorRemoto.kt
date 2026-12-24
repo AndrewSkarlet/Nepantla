@@ -144,6 +144,7 @@ class ReproductorRemoto(
         null -> estado.bloqueadas
     }
     override fun fijarModo(nuevo: ModoRepeticion) { pedir(Orden.Modo(nuevo.name.lowercase())) }
+    override fun fijarVolumen(nivel: Int) = setDeviceVolume(nivel, 0)
     override fun fijarInfinita(si: Boolean) { pedir(Orden.Infinita(si)) }
     override fun alternarCandado() {
         val si = bloqueadas == 0
