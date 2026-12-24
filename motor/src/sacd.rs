@@ -25,6 +25,11 @@ pub fn es_sacd(fuente: &mut dyn MediaSource) -> bool {
     sacd::is_sacd(fuente)
 }
 
+/// Seguro que no es un SACD. Si no se pudo leer, o está cortado, no se sabe
+pub fn es_otra_iso(fuente: &mut dyn MediaSource) -> bool {
+    !es_sacd(fuente) && !matches!(sacd::Reader::open(fuente), Err(nepantla_codecs::Error::Io(_)))
+}
+
 /// Qué área suena
 fn elegida(areas: &[Area]) -> Option<usize> {
     let suena = |a: &Area| a.coding == Coding::Dsd;
@@ -72,7 +77,9 @@ impl Flujo {
         if self.trama.as_ref().is_some_and(|t| t.0 == n) {
             return Ok(());
         }
-        if self.otra.as_ref().is_none_or(|o| o.0 < n) {
+        // La guardada está después de un daño: al volver atrás, lo de antes hay que leerlo
+        let atras = self.trama.as_ref().is_some_and(|t| n < t.0);
+        if atras || self.otra.as_ref().is_none_or(|o| o.0 < n) {
             self.otra = None;
             if self.lector.position() != n {
                 self.lector.seek(n).map_err(error)?;
@@ -292,6 +299,29 @@ mod pruebas {
         assert!(c.salida.len() > 90 * trama && c.salida.len() < 100 * trama && c.salida[..90 * trama] == entero[..90 * trama]);
     }
 
+    /// La trama que se guarda de después de un daño no tapa lo que hay antes al volver atrás
+    #[test]
+    fn al_volver_atras_desde_un_dano_se_lee_lo_que_hay() {
+        let (_, datos) = senal_dff(1.6);
+        let mut malo = iso(&datos, false);
+        malo[(552 + 15 * 14) * BLOQUE..][..14 * BLOQUE].fill(0xff);
+        let mut l = sacd::Reader::open(lector(malo)).unwrap();
+        l.select(0);
+        let tamano = 2 * FRAME_BYTES;
+        let mut f = Flujo { hay: l.frames_present().unwrap(), lector: l, tamano, pos: 0, trama: None, otra: None, danos: Default::default() };
+        let mut leer = |n: usize| {
+            let mut b = vec![0; tamano];
+            f.seek(SeekFrom::Start((n * tamano) as u64)).unwrap();
+            f.read_exact(&mut b).unwrap();
+            b
+        };
+        for n in [45, 10, 46, 11, 12, 60] {
+            let danada = (45..48).contains(&n);
+            assert!(leer(n) == if danada { vec![SILENCIO_DSD; tamano] } else { datos[n * tamano..][..tamano].to_vec() }, "trama {n}");
+        }
+        assert_eq!(f.danos.load(Relaxed), 2);
+    }
+
     /// Se dice por qué no suena, y en la biblioteca sale con su nombre y su duración
     #[test]
     fn con_dst_se_avisa_y_se_leen_sus_etiquetas() {
@@ -305,7 +335,12 @@ mod pruebas {
         // Cualquier otra ISO
         let e = decodificador::abrir(lector(b"CD001".repeat(300_000)), "iso").err().unwrap();
         assert!(e.mensaje.starts_with("Formato aún no compatible: una ISO que no es de SACD"), "{}", e.mensaje);
-        assert_eq!(crate::metadatos::leer(lector(vec![0; 2_000_000]), "iso").codec, None);
+        // … y no es música: la biblioteca la deja fuera
+        for otra in [vec![0; 2_000_000], b"CD001".repeat(300_000)] {
+            let m = crate::metadatos::leer(lector(otra), "iso");
+            assert!(m.codec.is_none() && m.sin_audio);
+        }
+        assert!(!crate::metadatos::leer(lector(con_dst), "iso").sin_audio);
         assert!(decodificador::EXTENSIONES_SOPORTADAS.iter().any(|(e, _)| *e == "iso"));
     }
 }

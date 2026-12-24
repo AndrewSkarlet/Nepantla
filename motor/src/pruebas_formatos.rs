@@ -707,6 +707,16 @@ fn portada_sola_igual_que_la_de_leer() {
     casos.push(("dff con ID3".into(), "dff".into(), dff));
     casos.push(("wav con id3".into(), "wav".into(), wav_con_id3(&bytes_de("fuente16.wav"), &id3)));
     casos.push(("mp3 VBR sin Xing con APIC".into(), "mp3".into(), mp3_vbr_sin_xing_con_id3(&id3, 3)));
+    // Con otra ID3 delante, y cortados: la portada va al principio
+    let delante = [&b"ID3\x04\0\0\0\0\0\x0a"[..], &[0; 10]].concat();
+    for (nombre, carpeta) in [("portada.m4a", "metadatos"), ("meta.ogg", "metadatos"), ("meta.opus", "metadatos"), ("meta.flac", "metadatos")] {
+        let ext = nombre.rsplit('.').next().unwrap();
+        let bytes = std::fs::read(format!("{}/pruebas/{carpeta}/{nombre}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        casos.push((format!("{nombre} con ID3 delante"), ext.into(), [&delante[..], &bytes].concat()));
+        for parte in [9, 7, 5] {
+            casos.push((format!("{nombre} cortado a {parte}/10"), ext.into(), bytes[..bytes.len() * parte / 10].to_vec()));
+        }
+    }
     let mut con_portada = Vec::new();
     for (nombre, ext, bytes) in casos {
         let antes = crate::metadatos::leer(lector(bytes.clone()), &ext).imagen;
@@ -716,8 +726,9 @@ fn portada_sola_igual_que_la_de_leer() {
             con_portada.push(nombre);
         }
     }
-    // Con portada: FLAC, WavPack, APE, Ogg, Opus, M4A y los cuatro armados aquí
-    for n in ["meta.flac", "meta.wv", "meta.ape", "meta.ogg", "meta.opus", "portada.m4a", "dsf con ID3", "dff con ID3", "wav con id3", "mp3 VBR sin Xing con APIC"] {
+    // Con portada: FLAC, WavPack, APE, Ogg, Opus, M4A y los armados aquí
+    for n in ["meta.flac", "meta.wv", "meta.ape", "meta.ogg", "meta.opus", "portada.m4a", "dsf con ID3", "dff con ID3", "wav con id3", "mp3 VBR sin Xing con APIC",
+        "portada.m4a con ID3 delante", "meta.opus con ID3 delante", "meta.flac cortado a 5/10"] {
         assert!(con_portada.iter().any(|c| c == n), "{n} debería tener portada: {con_portada:?}");
     }
 }

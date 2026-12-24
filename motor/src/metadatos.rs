@@ -12,9 +12,9 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use serde::Serialize;
-use symphonia::core::formats::{probe::Hint, FormatOptions, TrackType};
+use symphonia::core::formats::TrackType;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{MetadataOptions, RawValue, StandardTag, StandardVisualKey};
+use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
 
 use crate::propios::Tipo;
 
@@ -42,7 +42,7 @@ pub struct Metadatos {
     pub tonalidad: Option<String>,
     /// De dónde salieron las etiquetas
     pub fuente: Option<String>,
-    /// Es un video sin audio: no es una canción (0.28.0)
+    /// Es un video sin audio (0.28.0), o una ISO que no es de SACD (0.31.0): no es una canción
     pub sin_audio: bool,
     /// Hay portada (los bytes se piden aparte)
     pub portada: bool,
@@ -86,6 +86,8 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         Some(Tipo::Lenta) => None,
         None => None,
     };
+    // Una ISO de otra cosa (un CD, un instalador): no es música, y la biblioteca no la muestra
+    m.sin_audio = tipo == Some(Tipo::Sacd) && crate::sacd::es_otra_iso(&mut *fuente);
     if let Some(c) = crudas {
         m.completar(c);
     }
@@ -142,12 +144,7 @@ pub fn portada(mut fuente: Box<dyn MediaSource>, extension: &str) -> Option<Vec<
         return propia;
     }
     let _ = fuente.seek(SeekFrom::Start(0));
-    let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut pista = Hint::new();
-    if !ext.is_empty() {
-        pista.with_extension(&ext);
-    }
-    let mut formato = symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()).ok()?;
+    let mut formato = crate::contenedores::abrir_para_etiquetas(MediaSourceStream::new(fuente, Default::default()), &ext).ok()?;
     let mut meta = formato.metadata();
     loop {
         if let Some(r) = meta.current() {
