@@ -6,7 +6,7 @@ Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 - Los formatos nuevos están hechos, menos DST y WMA. Cada uno, en [Hecho](#hecho).
 - **Probados en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Andrew los oyó y dice que **todo suena bien**.
-- **Esta rama ya trae `main`** (0.30.0) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
+- **Esta rama ya trae `main`** (0.30.0 y Nepantla Red) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
   en un teléfono**: lo que se oyó fue la rama antes de juntarla.
 - DST espera la norma: mientras, el disco SACD de Andrew no suena.
 
@@ -14,10 +14,10 @@ Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 | Repositorio | Rama | Qué es |
 |---|---|---|
-| Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`62ca6c6`). Conserva el nombre, aunque la versión es la 0.31.0 |
+| Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`190e6b5`). Conserva el nombre, aunque la versión es la 0.31.0 |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` está abierto |
 
-**Commit fijado de Nepantla-Codecs:** `c4b442db5e9a97db117e4eed5ec4a7781e49a9d4`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
+**Commit fijado de Nepantla-Codecs:** `b161ba8a081cf2ab1f806dfa36d0ec9339aac663`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
 `cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
 perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
 
@@ -64,12 +64,22 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 - Las pistas de una hoja `.cue` (0.30.0) también funcionan sobre estos formatos: probado con AC-3, DTS, Musepack y ADPCM.
 - Una etiqueta ID3 pegada delante de un MKA, WebM o MP4 ya no impide que suene. Salió al probar un WebM real.
 
-**Pruebas:** motor, 541 pasan, 0 fallan y 8 ignoradas; app, 837 pasan y 0 fallan. La librería del motor pesa 6,5 MB (0,5 más que antes).
+**Revisión del PR (24 dic).** Se encontró y se arregló esto, cada cosa con su prueba. **Ningún arreglo se ha probado en un teléfono.**
+- Un MP4 roto a propósito, con cajas dentro de cajas sin fin, cerraba la app entera.
+- Un `.ac3` que cambia de canales a la mitad, como lo grabado de la televisión, sonaba acelerado y revuelto desde ahí.
+- Un `.aac` suelto de velocidad variable podía perder el final, o salir como «incompleto» estando entero: Symphonia calcula cuánto dura y lo da como exacto.
+- En una ISO de SACD dañada, volver atrás justo desde el daño dejaba en silencio audio bueno.
+- Una ISO que no es de SACD (un CD, un instalador) salía en la biblioteca como canción.
+- Un `.dts` cortado a media trama seguía sin sonar si Android lo tenía en su lista: la app no le pasaba la extensión al motor.
+- Lo que un motor anterior marcó como «no compatible» se vuelve a analizar con cada versión nueva. Y con la 0.31.0 se vuelven a leer una vez las etiquetas de
+  toda la música, en segundo plano.
+
+**Pruebas:** motor, 545 pasan, 0 fallan y 8 ignoradas; app, 921 pasan y 0 fallan. La librería del motor pesa 6,5 MB (0,5 más que antes).
 
 ## Falta
 
 **Para cerrar la 0.31.0**
-1. Probar la APK del PR en un teléfono: es la primera con los formatos nuevos y la 0.30.0 juntos.
+1. Probar la APK del PR en un teléfono: es la primera con los formatos nuevos, la 0.30.0 y Nepantla Red juntos.
 2. Los textos de las licencias: «Ver licencias» en Acerca de dice «Próximamente». BSD y Apache piden que acompañen a la app: hay que ponerlos
    antes de repartirla. Están en `LICENSES/` de Nepantla-Codecs.
 3. Unir el PR de Nepantla-Codecs a su `main`, para que el commit fijado no dependa de una rama de trabajo.
@@ -166,7 +176,7 @@ git fetch origin
 git switch motor/0.29.0   # o main, cuando el PR se una
 git pull --ff-only
 
-# Motor: deben pasar 541, con 8 ignoradas
+# Motor: deben pasar 545, con 8 ignoradas
 cd motor
 $env:CARGO_PROFILE_TEST_OPT_LEVEL=1
 cargo test --lib
