@@ -134,6 +134,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var wakeLockDesde = 0L
 
     private fun actualizarWakeLock() {
+        // No mira la sesión: entre una canción y otra puede no haber, y la medición no se corta por eso
+        Consumo.suena(playWhenReady && !terminado && !liberado)
         val wl = wakeLock ?: return
         runCatching {
             if (debeRetenerWakeLock(playWhenReady, sesionPropia, arrancando, liberado)) {

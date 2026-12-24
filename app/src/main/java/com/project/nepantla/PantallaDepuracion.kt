@@ -222,6 +222,26 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     if (Depuracion.grabacion) Box(Modifier.padding(horizontal = 16.dp, vertical = 9.dp)) { TarjetaGrabacion(onHistorial = null) }
     if (verHistorial) HistorialDiagnostico(onCerrar = { verHistorial = false })
 
+    SeccionDeFilas("Consumo") {
+        fila("medir") {
+            FilaAjuste(
+                if (Consumo.estado == MedidorConsumo.Estado.APAGADO) "Medir una hora" else "Detener la medición",
+                Consumo.aviso ?: when (Consumo.estado) {
+                    MedidorConsumo.Estado.APAGADO -> "CPU y batería con la música sonando, para comparar dos versiones"
+                    MedidorConsumo.Estado.MIDIENDO -> "Midiendo"
+                    else -> "Lista: pon música, desconecta el cargador y apaga la pantalla. Empieza sola un minuto después"
+                },
+                onClick = { if (Consumo.estado == MedidorConsumo.Estado.APAGADO) Consumo.preparar() else Consumo.detener() }, icono = R.drawable.ic_timer
+            )
+        }
+        Consumo.mediciones.forEach { m ->
+            fila("medicion-${m.cuandoMs}") { FilaAjuste(textoMedicion(m), detalleMedicion(m)) }
+        }
+        if (Consumo.mediciones.isNotEmpty()) fila("borrar-mediciones") {
+            FilaAjuste("Borrar las mediciones", "Van en «Exportar reporte»", onClick = { Consumo.borrar() }, icono = R.drawable.ic_close)
+        }
+    }
+
     SeccionDeFilas("Esta sección") {
         fila("ocultar") {
             FilaAjuste(
@@ -323,6 +343,7 @@ private suspend fun exportar(context: Context, v: VistaMotor?) {
                 appendLine("Carga: ${v?.carga?.let { "%.1f".format(Locale.US, it) + " %" } ?: SIN_MEDIDA}")
                 appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }
                 contadores(v?.foto).forEach { g -> appendLine("\n${g.titulo.uppercase()}"); g.filas.forEach { (a, b) -> appendLine("$a: $b") } }
+                if (Consumo.mediciones.isNotEmpty()) { appendLine("\nCONSUMO"); Consumo.mediciones.forEach { appendLine(textoMedicion(it)); appendLine(detalleMedicion(it)) } }
                 appendLine("\nCONSOLA"); v?.lineas.orEmpty().takeLast(500).forEach { appendLine("${hora(it.ms)} ${it.fuente.titulo} ${it.codigo} ${it.texto}") }
             }
             ContextoInforme.copiaTemporal(context, "nepantla-motor-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.txt", PrivacidadDispositivos.texto(texto))

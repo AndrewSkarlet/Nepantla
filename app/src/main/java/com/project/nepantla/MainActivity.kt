@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
         MemoriaAdaptativo.iniciar(this) // preamp adaptativo del EQ recordado por canción
         PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         Depuracion.iniciar(this)
+        Consumo.iniciar(this) // medidor de consumo de Nepantla Depuración
         Telefonos.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.

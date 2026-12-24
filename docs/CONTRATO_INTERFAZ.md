@@ -1554,3 +1554,14 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
 - **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
+
+# Motor dsp-64
+
+## Medidor de consumo
+
+`Consumo` (`MedidorConsumo.kt`), en Nepantla Depuración › Consumo. Es para comparar dos APK.
+
+- **Se observa**: `estado` (`APAGADO`, `ESPERANDO`, `ASENTANDO`, `MIDIENDO`), `aviso` (por qué se perdió o no se guardó la última; `null` = nada) y
+  `mediciones` (las 20 últimas, la más nueva primero). **Órdenes**: `preparar()`, `detener()` y `borrar()`. Textos: `textoMedicion` y `detalleMedicion`.
+- Empieza sola un minuto después de que suene, sin cargador y con la pantalla apagada. Termina a la hora, o antes si algo de eso cambia.
+- La CPU es la de la app, con sus hilos. La batería es la de todo el teléfono; `null` si el teléfono no tiene contador de carga.
