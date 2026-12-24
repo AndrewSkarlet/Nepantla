@@ -3760,6 +3760,10 @@ mod pruebas {
             let f = s.foto();
             assert_eq!((f["decodificador"]["nombre"].as_str(), f["decodificador"]["version"].as_str()), (Some(nombre), version), "{archivo}");
         }
+        let bits = crate::dsd::pruebas::senal(2_822_400, 0.1, [1000.0, 700.0], 0.4);
+        let dsf = crate::decodificador::abrir(crate::pruebas_formatos::lector(crate::dsd::pruebas::dsf(2_822_400, &bits)), "dsf");
+        s.con_datos(|d| d.origen = Some(dsf.unwrap_or_else(|e| panic!("{}", e.mensaje)).info));
+        assert_eq!(s.foto()["decodificador"], json!({"nombre": "DSD → PCM de Nepantla Core", "version": env!("CARGO_PKG_VERSION")}));
         assert_eq!(nombre_y_version(Some("Decodificador de AAC de Android")), json!({"nombre": "Decodificador de AAC de Android", "version": null}));
         assert_eq!(nombre_y_version(Some("Nepantla Codecs 0.1.0 + DSD → PCM de Nepantla Core (A ×8)")), json!({"nombre": "Nepantla Codecs", "version": "0.1.0"}));
     }
@@ -3781,11 +3785,13 @@ mod pruebas {
 }
 
 /// Quién decodifica la pista, de lo que dice `origen.decodificador`: «Nepantla Codecs 0.1.0», «libwavpack 5.6.0 + DSD → PCM…»,
-/// «ape-decoder 0.3 (Rust)». Lo que va después es el detalle. Sin número al final, la versión no se sabe
+/// «ape-decoder 0.3 (Rust)». Lo que va después es el detalle. Lo de Nepantla Core (DSD) lleva la versión del motor; lo demás, sin
+/// número al final, no se sabe
 fn nombre_y_version(quien: Option<&str>) -> serde_json::Value {
     let corto = quien.map(|q| q.split(" (").next().unwrap_or(q)).map(|q| q.split(" + ").next().unwrap_or(q));
     let (nombre, version) = match corto.and_then(|q| q.rsplit_once(' ')) {
         Some((n, v)) if v.starts_with(|c: char| c.is_ascii_digit()) => (Some(n), Some(v)),
+        _ if corto.is_some_and(|q| q.ends_with("Nepantla Core")) => (corto, Some(env!("CARGO_PKG_VERSION"))),
         _ => (corto, None),
     };
     json!({"nombre": nombre, "version": version})

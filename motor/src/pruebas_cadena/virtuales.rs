@@ -30,7 +30,8 @@ fn correr(a: &mut Abierto, buscar: u64) -> (Vec<f64>, FinDecodificacion, Vec<u64
 
 fn archivos() -> Vec<(String, Vec<u8>, bool)> {
     let mut v: Vec<_> = [("flac10s.flac", true), ("flac24.flac", true), ("fuente16.wav", true), ("aiff16.aiff", true), ("alac16.m4a", true), ("ape16.ape", true),
-        ("wavpack16.wv", true), ("flac12s.mka", true), ("pcm44.mka", true), ("vorbis6s.ogg", false), ("opus6s.opus", false), ("aac_lc.m4a", false), ("vbr_sin_xing_fuerte.mp3", false)]
+        ("wavpack16.wv", true), ("flac12s.mka", true), ("pcm44.mka", true), ("vorbis6s.ogg", false), ("opus6s.opus", false), ("aac_lc.m4a", false), ("vbr_sin_xing_fuerte.mp3", false),
+        ("adpcm_ima.wav", true), ("cinco1.ac3", false), ("cinco1.dts", false), ("musepack.mpc", false)]
         .iter().map(|(n, exacto)| (n.to_string(), std::fs::read(ruta(n)).unwrap(), *exacto)).collect();
     let bits = crate::dsd::pruebas::senal(2_822_400, 0.6, [1000.0, 700.0], 0.4);
     v.push(("generado.dsf".into(), crate::dsd::pruebas::dsf(2_822_400, &bits), true));
