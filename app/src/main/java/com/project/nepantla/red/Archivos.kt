@@ -163,6 +163,9 @@ class CacheDeCanciones(private val carpeta: File, private val maximo: () -> Long
         }
     }
 
+    // Ya está guardada en otro sitio: aquí sobra (si no está sonando)
+    @Synchronized fun quitar(telefono: String, p: PedidoArchivo) { nombre(telefono, p).let { if (it !in enUso) borrar(it) } }
+
     // Tras bajar el tope
     @Synchronized fun recortar() = hacerSitio(0, null)
 
@@ -188,6 +191,8 @@ class CancionRemota(
     private val hilo = Thread(::descargar, "nepantla-red-descarga").apply { isDaemon = true }
 
     val tamano: Long get() = copia.tamano
+    // No va a llegar aunque se espere: por qué
+    val sinArreglo: String? get() = synchronized(candado) { fallo }
     init { if (!copia.completa) hilo.start() }
 
     // Bloqueante. -1 = se acabó. IOException si pasan `esperaMs` sin que llegue nada

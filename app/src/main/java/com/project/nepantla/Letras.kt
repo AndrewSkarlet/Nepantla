@@ -407,6 +407,7 @@ fun estaEnArbol(idDocumento: String, idArbol: String): Boolean {
 
 private fun idDocumentoDeCancion(context: Context, uri: Uri): String? {
     if (DocumentsContract.isDocumentUri(context, uri)) return DocumentsContract.getDocumentId(uri)
+    if (uri.scheme == "file") return uri.path?.let(::idDocumentoDeRuta)
     return context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.DATA), null, null, null)
         ?.use { if (it.moveToFirst()) it.getString(0) else null }
         ?.let { idDocumentoDeRuta(it) }
@@ -426,7 +427,10 @@ private fun letraDeArchivoLrc(context: Context, cancion: Cancion): Letra? {
             if (letra != null) return letra
         }
     }
-    return null
+    // La que llegó de otro teléfono: la escribió esta app, y la puede leer sin que se elija la carpeta
+    return rutaDeArchivo(sinExtension)?.let { base ->
+        listOf(".ttml", ".lrc").firstNotNullOfOrNull { e -> java.io.File(base + e).takeIf { it.canRead() }?.let { leerArchivoDeLetra(context, Uri.fromFile(it)) } }
+    }
 }
 
 // Un .ttml o .lrc; null si no se puede abrir o no trae una letra que se entienda

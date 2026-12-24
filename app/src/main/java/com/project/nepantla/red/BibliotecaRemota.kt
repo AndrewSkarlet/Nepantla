@@ -94,7 +94,7 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         override fun onCreate(db: SQLiteDatabase) = TablasRed.crear(BaseSqlAndroid(db))
         override fun onUpgrade(db: SQLiteDatabase, anterior: Int, nueva: Int) = TablasRed.crear(BaseSqlAndroid(db))
     }
-    private val tablas by lazy { TablasRed(BaseSqlAndroid(Ayudante(app).writableDatabase)) { java.util.UUID.randomUUID().toString() } }
+    internal val tablas by lazy { TablasRed(BaseSqlAndroid(Ayudante(app).writableDatabase)) { java.util.UUID.randomUUID().toString() } }
     private val repositorio get() = BibliotecaCompartida.de(app)
     private val alcance = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -246,7 +246,7 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
     private val ajustes = AjustesRed(app)
     private val carpeta = File(app.cacheDir, "canciones_red")
     // El tope elegido, sin dejar el teléfono sin espacio
-    private val canciones = CacheDeCanciones(carpeta) { minOf(ajustes.cache, ocupado() + app.cacheDir.usableSpace - RESERVA) }
+    internal val canciones = CacheDeCanciones(carpeta) { minOf(ajustes.cache, ocupado() + app.cacheDir.usableSpace - RESERVA) }
     // Lo que ocupan de verdad: los archivos tienen huecos
     private fun ocupado() = carpeta.listFiles().orEmpty().sumOf { f -> runCatching { Os.stat(f.path).st_blocks * 512 }.getOrDefault(0) }
 
@@ -369,12 +369,18 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
     // Lo que se sabe de una canción sin pedirla: abrir cada una de un álbum solo para decir «FLAC» sería empezar a bajarlas todas
     fun ficha(uri: Uri): FichaBiblioteca? = uri.pathSegments.takeIf { it.size == 2 }?.let { (telefono, id) -> tablas.suya(telefono, id.substringBefore('.')) }
 
+    @Volatile internal var acompanante: (telefono: String, p: PedidoArchivo) -> Uri? = { _, _ -> null }
+
     // Una canción de aquí, para otro teléfono
     fun abrirParaMandar(id: String, p: PedidoArchivo): ArchivoAbierto {
-        // Solo lo que se comparte, y el mismo archivo que se contó
-        val f = tablas.mia(p.id) ?: throw ErrorRemoto("NO_ESTA")
-        if (f.pedido != p) throw ErrorRemoto("CAMBIO")
-        val fd = app.contentResolver.openFileDescriptor(UrisCanciones.de(p.id.toLong()), "r") ?: throw ErrorRemoto("NO_SE_PUEDE")
+        // Lo que acompaña a una canción que se envía: solo con la clave que se le dio a ese teléfono
+        val uri = if (p.id.startsWith("x")) acompanante(id, p) ?: throw ErrorRemoto("NO_ESTA") else {
+            // Solo lo que se comparte, y el mismo archivo que se contó
+            val f = tablas.mia(p.id) ?: throw ErrorRemoto("NO_ESTA")
+            if (f.pedido != p) throw ErrorRemoto("CAMBIO")
+            UrisCanciones.de(p.id.toLong())
+        }
+        val fd = app.contentResolver.openFileDescriptor(uri, "r") ?: throw ErrorRemoto("NO_SE_PUEDE")
         return object : ArchivoAbierto {
             private val canal = FileInputStream(fd.fileDescriptor).channel
             override val tamano = fd.statSize

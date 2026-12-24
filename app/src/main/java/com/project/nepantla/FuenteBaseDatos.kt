@@ -254,7 +254,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             }
             // Una carpeta que ya no está elegida se olvida; una que no se pudo leer entera, no
             val cambios = compararBiblioteca(guardadas, actuales, actuales.mapTo(HashSet()) { it.id }) { f ->
-                f.arbol !in r.incompletos && (f.arbol != ARBOL_PREDETERMINADO || !a.soloEstas)
+                f.arbol !in r.incompletos && (f.arbol != ARBOL_PREDETERMINADO || !a.soloEstas || esRecibido(f.ruta))
             }
             aplicar(cambios)
             EscaneoPropio.ultimoResumen = "${r.archivos.size} archivos en las carpetas · ${actuales.size} fuera de MediaStore · " +

@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import com.project.nepantla.Cancion
 import com.project.nepantla.ConexionTelefonos
 import com.project.nepantla.EstadoTelefonos
 import com.project.nepantla.Telefono
@@ -37,6 +38,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private var nodo: Nodo? = null
     private val control = ControlRemoto(app, ::avisar)
     internal val biblioteca = BibliotecaRemota(app) { origenes, copiando -> _estado.update { it.copy(origenes = origenes, copiando = copiando) } }
+    internal val envios = EnviosRed(app, biblioteca, ::avisar) { l -> _estado.update { it.copy(envios = l) }; principal.post { ServicioRed.actualizar() } }
     @Volatile private var foto = FotoRed()
     @Volatile private var mirando = false
     private var servicioPuesto = false
@@ -81,10 +83,11 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         val n = nodo ?: runCatching {
             Nodo(LlaveAndroid.identidad(), entorno, almacen, VariosDescubridores(DescubridorNsd(app), Eco(entorno)), SystemClock::elapsedRealtime, ::cambio).also {
                 it.alPedir = ::atender
-                it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) }
+                it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) else if (que.startsWith("envio.")) envios.recibir(id, que, d) }
                 it.alPedirArchivo = biblioteca::abrirParaMandar
                 control.conectar(it)
                 biblioteca.conectar(it)
+                envios.conectar(it)
                 nodo = it
                 it.empezar()
             }
@@ -106,6 +109,8 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private fun atender(id: String, permisos: Set<Permiso>, que: String, d: org.json.JSONObject): org.json.JSONObject = when {
         que.startsWith("control.") -> if (Permiso.CONTROL in permisos) control.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
         que.startsWith("biblioteca.") -> if (Permiso.BIBLIOTECA in permisos) biblioteca.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
+        // Cada una mira su permiso: «lista» lo pide quien baja, y «toma» lo dice quien envía
+        que.startsWith("envio.") -> envios.atender(id, permisos, que, d)
         else -> throw ErrorRemoto("DESCONOCIDO")
     }
 
@@ -113,6 +118,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         foto = f
         control.alCambiar(f)
         biblioteca.alCambiar(f)
+        envios.alCambiar(f)
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
         entorno.oirParaTodos(f.escuchando)
@@ -130,7 +136,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private fun debeSeguir(f: FotoRed) = f.datos.activo && f.escuchando
     internal val debeSeguir: Boolean get() = debeSeguir(foto)
     internal val textoNotificacion: String
-        get() = foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: "Esperando al otro teléfono"
+        get() = envios.texto ?: foto.conectados.values.map { it.nombre }.ifEmpty { null }?.joinToString(prefix = "Conectado con ") ?: "Esperando al otro teléfono"
     internal val hayConectados: Boolean get() = foto.conectados.isNotEmpty()
 
     // ---------- Lo que pide la interfaz ----------
@@ -182,6 +188,11 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         conPermiso { hacer { emparejar(it, Destino.En(d), permiso, codigo) } }
         return true
     }
+
+    override fun enviar(telefono: Telefono, canciones: List<Cancion>, albumCompleto: Boolean) = envios.enviar(telefono, canciones, albumCompleto)
+    override fun guardarAqui(canciones: List<Cancion>, albumCompleto: Boolean) = envios.guardarAqui(canciones, albumCompleto)
+    override fun cancelarEnvio(envio: Envio) = envios.cancelar(envio)
+    override fun limpiarEnvios() = envios.limpiar()
 
     private fun medirCache() { _estado.update { it.copy(cacheUsada = biblioteca.cacheUsada(), cacheMaxima = biblioteca.cacheMaxima) } }
     override fun fijarCache(bytes: Long) { orden.execute { runCatching { biblioteca.cacheMaxima = bytes }; medirCache() } }

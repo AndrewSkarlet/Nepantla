@@ -200,6 +200,7 @@ object EscaneoPropio {
             if (!entero || encontrados.size == antes) incompletos += id
         }
         // Con «Solo estas carpetas», las predeterminadas no cuentan
+        if (!predeterminadas) runCatching { recorrerArchivos(File(Environment.getExternalStorageDirectory(), CARPETA_RECIBIDOS), 0, encontrados) }
         if (predeterminadas) carpetasPredeterminadas().forEach { runCatching { recorrerArchivos(it, 0, encontrados) }.onFailure { incompletos += ARBOL_PREDETERMINADO } }
         if (encontrados.size >= MAX_ARCHIVOS) { incompletos += CarpetasMusica.idsDeArboles(context); incompletos += ARBOL_PREDETERMINADO }
         return Recorrido(encontrados, incompletos)

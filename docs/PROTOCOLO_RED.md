@@ -4,8 +4,8 @@ Cómo se hablan dos Nepantla en la misma red local. No depende de Android: con e
 en `app/src/main/java/com/project/nepantla/red/`; los archivos que no usan Android (los comprueba `ConexionRedTest`) son el núcleo que
 serviría tal cual en una PC.
 
-Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6), **#3, biblioteca** (7) y
-**#4, escuchar por la red** (8).
+Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6), **#3, biblioteca** (7),
+**#4, escuchar por la red** (8) y **#5, enviar** (9).
 
 ## 1. Quién es cada uno
 
@@ -196,3 +196,21 @@ Respuesta: `{"ok":true,"bytes":n}` y después tramas de tipo 2 que suman `n`. O 
 | `SIN_PERMISO`, `MAL_ESCRITO`, `NO_SE_PUEDE`, `DESCONOCIDO` | |
 
 El permiso `biblioteca` se mira en cada pedido y en cada trama: al quitarlo, se corta a la mitad. Se manda el archivo original, sin tocarlo.
+
+## 9. Enviar
+
+Siempre baja quien recibe, por conexiones de datos (sección 8). Todo pide el permiso `biblioteca`.
+
+1. Quien envía: `envio.toma`, `{"envio":texto al azar de 8 a 40,"titulo":…,"canciones":[id…],"album":true|false}`. Respuesta `{}`: quedó en la fila.
+   `SIN_PERMISO` si quien envía no le comparte su biblioteca. Quien solo quiere traerse algo empieza en el paso 2.
+2. Quien recibe: `envio.lista`, `{"canciones":[id…],"album":…}`. Respuesta: `{"artista","album","archivos":[{"id","tamano","version","nombre","carpeta"}…]}`.
+   `id` es el de una canción que se comparte, o una clave (`x` y 16 letras) para lo que la acompaña, que vale 6 horas y solo para ese aparato.
+   `carpeta`: la del disco, si el álbum tiene varias. Con `album`, van además todas las imágenes y los `.cue` de su carpeta.
+3. Pide cada archivo como en la sección 8.
+4. Si lo empezó el otro, le cuenta cómo va con avisos `envio.avance`: `{"envio","estado","hechos","total","bytes","bytes_total","motivo"}`. `estado`:
+   `en_fila`, `pasando`, `esperando`, `listo`, `fallo`, `cancelado`.
+
+Aviso `envio.cancelar`, `{"envio":…}`: de quien envía.
+
+**Quien recibe decide dónde.** `nombre` y `carpeta` son solo el último nombre, nunca una ruta. Hay que limpiarlos: sin `/ \ : * ? " < > |` ni caracteres de
+control, sin puntos al principio ni al final, hasta 80 letras. Solo se aceptan extensiones de audio, `lrc`, `ttml`, `cue`, `jpg`, `jpeg`, `png`, `webp` y `mp4`.

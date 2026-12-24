@@ -3,6 +3,7 @@ package com.project.nepantla
 import android.content.Context
 import com.project.nepantla.red.ConexionRed
 import com.project.nepantla.red.EnlaceQr
+import com.project.nepantla.red.Envio
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -51,6 +52,8 @@ data class EstadoTelefonos(
     // Lo que ocupan las canciones escuchadas de otros teléfonos, y su tope (bytes). Se mide al ver la pantalla
     val cacheUsada: Long = 0,
     val cacheMaxima: Long = 0,
+    // Lo que se envía y lo que llega, lo último primero. Aquí va la mascota
+    val envios: List<Envio> = emptyList(),
     val enlacePendiente: EnlaceQr? = null          // se abrió un QR: hay que preguntar antes de aceptarlo
 )
 
@@ -79,6 +82,14 @@ interface ConexionTelefonos {
     fun escucharEn(direccion: String, codigo: String): Boolean = false
     fun controlarEn(direccion: String, codigo: String): Boolean = false
     fun olvidar(telefono: Telefono) = Unit
+    // Enviar canciones de aquí a un teléfono conectado, con su letra, su portada y su video si los hay. `albumCompleto`: además,
+    // todas las imágenes y el .cue de la carpeta. Una por álbum: varias canciones pueden ser varios envíos
+    fun enviar(telefono: Telefono, canciones: List<Cancion>, albumCompleto: Boolean = false) = Unit
+    // Al revés: guardar aquí canciones del otro teléfono (las de `origenes`)
+    fun guardarAqui(canciones: List<Cancion>, albumCompleto: Boolean = false) = Unit
+    fun cancelarEnvio(envio: Envio) = Unit
+    // Quita de la lista los que ya terminaron
+    fun limpiarEnvios() = Unit
     // El tope de la caché, en bytes (0 = no guardar más que lo que suena), y vaciarla
     fun fijarCache(bytes: Long) = Unit
     fun vaciarCache() = Unit

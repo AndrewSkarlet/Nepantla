@@ -8,7 +8,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
 | 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos y paso entre pistas | Conectada: suenan como las demás. La caché: falta |
-| 5 | Envío de canciones y álbumes | — | — |
+| 5 | Envío de canciones y álbumes | Lista, **sin probar en teléfonos** | **Falta**: no hay botón de enviar |
 | 6 | Repetidas | — | — |
 | 7 | Temporales en modo control | — | — |
 
@@ -65,6 +65,19 @@ Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <telé
 
 - [ ] **Caché de canciones**: `estado.cacheUsada` y `estado.cacheMaxima` (bytes; se miden al ver la pantalla), `fijarCache(bytes)` y `vaciarCache()`.
       De fábrica, 2 GB. Sugerencia: 0 (solo lo que suena), 1, 2, 5, 10 y 20 GB. Nunca deja el teléfono con menos de 500 MB.
+
+### 5 · Enviar
+
+- [ ] **Enviar** (menú de una canción, de un álbum y de la selección): `enviar(telefono, canciones, albumCompleto)`. A quién: `estado.emparejados` que estén
+      en `estado.conectados`. Con `albumCompleto` van todas las imágenes y los `.cue`; sin él, la letra, la portada y el video de cada canción.
+- [ ] **Guardar en este teléfono** (las que están en `estado.origenes`): `guardarAqui(canciones, albumCompleto)`.
+- [ ] **Cómo va**, con la mascota: `estado.envios`, lo último primero. Cada `Envio` trae `titulo`, `telefono`, `recibo` (llega o sale), `estado`, `avance` (0 a 1),
+      `hechos` de `total` archivos, `bytes` de `bytesTotal` y `motivo` si falló. `ESPERANDO`: el otro se fue y sigue solo cuando vuelva. `cancelarEnvio(envio)` y
+      `limpiarEnvios()`.
+
+Mientras tanto se puede probar por adb, solo con la APK de depuración:
+`adb shell am broadcast -n com.project.nepantla/.PruebasRed --es hacer enviar --es titulo "…"` (o `guardar`, `cancelar`, `estado`; con `--ez album true`, el
+álbum). Contesta en `adb logcat -s NepantlaPrueba`.
 
 ## Cómo probar
 
@@ -146,6 +159,13 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Escuchar: el motor no se tocó.** Espera hasta 6 s por los datos; después, el reproductor lo intenta 4 veces más donde iba y pasa a la
   siguiente.
 - **Biblioteca: una canción del otro teléfono en la fila** se quita al irse él, y no vuelve sola a la fila.
+- **Enviar: lo recibido va a `Descargas/Nepantla/Artista/Álbum`**. En Música, Android solo deja a una app poner audio, y la letra, la portada y el video no
+  podrían ir con su canción. Se ve siempre, también con «Solo estas carpetas».
+- **Enviar: la letra, la portada y el video que van son los que la app puede ver** en el teléfono que envía: los de las carpetas elegidas en Ajustes ›
+  Biblioteca, o los que recibió. La portada de dentro del archivo va siempre.
+- **Enviar: quien recibe no tiene que aceptar**, si los dos se comparten la música. Se avisa al llegar.
+- **Enviar: `canvas.mp4` se envía y se guarda, pero la app solo muestra `cover.mp4`.**
+- **Enviar: al desinstalar la app, lo recibido se queda**, pero la reinstalada ya no puede leer sus letras y portadas sueltas sin que se elija la carpeta.
 - **Control: solo canciones que estén en los dos teléfonos, o que el otro comparta.** Las demás, en el #7. Se reconocen por título, artista y
   duración.
 - **Control: el ecualizador, la calidad y «Velocidad y tono»** de la pantalla son los del teléfono que se tiene en la mano, no los del que suena.

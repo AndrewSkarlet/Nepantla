@@ -23,13 +23,15 @@ fun letrasQueCambiaron(
     canciones: Collection<FilaArchivo>, archivos: List<ArchivoEncontrado>, arboles: List<String>, firmas: Map<Long, String>, incompletos: Set<String> = emptySet()
 ): List<LetraPorLeer> {
     fun clave(documento: String) = documento.substringBeforeLast('.').lowercase()
-    val porCancion = archivos.filter { it.documento != null && extensionDeNombre(it.nombre) in EXTENSIONES_LETRA }.groupBy { clave(it.documento!!) }
+    // En Música y Descargas no hay documento, sino una ruta: se comparan igual (las letras que llegan de otro teléfono)
+    fun documentoDe(a: ArchivoEncontrado) = a.documento ?: rutaLegible(a.uri)?.let(::idDocumentoDeRuta)
+    val porCancion = archivos.filter { extensionDeNombre(it.nombre) in EXTENSIONES_LETRA }.mapNotNull { a -> documentoDe(a)?.let { clave(it) to a } }.groupBy({ it.first }) { it.second }
     if (porCancion.isEmpty() && firmas.isEmpty()) return emptyList()
     return canciones.mapNotNull { f ->
         val documento = when {
             f.origen == OrigenArchivo.MEDIASTORE -> f.ruta?.let(::idDocumentoDeRuta)
             f.arbol != ARBOL_PREDETERMINADO -> f.ruta
-            else -> null
+            else -> rutaLegible(f.ruta)?.let(::idDocumentoDeRuta)
         } ?: return@mapNotNull null
         // Una carpeta que no se pudo leer entera no dice nada: su letra se queda como está
         if (incompletos.any { estaEnArbol(documento, it) }) return@mapNotNull null

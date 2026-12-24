@@ -499,10 +499,14 @@ data class AjustesDeLectura(
     fun firma(): String = listOf(VERSION_REGLAS, arboles, soloEstas, omitirGrabaciones, marcados.sorted(), quitados.sorted()).joinToString("|")
 }
 
-const val VERSION_REGLAS = 1
+const val VERSION_REGLAS = 2 // 2: lo recibido de otro teléfono
 
 // Las carpetas predeterminadas (Música y Descargas) no son un árbol del selector
 const val ARBOL_PREDETERMINADO = "predeterminadas"
+
+// Lo que llega de otro teléfono (Nepantla Red #5). Siempre se ve, también con «Solo estas carpetas»: lo puso la app
+const val CARPETA_RECIBIDOS = "Download/Nepantla"
+fun esRecibido(ruta: String?): Boolean = rutaLegible(ruta)?.contains("/$CARPETA_RECIBIDOS/", ignoreCase = true) == true
 
 private val GRABACIONES = listOf("/Records/", "/Recordings/", "/Call recordings/")
 
@@ -515,12 +519,12 @@ fun armarBiblioteca(
     val musica = android.filter { f ->
         f.musica && !(a.omitirGrabaciones && GRABACIONES.any { f.ruta?.contains(it, ignoreCase = true) == true }) &&
             // Android 9 o anterior no dice el volumen: no se puede filtrar por carpeta
-            (!filtrar || f.volumen == null || a.arboles.any { dentroDeArbol(f.volumen, f.rutaRelativa, it) })
+            (!filtrar || f.volumen == null || a.arboles.any { dentroDeArbol(f.volumen, f.rutaRelativa, it) } || esRecibido(f.ruta))
     }.sortedBy { it.titulo }
     // El mismo archivo en los dos sitios: se queda el de MediaStore
     val claves = android.mapTo(HashSet()) { claveArchivo(it.nombre, it.tamano) }
     val propias = carpeta.filter { f ->
-        f.musica && (if (f.arbol == ARBOL_PREDETERMINADO) !a.soloEstas else f.arbol in a.arboles) && claveArchivo(f.nombre, f.tamano) !in claves
+        f.musica && (if (f.arbol == ARBOL_PREDETERMINADO) !a.soloEstas || esRecibido(f.ruta) else f.arbol in a.arboles) && claveArchivo(f.nombre, f.tamano) !in claves
     }.distinctBy { claveArchivo(it.nombre, it.tamano) }
     val canciones = unirConPropias(musica.map(aCancion), propias.map(aCancion))
     val libros = android.filter { it.audiolibro }.map(aCancion)

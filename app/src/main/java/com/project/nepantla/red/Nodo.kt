@@ -95,6 +95,9 @@ class Nodo(
     // Un archivo que pide otro, por la conexión de datos. ErrorRemoto si no puede ser
     @Volatile var alPedirArchivo: (id: String, p: PedidoArchivo) -> ArchivoAbierto = { _, _ -> throw ErrorRemoto("DESCONOCIDO") }
 
+    // Lo que ese teléfono dijo la última vez que deja hacer a este
+    fun meDeja(id: String): Set<Permiso> = synchronized(this) { datos[id]?.meDeja }.orEmpty()
+
     fun conectadoA(id: String): Boolean = synchronized(this) { id in conectados }
 
     // Lo que ese teléfono puede hacer con este ahora mismo
