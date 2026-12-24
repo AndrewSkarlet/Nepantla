@@ -55,6 +55,9 @@ class TelefonoDePrueba(
     @Volatile var puertas = emptyList<InetAddress>()
     @Volatile var conRed = true
     @Volatile var foto = FotoRed()
+    // Recibe llamadas, pero no puede hacerlas
+    @Volatile var sinSalida = false
+    @Volatile var intentosDeSalir = 0
     @Volatile var adelanto = 0L
     @Volatile var cortes = 0
     private val almacen = object : AlmacenRed {
@@ -66,6 +69,9 @@ class TelefonoDePrueba(
         override fun direcciones() = if (conRed) listOf(LOCAL) else emptyList()
         override fun puertas() = this@TelefonoDePrueba.puertas
         override fun permitida(a: InetAddress) = a.isLoopbackAddress
+        override fun socket(destino: InetAddress) = if (!sinSalida) java.net.Socket() else object : java.net.Socket() {
+            override fun connect(d: java.net.SocketAddress?, ms: Int) { intentosDeSalir++; throw java.net.ConnectException("tapado") }
+        }
     }
     val nodo = Nodo(identidad, entorno, almacen, otro ?: descubridor, { System.nanoTime() / 1_000_000 + adelanto }) { if (foto.conectados.isNotEmpty() && it.conectados.isEmpty()) cortes++; foto = it }.also { it.empezar() }
     val id get() = identidad.id

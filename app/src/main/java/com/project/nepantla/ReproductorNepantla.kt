@@ -997,6 +997,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
             AccionRecuperacion.SALTO_DE_PISTA -> {
                 fallidas += el
+                if (porLaRed(el)) avisar("«${el.item.mediaMetadata.title}» no llegó del otro teléfono (${Telefonos.red?.biblioteca?.ultimoFallo ?: mensaje})")
                 DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "SALTO_AUTOMATICO_POR_ERROR",
                     "Se salta «${el.item.mediaMetadata.title}» ($causa)", OrigenDiag.AUTOMATICO, datos = datos, pista = el.item.mediaId)
                 if (enPreparacion) {
@@ -1127,6 +1128,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         val buscando = sincronizador.pendiente || saltoPendiente != 0L
         saltoPendiente = 0
         val orden = ordenMotor.incrementAndGet()
+        com.project.nepantla.red.BibliotecaRemota.turnoDeAbrir.incrementAndGet()
         arrancando = true
         sesionPropia = -1
         estadoMotor = null

@@ -18,6 +18,9 @@ import android.util.Log
 import com.project.nepantla.BaseSqlAndroid
 import com.project.nepantla.BibliotecaCompartida
 import com.project.nepantla.Cancion
+import com.project.nepantla.DiagnosticoReproduccion
+import com.project.nepantla.NivelDiag
+import com.project.nepantla.OrigenDiag
 import com.project.nepantla.LecturaBiblioteca
 import com.project.nepantla.ReproductorNepantla
 import com.project.nepantla.UrisCanciones
@@ -250,10 +253,48 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
     private class EnUso(val cancion: CancionRemota, val copia: CopiaDeCancion) { var veces = 0 }
     private val abiertas = HashMap<String, EnUso>()
 
+    // Por qué no sonó la última que falló, para el aviso y el diagnóstico
+    @Volatile var ultimoFallo: String? = null
+        private set
+    private fun anotar(que: String, texto: String) {
+        Log.i(TAG, texto)
+        Handler(Looper.getMainLooper()).post { DiagnosticoReproduccion.registrar("RED", NivelDiag.INFO, que, texto, OrigenDiag.APLICACION) }
+    }
+
+    // ¿Sirve en este teléfono leer un archivo por partes? Se prueba una vez, con datos inventados: hay fabricantes donde se abre
+    // pero no se puede leer
+    private val porPartes: Boolean by lazy {
+        val esperado = ByteArray(700_000) { (it * 31 + it / 251).toByte() }
+        val hilo = HandlerThread("nepantla-red-prueba").apply { start() }
+        val prueba = java.util.concurrent.CompletableFuture<Boolean>()
+        Thread({
+            prueba.complete(runCatching {
+                app.getSystemService(StorageManager::class.java).openProxyFileDescriptor(ParcelFileDescriptor.MODE_READ_ONLY, object : ProxyFileDescriptorCallback() {
+                    override fun onGetSize() = esperado.size.toLong()
+                    override fun onRead(desde: Long, n: Int, b: ByteArray): Int {
+                        val k = minOf(n.toLong(), esperado.size - desde).toInt().coerceAtLeast(0)
+                        esperado.copyInto(b, 0, desde.toInt(), desde.toInt() + k)
+                        return k
+                    }
+                    override fun onRelease() { hilo.quitSafely() }
+                }, Handler(hilo.looper)).use { fd ->
+                    val canal = FileInputStream(fd.fileDescriptor).channel
+                    // El final, el principio y todo: como lee el motor
+                    val fin = ByteBuffer.allocate(100).also { canal.read(it, esperado.size - 100L) }
+                    val todo = ByteBuffer.allocate(esperado.size)
+                    while (todo.hasRemaining()) if (canal.read(todo, todo.position().toLong()) <= 0) break
+                    fd.statSize == esperado.size.toLong() && fin.array().contentEquals(esperado.copyOfRange(esperado.size - 100, esperado.size)) && todo.array().contentEquals(esperado)
+                }
+            }.onFailure { Log.w(TAG, "Prueba de lectura por partes", it) }.getOrDefault(false))
+        }, "nepantla-red-prueba-leer").apply { isDaemon = true }.start()
+        runCatching { prueba.get(3, TimeUnit.SECONDS) }.getOrDefault(false).also { anotar("LECTURA_POR_PARTES", if (it) "Sirve en este teléfono" else "No sirve en este teléfono: las canciones se bajan enteras antes de sonar") }
+    }
+
     // Bloqueante, pero corto: la descarga va por su cuenta. FileNotFoundException si no se puede
     fun abrir(telefono: String, id: String): ParcelFileDescriptor {
         val p = tablas.suya(telefono, id)?.pedido ?: throw FileNotFoundException("No está en la biblioteca del otro teléfono")
         val clave = "$telefono/$id/${p.version}"
+        val turno = turnoDeAbrir.get()
         val u = synchronized(abiertas) {
             abiertas.getOrPut(clave) {
                 val copia = canciones.abrir(telefono, p)
@@ -268,6 +309,21 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         fun soltar() = synchronized(abiertas) {
             if (--u.veces == 0) { abiertas -= clave; u.cancion.close(); u.copia.close(); canciones.soltar(telefono, p) }
         }
+        // Entera antes de tocarla. Si mientras tanto se pide otra canción, se deja
+        fun entera(): ParcelFileDescriptor {
+            try {
+                val b = ByteArray(TROZO); var en = 0L
+                while (en < p.tamano) {
+                    if (turnoDeAbrir.get() != turno) throw IOException("Se pidió otra canción")
+                    en += u.cancion.leer(en, b, 0, b.size).also { if (it < 0) throw EOFException() }
+                }
+                return ParcelFileDescriptor.open(u.copia.archivo, ParcelFileDescriptor.MODE_READ_ONLY)
+            } catch (e: IOException) {
+                fallo(telefono, u.cancion.motivo ?: e.message)
+                throw FileNotFoundException("No llegó del otro teléfono: $ultimoFallo")
+            } finally { soltar() }
+        }
+        if (!porPartes) return entera()
         // Cada uno con su hilo: una lectura que espera a la red no hace esperar a otra canción
         val hilo = HandlerThread("nepantla-red-leer").apply { start() }
         try {
@@ -280,7 +336,7 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
                     // Android da por final una lectura corta
                     while (hechos < n) {
                         val k = try { u.cancion.leer(desde + hechos, b, hechos, n - hechos, limite - SystemClock.elapsedRealtime()) } catch (e: IOException) {
-                            Log.w(TAG, "Lectura por la red: ${e.message}")
+                            fallo(telefono, u.cancion.motivo ?: e.message)
                             throw ErrnoException("read", OsConstants.EIO)
                         }
                         if (k < 0) break
@@ -291,17 +347,17 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
                 override fun onRelease() { soltar(); hilo.quitSafely() }
             }, Handler(hilo.looper))
         } catch (e: Exception) {
-            // Algún teléfono sin esta función: se baja entera antes de tocarla
-            Log.w(TAG, "Sin lectura por partes: ${e.message}")
+            anotar("LECTURA_POR_PARTES", "No se pudo abrir: ${e.message}")
             hilo.quitSafely()
-            try {
-                val b = ByteArray(TROZO); var en = 0L
-                while (en < p.tamano) en += u.cancion.leer(en, b, 0, b.size).also { if (it < 0) throw EOFException() }
-                return ParcelFileDescriptor.open(u.copia.archivo, ParcelFileDescriptor.MODE_READ_ONLY)
-            } catch (e: IOException) {
-                throw FileNotFoundException("No llegó del otro teléfono: ${e.message}")
-            } finally { soltar() }
+            return entera()
         }
+    }
+
+    private fun fallo(telefono: String, motivo: String?) {
+        ultimoFallo = motivo
+        anotar("DESCARGA", "No llegó del otro teléfono: $motivo")
+        // La copia de su biblioteca quedó vieja: se pone al día
+        if (motivo == "CAMBIO" || motivo == "NO_ESTA") enHilo { mostradas[telefono]?.let { it.sinCopiar = true; copiar(it) } }
     }
 
     // Una canción de aquí, para otro teléfono
@@ -333,10 +389,12 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
 
     private fun ahora() = SystemClock.elapsedRealtime()
 
-    private companion object {
-        const val RESERVA = 500L * 1024 * 1024
-        const val GRACIA_MS = 5_000L
-        const val REINTENTO_MS = 15_000L
+    companion object {
+        // Sube cada vez que el reproductor pide otra canción: la que se estaba bajando entera ya no interesa
+        val turnoDeAbrir = java.util.concurrent.atomic.AtomicInteger()
+        private const val RESERVA = 500L * 1024 * 1024
+        private const val GRACIA_MS = 5_000L
+        private const val REINTENTO_MS = 15_000L
     }
 }
 

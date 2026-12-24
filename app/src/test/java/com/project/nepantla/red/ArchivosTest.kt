@@ -82,6 +82,33 @@ class ArchivosTest {
     }
 
     @Test
+    fun el_que_no_puede_llamar_le_pide_al_otro_que_llame() {
+        val a = TelefonoDePrueba(red, "Motorola").also { abiertos += it }; val b = TelefonoDePrueba(red, "LG").also { abiertos += it }
+        val cancion = datos(2_000_000)
+        val quien = CopyOnWriteArrayList<String>()
+        a.nodo.alPedirArchivo = { id, _ -> quien += id; EnMemoria(cancion, alValer = { Permiso.BIBLIOTECA in a.nodo.leDejo(id) }) }
+        a.nodo.compartir(true)
+        b.nodo.emparejar(Destino.En(a.foto.direcciones.single()), Permiso.BIBLIOTECA, a.foto.codigos.getValue(Permiso.BIBLIOTECA))
+        esperar("conectados") { a.conectadoA(b) && b.conectadoA(a) }
+        b.sinSalida = true
+        val p = pedido(cancion)
+        val c = CancionRemota(cache().abrir(a.id, p), p, { b.nodo.abrirCanal(a.id) }, { true })
+        assertArrayEquals(cancion, c.todo())
+        c.close()
+        assertEquals("lo manda el mismo, a quien se le deja", listOf(b.id), quien.toList())
+        // La segunda ya no pierde el tiempo intentándolo
+        val antes = b.intentosDeSalir
+        b.nodo.abrirCanal(a.id).use { k -> var n = 0; k.pedir(p, 0, 1_000) { n += it.size }; assertEquals(1_000, n) }
+        assertEquals(antes, b.intentosDeSalir)
+        // Sin permiso, tampoco al revés; y nadie se cuela con una «vez» inventada
+        a.nodo.compartir(false)
+        assertTrue(runCatching { b.nodo.abrirCanal(a.id) }.isFailure)
+        a.nodo.compartir(true)
+        esperar("otra vez") { b.foto.conectados[a.id]?.deja?.isNotEmpty() == true }
+        assertEquals("NO_LLEGO", assertThrows(ErrorRemoto::class.java) { b.nodo.pedir(a.id, "datos.llama", JSONObject().put("vez", "inventada")) }.clave)
+    }
+
+    @Test
     fun un_salto_se_atiende_antes_que_lo_que_iba() {
         val cancion = datos(40 * TROZO + 77)
         val canal = CanalFalso(cancion) { Thread.sleep(20) }

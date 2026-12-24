@@ -176,6 +176,9 @@ class CancionRemota(
     private var cerrada = false
     private var fallo: String? = null       // uno que no se arregla esperando
     private var fallosSeguidos = 0
+    // Lo último que salió mal, para decirlo
+    @Volatile var motivo: String? = null
+        private set
     private val hilo = Thread(::descargar, "nepantla-red-descarga").apply { isDaemon = true }
 
     val tamano: Long get() = copia.tamano
@@ -231,9 +234,11 @@ class CancionRemota(
                     anterior = hasta
                     synchronized(candado) { fallosSeguidos = 0 }
                 } catch (e: ErrorRemoto) {
+                    motivo = e.clave
                     // El archivo ya no es ese, o no hay permiso: esperar no lo arregla
                     synchronized(candado) { if (e.clave == "OCUPADO") fallosSeguidos++ else fallo = e.clave; candado.notifyAll(); if (fallo == null) candado.wait(500) }
                 } catch (e: Exception) {
+                    motivo = "${e.javaClass.simpleName}: ${e.message}"
                     canal?.let { runCatching { it.close() } }; canal = null
                     synchronized(candado) { fallosSeguidos++; candado.notifyAll(); if (!cerrada) candado.wait((250L shl fallosSeguidos.coerceAtMost(4)).coerceAtMost(3_000)) }
                 }

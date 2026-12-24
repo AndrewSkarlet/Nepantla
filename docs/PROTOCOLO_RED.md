@@ -177,6 +177,10 @@ Por conexiones aparte, para que una descarga no haga esperar a una orden: las ab
 `{"hacer":"datos","version":1}` y `{"ok":true}` (o `SIN_EMPAREJAR`, `SIN_PERMISO`, `OCUPADO`), van pedidos de uno en uno. Se cierran con 2
 minutos sin pedidos.
 
+**Al revés.** Hay aparatos que reciben conexiones y no pueden abrirlas. Si quien escucha no logra llamar, pide por la conexión de siempre `datos.llama`,
+`{"vez":texto al azar}`. Quien comparte lo llama con `{"hacer":"datos","version":1,"vez":el mismo}`, y tras `{"ok":true}` los pedidos los hace quien
+**recibió** la llamada. `NO_LLEGO`: tampoco se pudo. Una `vez` que no se pidió se rechaza.
+
 Pedido: `{"pide":"archivo","id":…,"tamano":ta,"version":"mo","desde":0,"hasta":262144}`, con los valores de la ficha. `hasta` no se incluye; hasta 4 MiB
 por pedido.
 

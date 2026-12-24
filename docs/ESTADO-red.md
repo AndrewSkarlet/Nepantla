@@ -7,7 +7,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
-| 4 | Streaming y caché | Lista, **sin probar en teléfonos** | Conectada: suenan como las demás. La caché: falta |
+| 4 | Streaming y caché | Lista. **En prueba**: del LG al Motorola suena; del Motorola al LG no sonaba (23 dic 2026), corregido sin confirmar | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | — | — |
 | 6 | Repetidas | — | — |
 | 7 | Temporales en modo control | — | — |
@@ -135,8 +135,9 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Biblioteca: las repetidas salen dos veces**, y el mismo álbum en los dos teléfonos, como dos álbumes, hasta el #6.
 - **Biblioteca: los filtros de formato y calidad, el BPM y la búsqueda por letra** no conocen las canciones del otro teléfono. Al sonar se ve
   la letra que traiga el archivo; un `.lrc` aparte, todavía no.
-- **Escuchar: usa una función de Android para leer un archivo por partes** (`openProxyFileDescriptor`). Si un teléfono no la tiene, la canción se baja
-  entera antes de empezar.
+- **Escuchar: usa una función de Android para leer un archivo por partes** (`openProxyFileDescriptor`). Se prueba una vez en cada teléfono, con datos
+  inventados; donde no sirve, la canción se baja entera antes de empezar. Lo dice el registro de Depuración (`LECTURA_POR_PARTES`), y también por qué no
+  llegó una canción (`DESCARGA`).
 - **Escuchar: el motor no se tocó.** Espera hasta 6 s por los datos; después, el reproductor lo intenta 4 veces más donde iba y pasa a la
   siguiente.
 - **Biblioteca: una canción del otro teléfono en la fila** se quita al irse él, y no vuelve sola a la fila.

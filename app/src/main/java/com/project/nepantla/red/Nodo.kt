@@ -141,7 +141,7 @@ class Nodo(
     // Cambió el Wi-Fi: lo abierto puede estar muerto y lo que no se encontraba puede estar aquí
     fun cambioLaRed() {
         val muertas = synchronized(this) {
-            reintentos.clear(); vistos.clear()
+            reintentos.clear(); vistos.clear(); sinSalida.clear()
             val mias = entorno.direcciones()
             conectados.values.map { it.conexion }.filter { c -> mias.isEmpty() || c.local !in mias }
         }
@@ -498,6 +498,13 @@ class Nodo(
             "datos" -> {
                 if (synchronized(this) { datos[a.id] } == null) return no("SIN_EMPAREJAR")
                 if (synchronized(this) { canales.count { it.second == a.id } } >= MAXIMO_CANALES) return no("OCUPADO")
+                // La que este teléfono pidió que le abrieran (abrirAlReves): aquí se pide, no se sirve
+                (m.opt("vez") as? String)?.let { vez ->
+                    val espera = synchronized(this) { esperadas[vez]?.takeIf { it.first == a.id }?.also { esperadas -= vez } } ?: return no("DESCONOCIDO")
+                    a.mandar(JSONObject().put("ok", true))
+                    if (!espera.second.complete(a)) a.crudo.close()
+                    return
+                }
                 if (leDejo(a.id).isEmpty()) return no("SIN_PERMISO")
                 a.mandar(JSONObject().put("ok", true))
                 servir(a)
@@ -535,13 +542,58 @@ class Nodo(
         }
     }
 
-    // Bloqueante. Una conexión de datos a un emparejado
+    // Los que no se pudieron llamar desde aquí, y hasta cuándo no se vuelve a probar
+    private val sinSalida = HashMap<String, Long>()
+    private val esperadas = HashMap<String, Pair<String, java.util.concurrent.CompletableFuture<Abierta>>>()
+
+    // Bloqueante. Una conexión de datos a un emparejado. Hay teléfonos que reciben llamadas pero no pueden hacerlas (una VPN
+    // que lo tapa todo, un AP): entonces se le pide al otro que llame él
     fun abrirCanal(id: String): CanalDatos {
+        if (synchronized(this) { (sinSalida[id] ?: 0) } > reloj()) return abrirAlReves(id)
+        return try { abrirDirecto(id) } catch (e: ErrorRemoto) { throw e } catch (e: Exception) {
+            if (!conectadoA(id)) throw e
+            abrirAlReves(id).also { synchronized(this) { sinSalida[id] = reloj() + ESPERA_MAXIMA_MS } }
+        }
+    }
+
+    private fun abrirAlReves(id: String): CanalDatos {
+        val vez = java.util.UUID.randomUUID().toString()
+        val f = java.util.concurrent.CompletableFuture<Abierta>()
+        synchronized(this) { esperadas[vez] = id to f }
+        try {
+            pedir(id, "datos.llama", JSONObject().put("vez", vez), 12_000)
+            val a = f.get(3, TimeUnit.SECONDS)
+            anotar(a.crudo, id)
+            return Canal(a)
+        } catch (e: Exception) {
+            f.cancel(false)
+            throw e
+        } finally { synchronized(this) { esperadas -= vez } }
+    }
+
+    // El otro no puede llamar: se le llama, y por esa conexión pide él
+    private fun llamarParaDatos(id: String, vez: String) {
+        if (leDejo(id).isEmpty()) throw ErrorRemoto("SIN_PERMISO")
+        val e = synchronized(this) { if (canales.count { it.second == id } >= MAXIMO_CANALES) throw ErrorRemoto("OCUPADO"); datos[id] } ?: throw ErrorRemoto("SIN_EMPAREJAR")
+        for (d in donde(e)) {
+            val lista = runCatching {
+                conSocket(d, id) { a ->
+                    a.mandar(JSONObject().put("hacer", "datos").put("version", VERSION_PROTOCOLO).put("vez", vez))
+                    if (!a.leer().optBoolean("ok")) throw ErrorDeProtocolo("No la esperaba")
+                    servir(a)
+                }
+            }.isSuccess
+            if (lista) return
+        }
+        throw ErrorRemoto("NO_LLEGO")
+    }
+
+    private fun abrirDirecto(id: String): CanalDatos {
         val (e, ip) = synchronized(this) { datos[id] to conectados[id]?.conexion?.ip }
         if (e == null || ip == null) throw ErrorDeProtocolo("No está conectado")
         var error: Exception = ErrorDeProtocolo("No contesta")
-        // Primero, por donde ya se habla con él
-        for (d in donde(e).sortedBy { it.ip != ip }) {
+        // Por donde ya se habla con él: probar otras gastaría el tiempo de llamar al revés
+        for (d in donde(e).let { todas -> todas.filter { it.ip == ip }.take(1).ifEmpty { todas.take(1) } }) {
             try {
                 return conSocket(d, id) { a ->
                     a.mandar(JSONObject().put("hacer", "datos").put("version", VERSION_PROTOCOLO))
@@ -619,6 +671,7 @@ class Nodo(
                 val d = this@Nodo.datos
                 if (conectados[c.idRemoto]?.conexion !== c) null else d[c.idRemoto]?.let(d::dejoA)
             } ?: throw ErrorRemoto("SIN_PERMISO")
+            if (que == "datos.llama") { llamarParaDatos(c.idRemoto, (datos.opt("vez") as? String).orEmpty().take(60)); return JSONObject() }
             return this@Nodo.alPedir(c.idRemoto, permisos, que, datos)
         }
 
