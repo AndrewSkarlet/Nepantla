@@ -40,7 +40,7 @@ fun esCalido(c: MotorNepantla.ConfigRemuestreo): Boolean =
 data class CadenaCore(
     val procesoBits: Int,
     val remuestreoEstado: String?,
-    // 64 o 32 (SoXR por debajo de Muy alta); null si no remuestrea
+    // 64 en todos desde la 0.32.0 (32 si libsoxr dijera otra cosa); null si no remuestrea
     val remuestreoBits: Int?,
     val remuestreadorTipo: String?,
     val remuestreadorCalidad: String?,
@@ -119,7 +119,7 @@ fun textoRemuestreador(c: CadenaCore, modo: ModoAudio): String? {
 
 // «Procesado interno a 64 bits · Ajustado al dispositivo · Entregando: 32 float, 48 kHz ·
 // Remuestrado por SoXR automático Muy alto». Cada parte sale de la cadena real; si el motor no
-// dice algo, esa parte no aparece. Con SoXR Alta el remuestreo es de 32 bits y se dice.
+// dice algo, esa parte no aparece. Si el remuestreo fuera de 32 bits, se dice.
 fun textoResumenCadena(modo: ModoAudio, c: CadenaCore?): String? {
     if (c == null) return null
     val partes = mutableListOf<String>()

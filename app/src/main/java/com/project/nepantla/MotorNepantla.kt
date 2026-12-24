@@ -133,10 +133,10 @@ object MotorNepantla {
         }
     }
 
-    // TEMPORAL (0.20.0): los ajustes DSD (ligero, f32) que se usan al abrir la pista que se pide.
+    // Los ajustes DSD (ligero, f32) que se usan al abrir la pista que se pide: los dos, los de «Ahorro».
     // Los hilos (0.21.0) no son un ajuste: salen del perfil del teléfono.
     private fun mandarOpcionesDsd(context: Context) {
-        runCatching { nativeOpcionesDsd(AjustesAudio.dsdLigero, AjustesAudio.dsdF32) }
+        runCatching { nativeOpcionesDsd(AjustesAudio.ahorro, AjustesAudio.ahorro) }
         runCatching { nativeHilosDsd(PerfilesAudio.hilosDsdParaElMotor(PerfilesAudio.delDispositivo(context))) }
     }
 
@@ -345,7 +345,7 @@ object MotorNepantla {
     @Keep private external fun nativeCrossfade(ms: Int, lineal: Boolean)
     @Keep private external fun nativeSaltar(token: Long, ms: Int): Boolean
     @Keep private external fun nativeVelocidadTono(velocidad: Float, semitonos: Float, mantenerTono: Boolean)
-    @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean) // TEMPORAL (0.20.0)
+    @Keep private external fun nativeOpcionesDsd(ligero: Boolean, f32: Boolean)
     @Keep private external fun nativeHilosDsd(hilos: Int)
     @Keep private external fun nativeFijarEcualizador(perfil: String): String
     @Keep private external fun nativePantallaEcualizador(abierta: Boolean)

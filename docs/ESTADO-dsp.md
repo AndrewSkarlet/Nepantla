@@ -4,10 +4,10 @@ Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 | # | Bloque | Estado |
 |---|---|---|
-| 0 | Medidor de consumo, en Nepantla Depuración | Hecho. **Sin probar en un teléfono** |
-| 1 | 64 bits de punta a punta, y una sola conversión al entregar | Falta |
+| 0 | Medidor de consumo, en Nepantla Depuración | Hecho. Andrew lo prueba en el teléfono |
+| 1 | 64 bits de punta a punta, una sola conversión al entregar y «Ahorro» (0.32.0) | Hecho. **Sin probar en un teléfono** |
 | 2 | EQ gráfico de 12 bandas | Falta |
-| 3 | Crossfeed para audífonos, y algo aparte para bocinas | Falta |
+| 3 | Crossfeed para audífonos | Falta |
 | 4 | Noise shaping a 16 bits y dither TPDF a 24 | Falta |
 
 Después, en otra rama y con esta ya en `main`: `motor/usb-exclusivo`. AudioTrack, DoP y UPnP/DLNA van al final, cada uno con su plan.
@@ -18,10 +18,10 @@ Después, en otra rama y con esta ya en `main`: `motor/usb-exclusivo`. AudioTrac
 - **EQ**: 25, 45, 80, 140, 250, 450, 800, 1400, 2500, 4500, 8000 y 14 000 Hz, Q 1.71 (12 bandas a la misma distancia).
 - **Perfiles de 10 bandas**: se convierten a 12. No hace falta conservar el sonido anterior.
 - **Crossfeed**: apagado de fábrica. Se permite con cable y audífonos USB; en lo demás, solo si el dispositivo se marca como audífonos.
-- **Bocinas**: si se puede, algo que les sirva a las Bluetooth estéreo y a los equipos de muchos canales.
+- **Bocinas**: el efecto que abre el estéreo queda para después (ver Pendientes), no va en el bloque 3.
 - **Botones**: se agregan en sus secciones, y Andrew los acomoda.
-- **64 bits de fábrica en todo**, incluido DSD, y un interruptor de 32 bits para teléfonos modestos. Si llevar las dos rutas complica mucho, se
-  le dice antes de hacerlo.
+- **64 bits de fábrica en todo**, incluido DSD. No hay una ruta completa de 32 bits: un solo interruptor, «Ahorro para teléfonos modestos»,
+  apagado, que activa solo lo que ahorra (DSD en 32 bits, DSD ligero y SoXR Alta en vez de Muy alta).
 
 ## Qué ahorran los 32 bits
 
@@ -30,9 +30,20 @@ Medido en una PC x86 el 24 dic 2026. **En un teléfono no se ha medido**, y ahí
 | Etapa | En 32 bits |
 |---|---|
 | EQ de 12 bandas | No ahorra: 34 ns por frame, contra 31 en 64. Error de −78 dBFS con un tono de 60 Hz |
-| SoXR Alta | No ahorra: 112 ms de CPU por minuto de música, contra 106 en 64 |
+| SoXR Alta | No ahorra: 112 ms de CPU por minuto de música, contra 106 en 64. Muy alta: 131 |
 | DSD (filtros B y C) | DSD64: 106× tiempo real, contra 90×. DSD256: 54×, contra 46× |
 | «DSD ligero» + 32 bits | DSD64: 142×. DSD256: 62× |
+
+## Qué cuesta convertir en el callback
+
+Medido en la misma PC (`cargo test --release --lib costo_de_entregar -- --ignored --nocapture`): 0.4 a 1.3 µs por callback de 2 ms. Antes esa cuenta
+se hacía en el hilo de decodificación. El búfer ocupa el doble de memoria: 1.5 MB a 48 kHz.
+
+## Pendientes
+
+- [ ] **Estéreo más abierto para bocinas Bluetooth**: un efecto aparte, sin tocar los graves y apagado de fábrica. El crossfeed no les sirve: en
+      una bocina los dos canales ya se mezclan en el aire.
+- [ ] **Equipos de muchos canales**: el motor saca dos. Pide su propio plan.
 
 ## Cómo medir la batería
 

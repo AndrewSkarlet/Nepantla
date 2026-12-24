@@ -25,19 +25,13 @@ internal fun AjustesMotor() {
             )
         }
         if (MotorNepantla.disponible) {
-            fila("dsd_ligero") {
+            fila("ahorro") {
                 FilaInterruptor(
-                    "DSD ligero",
-                    "Convierte DSD a 176.4 / 192 kHz en vez de 352.8 / 384 kHz: menos trabajo para el procesador. Se aplica a la siguiente canción que abras",
-                    AjustesAudio.dsdLigero, icono = R.drawable.ic_speed
-                ) { AjustesAudio.cambiarDsdLigero(it) }
-            }
-            fila("dsd_f32") {
-                FilaInterruptor(
-                    "DSD en f32",
-                    "Las dos últimas etapas de la conversión DSD en precisión simple (diferencia bajo −130 dBFS). Se aplica a la siguiente canción que abras",
-                    AjustesAudio.dsdF32, icono = R.drawable.ic_waveform
-                ) { AjustesAudio.cambiarDsdF32(it) }
+                    "Ahorro para teléfonos modestos",
+                    "Menos trabajo para el procesador: SoXR en Alta aunque esté elegida Muy alta, y DSD a 176.4 / 192 kHz con filtros de 32 bits. " +
+                        "Apagado, todo va en 64 bits. En DSD se nota en la siguiente canción que abras",
+                    AjustesAudio.ahorro, icono = R.drawable.ic_speed
+                ) { AjustesAudio.cambiarAhorro(it) }
             }
         }
     }

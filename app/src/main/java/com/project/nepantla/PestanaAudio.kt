@@ -203,11 +203,11 @@ private fun Remuestreador(avanzado: Boolean) {
         TarjetaFuncion(
             "Calidad",
             when (r.calidad) {
-                MotorNepantla.CalidadSoxr.MUY_ALTA -> "Muy alta: 28 bits, doble precisión (64 bits)"
-                MotorNepantla.CalidadSoxr.ALTA -> "Alta: 20 bits; el remuestreo trabaja a 32 bits"
-                MotorNepantla.CalidadSoxr.MEDIA -> "Media: 16 bits; el remuestreo trabaja a 32 bits"
-                MotorNepantla.CalidadSoxr.BAJA -> "Baja: 16 bits, filtro más corto; 32 bits"
-                MotorNepantla.CalidadSoxr.RAPIDA -> "Rápida: la de menos CPU y menos calidad; 32 bits"
+                MotorNepantla.CalidadSoxr.MUY_ALTA -> "Muy alta: 28 bits. La más exacta"
+                MotorNepantla.CalidadSoxr.ALTA -> "Alta: 20 bits, con menos batería"
+                MotorNepantla.CalidadSoxr.MEDIA -> "Media: 16 bits"
+                MotorNepantla.CalidadSoxr.BAJA -> "Baja: 16 bits, con un filtro más corto"
+                MotorNepantla.CalidadSoxr.RAPIDA -> "Rápida: la que menos trabaja y la de menos calidad"
             }
         ) { GrupoOpciones(todas.map { Opcion(it.nombre) }, todas.indexOf(r.calidad)) { AjustesAudio.elegirRemuestreo(r.copy(calidad = todas[it])) } }
     } else if (esSoxr || esSinc) {
@@ -216,8 +216,8 @@ private fun Remuestreador(avanzado: Boolean) {
             "Calidad",
             when {
                 esSinc -> "Alto: interpolación cuadrática. Muy alto: cúbica (${r.longitudSinc} puntos)"
-                r.calidad == MotorNepantla.CalidadSoxr.ALTA -> "Alto: el remuestreo de SoXR trabaja a 32 bits"
-                else -> "Muy alto: SoXR en doble precisión (64 bits). Usa más batería"
+                r.calidad == MotorNepantla.CalidadSoxr.ALTA -> "Alto: SoXR a 20 bits, con menos batería"
+                else -> "Muy alto: SoXR a 28 bits, lo más exacto. Usa más batería"
             }
         ) {
             GrupoConectado(listOf("Alto", "Muy alto"), calidades.indexOf(r.calidad), { AjustesAudio.elegirRemuestreo(r.copy(calidad = calidades[it])) }, fondoSinElegir = colorSobreTarjeta())

@@ -229,22 +229,20 @@ object AjustesAudio {
     var referenciaRg by mutableStateOf(REFERENCIA_RG_PREDETERMINADA)
         private set
 
-    // ----- TEMPORAL (0.20.0): ajustes de la conversión DSD para medirlos en el teléfono -----
-    // Apagados por defecto (así la salida es la de siempre). Se mandan al motor al abrir cada pista
-    // (MotorNepantla.reproducirUri / prepararSiguiente): la que ya suena no cambia.
-    var dsdLigero by mutableStateOf(false)
+    // ----- «Ahorro para teléfonos modestos» (0.32.0) -----
+    // Apagado de fábrica: todo en 64 bits y con lo mejor. Encendido, solo lo que de verdad ahorra: SoXR Alta en vez
+    // de Muy alta, y DSD ligero con sus filtros en 32 bits. El remuestreo cambia en la canción que suena; lo de DSD, en
+    // la siguiente que se abra.
+    var ahorro by mutableStateOf(false)
         private set
-    var dsdF32 by mutableStateOf(false)
-        private set
+    // El que se manda al motor
+    val remuestreoDelMotor: MotorNepantla.ConfigRemuestreo get() = conAhorro(remuestreo, ahorro)
 
-    fun cambiarDsdLigero(valor: Boolean) {
-        dsdLigero = valor
-        prefs?.edit()?.putBoolean(CLAVE_DSD_LIGERO, valor)?.apply()
-    }
-
-    fun cambiarDsdF32(valor: Boolean) {
-        dsdF32 = valor
-        prefs?.edit()?.putBoolean(CLAVE_DSD_F32, valor)?.apply()
+    fun cambiarAhorro(valor: Boolean) {
+        val antes = remuestreoDelMotor
+        ahorro = valor
+        prefs?.edit()?.putBoolean(CLAVE_AHORRO, valor)?.apply()
+        if (remuestreoDelMotor != antes) alCambiarRemuestreo?.invoke()
     }
 
     // ----- TEMPORAL (0.23.0): crossfade, para probarlo en el teléfono (Andrew lo rediseña) -----
@@ -506,8 +504,9 @@ object AjustesAudio {
             .takeIf { it in REFERENCIAS_RG } ?: REFERENCIA_RG_PREDETERMINADA
         margenRemuestreo = redondearMargen(p.getFloat(CLAVE_MARGEN, MARGEN_PREDETERMINADO_DB.toFloat()).toDouble())
         limitadorSuave = p.getBoolean("limitador_suave", true)
-        dsdLigero = p.getBoolean(CLAVE_DSD_LIGERO, false) // TEMPORAL (0.20.0)
-        dsdF32 = p.getBoolean(CLAVE_DSD_F32, false) // TEMPORAL (0.20.0)
+        ahorro = p.getBoolean(CLAVE_AHORRO, false)
+        // Los dos interruptores temporales de DSD (0.20.0) los reemplaza «Ahorro»
+        p.edit().remove("dsd_ligero").remove("dsd_f32").apply()
         crossfadeS = p.getInt(CLAVE_CROSSFADE, 0).coerceIn(0, CROSSFADE_MAXIMO_S) // TEMPORAL (0.23.0)
         crossfadeLineal = p.getBoolean(CLAVE_CROSSFADE_LINEAL, false)
         crossfadeRespetaAlbumes = p.getBoolean(CLAVE_CROSSFADE_ALBUMES, true)
@@ -520,9 +519,7 @@ object AjustesAudio {
     }
 
     private const val CLAVE_MARGEN = "margen_remuestreo"
-    // TEMPORAL (0.20.0): claves de los ajustes DSD (docs/CONTRATO_INTERFAZ.md)
-    const val CLAVE_DSD_LIGERO = "dsd_ligero"
-    const val CLAVE_DSD_F32 = "dsd_f32"
+    const val CLAVE_AHORRO = "ahorro_modesto"
     // TEMPORAL (0.23.0): crossfade
     const val CLAVE_CROSSFADE = "crossfade_s"
     const val CLAVE_CROSSFADE_LINEAL = "crossfade_lineal"
