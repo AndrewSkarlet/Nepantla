@@ -79,6 +79,10 @@ class AjustesRed(context: Context) {
     var cache: Long
         get() = prefs.getLong("cache", CACHE_PREDETERMINADA)
         set(v) = prefs.edit().putLong("cache", v.coerceAtLeast(0)).apply()
+    // «Preferir siempre la mejor disponible»
+    var preferirMejor: Boolean
+        get() = prefs.getBoolean("preferir_mejor", false)
+        set(v) = prefs.edit().putBoolean("preferir_mejor", v).apply()
 }
 
 // ---------- La red de este teléfono ----------

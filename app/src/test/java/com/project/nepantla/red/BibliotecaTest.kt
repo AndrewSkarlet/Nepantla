@@ -149,6 +149,41 @@ class BibliotecaTest {
     }
 
     @Test
+    fun las_huellas_se_piden_validan_y_guardan() {
+        val buena = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(byteArrayOf(0, 0, 0, 1, 1))
+        val dueno = DuenoBiblioteca({ tablas() }, { ids -> ids.associateWith { if (it == "3") "@@ no es" else buena } + ("99" to buena) }) { _, _ -> null }
+        val cocina = tablas()
+        val c = ClienteBiblioteca(cocina) { _, q, d -> JSONObject(dueno.atender(q, d).toString()) }
+        assertEquals("ni la rota ni una que no se pidió", mapOf("1" to buena, "2" to buena), c.huellas("sala", listOf("1", "2", "3")))
+        cocina.ponerHuella("sala", "1", "5", buena); cocina.ponerHuella("bar", "1", "5", buena)
+        assertEquals(mapOf(("1" to "5") to buena), cocina.huellas("sala"))
+        cocina.quedarseCon(setOf("bar"))
+        assertTrue("al olvidar el teléfono, se van", cocina.huellas("sala").isEmpty() && cocina.huellas("bar").size == 1)
+    }
+
+    @Test
+    fun una_base_de_antes_recibe_la_tabla_nueva() {
+        val base = BaseSqlPrueba()
+        TablasRed.crear(base); base.ejecutar("DROP TABLE huellas") // como la dejó la versión 1
+        TablasRed.crear(base) // lo que hace onUpgrade
+        TablasRed(base) { "e" }.let { it.ponerHuella("t", "1", "1", "x"); assertEquals(1, it.huellas("t").size) }
+        assertEquals("con una tabla nueva hay que subirla", 2, TablasRed.VERSION)
+    }
+
+    @Test
+    fun una_lista_encuentra_la_repetida_sin_que_salga_dos_veces() = runBlocking<Unit> {
+        val r = RepositorioBiblioteca(CoroutineScope(Dispatchers.Default), FuenteBiblioteca { LecturaBiblioteca.Correcta(listOf(cancion(1, "a", "x", "L")), emptyList()) })
+        r.cargarSiHaceFalta()!!.join()
+        r.fijarRemotas(emptyList(), mapOf(-5L to cancion(-5, "a", "x", "L")))
+        val d = r.estado.value.datos
+        assertEquals(setOf(1L, -5L), d.porId.keys)
+        assertEquals("en las listas, una vez", listOf(1L), d.canciones.map { it.id })
+        assertTrue("cada id lleva a sí mismo", d.porId.all { (k, v) -> v.id == k })
+        r.fijarRemotas(emptyList())
+        assertEquals(setOf(1L), r.estado.value.datos.porId.keys)
+    }
+
+    @Test
     fun se_mezclan_con_las_de_aqui_y_se_van_sin_dejar_rastro() = runBlocking<Unit> {
         var mias = listOf(cancion(1, "a", "x", "L"), cancion(2, "c", "x", "L"))
         val r = RepositorioBiblioteca(CoroutineScope(Dispatchers.Default), FuenteBiblioteca { LecturaBiblioteca.Correcta(mias, emptyList()) })

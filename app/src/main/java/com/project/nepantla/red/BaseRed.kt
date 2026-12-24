@@ -13,12 +13,15 @@ import org.json.JSONObject
 // Todo se puede volver a hacer: no va en las copias de seguridad.
 class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroDeCambios, CopiaDeBibliotecas {
     companion object {
-        const val VERSION = 1
+        // Sube con cada tabla nueva: crear() solo agrega las que falten
+        const val VERSION = 2
         fun crear(base: BaseSql) {
             base.ejecutar("CREATE TABLE IF NOT EXISTS mias (id TEXT PRIMARY KEY, revision INTEGER NOT NULL, ficha TEXT)")
             base.ejecutar("CREATE INDEX IF NOT EXISTS mias_revision ON mias (revision)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS suyas (telefono TEXT NOT NULL, id TEXT NOT NULL, ficha TEXT NOT NULL, PRIMARY KEY (telefono, id))")
             base.ejecutar("CREATE TABLE IF NOT EXISTS telefonos (telefono TEXT PRIMARY KEY, epoca TEXT NOT NULL, revision INTEGER NOT NULL)")
+            // La huella de audio de las que se parecen a una de aquí; `version`: de qué archivo
+            base.ejecutar("CREATE TABLE IF NOT EXISTS huellas (telefono TEXT NOT NULL, id TEXT NOT NULL, version TEXT NOT NULL, huella TEXT NOT NULL, PRIMARY KEY (telefono, id))")
             base.ejecutar("CREATE TABLE IF NOT EXISTS estado (clave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
         }
         // Sube cada vez que FichaBiblioteca guarda un dato más. Una versión anterior tira lo que no conoce y aun así anota que está
@@ -92,15 +95,22 @@ class TablasRed(private val base: BaseSql, nuevaEpoca: () -> String) : RegistroD
     @Synchronized fun suya(telefono: String, id: String): FichaBiblioteca? =
         base.consultar("SELECT ficha FROM suyas WHERE telefono = ? AND id = ?", telefono, id).firstOrNull()?.let { f -> runCatching { FichaBiblioteca.de(JSONObject(f[0] as String)) }.getOrNull() }
 
+    @Synchronized fun huellas(telefono: String): Map<Pair<String, String>, String> =
+        base.consultar("SELECT id, version, huella FROM huellas WHERE telefono = ?", telefono).associate { (it[0] as String to it[1] as String) to it[2] as String }
+
+    @Synchronized fun ponerHuella(telefono: String, id: String, version: String, huella: String) =
+        base.ejecutar("INSERT OR REPLACE INTO huellas (telefono, id, version, huella) VALUES (?, ?, ?, ?)", telefono, id, version, huella)
+
     // La propia, como se contó
     @Synchronized fun mia(id: String): FichaBiblioteca? =
         base.consultar("SELECT ficha FROM mias WHERE id = ? AND ficha IS NOT NULL", id).firstOrNull()?.let { f -> FichaBiblioteca.de(JSONObject(f[0] as String)) }
 
     // De los teléfonos que ya no están emparejados no queda nada
     @Synchronized fun quedarseCon(telefonos: Set<String>) {
-        for (t in base.consultar("SELECT telefono FROM telefonos UNION SELECT DISTINCT telefono FROM suyas").map { it[0] as String }) if (t !in telefonos) base.transaccion {
+        for (t in base.consultar("SELECT telefono FROM telefonos UNION SELECT DISTINCT telefono FROM suyas UNION SELECT DISTINCT telefono FROM huellas").map { it[0] as String }) if (t !in telefonos) base.transaccion {
             base.ejecutar("DELETE FROM suyas WHERE telefono = ?", t)
             base.ejecutar("DELETE FROM telefonos WHERE telefono = ?", t)
+            base.ejecutar("DELETE FROM huellas WHERE telefono = ?", t)
         }
     }
 }

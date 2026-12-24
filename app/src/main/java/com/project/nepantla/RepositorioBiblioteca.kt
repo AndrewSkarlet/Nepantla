@@ -149,9 +149,13 @@ class RepositorioBiblioteca(
     @Volatile private var remotas: List<Cancion> = emptyList()
     private val armando = kotlinx.coroutines.sync.Mutex()
 
-    suspend fun fijarRemotas(nuevas: List<Cancion>) {
-        if (nuevas.isEmpty() && remotas.isEmpty()) return
+    // `alias`: las que no salen porque ya hay otra igual, y cuál es. Una lista que las tenga encuentra la otra
+    @Volatile private var alias: Map<Long, Cancion> = emptyMap()
+
+    suspend fun fijarRemotas(nuevas: List<Cancion>, alias: Map<Long, Cancion> = emptyMap()) {
+        if (nuevas == remotas && alias == this.alias) return
         remotas = nuevas
+        this.alias = alias
         // Sin la primera lectura todavía, se mezclan cuando llegue
         if (_propia.value != null) armar { EstadoBiblioteca(it, _estado.value.cargada, _estado.value.cargando, _estado.value.problema, _estado.value.version + 1) }
     }
@@ -160,14 +164,14 @@ class RepositorioBiblioteca(
     private suspend fun armar(estado: (DatosBiblioteca) -> EstadoBiblioteca): DatosBiblioteca = armando.withLock {
         val l = _propia.value ?: return@withLock DatosBiblioteca.VACIOS
         val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(l.canciones, l.audiolibros, l.cue, remotas) }
-        _estado.update { estado(datos.conAjenas(ajenas)) }
+        _estado.update { estado(datos.conAjenas(alias + ajenas)) }
         datos
     }
 
     fun fijarAjenas(nuevas: Map<Long, Cancion>) {
         if (nuevas == ajenas) return
         ajenas = nuevas
-        _estado.update { it.copy(datos = it.datos.conAjenas(ajenas)) }
+        _estado.update { it.copy(datos = it.datos.conAjenas(alias + ajenas)) }
     }
 
     // Primera carga: no hace nada si ya hay datos. Si ya se está leyendo, se une a esa

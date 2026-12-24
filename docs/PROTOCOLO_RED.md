@@ -5,7 +5,7 @@ en `app/src/main/java/com/project/nepantla/red/`; los archivos que no usan Andro
 serviría tal cual en una PC.
 
 Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6), **#3, biblioteca** (7),
-**#4, escuchar por la red** (8) y **#5, enviar** (9).
+**#4, escuchar por la red** (8), **#5, enviar** (9) y **#6, repetidas** (7).
 
 ## 1. Quién es cada uno
 
@@ -173,6 +173,10 @@ la ruta ni el nombre del archivo. No se cuentan favoritas, historial, listas ni 
 todo otra vez: lo copiado por la anterior no lo trae. Lo mismo si un archivo contesta `CAMBIO` y la biblioteca dice estar al día.
 
 Aviso `biblioteca.cambio`, `{"revision":n}`: hay algo nuevo. Quien escucha pide `biblioteca.cambios`.
+
+**Huellas.** Para confirmar que dos canciones son la misma grabación: `biblioteca.huellas`, `{"ids":[id…]}`, hasta 100. Respuesta: `{"huellas":{id:huella}}`,
+solo de las que ya la tengan; las demás las prepara cuando pueda, y se vuelve a preguntar más tarde. La huella es la de Chromaprint, comprimida y en
+base64url. Dos son la misma si coincide el 80 % de los bits con el mejor desfase (hasta 40 valores), y otra si coincide menos del 68 %.
 
 ## 8. Escuchar por la red
 

@@ -278,6 +278,11 @@ class TablasBiblioteca(private val base: BaseSql) {
         base.recorrer("SELECT id, valor FROM analisis WHERE clase = ? AND valor <> ''", clase.name) { r -> put(r.largo(0), r.texto(1)!!) }
     }
 
+    // De esas canciones, su huella de audio
+    fun huellasDe(ids: Collection<Long>): Map<Long, String> = ids.chunked(500).flatMap { l ->
+        base.consultar("SELECT id, valor FROM analisis WHERE clase = ? AND valor <> '' AND id IN (${l.joinToString(",")})", ClaseAnalisis.HUELLA.name)
+    }.associate { (it[0] as Number).toLong() to it[1] as String }
+
     fun analisisDe(id: Long): Map<ClaseAnalisis, String> = base.consultar("SELECT clase, valor FROM analisis WHERE id = ? AND valor <> ''", id)
         .mapNotNull { f -> ClaseAnalisis.entries.firstOrNull { it.name == f[0] }?.let { it to f[1] as String } }.toMap()
 

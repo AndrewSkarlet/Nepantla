@@ -37,7 +37,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private val entorno = EntornoAndroid(app)
     private var nodo: Nodo? = null
     private val control = ControlRemoto(app, ::avisar)
-    internal val biblioteca = BibliotecaRemota(app) { origenes, copiando -> _estado.update { it.copy(origenes = origenes, copiando = copiando) } }
+    internal val biblioteca = BibliotecaRemota(app, ::avisar) { origenes, copiando, disponibles -> _estado.update { it.copy(origenes = origenes, copiando = copiando, disponibles = disponibles) } }
     internal val envios = EnviosRed(app, biblioteca, ::avisar) { l -> _estado.update { it.copy(envios = l) }; principal.post { ServicioRed.actualizar() } }
     @Volatile private var foto = FotoRed()
     @Volatile private var mirando = false
@@ -194,7 +194,9 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     override fun cancelarEnvio(envio: Envio) = envios.cancelar(envio)
     override fun limpiarEnvios() = envios.limpiar()
 
-    private fun medirCache() { _estado.update { it.copy(cacheUsada = biblioteca.cacheUsada(), cacheMaxima = biblioteca.cacheMaxima) } }
+    override fun fijarPreferirMejor(si: Boolean) { biblioteca.preferirMejor = si; _estado.update { it.copy(preferirMejor = si) } }
+
+    private fun medirCache() { _estado.update { it.copy(preferirMejor = biblioteca.preferirMejor, cacheUsada = biblioteca.cacheUsada(), cacheMaxima = biblioteca.cacheMaxima) } }
     override fun fijarCache(bytes: Long) { orden.execute { runCatching { biblioteca.cacheMaxima = bytes }; medirCache() } }
     override fun vaciarCache() { orden.execute { runCatching { biblioteca.vaciarCache() }; medirCache() } }
 

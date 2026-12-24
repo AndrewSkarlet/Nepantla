@@ -67,6 +67,8 @@ class DuenoBiblioteca(
     // Pone el registro al día antes de contestar. ErrorRemoto «SIN_BIBLIOTECA» si no se puede leer
     private val alDia: () -> RegistroDeCambios,
     // Vacía = no tiene
+    // Las huellas de audio que haya de esas canciones
+    private val huellas: (ids: List<String>) -> Map<String, String> = { emptyMap() },
     private val portada: (id: String, lado: Int) -> ByteArray?
 ) {
     fun atender(que: String, d: JSONObject): JSONObject = when (que) {
@@ -88,6 +90,7 @@ class DuenoBiblioteca(
                 .put("canciones", canciones).put("borradas", borradas)
         }
         "biblioteca.portada" -> imagenAJson(portada((d.opt("id") as? String)?.takeIf { it.length <= 20 } ?: throw ErrorRemoto("MAL_ESCRITO"), d.optInt("lado").coerceIn(64, 1024)))
+        "biblioteca.huellas" -> JSONObject().put("huellas", JSONObject(huellas(d.optJSONArray("ids").textos().take(HUELLAS_POR_VEZ))))
         else -> throw ErrorRemoto("DESCONOCIDO")
     }
 
@@ -96,6 +99,8 @@ class DuenoBiblioteca(
         const val MAXIMO_PAGINA = 250_000 // letras; en UTF-8, hasta el triple
     }
 }
+
+const val HUELLAS_POR_VEZ = 100
 
 // ---------- Portadas (también en el control remoto) ----------
 
@@ -147,6 +152,13 @@ class ClienteBiblioteca(private val copia: CopiaDeBibliotecas, private val pedir
             if (faltan == 0 || !entera && hasta <= desde || hasta == 0L) return cambio
         }
         return cambio
+    }
+
+    // id → huella, de las que las tengan
+    fun huellas(telefono: String, ids: List<String>): Map<String, String> {
+        val j = pedir(telefono, "biblioteca.huellas", JSONObject().put("ids", JSONArray(ids))).optJSONObject("huellas") ?: return emptyMap()
+        val pedidas = ids.toSet()
+        return j.keys().asSequence().filter { it in pedidas }.mapNotNull { id -> (j.opt(id) as? String)?.takeIf { it.length in 1..20_000 && HuellaDeAudio.leer(it) != null }?.let { id to it } }.toMap()
     }
 
     fun portada(telefono: String, id: String, lado: Int): ByteArray? =

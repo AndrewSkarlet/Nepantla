@@ -52,10 +52,19 @@ data class EstadoTelefonos(
     // Lo que ocupan las canciones escuchadas de otros teléfonos, y su tope (bytes). Se mide al ver la pantalla
     val cacheUsada: Long = 0,
     val cacheMaxima: Long = 0,
+    // «Preferir siempre la mejor disponible»: si el otro teléfono la tiene mejor, suena esa. Apagado, siempre la de aquí
+    val preferirMejor: Boolean = false,
+    // Id de una canción de aquí → la copia mejor que hay en otro teléfono, para decir «Disponible en FLAC 24/96» (textoDisponible)
+    val disponibles: Map<Long, Disponible> = emptyMap(),
     // Lo que se envía y lo que llega, lo último primero. Aquí va la mascota
     val envios: List<Envio> = emptyList(),
     val enlacePendiente: EnlaceQr? = null          // se abrió un QR: hay que preguntar antes de aceptarlo
 )
+
+// `cancion`: esa copia, por si se quiere guardar aquí (guardarAqui) o tocar
+data class Disponible(val calidad: String, val telefono: String, val cancion: Cancion)
+
+fun textoDisponible(d: Disponible) = "Disponible en ${d.calidad}"
 
 interface ConexionTelefonos {
     val estado: StateFlow<EstadoTelefonos>
@@ -90,6 +99,7 @@ interface ConexionTelefonos {
     fun cancelarEnvio(envio: Envio) = Unit
     // Quita de la lista los que ya terminaron
     fun limpiarEnvios() = Unit
+    fun fijarPreferirMejor(si: Boolean) = Unit
     // El tope de la caché, en bytes (0 = no guardar más que lo que suena), y vaciarla
     fun fijarCache(bytes: Long) = Unit
     fun vaciarCache() = Unit

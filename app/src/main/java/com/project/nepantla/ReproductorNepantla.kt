@@ -47,6 +47,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     // `parecida`: lo agregó ∞
     private class Elemento(var item: MediaItem, val lote: Int = 0, val parecida: Boolean = false, var duracionMs: Long = item.mediaMetadata.durationMs ?: C.TIME_UNSET) {
         val uid = Any() // único por elemento (lo exige Media3)
+        // Nepantla Red #6: la copia que se abrió de verdad, y si la del otro teléfono ya falló una vez
+        var usada: android.net.Uri? = null
+        var soloLaDeAqui = false
     }
 
     // ----- Gapless: tokens de pista -----
@@ -501,6 +504,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     companion object {
         // El reproductor vivo (el del servicio), para renombrar playlists en la cola y la fila
         // temporal del EQ en Ajustes. Solo hilo principal.
+        private val POR_BLUETOOTH = setOf(android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLE_HEADSET, android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)
         @Volatile internal var activo: java.lang.ref.WeakReference<ReproductorNepantla>? = null
         private const val SALTO_FALLIDO = "SALTO_CON_CROSSFADE_FALLIDO"
     }
@@ -793,7 +797,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             }
         }
         if (esperado == null) return
-        val uri = esperado.item.localConfiguration?.uri ?: return
+        val uri = uriPara(esperado) ?: return
         val token = nuevoToken(esperado)
         siguientePedido = token to esperado
         tokenSiguienteVigente = token
@@ -847,13 +851,14 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         if (ms == 0 || !esOrdenDeSalto(seekCommand) || !playWhenReady || !preparado || arrancando || terminado || sesionPropia < 0) return false
         if (estadoMotor != "REPRODUCIENDO" && saltoPendiente == 0L) return false
         val el = lista.getOrNull(destino) ?: return false
-        val uri = el.item.localConfiguration?.uri ?: return false
+        if (el.item.localConfiguration?.uri == null) return false
         haciaAtras = esOrdenAnterior(seekCommand)
         indice = destino
         posicionMs = 0
         sincronizador.olvidar()
         // Si es la que ya se preparaba, no se abre otra vez
         val pedida = siguientePedido?.takeIf { it.second === el && saltoPendiente == 0L }?.first
+        val uri = el.usada?.takeIf { pedida != null } ?: uriPara(el) ?: return false
         val token = pedida ?: nuevoToken(el)
         siguientePedido = token to el
         tokenSiguienteVigente = token
@@ -967,7 +972,18 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             motor = MotoresDiag.NEPANTLA, sesion = sesionPropia, pista = el.item.mediaId)
     }
 
-    private fun porLaRed(el: Elemento) = com.project.nepantla.red.esUriRemota(el.item.localConfiguration?.uri)
+    private fun porLaRed(el: Elemento) = com.project.nepantla.red.esUriRemota(el.usada ?: el.item.localConfiguration?.uri)
+
+    internal val uriQueSuena: android.net.Uri? get() = lista.getOrNull(indice)?.usada
+
+    // Qué archivo abrir: el de la fila, u otra copia de la misma canción en otro teléfono (Nepantla Red #6)
+    private fun uriPara(el: Elemento): android.net.Uri? {
+        val suya = el.item.localConfiguration?.uri ?: return null
+        val otra = if (el.soloLaDeAqui || el.item.tramoCue != null) null else el.item.mediaId.toLongOrNull()?.let { id ->
+            Telefonos.red?.biblioteca?.elegir(id, bluetooth = dispositivoEnCache().second in POR_BLUETOOTH)
+        }
+        return (otra ?: suya).also { el.usada = it }
+    }
 
     // Aplica la política: reintentar, saltar o reabrir la salida
     private fun decidirTrasError(el: Elemento, causa: String, fase: String, mensaje: String, enPreparacion: Boolean) {
@@ -977,6 +993,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             avisar("$texto · «${el.item.mediaMetadata.title}»")
             DiagnosticoReproduccion.registrar("ERROR_PISTA", NivelDiag.ADVERTENCIA, "FORMATO_NO_COMPATIBLE", texto, OrigenDiag.MOTOR,
                 org.json.JSONObject().put("mensaje", mensaje).put("fase", fase), pista = el.item.mediaId)
+        }
+        // La copia mejor del otro teléfono no llegó: suena la de aquí
+        if (porLaRed(el) && !com.project.nepantla.red.esUriRemota(el.item.localConfiguration?.uri)) {
+            el.soloLaDeAqui = true
+            DiagnosticoReproduccion.registrar("RECUPERACION", NivelDiag.ADVERTENCIA, "COPIA_DE_AQUI", "La copia del otro teléfono no llegó: se usa la de aquí", OrigenDiag.AUTOMATICO, pista = el.item.mediaId)
+            if (enPreparacion) principal.post { revisarSiguiente() } else { indice = lista.indexOf(el).coerceAtLeast(0); arrancar(posicionMs) }
+            return
         }
         val previos = intentos[el] ?: 0
         val accion = PoliticaErrores.decidir(causa, previos, porLaRed(el))
@@ -1244,7 +1267,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         // en cadena por toda la cola; el reproductor sigue siendo un Player válido, en pausa
         if (!MotorNepantla.disponible) { sinMotor(); return }
         val el = lista.getOrNull(indice) ?: return
-        val uri = el.item.localConfiguration?.uri ?: return
+        val uri = uriPara(el) ?: return
         terminado = false
         siguientePedido = null
         tokenSiguienteVigente = 0

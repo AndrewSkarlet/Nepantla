@@ -15,10 +15,13 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import com.project.nepantla.AnalizadorBiblioteca
 import com.project.nepantla.BaseSqlAndroid
 import com.project.nepantla.BibliotecaCompartida
 import com.project.nepantla.Cancion
+import com.project.nepantla.ClaseAnalisis
 import com.project.nepantla.DiagnosticoReproduccion
+import com.project.nepantla.Disponible
 import com.project.nepantla.NivelDiag
 import com.project.nepantla.OrigenDiag
 import com.project.nepantla.LecturaBiblioteca
@@ -86,7 +89,10 @@ object PortadasRemotas {
 }
 
 // ---------- Biblioteca compartida, en Android: los dos papeles ----------
-class BibliotecaRemota(private val app: Context, private val alCambiar: (origenes: Map<Long, String>, copiando: Float?) -> Unit) {
+class BibliotecaRemota(
+    private val app: Context, private val avisar: (String) -> Unit = {},
+    private val alCambiar: (origenes: Map<Long, String>, copiando: Float?, disponibles: Map<Long, Disponible>) -> Unit
+) {
     @Volatile private var nodo: Nodo? = null
     fun conectar(n: Nodo) { nodo = n }
 
@@ -105,8 +111,36 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
     private var puesta: LecturaBiblioteca.Correcta? = null
     @Volatile private var avisada = -1L // hasta qué cambio se avisó
 
-    private val dueno = DuenoBiblioteca(::alDia) { id, lado ->
-        id.toLongOrNull()?.takeIf { tablas.esMia(id) }?.let { portadaJpeg(app, it, lado) }
+    private val dueno = DuenoBiblioteca(::alDia, ::huellasDeAqui) { id, lado -> id.toLongOrNull()?.takeIf { tablas.esMia(id) }?.let { portadaJpeg(app, it, lado) } }
+
+    private fun huellasDeAqui(ids: List<String>): Map<String, String> {
+        val mias = ids.filter(tablas::esMia).mapNotNull { it.toLongOrNull() }
+        val hay = BibliotecaCompartida.fuente(app).tablas.huellasDe(mias)
+        // Las que faltan se hacen aquí, cuando esté cargando; el otro vuelve a preguntar
+        porHuella.addAll(mias - hay.keys)
+        seguirConHuellas()
+        return hay.mapKeys { it.key.toString() }
+    }
+
+    // ----- Las huellas que faltan -----
+    //
+    // Sacar una es decodificar la canción entera: solo cargando, de una en una, y solo de las que se parecen a otra
+    private val porHuella = java.util.Collections.synchronizedSet(LinkedHashSet<Long>())
+    private val hiloHuellas = Executors.newSingleThreadExecutor { Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); it.run() }, "nepantla-red-huellas") }
+    private val haciendo = java.util.concurrent.atomic.AtomicBoolean()
+
+    private fun seguirConHuellas() {
+        if (porHuella.isEmpty() || !AnalizadorBiblioteca.cargando(app) || !haciendo.compareAndSet(false, true)) return
+        hiloHuellas.execute {
+            var hechas = 0
+            try {
+                while (AnalizadorBiblioteca.cargando(app) && nodo?.hayConectados() == true) {
+                    val id = synchronized(porHuella) { porHuella.firstOrNull()?.also { porHuella.remove(it) } } ?: break
+                    if (AnalizadorBiblioteca.analizarUna(app, id)) hechas++
+                }
+            } finally { haciendo.set(false) }
+            if (hechas > 0) enHilo { if (mostradas.isNotEmpty()) publicar() }
+        }
     }
 
     fun atender(id: String, que: String, d: JSONObject): JSONObject {
@@ -147,6 +181,9 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         var perdidoMs = 0L
         var sinCopiar = true    // falta ponerse al día desde que se conectó
         val idsRemotos = HashMap<Long, String>()
+        var fichas: List<FichaBiblioteca> = emptyList()
+        var huellas: Map<Pair<String, String>, IntArray> = emptyMap()
+        var huellasPedidas = 0L
     }
     private val hilo = Executors.newSingleThreadScheduledExecutor { Thread(it, "nepantla-red-biblioteca") }
     private val mostradas = LinkedHashMap<String, Mostrada>() // Solo en `hilo`
@@ -202,7 +239,8 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
 
     private fun cargar(m: Mostrada) {
         m.idsRemotos.clear()
-        m.canciones = tablas.suyas(m.id).map { f -> cancionRemota(m.id, f).also { c -> m.idsRemotos[c.id] = f.id; UrisCanciones.registrar(c.id, c.uri) } }
+        m.fichas = tablas.suyas(m.id)
+        m.canciones = m.fichas.map { f -> cancionRemota(m.id, f).also { c -> m.idsRemotos[c.id] = f.id; UrisCanciones.registrar(c.id, c.uri) } }
     }
 
     private fun copiar(m: Mostrada) {
@@ -221,24 +259,134 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
 
     @Volatile private var origenes: Map<Long, String> = emptyMap()
     private var copiando: Float? = null
-    private fun contar() = alCambiar(origenes, copiando)
+    private var disponibles: Map<Long, Disponible> = emptyMap()
+    private fun contar() = alCambiar(origenes, copiando, disponibles)
+
+    // Para saber qué copia tocar sin esperar a nada: se arma en cada publicación
+    private class Eleccion(val junta: Junta, val conectados: Set<String>)
+    @Volatile private var elecciones: Map<Long, Eleccion> = emptyMap()
+    @Volatile var preferirMejor: Boolean = AjustesRed(app).preferirMejor
+        set(v) { field = v; ajustes.preferirMejor = v }
+    private var avisoPesada = 0L
+
+    // La copia que toca de esta canción, si no es la que dice la fila. En el hilo principal: solo mira lo que ya se sabe
+    fun elegir(id: Long, bluetooth: Boolean): Uri? {
+        val e = elecciones[id] ?: return null
+        val c = elegirCopia(e.junta, e.conectados, bluetooth, preferirMejor) ?: return null
+        // Por Bluetooth y sin una ligera: llegará, pero le cuesta más
+        if (bluetooth && !preferirMejor && e.junta.propia == null && !c.ficha.conPerdida && c.ficha.tamano > PESADA && (avisoPesada == 0L || ahora() - avisoPesada > 10 * 60_000L)) {
+            avisoPesada = ahora()
+            avisar("No hay una versión ligera de «${c.ficha.ficha.titulo}»: puede tardar un poco")
+        }
+        return uriRemota(c.telefono, c.ficha.id, c.ficha.extension)
+    }
+
+    private var idsDeQuien: Map<Long, String> = emptyMap() // canción → teléfono, también las que no salen
 
     private fun publicar() {
-        val nuevos = HashMap<Long, String>()
-        val deQuien = HashMap<Long, Pair<String, String>>()
-        for (m in mostradas.values) for (c in m.canciones) { nuevos[c.id] = m.nombre; deQuien[c.id] = m.id to m.idsRemotos.getValue(c.id) }
-        val seFueron = origenes.keys - nuevos.keys
+        // Lo de aquí, contado igual que lo de los demás
+        val l = repositorio.propia.value
+        val porId = l?.canciones?.associateBy { it.id.toString() }.orEmpty()
+        val detalles = if (mostradas.isEmpty()) emptyMap() else BibliotecaCompartida.fuente(app).detalles()
+        val propias = porId.values.map { c -> fichaDeBiblioteca(c, detalles[c.id]?.let { Detalles(it.genero, it.formato, it.frecuencia, it.bits, it.tamano, it.modificado, it.extension) }) }
+        val remotas = mostradas.values.flatMap { m -> m.fichas.map { CopiaRemota(m.id, it) } }
+        val huellas = HashMap<String, IntArray?>()
+        val huellasDeAqui by lazy { BibliotecaCompartida.fuente(app).tablas.analisis(ClaseAnalisis.HUELLA) }
+        val plan = juntarRepetidas(propias, remotas) { t, f ->
+            if (t == null) huellas.getOrPut(f.id) { HuellaDeAudio.leer(huellasDeAqui[f.id.toLong()]) } else mostradas[t]?.huellas?.get(f.id to "${f.modificado}")
+        }
+        val albumes = albumesDeAqui(plan)
+
+        // Lo que sale en la lista, y lo que no sale pero se encuentra
+        val lista = ArrayList<Cancion>(); val nuevos = HashMap<Long, String>(); val deQuien = HashMap<Long, Pair<String, String>>()
+        val eleccion = HashMap<Long, Eleccion>(); val hay = HashMap<Long, Disponible>(); val alias = HashMap<Long, Cancion>()
+        val conectados = mostradas.values.filter { it.perdidoMs == 0L }.mapTo(HashSet()) { it.id }
+        val canciones = mostradas.values.associate { m -> m.id to m.canciones.associateBy { m.idsRemotos.getValue(it.id) } }
+        fun remota(r: CopiaRemota) = canciones.getValue(r.telefono).getValue(r.ficha.id)
+        for (r in remotas) remota(r).let { deQuien[it.id] = r.telefono to r.ficha.id }
+        for (j in plan.juntas) {
+            val p = j.principal
+            if (p != null) {
+                val aqui = p.ficha.album?.let { albumes[p.telefono to it] }?.toLongOrNull()
+                val c = remota(p).let { if (aqui != null) it.copy(albumId = aqui) else it }
+                lista += c
+                nuevos[c.id] = mostradas.getValue(p.telefono).nombre
+                if (j.copias.size > 1) eleccion[c.id] = Eleccion(j, conectados)
+            } else if (j.copias.isNotEmpty()) {
+                val c = porId.getValue(j.propia!!.id)
+                eleccion[c.id] = Eleccion(j, conectados)
+                mejorDisponible(j, conectados)?.let { hay[c.id] = Disponible(textoDeCalidad(it.ficha), mostradas.getValue(it.telefono).nombre, remota(it)) }
+            }
+        }
+        for ((r, j) in plan.ocultas) {
+            val id = canciones[r.first]?.get(r.second)?.id ?: continue
+            // Con su propio id (una lista puede tener las dos), pero suena el archivo de aquí
+            val suya = remota(CopiaRemota(r.first, j.copias.first { it.remota.telefono == r.first && it.remota.ficha.id == r.second }.remota.ficha))
+            alias[id] = j.propia?.let { p -> porId[p.id]?.let { suya.copy(uri = it.uri) } } ?: suya.also { nuevos[id] = mostradas.getValue(r.first).nombre }
+            eleccion[id] = Eleccion(j, conectados)
+        }
+
+        // Solo se van las de un teléfono que se fue: una repetida que deja de salir sigue sonando
+        val seFueron = idsDeQuien.keys - deQuien.keys
+        idsDeQuien = deQuien.mapValues { it.value.first }
         // Las que llegan, ya con su etiqueta; las que se van, sin quedarse un momento como si fueran de aquí
         origenes = origenes + nuevos
+        disponibles = hay
+        elecciones = eleccion
         contar()
         PortadasRemotas.fijarBiblioteca { id -> deQuien[id]?.let { (t, suyo) -> { lado -> portada(t, suyo, lado) } } }
-        runBlocking { repositorio.fijarRemotas(mostradas.values.flatMap { it.canciones }) }
+        runBlocking { repositorio.fijarRemotas(lista, alias) }
         origenes = nuevos
         contar()
         if (seFueron.isNotEmpty()) Handler(Looper.getMainLooper()).post {
             // Si vuelve mientras termina la que suena, se queda
-            ReproductorNepantla.activo?.get()?.quitarDeLaFila { i -> i.mediaId.toLongOrNull().let { it in seFueron && it !in origenes } }
+            ReproductorNepantla.activo?.get()?.quitarDeLaFila { i -> esUriRemota(i.localConfiguration?.uri) && i.mediaId.toLongOrNull().let { it in seFueron && it !in idsDeQuien } }
         }
+        Log.i(TAG, "Biblioteca: ${propias.size} de aquí, ${remotas.size} de otros, ${plan.ocultas.size} repetidas, ${plan.dudosas.size} sin confirmar, ${hay.size} mejores allá")
+        pedirHuellas(plan)
+        mirarLasDeAqui(l)
+    }
+
+    // Para confirmar las que se parecen: las del otro se le piden, y las de aquí se hacen
+    private fun pedirHuellas(plan: PlanDeRepetidas) {
+        if (plan.dudosas.isEmpty()) return
+        var llegaron = false
+        for ((t, l) in plan.dudosas.groupBy { it.second.telefono }) {
+            val m = mostradas[t] ?: continue
+            if (m.huellas.isEmpty()) m.huellas = leerHuellas(t).also { if (it.isNotEmpty()) llegaron = true }
+            val faltan = l.map { it.second.ficha }.distinctBy { it.id }.filter { (it.id to "${it.modificado}") !in m.huellas }
+            if (faltan.isEmpty() || m.perdidoMs != 0L || m.huellasPedidas != 0L && ahora() - m.huellasPedidas < HUELLAS_CADA_MS) continue
+            m.huellasPedidas = ahora()
+            try {
+                for (tanda in faltan.chunked(HUELLAS_POR_VEZ)) {
+                    val r = cliente.huellas(t, tanda.map { it.id })
+                    for (f in tanda) r[f.id]?.let { tablas.ponerHuella(t, f.id, "${f.modificado}", it); llegaron = true }
+                }
+            } catch (e: Exception) { Log.i(TAG, "Sin huellas por ahora: ${e.message}") }
+            if (llegaron) m.huellas = leerHuellas(t)
+        }
+        val deAqui = plan.dudosas.map { it.first.id.toLong() }.toSet()
+        porHuella.addAll(deAqui - BibliotecaCompartida.fuente(app).tablas.huellasDe(deAqui).keys)
+        seguirConHuellas()
+        if (llegaron) enHilo { publicar() }
+        // Lo que el otro no tenía todavía
+        else {
+            otraVez?.cancel(false) // Una sola pendiente, aunque se publique muchas veces
+            otraVez = hilo.schedule({ runCatching { if (mostradas.isNotEmpty()) publicar() } }, HUELLAS_CADA_MS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    private var otraVez: java.util.concurrent.ScheduledFuture<*>? = null
+
+    private fun leerHuellas(telefono: String): Map<Pair<String, String>, IntArray> =
+        tablas.huellas(telefono).mapNotNull { (k, v) -> HuellaDeAudio.leer(v)?.let { k to it } }.toMap()
+
+    // Si cambia la biblioteca de aquí mientras se ve la de otro, se vuelve a juntar
+    private var vigiaDeAqui: Job? = null
+    private fun mirarLasDeAqui(vista: LecturaBiblioteca.Correcta?) {
+        if (mostradas.isEmpty()) { vigiaDeAqui?.cancel(); vigiaDeAqui = null; return }
+        if (vigiaDeAqui?.isActive == true) return
+        vigiaDeAqui = alcance.launch { repositorio.propia.collect { if (it !== vista) enHilo { publicar() } } }
     }
 
     // ---------- Escuchar: el archivo que lee el motor (#4) ----------
@@ -409,6 +557,8 @@ class BibliotecaRemota(private val app: Context, private val alCambiar: (origene
         val turnoDeAbrir = java.util.concurrent.atomic.AtomicInteger()
         private const val RESERVA = 500L * 1024 * 1024
         private const val RECOPIAR_MS = 60_000L
+        private const val PESADA = 15L * 1024 * 1024
+        private const val HUELLAS_CADA_MS = 10 * 60_000L
         private const val GRACIA_MS = 5_000L
         private const val REINTENTO_MS = 15_000L
     }

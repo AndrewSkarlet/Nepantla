@@ -9,7 +9,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
 | 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos y paso entre pistas | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | **Falta**: no hay botón de enviar |
-| 6 | Repetidas | — | — |
+| 6 | Repetidas | Lista, **sin probar en teléfonos** | Conectada: salen una vez y suena la de aquí. «Disponible en…» y el ajuste: faltan |
 | 7 | Temporales en modo control | — | — |
 
 ## Decisiones de Andrew (23 dic 2026)
@@ -75,6 +75,12 @@ Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <telé
       `hechos` de `total` archivos, `bytes` de `bytesTotal` y `motivo` si falló. `ESPERANDO`: el otro se fue y sigue solo cuando vuelva. `LISTO` con `motivo` `YA_ESTABA`: el otro
       ya tenía esos archivos, en cualquier carpeta. `cancelarEnvio(envio)` y
       `limpiarEnvios()`.
+
+### 6 · Repetidas
+
+- [ ] **«Disponible en FLAC 24/96»**: `estado.disponibles[cancion.id]`, de una canción de aquí que en el otro teléfono está mejor. El texto es
+      `textoDisponible(d)`; `d.telefono` dice en cuál, y `d.cancion` es esa copia, por si se quiere `guardarAqui(listOf(d.cancion))`.
+- [ ] **Ajuste «Preferir siempre la mejor disponible»**: `estado.preferirMejor` y `fijarPreferirMejor(si)`. Apagado de fábrica.
 
 Mientras tanto se puede probar por adb, solo con la APK de depuración:
 `adb shell am broadcast -n com.project.nepantla/.PruebasRed --es hacer enviar --es titulo "…"` (o `guardar`, `cancelar`, `estado`; con `--ez album true`, el
@@ -144,6 +150,13 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
 
+### 6 · Repetidas
+
+1. Un álbum que esté en los dos: sale una vez, y suena el de este teléfono (con el Wi-Fi apagado, igual).
+2. Un álbum con unas canciones aquí y otras allá: sale completo, en uno solo.
+3. Con «Preferir la mejor», una canción que aquí es MP3 y allá FLAC: suena la del otro. Los dos tienen que haber estado un rato cargando y conectados.
+4. Con tres teléfonos y audífonos Bluetooth: entre dos copias remotas, suena la más ligera.
+
 ## Límites
 
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
@@ -151,7 +164,11 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
-- **Biblioteca: las repetidas salen dos veces**, y el mismo álbum en los dos teléfonos, como dos álbumes, hasta el #6.
+- **Repetidas: salen una vez si son del mismo álbum**, con el mismo título y artista y hasta 2 s de diferencia. En otro álbum (un sencillo, un
+  recopilatorio) salen las dos, para no dejar huecos.
+- **Repetidas: la huella de audio** solo se calcula con el teléfono cargando, y solo de las que se parecen. Mientras falta, la canción sale una vez y suena
+  la de aquí; pero no se cambia por la del otro, ni con «Preferir la mejor», hasta estar seguros. El mismo archivo en los dos no la necesita.
+- **Repetidas: con «Preferir la mejor»**, si la del otro no llega, suena la de aquí desde donde iba.
 - **Biblioteca: los filtros de formato y calidad, el BPM y la búsqueda por letra** no conocen las canciones del otro teléfono. Al sonar se ve
   la letra que traiga el archivo; un `.lrc` aparte, todavía no.
 - **Escuchar: usa una función de Android para leer un archivo por partes** (`openProxyFileDescriptor`). Se prueba una vez en cada teléfono, con datos
