@@ -224,7 +224,7 @@ class GuardadoCola(private val context: Context, private val reproductor: Reprod
         if (activo) return
         activo = true
         // Media3 no distingue los seis (Hasta el final → Una y parar no le cambia nada) ni sabe del candado ni de ∞
-        reproductor.alCambiarModo = { guardarEstado() }
+        reproductor.alCambiarModo += { guardarEstado() }
         if (reproductor.mediaItemCount > 0) guardarTodo()
         if (reproductor.isPlaying) programarPosicion()
     }

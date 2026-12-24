@@ -176,6 +176,18 @@ object AnalizadorBiblioteca {
         }
     }
 
+    // Una sola, si nadie más está analizando (Nepantla Red: confirmar que dos canciones son la misma). true = ya está su huella
+    fun analizarUna(context: Context, id: Long): Boolean {
+        val c = context.applicationContext
+        if (!MotorNepantla.disponible || id in fallidas || !corriendo.tryLock()) return false
+        try {
+            val tablas = BibliotecaCompartida.fuente(c).tablas
+            val f = tablas.archivo(id) ?: return false
+            if (analizar(c, tablas, f) == Resultado.FALLO) fallidas += id
+            return !tablas.analisisDe(id)[ClaseAnalisis.HUELLA].isNullOrEmpty()
+        } finally { corriendo.unlock() }
+    }
+
     private enum class Resultado { HECHO, FALLO, CANCELADO }
 
     private fun <T> conTurno(tarea: () -> T): T {

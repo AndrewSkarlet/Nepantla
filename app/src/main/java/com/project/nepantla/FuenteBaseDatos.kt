@@ -143,7 +143,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     private fun leerHojas(r: EscaneoPropio.Recorrido) {
         val antes = cargarHojas()
         val ahora = hojasAlDia(antes, r.archivos, r.incompletos) { uri ->
-            runCatching { app.contentResolver.openInputStream(Uri.parse(uri))?.use { textoDeBytes(it.readBytes()) } }
+            runCatching { app.contentResolver.openInputStream(Uri.parse(uri))?.use { it.readBytes() } }
                 .onFailure { Log.w(TAG, "No se pudo leer $uri", it) }.getOrNull()
         }
         if (ahora.toSet() == antes.toSet()) return
@@ -254,7 +254,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             }
             // Una carpeta que ya no está elegida se olvida; una que no se pudo leer entera, no
             val cambios = compararBiblioteca(guardadas, actuales, actuales.mapTo(HashSet()) { it.id }) { f ->
-                f.arbol !in r.incompletos && (f.arbol != ARBOL_PREDETERMINADO || !a.soloEstas)
+                f.arbol !in r.incompletos && (f.arbol != ARBOL_PREDETERMINADO || !a.soloEstas || esRecibido(f.ruta))
             }
             aplicar(cambios)
             EscaneoPropio.ultimoResumen = "${r.archivos.size} archivos en las carpetas · ${actuales.size} fuera de MediaStore · " +
@@ -386,6 +386,12 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         if (guardar && indiceSinGuardar) { LetrasBiblioteca.guardar(archivoIndice, firma); indiceSinGuardar = false }
     }
     private var indiceSinGuardar = false
+
+    // De cada canción, lo que la lista no trae y otro teléfono necesita para mostrarla y elegir (Nepantla Red)
+    class Detalle(val genero: String?, val formato: String?, val frecuencia: Int, val bits: Int, val tamano: Long, val modificado: Long, val extension: String)
+    fun detalles(): Map<Long, Detalle> = synchronized(candado) {
+        cargadas().mapValues { (id, f) -> etiquetas[id].let { e -> Detalle(f.genero ?: e?.genero, e?.formato, e?.frecuencia ?: 0, e?.bits ?: 0, f.tamano, f.modificado, extensionDeNombre(f.nombre)) } }
+    }
 
     // Se acaba de leer la letra de una canción para mostrarla: si no es la guardada, se corrige solo esa. No
     // espera: la letra se muestra ya

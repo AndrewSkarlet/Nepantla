@@ -1,0 +1,323 @@
+package com.project.nepantla.red
+
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.net.InetSocketAddress
+import java.net.Socket
+import javax.net.ssl.SSLSocket
+
+// Nepantla Red #1: dos teléfonos que se encuentran, se emparejan y se vuelven a conectar. TLS y sockets de verdad
+class NodoTest {
+    private val red = RedDePrueba()
+    private val abiertos = ArrayList<TelefonoDePrueba>()
+    private fun telefono(nombre: String, identidad: Identidad = identidadDePrueba(), guardado: DatosRed = DatosRed()) =
+        TelefonoDePrueba(red, nombre, identidad, guardado).also { abiertos += it }
+
+    @After fun cerrar() = abiertos.forEach { it.close() }
+
+    private fun TelefonoDePrueba.codigo(p: Permiso) = foto.codigos.getValue(p)
+    private fun TelefonoDePrueba.sitio() = Destino.En(foto.direcciones.single())
+    private fun pareja(p: Permiso = Permiso.BIBLIOTECA): Pair<TelefonoDePrueba, TelefonoDePrueba> {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        if (p == Permiso.CONTROL) a.nodo.dejarControlar(true) else a.nodo.compartir(true)
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(a.sitio(), p, a.codigo(p)))
+        esperar("se conectan") { a.conectadoA(b) && b.conectadoA(a) }
+        return a to b
+    }
+
+    private fun TelefonoDePrueba.permisos(t: TelefonoDePrueba) = foto.conectados[t.id]?.let { it.quiere to it.deja }
+
+    @Test
+    fun apagado_no_hay_nada_escuchando() {
+        val a = telefono("Sala")
+        assertFalse(a.foto.escuchando || a.descubridor.anunciando || a.descubridor.buscando)
+        a.nodo.mirar(true)
+        assertTrue("con la pantalla abierta solo se busca", a.descubridor.buscando && !a.foto.escuchando && !a.descubridor.anunciando)
+        a.nodo.mirar(false)
+        a.nodo.compartir(true)
+        val puerto = a.foto.direcciones.single().puerto
+        assertTrue(a.foto.escuchando && a.descubridor.anunciando)
+        a.nodo.compartir(false)
+        assertFalse(a.foto.escuchando || a.descubridor.anunciando || a.descubridor.buscando)
+        assertTrue(a.foto.codigos.isEmpty() && a.foto.enlaces.isEmpty())
+        esperar("el puerto queda libre") { runCatching { java.net.ServerSocket().use { it.bind(InetSocketAddress(puerto)) } }.isSuccess }
+    }
+
+    @Test
+    fun emparejar_la_biblioteca_es_en_los_dos_sentidos() {
+        val (a, b) = pareja()
+        val ambos = setOf(Permiso.BIBLIOTECA) to setOf(Permiso.BIBLIOTECA)
+        esperar("los dos la ven y la dejan") { a.permisos(b) == ambos && b.permisos(a) == ambos }
+        assertEquals("Cocina", a.foto.conectados[b.id]?.nombre)
+        assertTrue(b.foto.datos.compartir)
+        // Cada quien apaga la suya
+        b.nodo.compartir(false)
+        esperar("la de Cocina ya no") { a.permisos(b) == setOf(Permiso.BIBLIOTECA) to emptySet<Permiso>() }
+        assertTrue("pero sigue oyendo la de Sala", b.conectadoA(a))
+        a.nodo.compartir(false)
+        esperar("sin nada que hacer juntos, se cierra") { a.foto.conectados.isEmpty() && b.foto.conectados.isEmpty() }
+    }
+
+    @Test
+    fun solo_compartir_no_pide_la_del_otro() {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.soloCompartir(true); a.nodo.compartir(true)
+        b.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA))
+        esperar("Cocina la usa y Sala no") { a.permisos(b)?.first == setOf(Permiso.BIBLIOTECA) && b.permisos(a) == emptySet<Permiso>() to setOf(Permiso.BIBLIOTECA) }
+        a.nodo.soloCompartir(false)
+        esperar("al quitarlo, sí") { b.permisos(a)?.first == setOf(Permiso.BIBLIOTECA) }
+    }
+
+    @Test
+    fun el_control_es_en_un_solo_sentido() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        esperar("Cocina manda") { a.permisos(b) == setOf(Permiso.CONTROL) to emptySet<Permiso>() && b.permisos(a) == emptySet<Permiso>() to setOf(Permiso.CONTROL) }
+        assertFalse("nadie le pidió compartir", b.foto.datos.compartir)
+        // Los pedidos llegan con lo que ese teléfono puede hacer
+        a.nodo.alPedir = { id, permisos, que, d -> if (Permiso.CONTROL in permisos) JSONObject().put("de", id).put("que", que).put("x", d.getInt("x") + 1) else throw ErrorRemoto("SIN_PERMISO") }
+        val r = b.nodo.pedir(a.id, "suma", JSONObject().put("x", 4))
+        assertEquals(listOf(b.id, "suma", 5), listOf(r.getString("de"), r.getString("que"), r.getInt("x")))
+        a.nodo.compartir(true) // para que la conexión siga
+        a.nodo.dejarControlar(false)
+        assertTrue(runCatching { b.nodo.pedir(a.id, "suma", JSONObject().put("x", 4)) }.exceptionOrNull() is Exception)
+    }
+
+    @Test
+    fun un_codigo_malo_no_entra_y_se_acaban_los_intentos() {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        val vistos = HashSet<String>()
+        repeat(LimiteDeIntentos.LIBRES) {
+            val bueno = a.codigo(Permiso.BIBLIOTECA).also { vistos += it }
+            val malo = ((bueno.toInt() + 1) % 1_000_000).toString().padStart(6, '0')
+            assertEquals(Resultado.CodigoMal, b.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, malo))
+            esperar("cada intento gasta el código") { a.codigo(Permiso.BIBLIOTECA) != bueno }
+        }
+        val c = telefono("Otro")
+        val r = c.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA))
+        assertTrue("ni con el bueno, ni desde otro: $r", r is Resultado.Espera && r.segundos in 1..61)
+        assertTrue(a.guardado.emparejados.isEmpty() && b.guardado.emparejados.isEmpty() && c.guardado.emparejados.isEmpty())
+        a.adelanto += 61_000
+        assertEquals(Resultado.Listo("Sala"), c.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+    }
+
+    @Test
+    fun el_codigo_de_compartir_no_sirve_para_controlar() {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        assertEquals(Resultado.Cerrado, b.nodo.emparejar(a.sitio(), Permiso.CONTROL, a.codigo(Permiso.BIBLIOTECA)))
+        a.nodo.dejarControlar(true)
+        assertEquals(Resultado.CodigoMal, b.nodo.emparejar(a.sitio(), Permiso.CONTROL, a.codigo(Permiso.BIBLIOTECA)))
+    }
+
+    @Test
+    fun con_el_qr_aunque_la_busqueda_no_encuentre_nada() {
+        red.funciona = false
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        assertEquals("solo con el código no aparece", Resultado.NoAparece, b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        val e = a.foto.enlaces.getValue(Permiso.BIBLIOTECA)
+        // La llave del QR es de otro: no se le llega a decir nada
+        assertTrue(b.nodo.emparejar(Destino.Qr(e.copy(id = b.id.reversed())), e.permiso, e.secreto) is Resultado.Fallo)
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Qr(e), e.permiso, e.secreto))
+        esperar("conectados") { a.conectadoA(b) && b.conectadoA(a) }
+        assertTrue("sirve una vez", a.foto.enlaces.getValue(Permiso.BIBLIOTECA).secreto != e.secreto)
+    }
+
+    @Test
+    fun solo_con_el_codigo_encuentra_a_cual_es() {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        val apagado = telefono("Baño") // compartía antes; no está en la lista de los que se pueden emparejar
+        a.nodo.compartir(true); b.nodo.mirar(true)
+        esperar("lo ve") { b.foto.cercanos.map { it.nombre } == listOf("Sala") }
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        esperar("ya conectado, no sale como cercano") { b.foto.cercanos.isEmpty() }
+        assertTrue(apagado.foto.conectados.isEmpty())
+    }
+
+    @Test
+    fun se_vuelve_a_conectar_solo() {
+        val (a, b) = pareja()
+        // Se corta de golpe
+        a.conRed = false; a.nodo.cambioLaRed()
+        esperar("se nota el corte") { a.foto.conectados.isEmpty() && b.foto.conectados.isEmpty() }
+        a.conRed = true; a.nodo.cambioLaRed()
+        esperar("vuelve", 15_000) { a.conectadoA(b) && b.conectadoA(a) }
+        // Se cierra la app de uno y se abre otra vez, en otro puerto
+        a.close()
+        esperar("se fue") { b.foto.conectados.isEmpty() }
+        val otra = telefono("Sala", a.identidad, a.guardado)
+        esperar("sin código", 15_000) { otra.conectadoA(b) && b.conectadoA(otra) }
+    }
+
+    @Test
+    fun el_que_se_calla_se_da_por_perdido() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        // Otra vez en cada vuelta: algo que ya venía en camino cuenta como señal de vida
+        esperar("se corta") { b.adelanto += Conexion.SILENCIO_MS + 1_000; Thread.sleep(100); b.cortes > 0 }
+        esperar("vuelve", 15_000) { a.conectadoA(b) && b.conectadoA(a) }
+    }
+
+    @Test
+    fun apagar_todo_y_encender_recuerda_el_papel_de_cada_uno() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        a.nodo.encender(false)
+        esperar("apagado") { a.foto.conectados.isEmpty() && !a.foto.escuchando && !a.descubridor.anunciando && b.foto.conectados.isEmpty() }
+        assertTrue(a.foto.codigos.isEmpty())
+        a.nodo.encender(true)
+        esperar("Cocina vuelve a mandar", 15_000) { b.permisos(a)?.second == setOf(Permiso.CONTROL) }
+    }
+
+    @Test
+    fun dejar_y_retomar_sin_codigo() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        b.nodo.dejar(Permiso.CONTROL)
+        esperar("se suelta") { a.foto.conectados.isEmpty() && b.foto.conectados.isEmpty() }
+        assertFalse("sin nada que usar, no queda nada encendido", b.foto.escuchando || b.descubridor.buscando)
+        assertFalse(b.nodo.retomar(a.id, Permiso.BIBLIOTECA))
+        assertTrue(b.nodo.retomar(a.id, Permiso.CONTROL))
+        esperar("otra vez") { b.conectadoA(a) }
+    }
+
+    @Test
+    fun olvidar_lo_quita_de_los_dos() {
+        val (a, b) = pareja()
+        val codigo = a.codigo(Permiso.BIBLIOTECA)
+        b.nodo.olvidar(a.id)
+        esperar("los dos") { a.guardado.emparejados.isEmpty() && b.guardado.emparejados.isEmpty() && a.foto.conectados.isEmpty() }
+        assertEquals(codigo, a.codigo(Permiso.BIBLIOTECA))
+        // Estaba apagado cuando lo olvidaron: se entera al llamar
+        val (c, d) = pareja()
+        val viejo = d.guardado
+        d.close()
+        esperar("se fue") { c.foto.conectados.isEmpty() }
+        c.nodo.olvidar(d.id)
+        val otra = telefono("Cocina", d.identidad, viejo)
+        esperar("se entera", 15_000) { otra.guardado.emparejados.isEmpty() }
+        assertTrue(c.guardado.emparejados.isEmpty())
+    }
+
+    // ----- Con el AP de uno de los dos -----
+
+    @Test
+    fun en_el_ap_del_otro_basta_el_codigo_aunque_no_aparezca() {
+        red.funciona = false
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        // La puerta de enlace se llama siempre en el puerto de siempre
+        org.junit.Assume.assumeTrue(a.foto.direcciones.single().puerto == PUERTO_RED)
+        assertEquals(Resultado.NoAparece, b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        b.puertas = listOf(LOCAL)
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Cualquiera, Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        esperar("conectados") { a.conectadoA(b) && b.conectadoA(a) }
+    }
+
+    @Test
+    fun se_nota_el_ap_al_encenderlo() {
+        val a = telefono("Sala").apply { conRed = false; nodo.compartir(true) }
+        assertTrue(a.foto.direcciones.isEmpty() && a.foto.enlaces.isEmpty())
+        Thread.sleep(2_500) // Una revisión sin red
+        a.conRed = true
+        esperar("sin que nadie avise") { a.foto.direcciones.isNotEmpty() && a.foto.enlaces.isNotEmpty() }
+    }
+
+    @Test
+    fun la_busqueda_propia_encuentra_sin_mdns_en_los_dos_sentidos() {
+        val libre = java.net.DatagramSocket(0).use { it.localPort }
+        val entorno = object : Entorno {
+            override fun nombre() = "x"
+            override fun permitida(a: java.net.InetAddress) = a.isLoopbackAddress
+            override fun aQuienPreguntar() = listOf(LOCAL)
+        }
+        red.funciona = false
+        val (ea, eb) = Eco(entorno, libre, 100) to Eco(entorno, libre, 100)
+        val a = TelefonoDePrueba(red, "Sala", otro = ea).also { abiertos += it }
+        val b = TelefonoDePrueba(red, "Cocina", otro = VariosDescubridores(red.UnoDeLaRed("b"), eb)).also { abiertos += it }
+        b.nodo.mirar(true)
+        Thread.sleep(300)
+        assertTrue("apagado no contesta", b.foto.cercanos.isEmpty())
+        a.nodo.compartir(true)
+        esperar("aparece") { b.foto.cercanos.map { it.nombre to it.id } == listOf("Sala" to a.id) }
+        assertEquals(a.foto.direcciones, b.foto.cercanos.single().direcciones)
+        a.nodo.compartir(false)
+        esperar("y se va") { b.foto.cercanos.isEmpty() }
+        a.nodo.compartir(true)
+        esperar("vuelve") { b.foto.cercanos.isNotEmpty() }
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Cercano(b.foto.cercanos.single().clave), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)))
+        // Preguntas raras: ni contesta ni se cae
+        java.net.DatagramSocket().use { s ->
+            s.soTimeout = 300
+            for (m in listOf("", "x", """{"nepantla":1,"hacer":"buscar"}""", "[".repeat(900), """{"nepantla":2,"hacer":"buscar"}""".padEnd(512))) s.send(java.net.DatagramPacket(m.toByteArray(), m.length, LOCAL, libre))
+            assertTrue(runCatching { s.receive(java.net.DatagramPacket(ByteArray(600), 600)) }.isFailure)
+            val bien = """{"nepantla":1,"hacer":"buscar"}""".padEnd(512)
+            s.send(java.net.DatagramPacket(bien.toByteArray(), bien.length, LOCAL, libre))
+            val p = java.net.DatagramPacket(ByteArray(600), 600).also { s.receive(it) }
+            assertTrue("la respuesta no es más larga que la pregunta", p.length < 512)
+        }
+    }
+
+    // ----- Quien no debe -----
+
+    private fun conectar(a: TelefonoDePrueba, quien: Identidad, esperado: String? = null, protocolo: String = VERSION_TLS): SSLSocket {
+        val crudo = Socket(LOCAL, a.foto.direcciones.single().puerto).apply { soTimeout = 5_000 }
+        return (quien.contexto(esperado).socketFactory.createSocket(crudo, "x", 1, true) as SSLSocket).apply { useClientMode = true; enabledProtocols = arrayOf(protocolo); startHandshake() }
+    }
+
+    @Test
+    fun a_un_desconocido_solo_se_le_atiende_emparejar() {
+        val (a, _) = pareja()
+        val intruso = identidadDePrueba()
+        for ((mensaje, error) in listOf(
+            """{"hacer":"seguir","version":1}""" to "SIN_EMPAREJAR", """{"hacer":"borrar","version":1}""" to "DESCONOCIDO", """{"hacer":"seguir"}""" to "VERSION",
+            """{"hacer":"emparejar","version":1,"permiso":"todo","metodo":"codigo"}""" to "CERRADO", """{"t":"pedido","n":1,"q":"canciones","version":1}""" to "DESCONOCIDO"
+        )) conectar(a, intruso).use { s ->
+            Tramas.escribir(s.outputStream, JSONObject(mensaje))
+            assertEquals(mensaje, error, Tramas.leerMensaje(s.inputStream).getString("error"))
+            assertTrue("y se corta", runCatching { s.inputStream.read() }.getOrDefault(-1) == -1)
+        }
+        // Basura en lugar de TLS, y una trama enorme
+        Socket(LOCAL, a.foto.direcciones.single().puerto).use { it.getOutputStream().write(ByteArray(2_000) { 7 }) }
+        conectar(a, intruso).use { s ->
+            runCatching { s.outputStream.write(byteArrayOf(0x7F, -1, -1, -1, 1)); s.outputStream.flush() }
+            assertTrue(runCatching { s.inputStream.read() }.getOrDefault(-1) == -1)
+        }
+        assertEquals("lo demás sigue igual", 1, a.foto.conectados.size)
+    }
+
+    @Test
+    fun solo_tls_13_y_con_la_llave_fijada() {
+        val a = telefono("Sala").apply { nodo.compartir(true) }
+        val yo = identidadDePrueba()
+        conectar(a, yo, a.id).close()
+        assertThrows(java.io.IOException::class.java) { conectar(a, yo, yo.id) }
+        val doce = Socket(LOCAL, a.foto.direcciones.single().puerto).apply { soTimeout = 5_000 }
+        val s = (javax.net.ssl.SSLContext.getInstance("TLSv1.2").apply { init(null, null, null) }.socketFactory.createSocket(doce, "x", 1, true) as SSLSocket)
+        s.enabledProtocols = arrayOf("TLSv1.2")
+        assertThrows(java.io.IOException::class.java) { s.startHandshake() }
+    }
+
+    @Test
+    fun un_emparejado_que_manda_basura_solo_pierde_su_conexion() {
+        val (a, b) = pareja()
+        val falso = conectar(a, b.identidad) // el mismo teléfono, con la app rota
+        b.nodo.encender(false)
+        esperar("solo queda la rota") { b.foto.conectados.isEmpty() }
+        Tramas.escribir(falso.outputStream, JSONObject("""{"hacer":"seguir","version":1}"""))
+        assertTrue(Tramas.leerMensaje(falso.inputStream).getBoolean("ok"))
+        esperar("entra") { a.foto.conectados.containsKey(b.id) }
+        for (m in listOf("""{"t":"aviso","q":"estado","d":{"nombre":5,"puerto":"x","quiero":"todo","dejo":[7,null,"biblioteca"]}}""", """{"t":"aviso"}""", """{"t":"respuesta","n":99}""", """{"t":"pedido","n":3,"q":"nada"}"""))
+            Tramas.escribir(falso.outputStream, JSONObject(m))
+        runCatching { falso.outputStream.apply { write(byteArrayOf(0, 0, 0, 1, 1, 'x'.code.toByte())); flush() } }
+        esperar("se corta") { a.foto.conectados.isEmpty() }
+        assertEquals("Cocina", a.guardado[b.id]?.nombre)
+        assertNull(a.guardado.emparejados.firstOrNull { e -> e.direcciones.any { direccionDeTexto(it) { true } == null } })
+        b.nodo.encender(true)
+        esperar("el bueno vuelve", 15_000) { a.conectadoA(b) }
+    }
+}

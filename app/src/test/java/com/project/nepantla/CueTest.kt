@@ -117,7 +117,7 @@ class CueTest {
         fun archivo(n: String, tamano: Long = 5, arbol: String = "primary:Music") = ArchivoEncontrado("content://$n", n, tamano, 1, arbol, "$arbol/$n")
         fun leer(antes: List<HojaGuardada>, vararg a: ArchivoEncontrado, incompletos: Set<String> = emptySet()): List<HojaGuardada> {
             abiertas.clear()
-            return hojasAlDia(antes, a.toList(), incompletos) { abiertas += it; "TITLE x" }
+            return hojasAlDia(antes, a.toList(), incompletos) { abiertas += it; "TITLE x".toByteArray() }
         }
         val v1 = leer(emptyList(), archivo("a.cue"), archivo("B.CUE"), archivo("c.flac"), archivo("enorme.cue", tamano = 50_000_000))
         assertEquals(listOf("content://a.cue", "content://B.CUE"), abiertas)
@@ -133,6 +133,42 @@ class CueTest {
             t.vaciar()
             assertTrue(t.hojas().isEmpty())
         }
+    }
+
+    @Test
+    fun gana_la_codificacion_con_la_que_existe_el_archivo() {
+        val sjis = charset("windows-31j")
+        fun hoja(archivo: String, titulo: String) = "TITLE \"$titulo\"\nFILE \"$archivo\" WAVE\nTRACK 01 AUDIO\nTITLE \"$titulo\"\nINDEX 01 00:00:00"
+        fun leida(texto: String, codificacion: java.nio.charset.Charset, vararg cerca: String) = textoDeCue(texto.toByteArray(codificacion), cerca.toList())
+        val japonesa = hoja("夜想曲.wav", "夜")
+        assertEquals("existe tal cual", japonesa, leida(japonesa, sjis, "otra.flac", "夜想曲.wav"))
+        assertEquals("con otra extensión", japonesa, leida(japonesa, sjis, "夜想曲.flac"))
+        // Los mismos bytes son texto en las dos: decide el archivo
+        val francesa = hoja("Météo.wav", "Météo")
+        assertEquals(francesa, leida(francesa, charset("windows-1252"), "Météo.flac"))
+        val comoJaponesa = String(francesa.toByteArray(charset("windows-1252")), sjis)
+        assertTrue(comoJaponesa != francesa)
+        assertEquals(comoJaponesa, leida(francesa, charset("windows-1252"), leerCue(comoJaponesa).archivos.single().nombre))
+        // El nombre no lo dice: por cómo se ve
+        for (t in listOf("さくら", "メモリー", "東京物語")) assertEquals(hoja("disco.wav", t), leida(hoja("disco.wav", t), sjis, "disco.wav"))
+        for (t in listOf("Canción del niño", "Météo d'été", "Ângela à noite", "Straße")) assertEquals(hoja("disco.wav", t), leida(hoja("disco.wav", t), charset("windows-1252")))
+        // Sin duda posible
+        for (c in listOf(Charsets.UTF_8, Charsets.UTF_16LE, Charsets.UTF_16BE)) assertEquals(japonesa, leida(japonesa, c))
+        for (c in listOf(Charsets.UTF_16LE, Charsets.UTF_16BE)) assertEquals(japonesa, leida("\uFEFF" + japonesa, c))
+        for (raro in listOf(byteArrayOf(), byteArrayOf(-1), byteArrayOf(-126), byteArrayOf(0, 0))) textoDeCue(raro, emptyList())
+    }
+
+    @Test
+    fun las_hojas_de_antes_se_vuelven_a_abrir_una_vez() {
+        val bytes = "FILE \"夜想曲.wav\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00".toByteArray(charset("windows-31j"))
+        fun archivo(n: String) = ArchivoEncontrado("content://$n", n, 5, 1, "primary:Music", "primary:Music/$n")
+        val archivos = listOf(archivo("a.cue"), archivo("夜想曲.wav"))
+        val vieja = HojaGuardada("content://a.cue", "/storage/emulated/0/Music/a.cue", "primary:Music", "5,1", "ilegible")
+        var veces = 0
+        val v = hojasAlDia(listOf(vieja), archivos, emptySet()) { veces++; bytes }
+        assertEquals("夜想曲.wav", leerCue(v.single().texto).archivos.single().nombre)
+        assertEquals(v, hojasAlDia(v, archivos, emptySet()) { veces++; bytes })
+        assertEquals(1, veces)
     }
 
     @Test

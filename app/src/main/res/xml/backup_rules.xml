@@ -6,6 +6,8 @@
    See https://developer.android.com/about/versions/12/backup-restore
 -->
 <full-backup-content>
+    <!-- Los teléfonos emparejados: la llave no sale de este teléfono, y sin ella no sirven en otro -->
+    <exclude domain="sharedpref" path="nepantla_red.xml"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>
