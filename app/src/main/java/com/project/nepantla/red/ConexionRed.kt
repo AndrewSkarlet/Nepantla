@@ -36,6 +36,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private val entorno = EntornoAndroid(app)
     private var nodo: Nodo? = null
     private val control = ControlRemoto(app, ::avisar)
+    private val biblioteca = BibliotecaRemota(app) { origenes, copiando -> _estado.update { it.copy(origenes = origenes, copiando = copiando) } }
     @Volatile private var foto = FotoRed()
     @Volatile private var mirando = false
     private var servicioPuesto = false
@@ -80,8 +81,9 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         val n = nodo ?: runCatching {
             Nodo(LlaveAndroid.identidad(), entorno, almacen, VariosDescubridores(DescubridorNsd(app), Eco(entorno)), SystemClock::elapsedRealtime, ::cambio).also {
                 it.alPedir = ::atender
-                it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) }
+                it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) }
                 control.conectar(it)
+                biblioteca.conectar(it)
                 nodo = it
                 it.empezar()
             }
@@ -102,12 +104,14 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     // Un pedido de otro teléfono: lo que puede pedir depende de lo que se le deja en este momento
     private fun atender(id: String, permisos: Set<Permiso>, que: String, d: org.json.JSONObject): org.json.JSONObject = when {
         que.startsWith("control.") -> if (Permiso.CONTROL in permisos) control.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
+        que.startsWith("biblioteca.") -> if (Permiso.BIBLIOTECA in permisos) biblioteca.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
         else -> throw ErrorRemoto("DESCONOCIDO")
     }
 
     private fun cambio(f: FotoRed) {
         foto = f
         control.alCambiar(f)
+        biblioteca.alCambiar(f)
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
         entorno.oirParaTodos(f.escuchando)

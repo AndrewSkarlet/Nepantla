@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 // ---------- Repositorio de la biblioteca ----------
@@ -53,18 +54,20 @@ class DatosBiblioteca private constructor(
     val porId: Map<Long, Cancion>,
     val audiolibros: List<Cancion>,
     val cue: List<DiscoDeCue>,                        // Los discos en un solo archivo con su hoja .cue
-    val porIdPropias: Map<Long, Cancion> = porId      // `porId` sin las de la fila de otro teléfono
+    val porIdPropias: Map<Long, Cancion> = porId,     // `porId` sin las de la fila de otro teléfono
+    val remotas: Set<Long> = emptySet()               // Las de la biblioteca de otro teléfono: están en las listas, no aquí
 ) {
     // Con las que suenan en el teléfono que se controla y no están en este: se ven en la fila, no en las listas
     fun conAjenas(ajenas: Map<Long, Cancion>): DatosBiblioteca =
         if (porId.size == porIdPropias.size && ajenas.isEmpty()) this
-        else DatosBiblioteca(canciones, unicas, albumes, artistas, artistasParaBusqueda, porIdPropias + ajenas, audiolibros, cue, porIdPropias)
+        else DatosBiblioteca(canciones, unicas, albumes, artistas, artistasParaBusqueda, porIdPropias + ajenas, audiolibros, cue, porIdPropias, remotas)
 
     companion object {
         val VACIOS = DatosBiblioteca(emptyList(), emptyList(), emptyList(), BibliotecaArtistas.VACIA, emptyList(), emptyMap(), emptyList(), emptyList())
 
         // Mismos cálculos que hacía PantallaBiblioteca en cada composición
-        fun desde(canciones: List<Cancion>, audiolibros: List<Cancion>, cue: List<DiscoDeCue> = emptyList()): DatosBiblioteca {
+        fun desde(propias: List<Cancion>, audiolibros: List<Cancion>, cue: List<DiscoDeCue> = emptyList(), remotas: List<Cancion> = emptyList()): DatosBiblioteca {
+            val canciones = if (remotas.isEmpty()) propias else (propias + remotas).sortedBy { it.titulo }
             val distintas = canciones.distinctBy { it.id }
             val unicas = if (distintas.size == canciones.size) canciones else distintas
             val albumes = agruparAlbumes(unicas)
@@ -78,7 +81,8 @@ class DatosBiblioteca private constructor(
                 // Con los audiolibros y las pistas de los .cue: se reproducen y pueden estar en tus listas
                 porId = (unicas + audiolibros + cue.flatMap { it.pistas }).associateBy { it.id },
                 audiolibros = audiolibros,
-                cue = cue
+                cue = cue,
+                remotas = remotas.mapTo(HashSet()) { it.id }
             )
         }
     }
@@ -136,6 +140,29 @@ class RepositorioBiblioteca(
     private var trabajo: Job? = null   // Lectura en curso (null = ninguna)
     private var otraVuelta: AlcanceLectura? = null // Se pidió actualizar durante la lectura en curso
     @Volatile private var ajenas: Map<Long, Cancion> = emptyMap()
+
+    // Lo último que se leyó de este teléfono, sin nada de otros: lo que se puede compartir
+    private val _propia = MutableStateFlow<LecturaBiblioteca.Correcta?>(null)
+    val propia: StateFlow<LecturaBiblioteca.Correcta?> = _propia.asStateFlow()
+
+    // Las bibliotecas de los otros teléfonos que están ahora (Nepantla Red). Se mezclan con la de aquí
+    @Volatile private var remotas: List<Cancion> = emptyList()
+    private val armando = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun fijarRemotas(nuevas: List<Cancion>) {
+        if (nuevas.isEmpty() && remotas.isEmpty()) return
+        remotas = nuevas
+        // Sin la primera lectura todavía, se mezclan cuando llegue
+        if (_propia.value != null) armar { EstadoBiblioteca(it, _estado.value.cargada, _estado.value.cargando, _estado.value.problema, _estado.value.version + 1) }
+    }
+
+    // Una vez cada una: si no, la que termina al último podría ser la que empezó con lo viejo
+    private suspend fun armar(estado: (DatosBiblioteca) -> EstadoBiblioteca): DatosBiblioteca = armando.withLock {
+        val l = _propia.value ?: return@withLock DatosBiblioteca.VACIOS
+        val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(l.canciones, l.audiolibros, l.cue, remotas) }
+        _estado.update { estado(datos.conAjenas(ajenas)) }
+        datos
+    }
 
     fun fijarAjenas(nuevas: Map<Long, Cancion>) {
         if (nuevas == ajenas) return
@@ -217,8 +244,8 @@ class RepositorioBiblioteca(
         val t1 = System.nanoTime()
         when (lectura) {
             is LecturaBiblioteca.Correcta -> {
-                val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(lectura.canciones, lectura.audiolibros, lectura.cue) }
-                _estado.update { EstadoBiblioteca(datos.conAjenas(ajenas), cargada = true, cargando = false, problema = null, version = it.version + 1) }
+                _propia.value = lectura
+                val datos = armar { EstadoBiblioteca(it, cargada = true, cargando = false, problema = null, version = _estado.value.version + 1) }
                 registrar("Lectura #$numero: ${datos.canciones.size} canciones, ${datos.albumes.size} álbumes, " +
                     "${datos.artistas.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
                     "$alcance ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
@@ -249,8 +276,8 @@ class RepositorioBiblioteca(
             null
         } as? LecturaBiblioteca.Correcta ?: return
         val t1 = System.nanoTime()
-        val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(g.canciones, g.audiolibros, g.cue) }
-        _estado.update { EstadoBiblioteca(datos.conAjenas(ajenas), cargada = true, cargando = true, problema = null, version = it.version + 1) }
+        _propia.value = g
+        val datos = armar { EstadoBiblioteca(it, cargada = true, cargando = true, problema = null, version = _estado.value.version + 1) }
         registrar("De la base: ${datos.canciones.size} canciones en ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
     }
 

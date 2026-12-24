@@ -26,6 +26,7 @@ data class EstadoTelefonos(
     val codigoParaCompartir: String? = null,       // mientras se comparte; 6 dígitos
     val invitados: List<Telefono> = emptyList(),   // quienes escuchan esta biblioteca
     val biblioteca: Telefono? = null,              // de quién se escucha
+    val copiando: Float? = null,                   // de 0 a 1, mientras llega su biblioteca; null = al día
     // Id de canción → teléfono del que viene. Las suyas se mezclan con las locales; si el teléfono se desconecta, la
     // conexión las saca de aquí Y de la biblioteca: nunca se quedan como disponibles
     val origenes: Map<Long, String> = emptyMap(),

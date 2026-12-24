@@ -32,8 +32,8 @@ class FotoRed(
     val esperaMs: Long = 0,        // tras muchos códigos malos
     val escuchando: Boolean = false
 ) {
-    // `quiere`: lo que usa de este; `deja`: lo que deja usar. null = acaba de conectarse y aún no lo dice
-    class Conectado(val nombre: String, val quiere: Set<Permiso>, val deja: Set<Permiso>)
+    // `quiere`: lo que usa de este; `deja`: lo que deja usar. `dicho` false = acaba de conectarse y aún no lo dice
+    class Conectado(val nombre: String, val quiere: Set<Permiso>, val deja: Set<Permiso>, val dicho: Boolean = true)
 }
 
 sealed interface Resultado {
@@ -206,7 +206,7 @@ class Nodo(
             val mias = if (puerto == null) emptyList() else entorno.direcciones().map { Direccion(it, puerto) }
             FotoRed(
                 datos = datos,
-                conectados = conectados.mapValues { (id, r) -> FotoRed.Conectado(datos[id]?.nombre ?: "", r.quiere.orEmpty(), r.deja) },
+                conectados = conectados.mapValues { (id, r) -> FotoRed.Conectado(datos[id]?.nombre ?: "", r.quiere.orEmpty(), r.deja, r.quiere != null) },
                 cercanos = vistos.values.filter { it.abierto && it.id != identidad.id && it.id !in conectados }.distinctBy { it.id ?: it.clave },
                 codigos = codigos.mapValues { it.value.digitos },
                 enlaces = if (mias.isEmpty()) emptyMap() else codigos.mapValues { (p, c) -> EnlaceQr(identidad.id, limpiarNombre(entorno.nombre()), mias, p, c.secretoQr) },

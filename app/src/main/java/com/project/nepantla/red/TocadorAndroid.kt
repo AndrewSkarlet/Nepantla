@@ -120,7 +120,7 @@ class TocadorAndroid(private val app: Context, private val alCambiar: () -> Unit
         val datos = runBlocking { bibliotecaCargada(app) }
         // Solo cambia cuando cambia la biblioteca
         indice?.takeIf { it.first.porIdPropias === datos.porIdPropias }?.let { return it.second }
-        return MismaCancion(datos.porIdPropias.values.map { it to fichaDe(it, conId = true) }).also { indice = datos to it }
+        return MismaCancion(datos.porIdPropias.values.filter { it.id !in datos.remotas }.map { it to fichaDe(it, conId = true) }).also { indice = datos to it }
     }
 
     override fun hacer(o: Orden): Int {
@@ -156,9 +156,13 @@ class TocadorAndroid(private val app: Context, private val alCambiar: () -> Unit
         val n = id.toLongOrNull() ?: return null
         // Solo de canciones de la biblioteca o de la fila
         if (n !in runBlocking { bibliotecaCargada(app) }.porIdPropias && enPrincipal { r -> r.itemsCola().none { it.mediaId == id } }) return null
-        val imagen = runBlocking { Caratulas.cargar(app, n, 512) }?.asAndroidBitmap() ?: return null
-        return ByteArrayOutputStream().also { imagen.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
+        return portadaJpeg(app, n, 512)
     }
+}
+
+internal fun portadaJpeg(app: Context, id: Long, lado: Int): ByteArray? {
+    val imagen = runBlocking { Caratulas.cargar(app, id, lado) }?.asAndroidBitmap() ?: return null
+    return ByteArrayOutputStream().also { imagen.compress(Bitmap.CompressFormat.JPEG, 85, it) }.toByteArray()
 }
 
 internal fun modoDe(clave: String): ModoRepeticion? = ModoRepeticion.entries.firstOrNull { it.name.lowercase() == clave }

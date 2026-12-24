@@ -1,7 +1,6 @@
 package com.project.nepantla.red
 
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -14,7 +13,6 @@ import com.project.nepantla.PlaybackService
 import com.project.nepantla.ReproductorEnUso
 import com.project.nepantla.ReproductorNepantla
 import com.project.nepantla.bibliotecaCargada
-import com.project.nepantla.idArchivoPropio
 import com.project.nepantla.mediaItemDe
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -25,13 +23,6 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "NepantlaRed"
-
-// Las portadas de lo que suena en el otro teléfono y no está en este. Se piden a él, una vez (Caratulas las recuerda)
-object PortadasRemotas {
-    private val deQuien = ConcurrentHashMap<Long, () -> ByteArray?>()
-    internal fun fijar(nuevas: Map<Long, () -> ByteArray?>) { deQuien.keys.retainAll(nuevas.keys); deQuien.putAll(nuevas) }
-    fun leer(id: Long): ByteArray? = deQuien[id]?.invoke()
-}
 
 // ---------- Control remoto: los dos papeles, en Android ----------
 //
@@ -160,10 +151,13 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
     // ----- La vista: cada canción, la de esta biblioteca si está -----
 
     private var buscador: Pair<DatosBiblioteca, MismaCancion<Cancion>>? = null
-    private fun aqui(): MismaCancion<Cancion> {
+    private fun aqui(conRemotas: Boolean = true): MismaCancion<Cancion> {
         val datos = runBlocking { bibliotecaCargada(app) }
+        fun con(c: Collection<Cancion>) = MismaCancion(c.map { it to fichaDe(it, conId = false) })
+        if (!conRemotas) return con(datos.porIdPropias.values.filter { it.id !in datos.remotas })
         buscador?.takeIf { it.first.porIdPropias === datos.porIdPropias }?.let { return it.second }
-        return MismaCancion(datos.porIdPropias.values.map { it to fichaDe(it, conId = false) }).also { buscador = datos to it }
+        // Las de aquí primero: entre dos iguales gana la primera
+        return con(datos.porIdPropias.values.sortedBy { it.id in datos.remotas }).also { buscador = datos to it }
     }
 
     private fun mostrar(a: Controlado) {
@@ -178,7 +172,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
                     f.id?.let { id -> portadas[c.id] = { if (actual === a) a.cliente.portada(id) else null } }
                 })
             }
-            PortadasRemotas.fijar(portadas)
+            PortadasRemotas.fijarControl(portadas)
             BibliotecaCompartida.de(app).fijarAjenas(ajenas)
             VistaControl(foto, items)
         }
@@ -190,10 +184,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
         }
     }
 
-    private fun ajena(de: String, f: Ficha) = Cancion(
-        id = idArchivoPropio("red:$de/${f.id ?: "${f.titulo}/${f.artista}/${f.album}"}"), titulo = f.titulo, artista = f.artista, album = f.album, fechaAgregada = 0,
-        uri = Uri.parse("nepantla://red/$de/${f.id}"), duracionMs = f.duracionMs, pista = f.pista, artistaAlbum = f.artistaAlbum, disco = f.disco
-    )
+    private fun ajena(de: String, f: Ficha) = cancionRemota(de, FichaBiblioteca(f.id?.let { f } ?: f.copy(id = "0")), f.id ?: "${f.titulo}/${f.artista}/${f.album}")
 
     // Vuelve el reproductor de este teléfono, en pausa y donde estaba
     private fun soltar(a: Controlado) {
@@ -201,7 +192,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
         actual = null
         vigia?.cancel(false); vigia = null
         principal.post { if (ReproductorEnUso.remoto === a.reproductor) { ReproductorEnUso.remoto = null; PlaybackService.usarRemoto(null) } }
-        PortadasRemotas.fijar(emptyMap())
+        PortadasRemotas.fijarControl(emptyMap())
         BibliotecaCompartida.de(app).fijarAjenas(emptyMap())
     }
 
@@ -210,7 +201,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
         runCatching {
             val a = actual ?: return@execute
             val foto = a.cliente.foto ?: return@execute
-            val m = aqui()
+            val m = aqui(conRemotas = false)
             val halladas = foto.fila.map { m.buscar(it, conId = false) }
             if (halladas.getOrNull(foto.estado.indice) == null) return@execute avisar("Esa canción no está en este teléfono")
             val items = halladas.filterNotNull().map { mediaItemDe(it) }

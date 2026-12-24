@@ -387,6 +387,12 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     }
     private var indiceSinGuardar = false
 
+    // De cada canción, lo que la lista no trae y otro teléfono necesita para mostrarla y elegir (Nepantla Red)
+    class Detalle(val genero: String?, val formato: String?, val frecuencia: Int, val bits: Int, val tamano: Long)
+    fun detalles(): Map<Long, Detalle> = synchronized(candado) {
+        cargadas().mapValues { (id, f) -> etiquetas[id].let { e -> Detalle(f.genero ?: e?.genero, e?.formato, e?.frecuencia ?: 0, e?.bits ?: 0, f.tamano) } }
+    }
+
     // Se acaba de leer la letra de una canción para mostrarla: si no es la guardada, se corrige solo esa. No
     // espera: la letra se muestra ya
     fun corregirLetra(id: Long, deArchivo: Letra?) = enSegundoPlano {

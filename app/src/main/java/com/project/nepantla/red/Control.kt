@@ -165,8 +165,7 @@ class AnfitrionControl(private val tocador: Tocador, private val avisar: (id: St
             cambio()
             JSONObject().put("faltan", faltan)
         }
-        "control.portada" -> tocador.portada((d.opt("id") as? String)?.takeIf { it.length <= 20 } ?: throw ErrorRemoto("MAL_ESCRITO"))
-            ?.takeIf { it.size <= MAXIMA_PORTADA }?.let { JSONObject().put("imagen", java.util.Base64.getEncoder().encodeToString(it)) } ?: throw ErrorRemoto("NO_HAY")
+        "control.portada" -> imagenAJson(tocador.portada((d.opt("id") as? String)?.takeIf { it.length <= 20 } ?: throw ErrorRemoto("MAL_ESCRITO")))
         else -> throw ErrorRemoto("DESCONOCIDO")
     }
 
@@ -189,8 +188,6 @@ class AnfitrionControl(private val tocador: Tocador, private val avisar: (id: St
             avisar(id, "control.estado", e.aJson())
         }
     }
-
-    companion object { const val MAXIMA_PORTADA = 600 * 1024 }
 }
 
 // ---------- El que manda ----------
@@ -247,9 +244,8 @@ class ClienteControl(
         return pedir("control.orden", ordenAJson(o, lote), 20_000).optInt("faltan").coerceAtLeast(0)
     }
 
-    fun portada(id: String): ByteArray? = try {
-        java.util.Base64.getDecoder().decode(pedir("control.portada", JSONObject().put("id", id), 10_000).getString("imagen")).takeIf { it.size <= AnfitrionControl.MAXIMA_PORTADA }
-    } catch (e: Exception) { null }
+    // null = no contestó; vacía = no tiene
+    fun portada(id: String): ByteArray? = pedirImagen { pedir("control.portada", JSONObject().put("id", id), 10_000) }
 }
 
 // ---------- La misma canción en otro teléfono ----------

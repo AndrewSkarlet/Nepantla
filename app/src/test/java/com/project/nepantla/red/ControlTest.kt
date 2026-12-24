@@ -82,7 +82,7 @@ class ControlTest {
         anfitrion.cambio()
         esperar("llega la pausa") { !cliente.foto!!.estado.sonando }
         assertEquals(300_000, cliente.portada("1")!!.size)
-        assertNull(cliente.portada("2"))
+        assertEquals("no tiene", 0, cliente.portada("2")!!.size)
     }
 
     @Test

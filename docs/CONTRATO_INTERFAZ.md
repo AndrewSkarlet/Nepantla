@@ -1486,6 +1486,8 @@ seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada b
 - **Mientras se controla**, la sesión de Media3 usa `ReproductorRemoto`: el `MediaController` de siempre muestra y maneja la fila del otro. Lo que Media3
   no conoce (modos, candado, ∞) se pide a `ReproductorEnUso.actual`, no a `ReproductorNepantla.activo`. Las canciones que solo están en el otro
   teléfono están en `DatosBiblioteca.porId`, y no en las listas.
+- **Las canciones de otro teléfono** son `Cancion` normales, con id negativo (siempre el mismo), en todas las listas de `DatosBiblioteca`;
+  `DatosBiblioteca.remotas` dice cuáles son. `RepositorioBiblioteca.propia` es lo de este teléfono, sin mezclar.
 - **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
   suena allá sigue aquí, en la misma posición.
 

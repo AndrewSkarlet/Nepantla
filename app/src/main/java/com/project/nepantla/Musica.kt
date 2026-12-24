@@ -136,7 +136,9 @@ object Caratulas {
             }
             if (BuildConfig.DEBUG) DiagnosticoPortadas.fallo(DiagnosticoPortadas.VIA_CARGAR, c)
             val imagen = leer(context, id, c, DiagnosticoPortadas.VIA_CARGAR)
-            if (imagen != null) cache.put("$id:$c", imagen) else sinCaratula.add(id)
+            if (imagen != null) cache.put("$id:$c", imagen)
+            // La de otro teléfono pudo no llegar: que se vuelva a pedir
+            else if (!com.project.nepantla.red.PortadasRemotas.conoce(id)) sinCaratula.add(id)
             imagen
         }
 
@@ -230,7 +232,7 @@ object Caratulas {
         // archivo no trae, la de su carpeta (bloque 7, punto 8)
         if (UrisCanciones.esPropia(id)) {
             // Una canción que solo está en el teléfono que se controla
-            com.project.nepantla.red.PortadasRemotas.leer(id)?.let { return bitmapDeBytes(it, tamano)?.asImageBitmap() }
+            com.project.nepantla.red.PortadasRemotas.leer(id, tamano)?.let { return if (it.isEmpty()) null else bitmapDeBytes(it, tamano)?.asImageBitmap() }
             val uri = UrisCanciones.de(id)
             return (portadaDeCore(context, uri, tamano) ?: portadaDeCarpeta(context, id, uri, tamano))?.asImageBitmap()
         }

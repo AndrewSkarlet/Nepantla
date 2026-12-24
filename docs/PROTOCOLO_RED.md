@@ -4,7 +4,7 @@ Cómo se hablan dos Nepantla en la misma red local. No depende de Android: con e
 En la app está en `app/src/main/java/com/project/nepantla/red/`; solo `PiezasAndroid.kt`, `ConexionRed.kt` y
 `ServicioRed.kt` usan Android.
 
-Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5) y **#2, control remoto** (6).
+Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6) y **#3, biblioteca** (7).
 
 ## 1. Quién es cada uno
 
@@ -145,3 +145,24 @@ duración. Entre varias, la del mismo álbum y, después, la de duración más p
 - `control.estado`: `{"v","i":índice,"ms":posición,"du":duración,"sonando","carga":"nada|cargando|listo|fin","modo","mixta","bloqueadas","infinita",
   "velocidad","volumen","volumen_max"}`. Al cambiar algo y cada 5 s. Uno con otra `v` que la fila recibida no se usa. Con 15 s sin ninguno útil, el
   control vuelve a pedir `control.seguir`.
+
+## 7. Biblioteca
+
+Todo pide el permiso `biblioteca`. Quien comparte numera cada cambio: una canción nueva, cambiada o borrada recibe el número siguiente (su
+**revisión**). Los números valen dentro de una **época**, un texto al azar que cambia si se rehace la base.
+
+**Ficha de biblioteca**: la de la sección 6, siempre con `id`, y además, si se saben: `ab` (qué álbum es: junta sus canciones, y solo vale en ese
+aparato), `ge` género, `ag` cuándo se agregó (segundos), `tl` tipo de lanzamiento, `me` medio, `fo` formato, `fr` Hz, `bi` bits, `ta` bytes. Nunca
+la ruta ni el nombre del archivo. No se cuentan favoritas, historial, listas ni audiolibros.
+
+| `q` | `d` | Respuesta |
+|---|---|---|
+| `biblioteca.cambios` | `{"epoca":…,"desde":revisión}` (la primera vez, `desde` 0) | `{"epoca","entera","hasta","faltan","canciones":[ficha…],"borradas":[id…]}` |
+| `biblioteca.portada` | `{"id":…,"lado":64 a 1024}` | Como `control.portada` |
+
+- Cada respuesta trae hasta 500 cambios, en orden. Se guarda junto con `hasta`, y se pide otra vez mientras `faltan` no sea 0. Si se corta, se
+  sigue desde ahí.
+- `entera`: empieza desde cero (la época es otra, o es la primera página). Hay que borrar lo que se tenía de ese aparato antes de guardarla.
+- `SIN_BIBLIOTECA`: no la puede leer (le falta el permiso de música).
+
+Aviso `biblioteca.cambio`, `{"revision":n}`: hay algo nuevo. Quien escucha pide `biblioteca.cambios`.

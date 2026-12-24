@@ -700,6 +700,19 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         fallidas.removeAll(sobran.toSet())
     }
 
+    // Las de un teléfono que se fue (Nepantla Red). La que suena se queda: puede estar ya descargada
+    internal fun quitarDeLaFila(cuales: (MediaItem) -> Boolean) {
+        val actual = lista.getOrNull(indice) ?: return
+        val sobran = lista.filterIndexedTo(HashSet()) { i, e -> i != indice && cuales(e.item) }
+        if (sobran.isEmpty()) return
+        mezcla.alQuitar(sobran.toList())
+        lista.removeAll(sobran)
+        fallidas.removeAll(sobran)
+        indice = lista.indexOf(actual).coerceAtLeast(0)
+        invalidateState()
+        alCambiarCola()
+    }
+
     // Continua, Bucle y ∞, con la última de la fila sonando: el siguiente álbum (o la siguiente canción, o las parecidas)
     // se agrega ya, así entra sin cortes y se ve en «A continuación»
     private fun revisarContinuacion() {

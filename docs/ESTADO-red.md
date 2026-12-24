@@ -5,8 +5,8 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | # | Bloque | Lógica | Interfaz |
 |---|---|---|---|
 | 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
-| 2 | Control remoto | Lista, **sin probar en teléfonos** | Conectada: el reproductor de siempre maneja al otro |
-| 3 | Biblioteca compartida | — | — |
+| 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
+| 3 | Biblioteca compartida | Lista, **sin probar en teléfonos** | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
 | 4 | Streaming y caché | — | — |
 | 5 | Envío de canciones y álbumes | — | — |
 | 6 | Repetidas | — | — |
@@ -53,6 +53,14 @@ otro teléfono. Queda, si quieres:
       `volverAEscuchar(telefono)`. `estado.puedoControlar` y `estado.puedoEscuchar` dicen con cuáles se puede.
 - [ ] **Volumen del otro teléfono** en la pantalla: `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`. Las teclas de volumen ya lo mueven.
 
+### 3 · Biblioteca
+
+Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <teléfono>» y el filtro ya funcionan. Queda, si quieres:
+
+- [ ] **Avance de la primera copia**: `estado.copiando`, de 0 a 1; `null` = al día. Buen lugar para la mascota.
+- [ ] **Menú de una canción de otro teléfono** (está en `estado.origenes`): ocultar «Eliminar», «Compartir» y «Editar etiquetas», que son del
+      archivo. «Eliminar» no borra nada, pero avisa que es de una carpeta elegida, y no es verdad.
+
 ## Cómo probar
 
 Los dos teléfonos en el mismo Wi-Fi común (o uno en el AP del otro), con esta misma APK. Todavía no hay música compartida.
@@ -84,6 +92,20 @@ A es el que suena; B, el control.
 9. «Enviar a este teléfono» en B: sigue en B, en la misma posición, y A se pausa. Solo si B tiene esa canción.
 10. «Salir»: B vuelve a lo suyo.
 
+### 3 · Biblioteca
+
+1. En A, «Compartir mi música»; en B, conectar con el código. Desde ahí los dos ven las canciones de los dos.
+2. En Biblioteca aparecen mezcladas, con «De <teléfono>». Los filtros «Solo este teléfono» y «Solo compartidas». Buscar una de A desde B.
+3. Las carátulas llegan al ir bajando; la segunda vez, al momento.
+4. En A, copiar una canción nueva y borrar otra: en B cambian en unos segundos, sin copiar todo.
+5. Apagar el Wi-Fi de B más de 8 s: las de A desaparecen de las listas, las playlists y la fila, sin nada en gris. Al volver, están
+   enseguida.
+6. Marcar como favorita una de A: al irse A desaparece de Favoritas, y al volver está ahí.
+7. «Desconectar» en B: se van las de A; A sigue viendo las de B.
+8. Medir cuánto tarda la primera copia, y con cuántas canciones.
+
+**Todavía no suenan**: tocar una de A desde B la salta. Eso es el #4.
+
 **Con el AP de uno de los dos** (sin router): encender el AP en A y conectar B a él. Después, lo mismo desde el paso 1, y también al
 revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código» en B llama a A directamente.
 
@@ -96,6 +118,9 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
+- **Biblioteca: las repetidas salen dos veces**, y el mismo álbum en los dos teléfonos, como dos álbumes, hasta el #6.
+- **Biblioteca: los filtros de formato y calidad, el BPM y la letra** no conocen las canciones del otro teléfono.
+- **Biblioteca: una canción del otro teléfono en la fila** se quita al irse él, y no vuelve sola a la fila.
 - **Control: solo canciones que estén en los dos teléfonos**, hasta el #7. Se reconocen por título, artista y duración.
 - **Control: el ecualizador, la calidad y «Velocidad y tono»** de la pantalla son los del teléfono que se tiene en la mano, no los del que suena.
 - **Control: el historial** lo anota el que suena.
