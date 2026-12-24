@@ -87,6 +87,11 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     if let Some(c) = crudas {
         m.completar(c);
     }
+    // Pegada delante de un Matroska o un MP4: solo completa lo que ellos no digan
+    let delante = match crate::contenedores::inicio_tras_id3(&mut *fuente) {
+        Ok(Some(_)) => id3_en(&mut *fuente, 0, None).map(|d| de_id3(&d, "ID3v2")),
+        _ => None,
+    };
     let _ = fuente.seek(SeekFrom::Start(0));
     match tipo {
         Some(t) => {
@@ -105,6 +110,9 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         // Un DTS le parece un MP3: sus datos serían inventados
         None if crate::decodificador::sin_decodificador_por_firma(&mut *fuente, &ext).is_some() => {}
         None => m.completar(de_symphonia(fuente, &ext)),
+    }
+    if let Some(d) = delante {
+        m.completar(d);
     }
     m
 }

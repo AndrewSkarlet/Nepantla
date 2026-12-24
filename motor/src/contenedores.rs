@@ -13,7 +13,7 @@ use symphonia::core::codecs::CodecParameters;
 use symphonia::core::errors::{Error as ErrorSym, Result, SeekErrorKind};
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{Attachment, FileAttachment, FormatInfo, FormatOptions, FormatReader, MediaInfo, SeekMode, SeekTo, SeekedTo, Track, TrackFlags};
-use symphonia::core::io::MediaSourceStream;
+use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{ChapterGroup, Metadata, MetadataLog, MetadataOptions};
 use symphonia::core::packet::Packet;
 use symphonia::core::units::{Duration, TimeBase, Timestamp};
@@ -25,6 +25,10 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
     let mut firma = [0u8; 12];
     let leidos = leer_lo_que_haya(&mut flujo, &mut firma)?;
     flujo.seek(SeekFrom::Start(0))?;
+    if let Some(inicio) = inicio_tras_id3(&mut flujo)? {
+        let sin_etiqueta = Desde::nuevo(flujo, inicio)?;
+        return abrir(MediaSourceStream::new(Box::new(sin_etiqueta), Default::default()), extension);
+    }
     match &firma[..leidos] {
         [b'I', b'D', b'3', ..] | [0xff, 0xe0..=0xff, ..] => {
             let declara = mpeg::declares_its_length(&mut flujo);
@@ -51,7 +55,61 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
     }
 }
 
-fn leer_lo_que_haya(flujo: &mut Flujo, b: &mut [u8]) -> Result<usize> {
+/// Dónde empieza un Matroska o un MP4 al que otro programa le puso una etiqueta ID3 delante. Sus posiciones cuentan desde ahí:
+/// leído desde el principio no abre, o abre y no suena
+pub(crate) fn inicio_tras_id3<R: Read + Seek + ?Sized>(f: &mut R) -> std::io::Result<Option<u64>> {
+    let mut b = [0u8; 10];
+    f.seek(SeekFrom::Start(0))?;
+    let mut inicio = None;
+    if leer_lo_que_haya(f, &mut b)? == b.len() && b.starts_with(b"ID3") {
+        let pie = if b[5] & 0x10 != 0 { 10 } else { 0 };
+        // El tamaño va en 4 bytes de 7 bits, sin la cabecera de 10
+        let fin = 10 + pie + b[6..10].iter().fold(0, |s, x| s << 7 | (x & 0x7f) as u64);
+        f.seek(SeekFrom::Start(fin))?;
+        let n = leer_lo_que_haya(f, &mut b[..8])?;
+        inicio = matches!(&b[..n], [0x1a, 0x45, 0xdf, 0xa3, ..] | [_, _, _, _, b'f', b't', b'y', b'p']).then_some(fin);
+    }
+    f.seek(SeekFrom::Start(0))?;
+    Ok(inicio)
+}
+
+/// Un archivo sin sus primeros bytes
+struct Desde {
+    interno: Flujo,
+    inicio: u64,
+}
+
+impl Desde {
+    fn nuevo(mut interno: Flujo, inicio: u64) -> std::io::Result<Self> {
+        interno.seek(SeekFrom::Start(inicio))?;
+        Ok(Self { interno, inicio })
+    }
+}
+
+impl Read for Desde {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.interno.read(b)
+    }
+}
+
+impl Seek for Desde {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        let pos = match pos {
+            SeekFrom::Start(p) => SeekFrom::Start(p.checked_add(self.inicio).ok_or(ErrorKind::InvalidInput)?),
+            otro => otro,
+        };
+        let en = self.interno.seek(pos)?;
+        // Antes del principio no hay nada
+        en.checked_sub(self.inicio).ok_or_else(|| ErrorKind::InvalidInput.into())
+    }
+}
+
+impl MediaSource for Desde {
+    fn is_seekable(&self) -> bool { self.interno.is_seekable() }
+    fn byte_len(&self) -> Option<u64> { self.interno.byte_len().map(|n| n.saturating_sub(self.inicio)) }
+}
+
+fn leer_lo_que_haya<R: Read + ?Sized>(flujo: &mut R, b: &mut [u8]) -> std::io::Result<usize> {
     let mut n = 0;
     while n < b.len() {
         match flujo.read(&mut b[n..])? {

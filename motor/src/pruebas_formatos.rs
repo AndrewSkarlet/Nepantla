@@ -1995,3 +1995,46 @@ fn matroska_cortado_conserva_sus_etiquetas() {
     assert_eq!(entero.duracion_ms, Some(12_000));
     assert_eq!(leer(&bytes[..bytes.len() * 2 / 3]), entero);
 }
+
+/// Algunos programas ponen una etiqueta ID3 delante de cualquier archivo: el Matroska no abría, y el MP4 abría sin sonar
+#[test]
+fn una_id3_delante_no_estorba_a_matroska_ni_a_mp4() {
+    let titulo = "Canción de prueba";
+    let mut texto = vec![3u8]; // UTF-8
+    texto.extend(titulo.as_bytes());
+    let mut marco = b"TIT2".to_vec();
+    marco.extend((texto.len() as u32).to_be_bytes());
+    marco.extend([0, 0]);
+    marco.extend(texto);
+    marco.resize(400, 0); // relleno, como lo dejan
+    let mut etiqueta = b"ID3\x03\x00\x00\x00\x00".to_vec();
+    etiqueta.extend([(marco.len() >> 7) as u8, (marco.len() & 0x7f) as u8]);
+    etiqueta.extend(marco);
+
+    for nombre in ["flac12s.mka", "etiquetas.mka", "opus_mkvmerge.webm", "aac_lc.m4a", "alac16.m4a", "cinco1.mp4"] {
+        let ext = nombre.rsplit('.').next().unwrap();
+        let limpio = bytes_de(nombre);
+        let con_id3 = [&etiqueta[..], &limpio].concat();
+        let suena = |b: &[u8], ms: Option<u64>| {
+            let mut a = decodificador::abrir(lector(b.to_vec()), ext).unwrap_or_else(|e| panic!("{nombre}: {} {}", e.codigo, e.mensaje));
+            let (mut v, mut en) = (Vec::new(), None);
+            decodificador::avanzar(&mut a, u64::MAX, ms, &Metricas::nuevas(), &AtomicBool::new(false), |e| match e {
+                Entrega::Audio(m, _) => v.extend_from_slice(m),
+                Entrega::Busqueda { ms } => en = Some(ms),
+                _ => {}
+            }, |_, _, _| {});
+            (a.info.duracion_ms, en, v)
+        };
+        for ms in [None, Some(0), Some(300)] {
+            let (esperado, dado) = (suena(&limpio, ms), suena(&con_id3, ms));
+            assert!(!esperado.2.is_empty(), "{nombre}");
+            assert!(dado == esperado, "{nombre} desde {ms:?}: {:?} {:?} {} muestras, y debían ser {:?} {:?} {}",
+                dado.0, dado.1, dado.2.len(), esperado.0, esperado.1, esperado.2.len());
+        }
+        // Las etiquetas del archivo mandan; la de delante solo completa
+        let leer = |b: &[u8]| crate::metadatos::leer(Box::new(std::io::Cursor::new(b.to_vec())), ext);
+        let (antes, ahora) = (leer(&limpio), leer(&con_id3));
+        assert_eq!(ahora.titulo, antes.titulo.clone().or(Some(titulo.into())), "{nombre}");
+        assert_eq!((ahora.artista_album, ahora.genero, ahora.duracion_ms, ahora.codec), (antes.artista_album, antes.genero, antes.duracion_ms, antes.codec), "{nombre}");
+    }
+}
