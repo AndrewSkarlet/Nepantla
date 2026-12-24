@@ -168,9 +168,13 @@ class RepositorioBiblioteca(
         datos
     }
 
-    fun fijarAjenas(nuevas: Map<Long, Cancion>) {
-        if (nuevas == ajenas) return
-        ajenas = nuevas
+    // `de`: quién las pone (el control remoto, las temporales): cada uno quita solo las suyas
+    private val ajenasDe = HashMap<String, Map<Long, Cancion>>()
+    @Synchronized fun fijarAjenas(de: String, nuevas: Map<Long, Cancion>) {
+        ajenasDe[de] = nuevas
+        val todas = ajenasDe.values.fold(emptyMap<Long, Cancion>()) { a, b -> a + b }
+        if (todas == ajenas) return
+        ajenas = todas
         _estado.update { it.copy(datos = it.datos.conAjenas(alias + ajenas)) }
     }
 

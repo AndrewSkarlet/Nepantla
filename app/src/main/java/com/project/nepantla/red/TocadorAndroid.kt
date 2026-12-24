@@ -34,7 +34,7 @@ internal fun fichaDe(c: Cancion, conId: Boolean) =
 // ---------- El anfitrión: el reproductor de este teléfono, manejado desde otro ----------
 //
 // Siempre el de este teléfono (ReproductorNepantla), aunque a su vez esté controlando a un tercero.
-class TocadorAndroid(private val app: Context, private val alCambiar: () -> Unit) : Tocador {
+class TocadorAndroid(private val app: Context, private val temporales: TemporalesRed, private val alCambiar: () -> Unit) : Tocador {
     private val principal = Handler(Looper.getMainLooper())
     private val audio = app.getSystemService(AudioManager::class.java)
 
@@ -97,7 +97,7 @@ class TocadorAndroid(private val app: Context, private val alCambiar: () -> Unit
     override fun fila(): Pair<Int, List<Ficha>> = enPrincipal { r ->
         versionDe(r) to r.itemsCola().map { i ->
             val m = i.mediaMetadata
-            Ficha(i.mediaId, limpiarTexto(m.title?.toString()), limpiarTexto(m.artist?.toString()), limpiarTexto(m.albumTitle?.toString()), m.albumArtist?.let { limpiarTexto(it.toString()) }, m.durationMs ?: 0)
+            Ficha(i.mediaId, limpiarTexto(m.title?.toString()), limpiarTexto(m.artist?.toString()), limpiarTexto(m.albumTitle?.toString()), m.albumArtist?.let { limpiarTexto(it.toString()) }, m.durationMs ?: 0, temporal = i.mediaId.toLongOrNull()?.let(temporales::esTemporal) == true)
         }
     }
 
@@ -124,9 +124,13 @@ class TocadorAndroid(private val app: Context, private val alCambiar: () -> Unit
         return MismaCancion(datos.porIdPropias.values.sortedBy { it.id in datos.remotas }.map { it to fichaDe(it, conId = true) }).also { indice = datos to it }
     }
 
-    override fun hacer(o: Orden): Int {
+    override fun hacer(o: Orden, de: String): Int {
         val pedidas = when (o) { is Orden.Poner -> o.canciones; is Orden.Agregar -> o.canciones; else -> null }
-        val halladas = pedidas?.let { p -> buscador().let { b -> p.map { b.buscar(it, conId = true) } } }
+        val halladas = pedidas?.let { p -> buscador().let { b -> p.map { b.buscar(it, conId = true) ?: it.id?.toLongOrNull()?.let(temporales::cancion) } } }?.let { l ->
+            // Las que no están: prestadas, si el control las ofreció
+            val faltan = l.indices.filter { l[it] == null && pedidas[it].presta != null }
+            if (faltan.isEmpty()) l else temporales.tomar(de, faltan.map { pedidas[it].presta }).let { t -> l.toMutableList().also { m -> faltan.forEachIndexed { k, i -> m[i] = t[k] } } }
+        }
         val items = halladas?.filterNotNull()?.map { mediaItemDe(it) }.orEmpty()
         if (o is Orden.Poner && halladas?.getOrNull(o.indice) == null || pedidas != null && items.isEmpty()) throw ErrorRemoto("NO_ESTA")
         enPrincipal { r ->

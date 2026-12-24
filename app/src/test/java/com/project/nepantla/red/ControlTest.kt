@@ -21,7 +21,7 @@ class ControlTest {
         override fun fila() = synchronized(this) { v to canciones }
         override fun portada(id: String) = if (id == "1") ByteArray(300_000) { it.toByte() } else null
         private fun poner(f: List<Ficha>) { canciones = f; v++ }
-        override fun hacer(o: Orden): Int = synchronized(this) {
+        override fun hacer(o: Orden, de: String): Int = synchronized(this) {
             hechas += o
             fun misma(x: Int) { if (x != v) throw ErrorRemoto("CAMBIO") }
             when (o) {
@@ -89,7 +89,7 @@ class ControlTest {
     fun si_la_fila_cambio_la_orden_no_toca_otra_cancion() {
         conectar()
         val vista = cliente.foto!!.estado.version
-        synchronized(toca) { toca.hacer(Orden.Quitar(0, 2, toca.v)) } // en el anfitrión, sin que el control lo sepa aún
+        synchronized(toca) { toca.hacer(Orden.Quitar(0, 2, toca.v), "x") } // en el anfitrión, sin que el control lo sepa aún
         assertEquals("CAMBIO", assertThrows(ErrorRemoto::class.java) { cliente.ordenar(Orden.Ir(3, 0, vista)) }.clave)
         anfitrion.cambio()
         esperar("ya la sabe") { cliente.foto!!.fila.size == 3 }
@@ -130,7 +130,7 @@ class ControlTest {
         b.nodo.cortar(a.id)
         esperar("se cortó") { b.cortes > 0 }
         anfitrion.seVa(b.id)
-        synchronized(toca) { toca.hacer(Orden.Quitar(0, 4, toca.v)) }
+        synchronized(toca) { toca.hacer(Orden.Quitar(0, 4, toca.v), "x") }
         esperar("vuelve", 15_000) { b.conectadoA(a) && a.conectadoA(b) }
         cliente.seguir()
         assertEquals(listOf("5"), cliente.foto!!.fila.map { it.id })
@@ -174,5 +174,10 @@ class ControlTest {
             Orden.Quitar(1, 2, 3), Orden.Modo("bucle"), Orden.Mixta(true), Orden.Infinita(false), Orden.Candado(true), Orden.Volumen(4)))
             assertEquals(o, ordenDeJson(JSONObject(ordenAJson(o, 6).toString())) { f })
         assertEquals(f[0], Ficha.de(JSONObject(f[0].aJson().toString())))
+        // Con lo necesario para pedirla prestada; el id de aquí no viaja
+        val p = f[0].copy(id = null, temporal = true, presta = FichaBiblioteca(f[0].copy(id = "77"), formato = "FLAC", frecuencia = 96_000, bits = 24, tamano = 9_000, modificado = 5, extension = "flac"))
+        assertEquals(p, Ficha.de(JSONObject(p.copy(aqui = "77").aJson().toString())))
+        for (malo in listOf("""{"id":"../x","ta":5}""", """{"id":"7"}""", """{"ta":5}""")) assertNull(malo, Ficha.de(f[0].aJson().put("pr", JSONObject(malo))).presta)
+        assertNull("una extensión rara se queda fuera", Ficha.de(f[0].aJson().put("pr", JSONObject("""{"id":"7","ta":5,"ex":"a/b"}"""))).presta!!.extension)
     }
 }

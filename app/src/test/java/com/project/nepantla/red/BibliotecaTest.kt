@@ -175,11 +175,13 @@ class BibliotecaTest {
         val r = RepositorioBiblioteca(CoroutineScope(Dispatchers.Default), FuenteBiblioteca { LecturaBiblioteca.Correcta(listOf(cancion(1, "a", "x", "L")), emptyList()) })
         r.cargarSiHaceFalta()!!.join()
         r.fijarRemotas(emptyList(), mapOf(-5L to cancion(-5, "a", "x", "L")))
+        r.fijarAjenas("temporales", mapOf(-7L to cancion(-7, "t", "x", "L"))); r.fijarAjenas("control", mapOf(-8L to cancion(-8, "u", "x", "L")))
+        r.fijarAjenas("control", emptyMap())
         val d = r.estado.value.datos
-        assertEquals(setOf(1L, -5L), d.porId.keys)
+        assertEquals("cada una quita solo las suyas", setOf(1L, -5L, -7L), d.porId.keys)
         assertEquals("en las listas, una vez", listOf(1L), d.canciones.map { it.id })
         assertTrue("cada id lleva a sí mismo", d.porId.all { (k, v) -> v.id == k })
-        r.fijarRemotas(emptyList())
+        r.fijarRemotas(emptyList()); r.fijarAjenas("temporales", emptyMap())
         assertEquals(setOf(1L), r.estado.value.datos.porId.keys)
     }
 

@@ -36,9 +36,10 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private val almacen = AlmacenRedAndroid(app)
     private val entorno = EntornoAndroid(app)
     private var nodo: Nodo? = null
-    private val control = ControlRemoto(app, ::avisar)
-    internal val biblioteca = BibliotecaRemota(app, ::avisar) { origenes, copiando, disponibles -> _estado.update { it.copy(origenes = origenes, copiando = copiando, disponibles = disponibles) } }
-    internal val envios = EnviosRed(app, biblioteca, ::avisar) { l -> _estado.update { it.copy(envios = l) }; principal.post { ServicioRed.actualizar() } }
+    private val temporales = TemporalesRed(app) { l -> _estado.update { it.copy(temporales = l) } }
+    internal val biblioteca = BibliotecaRemota(app, temporales, ::avisar) { origenes, copiando, disponibles -> _estado.update { it.copy(origenes = origenes, copiando = copiando, disponibles = disponibles) } }
+    private val control = ControlRemoto(app, biblioteca, temporales, ::avisar) { l -> _estado.update { it.copy(prestadas = l) } }
+    internal val envios = EnviosRed(app, biblioteca, temporales, ::avisar) { l -> _estado.update { it.copy(envios = l) }; principal.post { ServicioRed.actualizar() } }
     @Volatile private var foto = FotoRed()
     @Volatile private var mirando = false
     private var servicioPuesto = false
@@ -85,6 +86,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
                 it.alPedir = ::atender
                 it.alAvisar = { id, que, d -> if (que.startsWith("control.")) control.recibir(id, que, d) else if (que.startsWith("biblioteca.")) biblioteca.recibir(id, que) else if (que.startsWith("envio.")) envios.recibir(id, que, d) }
                 it.alPedirArchivo = biblioteca::abrirParaMandar
+                temporales.conectar(it)
                 control.conectar(it)
                 biblioteca.conectar(it)
                 envios.conectar(it)
@@ -108,6 +110,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     // Un pedido de otro teléfono: lo que puede pedir depende de lo que se le deja en este momento
     private fun atender(id: String, permisos: Set<Permiso>, que: String, d: org.json.JSONObject): org.json.JSONObject = when {
         que.startsWith("control.") -> if (Permiso.CONTROL in permisos) control.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
+        que == "biblioteca.portada" && Permiso.BIBLIOTECA !in permisos -> biblioteca.portadaPrestada(id, d)
         que.startsWith("biblioteca.") -> if (Permiso.BIBLIOTECA in permisos) biblioteca.atender(id, que, d) else throw ErrorRemoto("SIN_PERMISO")
         // Cada una mira su permiso: «lista» lo pide quien baja, y «toma» lo dice quien envía
         que.startsWith("envio.") -> envios.atender(id, permisos, que, d)
@@ -119,6 +122,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
         control.alCambiar(f)
         biblioteca.alCambiar(f)
         envios.alCambiar(f)
+        temporales.alCambiar(f)
         _estado.update { estadoDe(f, it) }
         principal.post { ponerServicio(f) }
         entorno.oirParaTodos(f.escuchando)
@@ -191,6 +195,11 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
 
     override fun enviar(telefono: Telefono, canciones: List<Cancion>, albumCompleto: Boolean) = envios.enviar(telefono, canciones, albumCompleto)
     override fun guardarAqui(canciones: List<Cancion>, albumCompleto: Boolean) = envios.guardarAqui(canciones, albumCompleto)
+    override fun conservar(canciones: List<Cancion>) {
+        val e = _estado.value
+        envios.guardarAqui(canciones.filter { it.id in e.temporales }, false)
+        canciones.filter { it.id in e.prestadas }.takeIf { it.isNotEmpty() }?.let { l -> e.controlando?.let { envios.enviar(it, l, false) } }
+    }
     override fun cancelarEnvio(envio: Envio) = envios.cancelar(envio)
     override fun limpiarEnvios() = envios.limpiar()
 

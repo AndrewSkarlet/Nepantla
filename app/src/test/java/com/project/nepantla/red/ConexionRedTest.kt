@@ -75,7 +75,7 @@ class ConexionRedTest {
     @Test
     fun el_nucleo_no_usa_android() {
         // Para que una versión de PC pueda usarlo tal cual
-        val deAndroid = setOf("PiezasAndroid.kt", "ConexionRed.kt", "ServicioRed.kt", "TocadorAndroid.kt", "ReproductorRemoto.kt", "ControlRemoto.kt", "BaseRed.kt", "BibliotecaRemota.kt", "ProveedorRemoto.kt", "EnviosRed.kt")
+        val deAndroid = setOf("PiezasAndroid.kt", "ConexionRed.kt", "ServicioRed.kt", "TocadorAndroid.kt", "ReproductorRemoto.kt", "ControlRemoto.kt", "BaseRed.kt", "BibliotecaRemota.kt", "ProveedorRemoto.kt", "EnviosRed.kt", "TemporalesRed.kt")
         for (f in File("src/main/java/com/project/nepantla/red").listFiles()!!.filter { it.name !in deAndroid })
             assertTrue(f.name, f.readLines().none { it.startsWith("import android") || it.startsWith("import com.project") })
     }

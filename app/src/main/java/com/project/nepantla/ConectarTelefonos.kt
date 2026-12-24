@@ -56,6 +56,10 @@ data class EstadoTelefonos(
     val preferirMejor: Boolean = false,
     // Id de una canción de aquí → la copia mejor que hay en otro teléfono, para decir «Disponible en FLAC 24/96» (textoDisponible)
     val disponibles: Map<Long, Disponible> = emptyMap(),
+    // Mientras se controla: ids de las canciones que suenan prestadas y se borrarán al terminar. `temporales`: aquí, las del
+    // teléfono que controla. `prestadas`: las de este, en el que se controla. Las dos llevan «Conservar» (conservar)
+    val temporales: Set<Long> = emptySet(),
+    val prestadas: Set<Long> = emptySet(),
     // Lo que se envía y lo que llega, lo último primero. Aquí va la mascota
     val envios: List<Envio> = emptyList(),
     val enlacePendiente: EnlaceQr? = null          // se abrió un QR: hay que preguntar antes de aceptarlo
@@ -96,6 +100,8 @@ interface ConexionTelefonos {
     fun enviar(telefono: Telefono, canciones: List<Cancion>, albumCompleto: Boolean = false) = Unit
     // Al revés: guardar aquí canciones del otro teléfono (las de `origenes`)
     fun guardarAqui(canciones: List<Cancion>, albumCompleto: Boolean = false) = Unit
+    // Que una temporal se quede en el teléfono que la suena, con su letra y su portada. Vale desde los dos
+    fun conservar(canciones: List<Cancion>) = Unit
     fun cancelarEnvio(envio: Envio) = Unit
     // Quita de la lista los que ya terminaron
     fun limpiarEnvios() = Unit

@@ -5,7 +5,7 @@ en `app/src/main/java/com/project/nepantla/red/`; los archivos que no usan Andro
 serviría tal cual en una PC.
 
 Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5), **#2, control remoto** (6), **#3, biblioteca** (7),
-**#4, escuchar por la red** (8), **#5, enviar** (9) y **#6, repetidas** (7).
+**#4, escuchar por la red** (8), **#5, enviar** (9), **#6, repetidas** (7) y **#7, temporales** (10).
 
 ## 1. Quién es cada uno
 
@@ -218,3 +218,17 @@ Aviso `envio.cancelar`, `{"envio":…}`: de quien envía.
 
 **Quien recibe decide dónde.** `nombre` y `carpeta` son solo el último nombre, nunca una ruta. Hay que limpiarlos: sin `/ \ : * ? " < > |` ni caracteres de
 control, sin puntos al principio ni al final, hasta 80 letras. Solo se aceptan extensiones de audio, `lrc`, `ttml`, `cue`, `jpg`, `jpeg`, `png`, `webp` y `mp4`.
+
+## 10. Temporales: canciones prestadas mientras se controla
+
+El control puede poner en la fila una canción que el anfitrión no tiene, aunque no se compartan la biblioteca.
+
+1. En `control.lote`, la ficha lleva además `pr`: `{"id":el del control,"ta","mo","ex","fo","fr","bi"}`, como en la sección 7. El anfitrión solo la usa si no
+   encuentra la canción.
+2. El anfitrión la pide al control como en la sección 8. El control la deja pedir porque la prestó: solo esas canciones, solo a ese aparato, y con ellas su
+   `biblioteca.portada`. Nada más de la biblioteca.
+3. En `control.fila`, el anfitrión la marca con `"te":true`.
+4. **Conservar**: el anfitrión pide `envio.lista`, o el control manda `envio.toma` (sección 9). Con canciones prestadas no hace falta el permiso
+   `biblioteca`, y `album` no se tiene en cuenta.
+5. **Termina** cuando el control deja de usar el permiso `control`, se le quita, o lleva 10 s sin conexión. El anfitrión las saca de la fila, menos la que
+   suena, que se va al acabar, y borra sus archivos. El control las deja pedir hasta 60 s después.

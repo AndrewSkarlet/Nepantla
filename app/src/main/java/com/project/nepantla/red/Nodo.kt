@@ -95,6 +95,9 @@ class Nodo(
     // Un archivo que pide otro, por la conexión de datos. ErrorRemoto si no puede ser
     @Volatile var alPedirArchivo: (id: String, p: PedidoArchivo) -> ArchivoAbierto = { _, _ -> throw ErrorRemoto("DESCONOCIDO") }
 
+    // ¿Se le prestó alguna canción? (Controlarlo no le da permiso para nada más)
+    @Volatile var presta: (id: String) -> Boolean = { false }
+
     // Lo que ese teléfono dijo la última vez que deja hacer a este
     fun meDeja(id: String): Set<Permiso> = synchronized(this) { datos[id]?.meDeja }.orEmpty()
 
@@ -509,7 +512,7 @@ class Nodo(
                     if (!espera.second.complete(a)) a.crudo.close()
                     return
                 }
-                if (leDejo(a.id).isEmpty()) return no("SIN_PERMISO")
+                if (leDejo(a.id).isEmpty() && !presta(a.id)) return no("SIN_PERMISO")
                 a.mandar(JSONObject().put("ok", true))
                 servir(a)
             }
@@ -577,7 +580,7 @@ class Nodo(
 
     // El otro no puede llamar: se le llama, y por esa conexión pide él
     private fun llamarParaDatos(id: String, vez: String) {
-        if (leDejo(id).isEmpty()) throw ErrorRemoto("SIN_PERMISO")
+        if (leDejo(id).isEmpty() && !presta(id)) throw ErrorRemoto("SIN_PERMISO")
         val e = synchronized(this) { if (canales.count { it.second == id } >= MAXIMO_CANALES) throw ErrorRemoto("OCUPADO"); datos[id] } ?: throw ErrorRemoto("SIN_EMPAREJAR")
         for (d in donde(e)) {
             val lista = runCatching {

@@ -101,7 +101,7 @@ class ReproductorRemoto(
         val deLaFila = if (v == null) emptyMap() else v.items.indices.associate { v.items[it].mediaId to v.foto.fila[it] }
         return l.take(MAXIMO_FILA).map { i ->
             deLaFila[i.mediaId] ?: i.mediaMetadata.let { m ->
-                Ficha(null, limpiarTexto(m.title?.toString()), limpiarTexto(m.artist?.toString()), limpiarTexto(m.albumTitle?.toString()), m.albumArtist?.let { limpiarTexto(it.toString()) }, m.durationMs ?: 0)
+                Ficha(null, limpiarTexto(m.title?.toString()), limpiarTexto(m.artist?.toString()), limpiarTexto(m.albumTitle?.toString()), m.albumArtist?.let { limpiarTexto(it.toString()) }, m.durationMs ?: 0, aqui = i.mediaId)
             }
         }
     }

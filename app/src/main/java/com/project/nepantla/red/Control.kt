@@ -23,14 +23,28 @@ internal fun limpiarTexto(t: String?): String =
 
 // Una canción contada con palabras, porque los ids de un teléfono no valen en el otro. `id`: el del anfitrión, si se sabe
 data class Ficha(
-    val id: String?, val titulo: String, val artista: String, val album: String, val artistaAlbum: String?, val duracionMs: Long, val pista: Int = 0, val disco: Int = 0
+    val id: String?, val titulo: String, val artista: String, val album: String, val artistaAlbum: String?, val duracionMs: Long, val pista: Int = 0, val disco: Int = 0,
+    // El de quien la nombra, si la tiene. No viaja
+    val aqui: String? = null,
+    // Del control: lo necesario para pedírsela, por si el anfitrión no la tiene
+    val presta: FichaBiblioteca? = null,
+    // Del anfitrión: suena prestada, y se borrará
+    val temporal: Boolean = false
 ) {
     fun aJson(): JSONObject = JSONObject().put("ti", titulo).put("ar", artista).put("al", album).put("du", duracionMs)
-        .apply { id?.let { put("id", it) }; artistaAlbum?.let { put("aa", it) }; if (pista > 0) put("pi", pista); if (disco > 0) put("di", disco) }
+        .apply { id?.let { put("id", it) }; artistaAlbum?.let { put("aa", it) }; if (pista > 0) put("pi", pista); if (disco > 0) put("di", disco)
+            if (temporal) put("te", true)
+            presta?.let { p -> put("pr", JSONObject().put("id", p.id).put("ta", p.tamano).put("mo", p.modificado).put("fr", p.frecuencia).put("bi", p.bits).apply { p.extension?.let { put("ex", it) }; p.formato?.let { put("fo", it) } }) }
+        }
 
     companion object {
         private val FORMA_ID = Regex("-?[0-9]{1,19}")
-        fun de(j: JSONObject): Ficha = Ficha(
+        fun de(j: JSONObject): Ficha = sola(j).let { f ->
+            // Se lee como una de la biblioteca: con los mismos límites
+            val presta = j.optJSONObject("pr")?.let(FichaBiblioteca::de)?.let { p -> p.copy(ficha = f.copy(id = p.id)) }?.takeIf { it.pedido != null }
+            if (presta == null) f else f.copy(presta = presta)
+        }.let { if (j.optBoolean("te")) it.copy(temporal = true) else it }
+        private fun sola(j: JSONObject): Ficha = Ficha(
             (j.opt("id") as? String)?.takeIf(FORMA_ID::matches), texto(j, "ti"), texto(j, "ar"), texto(j, "al"), texto(j, "aa").ifEmpty { null },
             j.optLong("du").coerceIn(0, 7L * 24 * 3_600_000), j.optInt("pi").coerceIn(0, 100_000), j.optInt("di").coerceIn(0, 10_000)
         )
@@ -132,7 +146,8 @@ interface Tocador {
     // La fila entera, con su versión: sube cada vez que cambia
     fun fila(): Pair<Int, List<Ficha>>
     // Cuántas canciones no están en este teléfono. ErrorRemoto: «CAMBIO» (la fila ya es otra), «NO_ESTA» (la que se pidió tocar)
-    fun hacer(o: Orden): Int
+    // `de`: quién lo pide; las que faltan, si las presta, se le piden a él
+    fun hacer(o: Orden, de: String): Int
     fun portada(id: String): ByteArray?
 }
 
@@ -160,7 +175,7 @@ class AnfitrionControl(private val tocador: Tocador, private val avisar: (id: St
                 synchronized(s) { s.canciones.takeIf { s.lote == d.optInt("lote") }?.toList().orEmpty().also { s.canciones.clear(); s.lote = 0 } }
                     .ifEmpty { throw ErrorRemoto("MAL_ESCRITO") }
             }
-            val faltan = tocador.hacer(orden)
+            val faltan = tocador.hacer(orden, id)
             // Antes de contestar: así, cuando el control recibe la respuesta, ya tiene la fila y el estado nuevos
             cambio()
             JSONObject().put("faltan", faltan)

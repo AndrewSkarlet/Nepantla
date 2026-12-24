@@ -164,7 +164,8 @@ class CacheDeCanciones(private val carpeta: File, private val maximo: () -> Long
     }
 
     // Ya está guardada en otro sitio: aquí sobra (si no está sonando)
-    @Synchronized fun quitar(telefono: String, p: PedidoArchivo) { nombre(telefono, p).let { if (it !in enUso) borrar(it) } }
+    // false = se está usando
+    @Synchronized fun quitar(telefono: String, p: PedidoArchivo): Boolean = nombre(telefono, p).let { n -> (n !in enUso).also { if (it) borrar(n) } }
 
     // Tras bajar el tope
     @Synchronized fun recortar() = hacerSitio(0, null)

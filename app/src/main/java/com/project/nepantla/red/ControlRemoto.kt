@@ -28,7 +28,11 @@ private const val TAG = "NepantlaRed"
 //
 // Anfitrión: contesta a quien tiene permiso y le cuenta lo que cambia. Control: mientras hay conexión, la sesión de Media3
 // usa ReproductorRemoto en lugar del reproductor de aquí; la pantalla y la notificación no notan la diferencia.
-class ControlRemoto(private val app: Context, private val avisar: (String) -> Unit) {
+class ControlRemoto(
+    private val app: Context, private val biblioteca: BibliotecaRemota, temporales: TemporalesRed, private val avisar: (String) -> Unit,
+    // Las de aquí que en el otro teléfono suenan prestadas
+    private val alPrestar: (Set<Long>) -> Unit
+) {
     private val principal = Handler(Looper.getMainLooper())
     @Volatile private var nodo: Nodo? = null
 
@@ -45,7 +49,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
     // ---------- Anfitrión ----------
 
     private val seguidos = ConcurrentHashMap.newKeySet<String>()
-    private val tocador = TocadorAndroid(app, ::contar)
+    private val tocador = TocadorAndroid(app, temporales, ::contar)
     private val anfitrion = AnfitrionControl(tocador) { id, q, d -> nodo?.avisar(id, q, d) }
     private val cuenta = Executors.newSingleThreadScheduledExecutor { Thread(it, "nepantla-red-contar") }
     private val porContar = AtomicBoolean()
@@ -128,7 +132,7 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
             // «Tocar esta lista» son varias órdenes seguidas: si la lista no se pudo poner, las que venían con ella tampoco valen
             val vale = actual === a && a.perdidoMs == 0L && (a.falloMs == 0L || dada > a.falloMs)
             val hecha = vale && try {
-                val faltan = a.cliente.ordenar(o)
+                val faltan = a.cliente.ordenar(conPrestadas(a.id, o))
                 if (faltan > 0) avisar(if (faltan == 1) "Una canción no está en ${a.nombre}" else "$faltan canciones no están en ${a.nombre}")
                 true
             } catch (e: ErrorRemoto) {
@@ -146,6 +150,12 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
             runCatching { mostrar(a) }
             principal.post { alTerminar(hecha) }
         }
+    }
+
+    // Cada canción de aquí, con lo necesario para que el anfitrión la pida si no la tiene
+    private fun conPrestadas(id: String, o: Orden): Orden {
+        fun de(l: List<Ficha>): List<Ficha> = biblioteca.paraPrestar(id, l.map { it.aqui }).let { p -> l.mapIndexed { i, f -> p[i]?.let { f.copy(presta = it) } ?: f } }
+        return when (o) { is Orden.Poner -> o.copy(canciones = de(o.canciones)); is Orden.Agregar -> o.copy(canciones = de(o.canciones)); else -> o }
     }
 
     // ----- La vista: cada canción, la de esta biblioteca si está -----
@@ -171,7 +181,8 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
                 })
             }
             PortadasRemotas.fijarControl(portadas)
-            BibliotecaCompartida.de(app).fijarAjenas(ajenas)
+            BibliotecaCompartida.de(app).fijarAjenas("control", ajenas)
+            alPrestar(foto.fila.indices.filter { foto.fila[it].temporal }.mapNotNullTo(HashSet()) { items[it].mediaId.toLongOrNull()?.takeIf { id -> id !in ajenas } })
             VistaControl(foto, items)
         }
         a.vista = v
@@ -191,7 +202,8 @@ class ControlRemoto(private val app: Context, private val avisar: (String) -> Un
         vigia?.cancel(false); vigia = null
         principal.post { if (ReproductorEnUso.remoto === a.reproductor) { ReproductorEnUso.remoto = null; PlaybackService.usarRemoto(null) } }
         PortadasRemotas.fijarControl(emptyMap())
-        BibliotecaCompartida.de(app).fijarAjenas(emptyMap())
+        BibliotecaCompartida.de(app).fijarAjenas("control", emptyMap())
+        alPrestar(emptySet())
     }
 
     // «Enviar a este teléfono»: lo que suena allá sigue aquí, en la misma posición, y se deja de controlar

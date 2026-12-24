@@ -32,7 +32,7 @@ private const val TAG = "NepantlaRed"
 //
 // Lo recibido va a Descargas/Nepantla/<artista>/<álbum>. En Música, Android solo deja a una app poner audio: la letra, la
 // portada y el video no podrían ir con su canción.
-class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemota, private val avisar: (String) -> Unit, private val publicar: (List<Envio>) -> Unit) {
+class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemota, private val temporales: TemporalesRed, private val avisar: (String) -> Unit, private val publicar: (List<Envio>) -> Unit) {
     @Volatile private var nodo: Nodo? = null
     fun conectar(n: Nodo) { nodo = n; biblioteca.acompanante = ::acompanante }
 
@@ -124,14 +124,18 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
     fun atender(telefono: String, permisos: Set<Permiso>, que: String, d: JSONObject): JSONObject = when (que) {
         // Quiere bajar esto de aquí
         "envio.lista" -> {
-            if (Permiso.BIBLIOTECA !in permisos) throw ErrorRemoto("SIN_PERMISO")
-            plan(telefono, d.optJSONArray("canciones").textos().take(1_000), d.optBoolean("album")).aJson()
+            val ids = d.optJSONArray("canciones").textos().take(1_000)
+            val todo = Permiso.BIBLIOTECA in permisos
+            // «Conservar» una prestada: esa, con su letra y su portada, y nada más
+            if (!todo && (ids.isEmpty() || ids.any { temporales.prestadas.una(telefono, it) == null })) throw ErrorRemoto("SIN_PERMISO")
+            plan(telefono, ids, todo && d.optBoolean("album")).aJson()
         }
         // Envía algo. Solo de quien comparte su biblioteca con este teléfono: es quien se eligió para recibir su música
         "envio.toma" -> {
             val id = (d.opt("envio") as? String)?.takeIf(Envio::esId) ?: throw ErrorRemoto("MAL_ESCRITO")
-            if (nodo?.meDeja(telefono)?.contains(Permiso.BIBLIOTECA) != true) throw ErrorRemoto("SIN_PERMISO")
             val canciones = d.optJSONArray("canciones").textos().filter { it.length <= 20 }.take(1_000)
+            // O de quien controla este, solo las que ya suenan prestadas aquí
+            if (nodo?.meDeja(telefono)?.contains(Permiso.BIBLIOTECA) != true && (canciones.isEmpty() || canciones.any { temporales.recibidas.una(telefono, it) == null })) throw ErrorRemoto("SIN_PERMISO")
             val titulo = limpiarTexto(d.opt("titulo") as? String)
             synchronized(lista) {
                 if (id in lista) throw ErrorRemoto("MAL_ESCRITO")

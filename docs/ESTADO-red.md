@@ -10,7 +10,7 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos y paso entre pistas | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | **Falta**: no hay botón de enviar |
 | 6 | Repetidas | Lista, **sin probar en teléfonos** | Conectada: salen una vez y suena la de aquí. «Disponible en…» y el ajuste: faltan |
-| 7 | Temporales en modo control | — | — |
+| 7 | Temporales en modo control | Lista, **sin probar en teléfonos** | Conectada: suenan. «Conservar»: falta |
 
 ## Decisiones de Andrew (23 dic 2026)
 
@@ -81,6 +81,12 @@ Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <telé
 - [ ] **«Disponible en FLAC 24/96»**: `estado.disponibles[cancion.id]`, de una canción de aquí que en el otro teléfono está mejor. El texto es
       `textoDisponible(d)`; `d.telefono` dice en cuál, y `d.cancion` es esa copia, por si se quiere `guardarAqui(listOf(d.cancion))`.
 - [ ] **Ajuste «Preferir siempre la mejor disponible»**: `estado.preferirMejor` y `fijarPreferirMejor(si)`. Apagado de fábrica.
+
+### 7 · Temporales
+
+- [ ] **«Conservar»**: en una canción que esté en `estado.temporales` (en el teléfono que suena) o en `estado.prestadas` (en el que controla):
+      `conservar(canciones)`. Se guarda en el que suena, con su letra y su portada, y se ve en `estado.envios` como cualquier envío.
+- [ ] Opcional: marcar esas canciones en la fila como «Temporal».
 
 Mientras tanto se puede probar por adb, solo con la APK de depuración:
 `adb shell am broadcast -n com.project.nepantla/.PruebasRed --es hacer enviar --es titulo "…"` (o `guardar`, `cancelar`, `estado`; con `--ez album true`, el
@@ -157,6 +163,15 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 3. Con «Preferir la mejor», una canción que aquí es MP3 y allá FLAC: suena la del otro. Los dos tienen que haber estado un rato cargando y conectados.
 4. Con tres teléfonos y audífonos Bluetooth: entre dos copias remotas, suena la más ligera.
 
+### 7 · Temporales
+
+A suena y B controla, **sin** compartir la biblioteca.
+
+1. En B, tocar una canción que A no tenga: suena en A, con su portada.
+2. Un álbum entero de B: suena seguido en A.
+3. En B, «Salir»: A termina la que suena y las demás se van de su fila. En Ajustes de Android, el espacio de Nepantla en A vuelve a ser el de antes.
+4. Con «Conservar» (o `--es hacer conservar`): la canción aparece en la biblioteca de A.
+
 ## Límites
 
 - **Android 10 o posterior**: antes no hay TLS 1.3. En Android 8 y 9 la pantalla lo avisa.
@@ -184,8 +199,9 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Enviar: quien recibe no tiene que aceptar**, si los dos se comparten la música. Se avisa al llegar.
 - **Enviar: `canvas.mp4` se envía y se guarda, pero la app solo muestra `cover.mp4`.**
 - **Enviar: al desinstalar la app, lo recibido se queda**, pero la reinstalada ya no puede leer sus letras y portadas sueltas sin que se elija la carpeta.
-- **Control: solo canciones que estén en los dos teléfonos, o que el otro comparta.** Las demás, en el #7. Se reconocen por título, artista y
-  duración.
+- **Control: las canciones se reconocen por título, artista y duración.** Las que el otro no tiene suenan prestadas.
+- **Temporales: se borran al dejar de controlar**, también si se conservó una: la guardada queda en la biblioteca, pero sale de la fila.
+- **Temporales: si el control se va a media canción**, suena hasta donde llegó, que suele ser hasta el final.
 - **Control: el ecualizador, la calidad y «Velocidad y tono»** de la pantalla son los del teléfono que se tiene en la mano, no los del que suena.
 - **Control: el historial** lo anota el que suena.
 - **Redes de invitados**, y algunas mesh, no dejan que dos aparatos se vean: ahí no conecta ni con la IP.

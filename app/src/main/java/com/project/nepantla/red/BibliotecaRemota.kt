@@ -72,16 +72,19 @@ object PortadasRemotas {
     @Volatile private var biblioteca: (Long) -> ((Int) -> ByteArray?)? = { null }
     private val sinPortada = ConcurrentHashMap.newKeySet<Long>()
 
+    @Volatile private var temporales: Map<Long, (Int) -> ByteArray?> = emptyMap()
+
+    internal fun fijarTemporales(m: Map<Long, (Int) -> ByteArray?>) { temporales = m }
     internal fun fijarControl(m: Map<Long, () -> ByteArray?>) { control = m }
     internal fun fijarBiblioteca(b: (Long) -> ((Int) -> ByteArray?)?) { biblioteca = b; sinPortada.clear() }
 
-    fun conoce(id: Long): Boolean = id < 0 && (control.containsKey(id) || biblioteca(id) != null)
+    fun conoce(id: Long): Boolean = id < 0 && (control.containsKey(id) || temporales.containsKey(id) || biblioteca(id) != null)
 
     // null = no es de otro teléfono, o no contestó; vacía = no tiene
     fun leer(id: Long, lado: Int): ByteArray? {
         if (id >= 0) return null
         if (id in sinPortada) return ByteArray(0)
-        val b = biblioteca(id)?.invoke(lado) ?: control[id]?.invoke()
+        val b = biblioteca(id)?.invoke(lado) ?: temporales[id]?.invoke(lado) ?: control[id]?.invoke()
         if (b?.isEmpty() == true) sinPortada += id
         // De otro teléfono y sin respuesta: vacía, para que no se busque en un archivo que no hay
         return b ?: if (conoce(id)) ByteArray(0) else null
@@ -90,7 +93,7 @@ object PortadasRemotas {
 
 // ---------- Biblioteca compartida, en Android: los dos papeles ----------
 class BibliotecaRemota(
-    private val app: Context, private val avisar: (String) -> Unit = {},
+    private val app: Context, private val temporales: TemporalesRed, private val avisar: (String) -> Unit = {},
     private val alCambiar: (origenes: Map<Long, String>, copiando: Float?, disponibles: Map<Long, Disponible>) -> Unit
 ) {
     @Volatile private var nodo: Nodo? = null
@@ -141,6 +144,12 @@ class BibliotecaRemota(
             } finally { haciendo.set(false) }
             if (hechas > 0) enHilo { if (mostradas.isNotEmpty()) publicar() }
         }
+    }
+
+    // La portada de una prestada: no por eso escucha la biblioteca
+    fun portadaPrestada(id: String, d: JSONObject): JSONObject {
+        if ((d.opt("id") as? String)?.let { temporales.prestadas.una(id, it) } == null) throw ErrorRemoto("SIN_PERMISO")
+        return dueno.atender("biblioteca.portada", d)
     }
 
     fun atender(id: String, que: String, d: JSONObject): JSONObject {
@@ -440,7 +449,10 @@ class BibliotecaRemota(
 
     // Bloqueante, pero corto: la descarga va por su cuenta. FileNotFoundException si no se puede
     fun abrir(telefono: String, id: String): ParcelFileDescriptor {
-        val p = tablas.suya(telefono, id)?.pedido ?: throw FileNotFoundException("No está en la biblioteca del otro teléfono")
+        // La prestada primero: de una biblioteca que ya no se comparte puede quedar una copia vieja
+        val temporal = temporales.recibidas.una(telefono, id)
+        val canciones = if (temporal != null) temporales.cache else canciones
+        val p = (temporal ?: tablas.suya(telefono, id))?.pedido ?: throw FileNotFoundException("No está en la biblioteca del otro teléfono")
         val clave = "$telefono/$id/${p.version}"
         val turno = turnoDeAbrir.get()
         val u = synchronized(abiertas) {
@@ -515,7 +527,13 @@ class BibliotecaRemota(
     }
 
     // Lo que se sabe de una canción sin pedirla: abrir cada una de un álbum solo para decir «FLAC» sería empezar a bajarlas todas
-    fun ficha(uri: Uri): FichaBiblioteca? = uri.pathSegments.takeIf { it.size == 2 }?.let { (telefono, id) -> tablas.suya(telefono, id.substringBefore('.')) }
+    fun ficha(uri: Uri): FichaBiblioteca? = uri.pathSegments.takeIf { it.size == 2 }?.let { (telefono, id) -> id.substringBefore('.').let { temporales.recibidas.una(telefono, it) ?: tablas.suya(telefono, it) } }
+
+    // Para prestárselas al que se controla: las de aquí con esos ids
+    fun paraPrestar(telefono: String, ids: List<String?>): List<FichaBiblioteca?> {
+        val t = runCatching(::alDia).getOrNull() ?: return ids.map { null }
+        return ids.map { id -> id?.let(t::mia)?.takeIf { temporales.prestadas.poner(telefono, it) } }
+    }
 
     @Volatile internal var acompanante: (telefono: String, p: PedidoArchivo) -> Uri? = { _, _ -> null }
 
@@ -532,7 +550,7 @@ class BibliotecaRemota(
         return object : ArchivoAbierto {
             private val canal = FileInputStream(fd.fileDescriptor).channel
             override val tamano = fd.statSize
-            override val vale get() = nodo?.leDejo(id)?.contains(Permiso.BIBLIOTECA) == true
+            override val vale get() = nodo?.leDejo(id)?.contains(Permiso.BIBLIOTECA) == true || if (p.id.startsWith("x")) temporales.prestadas.hay(id) else temporales.prestadas.una(id, p.id) != null
             override fun leer(posicion: Long, destino: ByteArray, n: Int): Int = canal.read(ByteBuffer.wrap(destino, 0, n), posicion)
             override fun close() = fd.close()
         }
