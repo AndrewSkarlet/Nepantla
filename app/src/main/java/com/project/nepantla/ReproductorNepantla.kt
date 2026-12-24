@@ -705,10 +705,10 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     // Las de un teléfono que se fue (Nepantla Red). La que suena se queda: puede estar ya descargada
-    internal fun quitarDeLaFila(cuales: (MediaItem) -> Boolean) {
+    internal fun quitarDeLaFila(insistir: Boolean = true, cuales: (MediaItem) -> Boolean) {
         val actual = lista.getOrNull(indice) ?: return
         // Cuando deje de sonar, también se va (si no volvió antes)
-        if (cuales(actual.item) && lista.size > 1) principal.postDelayed({ if (!liberado) quitarDeLaFila(cuales) }, 5_000)
+        if (insistir && cuales(actual.item) && lista.size > 1) principal.postDelayed({ if (!liberado) quitarDeLaFila(cuales = cuales) }, 5_000)
         val sobran = lista.filterIndexedTo(HashSet()) { i, e -> i != indice && cuales(e.item) }
         if (sobran.isEmpty()) return
         mezcla.alQuitar(sobran.toList())

@@ -96,10 +96,12 @@ class TemporalesRed(private val app: Context, private val alCambiar: (Set<Long>)
         val suyas = recibidas.de(telefono).associateBy { idRemoto(telefono, it.id) }
         principal.post {
             val r = ReproductorNepantla.activo?.get()
-            r?.quitarDeLaFila { it.mediaId.toLongOrNull() in suyas }
+            // Sin insistir: aquí ya se repasa
+            r?.quitarDeLaFila(insistir = false) { it.mediaId.toLongOrNull() in suyas }
             val actual = r?.currentMediaItem?.mediaId?.toLongOrNull()?.takeIf { it in suyas }
             val acabo = r?.playbackState == Player.STATE_ENDED || r?.playbackState == Player.STATE_IDLE
-            if (actual != null && acabo && r.mediaItemCount == 1) r.clearMediaItems()
+            // Detenida, también se va: sin su archivo no podría volver a sonar
+            if (actual != null && acabo) { if (r.mediaItemCount == 1) r.clearMediaItems() else r.removeMediaItem(r.currentMediaItemIndex) }
             val queda = actual?.takeIf { !acabo }
             enHilo {
                 if (telefono !in terminando) return@enHilo
