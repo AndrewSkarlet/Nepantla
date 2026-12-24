@@ -80,8 +80,7 @@ funcionan sin cambios.
 - **MKA con `.cue`**: entre dos pistas se puede perder o repetir hasta 1 ms (Matroska redondea sus tiempos). En los demás
   formatos sin pérdida la unión es exacta.
 
-## Al unir
+## Unida con los códecs
 
-- `motor/0.29.0` **no está en main**, y esta rama tampoco lo trae. Al unir las dos hay conflictos en tres archivos:
-  `Cargo.toml` y `Cargo.lock` (la versión: queda 0.30.0) y `decodificador.rs`, donde se conservan los campos de las dos
-  en `Abierto`.
+`motor/0.29.0` (los formatos nuevos) se juntó con esto en la **0.31.0**: el PR sale de esa rama. Los formatos y lo que les falta, en
+[ESTADO-codecs.md](ESTADO-codecs.md). Una pista de un `.cue` también puede ser un trozo de un archivo de esos formatos.

@@ -20,7 +20,7 @@ internal fun AjustesMotor() {
                 "Motor de reproducción",
                 if (AjustesAudio.motorNoDisponible) "Nepantla Core no se pudo cargar: no se puede reproducir música en este dispositivo (el motor solo existe para arm64)" +
                     (MotorNepantla.errorCarga?.let { ". $it" } ?: "")
-                else "Nepantla Core: Symphonia + AAudio",
+                else "Nepantla Core: Nepantla Codecs, Symphonia y AAudio",
                 icono = R.drawable.ic_tune
             )
         }

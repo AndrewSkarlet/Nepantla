@@ -3,7 +3,8 @@
 Reproductor de música para Android: la app (Kotlin, Jetpack Compose) en `app/` y el motor de audio Nepantla Core (Rust) en `motor/`.
 Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en los documentos de estado:**
 
-- Formatos y códecs (rama `motor/0.29.0`): [docs/ESTADO-codecs.md](docs/ESTADO-codecs.md)
+- Formatos y códecs: [docs/ESTADO-codecs.md](docs/ESTADO-codecs.md)
+- Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
 
 ## Con Andrew
 

@@ -1,54 +1,25 @@
-# Estado de los códecs (motor 0.29.0)
+# Estado de los códecs (motor 0.31.0)
 
-Al **23 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md). Quien termine algo, actualiza este documento.
+Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md). Quien termine algo, actualiza este documento.
 
 ## Dónde estamos
 
-- Los formatos nuevos están programados y sus pruebas pasan, menos DST y WMA.
-- **`main` ya va en la 0.30.0** (23 dic), con la interfaz nueva y las hojas `.cue`. Al juntar esta rama hay que darle otro número de versión.
-- **Probado en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Falta que Andrew diga cómo suenan.
-- Andrew pasó archivos reales y pidió trabajar con ellos (24 dic): [resultados](#con-archivos-reales-en-el-servidor-24-dic-2026). También aprobó **DTS** y el lector de la **ISO de SACD**, que ya están. DST espera la norma.
+- Los formatos nuevos están hechos, menos DST y WMA. Cada uno, en [Hecho](#hecho).
+- **Probados en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Andrew los oyó y dice que **todo suena bien**.
+- **Esta rama ya trae `main`** (0.30.0) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
+  en un teléfono**: lo que se oyó fue la rama antes de juntarla.
+- DST espera la norma: mientras, el disco SACD de Andrew no suena.
 
 ## Ramas y commits
 
 | Repositorio | Rama | Qué es |
 |---|---|---|
-| Nepantla | `motor/0.29.0` | Este trabajo. Sale de `d651371`. Último commit de código: `b855d04` |
-| Nepantla | `main` | `62ca6c6` (0.30.0): commits que esta rama **no tiene** (interfaz, limpieza del motor, `.cue`…) |
-| Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su `main` solo tiene la licencia |
+| Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`62ca6c6`). Conserva el nombre, aunque la versión es la 0.31.0 |
+| Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` está abierto |
 
 **Commit fijado de Nepantla-Codecs:** `c4b442db5e9a97db117e4eed5ec4a7781e49a9d4`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
-`cargo update -p nepantla-codecs` y toda la suite.
-
-Sin merge ni PR en ninguno de los dos.
-
-### Cuando se junte con `main`
-
-Probado el 24 de diciembre con `62ca6c6` (0.30.0) en una copia, sin tocar las ramas. Ya **no se juntan solas**:
-
-1. **Versión** (`motor/Cargo.toml` y `Cargo.lock`): `main` va en 0.30.0. Hay que escoger otra, mayor.
-2. **`motor/src/decodificador.rs`**, dos sitios donde se crea `Abierto`: se deja lo de esta rama y se agrega `tramo: None`. `main` cambió además la forma de abrir (`abrir_todo`),
-   y eso se junta bien.
-3. **`motor/src/metadatos.rs`**, sin conflicto pero no compila: `portada` es nueva en `main` y no conoce los formatos nuevos.
-
-```diff
--use symphonia::core::formats::TrackType;
-+use symphonia::core::formats::{probe::Hint, FormatOptions, TrackType};
--use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
-+use symphonia::core::meta::{MetadataOptions, RawValue, StandardTag, StandardVisualKey};
-
- pub fn portada(…)
--    let tipo = crate::propios::detectar(&mut *fuente);
-+    let tipo = crate::propios::detectar_con(&mut *fuente, &ext);
-     let propia = match tipo {
-+        None | Some(Tipo::Adpcm | Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(…)   // la línea de RIFF, aquí arriba
--        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(…)
-+        Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(…)
-+        Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).and_then(|e| de_vorbis(&e).imagen),
-+        Some(Tipo::Ac3 | Tipo::Dts | Tipo::Amr | Tipo::Adpcm | Tipo::Sacd) => None,
-```
-
-Así compilaba con el DTS (`bd90466`), y pasaba la suite del motor: 536 pasan, 0 fallan y 8 ignoradas. Con el SACD no se ha vuelto a probar. Las pruebas de la app no se corrieron sobre la copia.
+`cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
+perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
 
 ## Decisiones
 
@@ -66,6 +37,7 @@ Así compilaba con el DTS (`bd90466`), y pasaba la suite del motor: 536 pasan, 0
 | 24 dic 2026 | De la norma de DST, solo una copia legítima (propia o de biblioteca). Mientras, DST espera |
 | 24 dic 2026 | **DTS:** su tabla se midió con FFmpeg como programa aparte, y va en Nepantla Codecs con el programa que la mide |
 | 24 dic 2026 | No se porta nada de `dcadec` ni de las tablas de FFmpeg: son LGPL |
+| 24 dic 2026 | PR de esta rama a `main`, y otro de Nepantla-Codecs al suyo. El número 0.31.0 se escogió al juntarla: la 0.30.0 ya estaba usada |
 | Sin decidir | La licencia de este repositorio |
 
 ## Hecho
@@ -88,17 +60,19 @@ Así compilaba con el DTS (`bd90466`), y pasaba la suite del motor: 536 pasan, 0
 - **DTS:** suelto se abría como MP3 sin sonar, y en un WAV o un CD sonaba a ruido. De DTS-ES, 96/24 y High Resolution suena su núcleo, y de
   Master Audio a más de 48 kHz, también. DTS Express no suena.
 - Créditos en Acerca de, y resumen para Symphonia en [Observaciones-Symphonia.md](Observaciones-Symphonia.md), **sin enviar**.
+- **El diagnóstico dice quién decodifica** cada canción. Antes ponía «Symphonia» con todo, también con el DSD, que es de Nepantla Core.
+- Las pistas de una hoja `.cue` (0.30.0) también funcionan sobre estos formatos: probado con AC-3, DTS, Musepack y ADPCM.
 - Una etiqueta ID3 pegada delante de un MKA, WebM o MP4 ya no impide que suene. Salió al probar un WebM real.
 
-**Pruebas:** motor, 531 pasan, 0 fallan y 7 ignoradas; las de la app pasan en GitHub. La librería del motor pesa 6,5 MB (0,5 más que antes).
+**Pruebas:** motor, 541 pasan, 0 fallan y 8 ignoradas; app, 837 pasan y 0 fallan. La librería del motor pesa 6,5 MB (0,5 más que antes).
 
 ## Falta
 
-**Para probar o cerrar 0.29.0**
-1. Que Andrew oiga los formatos en el teléfono: ya se probó que abren, que suenan sin cortes y que saltan.
+**Para cerrar la 0.31.0**
+1. Probar la APK del PR en un teléfono: es la primera con los formatos nuevos y la 0.30.0 juntos.
 2. Los textos de las licencias: «Ver licencias» en Acerca de dice «Próximamente». BSD y Apache piden que acompañen a la app: hay que ponerlos
    antes de repartirla. Están en `LICENSES/` de Nepantla-Codecs.
-3. Las novedades de Motor 0.29.0 en Acerca de.
+3. Unir el PR de Nepantla-Codecs a su `main`, para que el commit fijado no dependa de una rama de trabajo.
 
 **Formatos**
 4. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
@@ -108,15 +82,14 @@ Así compilaba con el DTS (`bd90466`), y pasaba la suite del motor: 536 pasan, 0
 
 **Para la interfaz:** la etiqueta de calidad trata como sin pérdida a AC-3, DTS, Musepack y los demás formatos nuevos (`CalidadAudio.kt`).
 
-**Pistas virtuales:** las hojas `.cue` ya están en `main` (0.30.0, `efbe117`), hechas en otra rama; aquí no se han revisado. Falta el índice de la ISO de
-SACD, que usaría lo mismo.
+**Pistas virtuales:** las hojas `.cue` llegaron con la 0.30.0 ([ESTADO-funciones.md](ESTADO-funciones.md)). Falta el índice de la ISO de SACD, que usaría lo mismo.
 
 Lo que falta dentro de la librería, lo que falló y las propuestas están en el `CLAUDE.md` de Nepantla-Codecs.
 
 ### En un teléfono (24 dic 2026)
 
 Motorola Edge 60 Fusion, Android 17. El motor de `f941a2e` compilado como programa suelto y corrido con `adb`, con la salida de audio de verdad. Los números dicen que no
-falla ni se corta; **cómo suena lo tiene que decir alguien**.
+falla ni se corta. Cómo suena lo dijo Andrew, en la app: **bien**, también con un E-AC-3 suyo.
 
 | Formato | Decodifica (veces el tiempo real) | Suena 6 s, con un salto en medio |
 |---|---|---|
@@ -129,9 +102,9 @@ falla ni se corta; **cómo suena lo tiene que decir alguien**.
 | Speex | 280 | Sin probar: solo decodificado |
 | DFF DSD128 | 25 | Sin probar: solo decodificado |
 | AMR-WB dentro de un 3GP | No abre: «El archivo no tiene pista de audio» | |
-| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso | |
+| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso. En la app sale en la biblioteca; el aviso no se vio en pantalla | No suena: es DST |
 
-Salió un fallo, ya arreglado: en un DTS-HD 7.1 con altavoces «anchos» (y en un E-AC-3 con «anchos» o «directos»), esos dos canales se perdían en la mezcla a estéreo.
+Salieron dos fallos, ya arreglados. El diagnóstico decía «Symphonia» con todos los formatos. Y en un DTS-HD 7.1 con altavoces «anchos» (y en un E-AC-3 con «anchos» o «directos»), esos dos canales se perdían en la mezcla a estéreo.
 
 Una ISO, un DFF o cualquier otro archivo que Android no indexa solo sale en la biblioteca si está en una **carpeta elegida** en la app. Android no deja elegir Descargas
 entera: hay que ponerlo en Música, por ejemplo.
@@ -190,10 +163,10 @@ Requisitos, en el [README](../README.md). La primera vez hace falta internet: ca
 
 ```powershell
 git fetch origin
-git switch motor/0.29.0
+git switch motor/0.29.0   # o main, cuando el PR se una
 git pull --ff-only
 
-# Motor: deben pasar 531, con 7 ignoradas
+# Motor: deben pasar 541, con 8 ignoradas
 cd motor
 $env:CARGO_PROFILE_TEST_OPT_LEVEL=1
 cargo test --lib
@@ -207,34 +180,31 @@ cd ..
 La APK también sale en GitHub (Actions › Compilar APK), sin compilar nada. Las pruebas del motor no se han corrido en Windows: si algo falla solo ahí,
 anótalo como tal.
 
-## Prueba de esta noche en la PC
+## Probar en un teléfono
 
-**La interfaz de esta rama es la de antes de los 27 commits de `main`.** Que falten cambios de pantalla es normal: aquí se prueban los formatos.
-
-1. Compilar y pasar las pruebas de arriba.
-2. En Acerca de: Motor **0.29.0** y Symphonia **0.6.1**.
-3. Copiar los archivos de prueba y elegir esa carpeta en la app (Android no muestra solo algunos de estos formatos):
+1. En Acerca de: Motor **0.31.0** y Symphonia **0.6.1**.
+2. Copiar los archivos de prueba y elegir esa carpeta en la app (Android no muestra solo algunos de estos formatos):
 
    ```powershell
    adb push motor/pruebas/formatos /sdcard/Music/PruebasNepantla
    ```
 
    Son tonos y ruido, algunos de menos de un segundo. **Baja el volumen.**
-4. Con archivos reales: sonido, duración, adelantar y retroceder, y el paso a la siguiente canción. Anotar aquí el resultado:
+3. Con archivos reales: sonido, duración, adelantar y retroceder, y el paso a la siguiente canción. En el diagnóstico, el decodificador debe ser el de esta tabla:
 
-| Qué | Archivo de prueba del repo | Qué debe pasar | Resultado |
+| Qué | Archivo de prueba del repo | Qué debe pasar | Decodificador |
 |---|---|---|---|
-| HE-AAC | Ninguno con sonido: hace falta uno real | Suena con agudos, a 44,1 o 48 kHz, sin cortes al buscar | |
-| AC-3 | `tono.ac3`, `cinco1.ac3` | Suena; en 5.1, un tono distinto por canal | |
-| E-AC-3 | `cinco1.eac3`, `cinco1.mp4` | Igual | |
-| Musepack | `musepack.mpc` | Suena medio segundo | |
-| Speex | `speex_estereo.spx` | Suena menos de medio segundo | |
-| AMR | `amr.amr`, `amr_wb.awb` | Tonos con pausas, 8 s | |
-| ADPCM | `adpcm_ima.wav`, `adpcm_ms.wav` | 4 s, y buscar cae en su sitio | |
-| Matroska | `flac12s.mka`, `opus_mkvmerge.webm` | Buscar cae en su sitio | |
-| MP3 sin duración | `vbr_sin_xing_fuerte.mp3` | Suena hasta el final | |
-| DTS | `cinco1.dts`, `cinco1.mka` | Suena 2 s, un tono distinto por canal | |
-| Lo de siempre | FLAC, MP3, AAC, Opus, WavPack, APE y DSD tuyos | Igual que antes | |
+| HE-AAC | Ninguno con sonido: hace falta uno real | Suena con agudos, a 44,1 o 48 kHz, sin cortes al buscar | Decodificador de AAC de Android |
+| AC-3 | `tono.ac3`, `cinco1.ac3` | Suena; en 5.1, un tono distinto por canal | Nepantla Codecs |
+| E-AC-3 | `cinco1.eac3`, `cinco1.mp4` | Igual | Nepantla Codecs |
+| Musepack | `musepack.mpc` | Suena medio segundo | Nepantla Codecs |
+| Speex | `speex_estereo.spx` | Suena menos de medio segundo | Nepantla Codecs |
+| AMR | `amr.amr`, `amr_wb.awb` | Tonos con pausas, 8 s | Nepantla Codecs |
+| ADPCM | `adpcm_ima.wav`, `adpcm_ms.wav` | 4 s, y buscar cae en su sitio | Nepantla Codecs |
+| Matroska | `flac12s.mka`, `opus_mkvmerge.webm` | Buscar cae en su sitio | El de lo que traiga: Symphonia o libopus |
+| MP3 sin duración | `vbr_sin_xing_fuerte.mp3` | Suena hasta el final | Symphonia |
+| DTS | `cinco1.dts`, `cinco1.mka` | Suena 2 s, un tono distinto por canal | Nepantla Codecs |
+| Lo de siempre | FLAC, MP3, AAC, Opus, WavPack, APE y DSD tuyos | Igual que antes | Symphonia, libopus, libwavpack, ape-decoder, o «DSD → PCM de Nepantla Core» |
 
 Si algo falla: el nombre del formato, qué dijo la app y el informe de diagnóstico, **sin subirlo al repositorio**.
 

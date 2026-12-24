@@ -63,7 +63,7 @@ val CREDITOS_INTERFAZ = listOf(
 val CREDITOS_MOTOR = listOf(
     Credito("Rust", "MIT / Apache 2.0", "Lenguaje de Nepantla Core"),
     Credito("Symphonia", "MPL 2.0", "FLAC, MP3, AAC, ALAC, Vorbis, PCM y sus archivos"),
-    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores y lectores propios: AC-3, E-AC-3, DTS, Matroska y más"),
+    Credito("Nepantla Codecs", "MPL 2.0", "Decodificadores y lectores propios: AC-3, E-AC-3, DTS, ADPCM, Matroska, ISO de SACD y más"),
     Credito("libmpcdec", "BSD", "Musepack, pasado a Rust en Nepantla Codecs"),
     Credito("libspeex", "BSD", "Speex, pasado a Rust en Nepantla Codecs"),
     Credito("opencore-amr", "Apache 2.0", "AMR, pasado a Rust en Nepantla Codecs"),
@@ -89,6 +89,10 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.31.0" to listOf(
+        "Formatos nuevos: AC-3, E-AC-3, DTS y DTS-HD, HE-AAC, Musepack, Speex, AMR, WavPack con DSD e ISO de SACD sin comprimir.",
+        "El diagnóstico dice qué decodificador usa cada canción."
     ),
     "Motor 0.28.0" to listOf("Revisa si tus archivos están dañados y calcula su ritmo y su tono."),
     "Motor 0.27.0" to listOf("La biblioteca abre al momento y se puede buscar por la letra."),
