@@ -1483,6 +1483,9 @@ seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada b
 - **Código**: 6 dígitos (`limpiarCodigo`, `codigoCompleto`). La pantalla solo entrega códigos completos y nunca inventa uno.
 - **`origenes`** (id de canción → teléfono): de ahí salen la etiqueta «De \<teléfono\>» y el filtro «Origen». La biblioteca compartida se mezcla con la
   local. Al desconectarse, la conexión quita esas canciones de `origenes` y de la biblioteca.
+- **Mientras se controla**, la sesión de Media3 usa `ReproductorRemoto`: el `MediaController` de siempre muestra y maneja la fila del otro. Lo que Media3
+  no conoce (modos, candado, ∞) se pide a `ReproductorEnUso.actual`, no a `ReproductorNepantla.activo`. Las canciones que solo están en el otro
+  teléfono están en `DatosBiblioteca.porId`, y no en las listas.
 - **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
   suena allá sigue aquí, en la misma posición.
 

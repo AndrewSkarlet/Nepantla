@@ -38,7 +38,7 @@ import kotlinx.coroutines.runBlocking
 // La cola nunca se detiene por acumular errores: solo si TODAS las que quedan fallaron.
 // Si el dispositivo de salida desaparece (USB, audífonos, Bluetooth), el flujo de
 // AAudio muere: el reproductor abre una sesión nueva en la misma posición.
-class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Looper.getMainLooper()) {
+class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Looper.getMainLooper()), ReproductorConFila {
 
     // Duración inicial: la de los metadatos (MediaStore), para mostrar la posición antes de que
     // suene (cola restaurada, 0.14.0 #4). El motor la corrige en cuanto la lee.
@@ -83,12 +83,12 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var preparado = false
     private var terminado = false
     // El modo de repetición (1.2.0 #6). `repeticion`: cómo se avanza por la fila, en constantes de Media3
-    internal var modo = ModoRepeticion.HASTA_EL_FINAL
+    override var modo = ModoRepeticion.HASTA_EL_FINAL
         private set
     // ∞: al acabarse la fila, seguir con canciones parecidas (0.30.0 #2)
-    internal var infinita = false
+    override var infinita = false
         private set
-    internal var alCambiarModo: (() -> Unit)? = null
+    internal val alCambiarModo = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
     private val origenDeLaFila: OrigenFila get() = lista.lastOrNull()?.item?.origenFila ?: OrigenFila.ALBUM
     private val repeticion: Int get() = repeticionDeLaFila(modo, origenDeLaFila, agotada = lista.lastOrNull()?.let { it === sinContinuacion } == true)
     // Continua, Bucle y ∞: la última de la fila para la que ya se pidió con qué seguir, y la última que se quedó sin nada
@@ -102,7 +102,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private val aleatorio: Boolean get() = mezcla.activa
     // Las siguientes que no se mueven (0.30.0 #1)
     private val candado = CandadoFila<Elemento>()
-    internal val bloqueadas: Int get() = candado.fijas(lista, indice)
+    override val bloqueadas: Int get() = candado.fijas(lista, indice)
     private var posicionMs = 0L
     // Último estado del pipeline del motor para la sesión propia (null = sin sesión). Lo usa
     // getState() para decidir BUFFERING (0.15.0 #1); se pone en alArrancar y en cada sondeo.
@@ -655,13 +655,13 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
 
     // ----- Modos de repetición (1.2.0 #6) -----
 
-    internal fun fijarModo(nuevo: ModoRepeticion) {
+    override fun fijarModo(nuevo: ModoRepeticion) {
         if (liberado || nuevo == modo) return
         modo = nuevo
         alCambiarComoSigue("MODO_REPETICION", "Repetición: ${nuevo.titulo}")
     }
 
-    internal fun fijarInfinita(si: Boolean) {
+    override fun fijarInfinita(si: Boolean) {
         if (liberado || si == infinita) return
         infinita = si
         alCambiarComoSigue("FILA_INFINITA", "Seguir con canciones parecidas: ${if (si) "sí" else "no"}")
@@ -673,15 +673,15 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, codigo, texto, OrigenDiag.USUARIO)
         invalidateState()
         alCambiarCola()
-        alCambiarModo?.invoke()
+        alCambiarModo.forEach { it() }
     }
 
     // Bloquea las siguientes, o las suelta
-    internal fun alternarCandado() {
+    override fun alternarCandado() {
         if (liberado) return
         if (bloqueadas > 0) candado.abrir() else candado.cerrar(lista, indice)
         DiagnosticoReproduccion.registrar("COLA", NivelDiag.INFO, "CANDADO", "Siguientes bloqueadas: $bloqueadas", OrigenDiag.USUARIO)
-        alCambiarModo?.invoke()
+        alCambiarModo.forEach { it() }
     }
 
     private fun olvidarContinuacion() {

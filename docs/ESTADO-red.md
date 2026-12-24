@@ -4,8 +4,8 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 
 | # | Bloque | Lógica | Interfaz |
 |---|---|---|---|
-| 1 | Encontrarse, emparejar y conectar | Lista, **sin probar en teléfonos** | Pantalla que ya había: conectada. Lo nuevo: falta |
-| 2 | Control remoto | — | — |
+| 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
+| 2 | Control remoto | Lista, **sin probar en teléfonos** | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | — | — |
 | 4 | Streaming y caché | — | — |
 | 5 | Envío de canciones y álbumes | — | — |
@@ -44,9 +44,18 @@ Todo está en `Telefonos.conexion` (`ConectarTelefonos.kt`): datos en `estado`, 
 - [ ] Opcional: `estado.emparejando` (esperando al otro) y `estado.esperaSegundos` (tras muchos códigos malos). Hoy el resultado sale
       en un aviso corto.
 
+### 2 · Control remoto
+
+No hay que conectar nada para usarlo: mientras se controla, el reproductor, la fila, el mini reproductor y la notificación son los del
+otro teléfono. Queda, si quieres:
+
+- [ ] **Volver a controlar (o a escuchar) sin código**, desde la lista de emparejados: `volverAControlar(telefono)` y
+      `volverAEscuchar(telefono)`. `estado.puedoControlar` y `estado.puedoEscuchar` dicen con cuáles se puede.
+- [ ] **Volumen del otro teléfono** en la pantalla: `deviceVolume` y `deviceInfo.maxVolume` del `MediaController`. Las teclas de volumen ya lo mueven.
+
 ## Cómo probar
 
-Los dos teléfonos en el mismo Wi-Fi común, con esta misma APK. Todavía no hay música compartida ni control: solo la conexión.
+Los dos teléfonos en el mismo Wi-Fi común (o uno en el AP del otro), con esta misma APK. Todavía no hay música compartida.
 
 ### 1 · Conexión
 
@@ -58,8 +67,22 @@ Los dos teléfonos en el mismo Wi-Fi común, con esta misma APK. Todavía no hay
 6. Cerrar la app en B y abrirla: vuelve sin código.
 7. Pantallas apagadas 10 minutos: al volver, siguen conectados.
 8. Apagar todo en los dos: desaparece la notificación.
-9. En «Control remoto», lo mismo. Va a decir «Controlando…», pero los botones siguen manejando el teléfono propio hasta el #2.
-10. Si hay una VPN, repetir el 3 con ella encendida.
+9. Si hay una VPN, repetir el 3 con ella encendida.
+
+### 2 · Control remoto
+
+A es el que suena; B, el control.
+
+1. En A: Conectar teléfonos › Control remoto › «Dejar que me controlen». En B: «Conectar» y el código.
+2. B muestra «Controlando A» y lo que tenga A en la fila. Lo que sonaba en B se pausa.
+3. Desde B: play, pausa, siguiente, anterior, mover la barra, y las teclas de volumen. Suena en A.
+4. Desde B: abrir «A continuación», arrastrar, quitar, tocar otra; mixta, repetición, candado e ∞. A debe quedar igual.
+5. Cambiar algo en A: B lo muestra.
+6. En B, tocar una canción de su biblioteca que A también tenga: suena en A. Una que A no tenga: avisa y no cambia nada.
+7. **A con la pantalla apagada y en pausa unos minutos**: play desde B. Es lo que Android 17 vigila más.
+8. Apagar el Wi-Fi de B menos de 8 s: sigue igual. Más: vuelve el reproductor de B, en pausa; al volver el Wi-Fi, controla otra vez.
+9. «Enviar a este teléfono» en B: sigue en B, en la misma posición, y A se pausa. Solo si B tiene esa canción.
+10. «Salir»: B vuelve a lo suyo.
 
 **Con el AP de uno de los dos** (sin router): encender el AP en A y conectar B a él. Después, lo mismo desde el paso 1, y también al
 revés: que comparta B y escuche A. Si no aparece en la lista, «Con un código» en B llama a A directamente.
@@ -73,7 +96,8 @@ Si algo falla, el aviso lo distingue: «No aparece» (no se llega al otro teléf
 - **Con alguien conectado**, la CPU y el Wi-Fi no se duermen. Falta medir la batería.
 - **Un teléfono ya emparejado que se soltó** aparece en la lista: al tocarlo la pantalla pide el código, pero entra con cualquiera,
   porque ya se conoce su llave. Para quitarle el paso está «Olvidar».
-- **AP de un teléfono**: Andrew lo probó el 23 dic 2026 y no conectó. Se agregó una búsqueda propia, además de la de Android; falta volver a
-  probarlo.
+- **Control: solo canciones que estén en los dos teléfonos**, hasta el #7. Se reconocen por título, artista y duración.
+- **Control: el ecualizador, la calidad y «Velocidad y tono»** de la pantalla son los del teléfono que se tiene en la mano, no los del que suena.
+- **Control: el historial** lo anota el que suena.
 - **Redes de invitados**, y algunas mesh, no dejan que dos aparatos se vean: ahí no conecta ni con la IP.
 - **El anuncio en la red** lleva el nombre del teléfono: lo ve quien esté en el mismo Wi-Fi, solo mientras está encendido.

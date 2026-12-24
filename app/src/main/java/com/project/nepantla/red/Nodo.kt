@@ -89,6 +89,9 @@ class Nodo(
     // Lo pone quien atiende las funciones (control, biblioteca, archivos). Solo le llegan pedidos con permiso
     @Volatile var alPedir: (id: String, permisos: Set<Permiso>, que: String, datos: JSONObject) -> JSONObject = { _, _, _, _ -> throw ErrorRemoto("DESCONOCIDO") }
 
+    // Los avisos de las funciones («control.estado»…), en el orden en que llegan. No esperar aquí una respuesta
+    @Volatile var alAvisar: (id: String, que: String, datos: JSONObject) -> Unit = { _, _, _ -> }
+
     init { agenda.scheduleWithFixedDelay({ runCatching(::revisar) }, PASO_MS, PASO_MS, TimeUnit.MILLISECONDS) }
 
     // ---------- Órdenes ----------
@@ -147,6 +150,12 @@ class Nodo(
 
     fun pedir(id: String, que: String, d: JSONObject = JSONObject(), esperaMs: Long = 10_000): JSONObject =
         (synchronized(this) { conectados[id]?.conexion } ?: throw ErrorDeProtocolo("No está conectado")).pedir(que, d, esperaMs)
+
+    // Si no está conectado, se pierde: al volver se manda todo otra vez
+    fun avisar(id: String, que: String, d: JSONObject) { synchronized(this) { conectados[id]?.conexion }?.avisar(que, d) }
+
+    // Tras un error que dejó a los dos distintos: se corta, y la reconexión empieza de cero
+    fun cortar(id: String) { synchronized(this) { conectados[id]?.conexion }?.cerrar() }
 
     // ---------- Poner todo como dicen los datos ----------
 
@@ -538,6 +547,8 @@ class Nodo(
             when (que) {
                 "estado" -> recibirEstado(c, datos)
                 "olvidar" -> { ajustar { this@Nodo.datos = this@Nodo.datos.sin(c.idRemoto) }; c.cerrar() }
+                // Los de las funciones llevan un punto: «control.estado»
+                else -> if ('.' in que) this@Nodo.alAvisar(c.idRemoto, que, datos)
             }
         }
 

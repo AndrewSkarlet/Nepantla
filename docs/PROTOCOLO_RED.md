@@ -4,7 +4,7 @@ Cómo se hablan dos Nepantla en la misma red local. No depende de Android: con e
 En la app está en `app/src/main/java/com/project/nepantla/red/`; solo `PiezasAndroid.kt`, `ConexionRed.kt` y
 `ServicioRed.kt` usan Android.
 
-Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar**.
+Cada bloque agrega aquí lo suyo. Hoy: **#1, encontrarse, emparejar y conectar** (1 a 5) y **#2, control remoto** (6).
 
 ## 1. Quién es cada uno
 
@@ -112,3 +112,36 @@ Un permiso se comprueba en cada pedido, con lo que hay en ese momento: apagar un
 
 **Volver a conectar.** Llama quien usa algo del otro, a donde lo ve mDNS y a las últimas direcciones conocidas. Si no contesta,
 espera el doble cada vez, hasta 5 minutos; al aparecer en mDNS o al cambiar de red, llama ya.
+
+## 6. Control remoto
+
+El **anfitrión** suena; el **control** manda. Todo pide el permiso `control`. La verdad es la del anfitrión: el control muestra lo que él cuenta.
+
+**Ficha**: una canción contada con palabras, porque los ids de un aparato no valen en otro. `{"id":"123","ti":título,"ar":artista,"al":álbum,
+"aa":artista del álbum,"du":ms,"pi":pista,"di":disco}`. `id` es siempre el **del anfitrión**, y falta si no se sabe. Textos de hasta 200 letras.
+
+El anfitrión busca cada ficha por su `id`; si no trae, por título y artista (sin mayúsculas ni espacios de más) con hasta 3 s de diferencia de
+duración. Entre varias, la del mismo álbum y, después, la de duración más parecida.
+
+**Pedidos del control**
+
+| `q` | `d` | Respuesta |
+|---|---|---|
+| `control.seguir` | `{}` | `{}`. Antes llegan la fila y el estado. Se repite tras cada corte |
+| `control.lote` | `{"lote":n,"canciones":[ficha…]}`, hasta 200 | `{}`. Se juntan las del mismo `n`, hasta 20 000 |
+| `control.orden` | `{"hacer":…}` (abajo) | `{"faltan":n}`: canciones que el anfitrión no tiene. Antes llegan la fila y el estado nuevos |
+| `control.portada` | `{"id":…}` | `{"imagen":…}`, en base64, hasta 600 KB; o `NO_HAY` |
+
+**Órdenes**: `tocar`, `pausar`, `parar` (vacía la fila), `siguiente`, `anterior`, `ir` {i, ms, v}, `poner` {lote, i, ms}, `agregar` {lote, en, v},
+`mover` {desde, hasta, a, v}, `quitar` {desde, hasta, v}, `modo` {modo}, `mixta`, `infinita` y `candado` {si}, `volumen` {nivel}.
+
+- `hasta` no se incluye. `v` es la versión de la fila que vio el control: si ya es otra, `CAMBIO`, y no se hace nada.
+- `modo`: `hasta_el_final`, `una_y_parar`, `repetir_lista`, `continua`, `repetir_cancion`, `bucle`.
+- `NO_ESTA`: la canción que se pidió tocar no está en el anfitrión. Lo que sonaba sigue igual.
+
+**Avisos del anfitrión**
+
+- `control.fila`: `{"v":versión,"desde":n,"total":n,"canciones":[ficha…]}`, en partes de hasta 200 y en orden. Solo cuando cambia la fila.
+- `control.estado`: `{"v","i":índice,"ms":posición,"du":duración,"sonando","carga":"nada|cargando|listo|fin","modo","mixta","bloqueadas","infinita",
+  "velocidad","volumen","volumen_max"}`. Al cambiar algo y cada 5 s. Uno con otra `v` que la fila recibida no se usa. Con 15 s sin ninguno útil, el
+  control vuelve a pedir `control.seguir`.

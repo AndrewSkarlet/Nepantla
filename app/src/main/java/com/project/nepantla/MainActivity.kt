@@ -106,17 +106,17 @@ class MainActivity : ComponentActivity() {
         reproducirEnDesde = { lista, i, ms, playlist -> reproducir(lista, i, playlist, ms) },
         // Media3 no conoce los seis: se le dice al reproductor, que vive en este mismo proceso
         cambiarRepeticion = { modo ->
-            ReproductorNepantla.activo?.get()?.fijarModo(modo)
+            ReproductorEnUso.actual?.fijarModo(modo)
             estado.repeticion = modo
         },
         alternarCandado = {
-            ReproductorNepantla.activo?.get()?.let {
+            ReproductorEnUso.actual?.let {
                 it.alternarCandado()
                 estado.bloqueadas = it.bloqueadas
             }
         },
         alternarInfinita = {
-            ReproductorNepantla.activo?.get()?.let {
+            ReproductorEnUso.actual?.let {
                 it.fijarInfinita(!it.infinita)
                 estado.infinita = it.infinita
             }
@@ -244,9 +244,9 @@ class MainActivity : ComponentActivity() {
         val ids = (0 until player.mediaItemCount).mapNotNull { player.getMediaItemAt(it).mediaId.toLongOrNull() }
         if (ids != estado.cola) estado.cola = ids
         estado.indiceCola = player.currentMediaItemIndex
-        estado.repeticion = ReproductorNepantla.activo?.get()?.modo ?: ModoRepeticion.deMedia3(player.repeatMode, estado.repeticion)
-        estado.bloqueadas = ReproductorNepantla.activo?.get()?.bloqueadas ?: 0
-        estado.infinita = ReproductorNepantla.activo?.get()?.infinita ?: false
+        estado.repeticion = ReproductorEnUso.actual?.modo ?: ModoRepeticion.deMedia3(player.repeatMode, estado.repeticion)
+        estado.bloqueadas = ReproductorEnUso.actual?.bloqueadas ?: 0
+        estado.infinita = ReproductorEnUso.actual?.infinita ?: false
         val duracion = player.duration
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)

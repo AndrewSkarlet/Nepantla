@@ -229,6 +229,8 @@ object Caratulas {
         // Archivos fuera de MediaStore (APE, WavPack, DSD…): la portada la lee Core; si el
         // archivo no trae, la de su carpeta (bloque 7, punto 8)
         if (UrisCanciones.esPropia(id)) {
+            // Una canción que solo está en el teléfono que se controla
+            com.project.nepantla.red.PortadasRemotas.leer(id)?.let { return bitmapDeBytes(it, tamano)?.asImageBitmap() }
             val uri = UrisCanciones.de(id)
             return (portadaDeCore(context, uri, tamano) ?: portadaDeCarpeta(context, id, uri, tamano))?.asImageBitmap()
         }

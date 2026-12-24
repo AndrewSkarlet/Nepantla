@@ -38,6 +38,9 @@ data class EstadoTelefonos(
     val encendida: Boolean = true,                 // el interruptor de todo
     val emparejados: List<Telefono> = emptyList(), // para «Olvidar»; su `id` no es el de `cercanos`
     val conectados: Set<String> = emptySet(),      // ids de los emparejados que están ahora
+    // De los emparejados, a cuáles se puede volver sin código (volverAEscuchar, volverAControlar)
+    val puedoEscuchar: Set<String> = emptySet(),
+    val puedoControlar: Set<String> = emptySet(),
     val soloCompartir: Boolean = false,            // paso mis canciones y no veo las del otro
     val direccion: String? = null,                 // la de este teléfono, para escribirla en el otro si no aparece
     val qrParaCompartir: String? = null,           // el texto del QR (se dibuja con CuadrosQr.de)
@@ -72,6 +75,9 @@ interface ConexionTelefonos {
     fun escucharEn(direccion: String, codigo: String): Boolean = false
     fun controlarEn(direccion: String, codigo: String): Boolean = false
     fun olvidar(telefono: Telefono) = Unit
+    // `telefono`: uno de `emparejados`
+    fun volverAEscuchar(telefono: Telefono) = Unit
+    fun volverAControlar(telefono: Telefono) = Unit
     // Lo que se leyó de un QR; queda en enlacePendiente hasta que se acepte. false = no es de Nepantla
     fun recibirEnlace(texto: String): Boolean = false
     fun responderEnlace(aceptar: Boolean) = Unit

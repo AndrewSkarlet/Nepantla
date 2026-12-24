@@ -53,9 +53,20 @@ class ConexionRedTest {
     }
 
     @Test
+    fun las_canciones_del_otro_se_ven_en_la_fila_pero_no_en_las_listas() {
+        val mia = com.project.nepantla.cancion(1, "a", "x", "y"); val suya = com.project.nepantla.cancion(-7, "b", "x", "z")
+        val d = com.project.nepantla.DatosBiblioteca.desde(listOf(mia), emptyList())
+        val con = d.conAjenas(mapOf(-7L to suya))
+        assertEquals(suya, con.porId[-7L])
+        assertEquals(listOf(listOf(mia), 1, setOf(1L)), listOf(con.canciones, con.albumes.size, con.porIdPropias.keys))
+        assertEquals("al dejar de controlar, se van", setOf(1L), con.conAjenas(emptyMap()).porId.keys)
+        assertTrue(d.conAjenas(emptyMap()) === d)
+    }
+
+    @Test
     fun el_nucleo_no_usa_android() {
         // Para que una versión de PC pueda usarlo tal cual
-        val deAndroid = setOf("PiezasAndroid.kt", "ConexionRed.kt", "ServicioRed.kt")
+        val deAndroid = setOf("PiezasAndroid.kt", "ConexionRed.kt", "ServicioRed.kt", "TocadorAndroid.kt", "ReproductorRemoto.kt", "ControlRemoto.kt")
         for (f in File("src/main/java/com/project/nepantla/red").listFiles()!!.filter { it.name !in deAndroid })
             assertTrue(f.name, f.readLines().none { it.startsWith("import android") || it.startsWith("import com.project") })
     }

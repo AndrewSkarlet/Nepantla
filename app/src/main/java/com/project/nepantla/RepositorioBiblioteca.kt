@@ -52,8 +52,14 @@ class DatosBiblioteca private constructor(
     val artistasParaBusqueda: List<Pair<String, List<Cancion>>>,
     val porId: Map<Long, Cancion>,
     val audiolibros: List<Cancion>,
-    val cue: List<DiscoDeCue>                         // Los discos en un solo archivo con su hoja .cue
+    val cue: List<DiscoDeCue>,                        // Los discos en un solo archivo con su hoja .cue
+    val porIdPropias: Map<Long, Cancion> = porId      // `porId` sin las de la fila de otro teléfono
 ) {
+    // Con las que suenan en el teléfono que se controla y no están en este: se ven en la fila, no en las listas
+    fun conAjenas(ajenas: Map<Long, Cancion>): DatosBiblioteca =
+        if (porId.size == porIdPropias.size && ajenas.isEmpty()) this
+        else DatosBiblioteca(canciones, unicas, albumes, artistas, artistasParaBusqueda, porIdPropias + ajenas, audiolibros, cue, porIdPropias)
+
     companion object {
         val VACIOS = DatosBiblioteca(emptyList(), emptyList(), emptyList(), BibliotecaArtistas.VACIA, emptyList(), emptyMap(), emptyList(), emptyList())
 
@@ -129,6 +135,13 @@ class RepositorioBiblioteca(
     private val candado = Any()
     private var trabajo: Job? = null   // Lectura en curso (null = ninguna)
     private var otraVuelta: AlcanceLectura? = null // Se pidió actualizar durante la lectura en curso
+    @Volatile private var ajenas: Map<Long, Cancion> = emptyMap()
+
+    fun fijarAjenas(nuevas: Map<Long, Cancion>) {
+        if (nuevas == ajenas) return
+        ajenas = nuevas
+        _estado.update { it.copy(datos = it.datos.conAjenas(ajenas)) }
+    }
 
     // Primera carga: no hace nada si ya hay datos. Si ya se está leyendo, se une a esa
     // lectura (no lanza otra). Devuelve el trabajo que trae los datos, o null.
@@ -205,7 +218,7 @@ class RepositorioBiblioteca(
         when (lectura) {
             is LecturaBiblioteca.Correcta -> {
                 val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(lectura.canciones, lectura.audiolibros, lectura.cue) }
-                _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = false, problema = null, version = it.version + 1) }
+                _estado.update { EstadoBiblioteca(datos.conAjenas(ajenas), cargada = true, cargando = false, problema = null, version = it.version + 1) }
                 registrar("Lectura #$numero: ${datos.canciones.size} canciones, ${datos.albumes.size} álbumes, " +
                     "${datos.artistas.artistas.size} artistas, ${datos.audiolibros.size} audiolibros · " +
                     "$alcance ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
@@ -237,7 +250,7 @@ class RepositorioBiblioteca(
         } as? LecturaBiblioteca.Correcta ?: return
         val t1 = System.nanoTime()
         val datos = withContext(despachadorCalculo) { DatosBiblioteca.desde(g.canciones, g.audiolibros, g.cue) }
-        _estado.update { EstadoBiblioteca(datos, cargada = true, cargando = true, problema = null, version = it.version + 1) }
+        _estado.update { EstadoBiblioteca(datos.conAjenas(ajenas), cargada = true, cargando = true, problema = null, version = it.version + 1) }
         registrar("De la base: ${datos.canciones.size} canciones en ${(t1 - t0) / 1_000_000} ms · cálculo ${(System.nanoTime() - t1) / 1_000_000} ms")
     }
 
