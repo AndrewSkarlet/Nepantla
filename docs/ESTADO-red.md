@@ -7,10 +7,10 @@ Rama `red/biblioteca-compartida`. El protocolo está en `PROTOCOLO_RED.md`.
 | 1 | Encontrarse, emparejar y conectar | Lista. **Probada por Andrew** en AP y en Wi-Fi con los teléfonos en bandas distintas (23 dic 2026) | Pantalla que ya había: conectada. Lo nuevo: falta |
 | 2 | Control remoto | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: el reproductor de siempre maneja al otro |
 | 3 | Biblioteca compartida | Lista. **Probada por Andrew** (23 dic 2026) | Conectada: se mezcla en las listas, con su etiqueta y el filtro de origen |
-| 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos y paso entre pistas | Conectada: suenan como las demás. La caché: falta |
+| 4 | Streaming y caché | Lista. **Probada por adb** en el LG G8 (Android 14) con canciones del Motorola Edge 60 Fusion (Android 17), 23 dic 2026: FLAC 24/96, DSD de 228 MB, saltos, paso entre pistas y 40 s sin Wi-Fi a media canción sin que se note | Conectada: suenan como las demás. La caché: falta |
 | 5 | Envío de canciones y álbumes | Lista. **Probada por adb** entre el LG y el Motorola (23 dic 2026): álbum con letras y portada, los dos sentidos, corte de Wi-Fi y cancelar | **Falta**: no hay botón de enviar |
-| 6 | Repetidas | Lista, **sin probar en teléfonos** | Conectada: salen una vez y suena la de aquí. «Disponible en…» y el ajuste: faltan |
-| 7 | Temporales en modo control | Lista, **sin probar en teléfonos** | Conectada: suenan. «Conservar»: falta |
+| 6 | Repetidas | Lista. **Probada por adb** en los dos (24 dic 2026): 234 repetidas entre 484 y 3461 canciones; «Preferir la mejor» con un DSD, y al cortar el Wi-Fi sigue la de aquí. Sin probar: por Bluetooth, que pide tres teléfonos | Conectada: salen una vez y suena la de aquí. «Disponible en…» y el ajuste: faltan |
+| 7 | Temporales en modo control | Lista. **Probada por adb** (24 dic 2026): el Motorola controla al LG sin compartir la biblioteca; suena, se conserva con su letra y se borra al terminar | Conectada: suenan. «Conservar»: falta |
 
 ## Decisiones de Andrew (23 dic 2026)
 
