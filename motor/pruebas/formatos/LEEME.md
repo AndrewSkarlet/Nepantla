@@ -9,7 +9,8 @@
 - DSD (DSF/DFF): se generan en las pruebas con un modulador sigma-delta.
 - `cinco1.flac`, `cinco1.ogg`: 5.1 con un tono por canal (FL 200 Hz, FR 300, FC 400, LFE 50,
   envolventes 600 / 700; seno de ffmpeg a 1/8), para el downmix ITU.
-- `../tono_ac3.mka`: AC-3 (códec que Core no decodifica) para la prueba de error.
+- `../tono_truehd.mka` (0.29.0): 1 s de 440 Hz en Dolby TrueHD con ffmpeg (`-strict -2 -c:a truehd`), un códec que Core no decodifica,
+  para la prueba de error. `../tono_ac3.mka`: AC-3, que era el de esa prueba y ahora suena.
 - `ape_extra.ape` (Extra High, c4000) y `ape_insane.ape` (Insane, c5000) con sus referencias
   `*_ref.wav`: del mismo repositorio de `ape-decoder`.
 - `aac_lc.m4a`, `aac_lc.aac` (ADTS) y `aac_lc_22050.aac`: AAC-LC hecho con ffmpeg desde `fuente16.wav`
@@ -53,3 +54,18 @@
 - `fragmentado_con_retardo.m4a` (0.24.0): `aac_lc.m4a` por fragmentos sin recodificar, con el retardo del codificador en su
   lista de edición (`ffmpeg -i ENTRADA -c copy -movflags frag_keyframe+delay_moov -frag_duration 500000 SALIDA`).
   `fragmentado.m4a` no lo declara.
+- `dts.dts`, `speex.spx` (0.29.0): 0,2 y 0,3 s de `fuente16.wav` con ffmpeg (`-strict -2 -c:a dca -b:a 768k`, y `-ac 1 -ar 16000 -c:a libspeex`).
+  El DTS se prueba también con los bytes al revés, dentro de un WAV y con cosas delante: eso lo arma la prueba.
+- `cinco1.dts` (0.29.0): 2 s de los mismos tonos que `cinco1.ac3`, en 5.1, con ffmpeg (`-strict -2 -c:a dca -b:a 768k`). `cinco1.mka`: lo mismo en un
+  Matroska, sin recodificar.
+- `tono.ac3` (0.29.0): `../tono_ac3.mka` sin el contenedor (`ffmpeg -i ENTRADA -c copy SALIDA`). `cinco1.ac3`, `cinco1.eac3`: 2 y 1 s de 5.1 a 48 kHz,
+  con un tono distinto en cada canal (300, 500, 700, 50, 1100 y 1500 Hz) con ffmpeg (`aevalsrc`, `-c:a ac3 -b:a 192k` y `-c:a eac3 -b:a 128k`).
+  `cinco1.mp4`: el E-AC-3 en un MP4, sin recodificar.
+  `estereo48.ac3` (0.31.0): `tests/ac3/stereo_192.ac3` de Nepantla Codecs, ruido y un tono de 440 Hz en estéreo a 48 kHz.
+- `musepack.mpc` (0.29.0): 0,6 s de dos tonos y ruido hechos con ffmpeg y `mpcenc` 1.30.1 (calidad `standard`). Es
+  `tests/musepack/standard_44100.mpc` de Nepantla Codecs.
+- `speex_estereo.spx` (0.29.0): `tests/speex/stereo_6.spx` de Nepantla Codecs, tonos y ruido hechos con ffmpeg.
+- `amr.amr`, `amr_wb.awb` (0.29.0): `narrow.amr` y `wide.awb` de `tests/amr` de Nepantla Codecs: 8 s de tonos con pausas, cambiando de
+  velocidad cada 7 tramas, hechos con ffmpeg y codificados con opencore-amr y vo-amrwbenc.
+- `etiquetas.mka` (0.29.0): 12 s de un tono de 440 Hz con las etiquetas de `../metadatos/meta.flac` y `portada.jpg` adjunta, con ffmpeg
+  (`-f lavfi -i "sine=f=440:r=44100:d=12" -i meta.flac -map 0:a -map_metadata 1 -ac 1 -c:a flac -attach portada.jpg`).

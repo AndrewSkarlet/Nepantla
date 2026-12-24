@@ -13,6 +13,12 @@ pub mod decodificador;
 pub mod dsd;
 pub mod ecualizador;
 pub mod propios;
+pub mod sacd;
+pub mod codecs;
+pub mod contenedores;
+pub mod aac_sistema;
+#[cfg(target_os = "android")]
+pub mod aac_android;
 pub mod etiquetas;
 // Archivos WAV de prueba: solo para las pruebas del motor
 #[cfg(test)]
@@ -30,6 +36,8 @@ pub mod virtuales;
 mod pruebas_cadena;
 #[cfg(test)]
 mod pruebas_formatos;
+#[cfg(test)]
+mod pruebas_codecs;
 #[cfg(test)]
 pub mod memoria_pruebas;
 

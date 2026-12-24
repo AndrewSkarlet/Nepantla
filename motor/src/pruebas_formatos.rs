@@ -60,7 +60,7 @@ fn igual_a_referencia(nombre: &str, referencia: &str) {
 }
 
 /// Frecuencia dominante de un canal (cruces por cero) y su RMS
-fn tono(m: &[f64], canales: usize, canal: usize, frecuencia: u32) -> (f64, f64) {
+pub(crate) fn tono(m: &[f64], canales: usize, canal: usize, frecuencia: u32) -> (f64, f64) {
     let v: Vec<f64> = m.chunks_exact(canales).map(|f| f[canal]).collect();
     // Sin el primer y último 10 %: arranque del códec y relleno
     let v = &v[v.len() / 10..v.len() * 9 / 10];
@@ -227,7 +227,7 @@ fn ape_y_wavpack_buscan_exacto() {
 
 // ---------- DSD (bloque 5a, paso 3) ----------
 
-fn abrir_bytes(bytes: Vec<u8>, extension: &str) -> Abierto {
+pub(crate) fn abrir_bytes(bytes: Vec<u8>, extension: &str) -> Abierto {
     decodificador::abrir(lector(bytes), extension).unwrap_or_else(|e| panic!("{extension}: {} {}", e.codigo, e.mensaje))
 }
 
@@ -707,6 +707,16 @@ fn portada_sola_igual_que_la_de_leer() {
     casos.push(("dff con ID3".into(), "dff".into(), dff));
     casos.push(("wav con id3".into(), "wav".into(), wav_con_id3(&bytes_de("fuente16.wav"), &id3)));
     casos.push(("mp3 VBR sin Xing con APIC".into(), "mp3".into(), mp3_vbr_sin_xing_con_id3(&id3, 3)));
+    // Con otra ID3 delante, y cortados: la portada va al principio
+    let delante = [&b"ID3\x04\0\0\0\0\0\x0a"[..], &[0; 10]].concat();
+    for (nombre, carpeta) in [("portada.m4a", "metadatos"), ("meta.ogg", "metadatos"), ("meta.opus", "metadatos"), ("meta.flac", "metadatos")] {
+        let ext = nombre.rsplit('.').next().unwrap();
+        let bytes = std::fs::read(format!("{}/pruebas/{carpeta}/{nombre}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        casos.push((format!("{nombre} con ID3 delante"), ext.into(), [&delante[..], &bytes].concat()));
+        for parte in [9, 7, 5] {
+            casos.push((format!("{nombre} cortado a {parte}/10"), ext.into(), bytes[..bytes.len() * parte / 10].to_vec()));
+        }
+    }
     let mut con_portada = Vec::new();
     for (nombre, ext, bytes) in casos {
         let antes = crate::metadatos::leer(lector(bytes.clone()), &ext).imagen;
@@ -716,8 +726,9 @@ fn portada_sola_igual_que_la_de_leer() {
             con_portada.push(nombre);
         }
     }
-    // Con portada: FLAC, WavPack, APE, Ogg, Opus, M4A y los cuatro armados aquí
-    for n in ["meta.flac", "meta.wv", "meta.ape", "meta.ogg", "meta.opus", "portada.m4a", "dsf con ID3", "dff con ID3", "wav con id3", "mp3 VBR sin Xing con APIC"] {
+    // Con portada: FLAC, WavPack, APE, Ogg, Opus, M4A y los armados aquí
+    for n in ["meta.flac", "meta.wv", "meta.ape", "meta.ogg", "meta.opus", "portada.m4a", "dsf con ID3", "dff con ID3", "wav con id3", "mp3 VBR sin Xing con APIC",
+        "portada.m4a con ID3 delante", "meta.opus con ID3 delante", "meta.flac cortado a 5/10"] {
         assert!(con_portada.iter().any(|c| c == n), "{n} debería tener portada: {con_portada:?}");
     }
 }
@@ -1043,14 +1054,14 @@ fn dsd_modulador_estable_a_nivel_alto() {
 // ---------- 0.21.0: búsquedas que fallan, etiquetas al final, daños y contenedores sin índice ----------
 
 /// Lo que salió de una pista: muestras después de la última búsqueda, cómo terminó y sus avisos
-struct Corrida {
-    salida: Vec<f64>,
-    canales: usize,
-    ms: Option<u64>,
-    fin: decodificador::FinDecodificacion,
-    avisos: Vec<(&'static str, String)>,
-    posicion: u64,
-    danados: u64,
+pub(crate) struct Corrida {
+    pub(crate) salida: Vec<f64>,
+    pub(crate) canales: usize,
+    pub(crate) ms: Option<u64>,
+    pub(crate) fin: decodificador::FinDecodificacion,
+    pub(crate) avisos: Vec<(&'static str, String)>,
+    pub(crate) posicion: u64,
+    pub(crate) danados: u64,
 }
 
 impl Corrida {
@@ -1063,7 +1074,7 @@ impl Corrida {
 }
 
 /// Decodifica con la búsqueda pedida (SIN_BUSQUEDA = ninguna), como la sesión
-fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
+pub(crate) fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
     let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(buscar));
     let (mut salida, mut canales, mut ms_busqueda, mut avisos) = (Vec::new(), 0, None, Vec::new());
     // Si el archivo se acaba antes de atender la búsqueda (uno muy corto), queda pendiente y se vuelve a
@@ -1084,7 +1095,7 @@ fn correr(a: &mut Abierto, buscar: u64) -> Corrida {
     Corrida { salida, canales, ms: ms_busqueda, fin, avisos, posicion: a.posicion, danados: m.paquetes_danados.load(std::sync::atomic::Ordering::Relaxed) }
 }
 
-fn bytes_de(nombre: &str) -> Vec<u8> {
+pub(crate) fn bytes_de(nombre: &str) -> Vec<u8> {
     std::fs::read(ruta(nombre)).unwrap_or_else(|e| panic!("falta {nombre}: {e}"))
 }
 
@@ -1167,7 +1178,7 @@ fn id3v1(titulo: &str) -> Vec<u8> {
 }
 
 /// APEv2 con un título; `cabecera`: con la cabecera opcional de 32 bytes
-fn apev2_con_titulo(titulo: &str, cabecera: bool) -> Vec<u8> {
+pub(crate) fn apev2_con_titulo(titulo: &str, cabecera: bool) -> Vec<u8> {
     let mut item = (titulo.len() as u32).to_le_bytes().to_vec();
     item.extend_from_slice(&[0; 4]);
     item.extend_from_slice(b"Title\0");
@@ -1417,7 +1428,7 @@ fn matroska_con_duracion_cortado_o_sin_encontrar_el_punto() {
 }
 
 /// Buscar en un Matroska con índice cae en su sitio, en toda la pista, con archivos de ffmpeg y de
-/// mkvmerge (parche de Matroska del fork de Symphonia). Antes unas búsquedas caían hasta 0,5 s tarde
+/// mkvmerge (fallo de Symphonia: Matroska lo lee Nepantla Codecs). Antes unas búsquedas caían hasta 0,5 s tarde
 /// y otras fallaban; con mkvmerge, casi todas
 #[test]
 fn matroska_con_indice_busca_en_su_sitio() {
@@ -1434,8 +1445,8 @@ fn matroska_con_indice_busca_en_su_sitio() {
     }
 }
 
-/// Buscar en un WAV ADPCM (IMA y MS) da lo mismo que decodificar entero desde ahí (parche de WAV del
-/// fork de Symphonia). Antes la lectura saltaba más allá del final: no había más audio
+/// Buscar en un WAV ADPCM (IMA y MS) da lo mismo que decodificar entero desde ahí (fallo
+/// de Symphonia). Antes la lectura saltaba más allá del final: no había más audio
 #[test]
 fn wav_adpcm_busca_en_su_sitio() {
     use decodificador::FinDecodificacion::FinNormal;
@@ -1450,8 +1461,8 @@ fn wav_adpcm_busca_en_su_sitio() {
     }
 }
 
-/// Un MP3 VBR sin Xing entrega todo su audio y termina normal, empiece fuerte o en silencio (parche de
-/// MP3 del fork de Symphonia): su duración es una estimación. Se muestra, pero no recorta la pista ni
+/// Un MP3 VBR sin Xing entrega todo su audio y termina normal, empiece fuerte o en silencio (fallo de
+/// Symphonia): su duración es una estimación. Se muestra, pero no recorta la pista ni
 /// la da por incompleta. Antes se perdía el final, o salía como archivo cortado
 #[test]
 fn mp3_vbr_sin_xing_suena_entero() {
@@ -1471,7 +1482,7 @@ fn mp3_vbr_sin_xing_suena_entero() {
 }
 
 /// Con varios paquetes por bloque (AAC, Opus y Vorbis de mkvmerge), buscar, también al inicio, no repite
-/// audio que esperaba en la cola de Symphonia (parche 5 del fork)
+/// audio que esperaba en la cola de Symphonia (ya no se usa para esto)
 #[test]
 fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
     // Lo que se puede adelantar o atrasar, en frames: el redondeo del contenedor (AAC y Vorbis)
@@ -1486,7 +1497,7 @@ fn matroska_con_varios_paquetes_por_bloque_no_repite_al_buscar() {
     }
 }
 
-/// Buscar en un Matroska cae en el bloque que contiene lo pedido, no en el siguiente (parche 6 del fork):
+/// Buscar en un Matroska cae en el bloque que contiene lo pedido, no en el siguiente (fallo de Symphonia):
 /// volver al inicio de un Opus de mkvmerge no pierde sus primeros 160 ms, y el último bloque se encuentra
 #[test]
 fn matroska_busca_en_el_bloque_que_contiene_lo_pedido() {
@@ -1976,4 +1987,136 @@ fn wavpack_danado_avisa_y_sigue() {
     assert_eq!(frames, 44_100, "sigue sonando hasta el final");
     assert!(!avisos.is_empty() && contados >= 1, "{avisos:?}, {contados}");
     assert!(avisos[0].starts_with("Bloque dañado cerca de"), "{avisos:?}");
+}
+
+// ---------- 0.29.0: WavPack DSD ----------
+
+/// Los bytes de audio de un DFF de las pruebas: lo que va dentro de un WavPack DSD
+fn bytes_de_dff(dff: &[u8]) -> &[u8] {
+    let (cab, _) = crate::dsd::cabecera_dff(&mut std::io::Cursor::new(dff.to_vec())).unwrap_or_else(|e| panic!("{}", e.mensaje));
+    &dff[cab.datos as usize..][..(cab.bits_canal / 8) as usize * cab.canales]
+}
+
+/// WavPack guarda el DSD sin pérdida: suena igual que el DFF original, muestra por muestra, con cualquiera de
+/// sus dos compresiones, con los ajustes de DSD y también al buscar
+#[test]
+fn wavpack_dsd_suena_igual_que_el_original() {
+    for (f, segundos) in [(2_822_400u32, 0.4), (5_644_800, 0.2), (3_072_000, 0.2)] {
+        let dff = crate::dsd::pruebas::dff(f, &crate::dsd::pruebas::senal(f, segundos, [1_000.0, 2_000.0], 0.4));
+        let (esperado, _) = decodificar(&mut abrir_bytes(dff.clone(), "dff"));
+        for alto in [false, true] {
+            let wv = crate::propios::pruebas::wavpack_dsd(f, 2, bytes_de_dff(&dff), alto);
+            assert!(wv.len() < bytes_de_dff(&dff).len(), "{f} alto={alto}: comprime");
+            let mut a = abrir_bytes(wv.clone(), "wv");
+            assert_eq!((a.info.codec.as_deref(), a.info.bits, a.info.contenedor.as_deref()), (Some("DSD"), Some(1), Some("WV")));
+            assert_eq!(a.info.frecuencia, Some(crate::dsd::salida_de(f).unwrap().0));
+            assert!(a.info.decodificador.starts_with("libwavpack 5.6.0 + DSD"), "{}", a.info.decodificador);
+            assert_eq!(a.diagnostico_apertura.as_ref().unwrap()["tasa"], crate::dsd::nombre_dsd(f));
+            let (x, c) = decodificar(&mut a);
+            assert_eq!((c, x.len()), (2, esperado.len()), "{f} alto={alto}");
+            assert!(x == esperado, "{f} alto={alto}: distinto del DFF");
+            assert_eq!(danos_de(wv.clone(), "wv", None), ((esperado.len() / 2) as u64, vec![], 0), "sano: sin avisos");
+            for ms in [150, 20, 0] {
+                let mut a = abrir_bytes(wv.clone(), "wv");
+                let r = correr(&mut a, ms);
+                let desde = (ms * a.info.frecuencia.unwrap() as u64 / 1000) as usize * 2;
+                assert!(r.salida == esperado[desde..], "{f} alto={alto} a {ms} ms");
+            }
+        }
+        // Los ajustes de la conversión también valen
+        let o = crate::dsd::OpcionesDsd { ligero: true, en_f32: true };
+        let wv = crate::propios::pruebas::wavpack_dsd(f, 2, bytes_de_dff(&dff), false);
+        let con = |b: Vec<u8>, e: &str| decodificar(&mut decodificador::abrir_con(lector(b), e, o).unwrap_or_else(|x| panic!("{}", x.mensaje))).0;
+        assert!(con(wv, "wv") == con(dff, "dff"), "{f}: DSD ligero en f32");
+    }
+}
+
+#[test]
+fn wavpack_dsd_mono_y_5_1() {
+    let f = 2_822_400;
+    let bits = crate::dsd::pruebas::senal(f, 0.1, [1_000.0, 2_000.0], 0.4);
+    for canales in [1usize, 6] {
+        let dff = crate::dsd::pruebas::dff(f, &(0..canales).map(|c| bits[c % 2].clone()).collect::<Vec<_>>());
+        let mut a = abrir_bytes(crate::propios::pruebas::wavpack_dsd(f, canales, bytes_de_dff(&dff), true), "wv");
+        assert_eq!(a.info.posiciones_canales.as_deref().map(|p| p.split(' ').count()), Some(canales));
+        assert!(decodificar(&mut a).0 == decodificar(&mut abrir_bytes(dff, "dff")).0, "{canales} canales");
+    }
+}
+
+/// Dañado sigue hasta el final y avisa; cortado suena hasta donde llega y lo dice. Con sus metadatos, y con
+/// los extremos para un gapless entre pistas DSD
+#[test]
+fn wavpack_dsd_danado_cortado_y_metadatos() {
+    let f = 2_822_400;
+    let dff = crate::dsd::pruebas::dff(f, &crate::dsd::pruebas::senal(f, 2.0, [1_000.0, 2_000.0], 0.4));
+    let bueno = crate::propios::pruebas::wavpack_dsd(f, 2, bytes_de_dff(&dff), false);
+    let mut malo = bueno.clone();
+    let k = malo.len() * 6 / 10;
+    malo[k..k + 40].iter_mut().for_each(|b| *b ^= 0x5a);
+    let (frames, avisos, contados) = danos_de(malo, "wv", None);
+    assert_eq!(frames, 705_600, "sigue sonando hasta el final");
+    assert!(!avisos.is_empty() && contados >= 1, "{avisos:?}, {contados}");
+
+    let (frames, fin) = frames_y_fin(bueno[..bueno.len() / 2].to_vec(), "wv");
+    assert!(matches!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { esperados: 705_600, .. }), "{fin:?}");
+    assert!((176_400..=360_000).contains(&frames), "la mitad del archivo: {frames} frames");
+
+    let m = crate::metadatos::leer(lector(bueno.clone()), "wv");
+    assert_eq!((m.codec.as_deref(), m.frecuencia, m.canales, m.bits, m.duracion_ms), (Some("DSD"), Some(352_800), Some(2), Some(1), Some(2_000)));
+    let (mut p, _) = crate::propios::abrir(crate::propios::Tipo::WavPack, lector(bueno)).unwrap_or_else(|e| panic!("{}", e.mensaje));
+    assert!(p.empalme().is_some());
+}
+
+/// Uno cortado conserva sus etiquetas, que van delante del audio
+#[test]
+fn matroska_cortado_conserva_sus_etiquetas() {
+    let bytes = bytes_de("etiquetas.mka");
+    let leer = |b: &[u8]| crate::metadatos::leer(Box::new(std::io::Cursor::new(b.to_vec())), "mka");
+    let entero = leer(&bytes);
+    assert_eq!((entero.artista_album.as_deref(), entero.genero.as_deref()), (Some("Artista Ñ"), Some("Bolero")));
+    assert_eq!(entero.duracion_ms, Some(12_000));
+    assert_eq!(leer(&bytes[..bytes.len() * 2 / 3]), entero);
+}
+
+/// Algunos programas ponen una etiqueta ID3 delante de cualquier archivo: el Matroska no abría, y el MP4 abría sin sonar
+#[test]
+fn una_id3_delante_no_estorba_a_matroska_ni_a_mp4() {
+    let titulo = "Canción de prueba";
+    let mut texto = vec![3u8]; // UTF-8
+    texto.extend(titulo.as_bytes());
+    let mut marco = b"TIT2".to_vec();
+    marco.extend((texto.len() as u32).to_be_bytes());
+    marco.extend([0, 0]);
+    marco.extend(texto);
+    marco.resize(400, 0); // relleno, como lo dejan
+    let mut etiqueta = b"ID3\x03\x00\x00\x00\x00".to_vec();
+    etiqueta.extend([(marco.len() >> 7) as u8, (marco.len() & 0x7f) as u8]);
+    etiqueta.extend(marco);
+
+    for nombre in ["flac12s.mka", "etiquetas.mka", "opus_mkvmerge.webm", "aac_lc.m4a", "alac16.m4a", "cinco1.mp4"] {
+        let ext = nombre.rsplit('.').next().unwrap();
+        let limpio = bytes_de(nombre);
+        let con_id3 = [&etiqueta[..], &limpio].concat();
+        let suena = |b: &[u8], ms: Option<u64>| {
+            let mut a = decodificador::abrir(lector(b.to_vec()), ext).unwrap_or_else(|e| panic!("{nombre}: {} {}", e.codigo, e.mensaje));
+            let (mut v, mut en) = (Vec::new(), None);
+            decodificador::avanzar(&mut a, u64::MAX, ms, &Metricas::nuevas(), &AtomicBool::new(false), |e| match e {
+                Entrega::Audio(m, _) => v.extend_from_slice(m),
+                Entrega::Busqueda { ms, .. } => en = Some(ms),
+                _ => {}
+            }, |_, _, _| {});
+            (a.info.duracion_ms, en, v)
+        };
+        for ms in [None, Some(0), Some(300)] {
+            let (esperado, dado) = (suena(&limpio, ms), suena(&con_id3, ms));
+            assert!(!esperado.2.is_empty(), "{nombre}");
+            assert!(dado == esperado, "{nombre} desde {ms:?}: {:?} {:?} {} muestras, y debían ser {:?} {:?} {}",
+                dado.0, dado.1, dado.2.len(), esperado.0, esperado.1, esperado.2.len());
+        }
+        // Las etiquetas del archivo mandan; la de delante solo completa
+        let leer = |b: &[u8]| crate::metadatos::leer(Box::new(std::io::Cursor::new(b.to_vec())), ext);
+        let (antes, ahora) = (leer(&limpio), leer(&con_id3));
+        assert_eq!(ahora.titulo, antes.titulo.clone().or(Some(titulo.into())), "{nombre}");
+        assert_eq!((ahora.artista_album, ahora.genero, ahora.duracion_ms, ahora.codec), (antes.artista_album, antes.genero, antes.duracion_ms, antes.codec), "{nombre}");
+    }
 }

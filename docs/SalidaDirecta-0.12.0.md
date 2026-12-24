@@ -274,7 +274,7 @@ La bitácora registra el nombre crudo, el tipo y el código de tipo en `PLAN_SAL
 | FLAC, MP3, AAC-LC, ALAC, WAV, AIFF, CAF, Vorbis | Symphonia 0.6.1 | ALAC y AIFF verificados idénticos a su WAV |
 | Opus | libopus (adaptador de Symphonia, compilada con el motor) | Solo hasta 2 canales |
 | APE | ape-decoder 0.3 (Rust) | 8 a 32 bits |
-| WavPack | libwavpack 5.6.0 (BSD, `terceros/wavpack`) | Sin WavPack DSD ni el formato anterior a 4.0 |
+| WavPack | libwavpack 5.6.0 (BSD, `terceros/wavpack`) | Con WavPack DSD desde 0.29.0; sin el formato anterior a 4.0 |
 | DSF, DFF | Conversión propia de Core | Sin DST ni DoP |
 
 **DSD.**

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger
 //     tipo de lanzamiento, medio, formato, letra). Si la app se cierra a medias, sigue la próxima vez.
 
 // Al subirla, Core vuelve a leer todos los archivos (una etiqueta nueva, p. ej.)
-const val VERSION_LECTOR = 1
+const val VERSION_LECTOR = 2 // 2: los formatos nuevos de la 0.31.0
 
 class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     private val app = context.applicationContext

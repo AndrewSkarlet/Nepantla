@@ -224,4 +224,11 @@ class ModosAudioTest {
         assertEquals("flac", MotorNepantla.extensionDe("flac"))
         assertEquals("", MotorNepantla.extensionDe("octet-stream"))
     }
+
+    // 0.31.0: MediaStore no da la extensión, y sin ella un .dts cortado a media trama no sonaba
+    @Test
+    fun los_formatos_nuevos_tienen_extension() {
+        for ((mime, extension) in mapOf("vnd.dts" to "dts", "vnd.dts.hd" to "dts", "ac3" to "ac3", "eac3" to "eac3", "eac3-joc" to "eac3", "amr" to "amr", "amr-wb" to "awb"))
+            assertEquals(mime, extension, MotorNepantla.extensionDe(mime))
+    }
 }

@@ -1,4 +1,4 @@
-//! DSD (DSF / DFF) → PCM en Core (bloque 5a, paso 3).
+//! DSD (DSF / DFF, y WavPack DSD desde 0.29.0) → PCM en Core (bloque 5a, paso 3).
 //!
 //! El flujo de 1 bit se convierte a PCM con un FIR de diezmado de fase lineal:
 //! - Salida a 352.8 kHz (DSD64/128/256/512 de la familia de 44.1 kHz) o 384 kHz (familia
@@ -1484,6 +1484,19 @@ pub fn abrir_con(tipo: Tipo, mut fuente: Box<dyn MediaSource>, opciones: Opcione
     }
 }
 
+/// Un flujo DSD que otro lector ya descomprimió (WavPack DSD): un byte de cada canal, entrelazado y con el
+/// primer bit en el más alto, como en DFF
+pub(crate) fn abrir_flujo(flujo: Box<dyn MediaSource>, cab: &CabeceraDsd, contenedor: &'static str, opciones: OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    let t = std::time::Instant::now();
+    if opciones.en_f32 {
+        let d = Dsd::<f32>::nuevo(flujo, cab.datos, Disposicion::Entrelazada, cab.canales, cab.frecuencia, cab.bits_canal, opciones)?;
+        describir(d, cab, contenedor, opciones, t)
+    } else {
+        let d = Dsd::<f64>::nuevo(flujo, cab.datos, Disposicion::Entrelazada, cab.canales, cab.frecuencia, cab.bits_canal, opciones)?;
+        describir(d, cab, contenedor, opciones, t)
+    }
+}
+
 /// La descripción y el diagnóstico de la apertura (DSD_ABIERTO)
 #[allow(private_bounds)]
 fn describir<T: Muestra>((d, salida, razon): (Dsd<T>, u32, u32), cab: &CabeceraDsd, contenedor: &'static str, opciones: OpcionesDsd,
@@ -1523,7 +1536,7 @@ fn describir<T: Muestra>((d, salida, razon): (Dsd<T>, u32, u32), cab: &CabeceraD
         frecuencia: salida,
         canales: cab.canales as u16,
         bits: Some(1),
-        formato_muestra: format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6),
+        formato_muestra: Some(format!("{} · 1 bit a {:.4} MHz", nombre_dsd(cab.frecuencia), cab.frecuencia as f64 / 1e6)),
         conversion: format!("DSD {:.4} MHz → PCM {:.1} kHz en {precision} (diezmado ×{razon}; paso hasta 30 kHz, rechazo desde 100 kHz{})",
             cab.frecuencia as f64 / 1e6, salida as f64 / 1000.0,
             if d.ligero { "; DSD ligero: la etapa C diezma ×2" } else { "" }),

@@ -1,0 +1,679 @@
+//! Abre cualquier contenedor. Casi todos los lee Symphonia; los que en ella fallaban los lee Nepantla Codecs, con la misma
+//! interfaz, así que el resto del motor no los distingue.
+
+use std::io::{ErrorKind, Read, Seek, SeekFrom};
+
+use nepantla_codecs::{matroska, mp4, mpeg, ogg, pcm, Error};
+use symphonia::core::audio::{Channels, Position};
+use symphonia::core::codecs::audio::well_known::*;
+use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters};
+use symphonia::core::codecs::video::VideoCodecParameters;
+use symphonia::core::codecs::subtitle::SubtitleCodecParameters;
+use symphonia::core::codecs::CodecParameters;
+use symphonia::core::errors::{Error as ErrorSym, Result, SeekErrorKind};
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{Attachment, FileAttachment, FormatInfo, FormatOptions, FormatReader, MediaInfo, SeekMode, SeekTo, SeekedTo, Track, TrackFlags};
+use symphonia::core::io::{MediaSource, MediaSourceStream};
+use symphonia::core::meta::{ChapterGroup, Metadata, MetadataLog, MetadataOptions};
+use symphonia::core::packet::Packet;
+use symphonia::core::units::{Duration, TimeBase, Timestamp};
+
+type Flujo = MediaSourceStream<'static>;
+
+/// Abre el contenedor desde el principio del archivo
+pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    let mut firma = [0u8; 12];
+    let leidos = leer_lo_que_haya(&mut flujo, &mut firma)?;
+    flujo.seek(SeekFrom::Start(0))?;
+    if let Some(inicio) = inicio_tras_id3(&mut flujo)? {
+        let sin_etiqueta = Desde::nuevo(flujo, inicio)?;
+        return abrir(MediaSourceStream::new(Box::new(sin_etiqueta), Default::default()), extension);
+    }
+    let formato: Result<Box<dyn FormatReader + 'static>> = match &firma[..leidos] {
+        [b'I', b'D', b'3', ..] | [0xff, 0xe0..=0xff, ..] => {
+            let declara = mpeg::declares_its_length(&mut flujo);
+            flujo.seek(SeekFrom::Start(0))?;
+            con_tramas_contadas(con_symphonia(flujo, extension)?, declara.map_err(error)?, extension)
+        }
+        [b'F', b'O', b'R', b'M', ..] | [b'c', b'a', b'f', b'f', ..] => {
+            let pcm = pcm::find(&mut flujo);
+            flujo.seek(SeekFrom::Start(0))?;
+            match pcm.map_err(error)?.filter(|p| p.frames_present < p.frames).and_then(|p| Some((p, codec_pcm(&p)?))) {
+                Some((p, codec)) => Ok(Box::new(PcmCortado::nuevo(flujo, p, codec, &firma[..4])?)),
+                None => con_symphonia(flujo, extension),
+            }
+        }
+        [0x1a, 0x45, 0xdf, 0xa3, ..] => Ok(Box::new(Mka::abrir(flujo, extension)?)),
+        [b'O', b'g', b'g', b'S', ..] => con_symphonia(ogg_hasta_su_ultima_pagina(flujo)?, extension),
+        [_, _, _, _, b'f', b't', b'y', b'p', ..] | [_, _, _, _, b'm', b'o', b'o', b'v', ..] => {
+            // Si no se entiende, lo dirá Symphonia
+            let pistas = mp4::tracks(&mut flujo).unwrap_or_default();
+            flujo.seek(SeekFrom::Start(0))?;
+            Ok(con_recortes(con_symphonia(flujo, extension)?, &pistas))
+        }
+        _ => con_tramas_contadas(con_symphonia(flujo, extension)?, None, extension),
+    };
+    formato.map(sin_duracion_inventada)
+}
+
+/// Lo mismo, solo para leer sus etiquetas: sin contar las tramas de un MP3 que no dice cuánto dura, que es lo que tarda
+pub fn abrir_para_etiquetas(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    let mut firma = [0u8; 4];
+    let leidos = leer_lo_que_haya(&mut flujo, &mut firma)?;
+    flujo.seek(SeekFrom::Start(0))?;
+    let es_mp3 = matches!(&firma[..leidos], [b'I', b'D', b'3', ..] | [0xff, 0xe0..=0xff, ..]) && inicio_tras_id3(&mut flujo)?.is_none();
+    if es_mp3 { con_symphonia(flujo, extension) } else { abrir(flujo, extension) }
+}
+
+/// Un `.aac` suelto no dice cuánto dura: Symphonia lo calcula con el tamaño de unas pocas tramas y lo da como exacto. Vale para
+/// enseñarlo; para decidir si falta audio o dónde acaba, no
+fn sin_duracion_inventada(formato: Box<dyn FormatReader + 'static>) -> Box<dyn FormatReader + 'static> {
+    if formato.format_info().short_name != "aac" {
+        return formato;
+    }
+    let pistas = formato.tracks().iter().cloned().map(|p| Track { num_frames: None, ..p }).collect();
+    Box::new(ConPistas { formato, pistas })
+}
+
+/// Dónde empieza un Matroska o un MP4 al que otro programa le puso una etiqueta ID3 delante. Sus posiciones cuentan desde ahí:
+/// leído desde el principio no abre, o abre y no suena
+pub(crate) fn inicio_tras_id3<R: Read + Seek + ?Sized>(f: &mut R) -> std::io::Result<Option<u64>> {
+    let mut b = [0u8; 10];
+    f.seek(SeekFrom::Start(0))?;
+    let mut inicio = None;
+    if leer_lo_que_haya(f, &mut b)? == b.len() && b.starts_with(b"ID3") {
+        let pie = if b[5] & 0x10 != 0 { 10 } else { 0 };
+        // El tamaño va en 4 bytes de 7 bits, sin la cabecera de 10
+        let fin = 10 + pie + b[6..10].iter().fold(0, |s, x| s << 7 | (x & 0x7f) as u64);
+        f.seek(SeekFrom::Start(fin))?;
+        let n = leer_lo_que_haya(f, &mut b[..8])?;
+        inicio = matches!(&b[..n], [0x1a, 0x45, 0xdf, 0xa3, ..] | [_, _, _, _, b'f', b't', b'y', b'p']).then_some(fin);
+    }
+    f.seek(SeekFrom::Start(0))?;
+    Ok(inicio)
+}
+
+/// Un archivo sin sus primeros bytes
+struct Desde {
+    interno: Flujo,
+    inicio: u64,
+}
+
+impl Desde {
+    fn nuevo(mut interno: Flujo, inicio: u64) -> std::io::Result<Self> {
+        interno.seek(SeekFrom::Start(inicio))?;
+        Ok(Self { interno, inicio })
+    }
+}
+
+impl Read for Desde {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        self.interno.read(b)
+    }
+}
+
+impl Seek for Desde {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        let pos = match pos {
+            SeekFrom::Start(p) => SeekFrom::Start(p.checked_add(self.inicio).ok_or(ErrorKind::InvalidInput)?),
+            otro => otro,
+        };
+        let en = self.interno.seek(pos)?;
+        // Antes del principio no hay nada
+        en.checked_sub(self.inicio).ok_or_else(|| ErrorKind::InvalidInput.into())
+    }
+}
+
+impl MediaSource for Desde {
+    fn is_seekable(&self) -> bool { self.interno.is_seekable() }
+    fn byte_len(&self) -> Option<u64> { self.interno.byte_len().map(|n| n.saturating_sub(self.inicio)) }
+}
+
+fn leer_lo_que_haya<R: Read + ?Sized>(flujo: &mut R, b: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < b.len() {
+        match flujo.read(&mut b[n..])? {
+            0 => break,
+            k => n += k,
+        }
+    }
+    Ok(n)
+}
+
+fn con_symphonia(flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    let mut pista = Hint::new();
+    if !extension.is_empty() {
+        pista.with_extension(extension);
+    }
+    symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default())
+}
+
+/// Un error de la librería, como lo daría Symphonia
+fn error(e: Error) -> ErrorSym {
+    match e {
+        Error::Io(e) => ErrorSym::IoError(e.into()),
+        Error::Truncated => ErrorSym::IoError(ErrorKind::UnexpectedEof.into()),
+        Error::Unsupported(e) => ErrorSym::Unsupported(e),
+        Error::Invalid(e) => ErrorSym::DecodeError(e),
+        _ => ErrorSym::DecodeError("nepantla codecs"),
+    }
+}
+
+/// Las etiquetas que ya leyó otro lector del mismo archivo
+fn etiquetas_leidas(formato: &mut dyn FormatReader) -> MetadataLog {
+    let mut todas = MetadataLog::default();
+    let mut m = formato.metadata();
+    loop {
+        if let Some(r) = m.current() {
+            todas.push(r.clone());
+        }
+        if m.pop().is_none() {
+            return todas;
+        }
+    }
+}
+
+/// La marca que se pide al buscar, en la escala de la pista
+fn marca_pedida(a: SeekTo, pistas: &[Track]) -> Result<(u32, Timestamp)> {
+    let (id, marca) = match a {
+        SeekTo::Timestamp { ts, track_id } => (track_id, Some(ts)),
+        SeekTo::Time { time, track_id } => {
+            let pista = track_id.map_or(pistas.first(), |id| pistas.iter().find(|p| p.id == id));
+            let pista = pista.ok_or(ErrorSym::SeekError(SeekErrorKind::InvalidTrack))?;
+            (pista.id, pista.time_base.and_then(|b| b.calc_timestamp(time)))
+        }
+    };
+    marca.map(|m| (id, m)).ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))
+}
+
+// ---------- MP3 que no dice cuánto dura ----------
+
+/// Symphonia estima la duración de un MP3 sin Xing ni VBRI con sus primeras tramas, y corta el audio ahí: en uno de
+/// velocidad variable puede faltar el final. Este cuenta las tramas de verdad. Las etiquetas son las que ya leyó Symphonia
+struct Mp3Contado {
+    lector: mpeg::Reader<Flujo>,
+    formato: &'static FormatInfo,
+    info: MediaInfo,
+    pista: [Track; 1],
+    etiquetas: MetadataLog,
+    capitulos: Option<ChapterGroup>,
+}
+
+/// `declara`: si el archivo dice cuánto dura. None = no empieza como un MP3 (o tiene algo antes), así que no se sabe
+fn con_tramas_contadas(mut formato: Box<dyn FormatReader + 'static>, declara: Option<bool>, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    if !matches!(formato.format_info().short_name, "mp1" | "mp2" | "mp3") || declara == Some(true) {
+        return Ok(formato);
+    }
+    let etiquetas = etiquetas_leidas(&mut *formato);
+    let (nombre, mut pista, capitulos) = (formato.format_info().short_name, formato.tracks()[0].clone(), formato.chapters().cloned());
+    let mut flujo = formato.into_inner();
+    flujo.seek(SeekFrom::Start(0))?;
+    let lector = mpeg::Reader::open(flujo).map_err(error)?;
+    if lector.says_its_length() {
+        let mut flujo = lector.into_inner();
+        flujo.seek(SeekFrom::Start(0))?;
+        return con_symphonia(flujo, extension);
+    }
+    (pista.num_frames, pista.duration) = (None, Some(Duration::new(lector.frames())));
+    let formato = match nombre {
+        "mp1" => &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MP1, short_name: "mp1", long_name: "MPEG Audio Layer 1" },
+        "mp2" => &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MP2, short_name: "mp2", long_name: "MPEG Audio Layer 2" },
+        _ => &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MP3, short_name: "mp3", long_name: "MPEG Audio Layer 3" },
+    };
+    Ok(Box::new(Mp3Contado { lector, formato, info: MediaInfo::default(), pista: [pista], etiquetas, capitulos }))
+}
+
+impl FormatReader for Mp3Contado {
+    fn format_info(&self) -> &FormatInfo {
+        self.formato
+    }
+
+    fn media_info(&self) -> &MediaInfo {
+        &self.info
+    }
+
+    fn metadata(&mut self) -> Metadata<'_> {
+        self.etiquetas.metadata()
+    }
+
+    fn chapters(&self) -> Option<&ChapterGroup> {
+        self.capitulos.as_ref()
+    }
+
+    fn tracks(&self) -> &[Track] {
+        &self.pista
+    }
+
+    fn next_packet(&mut self) -> Result<Option<Packet>> {
+        let (id, dura) = (self.pista[0].id, Duration::new(self.lector.header().frames as u64));
+        let paquete = self.lector.next_packet().map_err(error)?;
+        Ok(paquete.map(|(datos, primero)| Packet::new(id, Timestamp::new(primero as i64), dura, datos)))
+    }
+
+    fn seek(&mut self, _: SeekMode, a: SeekTo) -> Result<SeekedTo> {
+        let (track_id, required_ts) = marca_pedida(a, &self.pista)?;
+        let pedido = u64::try_from(required_ts.get()).ok().filter(|p| *p <= self.lector.frames());
+        let pedido = pedido.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
+        let real = self.lector.seek_to_decode(pedido).map_err(error)?;
+        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real as i64) })
+    }
+
+    fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
+    where
+        Self: 's,
+    {
+        self.lector.into_inner()
+    }
+}
+
+// ---------- MP4: lo que agregó el codificador ----------
+
+/// El lector de Symphonia, con las pistas corregidas
+struct ConPistas {
+    formato: Box<dyn FormatReader + 'static>,
+    pistas: Vec<Track>,
+}
+
+/// Symphonia lee la lista de edición y no la usa: el retardo y el relleno van en cada pista
+fn con_recortes(formato: Box<dyn FormatReader + 'static>, declaradas: &[mp4::Track]) -> Box<dyn FormatReader + 'static> {
+    let mut pistas = formato.tracks().to_vec();
+    for p in &mut pistas {
+        let audio = p.codec_params.as_ref().is_some_and(|c| c.audio().is_some());
+        let recorte = declaradas.iter().find(|d| audio && d.id == p.id).and_then(|d| d.trim());
+        if let Some((Ok(retardo), Ok(relleno))) = recorte.map(|r| (r.delay.try_into(), r.padding.unwrap_or(0).try_into())) {
+            p.delay = Some(retardo);
+            // Por fragmentos no se sabe cuánto sobra al final
+            p.padding = recorte.and_then(|r| r.padding).map(|_| relleno);
+        }
+    }
+    Box::new(ConPistas { formato, pistas })
+}
+
+impl FormatReader for ConPistas {
+    fn format_info(&self) -> &FormatInfo {
+        self.formato.format_info()
+    }
+
+    fn media_info(&self) -> &MediaInfo {
+        self.formato.media_info()
+    }
+
+    fn attachments(&self) -> &[Attachment] {
+        self.formato.attachments()
+    }
+
+    fn chapters(&self) -> Option<&ChapterGroup> {
+        self.formato.chapters()
+    }
+
+    fn metadata(&mut self) -> Metadata<'_> {
+        self.formato.metadata()
+    }
+
+    fn seek(&mut self, modo: SeekMode, a: SeekTo) -> Result<SeekedTo> {
+        self.formato.seek(modo, a)
+    }
+
+    fn tracks(&self) -> &[Track] {
+        &self.pistas
+    }
+
+    fn next_packet(&mut self) -> Result<Option<Packet>> {
+        self.formato.next_packet()
+    }
+
+    fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
+    where
+        Self: 's,
+    {
+        self.formato.into_inner()
+    }
+}
+
+// ---------- Ogg cortado ----------
+
+/// Symphonia busca la última página al final del archivo, y cortado puede no haber ninguna entera cerca: se le da
+/// hasta donde termina la última que sí lo está
+fn ogg_hasta_su_ultima_pagina(mut flujo: Flujo) -> Result<Flujo> {
+    let ultima = ogg::last_page(&mut flujo).map_err(error)?;
+    let largo = flujo.seek(SeekFrom::End(0))?;
+    flujo.seek(SeekFrom::Start(0))?;
+    Ok(match ultima.filter(|u| u.end < largo) {
+        Some(u) => MediaSourceStream::new(Box::new(crate::decodificador::Recortado::nuevo(Box::new(flujo), u.end)), Default::default()),
+        None => flujo,
+    })
+}
+
+// ---------- AIFF y CAF cortados ----------
+
+/// Symphonia no abre un AIFF o un CAF al que le falta el final: al abrir se salta el audio, para ver qué hay detrás.
+/// Este lee las muestras que hay
+struct PcmCortado {
+    flujo: Flujo,
+    pcm: pcm::Pcm,
+    formato: &'static FormatInfo,
+    info: MediaInfo,
+    pista: [Track; 1],
+    etiquetas: MetadataLog,
+    siguiente: u64,
+}
+
+const FRAMES_POR_PAQUETE: u64 = 1152;
+
+fn codec_pcm(p: &pcm::Pcm) -> Option<AudioCodecId> {
+    use pcm::Encoding::*;
+    Some(match (p.encoding, p.bits, p.little_endian) {
+        (Signed, 8, _) => CODEC_ID_PCM_S8,
+        (Signed, 16, false) => CODEC_ID_PCM_S16BE,
+        (Signed, 16, true) => CODEC_ID_PCM_S16LE,
+        (Signed, 24, false) => CODEC_ID_PCM_S24BE,
+        (Signed, 24, true) => CODEC_ID_PCM_S24LE,
+        (Signed, 32, false) => CODEC_ID_PCM_S32BE,
+        (Signed, 32, true) => CODEC_ID_PCM_S32LE,
+        (Unsigned, 8, _) => CODEC_ID_PCM_U8,
+        (Float, 32, false) => CODEC_ID_PCM_F32BE,
+        (Float, 32, true) => CODEC_ID_PCM_F32LE,
+        (Float, 64, false) => CODEC_ID_PCM_F64BE,
+        (Float, 64, true) => CODEC_ID_PCM_F64LE,
+        (ALaw, ..) => CODEC_ID_PCM_ALAW,
+        (MuLaw, ..) => CODEC_ID_PCM_MULAW,
+        _ => return None,
+    })
+}
+
+impl PcmCortado {
+    fn nuevo(flujo: Flujo, pcm: pcm::Pcm, codec: AudioCodecId, firma: &[u8]) -> Result<Self> {
+        let mut p = AudioCodecParameters::new();
+        p.for_codec(codec).with_sample_rate(pcm.sample_rate).with_max_frames_per_packet(FRAMES_POR_PAQUETE);
+        p.with_channels(match pcm.channels {
+            1 => Channels::Positioned(Position::FRONT_LEFT),
+            2 => Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT),
+            n => Channels::Discrete(n as u16),
+        });
+        if !matches!(pcm.encoding, pcm::Encoding::ALaw | pcm::Encoding::MuLaw) {
+            p.with_bits_per_sample(pcm.bits).with_bits_per_coded_sample(pcm.bits);
+        }
+        let mut pista = Track::new(0);
+        // La que declara: con ella se sabe que está incompleto
+        pista.with_codec_params(CodecParameters::Audio(p)).with_num_frames(pcm.frames);
+        pista.time_base = TimeBase::try_from_recip(pcm.sample_rate);
+        let formato = if firma == b"caff" {
+            &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_CAF, short_name: "caf", long_name: "Core Audio Format" }
+        } else {
+            &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_AIFF, short_name: "aiff", long_name: "Audio Interchange File Format" }
+        };
+        let mut este = Self { flujo, pcm, formato, info: MediaInfo::default(), pista: [pista], etiquetas: MetadataLog::default(), siguiente: 0 };
+        este.ir_a(0)?;
+        Ok(este)
+    }
+
+    fn ir_a(&mut self, frame: u64) -> Result<()> {
+        // Más allá de lo que hay no hay nada, pero se puede ir: quien lee ve que ahí se acaba
+        let byte = self.pcm.start + frame.min(self.pcm.frames_present) * self.pcm.frame_size() as u64;
+        self.flujo.seek(SeekFrom::Start(byte))?;
+        self.siguiente = frame;
+        Ok(())
+    }
+}
+
+impl FormatReader for PcmCortado {
+    fn format_info(&self) -> &FormatInfo {
+        self.formato
+    }
+
+    fn media_info(&self) -> &MediaInfo {
+        &self.info
+    }
+
+    fn metadata(&mut self) -> Metadata<'_> {
+        self.etiquetas.metadata()
+    }
+
+    fn tracks(&self) -> &[Track] {
+        &self.pista
+    }
+
+    fn next_packet(&mut self) -> Result<Option<Packet>> {
+        let frames = self.pcm.frames_present.saturating_sub(self.siguiente).min(FRAMES_POR_PAQUETE);
+        if frames == 0 {
+            return Ok(None);
+        }
+        let mut datos = vec![0; frames as usize * self.pcm.frame_size()];
+        self.flujo.read_exact(&mut datos)?;
+        let marca = Timestamp::new(self.siguiente as i64);
+        self.siguiente += frames;
+        Ok(Some(Packet::new(0, marca, Duration::new(frames), datos)))
+    }
+
+    fn seek(&mut self, _: SeekMode, a: SeekTo) -> Result<SeekedTo> {
+        let (track_id, required_ts) = marca_pedida(a, &self.pista)?;
+        let pedido = u64::try_from(required_ts.get()).ok().filter(|p| *p <= self.pcm.frames);
+        self.ir_a(pedido.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?)?;
+        Ok(SeekedTo { track_id, required_ts, actual_ts: required_ts })
+    }
+
+    fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
+    where
+        Self: 's,
+    {
+        self.flujo
+    }
+}
+
+// ---------- Matroska ----------
+
+/// En Symphonia, buscar en un Matroska caía en otro sitio, no se leía cuánto sobra al final y uno cortado no abría. Este
+/// es el de Nepantla Codecs; de Symphonia salen solo las etiquetas y las imágenes, si puede leerlas
+struct Mka {
+    lector: matroska::Reader<Flujo>,
+    info: MediaInfo,
+    pistas: Vec<Track>,
+    /// Lo que agregó el codificador al principio de cada una, en su escala
+    retardos: Vec<i64>,
+    etiquetas: MetadataLog,
+    capitulos: Option<ChapterGroup>,
+    adjuntos: Vec<Attachment>,
+}
+
+fn copia(a: &Attachment) -> Option<Attachment> {
+    match a {
+        Attachment::File(f) => Some(Attachment::File(FileAttachment {
+            name: f.name.clone(), description: f.description.clone(), media_type: f.media_type.clone(), data: f.data.clone(),
+        })),
+        #[allow(unreachable_patterns)]
+        _ => None,
+    }
+}
+
+/// Bloques dañados de corrido que se saltan antes de darlo por perdido
+const DANOS_SEGUIDOS_MAX: usize = 1_000;
+
+impl Mka {
+    fn abrir(flujo: Flujo, extension: &str) -> Result<Self> {
+        let mut lector = matroska::Reader::open(flujo).map_err(error)?;
+        let (mut etiquetas, mut capitulos, mut adjuntos) = (MetadataLog::default(), None, Vec::new());
+        // Sin su audio, Symphonia también las lee de uno cortado
+        if let Ok(b) = lector.without_packets() {
+            let flujo = MediaSourceStream::new(Box::new(std::io::Cursor::new(b)), Default::default());
+            if let Ok(mut f) = con_symphonia(flujo, extension) {
+                etiquetas = etiquetas_leidas(&mut *f);
+                (capitulos, adjuntos) = (f.chapters().cloned(), f.attachments().iter().filter_map(copia).collect());
+            }
+        }
+        let unidad = lector.time_unit();
+        let base = u32::try_from(unidad).ok().and_then(|n| TimeBase::try_new(n, 1_000_000_000)).map(|b| b.reduce());
+        let base = base.ok_or(ErrorSym::Unsupported("mkv: time unit"))?;
+        let mut info = MediaInfo::new();
+        info.with_time_base(base);
+        if let Some(dura) = lector.duration() {
+            info.with_duration(Duration::new(dura.round() as u64));
+        }
+        let pistas = lector.tracks().iter().map(|p| pista_mka(p, base)).collect();
+        let retardos = lector.tracks().iter().map(|p| (p.delay / unidad) as i64).collect();
+        Ok(Self { lector, info, pistas, retardos, etiquetas, capitulos, adjuntos })
+    }
+
+    fn retardo(&self, pista: u64) -> i64 {
+        self.pistas.iter().position(|p| p.id as u64 == pista).map_or(0, |i| self.retardos[i])
+    }
+
+    fn paquete(&self, p: matroska::Packet) -> Packet {
+        let marca = Timestamp::new(p.time - self.retardo(p.track));
+        let frecuencia = self.pistas.iter().find(|t| t.id as u64 == p.track)
+            .and_then(|t| t.codec_params.as_ref()?.audio()?.sample_rate).unwrap_or(0);
+        let mut paquete = Packet::new(p.track as u32, marca, Duration::new(p.duration), p.data);
+        // Lo que sobra va en nanosegundos, y los decodificadores lo quitan en muestras
+        let sobra = (p.padding as u128 * frecuencia as u128 + 500_000_000) / 1_000_000_000;
+        paquete.trim_end = Duration::new(sobra as u64);
+        paquete
+    }
+}
+
+fn pista_mka(p: &matroska::Track, base: TimeBase) -> Track {
+    let mut pista = Track::new(u32::try_from(p.number).unwrap_or(u32::MAX));
+    pista.with_time_base(base).with_language(&p.language);
+    if p.default {
+        pista.with_flags(TrackFlags::DEFAULT);
+    }
+    // Una pista que no se puede leer va sin parámetros: se sabe que está
+    let parametros = match (p.kind, &p.audio) {
+        (matroska::TrackKind::Audio, Some(audio)) if !p.encoded => audio_mka(p, audio).map(CodecParameters::Audio),
+        (matroska::TrackKind::Video, _) => Some(CodecParameters::Video(VideoCodecParameters::default())),
+        (matroska::TrackKind::Subtitles, _) => Some(CodecParameters::Subtitle(SubtitleCodecParameters::new())),
+        _ => None,
+    };
+    if let Some(parametros) = parametros {
+        pista.with_codec_params(parametros);
+        // Ponerle los parámetros le cambia la escala
+        pista.with_time_base(base);
+    }
+    pista
+}
+
+fn audio_mka(p: &matroska::Track, audio: &matroska::Audio) -> Option<AudioCodecParameters> {
+    let codec = match (&p.codec[..], audio.bits) {
+        ("A_MPEG/L1", _) => CODEC_ID_MP1,
+        ("A_MPEG/L2", _) => CODEC_ID_MP2,
+        ("A_MPEG/L3", _) => CODEC_ID_MP3,
+        ("A_FLAC", _) => CODEC_ID_FLAC,
+        ("A_OPUS", _) => CODEC_ID_OPUS,
+        ("A_VORBIS", _) => CODEC_ID_VORBIS,
+        ("A_ALAC", _) => CODEC_ID_ALAC,
+        ("A_AC3" | "A_AC3/BSID9" | "A_AC3/BSID10", _) => CODEC_ID_AC3,
+        ("A_EAC3", _) => CODEC_ID_EAC3,
+        ("A_TRUEHD", _) => CODEC_ID_TRUEHD,
+        ("A_TTA1", _) => CODEC_ID_TTA,
+        ("A_WAVPACK4", _) => CODEC_ID_WAVPACK,
+        ("A_MPC", _) => CODEC_ID_MUSEPACK,
+        (c, _) if c.starts_with("A_AAC") => CODEC_ID_AAC,
+        (c, _) if c.starts_with("A_DTS") => CODEC_ID_DCA,
+        ("A_PCM/INT/LIT", Some(8)) => CODEC_ID_PCM_U8,
+        ("A_PCM/INT/LIT", Some(16)) => CODEC_ID_PCM_S16LE,
+        ("A_PCM/INT/LIT", Some(24)) => CODEC_ID_PCM_S24LE,
+        ("A_PCM/INT/LIT", Some(32)) => CODEC_ID_PCM_S32LE,
+        ("A_PCM/INT/BIG", Some(16)) => CODEC_ID_PCM_S16BE,
+        ("A_PCM/INT/BIG", Some(24)) => CODEC_ID_PCM_S24BE,
+        ("A_PCM/INT/BIG", Some(32)) => CODEC_ID_PCM_S32BE,
+        ("A_PCM/FLOAT/IEEE", Some(32)) => CODEC_ID_PCM_F32LE,
+        ("A_PCM/FLOAT/IEEE", Some(64)) => CODEC_ID_PCM_F64LE,
+        _ => return None,
+    };
+    let mut a = AudioCodecParameters::new();
+    a.for_codec(codec).with_sample_rate(audio.sample_rate.round() as u32).with_channels(Channels::Discrete(audio.channels as u16));
+    if let Some(bits) = audio.bits {
+        use symphonia::core::audio::sample::SampleFormat as F;
+        a.with_bits_per_sample(bits);
+        a.sample_format = match bits { 8 => Some(F::S8), 16 => Some(F::S16), 24 => Some(F::S24), 32 => Some(F::S32), _ => None };
+    }
+    let extra = match codec {
+        CODEC_ID_VORBIS => cabeceras_vorbis(&p.private)?,
+        CODEC_ID_FLAC => streaminfo(&p.private)?.to_vec(),
+        _ => p.private.clone(),
+    };
+    if !extra.is_empty() {
+        a.with_extra_data(extra.into_boxed_slice());
+    }
+    Some(a)
+}
+
+/// Las tres cabeceras de Vorbis van juntas, con los tamaños de las dos primeras delante. El decodificador quiere la
+/// primera y la última
+fn cabeceras_vorbis(b: &[u8]) -> Option<Vec<u8>> {
+    let mut resto = b.strip_prefix(&[2])?;
+    let mut largo = || {
+        let largas = resto.iter().position(|x| *x != 255)?;
+        let n = 255 * largas + resto[largas] as usize;
+        resto = &resto[largas + 1..];
+        Some(n)
+    };
+    let (primera, segunda) = (largo()?, largo()?);
+    Some([resto.get(..primera)?, resto.get(primera + segunda..)?].concat())
+}
+
+/// El bloque STREAMINFO, que es el primero después de la firma
+fn streaminfo(b: &[u8]) -> Option<&[u8]> {
+    let mut b = b.strip_prefix(b"fLaC")?;
+    loop {
+        let (cabecera, resto) = b.split_first_chunk::<4>()?;
+        let (datos, resto) = resto.split_at_checked(u32::from_be_bytes([0, cabecera[1], cabecera[2], cabecera[3]]) as usize)?;
+        if cabecera[0] & 0x7f == 0 {
+            return Some(datos).filter(|d| d.len() == 34);
+        }
+        b = resto;
+    }
+}
+
+impl FormatReader for Mka {
+    fn format_info(&self) -> &FormatInfo {
+        &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MKV, short_name: "matroska", long_name: "Matroska / WebM" }
+    }
+
+    fn media_info(&self) -> &MediaInfo {
+        &self.info
+    }
+
+    fn attachments(&self) -> &[Attachment] {
+        &self.adjuntos
+    }
+
+    fn chapters(&self) -> Option<&ChapterGroup> {
+        self.capitulos.as_ref()
+    }
+
+    fn metadata(&mut self) -> Metadata<'_> {
+        self.etiquetas.metadata()
+    }
+
+    fn tracks(&self) -> &[Track] {
+        &self.pistas
+    }
+
+    fn next_packet(&mut self) -> Result<Option<Packet>> {
+        for _ in 0..DANOS_SEGUIDOS_MAX {
+            match self.lector.next_packet() {
+                Ok(Some(p)) => return Ok(Some(self.paquete(p))),
+                Ok(None) if self.lector.is_cut() => return Err(ErrorSym::IoError(ErrorKind::UnexpectedEof.into())),
+                Ok(None) => return Ok(None),
+                Err(e @ Error::Io(_)) => return Err(error(e)),
+                // Se sigue con lo que hay después: el motor nota el hueco por las marcas
+                Err(_) => {}
+            }
+        }
+        Err(ErrorSym::DecodeError("mkv: too much damage"))
+    }
+
+    fn seek(&mut self, _: SeekMode, a: SeekTo) -> Result<SeekedTo> {
+        let (track_id, required_ts) = marca_pedida(a, &self.pistas)?;
+        let retardo = self.retardo(track_id as u64);
+        let real = self.lector.seek(track_id as u64, required_ts.get().saturating_add(retardo)).map_err(error)?;
+        let real = real.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
+        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real - retardo) })
+    }
+
+    fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
+    where
+        Self: 's,
+    {
+        self.lector.into_inner()
+    }
+}

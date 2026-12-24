@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.30.0"
+version = "0.31.0"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
@@ -23,6 +23,9 @@ ebur128 = "0.1"
 # Opus (bloque 5a): Symphonia 0.6 no lo decodifica; libopus (la referencia, licencia BSD)
 # se compila junto con el motor (cmake; en Android con el toolchain del NDK)
 symphonia-adapter-libopus = { version = "0.3", features = ["bundled"] }
+# Nuestros decodificadores, en su propia librería (MPL-2.0; lo pasado desde otras bibliotecas conserva su licencia). Fijada
+# por hash, y solo con los formatos que ya usa el motor
+nepantla-codecs = { git = "https://github.com/AndrewSkarlet/Nepantla-Codecs", rev = "b161ba8a081cf2ab1f806dfa36d0ec9339aac663", default-features = false, features = ["aac", "ac3", "adpcm", "amr", "dts", "matroska", "mp4", "mpeg", "musepack", "ogg", "pcm", "sacd", "speex"] }
 # Monkey's Audio (APE): decodificador en Rust puro (MIT / Apache-2.0)
 ape-decoder = "0.3"
 # Huella de audio compatible con AcoustID (Chromaprint en Rust puro, licencia MIT). Versión fija: la huella
@@ -32,13 +35,6 @@ rusty-chromaprint = "=0.3.0"
 # otra versión puede dar otros resultados, y al subirla hay que volver a analizar
 stratum-dsp = { version = "=2.2.0", default-features = false }
 
-# Symphonia 0.6.1 con los parches de Nepantla, uno por commit: rama nepantla/0.6.1 del fork, fijada
-# por hash (ver docs/PARCHES_SYMPHONIA.md). Las dos líneas llevan siempre el mismo rev: los demás
-# crates de Symphonia salen del fork solos, y symphonia-core es también el del adaptador de Opus
-[patch.crates-io]
-symphonia = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d" }
-symphonia-core = { git = "https://github.com/AndrewSkarlet/Symphonia-Nepantla", rev = "71ee8f9ae49cee7ca04c2fe1fd78979210fa4e7d" }
-
 [build-dependencies]
 cc = "1"
 
@@ -47,7 +43,7 @@ cc = "1"
 android_logger = "0.15"
 # Salida AAudio del motor (salida/aaudio.rs): AAudio en crudo, porque `ndk` 0.9 no
 # conoce PCM_I32; dlsym (libc) para las funciones de API 28 sin exigir Android 9
-ndk-sys = { version = "0.6", features = ["audio"] }
+ndk-sys = { version = "0.6", features = ["audio", "media"] }
 libc = "0.2"
 
 [profile.release]

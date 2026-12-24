@@ -414,28 +414,28 @@ fn descriptores_abiertos() -> usize {
 
 #[test]
 fn codec_no_soportado_falla_claro_y_la_cadena_sigue() {
-    // AC-3 en Matroska: Symphonia lo demultiplexa pero nadie lo decodifica (Opus ya sí, bloque 5a)
-    let opus = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono_ac3.mka");
-    assert!(opus.exists(), "falta pruebas/tono_ac3.mka (AC-3 válido hecho con ffmpeg)");
+    // TrueHD en Matroska: Symphonia lo demultiplexa pero nadie lo decodifica (AC-3 ya sí, 0.29.0)
+    let truehd = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono_truehd.mka");
+    assert!(truehd.exists(), "falta pruebas/tono_truehd.mka (TrueHD válido hecho con ffmpeg)");
     let (a, c) = (wav(44_100, 88_200, 1, None), wav(44_100, 20_000, 3, None));
     let esperado = [decodificado(&a, "wav"), decodificado(&c, "wav")].concat();
     let s = sin_remuestreo();
     let fds_antes = descriptores_abiertos();
-    let archivo = std::fs::File::open(&opus).unwrap();
+    let archivo = std::fs::File::open(&truehd).unwrap();
     s.preparar_siguiente(crate::sesion::fuente_de_archivo(&s, archivo, "mka".into(), 2));
     let (reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
     // 1) Se detecta y se clasifica sin bloquear nada
-    esperar(|| s.foto()["siguiente"]["estado"] == "FALLIDA", "preparación del AC-3 fallida");
+    esperar(|| s.foto()["siguiente"]["estado"] == "FALLIDA", "preparación del TrueHD fallida");
     let f = s.foto();
     assert_eq!(f["siguiente"]["error"]["categoria"], "CODEC_NO_SOPORTADO");
     assert_eq!(f["siguiente"]["error"]["fase"], "PREPARACION");
-    assert_eq!(f["siguiente"]["error"]["mensaje"], "Formato aún no compatible: AC-3 (Dolby Digital)", "lo que la app muestra");
+    assert_eq!(f["siguiente"]["error"]["mensaje"], "Formato aún no compatible: Dolby TrueHD", "lo que la app muestra");
     // 2) Los recursos se liberaron (el archivo ya está cerrado)
     assert!(descriptores_abiertos() <= fds_antes + 1, "quedó un descriptor abierto");
     // 3) La "app" salta la pista y prepara la que sigue
     s.preparar_siguiente(fuente(3, c, "wav"));
     esperar_fin(&s, h);
-    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A + C (el AC-3 se saltó)");
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "A + C (el TrueHD se saltó)");
     assert_eq!(s.token_actual.load(Relaxed), 3);
     assert_eq!(s.estado(), EstadoPipeline::Completado);
     let errores = s.errores_pistas.lock().unwrap();
@@ -445,7 +445,7 @@ fn codec_no_soportado_falla_claro_y_la_cadena_sigue() {
 
 #[test]
 fn codec_no_soportado_como_primera_pista_falla_sin_abrir_la_salida() {
-    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono_ac3.mka")).unwrap();
+    let bytes = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("pruebas/tono_truehd.mka")).unwrap();
     let s = sin_remuestreo();
     let (reg, h) = arrancar(&s, fuente(1, bytes, "mka"), Some(48_000));
     esperar_fin(&s, h);
@@ -455,7 +455,7 @@ fn codec_no_soportado_como_primera_pista_falla_sin_abrir_la_salida() {
     assert_eq!(e[0].categoria, "CODEC_NO_SOPORTADO");
     assert_eq!(e[0].fase, "APERTURA");
     // Mensaje que muestra la app (0.13.0: los formatos que solo leía ExoPlayer los cubrirá FFmpeg)
-    assert!(e[0].mensaje.starts_with("Formato aún no compatible: AC-3"), "{}", e[0].mensaje);
+    assert!(e[0].mensaje.starts_with("Formato aún no compatible: Dolby TrueHD"), "{}", e[0].mensaje);
 }
 
 #[test]

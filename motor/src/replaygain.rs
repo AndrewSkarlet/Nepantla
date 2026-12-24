@@ -132,7 +132,7 @@ pub fn de_etiquetas<'a>(tags: impl Iterator<Item = &'a Tag>) -> EtiquetasRg {
 }
 
 /// Pares clave/valor (APEv2, ID3 TXXX) → ReplayGain
-fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
+pub(crate) fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
     let mut rg = EtiquetasRg::vacias();
     for (k, v) in pares {
         match k.trim().to_ascii_uppercase().as_str() {
@@ -153,7 +153,7 @@ fn de_pares(pares: &[(String, String)], fuente: &str) -> EtiquetasRg {
 
 /// Antes de abrir el contenedor, lo que Symphonia no expone o no lee:
 /// - WAV: el bloque `id3 ` (TXXX)
-/// - APE y WavPack: APEv2 al final del archivo (bloque 5a)
+/// - APE, WavPack y Musepack: APEv2 al final del archivo (bloque 5a)
 /// - DSF: el ID3v2 al que apunta su cabecera; DFF: el bloque «ID3 »
 ///
 /// Deja la posición al inicio. Solo lee etiquetas (nunca escribe).

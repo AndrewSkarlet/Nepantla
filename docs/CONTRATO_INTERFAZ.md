@@ -1384,11 +1384,12 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
   analizar. No cambia ni la etiqueta ni lo corregido a mano.
 - **Rango dinámico 0.0 es un valor válido**: una canción tan comprimida que su nivel llega al pico (daría un poco menos de cero, y se
   deja en 0). Lo que no se pudo medir queda vacío.
-- **Cuándo se repite**: si cambian el tamaño o la fecha del archivo, o si sube la `version` de una clase. Reconstruir no lo borra.
+- **Cuándo se repite**: si cambian el tamaño o la fecha del archivo, o si sube la `version` de una clase. Lo que salió como
+  `NO_COMPATIBLE`, también con cada versión nueva del motor (0.31.0). Reconstruir no lo borra.
   Si Android le cambia el id a un archivo que no cambió, lo analizado pasa al id nuevo.
 - **Daños que no se notan**: un MP3 casi nunca trae sumas de control, así que ahí solo se ven los graves. Los que más
   se comprueban: FLAC (cada bloque y el MD5 del audio), WavPack, APE y Ogg (cada bloque).
-- **Un video sin audio** (`cover.mp4`, la portada animada de un disco) no es una canción ni está dañado: Core lo dice en
+- **Un video sin audio** (`cover.mp4`, la portada animada de un disco), o una ISO que no es de SACD (0.31.0), no es una canción ni está dañado: Core lo dice en
   `nativeMetadatos` (`sin_audio`) y no entra en la biblioteca. Los que ya estaban salen solos al volver a leer las carpetas.
 - **No es un daño**: un error de lectura (tarjeta retirada). Se vuelve a intentar al abrir la app otra vez.
 
@@ -1535,7 +1536,7 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
 - **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
 - **Ecualizador**: ver abajo.
-- **Acerca de**: al cambiar el fork de Symphonia hay que actualizar `VERSION_SYMPHONIA` y `COMMIT_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
+- **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
   dependencia, los créditos. Las novedades están en `NOVEDADES`.
 
 ## Ecualizador

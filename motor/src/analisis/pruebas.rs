@@ -86,7 +86,7 @@ fn el_md5_del_flac_descubre_otro_audio() {
 
 #[test]
 fn lo_que_core_no_lee_no_esta_danado() {
-    for (bytes, ext) in [(std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/tono_ac3.mka")).unwrap(), "mka"), (vec![7u8; 5_000], "xyz")] {
+    for (bytes, ext) in [(std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/tono_truehd.mka")).unwrap(), "mka"), (vec![7u8; 5_000], "xyz")] {
         let i = informe(bytes, ext);
         assert_eq!((i.estado, i.motivo), (EstadoArchivo::NoCompatible, None), "{:?}", i.detalles);
     }
@@ -107,8 +107,8 @@ fn un_video_sin_audio_no_esta_danado() {
         assert!(!crate::metadatos::leer(lector(archivo(n)), ext).sin_audio, "{n}");
     }
     // Un códec de audio que Core no lee sigue siendo audio; y de un video cortado antes de su índice no se sabe
-    let ac3 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/tono_ac3.mka")).unwrap();
-    assert!(!crate::metadatos::leer(lector(ac3), "mka").sin_audio);
+    let truehd = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/tono_truehd.mka")).unwrap();
+    assert!(!crate::metadatos::leer(lector(truehd), "mka").sin_audio);
     let cortado = archivo("video_sin_audio.mp4")[..600].to_vec();
     assert!(!crate::metadatos::leer(lector(cortado), "mp4").sin_audio);
 }

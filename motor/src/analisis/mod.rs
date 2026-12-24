@@ -25,7 +25,7 @@ const DETALLES_MAX: usize = 10;
 pub enum EstadoArchivo {
     #[serde(rename = "BIEN")] Bien,
     #[serde(rename = "DANADO")] Danado,
-    /// Core no lee ese formato (HE-AAC, AC-3…): no se sabe si está bien
+    /// Core no lee ese formato (HE-AAC, DTS…): no se sabe si está bien
     #[serde(rename = "NO_COMPATIBLE")] NoCompatible,
 }
 

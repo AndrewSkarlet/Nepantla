@@ -195,6 +195,14 @@ object MotorNepantla {
         "wavpack", "x-wavpack" -> "wv"
         "dsf", "x-dsf" -> "dsf"
         "dff", "x-dff" -> "dff"
+        // Un .dts cortado a media trama no se reconoce por su firma: sin la extensión se abría como MP1 y no sonaba
+        "vnd.dts", "vnd.dts.hd", "x-dts", "dts" -> "dts"
+        "ac3", "x-ac3" -> "ac3"
+        "eac3", "eac3-joc" -> "eac3"
+        "amr" -> "amr"
+        "amr-wb" -> "awb"
+        "musepack", "x-musepack" -> "mpc"
+        "speex", "x-speex" -> "spx"
         else -> ""
     }
 

@@ -161,6 +161,7 @@ class TablasBiblioteca(private val base: BaseSql) {
         private val AL_DIA = "(SELECT COUNT(*) FROM analisis n WHERE n.id = archivos.id AND (" +
             ClaseAnalisis.entries.joinToString(" OR ") { "n.clase = '${it.name}' AND n.version = ${it.version}" } + "))"
         private const val LETRAS = "letras"
+        private const val MOTOR_DEL_ANALISIS = "motor_del_analisis"
         private fun Boolean.n() = if (this) 1 else 0
     }
 
@@ -257,6 +258,16 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     // Toda la música vuelve a quedar por analizar. Lo de antes vale mientras se rehace, y lo corregido a mano no está aquí
     fun repetirAnalisis() = base.ejecutar("UPDATE analisis SET version = 0")
+
+    // Lo que la versión anterior del motor no sabía leer vuelve a quedar por analizar: puede que esta sí. Una vez por versión
+    fun repetirNoCompatibles(motor: String) = base.transaccion {
+        if (estado(MOTOR_DEL_ANALISIS) == motor) return@transaccion
+        base.ejecutar(
+            "UPDATE analisis SET version = 0 WHERE id IN (SELECT id FROM analisis WHERE clase = ? AND valor LIKE '${EstadoArchivo.NO_COMPATIBLE};%')",
+            ClaseAnalisis.DANADO.name
+        )
+        ponerEstado(mapOf(MOTOR_DEL_ANALISIS to motor))
+    }
 
     fun cuantasMusica(): Int = base.consultar("SELECT COUNT(*) FROM archivos WHERE $EN_LA_MUSICA").single()[0].largo().toInt()
 

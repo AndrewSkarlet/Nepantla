@@ -74,7 +74,8 @@ detener y la pista siguiente lista).
 
 | Campo / evento | Qué es |
 |---|---|
-| `origen.decodificador` | Quién decodifica: `Symphonia 0.6.1`, `libopus (adaptador de Symphonia)`, `ape-decoder 0.3 (Rust)`, `libwavpack 5.6.0` o `DSD → PCM de Nepantla Core (…)`. |
+| `origen.decodificador` | Quién decodifica: `Symphonia 0.6.1`, `Nepantla Codecs 0.1.0`, `Decodificador de AAC de Android`, `libopus (adaptador de Symphonia)`, `ape-decoder 0.3 (Rust)`, `libwavpack 5.6.0` o `DSD → PCM de Nepantla Core (…)`. |
+| `decodificador.nombre`, `decodificador.version` | Lo mismo, separado y sin el detalle (0.31.0; antes decía siempre `Symphonia`). En DSD, la versión es la del motor. null si no hay pista abierta, o si no se sabe la versión. |
 | `origen.posiciones_canales` | Posiciones que declara el archivo («FL FR FC LFE BL BR»); null si solo se conoce la cantidad. |
 | `DOWNMIX_MULTICANAL` | Más de 2 canales: downmix ITU-R BS.775 a estéreo en f64 (centro y envolventes −3 dB, centro trasero −6 dB, LFE descartado), normalizado para no saturar (5.1: −7.66 dB). Reemplaza a `MULTICANAL_REDUCIDO`. |
 | DSD | `origen.frecuencia` es la del PCM tras el diezmado (352.8 o 384 kHz); `origen.formato_muestra` dice el DSD y su frecuencia de 1 bit. |

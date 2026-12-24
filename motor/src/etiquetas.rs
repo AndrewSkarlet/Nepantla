@@ -18,10 +18,8 @@
 //! Para `EXPLICIT` se aceptan además 1/0, true/false, yes/no y explicit/clean.
 
 use serde::Serialize;
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{ContentAdvisory, MetadataOptions, MetadataRevision, RawValue, StandardTag, Tag};
+use symphonia::core::meta::{ContentAdvisory, MetadataRevision, RawValue, StandardTag, Tag};
 
 /// Qué dice el archivo sobre su contenido
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -66,11 +64,7 @@ impl Advertencia {
 /// crea decodificador ni toca la salida de audio)
 pub fn leer(fuente: Box<dyn MediaSource>, extension: &str) -> Advertencia {
     let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut pista = Hint::new();
-    if !extension.is_empty() {
-        pista.with_extension(extension);
-    }
-    let mut formato = match symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()) {
+    let mut formato = match crate::contenedores::abrir(flujo, extension) {
         Ok(f) => f,
         Err(e) => return Advertencia::no_disponible(format!("Symphonia no pudo leer el contenedor: {e}")),
     };

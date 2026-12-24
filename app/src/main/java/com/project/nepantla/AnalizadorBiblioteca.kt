@@ -119,6 +119,7 @@ object AnalizadorBiblioteca {
     fun alAbrir(c: Context) = BibliotecaCompartida.fuente(c).enSegundoPlano {
         // Ya va (el servicio o el trabajo de Android): no se toca
         if (corriendo.isLocked) return@enSegundoPlano
+        MotorNepantla.version()?.let { BibliotecaCompartida.fuente(c).tablas.repetirNoCompatibles(it) }
         ponerAvance(c, corriendo = false, ms = null)
         if (activo(c) && (avance?.faltan ?: 0) > 0) android.os.Handler(c.mainLooper).post { runCatching { arrancar(c) } }
     }
@@ -145,6 +146,7 @@ object AnalizadorBiblioteca {
         if (!MotorNepantla.disponible || !corriendo.tryLock(30, TimeUnit.SECONDS)) return false
         try {
             val tablas = BibliotecaCompartida.fuente(c).tablas
+            MotorNepantla.version()?.let(tablas::repetirNoCompatibles)
             val cola = tablas.porAnalizar().filter { it.id !in fallidas }.associateByTo(LinkedHashMap()) { it.id }
             ponerAvance(c, corriendo = true, ms = null); alAvanzar()
             Log.i(TAG, "Empieza: faltan ${cola.size} canciones")

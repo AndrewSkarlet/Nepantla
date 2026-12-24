@@ -1,0 +1,244 @@
+# Estado de los códecs (motor 0.31.0)
+
+Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md). Quien termine algo, actualiza este documento.
+
+## Dónde estamos
+
+- Los formatos nuevos están hechos, menos DST y WMA. Cada uno, en [Hecho](#hecho).
+- **Probados en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Andrew los oyó y dice que **todo suena bien**.
+- **Esta rama ya trae `main`** (0.30.0 y Nepantla Red) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
+  en un teléfono**: lo que se oyó fue la rama antes de juntarla.
+- DST espera la norma: mientras, el disco SACD de Andrew no suena.
+
+## Ramas y commits
+
+| Repositorio | Rama | Qué es |
+|---|---|---|
+| Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`190e6b5`). Conserva el nombre, aunque la versión es la 0.31.0 |
+| Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` está abierto |
+
+**Commit fijado de Nepantla-Codecs:** `b161ba8a081cf2ab1f806dfa36d0ec9339aac663`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
+`cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
+perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
+
+## Decisiones
+
+| Fecha | Decisión |
+|---|---|
+| 23 dic 2026 | Los decodificadores van en Nepantla Codecs (repo aparte, Rust, MPL-2.0), para que otros los usen |
+| 23 dic 2026 | AC-3, E-AC-3, DTS y DTS-HD, desde las normas. Musepack, Speex y AMR, pasados a Rust desde sus bibliotecas BSD y Apache |
+| 23 dic 2026 | HE-AAC, con el decodificador de Android |
+| 23 dic 2026 | Lo que se parchaba en Symphonia se reescribe en Nepantla Codecs, pieza por pieza. Lo demás se queda en Symphonia |
+| 23 dic 2026 | WMA queda pendiente: no hay norma pública, y no es viable sin FFmpeg |
+| 23 dic 2026 | ISO de SACD: primero como una sola canción, con su lista de pistas lista; luego, con pistas virtuales |
+| 23 dic 2026 | **La norma de DST no se compra por ahora.** Se buscan [otras formas](#dst-otras-formas) |
+| 23 dic 2026 | Andrew consigue una ISO de SACD para deducir su estructura ([qué archivos](#archivos-que-hacen-falta)) |
+| 24 dic 2026 | El lector de la ISO se hace ya, aunque el disco de Andrew no suene hasta tener DST |
+| 24 dic 2026 | De la norma de DST, solo una copia legítima (propia o de biblioteca). Mientras, DST espera |
+| 24 dic 2026 | **DTS:** su tabla se midió con FFmpeg como programa aparte, y va en Nepantla Codecs con el programa que la mide |
+| 24 dic 2026 | No se porta nada de `dcadec` ni de las tablas de FFmpeg: son LGPL |
+| 24 dic 2026 | PR de esta rama a `main`, y otro de Nepantla-Codecs al suyo. El número 0.31.0 se escogió al juntarla: la 0.30.0 ya estaba usada |
+| Sin decidir | La licencia de este repositorio |
+
+## Hecho
+
+| Formato | Extensiones | Quién decodifica | Commit |
+|---|---|---|---|
+| AC-3 y E-AC-3 | `ac3`, `eac3`, `ec3`, y dentro de MKA y MP4 | Nepantla Codecs | `7601497` |
+| Musepack 7 y 8 | `mpc` | Nepantla Codecs | `57a8b3b` |
+| Speex | `spx` | Nepantla Codecs | `9aa757d` |
+| AMR y AMR-WB | `amr`, `awb` | Nepantla Codecs | `5bee241` |
+| ADPCM (IMA y Microsoft) | `wav` | Nepantla Codecs | `c4a4c76` |
+| HE-AAC v1 y v2 | `m4a`, `mp4`, `aac` | Android (`AMediaCodec`) | `e2be0e8` |
+| WavPack con DSD | `wv` | libwavpack | `a6884e5` |
+| DTS y DTS-HD Master Audio | `dts`, `dtshd`, y dentro de MKA y de un WAV de CD | Nepantla Codecs | `3a5d021` |
+| ISO de SACD, sin DST | `iso` | Nepantla Codecs la lee, y la convierte lo mismo que a un DFF | `2355a1f` |
+
+- **Symphonia sin fork** (`91ba669`): es la 0.6.1 publicada. Los 13 parches los reemplaza Nepantla Codecs; cuál a cuál, en
+  [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md).
+- **MKA y WebM** los lee Nepantla Codecs (`0a5ed34`): saltos exactos, y también cortados.
+- **DTS:** suelto se abría como MP3 sin sonar, y en un WAV o un CD sonaba a ruido. De DTS-ES, 96/24 y High Resolution suena su núcleo, y de
+  Master Audio a más de 48 kHz, también. DTS Express no suena.
+- Créditos en Acerca de, y resumen para Symphonia en [Observaciones-Symphonia.md](Observaciones-Symphonia.md), **sin enviar**.
+- **El diagnóstico dice quién decodifica** cada canción. Antes ponía «Symphonia» con todo, también con el DSD, que es de Nepantla Core.
+- Las pistas de una hoja `.cue` (0.30.0) también funcionan sobre estos formatos: probado con AC-3, DTS, Musepack y ADPCM.
+- Una etiqueta ID3 pegada delante de un MKA, WebM o MP4 ya no impide que suene. Salió al probar un WebM real.
+
+**Revisión del PR (24 dic).** Se encontró y se arregló esto, cada cosa con su prueba. **Ningún arreglo se ha probado en un teléfono.**
+- Un MP4 roto a propósito, con cajas dentro de cajas sin fin, cerraba la app entera.
+- Un `.ac3` que cambia de canales a la mitad, como lo grabado de la televisión, sonaba acelerado y revuelto desde ahí.
+- Un `.aac` suelto de velocidad variable podía perder el final, o salir como «incompleto» estando entero: Symphonia calcula cuánto dura y lo da como exacto.
+- En una ISO de SACD dañada, volver atrás justo desde el daño dejaba en silencio audio bueno.
+- Una ISO que no es de SACD (un CD, un instalador) salía en la biblioteca como canción.
+- Un `.dts` cortado a media trama seguía sin sonar si Android lo tenía en su lista: la app no le pasaba la extensión al motor.
+- Lo que un motor anterior marcó como «no compatible» se vuelve a analizar con cada versión nueva. Y con la 0.31.0 se vuelven a leer una vez las etiquetas de
+  toda la música, en segundo plano.
+
+**Pruebas:** motor, 545 pasan, 0 fallan y 8 ignoradas; app, 921 pasan y 0 fallan. La librería del motor pesa 6,5 MB (0,5 más que antes).
+
+## Falta
+
+**Para cerrar la 0.31.0**
+1. Probar la APK del PR en un teléfono: es la primera con los formatos nuevos, la 0.30.0 y Nepantla Red juntos.
+2. Los textos de las licencias: «Ver licencias» en Acerca de dice «Próximamente». BSD y Apache piden que acompañen a la app: hay que ponerlos
+   antes de repartirla. Están en `LICENSES/` de Nepantla-Codecs.
+3. Unir el PR de Nepantla-Codecs a su `main`, para que el commit fijado no dependa de una rama de trabajo.
+
+**Formatos**
+4. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
+5. **HE-AAC en MP4 con los canales descritos aparte** (`program config element`): no abre, por un límite de Symphonia.
+6. **MKA hechos con ffmpeg:** no salen el título, el álbum ni la carátula, y el artista aparece como artista del álbum. Es de antes de esta rama.
+7. **DST** (en SACD y en `.dff`) y **WMA.** El disco de Andrew trae DST: la app muestra su título y su duración, y avisa al abrirlo.
+
+**Para la interfaz:** la etiqueta de calidad trata como sin pérdida a AC-3, DTS, Musepack y los demás formatos nuevos (`CalidadAudio.kt`).
+
+**Pistas virtuales:** las hojas `.cue` llegaron con la 0.30.0 ([ESTADO-funciones.md](ESTADO-funciones.md)). Falta el índice de la ISO de SACD, que usaría lo mismo.
+
+Lo que falta dentro de la librería, lo que falló y las propuestas están en el `CLAUDE.md` de Nepantla-Codecs.
+
+### En un teléfono (24 dic 2026)
+
+Motorola Edge 60 Fusion, Android 17. El motor de `f941a2e` compilado como programa suelto y corrido con `adb`, con la salida de audio de verdad. Los números dicen que no
+falla ni se corta. Cómo suena lo dijo Andrew, en la app: **bien**, también con un E-AC-3 suyo.
+
+| Formato | Decodifica (veces el tiempo real) | Suena 6 s, con un salto en medio |
+|---|---|---|
+| HE-AAC v1 y v2, con el decodificador de Android | 34 a 98 | Sin cortes |
+| DTS y DTS en MKA | 65 a 91 | Sin probar: solo decodificado |
+| DTS-HD Master Audio 7.1 | 40 | Sin cortes |
+| AC-3 (un archivo de Andrew, 7 min) y E-AC-3 7.1 | 110 y 64 | Sin cortes |
+| AMR | 830 | Sin cortes |
+| Musepack 7 y 8 | 208 y 230 | El 8, sin cortes |
+| Speex | 280 | Sin probar: solo decodificado |
+| DFF DSD128 | 25 | Sin probar: solo decodificado |
+| AMR-WB dentro de un 3GP | No abre: «El archivo no tiene pista de audio» | |
+| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso. En la app sale en la biblioteca; el aviso no se vio en pantalla | No suena: es DST |
+
+Salieron dos fallos, ya arreglados. El diagnóstico decía «Symphonia» con todos los formatos. Y en un DTS-HD 7.1 con altavoces «anchos» (y en un E-AC-3 con «anchos» o «directos»), esos dos canales se perdían en la mezcla a estéreo.
+
+Una ISO, un DFF o cualquier otro archivo que Android no indexa solo sale en la biblioteca si está en una **carpeta elegida** en la app. Android no deja elegir Descargas
+entera: hay que ponerlo en Música, por ejemplo.
+
+### Con archivos reales, en el servidor (24 dic 2026)
+
+Se abren con el motor y se comparan con FFmpeg, muestra por muestra. **No dice cómo suenan en un teléfono.**
+
+| Formato | Archivos | Resultado |
+|---|---|---|
+| Musepack 7 | 3 | Iguales (73 a 85 dB; FFmpeg redondea a 16 bits). Duración, etiquetas y 180 saltos, bien |
+| Opus en WebM | 2 | Idénticos a libopus. 120 saltos, bien |
+| AC-3 5.1 en Matroska, cortado | 1 | Suena hasta el corte y avisa. No abría por una ID3 delante: arreglado. Los agudos solo se diferencian en su ruido aleatorio |
+| WavPack 5.1 a 96 kHz | 1 | El archivo llegó dañado (93 % ceros): avisa y no se cuelga. Su parte buena, idéntica |
+| DFF DSD128 | 1 | Abre, dura lo que debe, y 30 saltos bien. No trae DST |
+| ISO de SACD | 2 | La de Andrew (DST): título, artista, año, 12 pistas y 62:39, y el aviso. La de FFmpeg: suena igual, muestra por muestra, que un DFF con sus datos |
+| DTS y DTS-HD (de la colección de FFmpeg) | 22 | Todas sus tramas suenan. El núcleo, a unos 135 dB bajo el máximo. Los saltos, bien. En MKA, igual que sueltos |
+
+Faltan archivos propios de HE-AAC, AMR, Speex, Musepack 8, E-AC-3 y DST, y DTS de un disco propio.
+
+### ISO de SACD: lo que se sabe
+
+Deducido de los datos de dos discos: el de Andrew, todo en DST, y uno muy corto de la colección de FFmpeg, con el estéreo sin comprimir. Del primero se
+armaron 110 s: 8289 tramas seguidas, que FFmpeg decodifica sin errores. Del segundo suenan sus dos tonos, uno por canal. El lector está en
+`sacd` de Nepantla Codecs, y `motor/src/sacd.rs` lo conecta: **suena el disco entero como una sola canción**, con el título y el artista del disco.
+De código ajeno, antes se vieron la cabecera de `sacddec.c` de FFmpeg (LGPL) y unas 40 líneas sueltas de `sacd-rs` (nombres de las marcas y
+tamaños de bloque). Ningún algoritmo, y no hay que abrir más.
+
+- **Bloques** de 2048 bytes, o de 2064 (12 de cabecera, 2048 de datos y 4 al final), según quién hizo la copia. Se leen los dos.
+- **Índice del disco** (`SACDMTOC`), en el bloque 510, con copias en 520 y 530: título, artista, fecha, y dónde está cada área (estéreo y
+  multicanal), también con copia.
+- **Índice del área** (`TWOCHTOC`): canales, duración, número de pistas, primer y último bloque. Le siguen el bloque donde empieza y cuánto ocupa cada pista
+  (`SACDTRL1`), su inicio y duración en 1/75 s (`SACDTRL2`), una lista para saltar cada 50 tramas (`SACD_ACC`) y los títulos (`SACDTTxt`).
+- **Audio:** cada bloque dice cuántos trozos trae, su tamaño y si es DST. Una trama es 1/75 s, y lleva su tiempo.
+- **Sin comprimir** van tres tramas exactas en cada 14 bloques, y en cada bloque hay además un trozo que no es audio.
+- **Sin ver todavía:** un disco comercial sin comprimir, y títulos en japonés, chino o coreano: esos no se muestran.
+- **Cuál suena:** el estéreo. El multicanal, solo si es lo único sin comprimir. La lista de pistas ya se lee, y falta usarla.
+
+### DST: otras formas
+
+Nada de esto está empezado ni comprobado, salvo donde se dice.
+
+| Camino | Qué se sabe |
+|---|---|
+| Pasar el disco a DSF en la PC, con otro programa | **Sirve hoy**: Nepantla ya lee DSF, y salen las pistas separadas |
+| Consultar la norma (ISO/IEC 14496-3) sin comprarla | Bibliotecas de universidades u organismos de normas. Por averiguar. DST es su parte 10, desde la edición de 2009 |
+| Comprar solo lo de DST | Es la enmienda 6 de 2005 (41 páginas), que se vende suelta: unos 135 USD en iTeh. La de 2009 completa aparece en Nueva Zelanda por unos 142 NZD (sin comprobar) |
+| Las patentes de Philips (US 6,269,338 y US 6,348,879, vencidas) | **No alcanzan solas**: explican el método y cómo se reparten filtros y tablas, pero no los detalles exactos del decodificador aritmético ni de los coeficientes |
+| El programa de referencia de la ISO (14496-5) | Por ver si se descarga gratis. Su aviso solo da permiso para productos que cumplan MPEG-4 Audio, y advierte de patentes |
+| Crate `dst-decoder` | **No como está**: dice Apache 2.0, pero su README cuenta que es una versión en Rust del código de referencia, tomado de `sacd-ripper` |
+| Crate `sacd-rs` (lee la ISO) | **Tampoco**: su README dice que se basa en `sacd-ripper` y en la especificación marcada como confidencial |
+
+## Cómo compilar y probar
+
+Requisitos, en el [README](../README.md). La primera vez hace falta internet: cargo descarga Nepantla-Codecs de GitHub.
+
+```powershell
+git fetch origin
+git switch motor/0.29.0   # o main, cuando el PR se una
+git pull --ff-only
+
+# Motor: deben pasar 545, con 8 ignoradas
+cd motor
+$env:CARGO_PROFILE_TEST_OPT_LEVEL=1
+cargo test --lib
+cd ..
+
+# App: pruebas, y compilar e instalar (compila también el motor)
+.\gradlew.bat testDebugUnitTest
+.\gradlew.bat installDebug
+```
+
+La APK también sale en GitHub (Actions › Compilar APK), sin compilar nada. Las pruebas del motor no se han corrido en Windows: si algo falla solo ahí,
+anótalo como tal.
+
+## Probar en un teléfono
+
+1. En Acerca de: Motor **0.31.0** y Symphonia **0.6.1**.
+2. Copiar los archivos de prueba y elegir esa carpeta en la app (Android no muestra solo algunos de estos formatos):
+
+   ```powershell
+   adb push motor/pruebas/formatos /sdcard/Music/PruebasNepantla
+   ```
+
+   Son tonos y ruido, algunos de menos de un segundo. **Baja el volumen.**
+3. Con archivos reales: sonido, duración, adelantar y retroceder, y el paso a la siguiente canción. En el diagnóstico, el decodificador debe ser el de esta tabla:
+
+| Qué | Archivo de prueba del repo | Qué debe pasar | Decodificador |
+|---|---|---|---|
+| HE-AAC | Ninguno con sonido: hace falta uno real | Suena con agudos, a 44,1 o 48 kHz, sin cortes al buscar | Decodificador de AAC de Android |
+| AC-3 | `tono.ac3`, `cinco1.ac3` | Suena; en 5.1, un tono distinto por canal | Nepantla Codecs |
+| E-AC-3 | `cinco1.eac3`, `cinco1.mp4` | Igual | Nepantla Codecs |
+| Musepack | `musepack.mpc` | Suena medio segundo | Nepantla Codecs |
+| Speex | `speex_estereo.spx` | Suena menos de medio segundo | Nepantla Codecs |
+| AMR | `amr.amr`, `amr_wb.awb` | Tonos con pausas, 8 s | Nepantla Codecs |
+| ADPCM | `adpcm_ima.wav`, `adpcm_ms.wav` | 4 s, y buscar cae en su sitio | Nepantla Codecs |
+| Matroska | `flac12s.mka`, `opus_mkvmerge.webm` | Buscar cae en su sitio | El de lo que traiga: Symphonia o libopus |
+| MP3 sin duración | `vbr_sin_xing_fuerte.mp3` | Suena hasta el final | Symphonia |
+| DTS | `cinco1.dts`, `cinco1.mka` | Suena 2 s, un tono distinto por canal | Nepantla Codecs |
+| Lo de siempre | FLAC, MP3, AAC, Opus, WavPack, APE y DSD tuyos | Igual que antes | Symphonia, libopus, libwavpack, ape-decoder, o «DSD → PCM de Nepantla Core» |
+
+Si algo falla: el nombre del formato, qué dijo la app y el informe de diagnóstico, **sin subirlo al repositorio**.
+
+## Archivos que hacen falta
+
+Son para probar en privado: **ninguno se sube a un repositorio**. Que sean de discos y grabaciones propias, y nada privado.
+
+**ISO de SACD** (con dos discos basta, si entre los dos cubren la lista). Pesan de 1 a 8 GB: se quedan en la PC, y de ahí se saca solo el índice y un
+trozo del audio.
+1. Una con el estéreo **sin comprimir** (DSD). Es la más importante: es la única que se podría oír sin DST.
+2. Una con el estéreo **en DST**.
+3. Una con **multicanal**, además del estéreo.
+4. Si se puede, una con títulos con acentos o en japonés.
+5. De cada una, **el mismo disco pasado a DSF o DFF** con otro programa, y su lista de pistas con duraciones. Es contra lo que se compara.
+
+**Para los demás formatos**
+| Formato | Qué archivo |
+|---|---|
+| HE-AAC | Dos o tres `.m4a` o `.aac` de 64 kbps o menos (radio, podcasts), de v1 y de v2 |
+| AC-3 y E-AC-3 | Un `.ac3`, y un `.eac3`, `.ec3` o MKV con Dolby Digital Plus, mejor si es 7.1 |
+| DTS | Un `.dts`, un WAV sacado de un CD DTS y un MKA o MKV con DTS-HD Master Audio |
+| DST | Un `.dff` con DST, y la misma canción en DSF |
+| AMR | Un `.3gp` y un `.amr` grabados con un teléfono |
+| Musepack y Speex | Un `.mpc` antiguo (versión 7), uno nuevo (8) y un `.spx` |
+| Matroska | Un MKA hecho con MKVToolNix y un `.webm` de música |
+| MP3 | Uno viejo de velocidad variable que muestre mal su duración |
+| Pistas virtuales | Un disco en un solo FLAC con su `.cue`; un `.cue` de varios archivos y uno en japonés o con acentos rotos |

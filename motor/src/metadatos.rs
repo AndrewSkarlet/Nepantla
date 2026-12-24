@@ -4,7 +4,7 @@
 //! los archivos que la app encuentra por su cuenta, Core lee aquí título, artista,
 //! álbum, número de pista y disco, año, género, duración y la portada:
 //! - Symphonia: comentarios Vorbis (FLAC, Ogg, Opus), átomos MP4, ID3v2 de MP3, AIFF.
-//! - APE y WavPack: APEv2 al final del archivo (la portada es un ítem binario).
+//! - APE, WavPack y Musepack: APEv2 al final del archivo (la portada es un ítem binario).
 //! - DSF: el ID3v2 al que apunta la cabecera; DFF: el bloque «ID3 »; WAV: el bloque `id3 `.
 //!
 //! Solo lee: nunca escribe en los archivos del usuario.
@@ -12,10 +12,9 @@
 use std::io::{Read, Seek, SeekFrom};
 
 use serde::Serialize;
-use symphonia::core::formats::probe::Hint;
-use symphonia::core::formats::{FormatOptions, TrackType};
+use symphonia::core::formats::TrackType;
 use symphonia::core::io::{MediaSource, MediaSourceStream};
-use symphonia::core::meta::{MetadataOptions, RawValue, StandardTag, StandardVisualKey};
+use symphonia::core::meta::{RawValue, StandardTag, StandardVisualKey};
 
 use crate::propios::Tipo;
 
@@ -43,7 +42,7 @@ pub struct Metadatos {
     pub tonalidad: Option<String>,
     /// De dónde salieron las etiquetas
     pub fuente: Option<String>,
-    /// Es un video sin audio: no es una canción (0.28.0)
+    /// Es un video sin audio (0.28.0), o una ISO que no es de SACD (0.31.0): no es una canción
     pub sin_audio: bool,
     /// Hay portada (los bytes se piden aparte)
     pub portada: bool,
@@ -69,21 +68,34 @@ pub const PORTADA_MAX: usize = 16 * 1024 * 1024;
 pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     let ext = extension.to_ascii_lowercase();
     let mut m = Metadatos::default();
-    // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack, ID3 de DSF/DFF/WAV)
-    let tipo = crate::propios::detectar(&mut *fuente);
+    // Etiquetas que Symphonia no ve (APEv2 de APE/WavPack/Musepack, ID3 de DSF/DFF/WAV)
+    // (las de un WAV con ADPCM son las de cualquier WAV)
+    let tipo = crate::propios::detectar_con(&mut *fuente, &ext).filter(|t| *t != Tipo::Adpcm);
     let firma = firma(&mut *fuente);
     let crudas = match tipo {
-        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
+        // Un WAV, también si lleva DTS
+        None | Some(Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
+        Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
+        Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).map(|e| de_vorbis(&e)),
+        Some(Tipo::Sacd) => crate::sacd::etiquetas(&mut *fuente),
+        Some(Tipo::Ac3 | Tipo::Dts | Tipo::Amr) => None, // no llevan
+        Some(Tipo::Adpcm) => None,
         #[cfg(test)]
         Some(Tipo::Lenta) => None,
-        None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
         None => None,
     };
+    // Una ISO de otra cosa (un CD, un instalador): no es música, y la biblioteca no la muestra
+    m.sin_audio = tipo == Some(Tipo::Sacd) && crate::sacd::es_otra_iso(&mut *fuente);
     if let Some(c) = crudas {
         m.completar(c);
     }
+    // Pegada delante de un Matroska o un MP4: solo completa lo que ellos no digan
+    let delante = match crate::contenedores::inicio_tras_id3(&mut *fuente) {
+        Ok(Some(_)) => id3_en(&mut *fuente, 0, None).map(|d| de_id3(&d, "ID3v2")),
+        _ => None,
+    };
     let _ = fuente.seek(SeekFrom::Start(0));
     match tipo {
         Some(t) => {
@@ -101,6 +113,9 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
         }
         None => m.completar(de_symphonia(fuente, &ext)),
     }
+    if let Some(d) = delante {
+        m.completar(d);
+    }
     m
 }
 
@@ -110,15 +125,18 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
 /// muchas portadas seguidas
 pub fn portada(mut fuente: Box<dyn MediaSource>, extension: &str) -> Option<Vec<u8>> {
     let ext = extension.to_ascii_lowercase();
-    let tipo = crate::propios::detectar(&mut *fuente);
+    let tipo = crate::propios::detectar_con(&mut *fuente, &ext);
     let firma = firma(&mut *fuente);
     let propia = match tipo {
-        Some(Tipo::Ape) | Some(Tipo::WavPack) => apev2(&mut *fuente).and_then(|i| de_apev2(&i).imagen),
+        // Un WAV, también si lleva ADPCM o DTS
+        None | Some(Tipo::Adpcm | Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).and_then(|d| de_id3(&d, "WAV id3").imagen),
+        Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).and_then(|i| de_apev2(&i).imagen),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).and_then(|d| de_id3(&d, "DSF ID3v2").imagen),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).and_then(|d| de_id3(&d, "DFF ID3").imagen),
+        Some(Tipo::Speex) => crate::codecs::etiquetas_speex(&mut *fuente).and_then(|e| de_vorbis(&e).imagen),
+        Some(Tipo::Ac3 | Tipo::Dts | Tipo::Amr | Tipo::Adpcm | Tipo::Sacd) => None, // no llevan
         #[cfg(test)]
         Some(Tipo::Lenta) => None,
-        None if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).and_then(|d| de_id3(&d, "WAV id3").imagen),
         None => None,
     };
     // Con decodificador propio solo cuentan sus etiquetas (como en `leer`)
@@ -126,12 +144,7 @@ pub fn portada(mut fuente: Box<dyn MediaSource>, extension: &str) -> Option<Vec<
         return propia;
     }
     let _ = fuente.seek(SeekFrom::Start(0));
-    let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut pista = Hint::new();
-    if !ext.is_empty() {
-        pista.with_extension(&ext);
-    }
-    let mut formato = symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()).ok()?;
+    let mut formato = crate::contenedores::abrir_para_etiquetas(MediaSourceStream::new(fuente, Default::default()), &ext).ok()?;
     let mut meta = formato.metadata();
     loop {
         if let Some(r) = meta.current() {
@@ -164,14 +177,7 @@ fn firma(f: &mut dyn MediaSource) -> [u8; 16] {
 fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
     let mut m = Metadatos::default();
     let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut pista = Hint::new();
-    if !ext.is_empty() {
-        pista.with_extension(ext);
-    }
-    let Ok(mut formato) = symphonia::default::get_probe().probe(&pista, flujo, FormatOptions::default(), MetadataOptions::default()) else {
-        return m;
-    };
-    let Ok(contada) = crate::decodificador::contar_mp3_ms(&mut formato, ext) else { return m };
+    let Ok(mut formato) = crate::contenedores::abrir(flujo, ext) else { return m };
     m.sin_audio = crate::decodificador::es_video_sin_audio(&*formato);
     if let Some(t) = formato.default_track(TrackType::Audio) {
         if let Some(a) = t.codec_params.as_ref().and_then(|c| c.audio()) {
@@ -184,7 +190,7 @@ fn de_symphonia(fuente: Box<dyn MediaSource>, ext: &str) -> Metadatos {
                     m.duracion_ms = Some(n.saturating_sub(t.delay.unwrap_or(0) as u64 + t.padding.unwrap_or(0) as u64) * 1000 / f as u64);
                 }
             }
-            m.duracion_ms = m.duracion_ms.or(contada).or_else(|| crate::decodificador::duracion_aproximada_ms(t, &*formato));
+            m.duracion_ms = m.duracion_ms.or_else(|| crate::decodificador::duracion_aproximada_ms(t, &*formato));
         }
     }
     let mut meta = formato.metadata();
@@ -424,6 +430,16 @@ fn de_apev2(items: &[(String, ItemApe)]) -> Metadatos {
     }
     m.portada = m.imagen.is_some();
     m
+}
+
+/// Comentarios de Vorbis que no lee Symphonia (los de Speex): casi los mismos nombres que en APEv2
+fn de_vorbis(etiquetas: &[(String, String)]) -> Metadatos {
+    let nombre = |k: &str| match k.to_ascii_lowercase().as_str() {
+        "tracknumber" => "track".to_string(),
+        otro => otro.to_string(),
+    };
+    let items: Vec<_> = etiquetas.iter().map(|(k, v)| (nombre(k), ItemApe::Texto(v.clone()))).collect();
+    Metadatos { fuente: (!items.is_empty()).then(|| "Vorbis".into()), ..de_apev2(&items) }
 }
 
 // ---------- ID3v2 ----------
