@@ -428,12 +428,71 @@ mod he_aac {
             comprobar(&correr(&mut abierto(), 100).salida, 4_410, "suelto, a 100 ms");
         });
         // Los dos primeros bloques, antes del SBR, salen a la mitad y mono: cada muestra va dos veces y en los dos canales
-        con(Simulacion { veces: 2, a_medias: 2, ..Default::default() }, || {
+        con(Simulacion { veces: 2, a_medias: 2, en_mono: 2, ..Default::default() }, || {
             let c = correr(&mut abierto(), SIN_BUSQUEDA);
             for (i, par) in c.salida.chunks_exact(2).enumerate().take(4096) {
                 assert_eq!(par, [valor(i as u64 & !1); 2], "frame {i}");
             }
             comprobar(&c.salida[2 * 4096..], 4096, "con el SBR");
+        });
+    }
+
+    /// El SBR o el PS aparecen después de lo que se miró al abrir: lo que sale sigue siendo lo que se anunció, en su tiempo
+    /// y con los dos lados
+    #[test]
+    fn el_sbr_o_el_ps_que_llegan_tarde_no_cambian_la_velocidad_ni_quitan_un_lado() {
+        let bytes = bytes_de("he_aac_implicito.aac");
+        const TARDE: usize = 9;
+        // Solo la frecuencia: se anunció la mitad
+        con(Simulacion { veces: 2, a_medias: TARDE, ..Default::default() }, || {
+            let mut a = abrir_bytes(bytes.clone(), "aac");
+            assert_eq!((a.info.frecuencia, a.info.canales), (Some(22_050), Some(2)));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert!(c.salida.len() > 2 * 1024 * (TARDE + 2) && c.salida.len() % 2048 == 0);
+            for (i, par) in c.salida.chunks_exact(2).enumerate() {
+                let i = i as u64;
+                let toca = if i < 1024 * TARDE as u64 { valor(2 * i) } else { (valor(2 * i) + valor(2 * i + 1)) / 2.0 };
+                assert_eq!(par, [toca; 2], "frame {i}");
+            }
+        });
+        // Solo los canales: se anunció uno, y lleva lo de los dos
+        con(Simulacion { en_mono: TARDE, derecho: 0.5, ..Default::default() }, || {
+            let mut a = abrir_bytes(bytes.clone(), "aac");
+            assert_eq!((a.info.frecuencia, a.info.canales), (Some(22_050), Some(1)));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert!(c.salida.len() > 1024 * (TARDE + 2));
+            for (i, x) in c.salida.iter().enumerate() {
+                let toca = valor(i as u64) * if i < 1024 * TARDE { 1.0 } else { 0.75 };
+                assert!((x - toca).abs() < 1e-9, "frame {i}");
+            }
+        });
+    }
+
+    /// Un paquete que no le cabe al de Android no acaba la canción: su sitio va en silencio y se dice
+    #[test]
+    fn un_paquete_que_no_cabe_se_descarta_y_se_sigue() {
+        con(Simulacion { no_cabe: Some(20), ..Default::default() }, || {
+            let c = correr(&mut abrir_bytes(m4a_he_aac("aac_lc.m4a"), "m4a"), SIN_BUSQUEDA);
+            assert_eq!((c.salida.len(), c.fin, c.danados), (2 * 44_100, FinDecodificacion::FinNormal, 1));
+            assert_eq!(c.salida.iter().filter(|x| **x == 0.0).count(), 2 * 1024);
+        });
+    }
+
+    /// Las marcas que van mucho antes del principio no llegan al decodificador (el simulado lo comprueba), que las pide sin signo
+    #[test]
+    fn lo_que_va_mucho_antes_del_principio_no_se_le_da() {
+        let mut b = bytes_de("aac_con_cues.mka");
+        let i = b.windows(4).position(|w| w == [0x12, 0x10, 0x56, 0xe5]).unwrap();
+        b[i..i + 5].copy_from_slice(&[0x2a, 0x12, 0x08, 0, 0]);
+        // La marca de cada bloque, dentro de su grupo: los tres primeros, 30 s antes
+        let bloques: Vec<usize> = (0..b.len() - 8).filter(|i| b[*i] == 0xa3 && b[i + 1] & 0xc0 == 0x40 && b[i + 3] == 0x81 && b[i + 6] == 0x80).take(3).collect();
+        assert_eq!(bloques.len(), 3);
+        for i in bloques {
+            b[i + 4..i + 6].copy_from_slice(&(-30_000i16).to_be_bytes());
+        }
+        con(Simulacion::default(), || {
+            let c = correr(&mut abrir_bytes(b, "mka"), SIN_BUSQUEDA);
+            assert!(c.fin == FinDecodificacion::FinNormal && c.salida.len() / 2 > 40_000, "{} {:?}", c.salida.len() / 2, c.fin);
         });
     }
 

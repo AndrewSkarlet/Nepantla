@@ -5,7 +5,7 @@ use std::ptr::{null, null_mut, NonNull};
 
 use ndk_sys as ffi;
 
-use crate::aac_sistema::{DecodificadorDelSistema, Salida};
+use crate::aac_sistema::{DecodificadorDelSistema, Entrada, Salida};
 
 pub struct CodecAndroid {
     codec: NonNull<ffi::AMediaCodec>,
@@ -107,25 +107,26 @@ impl CodecAndroid {
 }
 
 impl DecodificadorDelSistema for CodecAndroid {
-    fn meter(&mut self, paquete: Option<&[u8]>, us: i64) -> Result<bool, String> {
+    fn meter(&mut self, paquete: Option<&[u8]>, us: i64) -> Result<Entrada, String> {
         let codec = self.codec.as_ptr();
         unsafe {
             let i = ffi::AMediaCodec_dequeueInputBuffer(codec, 0);
             if i == ffi::AMEDIACODEC_INFO_TRY_AGAIN_LATER as isize {
-                return Ok(false);
+                return Ok(Entrada::Lleno);
             }
             let i = usize::try_from(i).map_err(|_| format!("entrada: {i}"))?;
             let datos = paquete.unwrap_or(&[]);
             let mut cabe = 0;
             let bufer = ffi::AMediaCodec_getInputBuffer(codec, i, &mut cabe);
-            if bufer.is_null() || datos.len() > cabe as usize {
-                return Err(format!("un paquete de {} bytes no cabe en {cabe}", datos.len()));
+            // El búfer se devuelve siempre, aunque sea vacío: si no, Android se queda sin él
+            let cabe = !bufer.is_null() && datos.len() <= cabe as usize;
+            if cabe {
+                std::ptr::copy_nonoverlapping(datos.as_ptr(), bufer, datos.len());
             }
-            std::ptr::copy_nonoverlapping(datos.as_ptr(), bufer, datos.len());
             let banderas = if paquete.is_none() { FIN } else { 0 };
-            bien(ffi::AMediaCodec_queueInputBuffer(codec, i, 0, datos.len() as _, us as u64, banderas), "meter")?;
+            bien(ffi::AMediaCodec_queueInputBuffer(codec, i, 0, if cabe { datos.len() as _ } else { 0 }, us.max(0) as u64, banderas), "meter")?;
+            Ok(if cabe || paquete.is_none() { Entrada::Dentro } else { Entrada::Descartado })
         }
-        Ok(true)
     }
 
     fn sacar(&mut self, salida: &mut Vec<f32>, espera_us: i64) -> Result<Salida, String> {
