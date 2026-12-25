@@ -87,6 +87,10 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.3.1" to listOf(
+        "Se ve cuando la música del otro teléfono se está sincronizando, y cuántas canciones llegaron.",
+        "Si al controlar otro teléfono no llega su música, se dice por qué."
+    ),
     "Interfaz 1.3.0" to listOf(
         "Conectar teléfonos: con un QR, con su dirección o sin código si ya se conocen.",
         "Enviar canciones y álbumes al otro teléfono, guardarlos aquí y ver cómo van.",

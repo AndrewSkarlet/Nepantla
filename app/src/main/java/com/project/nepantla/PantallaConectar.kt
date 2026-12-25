@@ -152,12 +152,7 @@ private fun BibliotecaCompartidaConTelefonos(conexion: ConexionTelefonos, estado
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         else FilaTelefono(de.nombre, "Conectado. Su música aparece en Biblioteca.", "Desconectar") { conexion.dejarDeEscuchar() }
-        estado.copiando?.let { avance ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_TRABAJA, Modifier.width(72.dp))
-                ConAvance("Copiando su biblioteca", "${(avance * 100).toInt()}\u00A0%. Solo tarda la primera vez", avance, Modifier.weight(1f))
-            }
-        }
+        EstadoDeSuMusica(estado)
     }
     if (estado.disponible) {
         Tarjeta {
@@ -205,6 +200,7 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
         else {
             Text("Volumen de ${otro.nombre}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LocalEstadoReproductor.current?.volumenRemoto?.let { v -> VolumenDelOtro(v) }
+            EstadoDeSuMusica(estado)
             BotonAncho("Enviar a este teléfono") { conexion.enviarAqui() }
             Text(
                 "Lo que suena en el otro teléfono seguirá en este.",
@@ -306,6 +302,17 @@ private fun BotonAncho(texto: String, onClick: () -> Unit) =
 
 @Composable
 private fun Aviso(texto: String?) = texto?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } ?: Unit
+
+// Si su música ya está aquí, si viene en camino, o por qué no llega
+@Composable
+private fun EstadoDeSuMusica(estado: EstadoTelefonos) {
+    val s = estado.sincronizacion
+    val falta = estado.sinBiblioteca
+    if (s?.paso == Sincronizacion.Paso.COPIANDO) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_TRABAJA, Modifier.width(72.dp))
+        ConAvance(textoSincronizacion(s), "Solo tarda la primera vez", s.avance, Modifier.weight(1f))
+    } else Aviso(s?.let(::textoSincronizacion) ?: falta?.let { textoSinBiblioteca(it, estado.controlando?.nombre ?: "el otro teléfono") })
+}
 
 // Un título, lo que pasa y, si sigue, su avance (de 0 a 1)
 @Composable
@@ -496,6 +503,29 @@ private fun TextoOrigen(texto: String) = Text(
     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
     color = if (MaterialTheme.colorScheme.onSurface.luminance() > 0.5f) Color(0xFFA9D4FF) else Color(0xFF0B5A94)
 )
+
+// Mientras llega la biblioteca de otro teléfono, en cualquier pantalla. Lo que dura un instante no se enseña, y al terminar se dice un momento
+@Composable
+fun AvisoSincronizando(s: Sincronizacion?, modifier: Modifier = Modifier) {
+    var visto by remember { mutableStateOf<Sincronizacion?>(null) }
+    val actual by rememberUpdatedState(s)
+    LaunchedEffect(s?.telefono, s?.paso) {
+        if (s == null) { visto = null; return@LaunchedEffect }
+        if (s.paso == Sincronizacion.Paso.COPIANDO) kotlinx.coroutines.delay(500) else if (visto == null) return@LaunchedEffect
+        visto = s
+        if (s.paso == Sincronizacion.Paso.AL_DIA) { kotlinx.coroutines.delay(4_000); visto = null }
+    }
+    // El avance cambia sin volver a empezar la espera
+    val v = visto?.let { if (actual?.paso == it.paso) actual else it } ?: return
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val color = MaterialTheme.colorScheme.onSecondaryContainer
+        Text(textoSincronizacion(v), color = color, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (v.paso == Sincronizacion.Paso.COPIANDO) {
+            // Antes de la primera respuesta no hay un avance que decir
+            if (v.avance > 0f) LinearProgressIndicator(progress = { v.avance }, modifier = Modifier.fillMaxWidth(), color = color) else LinearProgressIndicator(Modifier.fillMaxWidth(), color = color)
+        }
+    }
+}
 
 // Mientras se maneja otro teléfono, sobre el mini reproductor
 @Composable

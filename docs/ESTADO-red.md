@@ -65,7 +65,8 @@ otro teléfono. Queda, si quieres:
 
 Las canciones, los álbumes, los artistas, la búsqueda, la etiqueta «De <teléfono>» y el filtro ya funcionan. Queda, si quieres:
 
-- [x] **Avance de la primera copia**: `estado.copiando`, de 0 a 1; `null` = al día. Buen lugar para la mascota.
+- [x] **Cómo va la copia**: `estado.sincronizacion` (de quién, `COPIANDO`, `AL_DIA` o `REINTENTANDO`, el avance de 0 a 1 y cuántas canciones); `null` = de nadie. Sale sobre el
+      mini reproductor en cualquier pantalla, y en Conectar teléfonos (interfaz 1.3.1). `estado.sinBiblioteca`: por qué no llega la del que se controla.
 - [x] **Menú de una canción de otro teléfono** (está en `estado.origenes`): ocultar «Eliminar», «Compartir» y «Editar etiquetas», que son del
       archivo. «Eliminar» no borra nada, pero avisa que es de una carpeta elegida, y no es verdad.
 
@@ -179,10 +180,12 @@ A suena y B controla, **sin** compartir la biblioteca.
 
 - **La barra de volumen del control remoto regresaba** (24 dic 2026, Andrew). **Causa encontrada y repetida en la PC**: si la app ya estaba abierta al empezar a
   controlar, su `MediaController` no se entera de que el reproductor nuevo acepta órdenes de volumen, y las descarta sin avisar. Reabrir la app lo arreglaba, y
-  la barra de Android va por otro camino. Ahora la orden va directo al reproductor remoto (`ReproductorEnUso.fijarVolumenRemoto`). Falta probarlo en los teléfonos.
+  la barra de Android va por otro camino. Ahora la orden va directo al reproductor remoto (`ReproductorEnUso.fijarVolumenRemoto`). **Confirmado por Andrew** (25 dic 2026).
 
 - **Vinculando primero el control, la biblioteca no aparecía** (24 dic 2026, Andrew). El control no la incluía, y el otro teléfono, ya conectado, no salía en la
-  lista para vincularla. Ahora la incluye, y sale con «Falta el código para esto». Falta probarlo en los teléfonos.
+  lista para vincularla. Ahora la incluye, y sale con «Falta el código para esto».
+  **Andrew lo probó el 25 dic y siguió sin aparecer.** En la PC, con la versión nueva en los dos, llegan las 1200 canciones de prueba. Con la anterior en el que suena no
+  llega ninguna, porque es él quien da el permiso, y no se avisaba. Desde la interfaz 1.3.1 se dice. **Sin confirmar** si fue eso: falta saber qué APK tenía cada uno.
 
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.
