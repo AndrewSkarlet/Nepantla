@@ -504,7 +504,7 @@ mod pruebas_reposo {
             };
             let lento = correr(false, 4096);
             assert!(lento.1.6 > 0, "la prueba debe limitar algo");
-            for bloque in [1usize, 97, 4096] {
+            for bloque in [1usize, 97, 4096, x.len()] {
                 assert!(correr(true, bloque) == lento, "{fs} Hz, bloque {bloque}: distinto");
             }
         }
