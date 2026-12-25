@@ -25,6 +25,10 @@ type Flujo = MediaSourceStream<'static>;
 
 /// Abre el contenedor desde el principio del archivo
 pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    // En vivo no hay final que mirar ni tramas que contar
+    if !flujo.is_seekable() {
+        return con_symphonia(flujo, extension).map(sin_duracion_inventada);
+    }
     let mut firma = [0u8; 12];
     let leidos = leer_lo_que_haya(&mut flujo, &mut firma)?;
     flujo.seek(SeekFrom::Start(0))?;

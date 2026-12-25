@@ -2401,3 +2401,77 @@ fn matroska_con_un_grupo_de_tamano_cero() {
         assert!(b.salida == s.salida && b.ms == s.ms, "{ms}");
     }
 }
+
+// ---------- Emisiones en vivo (radio por internet) ----------
+
+fn abrir_en_vivo(bytes: Vec<u8>, extension: &str) -> Abierto {
+    let lector = Box::new(crate::en_vivo::EnVivo::nuevo(std::io::Cursor::new(bytes)));
+    decodificador::abrir(lector, extension).unwrap_or_else(|e| panic!("en vivo, .{extension} no abrió: {} {}", e.codigo, e.mensaje))
+}
+
+/// Sin poder saltar ni saber cuánto mide, sale lo mismo que del archivo
+#[test]
+fn en_vivo_suena_lo_mismo_que_el_archivo() {
+    for nombre in ["corto.mp3", "aac_lc.aac", "vorbis6s.ogg", "opus6s.opus", "flac10s.flac", "flac.ogg"] {
+        let bytes = std::fs::read(ruta(nombre)).unwrap();
+        // La extensión sale del tipo que dice la estación, que puede no decirlo
+        for extension in [nombre.rsplit('.').next().unwrap(), ""] {
+            let mut a = abrir_en_vivo(bytes.clone(), extension);
+            let (vivo, canales) = decodificar(&mut a);
+            let (archivo, c, b) = todo(nombre);
+            assert_eq!((canales, a.info.frecuencia), (c, b.info.frecuencia), "{nombre}");
+            let distinta = vivo.iter().zip(&archivo).position(|(x, y)| x != y);
+            assert_eq!((vivo.len(), distinta), (archivo.len(), None), "{nombre} como «{extension}»");
+        }
+    }
+}
+
+/// Se entra a media canción: lo primero que llega es el final de una trama
+#[test]
+fn en_vivo_se_entra_a_media_trama() {
+    for (nombre, corte) in [("vbr_sin_xing_fuerte.mp3", 5_001), ("aac_lc.aac", 1_777)] {
+        let bytes = std::fs::read(ruta(nombre)).unwrap()[corte..].to_vec();
+        let mut a = abrir_en_vivo(bytes, nombre.rsplit('.').next().unwrap());
+        let (m, canales) = decodificar(&mut a);
+        assert!(m.len() / canales > a.info.frecuencia.unwrap() as usize / 2, "{nombre}: {} frames", m.len() / canales);
+        assert!(m.iter().any(|x| x.abs() > 0.01), "{nombre}: en silencio");
+    }
+}
+
+/// HE-AAC, que es lo que más usan las estaciones: se miran sus tramas y se vuelve al principio sin poder saltar
+#[test]
+fn en_vivo_el_he_aac_va_al_decodificador_del_sistema() {
+    use crate::aac_sistema::pruebas::{con, valor, Simulacion};
+    let bytes = std::fs::read(ruta("he_aac_implicito.aac")).unwrap();
+    con(Simulacion { veces: 2, ..Default::default() }, || {
+        let mut a = abrir_en_vivo(bytes, "aac");
+        assert_eq!((a.info.frecuencia, a.info.canales), (Some(44_100), Some(2)));
+        let (m, _) = decodificar(&mut a);
+        assert_eq!(m[0], valor(0), "empieza en la primera");
+        assert!(m.len() >= 2 * 2048 * 6);
+    });
+}
+
+/// Las estaciones en Ogg mandan un archivo tras otro. Termina con el primero y la app vuelve a conectar: antes, con otra
+/// numeración, no sonaba nada más
+#[test]
+fn en_vivo_otra_cancion_de_un_ogg_es_el_final() {
+    for (nombre, solo) in [("tres_canciones.ogg", "vorbis"), ("tres_canciones.opus", "opus")] {
+        let mut a = abrir_en_vivo(std::fs::read(ruta(nombre)).unwrap(), "ogg");
+        assert!(a.info.codec.as_deref().is_some_and(|c| c.contains(solo)), "{:?}", a.info.codec);
+        let (m, _) = decodificar(&mut a);
+        let (entero, _, _) = todo(nombre);
+        assert!(!m.is_empty() && m.len() < entero.len(), "{nombre}: {} de {}", m.len(), entero.len());
+        assert!(m == entero[..m.len()], "{nombre}: la primera es la misma");
+    }
+}
+
+/// Lo que llega no es audio (una página web, basura): un error, sin quedarse leyendo
+#[test]
+fn en_vivo_lo_que_no_es_audio_da_error() {
+    let basura: Vec<u8> = (0..3_000_000u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8 & 0x7f).collect();
+    for bytes in [b"<html><body>404</body></html>".repeat(50), basura, Vec::new()] {
+        let r = decodificador::abrir(Box::new(crate::en_vivo::EnVivo::nuevo(std::io::Cursor::new(bytes))), "mp3");
+        assert!(r.is_err());
+    }
+}
