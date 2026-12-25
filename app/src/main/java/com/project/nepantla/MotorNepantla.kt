@@ -178,6 +178,9 @@ object MotorNepantla {
 
     fun extensionDeArchivo(context: Context, uri: android.net.Uri): String = extensionDeUri(context, uri)
 
+    // La consola (ConsolaDj.kt) abre los mismos archivos
+    internal fun extensionDeArchivo(context: Context, uri: android.net.Uri): String = extensionDeUri(context, uri)
+
     private fun extensionDeUri(context: Context, uri: android.net.Uri): String {
         val mime = context.contentResolver.getType(uri)?.substringAfter('/') ?: ""
         return extensionDe(mime).ifEmpty { uri.lastPathSegment?.substringAfterLast('.', "") ?: "" }

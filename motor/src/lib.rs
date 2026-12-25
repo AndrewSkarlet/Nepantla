@@ -16,6 +16,7 @@ pub mod ecualizador;
 pub mod propios;
 pub mod sacd;
 pub mod codecs;
+pub mod consola;
 pub mod contenedores;
 mod convertida;
 pub mod aac_sistema;

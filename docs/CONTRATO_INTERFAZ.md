@@ -1606,3 +1606,8 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo. Se cambia con su `fijar`, nunca con
   `MediaController.setDeviceVolume`: si se conectó antes de empezar a controlar, no hace nada.
 - **QR**: `HojaLectorQr` lo lee; `NepantlaApp` pregunta antes de aceptarlo, venga de la cámara o de un enlace.
+
+## PlaylistDJ (experimento)
+
+La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `MotorConsola`. Qué hace y qué falta, en
+[ESTADO-dj.md](ESTADO-dj.md).
