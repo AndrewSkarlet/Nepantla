@@ -4,7 +4,7 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 | # | Bloque | Estado |
 |---|---|---|
-| 1 | Leer el DAC: formatos, frecuencias, volumen y si sirve, en Nepantla Depuración | Hecho. Lee bien los EarPods y el KT (Andrew, 25 dic 2026). **Al devolverlos, la música ya no se oye por ellos**: falta probar el arreglo |
+| 1 | Leer el DAC: formatos, frecuencias, volumen y si sirve, en Nepantla Depuración | Hecho. Lee bien los EarPods y el KT (Andrew, 25 dic 2026). **Al devolverlos, el Motorola se queda mudo hasta reconectarlos**, y no se puede arreglar desde la app |
 | 2 | Sonar: prototipo a 24 bits y 48 kHz, apagado de fábrica | Falta |
 | 3 | Desconexión y salida | Falta |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Falta |
@@ -54,8 +54,10 @@ Leídos con el bloque 1:
 - **La causa, vista por adb en el Motorola** (MediaTek mt6878, Android 17, con los EarPods): Linux sí recupera el DAC (misma tarjeta, con sus archivos nuevos) y Android lo da por
   bueno, pero manda la música por un camino que ahorra batería (`usb_offload`) y ese ya no arranca: `AudioUSBOffload: enableUSBStream(), ioctl enable playback fail! ret -1 errno 14`.
   Se queda mudo todo el sistema, y la app no tiene cómo enterarse. Desconectar y conectar el DAC lo arregla.
-- **Por probar**: reiniciar el puerto (`USBDEVFS_RESET`) al devolverlo. Si no basta, al salir del modo exclusivo habría que pedir que se desconecte el DAC en estos teléfonos.
-  Sin decidir esto no se empieza el bloque 2. En el G8 (Qualcomm) falta mirarlo.
+- **Reiniciar el puerto (`USBDEVFS_RESET`) no lo arregla**. Probado por adb el 24 dic, con los EarPods recién conectados, sonando bien y en reposo: Linux lo reinicia, Android lo ve, y
+  `usb_offload` da el mismo error 14. Lo más probable es que ese módulo solo se prepare cuando Android ve conectar el DAC, y una app no puede mandar ese aviso.
+- **Falta decidir (Andrew)**: en estos teléfonos, al salir del modo exclusivo, pedir que se desconecte y conecte el DAC, y no tocar nada hasta entonces. Y si «Preguntarle más» se queda
+  con un aviso o se quita: esos datos se pueden leer al entrar al modo exclusivo. En el G8 (Qualcomm) falta mirar si pasa.
 
 ## Cómo probar el bloque 1
 
