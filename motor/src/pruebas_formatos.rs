@@ -97,6 +97,26 @@ fn vorbis_suena_como_la_fuente() {
     assert!((rms_i - RMS_FUENTE).abs() < 0.004, "rms {rms_i:.4}");
 }
 
+/// Los seis canales llevan el mismo ruido: si se separan mal, dejan de parecerse (con la Symphonia 0.6.1, el último daba 0.02)
+#[test]
+fn vorbis_5_1_con_canales_juntos() {
+    let (m, c, _) = todo("cinco1_acoplado.ogg");
+    assert_eq!((c, m.len()), (6, 6 * 44_100));
+    let suma = |a: usize, b: usize| m.chunks_exact(6).map(|f| f[a] * f[b]).sum::<f64>();
+    let parecido = |canal: usize| suma(0, canal) / (suma(0, 0) * suma(canal, canal)).sqrt();
+    // Lo mismo que da FFmpeg. El cuarto es el LFE, que solo lleva graves
+    for (canal, minimo) in [(1, 0.994), (2, 0.996), (4, 0.996), (5, 0.68)] {
+        assert!(parecido(canal) > minimo, "canal {canal}: {:.3}", parecido(canal));
+    }
+}
+
+/// La Symphonia 0.6.1 descartaba las tramas en las que cada canal lleva un tipo de bloque
+#[test]
+fn mp3_con_bloques_distintos_en_cada_canal() {
+    let c = correr(&mut abrir("bloques_distintos.mp3"), SIN_BUSQUEDA);
+    assert_eq!((c.frames(), c.danados), (44_100, 0), "{:?}", c.avisos);
+}
+
 #[test]
 fn opus_se_decodifica_con_libopus() {
     let (m, c, a) = todo("opus.opus");

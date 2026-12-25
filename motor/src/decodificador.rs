@@ -741,8 +741,8 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
     }
 }
 
-/// Versión de Symphonia con la que se compiló el motor (una prueba la compara con Cargo.lock)
-pub const VERSION_SYMPHONIA: &str = "0.6.1";
+/// Versión de Symphonia con la que se compiló el motor, y el commit si no es la publicada (una prueba la compara con Cargo.lock)
+pub const VERSION_SYMPHONIA: &str = "0.6.1 (a0fded4)";
 
 /// Los códecs PCM declaran su formato en el nombre (pcm_s16le, pcm_f32be…)
 pub fn formato_por_nombre_pcm(nombre: &str) -> Option<symphonia::core::audio::sample::SampleFormat> {
@@ -2082,7 +2082,10 @@ mod pruebas {
     fn version_symphonia_coincide_con_cargo_lock() {
         let lock = include_str!("../Cargo.lock");
         let i = lock.find("name = \"symphonia\"\n").expect("symphonia en Cargo.lock");
-        let linea = lock[i..].lines().nth(1).unwrap();
-        assert_eq!(linea, format!("version = \"{VERSION_SYMPHONIA}\""));
+        let mut lineas = lock[i..].lines().skip(1);
+        let (version, commit) = VERSION_SYMPHONIA.strip_suffix(')').unwrap().split_once(" (").unwrap();
+        assert_eq!(lineas.next().unwrap(), format!("version = \"{version}\""));
+        let origen = lineas.next().unwrap();
+        assert!(origen.starts_with(&format!("source = \"git+https://github.com/pdeljanov/Symphonia?rev={commit}")), "{origen}");
     }
 }

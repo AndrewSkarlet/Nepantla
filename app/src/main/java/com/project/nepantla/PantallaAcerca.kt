@@ -49,6 +49,9 @@ private const val GITHUB_CREADOR = "https://github.com/AndrewSkarlet"
 // La versión con la que se compila el motor: la de motor/Cargo.toml (lo comprueba AcercaTest)
 const val VERSION_SYMPHONIA = "0.6.1"
 
+// Lo que ya corrigió su rama principal y falta publicar: el commit que fija [patch.crates-io]. null = la publicada, tal cual
+val COMMIT_SYMPHONIA: String? = "a0fded4"
+
 // Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí
 data class Credito(val nombre: String, val licencia: String, val nota: String? = null)
 
@@ -97,6 +100,9 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.34.0" to listOf(
+        "El Vorbis en 5.1 de calidad baja y algunos MP3 ya no salen mal ni pierden trozos."
     ),
     "Motor 0.33.0" to listOf("Suenan las ISO de SACD comprimidas con DST."),
     "Motor 0.32.0" to listOf(
@@ -150,7 +156,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
         }
         fila("motor") { FilaDato("Motor", versionMotor ?: "No incluido") }
         fila("interfaz") { FilaDato("Interfaz", BuildConfig.VERSION_INTERFAZ) }
-        fila("symphonia") { FilaDato("Symphonia", VERSION_SYMPHONIA) }
+        fila("symphonia") { FilaDato("Symphonia", listOfNotNull(VERSION_SYMPHONIA, COMMIT_SYMPHONIA).joinToString(" · ")) }
     }
     SeccionDeFilas("Novedades") {
         fila("novedades") { FilaAjuste("Qué cambió en esta versión", "Lo nuevo y lo corregido", icono = R.drawable.ic_sparkle, onClick = { onAbrir(SeccionAjustes.NOVEDADES) }) }

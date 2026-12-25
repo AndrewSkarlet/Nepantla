@@ -69,3 +69,7 @@
   velocidad cada 7 tramas, hechos con ffmpeg y codificados con opencore-amr y vo-amrwbenc.
 - `etiquetas.mka` (0.29.0): 12 s de un tono de 440 Hz con las etiquetas de `../metadatos/meta.flac` y `portada.jpg` adjunta, con ffmpeg
   (`-f lavfi -i "sine=f=440:r=44100:d=12" -i meta.flac -map 0:a -map_metadata 1 -ac 1 -c:a flac -attach portada.jpg`).
+- `cinco1_acoplado.ogg` (0.34.0): 1 s de ruido en 5.1, el mismo en todos los canales a distinto volumen, para que Vorbis los junte de dos en dos
+  (`-f lavfi -i "anoisesrc=r=44100:d=1:a=0.4:seed=3" -filter_complex "[0]pan=5.1|FL=c0|FR=0.5*c0|FC=0.7*c0|LFE=0.1*c0|BL=0.6*c0|BR=-0.4*c0" -c:a libvorbis -q:a 1`).
+- `bloques_distintos.mp3` (0.34.0): 1 s de golpes de ruido en estéreo, distintos en cada canal (`-c:a libmp3lame -b:a 128k -joint_stereo 0`), con las cabeceras cambiadas a
+  «joint stereo» con MS, y en el canal 2 el `block_type` 1 cambiado por 3 y el 3 por 1: en 6 gránulos, los dos canales llevan bloques distintos.

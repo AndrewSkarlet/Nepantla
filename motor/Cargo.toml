@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.33.0"
+version = "0.34.0"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
@@ -45,6 +45,12 @@ android_logger = "0.15"
 # conoce PCM_I32; dlsym (libc) para las funciones de API 28 sin exigir Android 9
 ndk-sys = { version = "0.6", features = ["audio", "media"] }
 libc = "0.2"
+
+# Symphonia 0.6.1 más lo que su rama principal ya corrigió y falta publicar (docs/PARCHES_SYMPHONIA.md). Es el repositorio
+# oficial, sin cambios nuestros. Se quita al salir la versión siguiente. Las dos líneas llevan siempre el mismo rev
+[patch.crates-io]
+symphonia = { git = "https://github.com/pdeljanov/Symphonia", rev = "a0fded45fa47152393f544ce1a65fa56c9b3a46a" }
+symphonia-core = { git = "https://github.com/pdeljanov/Symphonia", rev = "a0fded45fa47152393f544ce1a65fa56c9b3a46a" }
 
 [profile.release]
 opt-level = 3
