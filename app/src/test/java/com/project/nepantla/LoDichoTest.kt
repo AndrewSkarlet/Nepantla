@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-// 0.33.1: a Media3 solo se le avisa si algo cambió
+// 0.34.1: a Media3 solo se le avisa si algo cambió
 class LoDichoTest {
     private class Fila(var item: Any = Any(), var ms: Long = 200_000)
     private val lista = MutableList(3_500) { Fila() }

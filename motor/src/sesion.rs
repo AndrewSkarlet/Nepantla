@@ -3828,8 +3828,11 @@ mod pruebas {
 
 /// Quién decodifica la pista, de lo que dice `origen.decodificador`: «Nepantla Codecs 0.1.0», «libwavpack 5.6.0 + DSD → PCM…»,
 /// «ape-decoder 0.3 (Rust)». Lo que va después es el detalle. Lo de Nepantla Core (DSD) lleva la versión del motor; lo demás, sin
-/// número al final, no se sabe
+/// número al final, no se sabe. De Symphonia, entre paréntesis va el commit, que es parte de la versión
 fn nombre_y_version(quien: Option<&str>) -> serde_json::Value {
+    if let Some(version) = quien.and_then(|q| q.strip_prefix("Symphonia ")) {
+        return json!({"nombre": "Symphonia", "version": version});
+    }
     let corto = quien.map(|q| q.split(" (").next().unwrap_or(q)).map(|q| q.split(" + ").next().unwrap_or(q));
     let (nombre, version) = match corto.and_then(|q| q.rsplit_once(' ')) {
         Some((n, v)) if v.starts_with(|c: char| c.is_ascii_digit()) => (Some(n), Some(v)),
