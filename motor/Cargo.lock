@@ -341,7 +341,7 @@ dependencies = [
 [[package]]
 name = "nepantla-codecs"
 version = "0.1.0"
-source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=94707b49125a921188b0cd170b795167933dfecc#94707b49125a921188b0cd170b795167933dfecc"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=e2d35bf8f749e9c71e9097609b220bbbe8cfd85c#e2d35bf8f749e9c71e9097609b220bbbe8cfd85c"
 
 [[package]]
 name = "nepantla-cuiclatl"

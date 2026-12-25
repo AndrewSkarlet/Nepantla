@@ -1348,7 +1348,7 @@ impl FormatReader for SinLector {
 
 /// Los parámetros de la canción que sigue en un Ogg con varias (ver `contenedores`). None: no es eso, o es de otra pista: ahí se acaba
 fn parametros_nuevos(formato: &dyn FormatReader, pista: u32) -> Option<symphonia::core::codecs::audio::AudioCodecParameters> {
-    let pista = formato.tracks().iter().find(|t| t.id == pista && formato.format_info().short_name == "ogg")?;
+    let pista = formato.tracks().iter().find(|t| t.id == pista && matches!(formato.format_info().short_name, "ogg" | "mp1" | "mp2" | "mp3"))?;
     pista.codec_params.as_ref()?.audio().cloned()
 }
 
@@ -1721,7 +1721,7 @@ pub(crate) fn decodificar_entero(
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
             // En vivo, la que sigue puede tener otra frecuencia, y sus marcas vuelven a empezar
             Err(ErrorSym::ResetRequired) if abierto.en_vivo => return FinDecodificacion::FinNormal,
-            // Sigue otra canción del mismo Ogg: sus cabeceras son otras, así que el decodificador también
+            // Sigue otra canción del mismo archivo: sus cabeceras son otras, así que el decodificador también
             Err(ErrorSym::ResetRequired) if parametros_nuevos(&**formato, abierto.pista).is_some() => {
                 let Some(p) = &parametros_nuevos(&**formato, abierto.pista) else { continue };
                 match codecs().make_audio_decoder(&sin_retardo_opus(p), &AudioDecoderOptions::default()) {
@@ -1733,7 +1733,7 @@ pub(crate) fn decodificar_entero(
                 // Lo que agregó el codificador al principio de esta va antes de donde acabó la otra: se quita
                 pedido = Some(abierto.posicion as i64);
                 aviso(codigo::DECODIFICADOR_REINICIADO, Nivel::Info,
-                    format!("Sigue otra canción del mismo archivo Ogg{}", if convertida { ", convertida al formato de la primera" } else { "" }));
+                    format!("Sigue otra canción del mismo archivo{}", if convertida { ", convertida al formato de la primera" } else { "" }));
                 continue;
             }
             Err(ErrorSym::ResetRequired) => {

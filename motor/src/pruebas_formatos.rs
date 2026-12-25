@@ -2457,6 +2457,52 @@ fn matroska_con_canales_imposibles() {
     assert!(["CODEC_NO_SOPORTADO", "SIN_PISTA_DE_AUDIO"].contains(&e.codigo), "{} {}", e.codigo, e.mensaje);
 }
 
+/// Si cambian de frecuencia o de canales, se pasan a los de la primera, como en un Ogg: antes solo sonaba la primera, y como si
+/// estuviera completa
+#[test]
+fn mp3_pegados_de_distinto_formato() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let (estereo, mono, a_48) = (bytes_de("pegado_estereo.mp3"), bytes_de("pegado_mono.mp3"), bytes_de("pegado_48.mp3"));
+    let suelta = |b: &[u8]| {
+        let mut a = abrir_bytes(b.to_vec(), "mp3");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        (c.salida, c.canales, a.info.frecuencia.unwrap() as usize)
+    };
+    let etiqueta = b"ID3\x03\0\0\0\0\0\x16TIT2\0\0\0\x0c\0\0\0T\xedtulo RF64";
+    for (partes, hz) in [([&estereo, &mono, &estereo], [440.0, 880.0, 440.0]), ([&mono, &estereo, &mono], [880.0, 440.0, 880.0]),
+        ([&estereo, &a_48, &mono], [440.0, 660.0, 880.0]), ([&a_48, &estereo, &a_48], [660.0, 440.0, 660.0])] {
+        for con_etiqueta in [false, true] {
+            let bytes: Vec<u8> = partes.iter().flat_map(|p| [if con_etiqueta { &etiqueta[..] } else { &[] }, p].concat()).collect();
+            let mut a = abrir_bytes(bytes.clone(), "mp3");
+            let (primera, canales, f) = suelta(partes[0]);
+            assert_eq!((a.info.codec.as_deref(), a.info.canales, a.info.frecuencia), (Some("mp3"), Some(canales as u16), Some(f as u32)));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert_eq!((&c.fin, c.danados, c.canales), (&FinNormal, 0, canales));
+            assert!(c.salida[..primera.len()] == primera[..]);
+            // Cada una dura lo suyo, y suena a lo suyo: ni más grave ni más agudo
+            let mut en = 0;
+            for (p, hz) in partes.iter().zip(hz) {
+                let (muestras, sus_canales, su_f) = suelta(p);
+                let dura = (muestras.len() / sus_canales * f + su_f / 2) / su_f;
+                let (oido, fuerza) = tono(&c.salida[en * canales..(en + dura) * canales], canales, 0, f as u32);
+                assert!((oido - hz).abs() < 5.0 && fuerza > 0.02, "{oido} por {hz} ({fuerza})");
+                en += dura;
+            }
+            assert!(c.frames().abs_diff(en) <= 2, "{} por {en}", c.frames());
+            assert!(a.info.duracion_ms.unwrap().abs_diff((en * 1000 / f) as u64) <= 1);
+            for ms in [0, 700, 1_490, 1_510, 1_700, 2_400, 3_100, 4_000] {
+                let b = correr(&mut abrir_bytes(bytes.clone(), "mp3"), ms);
+                let desde = ms as usize * f / 1000;
+                assert_eq!((b.ms, b.frames(), &b.fin), (Some(ms), c.frames() - desde, &FinNormal), "{ms}");
+                let peor = b.salida.iter().zip(&c.salida[desde * canales..]).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+                assert!(peor < 0.01, "{ms} ({peor})");
+            }
+            let titulo = crate::metadatos::leer(lector(bytes), "mp3").titulo;
+            assert_eq!(titulo.is_some(), con_etiqueta);
+        }
+    }
+}
+
 /// Un grupo que dice medir 0: la búsqueda se quedaba en un ciclo sin fin, y no sonaba nada
 #[test]
 fn matroska_con_un_grupo_de_tamano_cero() {
