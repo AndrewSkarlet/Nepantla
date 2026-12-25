@@ -78,7 +78,7 @@ internal fun AjustesBiblioteca(canciones: List<Cancion>, onAnalizar: () -> Unit)
         fila("agregar") {
             FilaAjuste(
                 "Agregar carpeta",
-                "Solo lectura: para ver APE, WavPack y DSD, que Android no indexa, y las letras .lrc o .ttml",
+                "Solo lectura: para ver APE, WavPack, DSD e ISO de SACD, que Android no indexa; las letras .lrc o .ttml, y los discos con hoja .cue separados en canciones",
                 icono = R.drawable.ic_add,
                 onClick = {
                     // Empieza en la carpeta Música de la memoria interna

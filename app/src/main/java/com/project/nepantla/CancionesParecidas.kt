@@ -97,7 +97,7 @@ fun datosParaComparar(context: Context): List<DatosParecido> {
     val meses = HashMap<Long, MutableSet<String>>()
     Historial.porMeses(context).forEach { (mes, escuchas) -> escuchas.keys.forEach { meses.getOrPut(it) { HashSet() } += mes } }
     val rotas = cancionesRotas(t)
-    return BibliotecaCompartida.de(context).estado.value.datos.unicas.filter { it.id !in rotas }.map { c ->
+    return BibliotecaCompartida.de(context).estado.value.datos.unicas.filter { UrisCanciones.archivoDe(it.id) !in rotas }.map { c ->
         DatosParecido(
             c, perfiles[c.id] ?: PerfilMusical(), generosDe(generos[c.id]).mapTo(HashSet()) { Normalizacion.normalizar(it) }, veces[c.id] ?: 0, meses[c.id].orEmpty()
         )

@@ -71,7 +71,7 @@ Ajustes › Acerca de › 7 toques en «Versión de la app» › Nepantla Depura
 
 ## Límites
 
-- Las pistas de una hoja `.cue` no salen en la lista: la consola lee el archivo entero.
+- Las pistas de una hoja `.cue` o de una ISO de SACD no salen en la lista: la consola leería el archivo entero. Desde la interfaz 1.5.4 tampoco sale el disco entero.
 - No usa ReplayGain ni el ecualizador de la app: el volumen de cada canción se empareja a mano.
 - Cargar una canción la decodifica entera antes de poder tocarla.
 

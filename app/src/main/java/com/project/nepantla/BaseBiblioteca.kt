@@ -15,6 +15,7 @@ import org.json.JSONObject
 //   letras     la incrustada y la de un .ttml o .lrc, cada una en su fila
 //   analisis   si está dañado, sonoridad, huella, BPM, tonalidad…: una fila por dato (0.28.0, ver ClaseAnalisis)
 //   hojas      los .cue de las carpetas, con su texto (0.30.0, ver Cue.kt)
+//   indices    las pistas de las ISO de SACD, según su índice (0.34.4, ver Cue.kt)
 //   estado     por dónde va la lectura de MediaStore
 //   desaparecidos  los archivos que faltan, para reconocerlos si vuelven con otro id (ver Mudanza.kt)
 //   mudanzas   los que cambiaron de id, hasta que favoritos, listas e historial apunten al nuevo
@@ -149,6 +150,7 @@ class TablasBiblioteca(private val base: BaseSql) {
             base.ejecutar("CREATE TABLE IF NOT EXISTS vista (orden INTEGER PRIMARY KEY, id INTEGER NOT NULL, libro INTEGER NOT NULL)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS estado (clave TEXT PRIMARY KEY, valor TEXT)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS hojas (uri TEXT PRIMARY KEY, ruta TEXT NOT NULL, arbol TEXT NOT NULL, firma TEXT NOT NULL, texto TEXT NOT NULL)")
+            base.ejecutar("CREATE TABLE IF NOT EXISTS indices (id INTEGER PRIMARY KEY, firma TEXT NOT NULL, texto TEXT NOT NULL)")
             base.ejecutar(
                 "CREATE TABLE IF NOT EXISTS desaparecidos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, tamano INTEGER NOT NULL, segundos INTEGER NOT NULL, " +
                     "duracion_ms INTEGER NOT NULL, titulo TEXT NOT NULL, artista TEXT NOT NULL, ruta TEXT)"
@@ -238,7 +240,7 @@ class TablasBiblioteca(private val base: BaseSql) {
             c.ocultar.forEach { base.ejecutar("UPDATE archivos SET presente = 0 WHERE id = ?", it) }
             if (c.borrar.isNotEmpty()) letrasCambiaron()
             c.borrar.forEach { id ->
-                for (t in listOf("archivos", "etiquetas", "letras", "analisis")) base.ejecutar("DELETE FROM $t WHERE id = ?", id)
+                for (t in listOf("archivos", "etiquetas", "letras", "analisis", "indices")) base.ejecutar("DELETE FROM $t WHERE id = ?", id)
             }
             for (a in analizado) ponerAnalisis(listOf(mismos.getValue(a[0].largo())) + a.drop(1))
             apuntar(plan)
@@ -479,6 +481,14 @@ class TablasBiblioteca(private val base: BaseSql) {
         for (h in hojas) base.ejecutar("INSERT OR REPLACE INTO hojas (uri, ruta, arbol, firma, texto) VALUES (?, ?, ?, ?, ?)", h.uri, h.ruta, h.arbol, h.firma, h.texto)
     }
 
+    fun indices(): List<IndiceDeDisco> = base.consultar("SELECT id, firma, texto FROM indices ORDER BY id").map { r ->
+        IndiceDeDisco(r[0].largo(), r[1] as String, r[2] as String)
+    }
+
+    fun ponerIndices(l: List<IndiceDeDisco>) = base.transaccion {
+        for (x in l) base.ejecutar("INSERT OR REPLACE INTO indices (id, firma, texto) VALUES (?, ?, ?)", x.id, x.firma, x.texto)
+    }
+
     // ---------- Estado y reconstrucción ----------
 
     fun estado(clave: String): String? = base.consultar("SELECT valor FROM estado WHERE clave = ?", clave).firstOrNull()?.get(0) as String?
@@ -494,7 +504,7 @@ class TablasBiblioteca(private val base: BaseSql) {
     // cuenta como desaparecido: si lo hace con otro id, se reconoce
     fun vaciar() = base.transaccion {
         base.ejecutar("INSERT OR REPLACE INTO desaparecidos ($SENAS) SELECT $SENAS_DE_ARCHIVOS FROM archivos WHERE musica = 1 OR audiolibro = 1")
-        for (t in listOf("archivos", "etiquetas", "vista", "letras", "hojas")) base.ejecutar("DELETE FROM $t")
+        for (t in listOf("archivos", "etiquetas", "vista", "letras", "hojas", "indices")) base.ejecutar("DELETE FROM $t")
         base.ejecutar("DELETE FROM estado WHERE clave <> '$VERSION_ANDROID'")
     }
 

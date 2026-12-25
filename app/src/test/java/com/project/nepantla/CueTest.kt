@@ -104,11 +104,76 @@ class CueTest {
         val pistas = listOf(cancion(-1, "p1", "x", "y"), cancion(-2, "p2", "x", "y"))
         val cue = listOf(DiscoDeCue(b, pistas))
         assertEquals(listOf(a, *pistas.toTypedArray(), c).map { it.id }, conPistasDeCue(listOf(a, b, c), cue).map { it.id })
-        // Sin conectar: las listas no cambian, pero la pista se puede reproducir y mostrar por su id
         val datos = DatosBiblioteca.desde(listOf(a, b, c), emptyList(), cue)
-        assertEquals(3, datos.canciones.size)
+        assertEquals("cada una donde le toca por su título", listOf("a", "c", "p1", "p2"), datos.canciones.map { it.titulo })
+        assertEquals(datos.canciones, datos.unicas)
+        // El disco entero ya no sale en las listas, pero una playlist o la fila de antes lo encuentran
+        assertTrue(datos.albumes.flatMap { it.pistas }.none { it.id == 2L })
+        val sinDiscos = listOf(c, a)
+        assertSame("sin discos así, la misma lista", sinDiscos, DatosBiblioteca.desde(sinDiscos, emptyList()).canciones)
         assertSame(pistas[1], datos.porId[-2L])
         assertSame(b, datos.porId[2L])
+    }
+
+    // ---------- El índice de un SACD (0.34.4) ----------
+
+    // Como lo escribe Core
+    private val indice = """[{"numero":1,"titulo":"Uno","artista":null,"inicio":150,"fin":1650},{"numero":2,"titulo":null,"artista":"Sol","inicio":1650,"fin":3000}]"""
+    private fun iso(id: Long, ruta: String, album: String = "Luz", artista: String = "Ana") = pista(id, "Título del disco", album, 1, artista = artista, ruta = ruta)
+
+    @Test
+    fun la_iso_de_un_sacd_sale_en_pistas() {
+        assertEquals(listOf(PistaDeHoja(1, "Uno", null, TramoCue(150, 1650)), PistaDeHoja(2, null, "Sol", TramoCue(1650, 3000))), pistasDeIndice(indice))
+        for (malo in listOf("", "x", "{}", "[1,null]", """[{"numero":1}]""", """[{"inicio":5,"fin":5}]""")) assertTrue(malo, pistasDeIndice(malo).isEmpty())
+
+        val disco = iso(5, "primary:Music/SACD/Luz.iso")
+        val otra = cancion(6, "x", "y", "z")
+        val (de, pistas) = unirIndices(listOf(IndiceDeDisco(5, "f", indice), IndiceDeDisco(9, "f", indice)), listOf(disco, otra)).single()
+        assertSame(disco, de)
+        assertEquals(listOf("Uno", "Pista 2"), pistas.map { it.titulo })
+        assertEquals(listOf("Ana", "Sol"), pistas.map { it.artista })
+        assertEquals(listOf(20_000L, 18_000L), pistas.map { it.duracionMs })
+        assertEquals("un disco de varios artistas es un solo álbum", listOf("Varios artistas"), pistas.map { it.artistaAlbum }.distinct())
+        assertTrue(pistas.all { it.album == "Luz" && it.id < 0 })
+        // Un disco sin nombre no se mezcla con los demás sin nombre
+        assertEquals("Título del disco", unirIndices(listOf(IndiceDeDisco(5, "f", indice)), listOf(iso(5, "primary:Music/a.iso", "Álbum desconocido"))).single().second[0].album)
+        // Sin índice, o con una sola pista, sigue como estaba
+        for (t in listOf("", """[{"numero":1,"inicio":0,"fin":75}]""")) assertTrue(unirIndices(listOf(IndiceDeDisco(5, "f", t)), listOf(disco)).isEmpty())
+        // Con su propia hoja .cue, manda la hoja
+        val conHoja = discosEnPistas(listOf(hoja("/storage/emulated/0/Music/SACD/Luz.cue", "FILE \"Luz.iso\" WAVE\nTRACK 01 AUDIO\nTITLE A\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE B\nINDEX 01 00:10:00")), listOf(IndiceDeDisco(5, "f", indice)), listOf(disco))
+        assertEquals(listOf("A", "B"), conHoja.single().second.map { it.titulo })
+    }
+
+    @Test
+    fun varios_discos_del_mismo_album_se_numeran() {
+        fun discos(vararg rutas: String, texto: String = indice) = discosEnPistas(emptyList(), rutas.indices.map { IndiceDeDisco(it + 1L, "f", texto) }, rutas.mapIndexed { i, r -> iso(i + 1L, r) })
+        fun numeros(l: List<Pair<Cancion, List<PistaVirtual>>>) = l.map { (_, p) -> p.map { it.disco }.distinct().single() }
+        assertEquals(listOf(3, 1, 2), numeros(discos("primary:Music/Luz CD10.iso", "primary:Music/Luz CD1.iso", "primary:Music/Luz CD2.iso")))
+        assertEquals("uno solo no lleva número", listOf(0), numeros(discos("primary:Music/Luz.iso")))
+        // La cara A y la B, con las pistas seguidas: un solo disco
+        fun cara(n: Int) = "FILE \"$n.wav\" WAVE\nTRACK 0$n AUDIO\nINDEX 01 00:00:00\nTRACK 0${n + 1} AUDIO\nINDEX 01 00:10:00\n"
+        val vinilo = discosEnPistas(listOf(hoja("/storage/emulated/0/Music/v.cue", "PERFORMER Ana\nTITLE Luz\n" + cara(1) + cara(3))), emptyList(),
+            listOf(flac(1, "/storage/emulated/0/Music/1.wav"), flac(2, "/storage/emulated/0/Music/3.wav")))
+        assertEquals(listOf(listOf(1, 2), listOf(3, 4)), vinilo.map { (_, p) -> p.map { it.pista } })
+        assertEquals(listOf(0, 0), numeros(vinilo))
+    }
+
+    @Test
+    fun el_indice_se_guarda_y_se_va_con_su_archivo() {
+        fun fila(id: Long, nombre: String, tamano: Long = 5) = filaPropia(ArchivoEncontrado("content://$id", nombre, tamano, 1000, "primary:Music", "primary:Music/$nombre"), null).copy(id = id)
+        assertTrue(llevaIndice(fila(1, "a.ISO")) && !llevaIndice(fila(1, "a.flac")) && !llevaIndice(fila(1, "a.iso").copy(musica = false)))
+        assertTrue("si el archivo cambia, se vuelve a leer", firmaDeIndice(fila(1, "a.iso")) != firmaDeIndice(fila(1, "a.iso", 6)))
+        BaseSqlPrueba().use { b ->
+            val t = TablasBiblioteca(b)
+            t.aplicar(CambiosBiblioteca(poner = listOf(fila(1, "a.iso"), fila(2, "b.iso"))))
+            val dos = listOf(IndiceDeDisco(1, "f", indice), IndiceDeDisco(2, "f", ""))
+            t.ponerIndices(dos)
+            assertEquals(dos, t.indices())
+            t.aplicar(CambiosBiblioteca(borrar = setOf(1L)))
+            assertEquals(dos.drop(1), t.indices())
+            t.vaciar()
+            assertTrue(t.indices().isEmpty())
+        }
     }
 
     @Test

@@ -102,7 +102,7 @@ fun FiltrosAvanzados.coincide(c: Cancion, ctx: ContextoFiltro): Boolean {
         if (anioHasta != null && a > anioHasta) return false
     }
     if (necesitaAnalisis) {
-        val p = ctx.perfiles[c.id] ?: return false // aún sin analizar: no se puede afirmar que coincide
+        val p = ctx.perfiles[UrisCanciones.archivoDe(c.id)] ?: return false // aún sin analizar: no se puede afirmar que coincide
         when (portada) { FiltroPortada.CON -> if (!p.conPortada) return false; FiltroPortada.SIN -> if (p.conPortada) return false; else -> {} }
         if (formatos.isNotEmpty() && formatos.none { it.equals(p.formato, ignoreCase = true) }) return false
         if (frecuenciasHz.isNotEmpty() && p.tasaHz !in frecuenciasHz) return false

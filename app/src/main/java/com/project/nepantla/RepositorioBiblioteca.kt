@@ -53,7 +53,7 @@ class DatosBiblioteca private constructor(
     val artistasParaBusqueda: List<Pair<String, List<Cancion>>>,
     val porId: Map<Long, Cancion>,
     val audiolibros: List<Cancion>,
-    val cue: List<DiscoDeCue>,                        // Los discos en un solo archivo con su hoja .cue
+    val cue: List<DiscoDeCue>,                        // Los discos en un solo archivo: con su hoja .cue, o una ISO de SACD
     val porIdPropias: Map<Long, Cancion> = porId,     // `porId` sin las de la fila de otro teléfono
     val remotas: Set<Long> = emptySet()               // Las de la biblioteca de otro teléfono: están en las listas, no aquí
 ) {
@@ -67,7 +67,9 @@ class DatosBiblioteca private constructor(
 
         // Mismos cálculos que hacía PantallaBiblioteca en cada composición
         fun desde(propias: List<Cancion>, audiolibros: List<Cancion>, cue: List<DiscoDeCue> = emptyList(), remotas: List<Cancion> = emptyList()): DatosBiblioteca {
-            val canciones = if (remotas.isEmpty()) propias else (propias + remotas).sortedBy { it.titulo }
+            // Los discos en un solo archivo, separados en sus pistas: cada una va donde le toca por su título
+            val separadas = conPistasDeCue(propias, cue)
+            val canciones = if (remotas.isEmpty() && separadas === propias) propias else (separadas + remotas).sortedBy { it.titulo }
             val distintas = canciones.distinctBy { it.id }
             val unicas = if (distintas.size == canciones.size) canciones else distintas
             val albumes = agruparAlbumes(unicas)
@@ -78,8 +80,8 @@ class DatosBiblioteca private constructor(
                 albumes = albumes,
                 artistas = artistas,
                 artistasParaBusqueda = artistasParaBusqueda(artistas),
-                // Con los audiolibros y las pistas de los .cue: se reproducen y pueden estar en tus listas
-                porId = (unicas + audiolibros + cue.flatMap { it.pistas }).associateBy { it.id },
+                // Con los audiolibros y los discos enteros, que no salen en la lista pero pueden estar en tus playlists o en la fila
+                porId = (cue.map { it.archivo } + unicas + audiolibros + cue.flatMap { it.pistas }).associateBy { it.id },
                 audiolibros = audiolibros,
                 cue = cue,
                 remotas = remotas.mapTo(HashSet()) { it.id }
