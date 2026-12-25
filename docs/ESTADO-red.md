@@ -185,7 +185,7 @@ A suena y B controla, **sin** compartir la biblioteca.
 - **Vinculando primero el control, la biblioteca no aparecía** (24 dic 2026, Andrew). El control no la incluía, y el otro teléfono, ya conectado, no salía en la
   lista para vincularla. Ahora la incluye, y sale con «Falta el código para esto».
   **Andrew lo probó el 25 dic y siguió sin aparecer.** En la PC, con la versión nueva en los dos, llegan las 1200 canciones de prueba. Con la anterior en el que suena no
-  llega ninguna, porque es él quien da el permiso, y no se avisaba. Desde la interfaz 1.3.1 se dice. **Sin confirmar** si fue eso: falta saber qué APK tenía cada uno.
+  llega ninguna, porque es él quien da el permiso, y no se avisaba. Desde la interfaz 1.3.1 se dice. **Con la misma APK en los dos ya funciona** (Andrew, 25 dic 2026).
 
 - **Del Motorola al LG no sonaba** (23 dic 2026). Se actualizó el Motorola antes que el LG; el LG, con la app anterior, copió la biblioteca sin la fecha
   de los archivos y anotó que estaba al día. Ahora, cuando `FichaBiblioteca` guarda un dato nuevo hay que subir `TablasRed.LECTOR`: se copia todo otra vez.

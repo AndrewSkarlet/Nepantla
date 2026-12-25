@@ -41,6 +41,12 @@ class UsbDacTest {
         assertEquals(listOf("Al devolverlo: snd-usb-audio · 2 intentos · Android lo ve"), textoVuelta(bien, true))
         val mal = j("""{"controlador":null,"sueltas":[0,1],"intentos":15,"error":"EIO"}""")
         assertEquals(listOf("Al devolverlo: sin controlador · libres: 0, 1 · 15 intentos · EIO · Android no lo ve"), textoVuelta(mal, false))
+        // Con el reinicio del puerto, que es lo que despierta el audio de MediaTek
+        assertEquals(listOf("Al devolverlo: reiniciado · snd-usb-audio · Android lo ve"), textoVuelta(j("""{"reinicio":"HECHO","controlador":"snd-usb-audio","sueltas":[],"intentos":0,"error":null}"""), true))
+        assertEquals(listOf("Al devolverlo: no se pudo reiniciar (EPERM) · snd-usb-audio · Android lo ve"), textoVuelta(j("""{"reinicio":{"FALLO":"EPERM"},"controlador":"snd-usb-audio","sueltas":[],"intentos":0,"error":null}"""), true))
+        val otro = j("""{"reinicio":"RECONECTADO","controlador":null,"sueltas":[],"intentos":0,"error":null}""")
+        assertTrue(devueltoBien(otro))
+        assertEquals(listOf("Al devolverlo: se volvió a conectar · Android lo ve"), textoVuelta(otro, true))
         val medias = j("""{"controlador":"snd-usb-audio","sueltas":[1],"intentos":0,"error":null}""")
         assertTrue(listOf(mal, medias, null).none(::devueltoBien))
     }

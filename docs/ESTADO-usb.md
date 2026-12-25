@@ -50,8 +50,12 @@ Leídos con el bloque 1:
   sonaría a todo volumen. El bloque 2 tiene que bajar el volumen **antes** de mandar la primera muestra.
 - Ninguno de los dos pide retorno: a 48 kHz bastan paquetes del mismo tamaño; a 44.1 kHz no son todos iguales.
 - **«Preguntarle más» deja a Android sin sonido por el DAC, con los dos.** «Leer el DAC», que no se lo quita, no. `releaseInterface` contesta que sí con solo soltarlo: no dice si el
-  controlador de Android volvió, y no se comprobaba. Ahora se mira quién lo tiene (`motor/src/usb/devolucion.rs`), se insiste hasta 3 s y el informe lo dice. **La causa aún no se
-  sabe**: puede ser Linux (sin controlador), Android (no lo ve) o el reproductor (sigue con la salida vieja). Sin esto resuelto no se empieza el bloque 2.
+  controlador de Android volvió, y no se comprobaba. Ahora se mira quién lo tiene (`motor/src/usb/devolucion.rs`), se insiste hasta 3 s y el informe lo dice.
+- **La causa, vista por adb en el Motorola** (MediaTek mt6878, Android 17, con los EarPods): Linux sí recupera el DAC (misma tarjeta, con sus archivos nuevos) y Android lo da por
+  bueno, pero manda la música por un camino que ahorra batería (`usb_offload`) y ese ya no arranca: `AudioUSBOffload: enableUSBStream(), ioctl enable playback fail! ret -1 errno 14`.
+  Se queda mudo todo el sistema, y la app no tiene cómo enterarse. Desconectar y conectar el DAC lo arregla.
+- **Por probar**: reiniciar el puerto (`USBDEVFS_RESET`) al devolverlo. Si no basta, al salir del modo exclusivo habría que pedir que se desconecte el DAC en estos teléfonos.
+  Sin decidir esto no se empieza el bloque 2. En el G8 (Qualcomm) falta mirarlo.
 
 ## Cómo probar el bloque 1
 

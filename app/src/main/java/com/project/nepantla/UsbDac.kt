@@ -129,7 +129,11 @@ fun ordenDeToma(interfaces: List<Int>, control: Int): List<Int> = interfaces.dis
 // El controlador de audio de Linux, el que usa Android
 private const val CONTROLADOR = "snd-usb-audio"
 
-fun devueltoBien(j: JSONObject?): Boolean = j?.optString("controlador") == CONTROLADOR && (j.optJSONArray("sueltas")?.length() ?: 0) == 0
+fun devueltoBien(j: JSONObject?): Boolean =
+    j?.optString("reinicio") == "RECONECTADO" || j?.optString("controlador") == CONTROLADOR && (j.optJSONArray("sueltas")?.length() ?: 0) == 0
+
+private fun textoReinicio(j: JSONObject?): String? = j?.optJSONObject("reinicio")?.let { "no se pudo reiniciar (${it.optString("FALLO")})" }
+    ?: when (j?.optString("reinicio")) { "HECHO" -> "reiniciado"; "RECONECTADO" -> "se volvió a conectar"; else -> null }
 
 // Cómo quedó después de devolverlo: separa si falló Linux o Android
 fun textoVuelta(j: JSONObject?, loVe: Boolean): List<String> {
@@ -137,7 +141,7 @@ fun textoVuelta(j: JSONObject?, loVe: Boolean): List<String> {
     val sueltas = j?.optJSONArray("sueltas")?.let { l -> (0 until l.length()).map { l.optInt(it) } }.orEmpty()
     return listOf(
         listOfNotNull(
-            "Al devolverlo: $quien", "libres: ${sueltas.joinToString(", ")}".takeIf { sueltas.isNotEmpty() }, j?.optInt("intentos")?.takeIf { it > 0 }?.let { "$it intentos" },
+            "Al devolverlo: " + listOfNotNull(textoReinicio(j), quien.takeIf { j?.optString("reinicio") != "RECONECTADO" }).joinToString(" · "), "libres: ${sueltas.joinToString(", ")}".takeIf { sueltas.isNotEmpty() }, j?.optInt("intentos")?.takeIf { it > 0 }?.let { "$it intentos" },
             j?.takeIf { !it.isNull("error") && it.has("controlador") }?.optString("error"), if (loVe) "Android lo ve" else "Android no lo ve"
         ).joinToString(" · ")
     )
