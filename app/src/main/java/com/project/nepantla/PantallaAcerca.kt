@@ -89,6 +89,7 @@ val CREDITOS_MOTOR = listOf(
 val NOVEDADES = listOf(
     "Interfaz 1.4.1" to listOf(
         "Las playlists automáticas, en Inicio: «Hechas para ti».",
+        "Tus favoritos, listas e historial siguen a cada canción si la mueves o si Android le cambia el número interno.",
         "Ya abren las licencias, el código fuente y la política de privacidad."
     ),
     "Interfaz 1.3.1" to listOf(
