@@ -350,6 +350,25 @@ class NodoTest {
     }
 
     @Test
+    fun el_limite_de_intentos_es_solo_para_el_codigo() {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        val antes = a.codigo(Permiso.BIBLIOTECA)
+        fun enlace() = a.foto.enlaces.getValue(Permiso.BIBLIOTECA)
+        repeat(6) { assertEquals(Resultado.CodigoMal, b.nodo.emparejar(Destino.Qr(enlace()), Permiso.BIBLIOTECA, "A".repeat(22))) }
+        assertEquals("un QR equivocado no cambia el código", antes, a.codigo(Permiso.BIBLIOTECA))
+        assertEquals("ni hace esperar", 0L, a.foto.esperaMs)
+        repeat(5) {
+            val c = a.codigo(Permiso.BIBLIOTECA)
+            assertEquals(Resultado.CodigoMal, b.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, ((c.toInt() + 1) % 1_000_000).toString().padStart(6, '0')))
+            esperar("sale otro") { a.codigo(Permiso.BIBLIOTECA) != c }
+        }
+        assertTrue(b.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)) is Resultado.Espera)
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Qr(enlace()), Permiso.BIBLIOTECA, enlace().secreto))
+        assertTrue("conectar con el QR no perdona los códigos malos", a.foto.esperaMs > 0)
+    }
+
+    @Test
     fun un_aparato_no_ocupa_todos_los_lugares() {
         val (a, b) = pareja(Permiso.CONTROL) // Así solo llama uno
         b.nodo.encender(false)

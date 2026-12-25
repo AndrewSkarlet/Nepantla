@@ -530,7 +530,8 @@ class Nodo(
             "emparejar" -> {
                 val permiso = Permiso.de(m.opt("permiso") as? String) ?: return no("CERRADO")
                 val metodo = Metodo.de(m.opt("metodo") as? String) ?: return no("CERRADO")
-                limite.esperaMs().let { if (it > 0) return no("ESPERA", (it / 1000).toInt() + 1) }
+                // Solo para el código de seis números. El secreto del QR es de 128 bits: no se puede adivinar
+                if (metodo == Metodo.CODIGO) limite.esperaMs().let { if (it > 0) return no("ESPERA", (it / 1000).toInt() + 1) }
                 if (!unoEmparejando.tryAcquire()) return no("OCUPADO")
                 try { emparejarComoServidor(a, m, permiso, metodo, ::no) } finally { unoEmparejando.release() }
             }
@@ -665,20 +666,20 @@ class Nodo(
             // Él lo demuestra primero: si no lo sabe, de aquí no sale nada que le diga si se acercó
             x.recibir3(a.leer().getJSONObject("r3"))
         } catch (e: CodigoIncorrecto) {
-            limite.fallo()
-            gastar(permiso, codigo)
+            // Con un QR equivocado no se gasta: si no, bastaría uno viejo para cambiar el código que se está escribiendo
+            if (metodo == Metodo.CODIGO) { limite.fallo(); gastar(permiso, codigo) }
             return no("CODIGO", null)
         }
         // Mientras tanto se apagó, o se gastó en otro intento
         if (synchronized(this) { codigos[permiso] } !== codigo) return no("CERRADO", null)
-        limite.acierto()
+        if (metodo == Metodo.CODIGO) limite.acierto()
         a.mandar(JSONObject().put("r3", x.ronda3()))
         gastar(permiso, codigo)
         ajustar { guardarPar(a.id, limpiarNombre(m.opt("nombre") as? String), permiso, yoLlame = false) }
         registrar(a, saliente = false, null)
     }
 
-    // Un código sirve para un intento, salga bien o mal
+    // Un código sirve para un intento, salga bien o mal. Un QR, hasta que alguien se conecta
     private fun gastar(p: Permiso, usado: CodigoEmparejar) = ajustar { if (codigos[p] === usado) codigos[p] = CodigoEmparejar() }
 
     // ---------- Conectados ----------

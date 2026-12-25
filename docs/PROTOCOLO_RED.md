@@ -86,7 +86,7 @@ puede pasar los mensajes de uno a otro.
 - Los números van en hexadecimal, en minúsculas. `p1`, `p2` y `p` son `[g^v, r]`. `m` es la comprobación (HMAC): 32 bytes, 64 letras.
 - Quien recibe comprueba el paso 5 **antes** de mandar el 6: quien no sabe el código no se lleva nada con qué probar otros.
 - Un código sirve para un intento, salga bien o mal. A los 5 códigos malos, de quien sean, hay que esperar 1 minuto; cada fallo
-  más dobla la espera, hasta 1 hora.
+  más dobla la espera, hasta 1 hora. Con `qr` no se espera, y uno equivocado no cuenta ni cambia el código: su secreto es de 128 bits.
 - Se empareja de uno en uno, y hasta 20 aparatos.
 
 **Qué se permite.** `biblioteca` es en los dos sentidos: cada uno comparte la suya y ve la del otro. `control`: quien llama manda
