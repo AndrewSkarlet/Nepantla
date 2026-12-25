@@ -2326,6 +2326,51 @@ fn ogg_con_canciones_de_distinto_formato() {
     }
 }
 
+/// Una canción que no se puede leer se salta, sea la que sea, y se dice. Antes la música acababa ahí, o no abría
+#[test]
+fn ogg_con_una_cancion_que_no_se_puede_leer() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let partes = canciones(&bytes_de("tres_canciones.ogg"));
+    // Su cabecera ya no dice de qué códec es
+    let mala = |p: &[u8]| {
+        let mut p = p.to_vec();
+        p[29] ^= 0x5a;
+        let largo = 27 + p[26] as usize + p[27..27 + p[26] as usize].iter().map(|x| *x as usize).sum::<usize>();
+        p[22..26].fill(0);
+        let suma = p[..largo].iter().fold(0u32, |c, b| (0..8).fold(c ^ (*b as u32) << 24, |c, _| c << 1 ^ (c >> 31) * 0x04c1_1db7));
+        p[22..26].copy_from_slice(&suma.to_le_bytes());
+        p
+    };
+    let suelta = |p: &[u8]| correr(&mut abrir_bytes(p.to_vec(), "ogg"), SIN_BUSQUEDA).salida;
+    let analizar = |b: &[u8]| {
+        let fuente = Box::new(std::io::Cursor::new(b.to_vec()));
+        crate::analisis::analizar(fuente, "ogg", &std::sync::atomic::AtomicBool::new(false), &|| false).unwrap()
+    };
+    for malas in [&[0][..], &[1], &[2], &[0, 1], &[1, 2], &[0, 2]] {
+        let bytes: Vec<u8> = (0..3).flat_map(|i| if malas.contains(&i) { mala(&partes[i]) } else { partes[i].clone() }).collect();
+        let buenas: Vec<f64> = (0..3).filter(|i| !malas.contains(i)).flat_map(|i| suelta(&partes[i])).collect();
+        let mut a = abrir_bytes(bytes.clone(), "ogg");
+        assert_eq!(a.info.duracion_frames, Some(buenas.len() as u64), "{malas:?}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert!(c.salida == buenas, "{malas:?}: {} por {}", c.salida.len(), buenas.len());
+        assert_eq!((&c.fin, c.danados), (&FinNormal, malas.len() as u64), "{malas:?}");
+        let b = correr(&mut abrir_bytes(bytes.clone(), "ogg"), 300);
+        assert_eq!(b.salida.len(), buenas.len() - 13_230, "{malas:?}");
+        let i = analizar(&bytes);
+        assert!(i.estado == crate::analisis::EstadoArchivo::Danado && i.motivo.is_some() && i.lufs.is_some(), "{malas:?}");
+    }
+    // Ninguna: el error de la primera
+    let e = decodificador::abrir(lector(partes.iter().flat_map(|p| mala(p)).collect()), "ogg").err().unwrap();
+    assert!(!e.mensaje.is_empty());
+
+    // Un video en medio: suena lo suyo, y las marcas de su imagen no cuentan
+    let video = suelta(&bytes_de("con_video.ogv"));
+    let c = correr(&mut abrir_bytes([&partes[0][..], &bytes_de("con_video.ogv"), &partes[2]].concat(), "ogg"), SIN_BUSQUEDA);
+    let (primera, ultima) = (suelta(&partes[0]), suelta(&partes[2]));
+    assert_eq!((c.salida.len(), &c.fin, c.danados), (primera.len() + video.len() + ultima.len(), &FinNormal, 0));
+    assert!(c.salida[primera.len() + video.len()..] == ultima[..]);
+}
+
 /// Lo que se graba de una radio empieza a media canción, con la marca que llevaba, y acaba en medio de otra, sin su página final
 #[test]
 fn ogg_grabado_de_la_radio() {

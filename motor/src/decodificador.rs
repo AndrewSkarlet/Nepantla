@@ -191,6 +191,8 @@ pub struct Abierto {
     extension: String,
     /// Un Ogg sin su última página: está cortado (nada más lo dice, porque la duración va en ella)
     sin_final: bool,
+    /// Las canciones del archivo que no se pudieron leer y faltan por decir
+    saltadas: crate::contenedores::Saltadas,
     /// Una emisión en vivo: no se puede volver atrás, y otra canción de un Ogg es el final (la app vuelve a conectar)
     en_vivo: bool,
     /// El lector llegó al final del archivo
@@ -348,7 +350,8 @@ fn abrir_sin_revisar(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: cra
             .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     }
     let flujo = MediaSourceStream::new(fuente, Default::default());
-    let mut formato = crate::contenedores::abrir(flujo, extension)
+    let saltadas = crate::contenedores::Saltadas::default();
+    let mut formato = crate::contenedores::abrir_contando(flujo, extension, &saltadas)
         .map_err(|e| match e {
             // No se pudo leer: problema de almacenamiento, no del archivo
             ErrorSym::IoError(io) if io.kind() != ErrorKind::UnexpectedEof => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {io}")),
@@ -493,7 +496,7 @@ fn abrir_sin_revisar(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: cra
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, tramo: None, sin_final, en_vivo,
+        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, tramo: None, sin_final, saltadas, en_vivo,
         retardo_exacto: retardo_opus.filter(|_| contenedor == "matroska").or(retardo_ac3),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -601,7 +604,7 @@ fn abierto_de(propio: Box<dyn crate::propios::FuentePropia>, d: crate::propios::
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None, retardo_supuesto: false,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_exacto: None, primero: None, extension: String::new(), al_final: false, tramo: None, sin_final: false, en_vivo: false,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_exacto: None, primero: None, extension: String::new(), al_final: false, tramo: None, sin_final: false, saltadas: Default::default(), en_vivo: false,
     }
 }
 
@@ -1543,6 +1546,16 @@ pub(crate) fn decodificar_entero(
     let mut sin_audio_tras_buscar = false;
 
     loop {
+        // Al abrir, o al llegar a una que ya no se puede
+        if abierto.saltadas.load(Relaxed) > 0 {
+            let n = abierto.saltadas.swap(0, Relaxed);
+            metricas.paquetes_danados.fetch_add(n, Relaxed);
+            metricas.errores_recuperables.fetch_add(n, Relaxed);
+            aviso(codigo::PAQUETE_DANADO, Nivel::Advertencia, match n {
+                1 => "Una canción de este archivo no se puede leer: se salta".to_string(),
+                _ => format!("{n} canciones de este archivo no se pueden leer: se saltan"),
+            });
+        }
         if parar.load(Relaxed) {
             return FinDecodificacion::Detenido;
         }
