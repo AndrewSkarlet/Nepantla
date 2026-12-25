@@ -2143,6 +2143,25 @@ fn una_id3_delante_no_estorba_a_matroska_ni_a_mp4() {
 
 // ---------- 0.34.0 ----------
 
+/// La frecuencia de un MP4 no llega a 96 kHz: FFmpeg escribe 0, y otros la mitad. La dice la configuración del AAC
+#[test]
+fn m4a_de_96_khz() {
+    let ceros = bytes_de("aac_96khz.m4a");
+    let en = ceros.windows(4).position(|w| w == b"mp4a").unwrap() + 28;
+    assert_eq!(ceros[en..en + 4], [0; 4]);
+    let mut mitad = ceros.clone();
+    mitad[en..en + 2].copy_from_slice(&48_000u16.to_be_bytes());
+    for bytes in [ceros, mitad] {
+        let mut a = abrir_bytes(bytes.clone(), "m4a");
+        assert_eq!((a.info.frecuencia, a.frames_totales()), (Some(96_000), Some(48_000)));
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.frames(), &c.fin), (48_000, &decodificador::FinDecodificacion::FinNormal));
+        assert!((tono(&c.salida, 1, 0, 96_000).0 - 440.0).abs() < 5.0);
+        let b = correr(&mut abrir_bytes(bytes, "m4a"), 250);
+        assert_eq!((b.ms, b.frames()), (Some(250), 24_000));
+    }
+}
+
 /// Un grupo que dice medir 0: la búsqueda se quedaba en un ciclo sin fin, y no sonaba nada
 #[test]
 fn matroska_con_un_grupo_de_tamano_cero() {

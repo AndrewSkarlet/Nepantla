@@ -285,8 +285,67 @@ fn con_recortes(formato: Box<dyn FormatReader + 'static>, declaradas: &[mp4::Tra
             // Por fragmentos no se sabe cuánto sobra al final
             p.padding = recorte.and_then(|r| r.padding).map(|_| relleno);
         }
+        corregir_frecuencia_aac(p);
     }
     Box::new(ConPistas { formato, pistas })
+}
+
+/// La frecuencia de un MP4 va en 16 bits: con 88.2 o 96 kHz no cabe, y FFmpeg escribe 0 (otros, la mitad). En AAC manda la de su
+/// configuración, y con ella se sabe también cuántos frames hay
+fn corregir_frecuencia_aac(p: &mut Track) {
+    let Some(CodecParameters::Audio(a)) = &mut p.codec_params else { return };
+    if a.codec != CODEC_ID_AAC {
+        return;
+    }
+    let Some(config) = a.extra_data.as_deref().and_then(ConfiguracionAac::leer) else { return };
+    let declarada = a.sample_rate.unwrap_or(0);
+    let buena = match config.con_sbr {
+        // HE-AAC que lo dice: lo que sale es la de su SBR. La del archivo puede ser cualquiera de las dos
+        Some(_) if declarada > 0 => return,
+        Some(sbr) => sbr,
+        // Un HE-AAC puede no decirlo, y entonces su configuración da la mitad de lo que suena, que es lo que dice el archivo
+        None if declarada == config.frecuencia || declarada == 2 * config.frecuencia => return,
+        None => config.frecuencia,
+    };
+    if buena == 0 {
+        return;
+    }
+    a.with_sample_rate(buena);
+    // Un frame por unidad de tiempo: la duración los cuenta. Si no, no se sabe
+    let exacta = p.time_base.is_some_and(|b| Some(b) == TimeBase::try_from_recip(buena));
+    p.num_frames = p.duration.filter(|_| exacta).map(|d| d.get());
+}
+
+/// Lo que se usa del AudioSpecificConfig (ISO/IEC 14496-3, 1.6.2.1)
+#[derive(Debug, PartialEq)]
+struct ConfiguracionAac {
+    frecuencia: u32,
+    /// La que sale al agregar el SBR, si declara que lo lleva
+    con_sbr: Option<u32>,
+}
+
+impl ConfiguracionAac {
+    fn leer(datos: &[u8]) -> Option<Self> {
+        const FRECUENCIAS: [u32; 13] = [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350];
+        let mut en = 0;
+        let mut bits = |n: usize| {
+            let v = (en..en + n).try_fold(0u32, |v, i| Some(v << 1 | (*datos.get(i / 8)? >> (7 - i % 8) & 1) as u32));
+            en += n;
+            v
+        };
+        let tipo = match bits(5)? {
+            31 => 32 + bits(6)?,
+            t => t,
+        };
+        let frecuencia = |bits: &mut dyn FnMut(usize) -> Option<u32>| match bits(4)? {
+            15 => bits(24),
+            i => FRECUENCIAS.get(i as usize).copied(),
+        };
+        let nucleo = frecuencia(&mut bits)?;
+        // En medio van los canales, en 4 bits, que aquí no importan
+        let con_sbr = if matches!(tipo, 5 | 29) { bits(4).and_then(|_| frecuencia(&mut bits)) } else { None };
+        Some(Self { frecuencia: nucleo, con_sbr })
+    }
 }
 
 impl FormatReader for ConPistas {
@@ -675,5 +734,33 @@ impl FormatReader for Mka {
         Self: 's,
     {
         self.lector.into_inner()
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn la_frecuencia_de_un_aac_es_la_de_su_configuracion() {
+        // Lo que dice el MP4, su configuración, y lo que tiene que salir
+        let (lc_96, lc_88, lc_48, lc_22) = ([0x10, 0x10], [0x10, 0x90], [0x11, 0x90], [0x13, 0x90]);
+        // HE-AAC que lo declara: 24 kHz, y 48 con su SBR. Y una frecuencia escrita con sus 24 bits
+        let (he, a_mano) = ([0x2b, 0x11, 0x88], [0x17, 0x80, 0xbb, 0x80, 0x10]);
+        for (declara, config, sale) in [
+            (0, &lc_96[..], 96_000), (48_000, &lc_96, 96_000), (30_464, &lc_96, 96_000), (0, &lc_88, 88_200), (48_000, &lc_48, 48_000),
+            (44_100, &lc_22, 44_100), (22_050, &lc_22, 22_050), (0, &he, 48_000), (48_000, &he, 48_000), (24_000, &he, 24_000), (0, &a_mano, 96_000),
+            (0, &[], 0), (0, &[0x17], 0),
+        ] {
+            let mut a = AudioCodecParameters::new();
+            a.for_codec(CODEC_ID_AAC).with_sample_rate(declara).with_extra_data(config.into());
+            let mut p = Track::new(1);
+            p.with_codec_params(CodecParameters::Audio(a)).with_duration(Duration::new(1_000));
+            p.time_base = TimeBase::try_from_recip(96_000);
+            corregir_frecuencia_aac(&mut p);
+            let frecuencia = p.codec_params.as_ref().and_then(|c| c.audio()?.sample_rate);
+            assert_eq!(frecuencia, Some(sale), "{declara} {config:?}");
+            assert_eq!(p.num_frames, (sale == 96_000).then_some(1_000), "{declara} {config:?}");
+        }
     }
 }
