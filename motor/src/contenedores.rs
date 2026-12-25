@@ -2,6 +2,7 @@
 //! interfaz, así que el resto del motor no los distingue.
 
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
+use std::sync::Mutex;
 
 use nepantla_codecs::{matroska, mp4, mpeg, ogg, pcm, Error};
 use symphonia::core::audio::{Channels, Position};
@@ -17,6 +18,8 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::{ChapterGroup, Metadata, MetadataLog, MetadataOptions};
 use symphonia::core::packet::Packet;
 use symphonia::core::units::{Duration, TimeBase, Timestamp};
+
+use crate::convertida::{Convertida, Destino, FRAMES_MAX};
 
 type Flujo = MediaSourceStream<'static>;
 
@@ -431,17 +434,38 @@ fn ogg_hasta_su_ultima_pagina(mut flujo: Flujo) -> Result<Flujo> {
     })
 }
 
+/// La marca de la última página entera: dónde acaba lo que hay. No la llevan las páginas en que no termina ningún paquete
+fn ultima_marca(flujo: &mut Flujo) -> Option<u64> {
+    let largo = flujo.seek(SeekFrom::End(0)).ok()?;
+    // Una página ocupa 65 KB como mucho
+    let mirar = largo.min(256 << 10);
+    flujo.seek(SeekFrom::Start(largo - mirar)).ok()?;
+    let mut cola = Vec::new();
+    flujo.take(mirar).read_to_end(&mut cola).ok()?;
+    (0..cola.len().saturating_sub(26)).rev().filter(|i| cola[*i..].starts_with(b"OggS\0")).find_map(|i| {
+        let tabla = cola.get(i + 27..i + 27 + cola[i + 26] as usize)?;
+        let entera = i + 27 + tabla.len() + tabla.iter().map(|x| *x as usize).sum::<usize>() <= cola.len();
+        let marca = i64::from_le_bytes(cola[i + 6..i + 14].try_into().ok()?);
+        (entera && marca > 0).then_some(marca as u64)
+    })
+}
+
 // ---------- Ogg con varias canciones ----------
 
 /// Un Ogg puede traer varias canciones, una detrás de otra (lo que se graba de una radio, o archivos pegados). Symphonia se
 /// queda en la primera: la pista cambia de número y las marcas vuelven a 0. Aquí salen como una sola pista seguida. Al pasar
-/// de una a otra pide reiniciar el decodificador (`ResetRequired`), y en `tracks` están los parámetros de la que sigue
+/// de una a otra pide reiniciar el decodificador (`ResetRequired`), y en `tracks` están los parámetros de la que sigue.
+///
+/// Las que no son como la primera (otro códec, otra frecuencia u otros canales) salen ya decodificadas y pasadas a su formato: la
+/// sesión no puede cambiar a media pista
 struct OggEncadenado {
     archivo: Compartido,
     extension: String,
     partes: Vec<Parte>,
     actual: usize,
-    formato: Box<dyn FormatReader + 'static>,
+    lector: LectorDeParte,
+    destino: Destino,
+    formato: FormatInfo,
     pista: [Track; 1],
     /// Se pasó a otra y falta decirlo
     cambio: bool,
@@ -450,10 +474,19 @@ struct OggEncadenado {
     capitulos: Option<ChapterGroup>,
 }
 
+/// Quién lee la canción que suena
+enum LectorDeParte {
+    Directo(Box<dyn FormatReader + 'static>),
+    /// Mutex: solo para poder pasarlo entre hilos
+    Convertido(Box<Mutex<Convertida>>),
+}
+
 struct Parte {
     desde: u64,
     hasta: u64,
     pista: Track,
+    /// Si no es como la primera, cuántos frames suenan de ella, a su frecuencia
+    convertida: Option<u64>,
     /// Lo que se suma a sus marcas para que sigan a las de la anterior, y dónde acaba con ellas
     inicio: i64,
     fin: i64,
@@ -477,36 +510,76 @@ impl OggEncadenado {
                 Ok(f) => f,
             };
             let Some(pista) = formato.default_track(symphonia::core::formats::TrackType::Audio).cloned() else { break };
-            let Some(frames) = pista.num_frames.filter(|_| partes.first().is_none_or(|p| se_pueden_seguir(&p.pista, &pista))) else { break };
+            // Todo por sus marcas: una grabación de la radio empieza a media canción (con la marca que llevaba) y acaba en medio de
+            // otra (sin la página final, que es de donde Symphonia saca cuánto dura)
+            let Some(acaba) = ultima_marca(&mut archivo.trozo(desde, hasta)).or(pista.num_frames).map(|n| n as i64) else { break };
+            let empieza = pista.start_ts.get().max(0);
+            // Lo que agrega Opus al principio, si es que está
+            let empieza = empieza.max(retardo_opus(&pista));
+            if acaba < empieza {
+                break;
+            }
+            let antes = partes.last().map(|p| p.fin);
+            if let Some(primera) = partes.first().filter(|p| !se_pueden_seguir(&p.pista, &pista)) {
+                let Some((destino, pcm)) = destino_de(&primera.pista) else { break };
+                let suenan = (acaba - empieza) as u64;
+                let Some(c) = Convertida::abrir(Box::new(archivo.trozo(desde, hasta)), extension, destino, suenan) else { break };
+                let (inicio, mut pista) = (antes.unwrap_or(0), pista);
+                pista.codec_params = Some(CodecParameters::Audio(pcm));
+                partes.push(Parte { desde, hasta, inicio, fin: inicio + c.frames() as i64, pista, convertida: Some(suenan) });
+                continue;
+            }
             // La primera conserva sus marcas. En las demás, lo primero que suena va donde acabó la anterior
-            let empieza = pista.start_ts.get();
-            let inicio = partes.last().map_or(0, |p| p.fin - empieza - retardo_opus(&pista));
-            partes.push(Parte { desde, hasta, inicio, fin: inicio + empieza + frames as i64, pista });
+            let inicio = antes.map_or(0, |fin| fin - empieza);
+            partes.push(Parte { desde, hasta, inicio, fin: inicio + acaba, pista, convertida: None });
             primero = primero.or(Some(formato));
         }
-        let (Some(mut formato), true) = (primero, partes.len() > 1) else { return con_symphonia(archivo.trozo(0, archivo.largo), extension) };
+        let destino = partes.first().and_then(|p| destino_de(&p.pista)).map(|(d, _)| d);
+        let (Some(mut formato), Some(destino), true) = (primero, destino, partes.len() > 1) else { return con_symphonia(archivo.trozo(0, archivo.largo), extension) };
         let etiquetas = etiquetas_leidas(&mut *formato);
         let capitulos = formato.chapters().cloned();
+        let info_formato = *formato.format_info();
         let mut pista = partes[0].pista.clone();
-        pista.num_frames = partes.last().map(|p| (p.fin - pista.start_ts.get()) as u64);
+        // Como lo da Symphonia: la marca donde acaba
+        pista.num_frames = partes.last().map(|p| p.fin as u64);
         pista.duration = pista.num_frames.map(Duration::new);
         pista.padding = None;
-        Ok(Box::new(Self { archivo, extension: extension.into(), partes, actual: 0, formato, pista: [pista], cambio: false, info: MediaInfo::default(), etiquetas, capitulos }))
+        let (lector, formato) = (LectorDeParte::Directo(formato), info_formato);
+        Ok(Box::new(Self { archivo, extension: extension.into(), partes, actual: 0, lector, destino, formato, pista: [pista], cambio: false, info: MediaInfo::default(), etiquetas, capitulos }))
     }
 
     fn ir_a(&mut self, parte: usize) -> Result<()> {
         let p = &self.partes[parte];
-        self.formato = con_symphonia(self.archivo.trozo(p.desde, p.hasta), &self.extension)?;
+        let trozo = self.archivo.trozo(p.desde, p.hasta);
+        self.lector = if let Some(frames) = p.convertida {
+            let c = Convertida::abrir(Box::new(trozo), &self.extension, self.destino.clone(), frames);
+            LectorDeParte::Convertido(Box::new(Mutex::new(c.ok_or(ErrorSym::Unsupported("ogg: one of its songs"))?)))
+        } else {
+            LectorDeParte::Directo(con_symphonia(trozo, &self.extension)?)
+        };
         self.pista[0].codec_params = p.pista.codec_params.clone();
         (self.actual, self.cambio) = (parte, true);
         Ok(())
     }
 }
 
-/// Mismo códec, frecuencia y canales. Con otros, la sesión tendría que cambiar a media pista
+/// Mismo códec, frecuencia y canales: basta con otro decodificador
 fn se_pueden_seguir(a: &Track, b: &Track) -> bool {
     let datos = |t: &Track| t.codec_params.as_ref()?.audio().map(|p| (p.codec, p.sample_rate, p.channels.as_ref().map(|c| c.count())));
     datos(a).is_some() && datos(a) == datos(b)
+}
+
+/// El formato de la primera canción, al que se pasan las distintas, y los parámetros del PCM en que salen
+fn destino_de(pista: &Track) -> Option<(Destino, AudioCodecParameters)> {
+    let p = pista.codec_params.as_ref()?.audio()?;
+    let (frecuencia, canales) = (p.sample_rate.filter(|f| *f > 0)?, p.channels.clone().filter(|c| c.count() > 0)?);
+    let posiciones = match &canales {
+        Channels::Positioned(m) => crate::contratos::posiciones_de_mascara(m.bits()),
+        _ => Vec::new(),
+    };
+    let mut pcm = AudioCodecParameters::new();
+    pcm.for_codec(CODEC_ID_PCM_F64LE).with_sample_rate(frecuencia).with_channels(canales.clone()).with_max_frames_per_packet(FRAMES_MAX as u64);
+    Some((Destino { frecuencia, canales: canales.count(), posiciones }, pcm))
 }
 
 /// Lo que hay que quitar del principio de un Opus
@@ -517,7 +590,7 @@ fn retardo_opus(pista: &Track) -> i64 {
 
 impl FormatReader for OggEncadenado {
     fn format_info(&self) -> &FormatInfo {
-        self.formato.format_info()
+        &self.formato
     }
 
     fn media_info(&self) -> &MediaInfo {
@@ -543,7 +616,14 @@ impl FormatReader for OggEncadenado {
             }
             let parte = &self.partes[self.actual];
             let quedan = self.actual + 1 < self.partes.len();
-            match self.formato.next_packet() {
+            let siguiente = match &mut self.lector {
+                LectorDeParte::Directo(f) => f.next_packet(),
+                LectorDeParte::Convertido(c) => c.get_mut().unwrap_or_else(|e| e.into_inner()).siguiente().map(|s| s.map(|(en, muestras)| {
+                    let datos: Vec<u8> = muestras.iter().flat_map(|x| x.to_le_bytes()).collect();
+                    Packet::new(parte.pista.id, Timestamp::new(en as i64), Duration::new((muestras.len() / self.destino.canales) as u64), datos)
+                })),
+            };
+            match siguiente {
                 Ok(Some(mut p)) if p.track_id == parte.pista.id => {
                     p.track_id = self.pista[0].id;
                     p.pts = Timestamp::new(p.pts.get().saturating_add(parte.inicio));
@@ -568,8 +648,10 @@ impl FormatReader for OggEncadenado {
             self.ir_a(parte)?;
         }
         let p = &self.partes[parte];
-        let destino = SeekTo::Timestamp { ts: Timestamp::new(pedido - p.inicio), track_id: p.pista.id };
-        let real = self.formato.seek(modo, destino)?.actual_ts.get() + p.inicio;
+        let real = p.inicio + match &mut self.lector {
+            LectorDeParte::Directo(f) => f.seek(modo, SeekTo::Timestamp { ts: Timestamp::new(pedido - p.inicio), track_id: p.pista.id })?.actual_ts.get(),
+            LectorDeParte::Convertido(c) => c.get_mut().unwrap_or_else(|e| e.into_inner()).buscar((pedido - p.inicio).max(0) as u64)? as i64,
+        };
         Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real) })
     }
 

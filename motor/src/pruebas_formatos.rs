@@ -2251,14 +2251,120 @@ fn ogg_con_varias_canciones_suena_entero() {
         }
         // Cortado en la última
         let c = correr(&mut abrir_bytes(bytes[..bytes.len() - partes[2].len() / 2].to_vec(), ext), SIN_BUSQUEDA);
-        assert!(matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }) && c.frames() >= 3 * frecuencia, "{nombre}: {:?}", c.fin);
+        assert!(matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }) && c.frames() >= 3 * frecuencia, "{nombre}: {:?}", c.fin); // a la última no le queda ni una página
     }
-    // Con otra frecuencia o de otro códec, hasta ahí
+}
+
+/// Si una es distinta de la primera, se pasa a su formato: antes la música acababa ahí
+#[test]
+fn ogg_con_canciones_de_distinto_formato() {
+    use decodificador::FinDecodificacion::{ArchivoIncompleto, FinNormal};
     let (vorbis, opus) = (canciones(&bytes_de("tres_canciones.ogg")), canciones(&bytes_de("tres_canciones.opus")));
-    let c = correr(&mut abrir_bytes([&vorbis[0][..], &vorbis[1], &opus[2]].concat(), "ogg"), SIN_BUSQUEDA);
-    assert_eq!((c.frames(), c.fin), (3 * 44_100, decodificador::FinDecodificacion::FinNormal));
-    let c = correr(&mut abrir_bytes([&vorbis[0][..], &opus[1]].concat(), "ogg"), SIN_BUSQUEDA);
-    assert_eq!((c.frames(), c.fin), (44_100, decodificador::FinDecodificacion::FinNormal));
+    let (cinco1, flac) = (bytes_de("cinco1_acoplado.ogg"), bytes_de("flac.ogg"));
+    let suelta = |b: &[u8]| correr(&mut abrir_bytes(b.to_vec(), "ogg"), SIN_BUSQUEDA);
+
+    // Otro códec y otra frecuencia, en los dos sentidos: 440, 880 y 660 Hz
+    for (partes, f) in [([&vorbis[0], &opus[1], &vorbis[2]], 44_100), ([&opus[0], &vorbis[1], &opus[2]], 48_000)] {
+        let bytes = [&partes[0][..], partes[1], partes[2]].concat();
+        let mut a = abrir_bytes(bytes.clone(), "ogg");
+        assert_eq!((a.info.frecuencia, a.info.duracion_ms.map(|ms| ms / 10)), (Some(f as u32), Some(450)));
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.canales, c.frames(), &c.fin, c.danados), (1, f * 9 / 2, &FinNormal, 0));
+        // Las que son como la primera, idénticas a sueltas
+        assert!(c.salida[..f] == suelta(partes[0]).salida[..] && c.salida[3 * f..] == suelta(partes[2]).salida[..]);
+        for (desde, hasta, tono_hz) in [(0, f, 440.0), (f, 3 * f, 880.0), (3 * f, f * 9 / 2, 660.0)] {
+            let (hz, _) = tono(&c.salida[desde..hasta], 1, 0, f as u32);
+            assert!((hz - tono_hz).abs() < 3.0, "{hz} por {tono_hz}");
+        }
+        // Un salto a la convertida da lo mismo que sin saltar
+        for ms in [500, 990, 1_000, 1_010, 1_100, 1_730, 2_000, 2_900, 2_990, 3_000, 3_150, 4_400] {
+            let b = correr(&mut abrir_bytes(bytes.clone(), "ogg"), ms);
+            let desde = ms as usize * f / 1_000;
+            assert_eq!((b.ms, b.frames(), &b.fin), (Some(ms), c.frames() - desde, &FinNormal), "{ms}");
+            let peor = b.salida.iter().zip(&c.salida[desde..]).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+            assert!(peor < 0.01, "{ms} ({peor})");
+        }
+    }
+    // Cortado en la convertida: suena hasta ahí, y se dice
+    let c = suelta(&[&vorbis[0][..], &flac[..flac.len() / 2]].concat());
+    assert!(matches!(c.fin, ArchivoIncompleto { .. }) && c.frames() > 44_100 + 20_000, "{:?} {}", c.fin, c.frames());
+
+    // De 5.1 a mono: la mezcla a estéreo de siempre, y el promedio
+    let c = suelta(&[&vorbis[0][..], &cinco1].concat());
+    let de_5_1 = suelta(&cinco1);
+    let mut estereo = Vec::new();
+    crate::contratos::Downmix::para(&abrir("cinco1_acoplado.ogg").posiciones).aplicar(&de_5_1.salida, &mut estereo);
+    let mono: Vec<f64> = estereo.chunks_exact(2).map(|p| (p[0] + p[1]) / 2.0).collect();
+    assert_eq!((c.canales, c.frames()), (1, 44_100 + de_5_1.frames()));
+    assert!(c.salida[44_100..] == mono);
+    // De mono a 5.1: adelante, y los demás en silencio
+    let c = suelta(&[&cinco1[..], &vorbis[0]].concat());
+    let de_mono = suelta(&vorbis[0]);
+    assert_eq!((c.canales, c.frames()), (6, de_5_1.frames() + 44_100));
+    assert!(c.salida[de_5_1.salida.len()..].chunks_exact(6).zip(&de_mono.salida).all(|(f, m)| f == [*m, *m, 0.0, 0.0, 0.0, 0.0]));
+    // De mono a 48 kHz a 5.1 a 44.1: los seis canales pasan por el filtro
+    let c = suelta(&[&cinco1[..], &opus[0]].concat());
+    assert_eq!((c.canales, c.frames()), (6, de_5_1.frames() + 44_100));
+    // Uno sin pérdida con otro que sí
+    let c = suelta(&[&flac[..], &opus[1]].concat());
+    assert_eq!((c.frames(), c.fin), (suelta(&flac).frames() + 2 * 44_100, FinNormal));
+    // Dañado al azar: ni se cierra ni se queda
+    let sano = [&vorbis[0][..], &opus[1], &cinco1].concat();
+    let mut azar = 0x2545_f491u32;
+    for _ in 0..60 {
+        let mut malo = sano.clone();
+        for _ in 0..8 {
+            azar ^= azar << 13;
+            azar ^= azar >> 17;
+            azar ^= azar << 5;
+            let en = azar as usize % malo.len();
+            malo[en] ^= 1 << (azar >> 29);
+        }
+        if let Ok(mut a) = decodificador::abrir(lector(malo), "ogg") {
+            assert!(correr(&mut a, (azar % 4_000) as u64).frames() < 10 * 44_100);
+        }
+    }
+}
+
+/// Lo que se graba de una radio empieza a media canción, con la marca que llevaba, y acaba en medio de otra, sin su página final
+#[test]
+fn ogg_grabado_de_la_radio() {
+    let paginas = |b: &[u8]| -> Vec<Vec<u8>> {
+        let (mut v, mut i) = (Vec::new(), 0);
+        while i < b.len() {
+            let n = b[i + 26] as usize;
+            let largo = 27 + n + b[i + 27..i + 27 + n].iter().map(|x| *x as usize).sum::<usize>();
+            v.push(b[i..i + largo].to_vec());
+            i += largo;
+        }
+        v
+    };
+    // Sin las primeras páginas con audio, o sin la última
+    let a_medias = |nombre: &str| {
+        let (cabecera, audio): (Vec<_>, Vec<_>) = paginas(&bytes_de(nombre)).into_iter().partition(|p| p[6..14] == [0; 8]);
+        ([&cabecera[..], &audio[audio.len() / 2..]].concat().concat(), [&cabecera[..], &audio[..audio.len() - 1]].concat().concat())
+    };
+    let suelta = |b: &[u8]| correr(&mut abrir_bytes(b.to_vec(), "ogg"), SIN_BUSQUEDA);
+    let entera = canciones(&bytes_de("tres_canciones.ogg")).remove(1);
+    let archivos: Vec<_> = ["vorbis6s.ogg", "opus6s.opus", "flac.ogg"].into_iter().map(|n| (n, a_medias(n))).collect();
+    for (nombre, (empezada, _)) in &archivos {
+        let primera = suelta(empezada);
+        assert!(primera.frames() > 20_000, "{nombre}");
+        // El mismo archivo dos veces no: llevaría el mismo número de serie, y así no se distinguen
+        for (otra, (_, sin_final)) in archivos.iter().filter(|(otra, _)| otra != nombre) {
+            let ultima = suelta(sin_final);
+            let bytes = [&empezada[..], &entera, sin_final].concat();
+            let mut a = abrir_bytes(bytes.clone(), "ogg");
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            // Sin hueco ni nada de menos, a la frecuencia de la primera
+            let f = a.info.frecuencia.unwrap() as usize;
+            let f_ultima = abrir_bytes(sin_final.clone(), "ogg").info.frecuencia.unwrap() as usize;
+            let esperados = primera.frames() + 2 * f + ultima.frames() * f / f_ultima;
+            assert!(c.frames().abs_diff(esperados) <= 2, "{nombre} y {otra}: {} por {esperados}", c.frames());
+            assert!(c.salida[..primera.salida.len()] == primera.salida[..], "{nombre} y {otra}");
+            assert!(matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }), "{nombre} y {otra}: {:?}", c.fin);
+        }
+    }
 }
 
 #[test]

@@ -37,7 +37,7 @@ Lo que sigue fallando también en ese commit, y lo resuelve el motor (0.34.0):
 | FLAC de 32 bits con los canales juntos: ruido a todo volumen. La diferencia de dos canales pide 33 bits | `codecs::Flac32`: esos paquetes, con Nepantla Codecs. Los demás FLAC y todos los contenedores siguen en Symphonia |
 | M4A de 88.2 y 96 kHz: daba 0 Hz y no abría. El campo del MP4 tiene 16 bits | `corregir_frecuencia_aac`: manda la configuración del AAC. Con HE-AAC no se toca |
 | MP3 pegados: solo el primero | `Mp3Contado`: si tras lo que dice la Xing siguen más tramas, se cuentan todas |
-| Ogg con varias canciones: solo la primera | `OggEncadenado`: una sola pista seguida, con un decodificador nuevo en cada una |
+| Ogg con varias canciones: solo la primera | `OggEncadenado`: una sola pista seguida, con un decodificador nuevo en cada una. Las de otro formato, con `Convertida` |
 | WAV en RF64: no abre | `PcmPropio`, con las etiquetas leídas como las de un WAV normal |
 
 Pruebas: `vorbis_5_1_con_canales_juntos` y `mp3_con_bloques_distintos_en_cada_canal`, que fallan con la 0.6.1.

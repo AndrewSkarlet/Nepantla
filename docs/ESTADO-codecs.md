@@ -16,9 +16,9 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 | Repositorio | Rama | Qué es |
 |---|---|---|
 | Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`190e6b5`). Conserva el nombre, aunque la versión es la 0.31.0 |
-| Nepantla | `motor/0.33.0` | DST en las ISO de SACD. Sale de `main` (`2d162b9`). [PR 30](https://github.com/AndrewSkarlet/Nepantla/pull/30), sin unir |
-| Nepantla | `motor/0.34.0` | Los siete arreglos. Sale de `motor/0.33.0`. Sin PR |
-| Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST y lo de la 0.34.0. [PR 2](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/2), sin unir |
+| Nepantla | `motor/0.33.0` | DST en las ISO de SACD. Sale de `main` (`2d162b9`). [PR 30](https://github.com/AndrewSkarlet/Nepantla/pull/30), unido a `main` |
+| Nepantla | `motor/0.34.0` | Los siete arreglos. Sale de `motor/0.33.0`, que ya está en `main`. Sin PR |
+| Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST y lo de la 0.34.0. [PR 2](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/2), unido a `main` |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` ya está unido |
 
 **Commit fijado de Nepantla-Codecs:** `94707b49125a921188b0cd170b795167933dfecc`, en `motor/Cargo.toml` (la 0.33.0 usa `928d1af`). Para cambiarlo: se cambia `rev`, se corre
@@ -44,7 +44,8 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 | 24 dic 2026 | PR de esta rama a `main`, y otro de Nepantla-Codecs al suyo. El número 0.31.0 se escogió al juntarla: la 0.30.0 ya estaba usada |
 | 25 dic 2026 | Andrew leyó la norma de DST en una biblioteca y pasó sus apuntes. DST va en Nepantla Codecs, y se conecta aquí en `motor/0.33.0` |
 | 25 dic 2026 | Andrew pide fijar Symphonia en un commit de su rama principal hasta que publiquen la siguiente. No es volver al fork |
-| Sin decidir | **Ogg con varias canciones de distinta frecuencia o canales:** hoy suena hasta el cambio y termina. Propuesta: pasar las siguientes a la frecuencia y los canales de la primera |
+| 25 dic 2026 | **Ogg con varias canciones de distinto formato:** las que no son como la primera se pasan a su frecuencia y sus canales |
+| 25 dic 2026 | La salida de más de dos canales no se hace por ahora: es del motor, y Andrew no tiene un equipo para probarla |
 | Sin decidir | La licencia de este repositorio |
 
 ## Hecho
@@ -101,6 +102,11 @@ En el servidor, con archivos generados, el 25 de diciembre. **Sin probar en un t
 | WAV en RF64 | No abría | Idéntico, en estéreo de 16 bits y en 5.1 float. Uno cortado suena hasta el corte y avisa |
 
 - El título y el artista son los de la primera canción, en los MP3 pegados y en los Ogg con varias.
+- **Ogg con canciones de distinto formato** (códec, frecuencia o canales): las que no son como la primera se convierten a su formato (`motor/src/convertida.rs`), a 152 dB
+  de FFmpeg desde 22,05, 48 y 96 kHz. Un 5.1 tras un estéreo pasa por la mezcla de siempre; un estéreo tras un 5.1 suena en los dos canales de adelante.
+- **Ogg grabado de una radio:** empieza a media canción y acaba cortado en otra. Suenan los dos extremos, sin huecos. Si empieza en Vorbis, tras un salto el tiempo
+  que se muestra puede ir 23 ms corrido.
+- Si dos canciones llevan el mismo número de serie (el mismo archivo pegado consigo mismo), solo suena hasta la primera, como antes.
 - **FLAC de uno o dos bloques, de Symphonia:** en uno de 0,1 s de ruido a 32 bits, buscar sale vacío. Por lo que se lee en su código, la búsqueda cae dentro del último
   bloque y se topa con el final. Con 2 s de audio no pasa, ni en los últimos 10 ms. No se tocó.
 

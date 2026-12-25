@@ -17,6 +17,7 @@ pub mod propios;
 pub mod sacd;
 pub mod codecs;
 pub mod contenedores;
+mod convertida;
 pub mod aac_sistema;
 #[cfg(target_os = "android")]
 pub mod aac_android;
