@@ -435,7 +435,7 @@ pub struct Sondeo {
     pub frecuencia: u32,
     pub uso: Option<i32>,
     pub contenido: Option<i32>,
-    /// El sondeo va sin baja latencia: Android puede mandarlo por otro mezclador que al flujo que suena
+    /// Baja latencia, como lo que suena; NINGUNO si Android la rechazó
     pub rendimiento: i32,
     pub dispositivo_id: i32,
     pub hardware: Hardware,

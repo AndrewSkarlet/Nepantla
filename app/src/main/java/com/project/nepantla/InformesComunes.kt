@@ -62,6 +62,7 @@ object ContextoInforme {
         AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "BLUETOOTH_SCO"
         AudioDeviceInfo.TYPE_HDMI -> "HDMI"
         AudioDeviceInfo.TYPE_TELEPHONY -> "TELEFONIA"
+        AudioDeviceInfo.TYPE_REMOTE_SUBMIX -> "AUDIO_COMPARTIDO"
         else -> "OTRO_$tipo"
     }
 

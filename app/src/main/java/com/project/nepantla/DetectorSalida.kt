@@ -47,6 +47,8 @@ object ReglaSalida {
         DIADEMA_CABLE, AUDIFONOS_CABLE -> "Audífonos con cable"
         LINEA_ANALOGICA, LINEA_DIGITAL -> "Salida de línea"
         USB_DISPOSITIVO, USB_ACCESORIO, USB_DIADEMA -> "Audífonos USB"
+        25 -> "Auto o pantalla compartida"                  // REMOTE_SUBMIX: otra app se lleva el sonido
+        21 -> "Auto"                                        // BUS
         7, 8, 26, 27, 30 -> "Bluetooth"                     // SCO, A2DP, BLE_HEADSET/SPEAKER/BROADCAST
         9, 10, 29 -> "HDMI"                                 // HDMI, HDMI_ARC, HDMI_EARC
         23 -> "Prótesis auditiva"                           // HEARING_AID
@@ -181,16 +183,25 @@ object DetectorSalida {
         return leido
     }
 
+    // Android contesta a dónde va la música en general, no la de esta app. En Samsung, «Sonido de aplicación
+    // separado» manda una sola app a otro dispositivo, y Android Auto se lleva el sonido aparte: si el sondeo insiste
+    // en otra salida, manda él. Si esa no está en la lista, null: con el nombre equivocado se aplicaría el EQ de otro
+    internal fun <T : Any> salidaDeLaMusica(segunAndroid: T?, salidas: List<T>, idSondeo: Int?, id: (T) -> Int): T? =
+        if (idSondeo == null || idSondeo <= 0 || segunAndroid?.let(id) == idSondeo) segunAndroid
+        else salidas.firstOrNull { id(it) == idSondeo }
+
     // Llamar fuera del hilo principal (binder y un flujo AAudio de sondeo)
     fun detectar(context: Context): Deteccion = PropiedadesAudio.recordar(context, "deteccion") {
         PerfilesSalida.iniciar(context)
         val am = context.getSystemService(AudioManager::class.java)
         val mezclador = PropiedadesAudio.mezclador(context)
-        val (sondeo, dispositivo) = sondearLaSalidaActual(
+        val (sondeo, segunAndroid) = sondearLaSalidaActual(
             sondear = { MotorNepantla.sondearSalida().let { it to dispositivoDeMedia(am, leerHardware(it)?.dispositivoId) } },
             esDeLaActual = { (s, d) -> leerHardware(s)?.esDe(d?.id) != false },
             esperar = { Thread.sleep(ESPERA_CAMBIO_DE_SALIDA_MS) }
         )
+        val dispositivo = salidaDeLaMusica(segunAndroid, runCatching { am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull().orEmpty().toList(),
+            leerHardware(sondeo)?.dispositivoId) { it.id }
         Deteccion(
             sdk = Build.VERSION.SDK_INT,
             dispositivo = dispositivo?.let { d ->

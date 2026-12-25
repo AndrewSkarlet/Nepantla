@@ -80,6 +80,20 @@ pub unsafe fn hardware(flujo: *mut ffi::AAudioStream) -> super::Hardware {
     super::Hardware::leer(|nombre| leer(flujo, nombre))
 }
 
+/// ¿El flujo va por MMAP (casi directo al hardware) o por AudioFlinger? Depende de la marca. La función no está en el
+/// NDK, pero libaaudio la exporta y Oboe la usa igual. None si no existe
+///
+/// # Safety
+/// `flujo` debe ser válido.
+pub unsafe fn usa_mmap(flujo: *mut ffi::AAudioStream) -> Option<bool> {
+    let f = simbolo(c"AAudioStream_isMMapUsed");
+    if f.is_null() {
+        return None;
+    }
+    let f: unsafe extern "C" fn(*mut ffi::AAudioStream) -> bool = std::mem::transmute(f);
+    Some(f(flujo))
+}
+
 /// Regla 1: siempre USAGE_MEDIA + CONTENT_TYPE_MUSIC. Devuelve (uso fijado, contenido fijado).
 ///
 /// # Safety

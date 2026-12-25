@@ -2280,7 +2280,7 @@ fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mu
         },
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
-    // Manda lo que usa el hardware de este flujo: el sondeo va sin baja latencia y puede pasar por otro mezclador
+    // Manda lo que usa el hardware de este flujo: el sondeo es de antes y pudo pasar por otro mezclador
     if let Some(m) = h.frecuencia.or(mezclador) {
         if m != destino && compartido_android {
             s.evento(Modulo::Salida, Nivel::Advertencia, codigo::REMUESTREO_PROBABLE,
