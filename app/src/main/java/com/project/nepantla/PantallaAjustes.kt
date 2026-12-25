@@ -126,7 +126,10 @@ internal enum class SeccionAjustes(
     ANALIZADOR("Analizar mi música", "Archivos dañados, ritmo y tono", R.drawable.ic_analyze, null, padre = BIBLIOTECA),
     NOVEDADES("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle, null, padre = ACERCA),
     DESARROLLO("Acerca de", "Sobre el desarrollo de Nepantla", R.drawable.ic_info, null, padre = ACERCA),
-    REPORTAR("Reportar un problema", "Cuéntanos qué falló", R.drawable.ic_flag, null, padre = ACERCA);
+    REPORTAR("Reportar un problema", "Cuéntanos qué falló", R.drawable.ic_flag, null, padre = ACERCA),
+    PRIVACIDAD("Política de privacidad", "Qué se guarda y qué sale de tu teléfono", R.drawable.ic_shield, null, padre = ACERCA),
+    CODIGO("Código fuente", "Dónde descargar el código de las librerías", R.drawable.ic_code, null, padre = ACERCA),
+    LICENCIAS("Licencias", "Textos completos y autores", R.drawable.ic_check, null, padre = ACERCA);
 
     // Cuántas páginas hay por encima: decide hacia qué lado se desliza
     val nivel: Int get() = if (padre == null) 1 else 1 + padre.nivel
@@ -200,6 +203,9 @@ fun PantallaAjustes(
                     SeccionAjustes.NOVEDADES -> AjustesNovedades()
                     SeccionAjustes.DESARROLLO -> AjustesDesarrollo()
                     SeccionAjustes.REPORTAR -> AjustesReportar()
+                    SeccionAjustes.PRIVACIDAD -> AjustesPrivacidad()
+                    SeccionAjustes.CODIGO -> AjustesCodigoFuente()
+                    SeccionAjustes.LICENCIAS -> AjustesLicencias()
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {
                         fila("pronto") { FilaAjuste("Temas y complementos", "Aquí aparecerán tus extensiones.", icono = R.drawable.ic_add) }
                     }

@@ -54,7 +54,9 @@ El repositorio es **público**.
 - **Nada copiado ni adaptado de GPL o LGPL.** FFmpeg, solo como programa aparte para comparar. libsoxr (LGPL) ya estaba y se compila
   aparte, en `motor/terceros/soxr`.
 - Una licencia permisiva no basta: hay que mirar de dónde salió el código. Hay crates con etiqueta Apache que son copias de otro.
-- Una dependencia nueva lleva su crédito en `PantallaAcerca.kt` (`CREDITOS_MOTOR` o `CREDITOS_INTERFAZ`).
+- Una dependencia nueva lleva su crédito en `PantallaAcerca.kt` (`CREDITOS_MOTOR` o `CREDITOS_INTERFAZ`), y al agregar o subir una se corre
+  `python3 tools/licencias/generar.py`, que junta los textos de «Ver licencias». Si se olvida, falla `LicenciasTest`.
+- Si algo nuevo sale del teléfono, se guarda o pide un permiso, se cambia `PRIVACIDAD` (`Licencias.kt`) en el mismo commit.
 - No se usan documentos confidenciales. No se reporta nada a otros proyectos en nombre de Andrew.
 
 ## Código

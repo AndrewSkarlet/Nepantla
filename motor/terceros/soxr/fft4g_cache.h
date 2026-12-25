@@ -1,7 +1,7 @@
 /* SoX Resampler Library      Copyright (c) 2007-13 robs@users.sourceforge.net
  * Licence for this file: LGPL v2.1                  See LICENCE for details. */
 
-/* Nepantla (bloque 7, #7.12): esta caché es global y se agranda con realloc. Sus candados
+/* Modificado por Nepantla (2026-12-11; bloque 7, #7.12): esta caché es global y se agranda con realloc. Sus candados
  * (ccrw2.h) eran macros vacías sin OpenMP y dos remuestreadores en hilos distintos la
  * corrompían. Ver docs/Parches-libsoxr.md: conservar este cambio si se actualiza libsoxr. */
 static int * LSX_FFT_BR;
