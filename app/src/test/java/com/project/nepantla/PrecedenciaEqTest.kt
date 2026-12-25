@@ -46,6 +46,17 @@ class PrecedenciaEqTest {
         assertEquals(EqEfectivo(FuenteEq.NINGUNO, null), ef(ContextoEq(null), AsignacionesEq()))
     }
 
+    @Test
+    fun el_dispositivo_va_en_lugar_del_global_y_debajo_de_lo_demas() {
+        val a = AsignacionesEq(global = 1, dispositivo = 5)
+        val enAudifonos = desdeLaBiblioteca.copy(dispositivo = "8|audífonos")
+        assertEquals(EqEfectivo(FuenteEq.DISPOSITIVO, 5), ef(enAudifonos, a))
+        assertEquals("sin saber por dónde suena, el global", EqEfectivo(FuenteEq.GLOBAL, 1), ef(desdeLaBiblioteca, a))
+        assertEquals("si se borró el perfil, el global", EqEfectivo(FuenteEq.GLOBAL, 1), perfilEfectivo(enAudifonos, a) { it != 5L })
+        for (b in listOf(a.copy(album = 4), a.copy(cancion = 3))) assertTrue(ef(enAudifonos, b).fuente in setOf(FuenteEq.ALBUM, FuenteEq.CANCION))
+        assertEquals(FuenteEq.PLAYLIST, ef(desdeLaPlaylist.copy(dispositivo = "8|audífonos"), a.copy(playlist = 2)).fuente)
+    }
+
     // ----- Todas las combinaciones: 16 asignaciones × 3 orígenes -----
 
     @Test

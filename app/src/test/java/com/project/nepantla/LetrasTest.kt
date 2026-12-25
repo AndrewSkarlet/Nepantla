@@ -139,4 +139,13 @@ class LetrasTest {
         assertTrue(estaEnArbol("primary:Music/a.flac", "primary:Music"))
         assertFalse(estaEnArbol("primary:Musica/a.flac", "primary:Music"))
     }
+
+    @Test
+    fun la_letra_se_comparte_sin_tiempos_y_con_su_cancion() {
+        val l = interpretarLetra("[00:01.00]Uno\n[00:02.00]\n[00:03.00]\n[00:04.00]\n[00:05.00]Dos\n")!!
+        assertEquals("Prueba — Alguien\n\nUno\n\nDos", textoParaCompartir("Prueba", "Alguien", l))
+        val coros = Letra(listOf(LineaLetra(0, "Hola", coros = listOf(Palabra(0, 1, "eco "), Palabra(1, 2, "eco")))), true)
+        assertEquals("Prueba\n\nHola\n(eco eco)", textoParaCompartir("Prueba", "", coros))
+        assertEquals(null, textoParaCompartir("Prueba", "Alguien", Letra(listOf(LineaLetra(0, "")), true)))
+    }
 }

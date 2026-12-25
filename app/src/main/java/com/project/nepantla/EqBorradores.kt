@@ -6,13 +6,14 @@ package com.project.nepantla
 // lista / canción»). Mientras tanto lo movido es un BORRADOR de ese nivel: se guarda en la misma base, así que salir de la
 // pantalla o cerrar la app no lo pierde. Lógica pura (con pruebas); la memoria y el hilo los pone AlmacenEq.
 
-// Qué se está ajustando: el global, una canción, un álbum o una playlist. `clave`: la misma con que se asigna su EQ
+// Qué se está ajustando: el global, una canción, un álbum, una playlist o un dispositivo. `clave`: la misma con que se asigna su EQ
 data class ObjetivoEq(val nivel: FuenteEq, val clave: String = "") {
     companion object {
         val GLOBAL = ObjetivoEq(FuenteEq.GLOBAL)
         fun cancion(id: Long) = ObjetivoEq(FuenteEq.CANCION, id.toString())
         fun album(clave: String) = ObjetivoEq(FuenteEq.ALBUM, clave)
         fun playlist(nombre: String) = ObjetivoEq(FuenteEq.PLAYLIST, nombre)
+        fun dispositivo(clave: String) = ObjetivoEq(FuenteEq.DISPOSITIVO, clave)
     }
 }
 
@@ -28,13 +29,15 @@ data class BorradorEq(
 
 // Los niveles que le tocan a una canción, del que más manda al que menos (PrecedenciaEq.kt)
 fun objetivosDe(c: ContextoEq): List<ObjetivoEq> = listOfNotNull(
-    c.playlist?.let(ObjetivoEq::playlist), c.mediaId?.let(ObjetivoEq::cancion), c.album?.let(ObjetivoEq::album), ObjetivoEq.GLOBAL
+    c.playlist?.let(ObjetivoEq::playlist), c.mediaId?.let(ObjetivoEq::cancion), c.album?.let(ObjetivoEq::album),
+    c.dispositivo?.let(ObjetivoEq::dispositivo), ObjetivoEq.GLOBAL
 )
 
 private fun AsignacionesEq.de(nivel: FuenteEq): Long? = when (nivel) {
     FuenteEq.PLAYLIST -> playlist
     FuenteEq.CANCION -> cancion
     FuenteEq.ALBUM -> album
+    FuenteEq.DISPOSITIVO -> dispositivo
     FuenteEq.GLOBAL -> global
     FuenteEq.NINGUNO -> null
 }
@@ -80,7 +83,8 @@ data class ResumenEq(val perfiles: List<PerfilGuardado>, val usos: Map<ObjetivoE
             "Global".takeIf { FuenteEq.GLOBAL in suyos },
             suyos[FuenteEq.CANCION]?.let { contar(it.size, "canción", "canciones") },
             suyos[FuenteEq.ALBUM]?.let { contar(it.size, "álbum", "álbumes") },
-            suyos[FuenteEq.PLAYLIST]?.let { contar(it.size, "lista", "listas") }
+            suyos[FuenteEq.PLAYLIST]?.let { contar(it.size, "lista", "listas") },
+            suyos[FuenteEq.DISPOSITIVO]?.let { contar(it.size, "dispositivo", "dispositivos") }
         ).joinToString(" · ").ifEmpty { "Sin usar" }
     }
 }
@@ -105,6 +109,7 @@ class EdicionEq(private val base: BaseSql, private val perfiles: PerfilesEq, pri
         FuenteEq.GLOBAL -> asignaciones.global()
         FuenteEq.CANCION -> asignaciones.deCancion(o.clave.toLong())
         FuenteEq.ALBUM -> asignaciones.deAlbum(o.clave)
+        FuenteEq.DISPOSITIVO -> asignaciones.deDispositivo(o.clave)
         FuenteEq.PLAYLIST -> asignaciones.dePlaylist(o.clave)
         FuenteEq.NINGUNO -> null
     }?.let(perfiles::obtener)
@@ -114,6 +119,7 @@ class EdicionEq(private val base: BaseSql, private val perfiles: PerfilesEq, pri
         FuenteEq.GLOBAL -> asignaciones.fijarGlobal(id)
         FuenteEq.CANCION -> asignaciones.fijarCancion(o.clave.toLong(), id)
         FuenteEq.ALBUM -> asignaciones.fijarAlbum(o.clave, id)
+        FuenteEq.DISPOSITIVO -> asignaciones.fijarDispositivo(o.clave, id)
         FuenteEq.PLAYLIST -> asignaciones.fijarPlaylist(o.clave, id)
         FuenteEq.NINGUNO -> ResultadoEq.ok(Unit)
     }
@@ -125,7 +131,7 @@ class EdicionEq(private val base: BaseSql, private val perfiles: PerfilesEq, pri
             .also { r -> r.valor?.let { asignar(o, it.id) } }
     }
 
-    // «Establecer a esta lista» o «a esta canción»: un perfil con su nombre. Si ya tiene el suyo, se actualiza ese.
+    // «Establecer a esta lista», «a esta canción» o «a este dispositivo»: un perfil con su nombre. Si ya tiene el suyo, se actualiza ese.
     // `elegido`: el perfil guardado del que salió; sin cambios, se usa tal cual y no se copia
     fun establecer(o: ObjetivoEq, perfil: PerfilEq, titulo: String, detalle: String, elegido: Long?): ResultadoEq<PerfilGuardado> = base.transaccion {
         elegido?.let(perfiles::obtener)?.takeIf { it.perfil == perfil }?.let { asignar(o, it.id); return@transaccion ResultadoEq.ok(it) }
@@ -149,13 +155,13 @@ class EdicionEq(private val base: BaseSql, private val perfiles: PerfilesEq, pri
         return ResumenEq(
             perfiles.listar(),
             de("eq_global", "id") { ObjetivoEq.GLOBAL } + de("eq_playlist", "playlist", ObjetivoEq::playlist) +
-                de("eq_album", "album", ObjetivoEq::album) + de("eq_cancion", "media_id") { ObjetivoEq.cancion(it.toLong()) }
+                de("eq_album", "album", ObjetivoEq::album) + de("eq_dispositivo", "dispositivo", ObjetivoEq::dispositivo) + de("eq_cancion", "media_id") { ObjetivoEq.cancion(it.toLong()) }
         )
     }
 
     // Nada queda ecualizado. Los perfiles guardados no se tocan
     fun restablecerTodo() = base.transaccion {
-        for (tabla in listOf("eq_playlist", "eq_cancion", "eq_album", "eq_borrador")) base.ejecutar("DELETE FROM $tabla")
+        for (tabla in listOf("eq_playlist", "eq_cancion", "eq_album", "eq_dispositivo", "eq_borrador")) base.ejecutar("DELETE FROM $tabla")
         asignaciones.fijarGlobal(null)
         Unit
     }

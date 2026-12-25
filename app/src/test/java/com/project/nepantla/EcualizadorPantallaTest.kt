@@ -38,6 +38,13 @@ class EcualizadorPantallaTest {
         assertTrue("«Rock» (playlist)" in notaDeNivel(FuenteEq.GLOBAL, null, "Intro", null, deLista))
         assertFalse("manda más" in notaDeNivel(FuenteEq.CANCION, null, "Intro", null, EqDePista(FuenteEq.GLOBAL, 1, "Mío", "{}")))
         assertFalse("manda más" in notaDeNivel(FuenteEq.GLOBAL, null, null, null, null))
+        val deAudifonos = EqDePista(FuenteEq.DISPOSITIVO, 1, "Graves", "{}")
+        assertTrue("«Graves» (dispositivo)" in notaDeNivel(FuenteEq.GLOBAL, null, "Intro", null, deAudifonos))
+        assertFalse("manda más" in notaDeNivel(FuenteEq.ALBUM, null, "Intro", "Uno", deAudifonos))
+        val destino = DestinoEq.dispositivo(DispositivoAudio("CABLE", "Audífonos con cable", null, true))
+        assertTrue("queda en este dispositivo" in notaDeNivel(FuenteEq.DISPOSITIVO, destino, null, null, null))
+        assertEquals("Audífonos USB · fiio ka3", nombreDeClaveSalida("USB|fiio ka3"))
+        assertEquals("Altavoz", nombreDeClaveSalida("ALTAVOZ"))
         assertTrue("en esta lista" in notaDeNivel(FuenteEq.PLAYLIST, DestinoEq.lista("Rock"), null, null, deLista))
     }
 

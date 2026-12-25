@@ -844,6 +844,17 @@ fun compartirArchivo(context: Context, cancion: Cancion) {
     context.startActivity(Intent.createChooser(intent, "Compartir \"${cancion.titulo}\""))
 }
 
+// La letra como texto, para pegarla o mandarla. La misma que se ve en el reproductor; si no hay, se dice
+suspend fun compartirLetra(context: Context, cancion: Cancion) {
+    val texto = (letraRecordada(cancion.id) ?: buscarLetra(context, cancion))?.let { textoParaCompartir(cancion.titulo, cancion.artista, it) }
+    if (texto == null) {
+        android.widget.Toast.makeText(context, "No se encontró la letra de esta canción", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto).putExtra(Intent.EXTRA_SUBJECT, cancion.titulo)
+    context.startActivity(Intent.createChooser(intent, "Compartir la letra de «${cancion.titulo}»"))
+}
+
 // ---------- Claves de la fila de reproducción ----------
 
 // Una clave por elemento que NO depende de su posición: el id de la canción y, si la

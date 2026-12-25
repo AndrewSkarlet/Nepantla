@@ -187,8 +187,8 @@ object DetectorSalida {
             perfil = PerfilesAudio.delDispositivo(context),
             sondeo = leerHardware(sondeo)
         )
-        // El crossfeed depende de la salida: se decide aquí, antes de abrirla
-    }.also(AjustesAudio::aplicarCrossfeed)
+        // El crossfeed y el ecualizador del dispositivo dependen de la salida: se deciden aquí, antes de abrirla
+    }.also(AjustesAudio::aplicarCrossfeed).also { AlmacenEq.fijarSalida(claveSalida(it.tipoDispositivo, nombreMostrado(it))) }
 
     // El plan solo si la detección ya está en caché (no toca Android: seguro en el hilo principal)
     fun planEnCache(): ReglaSalida.Plan? =

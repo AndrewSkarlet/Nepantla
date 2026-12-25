@@ -154,10 +154,15 @@ private fun CampoNombre(nombre: String, error: String?, onCambio: (String) -> Un
 // `actual`: el perfil del que salió lo que se ve; con su mismo nombre se actualiza
 @Composable
 fun HojaGuardarEq(
-    nombreInicial: String, actual: PerfilGuardado?, usos: String?, conSalidas: Boolean, onGuardar: (String, alTerminar: (String?) -> Unit) -> Unit, onCerrar: () -> Unit
+    nombreInicial: String, actual: PerfilGuardado?, usos: String?, conSalidas: Boolean,
+    onGuardar: (String, DispositivoAudio?, alTerminar: (String?) -> Unit) -> Unit, onCerrar: () -> Unit
 ) {
     var nombre by rememberSaveable { mutableStateOf(nombreInicial.take(NOMBRE_EQ_MAX)) }
     var error by remember { mutableStateOf<String?>(null) }
+    // Las salidas por las que ya sonó música. null = para toda la música
+    val dispositivos = if (conSalidas) rememberMisDispositivos() else emptyList()
+    var clave by rememberSaveable { mutableStateOf<String?>(null) }
+    val dispositivo = dispositivos.firstOrNull { it.clave == clave }
     Hoja("Guardar perfil", onCerrar = onCerrar) {
         CampoNombre(nombre, error) { nombre = it; error = null }
         if (actual != null) Ayuda(
@@ -165,10 +170,13 @@ fun HojaGuardarEq(
             else "Se crea un perfil nuevo; «${actual.nombre}» se queda como está."
         )
         if (conSalidas) {
-            Ayuda("Aplicar automáticamente con · $PROXIMAMENTE")
-            GrupoOpciones(listOf("Ninguna", "Altavoz", "Audífonos con cable", "Bluetooth", "USB / DAC").map { Opcion(it) }, 0, habilitado = false) {}
+            Ayuda("Usar en")
+            GrupoOpciones((listOf("Toda tu música") + dispositivos.map { it.nombre }).map { Opcion(it) }, dispositivos.indexOf(dispositivo) + 1) {
+                clave = dispositivos.getOrNull(it - 1)?.clave
+            }
+            dispositivo?.let { Ayuda("Solo sonará con «${it.nombre}». Tu ecualizador general se queda como estaba.") }
         }
-        BotonGrande("Guardar") { onGuardar(nombre) { error = it } }
+        BotonGrande("Guardar") { onGuardar(nombre, dispositivo) { error = it } }
     }
 }
 
@@ -219,10 +227,11 @@ fun HojaTodosLosEq(onQuitar: (ObjetivoEq) -> Unit, onCerrar: () -> Unit) {
     val resumen by produceState<ResumenEq?>(null, cambios) { value = AlmacenEq.enHilo { AlmacenEq.edicion(context).resumen() } }
     val datos = remember { BibliotecaCompartida.de(context).estado.value.datos }
     val albumes = remember { datos.unicas.associate { it.claveAlbumEq to it.album } }
+    val dispositivos = rememberMisDispositivos()
     val r = resumen
     Hoja("Todos los ecualizadores", r?.let { contar(it.perfiles.size, "perfil guardado", "perfiles guardados") }, onCerrar) {
         if (r == null) return@Hoja
-        val todos = (r.usos.keys + AlmacenEq.conBorrador()).sortedBy { listOf(FuenteEq.GLOBAL, FuenteEq.PLAYLIST, FuenteEq.CANCION, FuenteEq.ALBUM).indexOf(it.nivel) }
+        val todos = (r.usos.keys + AlmacenEq.conBorrador()).sortedBy { listOf(FuenteEq.GLOBAL, FuenteEq.DISPOSITIVO, FuenteEq.PLAYLIST, FuenteEq.CANCION, FuenteEq.ALBUM).indexOf(it.nivel) }
         if (todos.isEmpty()) Ayuda("Nada tiene ecualizador: todo suena como viene.")
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             todos.forEachIndexed { i, o ->
@@ -233,10 +242,11 @@ fun HojaTodosLosEq(onQuitar: (ObjetivoEq) -> Unit, onCerrar: () -> Unit) {
                             FuenteEq.CANCION -> datos.porId[o.clave.toLong()]?.titulo ?: "Una canción que ya no está"
                             FuenteEq.ALBUM -> albumes[o.clave] ?: "Un álbum que ya no está"
                             FuenteEq.PLAYLIST -> o.clave
+                            FuenteEq.DISPOSITIVO -> dispositivos.firstOrNull { it.clave == o.clave }?.nombre ?: nombreDeClaveSalida(o.clave)
                             else -> "Global"
                         },
                         listOfNotNull(
-                            when (o.nivel) { FuenteEq.CANCION -> "Canción"; FuenteEq.ALBUM -> "Álbum"; FuenteEq.PLAYLIST -> "Lista"; else -> "Toda tu música" },
+                            when (o.nivel) { FuenteEq.CANCION -> "Canción"; FuenteEq.ALBUM -> "Álbum"; FuenteEq.PLAYLIST -> "Lista"; FuenteEq.DISPOSITIVO -> "Dispositivo"; else -> "Toda tu música" },
                             perfil?.let { "«$it»" }, "cambios sin guardar".takeIf { AlmacenEq.borrador(o) != null }
                         ).joinToString(" · ")
                     ) { IconButton({ onQuitar(o) }) { Icon(painterResource(R.drawable.ic_close), "Quitar su ecualizador") } }
