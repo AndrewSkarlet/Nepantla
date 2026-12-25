@@ -1329,6 +1329,10 @@ Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no ca
   la app sola cuando Android avisa); `BASE` vuelve a armar con lo guardado.
 - **Borrados**: lo que falta se borra; si su tarjeta no está o la carpeta no se pudo leer, se oculta y vuelve sin leerse otra vez.
 - **Ids**: los de siempre. Playlists, favoritos, historial, EQ, cola y perfiles están en otros archivos.
+- **Si un archivo cambia de id** (se movió, o Android rehízo su base), favoritos, playlists, historial, marcas de audiolibro, EQ por canción y correcciones
+  pasan al nuevo antes de publicar (`Mudanza.kt`). Un favorito que falta se recuerda y vuelve si el archivo aparece otra vez. `Colecciones` se pide con
+  `Colecciones.de(context)`: es una para toda la app. **No cubre** la cola guardada, las pistas de un `.cue` ni pasar a otro teléfono: allí la copia de
+  seguridad trae los ids de este.
 - **Segundo plano**: Core abre una vez cada archivo nuevo o cambiado. `AnalisisArchivos.progreso` = (hechos, total) o null.
   Al terminar se publica si cambió algo que se ve. Para que Core vuelva a leer todo en una versión futura: `VERSION_LECTOR`.
 - **Reconstruir**: `BibliotecaCompartida.reconstruir(context)`. La fila de Ajustes es temporal, sin diseño.

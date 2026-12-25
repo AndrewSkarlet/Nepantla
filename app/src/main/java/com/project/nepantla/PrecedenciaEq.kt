@@ -98,6 +98,26 @@ class AsignacionesEqSql(private val base: BaseSql, private val alCambiar: () -> 
         ResultadoEq.ok(Unit)
     }
 
+    // El archivo es el mismo y tiene otro id (viejo → nuevo). Se quitan todas antes de poner ninguna: dos pueden cruzarse
+    fun mudarCanciones(ids: Map<Long, Long>) {
+        val nivel = FuenteEq.CANCION.name
+        val eq = base.consultar("SELECT media_id, perfil_id FROM eq_cancion").filter { (it[0] as Number).toLong() in ids }
+        val propios = base.consultar("SELECT clave, perfil_id FROM eq_propio WHERE nivel = ?", nivel).filter { (it[0] as String).toLongOrNull() in ids }
+        val borradores = base.consultar("SELECT clave, perfil, nombre, base_id, suena FROM eq_borrador WHERE nivel = ?", nivel).filter { (it[0] as String).toLongOrNull() in ids }
+        if (eq.isEmpty() && propios.isEmpty() && borradores.isEmpty()) return
+        fun nuevo(clave: Any?) = ids.getValue((clave as String).toLong()).toString()
+        cambio {
+            for (r in eq) base.ejecutar("DELETE FROM eq_cancion WHERE media_id = ?", r[0])
+            for (r in propios) base.ejecutar("DELETE FROM eq_propio WHERE nivel = ? AND clave = ?", nivel, r[0])
+            for (r in borradores) base.ejecutar("DELETE FROM eq_borrador WHERE nivel = ? AND clave = ?", nivel, r[0])
+            for (r in eq) base.ejecutar("INSERT OR REPLACE INTO eq_cancion (media_id, perfil_id) VALUES (?, ?)", ids.getValue((r[0] as Number).toLong()), r[1])
+            for (r in propios) base.ejecutar("INSERT OR REPLACE INTO eq_propio (nivel, clave, perfil_id) VALUES (?, ?, ?)", nivel, nuevo(r[0]), r[1])
+            for (r in borradores) base.ejecutar(
+                "INSERT OR REPLACE INTO eq_borrador (nivel, clave, perfil, nombre, base_id, suena) VALUES (?, ?, ?, ?, ?, ?)", nivel, nuevo(r[0]), r[1], r[2], r[3], r[4]
+            )
+        }
+    }
+
     // 0.16.0 #2c: clave del álbum = claveAlbumEq (identidad por nombre)
     fun deAlbum(album: String): Long? = unId("SELECT perfil_id FROM eq_album WHERE album = ?", album)
 

@@ -54,6 +54,39 @@ object Historial {
         sumarAlMes(context, id, veces = 1, segundos = 0)
     }
 
+    // El archivo es el mismo y tiene otro id (viejo → nuevo). En el hilo principal, como lo que anota
+    fun mudar(context: Context, ids: Map<Long, Long>) {
+        val p = prefs(context)
+        val e = p.edit()
+        for ((clave, valor) in cambiosAlMudar(p.all, ids)) when (valor) {
+            null -> e.remove(clave)
+            is Int -> e.putInt(clave, valor)
+            else -> e.putString(clave, valor as String)
+        }
+        e.commit()
+    }
+
+    // De lo guardado, lo que cambia (null = se quita). Si las dos ya tenían historial, se suma
+    fun cambiosAlMudar(guardado: Map<String, *>, ids: Map<Long, Long>): Map<String, Any?> = buildMap {
+        val veces = HashMap<Long, Int>()
+        for ((clave, valor) in guardado) when {
+            clave == "recientes" -> {
+                val antes = (valor as? String).orEmpty().split(',').mapNotNull { it.toLongOrNull() }
+                if (antes.any { it in ids }) put(clave, antes.mudados(ids).distinct().joinToString(","))
+            }
+            clave.startsWith("veces_") -> clave.removePrefix("veces_").toLongOrNull()?.let { id ->
+                val nuevo = ids[id] ?: id
+                veces[nuevo] = (veces[nuevo] ?: 0) + (valor as? Int ?: 0)
+                if (id in ids) put(clave, null)
+            }
+            clave.startsWith("mes_") -> {
+                val antes = leerMes(valor as? String)
+                if (antes.keys.any { it in ids }) put(clave, escribirMes(sumar(antes.map { (id, e) -> mapOf((ids[id] ?: id) to e) })))
+            }
+        }
+        for (id in ids.values) veces[id]?.let { put("veces_$id", it) }
+    }
+
     // ----- Resumen por meses -----
 
     fun mes(haceMeses: Int = 0): String {

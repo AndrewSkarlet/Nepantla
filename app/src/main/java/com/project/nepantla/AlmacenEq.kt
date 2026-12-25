@@ -325,6 +325,18 @@ object AlmacenEq {
         nuevo?.let { ponerBorrador(context, it, b) }
     }
 
+    // El archivo es el mismo y tiene otro id (viejo → nuevo): su EQ y lo que tenía sin guardar lo siguen
+    suspend fun mudarCanciones(context: Context, ids: Map<Long, Long>) = enHilo {
+        asignaciones(context).mudarCanciones(ids)
+        val movidos = ids.entries.mapNotNull { (viejo, nuevo) -> borradores.remove(ObjetivoEq.cancion(viejo))?.let { ObjetivoEq.cancion(nuevo) to it } }
+        if (movidos.isNotEmpty()) {
+            borradores.putAll(movidos)
+            // Lo último que se movió podía estar aún sin escribir
+            BorradoresEqSql(base(context)).let { sql -> movidos.forEach { (o, b) -> sql.poner(o, b) } }
+            avisar()
+        }
+    }
+
     suspend fun restablecerTodo(context: Context) = enHilo {
         borradores.clear()
         edicion(context).restablecerTodo()

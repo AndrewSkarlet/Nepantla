@@ -23,6 +23,16 @@ object MarcasAudiolibro {
     fun marcados(context: Context) = leer(context, "marcados")
     fun quitados(context: Context) = leer(context, "quitados")
 
+    // El archivo es el mismo y tiene otro id (viejo → nuevo)
+    fun mudar(context: Context, ids: Map<Long, Long>) {
+        val e = prefs(context).edit()
+        for (clave in listOf("marcados", "quitados")) {
+            val antes = leer(context, clave)
+            if (antes.any { it in ids }) e.putStringSet(clave, antes.mudados(ids).mapTo(HashSet()) { it.toString() })
+        }
+        e.commit()
+    }
+
     fun marcar(context: Context, canciones: List<Cancion>, esAudiolibro: Boolean) {
         val cambiados = canciones.map { it.id }.toSet()
         val marcados = marcados(context).let { if (esAudiolibro) it + cambiados else it - cambiados }
