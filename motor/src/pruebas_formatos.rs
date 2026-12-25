@@ -2162,6 +2162,42 @@ fn m4a_de_96_khz() {
     }
 }
 
+/// Un WAV como RF64: los tamaños del archivo y del audio van aparte, en 64 bits
+fn rf64(wav: &[u8]) -> Vec<u8> {
+    let datos = wav.windows(4).position(|w| w == b"data").unwrap();
+    let audio = u32::from_le_bytes(wav[datos + 4..datos + 8].try_into().unwrap()) as u64;
+    let mut v = b"RF64\xff\xff\xff\xffWAVEds64\x1c\0\0\0".to_vec();
+    v.extend([wav.len() as u64 + 28, audio, 0].map(u64::to_le_bytes).concat());
+    v.extend([0; 4]);
+    v.extend(&wav[12..datos + 4]);
+    v.extend([0xff; 4]);
+    v.extend(&wav[datos + 8..]);
+    v
+}
+
+#[test]
+fn wav_en_rf64() {
+    for nombre in ["fuente16.wav", "fuente24.wav"] {
+        let wav = correr(&mut abrir(nombre), SIN_BUSQUEDA);
+        let bytes = rf64(&bytes_de(nombre));
+        for (bytes, ext) in [(bytes.clone(), "wav"), (bytes.clone(), ""), ([b"BW64", &bytes[4..]].concat(), "wav")] {
+            let mut a = abrir_bytes(bytes.clone(), ext);
+            assert_eq!((a.info.contenedor.as_deref(), a.info.duracion_frames), (Some("WAV"), Some(wav.frames() as u64)));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert!(c.salida == wav.salida && c.fin == decodificador::FinDecodificacion::FinNormal, "{nombre}");
+            let b = correr(&mut abrir_bytes(bytes, ext), 500);
+            assert!(b.salida == wav.salida[wav.salida.len() - b.salida.len()..] && b.ms == Some(500));
+        }
+        let c = correr(&mut abrir_bytes(bytes[..bytes.len() / 2].to_vec(), "wav"), SIN_BUSQUEDA);
+        assert!(matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }) && c.salida == wav.salida[..c.salida.len()]);
+    }
+    // Sus etiquetas, que van después del audio
+    let id3 = [&b"ID3\x03\0\0\0\0\0\x16TIT2\0\0\0\x0c\0\0\0T\xedtulo RF64"[..]].concat();
+    let bytes = [&rf64(&bytes_de("fuente16.wav"))[..], b"id3 ", &(id3.len() as u32).to_le_bytes(), &id3].concat();
+    let m = crate::metadatos::leer(lector(bytes), "wav");
+    assert_eq!((m.titulo.as_deref(), m.codec.as_deref()), (Some("Título RF64"), Some("pcm_s16le")));
+}
+
 #[test]
 fn mp3_pegados_suenan_todos() {
     let uno = std::fs::read(ruta("../tono-lame.mp3")).unwrap();

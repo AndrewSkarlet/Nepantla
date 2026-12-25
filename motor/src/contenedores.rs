@@ -39,9 +39,22 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
             let pcm = pcm::find(&mut flujo);
             flujo.seek(SeekFrom::Start(0))?;
             match pcm.map_err(error)?.filter(|p| p.frames_present < p.frames).and_then(|p| Some((p, codec_pcm(&p)?))) {
-                Some((p, codec)) => Ok(Box::new(PcmCortado::nuevo(flujo, p, codec, &firma[..4])?)),
+                Some((p, codec)) => Ok(Box::new(PcmPropio::nuevo(flujo, p, codec, &firma[..4])?)),
                 None => con_symphonia(flujo, extension),
             }
+        }
+        [b'R', b'F', b'6', b'4', ..] | [b'B', b'W', b'6', b'4', ..] => {
+            let pcm = pcm::find(&mut flujo).map_err(error)?.and_then(|p| Some((p, codec_pcm(&p)?)));
+            let (pcm, codec) = pcm.ok_or(ErrorSym::Unsupported("rf64: format"))?;
+            // Lo demás del archivo, como un WAV normal sin audio: de ahí salen las etiquetas
+            let resto = pcm::without_samples(&mut flujo).map_err(error)?.unwrap_or_default();
+            flujo.seek(SeekFrom::Start(0))?;
+            let mut lector = PcmPropio::nuevo(flujo, pcm, codec, &firma[..4])?;
+            let resto = MediaSourceStream::new(Box::new(std::io::Cursor::new(resto)), Default::default());
+            if let Ok(mut f) = con_symphonia(resto, "wav") {
+                lector.etiquetas = etiquetas_leidas(&mut *f);
+            }
+            Ok(Box::new(lector))
         }
         [0x1a, 0x45, 0xdf, 0xa3, ..] => Ok(Box::new(Mka::abrir(flujo, extension)?)),
         [b'O', b'g', b'g', b'S', ..] => con_symphonia(ogg_hasta_su_ultima_pagina(flujo)?, extension),
@@ -416,8 +429,8 @@ fn ogg_hasta_su_ultima_pagina(mut flujo: Flujo) -> Result<Flujo> {
 // ---------- AIFF y CAF cortados ----------
 
 /// Symphonia no abre un AIFF o un CAF al que le falta el final: al abrir se salta el audio, para ver qué hay detrás.
-/// Este lee las muestras que hay
-struct PcmCortado {
+/// Este lee las muestras que hay. También las de un RF64 (el WAV de más de 4 GB), que Symphonia no conoce
+struct PcmPropio {
     flujo: Flujo,
     pcm: pcm::Pcm,
     formato: &'static FormatInfo,
@@ -450,11 +463,13 @@ fn codec_pcm(p: &pcm::Pcm) -> Option<AudioCodecId> {
     })
 }
 
-impl PcmCortado {
+impl PcmPropio {
     fn nuevo(flujo: Flujo, pcm: pcm::Pcm, codec: AudioCodecId, firma: &[u8]) -> Result<Self> {
         let mut p = AudioCodecParameters::new();
         p.for_codec(codec).with_sample_rate(pcm.sample_rate).with_max_frames_per_packet(FRAMES_POR_PAQUETE);
+        let posiciones = Position::from_bits(pcm.speakers as u64).filter(|m| m.bits().count_ones() == pcm.channels);
         p.with_channels(match pcm.channels {
+            _ if posiciones.is_some() => Channels::Positioned(posiciones.unwrap_or(Position::FRONT_LEFT)),
             1 => Channels::Positioned(Position::FRONT_LEFT),
             2 => Channels::Positioned(Position::FRONT_LEFT | Position::FRONT_RIGHT),
             n => Channels::Discrete(n as u16),
@@ -468,6 +483,8 @@ impl PcmCortado {
         pista.time_base = TimeBase::try_from_recip(pcm.sample_rate);
         let formato = if firma == b"caff" {
             &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_CAF, short_name: "caf", long_name: "Core Audio Format" }
+        } else if firma != b"FORM" {
+            &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_WAVE, short_name: "wave", long_name: "Waveform Audio File Format (RF64)" }
         } else {
             &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_AIFF, short_name: "aiff", long_name: "Audio Interchange File Format" }
         };
@@ -485,7 +502,7 @@ impl PcmCortado {
     }
 }
 
-impl FormatReader for PcmCortado {
+impl FormatReader for PcmPropio {
     fn format_info(&self) -> &FormatInfo {
         self.formato
     }

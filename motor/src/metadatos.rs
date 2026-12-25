@@ -74,7 +74,7 @@ pub fn leer(mut fuente: Box<dyn MediaSource>, extension: &str) -> Metadatos {
     let firma = firma(&mut *fuente);
     let crudas = match tipo {
         // Un WAV, también si lleva DTS
-        None | Some(Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
+        None | Some(Tipo::Dts) if es_wav(&firma) => id3_wav(&mut *fuente).map(|d| de_id3(&d, "WAV id3")),
         Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).map(|i| de_apev2(&i)),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).map(|d| de_id3(&d, "DSF ID3v2")),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).map(|d| de_id3(&d, "DFF ID3")),
@@ -129,7 +129,7 @@ pub fn portada(mut fuente: Box<dyn MediaSource>, extension: &str) -> Option<Vec<
     let firma = firma(&mut *fuente);
     let propia = match tipo {
         // Un WAV, también si lleva ADPCM o DTS
-        None | Some(Tipo::Adpcm | Tipo::Dts) if &firma[..4] == b"RIFF" => id3_wav(&mut *fuente).and_then(|d| de_id3(&d, "WAV id3").imagen),
+        None | Some(Tipo::Adpcm | Tipo::Dts) if es_wav(&firma) => id3_wav(&mut *fuente).and_then(|d| de_id3(&d, "WAV id3").imagen),
         Some(Tipo::Ape | Tipo::WavPack | Tipo::Musepack) => apev2(&mut *fuente).and_then(|i| de_apev2(&i).imagen),
         Some(Tipo::Dsf) => id3_dsf(&mut *fuente).and_then(|d| de_id3(&d, "DSF ID3v2").imagen),
         Some(Tipo::Dff) => id3_dff(&mut *fuente).and_then(|d| de_id3(&d, "DFF ID3").imagen),
@@ -727,24 +727,39 @@ pub(crate) fn donde_id3_dff<R: Read + Seek + ?Sized>(f: &mut R) -> Option<(u64, 
     None
 }
 
+/// Un WAV, o un RF64 (el de más de 4 GB; BW64 es el mismo con otro nombre)
+pub(crate) fn es_wav(principio: &[u8]) -> bool {
+    [b"RIFF", b"RF64", b"BW64"].iter().any(|f| principio.starts_with(*f)) && principio.get(8..12) == Some(b"WAVE")
+}
+
 /// WAV: el bloque «id3 » / «ID3 » del RIFF
 pub(crate) fn donde_id3_wav<R: Read + Seek + ?Sized>(f: &mut R) -> Option<(u64, Option<u64>)> {
     let mut c = [0u8; 12];
     f.seek(SeekFrom::Start(0)).ok()?;
     f.read_exact(&mut c).ok()?;
-    if &c[..4] != b"RIFF" || &c[8..12] != b"WAVE" {
+    if !es_wav(&c) {
         return None;
     }
     let mut pos = 12u64;
+    // En un RF64, lo que ocupa el audio va aparte, en 64 bits
+    let mut audio = u32::MAX as u64;
     for _ in 0..64 {
         let mut h = [0u8; 8];
         f.seek(SeekFrom::Start(pos)).ok()?;
         f.read_exact(&mut h).ok()?;
-        let tam = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as u64;
+        let mut tam = u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as u64;
         if h[..4].eq_ignore_ascii_case(b"id3 ") {
             return Some((pos + 8, Some(tam)));
         }
-        pos += 8 + tam + (tam & 1);
+        if &h[..4] == b"ds64" {
+            let mut t = [0u8; 16];
+            f.read_exact(&mut t).ok()?;
+            audio = u64::from_le_bytes(t[8..].try_into().ok()?);
+        }
+        if &h[..4] == b"data" && tam == u32::MAX as u64 {
+            tam = audio;
+        }
+        pos = pos.checked_add(8)?.checked_add(tam)?.checked_add(tam & 1)?;
     }
     None
 }
