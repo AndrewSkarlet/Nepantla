@@ -33,7 +33,7 @@ ape-decoder = "0.3"
 rusty-chromaprint = "=0.3.0"
 # BPM y tonalidad: nuestra, sin dependencias. Fijada por hash, y solo la conoce analisis/cuiclatl.rs: otra versión puede
 # dar otros resultados, y al subirla hay que volver a analizar
-nepantla-cuiclatl = { git = "https://github.com/AndrewSkarlet/Nepantla-Cuiclatl", rev = "64a42622a474d42a5256959be85ee037a8d494a1" }
+nepantla-cuiclatl = { git = "https://github.com/AndrewSkarlet/Nepantla-Cuiclatl", rev = "d94381d4ec19e2ec10e624c71fbcb35a01b45382" }
 
 [build-dependencies]
 cc = "1"

@@ -270,7 +270,7 @@ fn bpm_y_tonalidad_de_una_cancion() {
         // La menor, o su relativa: tienen las mismas notas
         assert!(["Am", "C"].contains(&i.tonalidad.as_deref().unwrap()), "{frecuencia} Hz: {:?}", i.tonalidad);
         assert!((0.0..=1.0).contains(&i.bpm_confianza.unwrap()) && (0.0..=1.0).contains(&i.tonalidad_confianza.unwrap()));
-        assert_eq!(i.detector, Some("cuiclatl 0.1.1"));
+        assert_eq!(i.detector, Some("cuiclatl 0.2.0"));
     }
     // Silencio, y una muy corta
     for m in [vec![0; 44_100 * 2 * 20], cancion(44_100, 5.0, 120.0)] {
