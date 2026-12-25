@@ -838,6 +838,50 @@ fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
     h.join().unwrap();
 }
 
+/// 0.34.2: con cualquier error de AAudio, o si falla el callback, el flujo ya no suena. Antes solo contaba
+/// la desconexión: con los otros, 8 s de silencio y se saltaba la canción
+#[test]
+fn cualquier_error_de_la_salida_pide_abrir_otra() {
+    for error in [1, 2, crate::salida::ERROR_BACKEND_PANICO] {
+        let s = sin_remuestreo();
+        assert_eq!(s.foto()["salida_desconectada"], false);
+        s.compartido.error_backend.store(error, Relaxed);
+        assert_eq!(s.foto()["salida_desconectada"], true, "foto, error {error}");
+        assert_eq!(s.foto_ligera()["salida_desconectada"], true, "foto ligera, error {error}");
+    }
+}
+
+/// 0.34.2: mientras Android reinicia su audio no abre nada; al volver, la canción suena entera y en el
+/// formato que tocaba
+#[test]
+fn si_android_no_abre_nada_por_un_momento_se_espera() {
+    use crate::salida::codigos::FORMATO_FLOTANTE;
+    static PETICIONES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let a = wav(48_000, 20_000, 28, None);
+    let s = con_plan(plan_flotante());
+    // Las dos primeras vueltas fallan enteras: 3 formatos, con y sin FAST
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |_| PETICIONES.fetch_add(1, Relaxed) < 12);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!((r.len(), r[0].formato, r[0].consumido.len()), (1, FORMATO_FLOTANTE, 40_000));
+    assert!(!codigos(&s).contains(&"FORMATO_SALIDA_DEGRADADO"));
+}
+
+/// Detener mientras se espera a Android no aguarda a que acaben los intentos
+#[test]
+fn detener_mientras_se_espera_a_android() {
+    let s = con_plan(plan_mezclador());
+    let (_, h) = arrancar_rechazando(&s, fuente(1, wav(48_000, 20_000, 29, None), "wav"), Some(48_000), |_| true);
+    let espera = |s: &Sesion| registro().de_sesion(s.id).iter().any(|e| e.datos.as_ref().is_some_and(|d| d["espera_ms"] == 1_000));
+    esperar(|| espera(&s), "la espera más larga");
+    let t = Instant::now();
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+    assert!(t.elapsed() < Duration::from_millis(500), "tardó {:?}", t.elapsed());
+}
+
 // ---------- Plan de salida (0.12.0, bloque 3; desde 0.13.0 solo el mezclador) ----------
 
 use crate::salida::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};

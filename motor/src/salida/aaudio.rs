@@ -8,12 +8,12 @@
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::aaudio_ffi::{self as af, ffi};
 use super::bufer::Lector;
 use super::codigos::*;
-use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, ESPERA_ESTACIONADO_MS};
+use super::{llenar_crudo, ClaveFlujo, Compartido, FlujoActivo, Peticion, Retirados, ESPERA_ESTACIONADO_MS};
 use crate::contratos::{ErrorMotor, InfoSalida};
 
 /// Lo que el callback lee de la sesión que suena. Se cambia al reutilizar el flujo.
@@ -69,14 +69,37 @@ impl Crudo {
 
 impl Drop for Crudo {
     fn drop(&mut self) {
+        self.soltar_fuente();
         unsafe {
             ffi::AAudioStream_requestStop(self.flujo);
-            // close espera a que termine el callback: después ya se pueden soltar los datos
+            // Puede llegar un callback justo después de parar, y en algunos Android hasta después de
+            // cerrar (Oboe se protege de lo mismo). Esta espera cubre casi todos; el resto, RETIRADOS
+            std::thread::sleep(ESPERA_ANTES_DE_CERRAR);
             ffi::AAudioStream_close(self.flujo);
-            drop(Box::from_raw(self.datos));
         }
+        RETIRADOS.retirar(DatosRetirados(self.datos), Instant::now());
     }
 }
+
+/// Entre parar y cerrar un flujo (lo mismo que espera Oboe)
+const ESPERA_ANTES_DE_CERRAR: Duration = Duration::from_millis(10);
+
+/// Los datos de un flujo ya cerrado. Al soltarlos se libera su memoria
+struct DatosRetirados(*mut DatosFlujo);
+
+// SAFETY: ya nadie más es dueño de esos datos; un callback atrasado solo los lee, con su candado
+unsafe impl Send for DatosRetirados {}
+
+impl Drop for DatosRetirados {
+    fn drop(&mut self) {
+        // SAFETY: salió de Box::into_raw en `abrir`, y solo se suelta aquí
+        unsafe { drop(Box::from_raw(self.0)) }
+    }
+}
+
+/// El aviso de desconexión llega en otro hilo y `close` no lo espera: si la memoria se libera ya, leerla
+/// cierra la app. Pesa unos bytes: la fuente, con su búfer, se suelta antes
+static RETIRADOS: Retirados<DatosRetirados> = Retirados::nuevo();
 
 /// Flujo de una sesión. Al soltarlo no se cierra: queda estacionado para la siguiente
 /// sesión (si sigue sano) y se cierra solo si nadie lo reutiliza a tiempo.
@@ -94,6 +117,17 @@ impl FlujoActivo for FlujoAAudio {
     fn subdesbordamientos_backend(&self) -> Option<i32> {
         let c = self.crudo();
         Some(unsafe { ffi::AAudioStream_getXRunCount(c.flujo) } - c.xrun_base)
+    }
+    fn agrandar_bufer(&self) -> Option<super::BuferAgrandado> {
+        let flujo = self.crudo().flujo;
+        unsafe {
+            let antes = ffi::AAudioStream_getBufferSizeInFrames(flujo);
+            let pedido = super::bufer_agrandado(antes, ffi::AAudioStream_getFramesPerBurst(flujo),
+                ffi::AAudioStream_getBufferCapacityInFrames(flujo))?;
+            // Devuelve el tamaño que quedó, o un error (negativo)
+            let ahora = ffi::AAudioStream_setBufferSizeInFrames(flujo, pedido);
+            (ahora > antes).then_some(super::BuferAgrandado { antes, ahora })
+        }
     }
     fn pausar_salida(&self) -> Result<(), String> {
         let r = unsafe { ffi::AAudioStream_requestPause(self.crudo().flujo) };
@@ -188,10 +222,17 @@ fn adoptar(clave: &ClaveFlujo, consumidor: Lector, compartido: Arc<Compartido>) 
     }
     let mut info = crudo.info.clone();
     info.reutilizado = true;
+    // Pudo crecer en la sesión anterior
+    info.latencia_estimada_ms = latencia_ms(unsafe { ffi::AAudioStream_getBufferSizeInFrames(crudo.flujo) }, info.frecuencia_aceptada);
     info.dispositivo_id = Some(real);
     info.hardware = unsafe { af::hardware(crudo.flujo) }.info();
     info.notas.push("Flujo reutilizado de la sesión anterior: misma frecuencia, formato y dispositivo (no se cerró ni se esperó a Android)".into());
     Ok((crudo, info))
+}
+
+/// Lo que dura el búfer de AAudio
+fn latencia_ms(bufer_frames: i32, frecuencia: Option<u32>) -> Option<f64> {
+    frecuencia.filter(|f| *f > 0 && bufer_frames > 0).map(|f| bufer_frames as f64 * 1000.0 / f as f64)
 }
 
 /// Formatos que abre el motor: entero de 16, de 24 empacado, float o entero de 32 (cualquier otro → 32)
@@ -351,11 +392,7 @@ pub fn abrir(
             modo_rendimiento: Some(texto_rendimiento(ffi::AAudioStream_getPerformanceMode(flujo))),
             frames_por_rafaga: Some(rafaga),
             capacidad_bufer_frames: Some(capacidad),
-            latencia_estimada_ms: if aceptada > 0 && tamano_bufer > 0 {
-                Some(tamano_bufer as f64 * 1000.0 / aceptada as f64)
-            } else {
-                None
-            },
+            latencia_estimada_ms: latencia_ms(tamano_bufer, Some(aceptada)),
             frecuencia_mezclador_sondeo: None,
             uso: uso.map(texto_uso),
             contenido: contenido.map(texto_contenido),
