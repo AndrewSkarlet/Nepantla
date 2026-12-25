@@ -68,7 +68,13 @@ class Nodo(
     // Un error sin atrapar en un hilo cierra la app: aquí se quedan todos
     private fun correr(que: () -> Unit) { runCatching { hilos.execute { runCatching(que) } } }
     private val agenda = Executors.newSingleThreadScheduledExecutor { Thread(it, "nepantla-red-agenda").apply { isDaemon = true } }
-    private val sinAutorizar = Semaphore(MAXIMO_SIN_AUTORIZAR)
+    // Las conexiones que aún no dicen quiénes son, por aparato: uno solo no puede ocupar todos los lugares
+    private val sinAutorizar = HashMap<java.net.InetAddress, Int>()
+    private fun entrar(ip: java.net.InetAddress): Boolean = synchronized(sinAutorizar) {
+        val suyas = sinAutorizar[ip] ?: 0
+        (suyas < MAXIMO_POR_APARATO && sinAutorizar.values.sum() < MAXIMO_SIN_AUTORIZAR).also { if (it) sinAutorizar[ip] = suyas + 1 }
+    }
+    private fun salir(ip: java.net.InetAddress) = synchronized(sinAutorizar) { sinAutorizar.computeIfPresent(ip) { _, n -> (n - 1).takeIf { it > 0 } } }
     private val unoEmparejando = Semaphore(1)
     private val limite = LimiteDeIntentos(reloj)
 
@@ -480,12 +486,12 @@ class Nodo(
         correr {
             while (true) {
                 val crudo = try { s.accept() } catch (e: Exception) { if (s.isClosed) break else { Thread.sleep(200); continue } }
-                val bien = entorno.permitida(crudo.inetAddress) && crudo.localAddress in entorno.direcciones() && sinAutorizar.tryAcquire()
+                val bien = entorno.permitida(crudo.inetAddress) && crudo.localAddress in entorno.direcciones() && entrar(crudo.inetAddress)
                 if (!bien) { runCatching { crudo.close() }; continue }
                 correr {
                     try { conLimite(crudo, ESPERA_SALUDO_MS) { atender(crudo) } }
                     catch (e: Throwable) { runCatching { crudo.close() } }
-                    finally { sinAutorizar.release() }
+                    finally { salir(crudo.inetAddress) }
                 }
             }
         }
@@ -745,7 +751,8 @@ class Nodo(
         private const val ESPERA_DATOS_MS = 5_000   // a mitad de un pedido
         private const val MAXIMO_CANALES = 6
         private const val A_LA_VEZ_MS = 5_000L
-        private const val MAXIMO_SIN_AUTORIZAR = 8
+        private const val MAXIMO_SIN_AUTORIZAR = 16
+        private const val MAXIMO_POR_APARATO = 4
         private const val MAXIMO_SIN_CONFIANZA = 16 * 1024
         private const val MAXIMO_VISTOS = 50
         private const val MAXIMO_A_PROBAR = 5

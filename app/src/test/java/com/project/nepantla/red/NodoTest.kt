@@ -350,6 +350,20 @@ class NodoTest {
     }
 
     @Test
+    fun un_aparato_no_ocupa_todos_los_lugares() {
+        val (a, b) = pareja(Permiso.CONTROL) // Así solo llama uno
+        b.nodo.encender(false)
+        esperar("se va") { a.foto.conectados.isEmpty() }
+        val puerto = a.foto.direcciones.single().puerto
+        val mudas = List(30) { Socket().apply { bind(InetSocketAddress("127.0.0.9", 0)); connect(InetSocketAddress(LOCAL, puerto), 2_000) } }
+        try {
+            Thread.sleep(300)
+            b.nodo.encender(true)
+            esperar("el emparejado entra") { a.conectadoA(b) }
+        } finally { mudas.forEach { it.close() } }
+    }
+
+    @Test
     fun solo_tls_13_y_con_la_llave_fijada() {
         val a = telefono("Sala").apply { nodo.compartir(true) }
         val yo = identidadDePrueba()
