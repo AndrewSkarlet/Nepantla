@@ -533,6 +533,7 @@ fn nombre_nivel(nivel: &str) -> &str {
         "PLAYLIST" => "playlist",
         "CANCION" => "canción",
         "ALBUM" => "álbum",
+        "DISPOSITIVO" => "dispositivo",
         "GLOBAL" => "global",
         "NINGUNO" => "ninguno",
         otro => otro,

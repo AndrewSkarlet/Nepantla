@@ -448,7 +448,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 exit = slideOutVertically(tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { it }
             ) {
                 (EstadoUI.estacionAbierta ?: estacion)?.let { e ->
-                    PantallaReproductorRadio(e, onEstacion = { EstadoUI.estacionAbierta = it }, onCerrar = { EstadoUI.estacionAbierta = null })
+                    PantallaReproductorRadio(e, pausarMusica = acciones.pausar, onEstacion = { EstadoUI.estacionAbierta = it }, onCerrar = { EstadoUI.estacionAbierta = null })
                 }
             }
 

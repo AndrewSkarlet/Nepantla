@@ -4224,3 +4224,29 @@ fn la_cadena_dice_que_fuentes_tienen_perdida() {
         detener(&s, h);
     }
 }
+
+/// Radio: la app escribe en un tubo lo que manda la estación. Suena entero, a velocidad normal aunque la música vaya más
+/// rápido, y al cerrarlo la sesión termina
+#[cfg(unix)]
+#[test]
+fn una_emision_en_vivo_llega_por_un_tubo() {
+    use std::io::Write;
+    let bytes = std::fs::read(crate::pruebas_formatos::ruta("flac10s.flac")).unwrap();
+    let esperado = decodificado(&bytes, "flac");
+    let (lee, mut escribe) = std::io::pipe().unwrap();
+    let lee = std::fs::File::from(std::os::fd::OwnedFd::from(lee));
+    let emisora = std::thread::spawn(move || {
+        for trozo in bytes.chunks(3_000) {
+            if escribe.write_all(trozo).is_err() {
+                return;
+            }
+        }
+    });
+    let s = sin_remuestreo();
+    s.fijar_tempo(crate::tempo::Ajuste { velocidad: 1.5, ..Default::default() });
+    let (reg, h) = arrancar(&s, crate::sesion::fuente_de_archivo(&s, lee, "flac".into(), 5), Some(44_100));
+    esperar_fin(&s, h);
+    emisora.join().unwrap();
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "la emisión");
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+}

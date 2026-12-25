@@ -33,7 +33,6 @@ import android.media.AudioManager
 import android.media.MediaRouter2
 import android.os.Build
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.Crossfade
@@ -640,8 +639,7 @@ fun PantallaReproductor(
                     OpcionPista.IR_AL_ALBUM -> cancionActual?.let { onIrAlAlbum(it.identidadAlbum) }
                     OpcionPista.DETALLES -> dialogo = DialogoReproductor.DETALLES
                     OpcionPista.COMPARTIR -> cancionActual?.let { compartirArchivo(context, it) }
-                    OpcionPista.COMPARTIR_LETRA ->
-                        Toast.makeText(context, "Compartir letra llegará con LrcToolkit", Toast.LENGTH_SHORT).show()
+                    OpcionPista.COMPARTIR_LETRA -> cancionActual?.let { scope.launch { compartirLetra(context, it) } }
                     OpcionPista.TEMPORIZADOR -> dialogo = DialogoReproductor.TEMPORIZADOR
                     OpcionPista.ECUALIZADOR -> ecualizadorAbierto = true
                     OpcionPista.VELOCIDAD -> dialogo = DialogoReproductor.VELOCIDAD
@@ -657,7 +655,7 @@ fun PantallaReproductor(
     when (dialogo) {
         DialogoReproductor.INFO_AUDIO -> HojaInfoAudio(cancionActual, info, estado.duracionMs) { dialogo = null }
         DialogoReproductor.DETALLES -> HojaDetalles(cancionActual, info, estado.duracionMs) { dialogo = null }
-        DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(acciones, estado) { dialogo = null }
+        DialogoReproductor.TEMPORIZADOR -> HojaTemporizador(estado.idActual, { if (estado.reproduciendo) acciones.pausar() }) { dialogo = null }
         DialogoReproductor.VELOCIDAD -> HojaVelocidadTono { dialogo = null }
         DialogoReproductor.FILA -> HojaFila(
             estado = estado,

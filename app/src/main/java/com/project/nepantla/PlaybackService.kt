@@ -5,6 +5,7 @@ import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
@@ -32,6 +33,8 @@ class PlaybackService : MediaSessionService() {
     private var cargadorPortadas: CargadorPortadas? = null
     private var reproductor: ReproductorNepantla? = null
     private var guardado: GuardadoCola? = null
+    // La radio, con su propia notificación. Solo mientras está puesta
+    private var sesionRadio: MediaSession? = null
     // La cola guardada, leída y comprobada en AlmacenCola.hilo (null = nada que restaurar)
     private val restauracion: SettableFuture<ColaRestaurada?> = SettableFuture.create()
 
@@ -64,10 +67,37 @@ class PlaybackService : MediaSessionService() {
             .setCallback(LlamadasSesion())
             .build()
         vivo = this
+        // Cada sesión, su notificación: con el mismo número la de la radio reemplazaba a la de la música
+        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this)
+            .setNotificationIdProvider { if (it.id == ID_RADIO) NOTIFICACION_RADIO else DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID }.build())
+        Radio.iniciar(this)
+        RadioNucleo.iniciar(this)
+        RadioNucleo.alCambiar = ::revisarRadio
         ponerReproductor()
         conectarDiagnostico(player)
         player.addListener(Historial.oyente(this, player))
         restaurarCola(player)
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun revisarRadio() {
+        val ahora = RadioNucleo.ahora.value
+        if (ahora.estado.activa || ahora.enPausa) {
+            val sesion = sesionRadio ?: MediaSession.Builder(this, ReproductorDeRadio()).setId(ID_RADIO)
+                .setSessionActivity(android.app.PendingIntent.getActivity(
+                    this, 1, android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP),
+                    android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                )).build().also { sesionRadio = it; addSession(it) }
+            (sesion.player as? ReproductorDeRadio)?.actualizar()
+        } else quitarRadio()
+    }
+
+    private fun quitarRadio() {
+        val sesion = sesionRadio ?: return
+        sesionRadio = null
+        removeSession(sesion)
+        sesion.player.release()
+        sesion.release()
     }
 
     // Lee la cola guardada en segundo plano y la aplica en pausa si la cola sigue vacía. Después
@@ -138,6 +168,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        private const val ID_RADIO = "radio"
+        private const val NOTIFICACION_RADIO = 1002
         private var vivo: PlaybackService? = null
         private var remoto: Player? = null
 
@@ -163,6 +195,9 @@ class PlaybackService : MediaSessionService() {
         // Lo último de la cola, antes de soltar el reproductor
         guardado?.cerrar()
         guardado = null
+        RadioNucleo.alCambiar = null
+        RadioNucleo.detener()
+        quitarRadio()
         if (vivo === this) vivo = null
         DiagnosticoReproduccion.reproductor = null
         // El de este teléfono; el que refleja a otro (Nepantla Red) sigue hasta que se deja de controlar

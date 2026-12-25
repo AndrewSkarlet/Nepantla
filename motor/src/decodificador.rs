@@ -191,6 +191,8 @@ pub struct Abierto {
     extension: String,
     /// Un Ogg sin su última página: está cortado (nada más lo dice, porque la duración va en ella)
     sin_final: bool,
+    /// Una emisión en vivo: no se puede volver atrás, y otra canción de un Ogg es el final (la app vuelve a conectar)
+    en_vivo: bool,
     /// El lector llegó al final del archivo
     al_final: bool,
     /// La pista es solo un trozo del archivo (ver `virtuales`)
@@ -323,15 +325,20 @@ pub fn es_video_sin_audio(formato: &dyn symphonia::core::formats::FormatReader) 
 }
 
 fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd, sumar: bool) -> Result<Abierto, ErrorMotor> {
-    // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
-    let rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
-    // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
-    if let Some(tipo) = crate::propios::detectar_con(&mut *fuente, extension) {
-        return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
+    // En vivo no hay etiquetas al final, y los formatos propios necesitan saltar en el archivo
+    let en_vivo = !fuente.is_seekable();
+    let (mut rg_extra, mut sin_final) = Default::default();
+    if !en_vivo {
+        // ReplayGain que Symphonia no expone (WAV id3, APEv2, DSF/DFF ID3): antes, y vuelve al inicio
+        rg_extra = crate::replaygain::leer_extra(&mut *fuente, extension);
+        // Formatos que Symphonia no lee (bloque 5a): por la firma del archivo
+        if let Some(tipo) = crate::propios::detectar_con(&mut *fuente, extension) {
+            return abrir_propio(tipo, fuente, extension, rg_extra, dsd);
+        }
+        sin_final = ogg_sin_final(&mut *fuente);
+        fuente = flac_sin_etiquetas_al_final(fuente)
+            .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     }
-    let sin_final = ogg_sin_final(&mut *fuente);
-    let fuente = flac_sin_etiquetas_al_final(fuente)
-        .map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
     let flujo = MediaSourceStream::new(fuente, Default::default());
     let mut formato = crate::contenedores::abrir(flujo, extension)
         .map_err(|e| match e {
@@ -478,7 +485,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     Ok(Abierto {
         replaygain, peticion_ganancia: None,
         lector: Lector::Symphonia { formato, decodificador }, info, pista: elegida.id, base_tiempo: elegida.time_base,
-        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, tramo: None, sin_final,
+        retardo_codificador, relleno_codificador, retardo_supuesto, origen, largo, primero, extension: extension.to_string(), al_final: false, tramo: None, sin_final, en_vivo,
         retardo_exacto: retardo_opus.filter(|_| contenedor == "matroska").or(retardo_ac3),
         posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: None, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera,
     })
@@ -586,7 +593,7 @@ fn abierto_de(propio: Box<dyn crate::propios::FuentePropia>, d: crate::propios::
         replaygain, peticion_ganancia: None,
         lector: Lector::Propio(propio), info, pista: 0, base_tiempo: None,
         retardo_codificador: None, relleno_codificador: None, retardo_supuesto: false,
-        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_exacto: None, primero: None, extension: String::new(), al_final: false, tramo: None, sin_final: false,
+        posiciones: d.posiciones, posicion: 0, esperado: None, marca: None, marcas_dudosas: false, hueco: Hueco::default(), preludio: None, nombre: None, diagnostico_apertura: d.diagnostico, no_finitas: 0, ritmo: Default::default(), empalme: None, oida_ms: None, ganancia_cabecera: 1.0, origen: 0, largo: None, retardo_exacto: None, primero: None, extension: String::new(), al_final: false, tramo: None, sin_final: false, en_vivo: false,
     }
 }
 
@@ -1691,6 +1698,8 @@ pub(crate) fn decodificar_entero(
                 };
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
+            // En vivo, la que sigue puede tener otra frecuencia, y sus marcas vuelven a empezar
+            Err(ErrorSym::ResetRequired) if abierto.en_vivo => return FinDecodificacion::FinNormal,
             // Sigue otra canción del mismo Ogg: sus cabeceras son otras, así que el decodificador también
             Err(ErrorSym::ResetRequired) if parametros_nuevos(&**formato, abierto.pista).is_some() => {
                 let Some(p) = &parametros_nuevos(&**formato, abierto.pista) else { continue };

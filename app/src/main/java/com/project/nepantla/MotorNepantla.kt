@@ -110,6 +110,18 @@ object MotorNepantla {
         }
     }
 
+    // La radio: el motor lee de un tubo que la app va llenando. Se queda con `lee`. Devuelve la sesión, o -1 y por qué no
+    fun reproducirTubo(context: Context, lee: android.os.ParcelFileDescriptor, extension: String, remuestreo: ConfigRemuestreo, token: Long, plan: String, ganancia: String): Pair<Long, String?> {
+        if (!disponible) { lee.close(); return -1L to "El motor no está incluido en esta compilación" }
+        return try {
+            mandarOpcionesDsd(context)
+            val r = JSONObject(nativeReproducir(lee.detachFd(), extension, remuestreo.aJson(), plan, ganancia, token, false))
+            r.optLong("sesion", -1) to r.optJSONObject("error")?.let { "${it.optString("mensaje")} (${it.optString("codigo")})" }
+        } catch (e: Throwable) {
+            -1L to (e.message ?: "Error desconocido")
+        }
+    }
+
     // Plan de salida que se manda después (lo calcula un hilo aparte): la sesión lo espera antes
     // de abrir la salida, sin bloquear la interfaz
     const val PLAN_PENDIENTE = "PENDIENTE"

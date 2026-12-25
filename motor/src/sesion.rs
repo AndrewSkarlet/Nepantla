@@ -398,6 +398,8 @@ pub struct Sesion {
     /// Los segundos de Ajustes en ms (0 = apagado: no se guarda el historial) y la curva
     pub crossfade_ms: AtomicU32,
     pub crossfade_lineal: AtomicBool,
+    /// Suena una emisión en vivo: siempre a velocidad normal, porque llega al ritmo que se oye
+    pub en_vivo: AtomicBool,
     /// Crossfeed para audífonos (crossfeed::Nivel; 0 = apagado)
     pub crossfeed: AtomicU32,
     /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
@@ -548,6 +550,7 @@ impl Sesion {
             eq_pistas_vista: AtomicU64::new(0),
             crossfade_ms: AtomicU32::new(0),
             crossfade_lineal: AtomicBool::new(false),
+            en_vivo: AtomicBool::new(false),
             crossfeed: AtomicU32::new(0),
             salto: Mutex::new(None),
             #[cfg(test)]
@@ -1183,7 +1186,12 @@ impl Sesion {
 
     fn nivel_crossfeed(&self) -> NivelCrossfeed { NivelCrossfeed::desde(self.crossfeed.load(Relaxed)) }
 
-    fn ajuste_tempo(&self) -> crate::tempo::Ajuste { self.tempo.lock().map(|a| *a).unwrap_or_default() }
+    fn ajuste_tempo(&self) -> crate::tempo::Ajuste {
+        if self.en_vivo.load(Relaxed) {
+            return Default::default();
+        }
+        self.tempo.lock().map(|a| *a).unwrap_or_default()
+    }
 
     /// La pista pasa por la etapa: su lista de conversiones lo dice y no es bit-perfect
     fn anotar_tempo(&self, token: u64, a: crate::tempo::Ajuste) {
@@ -1759,6 +1767,11 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
 /// Fuente a partir de un archivo (lectura contada en las métricas de la sesión)
 pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, token: u64) -> Fuente {
     let tamano = archivo.metadata().ok().map(|m| m.len());
+    if crate::en_vivo::es_tubo(&archivo) {
+        s.en_vivo.store(true, Relaxed);
+        let contado = decodificador::LectorContado::nuevo(archivo, None, s.metricas.clone());
+        return Fuente { token, lector: Box::new(crate::en_vivo::EnVivo::nuevo(contado)), extension, ganancia: None, nombre: None, dsd: Default::default() };
+    }
     let nombre = nombre_de_archivo(&archivo);
     Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre, dsd: Default::default() }
 }

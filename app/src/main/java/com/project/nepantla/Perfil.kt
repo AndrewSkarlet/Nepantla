@@ -264,16 +264,11 @@ private fun MisDispositivos() {
     val context = LocalContext.current
     var ayuda by remember { mutableStateOf(false) }
     var abierto by remember { mutableStateOf<String?>(null) }
-    // Se vuelve a mirar mientras se ve: se puede conectar otro
-    val dispositivos by produceState(emptyList<DispositivoAudio>()) {
-        while (true) {
-            value = withContext(Dispatchers.IO) {
-                val d = PropiedadesAudio.enCache<DetectorSalida.Deteccion>("deteccion")?.takeIf { it.tipoDispositivo != null }
-                val nombre = d?.let { DetectorSalida.nombreMostrado(it) }
-                misDispositivos(PerfilesSalida.todas(context), claveSalida(d?.tipoDispositivo, nombre), d?.let { nombreDeSalida(it.tipoDispositivo, nombre) })
-            }
-            kotlinx.coroutines.delay(2_000)
-        }
+    var ecualizando by remember { mutableStateOf<DispositivoAudio?>(null) }
+    val dispositivos = rememberMisDispositivos()
+    val cambios = rememberCambiosEq(AlmacenEq::generacion)
+    val ecualizadores by produceState(emptyMap<ObjetivoEq, String>(), cambios) {
+        value = AlmacenEq.enHilo { AlmacenEq.edicion(context).resumen() }.let { r -> r.usos.mapNotNull { (o, id) -> r.perfiles.firstOrNull { it.id == id }?.let { o to it.nombre } }.toMap() }
     }
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 32.dp, end = 16.dp, top = 8.dp)) {
         Text("Mis dispositivos", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
@@ -293,7 +288,7 @@ private fun MisDispositivos() {
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(d.nombre, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("EQ: el general", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(ecualizadores[ObjetivoEq.dispositivo(d.clave)]?.let { "EQ: «$it»" } ?: "EQ: el general", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (d.enUso) Text(
                         "En uso", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
@@ -302,16 +297,15 @@ private fun MisDispositivos() {
                 }
                 AnimatedVisibility(abierto == d.clave) {
                     Column(Modifier.padding(start = 56.dp, top = 8.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            listOfNotNull(d.formato?.let { "Trabaja a $it." }, "$PROXIMAMENTE: un ecualizador para cada dispositivo.").joinToString("\n"),
-                            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        d.formato?.let { Text("Trabaja a $it.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        BotonTonal("Ecualizador de este dispositivo") { ecualizando = d }
                         SonAudifonos(d.clave, "Audífonos")
                     }
                 }
             }
         }
     }
+    ecualizando?.let { d -> PantallaEqCompleta(DestinoEq.dispositivo(d)) { ecualizando = null } }
 }
 
 fun contar(n: Int, uno: String, varios: String): String = "$n ${if (n == 1) uno else varios}"

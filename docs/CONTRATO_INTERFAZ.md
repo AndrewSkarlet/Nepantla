@@ -1495,11 +1495,22 @@ seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada b
 - **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
   suena allá sigue aquí, en la misma posición.
 
-## Radio (aún no reproduce)
+## Radio
 
-`Radio.fuente` (`Radio.kt`) es `RadioSinMotor`: se queda en `DETENIDA` y play avisa «Próximamente». Para conectarla se escribe otra `FuenteRadio` con
-`disponible = true`. El reproductor ya dibuja sus cuatro estados: `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION` («No se pudo conectar», con
-«Reintentar»). `titulo` es el que manda la estación: sin él no se ve «Está sonando». `formato` se muestra solo si se sabe.
+`Radio.estaciones` (`Radio.kt`) son las de la persona, en su orden: `Radio.poner(e)` agrega o cambia, y `Radio.borrar(e)` quita (y la calla si suena). Trae
+tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlaceDeRadio(texto)` da el enlace corregido, o `null` si no lo es.
+
+`Radio.fuente` es `RadioNucleo`. `ahora` dice de qué estación es el estado (`estacion`); `ahora.de(e)` es lo que toca ver en la pantalla de `e`.
+
+- **Estados:** `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION`, que trae el `motivo` para mostrarlo. Un corte se reconecta solo: vuelve a `CONECTANDO`, y
+  a los cuatro intentos seguidos sin sonar 10 segundos se rinde. `enPausa`: se calló desde la notificación, los audífonos u otra app, y ahí se puede seguir.
+- **`titulo`** es el que manda la estación: sin él no se ve «Está sonando». Puede cambiar unos segundos antes de oírse. `formato`, solo si se sabe.
+- **Con la música:** solo suena una. `escuchar` pausa la música y suelta su sesión de Core, sin tocar la cola; al dar play a la música, la radio se calla.
+- **No pasa por el `MediaController` de la app:** ese sigue siendo la música. La radio tiene otra sesión de Media3 (`ReproductorDeRadio`) para la
+  notificación, la pantalla de bloqueo y los audífonos.
+- **El temporizador** calla lo que suene al cumplirse, música o radio.
+- **Formatos:** MP3, AAC, HE-AAC (con Android), Vorbis, Opus y FLAC, por http o https, y listas `.m3u` y `.pls`. HLS (`.m3u8`), no.
+- **Sonido:** pasa por el ecualizador del dispositivo o el general. La velocidad no se aplica: llega al ritmo que se oye.
 
 ## Listas Estándar y Personalizadas
 
@@ -1537,7 +1548,7 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   ahora mismo. Lo de antes vale mientras se rehace y las correcciones a mano se quedan.
 - **Estilos de sonido** (`EstiloSonido`): Exacto = Automático; Cálido = Manual con SoXR Muy alta y fase mínima; Flexible = Manual con Rubato Sinc.
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
-- **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
+- **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. Al tocar una, «Ecualizador de este dispositivo».
 - **Ecualizador**: ver abajo.
 - **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
   dependencia, los créditos. Las novedades están en `NOVEDADES`.
@@ -1545,7 +1556,7 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
 ## Ecualizador
 
 `PantallaEcualizador(destino, …)` es la misma para los dos diseños: sin `destino`, el general (Global, Esta pista, Álbum); con él, el de una lista o una
-canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither y la precedencia (playlist > canción > álbum > global) no cambiaron.
+canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `PerfilEq.kt`. Precedencia: playlist > canción > álbum > dispositivo > global.
 
 - **Borradores** (`EqBorradores.kt`): lo que se mueve es un `BorradorEq` de su `ObjetivoEq`, en memoria y en la tabla `eq_borrador`; el perfil solo cambia al
   guardar. En su nivel va antes que el perfil asignado (`eqConBorradores`). `suena = false`: el de una lista o canción sin establecer; solo se oye al ajustarlo.
@@ -1555,7 +1566,10 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **Establecer** (`EdicionEq.establecer`): crea un perfil con el nombre de la lista o la canción y lo recuerda en `eq_propio`; después actualiza ese, también si
   se había quitado con «Usar el general». Si el nombre es de otro perfil, «Rock (lista)». Un perfil elegido sin cambios se asigna tal cual, sin copiarlo.
 - **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
-- **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
+- **Por dispositivo** (25 dic 2026): ocupa el lugar del global mientras suena por esa salida. La clave es `claveSalida`, en la tabla `eq_dispositivo`.
+  `DetectorSalida.detectar` avisa la salida a `AlmacenEq.fijarSalida`, y la canción que suena y la siguiente se recalculan. Se pone en Perfil › Mis dispositivos o al
+  guardar un perfil del global («Usar en»). Si Android no dice por dónde suena (antes de Android 13), vale el global.
+- **`EsquemaEq.VERSION` sigue en 4** aunque hay tres tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
 
 # Motor dsp-64

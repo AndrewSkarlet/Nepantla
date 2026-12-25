@@ -5,7 +5,7 @@ import org.json.JSONObject
 // ---------- El EQ de cada canción de la cola (0.16.0 #4D) ----------
 //
 // La app decide qué perfil suena en cada canción (perfilEfectivo: playlist de origen > canción >
-// álbum > global > ninguno) y se lo manda a Core con la petición por pista (campo `eq`, #4B). Core
+// álbum > dispositivo > global > ninguno) y se lo manda a Core con la petición por pista (campo `eq`, #4B). Core
 // lo cambia en la frontera (#4C). Todo lo de aquí es lógica pura (con pruebas); la base la pone
 // AlmacenEq y el reproductor la llama en su hilo del motor.
 
@@ -46,6 +46,7 @@ data class EqDePista(val fuente: FuenteEq, val perfilId: Long?, val nombre: Stri
 
 val NOMBRES_NIVEL_EQ = mapOf(
     FuenteEq.PLAYLIST to "playlist", FuenteEq.CANCION to "canción", FuenteEq.ALBUM to "álbum",
+    FuenteEq.DISPOSITIVO to "dispositivo",
     FuenteEq.GLOBAL to "global", FuenteEq.NINGUNO to "ninguno"
 )
 

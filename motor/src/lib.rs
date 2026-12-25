@@ -11,6 +11,7 @@ pub mod analisis;
 pub mod contratos;
 pub mod decodificador;
 pub mod dsd;
+pub mod en_vivo;
 pub mod crossfeed;
 pub mod ecualizador;
 pub mod propios;
