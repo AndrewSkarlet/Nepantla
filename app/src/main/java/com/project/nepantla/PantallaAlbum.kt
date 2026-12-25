@@ -266,7 +266,7 @@ fun PantallaAlbum(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary,
                             textAlign = TextAlign.Center,
-                            maxLines = 1,
+                            maxLines = if (subtituloLista != null) 2 else 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Spacer(Modifier.height(10.dp))
@@ -394,7 +394,7 @@ fun PantallaAlbum(
                 BotonCirculoAlbum(R.drawable.ic_back, "Atrás", onAtras)
                 Spacer(Modifier.weight(1f))
                 BotonCirculoAlbum(R.drawable.ic_share, "Compartir") {
-                    val texto = "Escuchando \"$album\" de $artista en Nepantla 🎧"
+                    val texto = if (subtituloLista != null) "Escuchando \"$album\" en Nepantla 🎧" else "Escuchando \"$album\" de $artista en Nepantla 🎧"
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, texto)

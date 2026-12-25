@@ -1,28 +1,27 @@
 # Estado de las funciones de motor/0.30.0
 
-La lógica de las cuatro está hecha y probada en la PC. **Nada se ha probado en un teléfono.** En la interfaz solo se
-agregaron el candado y ∞, en «A continuación».
+La lógica de las cuatro está hecha y probada en la PC. **Nada se ha probado en un teléfono.** En la interfaz están
+el candado y ∞, en «A continuación», y las playlists automáticas, en Listas.
 
 | # | Función | Lógica | Interfaz |
 |---|---|---|---|
 | 1 | Bloquear las siguientes | Lista | Conectada |
 | 2 | ∞: seguir con parecidas | Lista | Conectada |
-| 3 | Playlists automáticas | Lista | **Falta conectar** |
+| 3 | Playlists automáticas | Lista | Conectada |
 | 4 | Hojas `.cue` | Lista | **Falta conectar** |
 
 ## Qué debes conectar
 
 ### 3 · Playlists automáticas
 
-- [ ] Llamar a `PlaylistsAutomaticas.actualizar(context)` (es `suspend`) al abrir Listas, y otra vez cuando termine el
-      análisis. Lee toda la base: una vez al entrar basta.
-- [ ] Mostrar `PlaylistsAutomaticas.listas` (estado de Compose: playlist → canciones) en `VistaListas`, junto a Favoritas y
-      Más escuchadas. Cada una trae `clave`, `titulo` y `detalle`; faltan sus iconos. Solo están las que tienen al menos 8
-      canciones: si falta una, no hay que mostrarla vacía.
-- [ ] Al tocarla, abrir `VistaDeLista(clave)`: el título y las canciones ya salen. Ahí, `ordenAuto` debe empezar en
-      `PERSONALIZADO` para estas claves; hoy empieza por título y se pierde el orden.
-- [ ] Quitar «Próximamente» de «Playlists por ritmo» (`PantallaAnalizador.kt`).
-- [ ] Si quieres que salgan al buscar: agregarlas en `BusquedaLocal.kt`, donde están las otras dos.
+Conectadas en la interfaz 1.4.0 (25 dic 2026): Andrew las quiere en la RC. **Sin probar en un teléfono.**
+
+- [x] `PlaylistsAutomaticas.actualizar(context)` al abrir Listas, al cambiar la biblioteca y al terminar el análisis. También al empezar a buscar o al
+      volver a una de ellas, si aún no están armadas.
+- [x] Se ven en `VistaListas` (Playlist y Biblioteca › Listas), después de Favoritas y Más escuchadas, y solo las que tienen al menos 8 canciones.
+- [x] Al abrirlas conservan su orden (`ordenInicialDeAutomatica`), y su `detalle` va bajo el título.
+- [x] «Playlists por ritmo» (`PantallaAnalizador.kt`) ya no dice «Próximamente».
+- [x] Salen al buscar (`automaticasBuscables`).
 
 | Playlist | De dónde sale |
 |---|---|

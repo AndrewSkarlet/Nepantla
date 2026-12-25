@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import com.project.nepantla.busqueda.local.ListaBuscable
 
 // 0.30.0 #3: playlists con el análisis y el historial
 class PlaylistsAutomaticasTest {
@@ -86,6 +87,24 @@ class PlaylistsAutomaticasTest {
         val datos = listOf(de(1, musica(120.0, "Am")), de(2, musica(90.0, "Eb")), de(3, musica(121.0, "Em")), de(4, musica(91.0, "Bb")), de(5, musica(120.0, "Am")))
         assertEquals(listOf(1L, 5L, 3L), encadenar(datos).take(3).map { it.cancion.id })
         assertEquals("sin datos, como venían", listOf(8L, 6L, 7L), encadenar(listOf(de(8), de(6), de(7))).map { it.cancion.id })
+    }
+
+    // Por título se perdería el orden en que van encadenadas
+    @Test
+    fun al_abrirlas_conservan_su_orden() {
+        assertTrue(PlaylistAutomatica.entries.all { ordenInicialDeAutomatica(it.clave) == CriterioOrden.PERSONALIZADO })
+        assertEquals(CriterioOrden.TITULO, ordenInicialDeAutomatica(LISTA_FAVORITAS))
+        assertEquals(CriterioOrden.MAS_REPRODUCIDAS, ordenInicialDeAutomatica(LISTA_MAS_ESCUCHADAS))
+    }
+
+    @Test
+    fun solo_se_ven_y_se_buscan_las_que_tienen_canciones() {
+        assertEquals(listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS), clavesAutomaticas(emptySet()))
+        assertEquals(
+            listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS, TU_MEZCLA.clave, PARA_CORRER.clave), clavesAutomaticas(setOf(PARA_CORRER, TU_MEZCLA))
+        )
+        val buscable = automaticasBuscables(armarPlaylists((1L..9L).map { de(it) }, emptyMap(), 1)).single()
+        assertEquals(ListaBuscable(SIN_ESCUCHAR.clave, "Sin escuchar", automatica = true, cantidad = 9, idPortada = 9), buscable)
     }
 
     @Test
