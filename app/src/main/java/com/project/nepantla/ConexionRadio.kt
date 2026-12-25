@@ -26,7 +26,8 @@ class EmisionRadio(val flujo: InputStream, val extension: String, val kbps: Int?
 
 class ConexionRadio(private val esperaMs: Int = 10_000, private val alTitulo: (String?) -> Unit) {
     @Volatile private var http: HttpURLConnection? = null
-    @Volatile private var cerrada = false
+    @Volatile var cerrada = false
+        private set
 
     fun abrir(enlace: String): EmisionRadio = abrir(enlace, 0)
 

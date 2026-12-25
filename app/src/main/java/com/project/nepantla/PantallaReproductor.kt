@@ -164,11 +164,6 @@ fun PantallaReproductor(
     }
     MaterialTheme(colorScheme = esquema) {
 
-    // Deslizar hacia abajo para cerrar. El gesto vive en la caja de afuera
-    // (no se mueve) y lo que baja es la de adentro.
-    val bajada = remember { Animatable(0f) }
-    val onCerrarActual by rememberUpdatedState(onCerrar)
-
     // Color de la parte de abajo del reproductor: con él se pinta un fondo que se
     // extiende por DEBAJO del borde inferior. Cuando el resorte rebota hacia arriba
     // (al abrir), lo que asoma es la misma superficie y no la pantalla de atrás.
@@ -181,436 +176,390 @@ fun PantallaReproductor(
         // Base oscura + velo inferior (0.65) del modo normal
         else -> lerp(lerp(semilla ?: primarioTema, Color.Black, 0.82f), Color.Black, 0.65f)
     }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .drawBehind {
-                drawRect(fondoInferior, topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height))
+    HojaDeslizable(fondoInferior, onCerrar) {
+        // Dos estilos de portada (Ajustes > Portada del reproductor):
+        //  · Normal: fondo con la portada desenfocada + portada que se desvanece.
+        //  · Ligera: una sola imagen + degradados (para teléfonos con GPU modesta).
+        // Mostrar u ocultar la letra: la portada y la letra se cruzan con suavidad
+        val entraLetra = fadeIn(tween(420, delayMillis = 90)) + slideInVertically(tween(480, delayMillis = 90)) { it / 12 }
+        val saleLetra = fadeOut(tween(220)) + slideOutVertically(tween(260)) { it / 14 }
+        val entraPortada = fadeIn(tween(420, delayMillis = 90)) + scaleIn(tween(480, delayMillis = 90), initialScale = 0.96f)
+        val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
+        if (AjustesAudio.portadaLigera) {
+            // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
+            // El color de abajo sale del borde inferior de la portada, oscurecido; así la
+            // portada se funde con el fondo sin costuras. En modo claro: blanco teñido.
+            val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
+                value = idPortada?.let { tonosDePortada(context, it) }
             }
-            .pointerInput(Unit) {
-                var total = 0f
-                detectVerticalDragGestures(
-                    onDragStart = { total = 0f },
-                    onVerticalDrag = { cambio, dy ->
-                        total = (total + dy).coerceAtLeast(0f)
-                        cambio.consume()
-                        scope.launch { bajada.snapTo(total) }
-                    },
-                    onDragEnd = {
-                        scope.launch {
-                            if (total > 160.dp.toPx()) {
-                                onCerrarActual()
-                            } else {
-                                bajada.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
-                            }
-                        }
-                    },
-                    onDragCancel = { scope.launch { bajada.animateTo(0f) } }
-                )
-            }
-    ) {
-        // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
-        // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
-        // portada incluida, para que no se vea un corte recto.
-        // `bajada` cambia en cada cuadro del gesto: se lee SOLO dentro de graphicsLayer
-        // (desplazamiento y forma), así el reproductor no se recompone mientras se arrastra.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    // Al regresar tras bajar un poco, el rebote no sube la hoja por
-                    // encima de su lugar: abajo nunca queda un hueco
-                    // Pixeles enteros: a la mitad de uno, la orilla de arriba se mezcla con lo de atrás y se ve una línea
-                    translationY = kotlin.math.round(bajada.value.coerceAtLeast(0f))
-                    val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
-                    shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
-                    clip = true
-                }
-        ) {
-            // Dos estilos de portada (Ajustes > Portada del reproductor):
-            //  · Normal: fondo con la portada desenfocada + portada que se desvanece.
-            //  · Ligera: una sola imagen + degradados (para teléfonos con GPU modesta).
-            // Mostrar u ocultar la letra: la portada y la letra se cruzan con suavidad
-            val entraLetra = fadeIn(tween(420, delayMillis = 90)) + slideInVertically(tween(480, delayMillis = 90)) { it / 12 }
-            val saleLetra = fadeOut(tween(220)) + slideOutVertically(tween(260)) { it / 14 }
-            val entraPortada = fadeIn(tween(420, delayMillis = 90)) + scaleIn(tween(480, delayMillis = 90), initialScale = 0.96f)
-            val salePortada = fadeOut(tween(260)) + scaleOut(tween(300), targetScale = 0.96f)
-            if (AjustesAudio.portadaLigera) {
-                // ----- Fondo liso (una sola capa de imagen en toda la pantalla) -----
-                // El color de abajo sale del borde inferior de la portada, oscurecido; así la
-                // portada se funde con el fondo sin costuras. En modo claro: blanco teñido.
-                val tonos by produceState<TonosPortada?>(initialValue = null, idPortada) {
-                    value = idPortada?.let { tonosDePortada(context, it) }
-                }
-                val fondoReproductor = if (negro) Color.Black else if (temaOscuro) {
-                    lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
-                } else superficieClara
-                // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
-                val colorSuperior = lerp(tonos?.superior ?: (semilla ?: primarioTema), Color.Black, 0.45f)
-                Box(Modifier.fillMaxSize().background(fondoReproductor))
+            val fondoReproductor = if (negro) Color.Black else if (temaOscuro) {
+                lerp(tonos?.inferior ?: (semilla ?: primarioTema), Color.Black, 0.72f)
+            } else superficieClara
+            // Tono del encabezado: el borde superior de la portada, oscurecido (texto blanco legible)
+            val colorSuperior = lerp(tonos?.superior ?: (semilla ?: primarioTema), Color.Black, 0.45f)
+            Box(Modifier.fillMaxSize().background(fondoReproductor))
 
-                AnimatedVisibility(
-                    visible = !verLetras, enter = entraPortada, exit = salePortada,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                ) {
-                    PortadaReproductor(
-                        id = idPortada,
-                        colorSuperior = colorSuperior,
-                        colorFondo = fondoReproductor,
-                        respaldo = marcador,
-                        video = video,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.80f)
-                    )
-                }
-            } else {
-                // ----- Base opaca: si la canción no tiene portada, el desenfoque no dibuja
-                // nada y sin esta capa se vería la biblioteca a través del reproductor -----
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
-                )
-                // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
-                if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador, conMovimiento = video != null)
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            if (temaOscuro) {
-                                Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.25f),
-                                    0.6f to Color.Black.copy(alpha = 0.45f),
-                                    1f to Color.Black.copy(alpha = 0.65f)
-                                )
-                            } else {
-                                // Igual que en oscuro, la portada borrosa se sigue viendo detrás de los controles
-                                Brush.verticalGradient(
-                                    0f to superficieClara.copy(alpha = 0.10f),
-                                    0.45f to superficieClara.copy(alpha = 0.45f),
-                                    0.62f to superficieClara.copy(alpha = 0.50f),
-                                    1f to superficieClara.copy(alpha = 0.65f)
-                                )
-                            }
-                        )
-                )
-
-                // ----- Portada de borde a borde que se desvanece hacia abajo -----
-                // Sin la portada nítida: un velo parejo para que la letra se lea
-                AnimatedVisibility(visible = verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(if (temaOscuro) Color.Black.copy(alpha = 0.20f) else superficieClara.copy(alpha = 0.55f))
-                    )
-                }
-                AnimatedVisibility(
-                    visible = !verLetras, enter = entraPortada, exit = salePortada,
-                    modifier = Modifier.align(Alignment.TopCenter)
-                ) {
-                    Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
-                        PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador)
-                        video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) { cubre -> videoCubre = cubre } }
-                    }
-                }
-
-                // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
-                AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(110.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.55f),
-                                1f to Color.Transparent
-                            )
-                        )
-                )
-                }
-            }
-
-            // ----- Doble toque en la portada: favorita / quitar de favoritas -----
-            // Va encima de la portada y debajo de la barra superior y los controles, así
-            // que no les quita sus toques. Solo reconoce el doble toque (un toque simple
-            // no hace nada) y no consume el arrastre de "bajar para cerrar".
-            if (!verLetras) ZonaFavoritoPortada(
-                id = id,
-                colecciones = colecciones,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(0.80f)
-                    .align(Alignment.TopCenter)
-            )
-
-            // ----- Letra: entre la barra superior y el título -----
-            AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra) {
-                // Otra canción: la letra anterior se va hacia arriba y la nueva llega desde abajo
-                AnimatedContent(
-                    targetState = cancionActual,
-                    transitionSpec = {
-                        (fadeIn(tween(450, delayMillis = 160)) + slideInVertically(tween(550, delayMillis = 160)) { it / 8 }) togetherWith
-                            (fadeOut(tween(240)) + slideOutVertically(tween(320)) { -it / 10 })
-                    },
-                    contentKey = { it?.id },
-                    label = "letraDeCancion",
+            AnimatedVisibility(
+                visible = !verLetras, enter = entraPortada, exit = salePortada,
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                PortadaReproductor(
+                    id = idPortada,
+                    colorSuperior = colorSuperior,
+                    colorFondo = fondoReproductor,
+                    respaldo = marcador,
+                    video = video,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .statusBarsPadding()
-                        .padding(top = 60.dp, bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
-                ) { cancion ->
-                    VistaLetras(
-                        cancion = cancion,
-                        activa = cancion?.id == cancionActual?.id,
-                        estado = estado,
-                        acciones = acciones,
-                        modifier = Modifier.fillMaxSize()
+                        .fillMaxWidth()
+                        .aspectRatio(0.80f)
+                )
+            }
+        } else {
+            // ----- Base opaca: si la canción no tiene portada, el desenfoque no dibuja
+            // nada y sin esta capa se vería la biblioteca a través del reproductor -----
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(if (negro) Color.Black else if (temaOscuro) lerp(semilla ?: primarioTema, Color.Black, 0.82f) else superficieClara)
+            )
+            // ----- Fondo: portada diminuta muy borrosa + velo (oscuro o claro) -----
+            if (conPortada) PortadaDesenfocada(idPortada, Modifier.fillMaxSize(), radioBlur = 70.dp, respaldo = marcador, conMovimiento = video != null)
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        if (temaOscuro) {
+                            Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.25f),
+                                0.6f to Color.Black.copy(alpha = 0.45f),
+                                1f to Color.Black.copy(alpha = 0.65f)
+                            )
+                        } else {
+                            // Igual que en oscuro, la portada borrosa se sigue viendo detrás de los controles
+                            Brush.verticalGradient(
+                                0f to superficieClara.copy(alpha = 0.10f),
+                                0.45f to superficieClara.copy(alpha = 0.45f),
+                                0.62f to superficieClara.copy(alpha = 0.50f),
+                                1f to superficieClara.copy(alpha = 0.65f)
+                            )
+                        }
                     )
+            )
+
+            // ----- Portada de borde a borde que se desvanece hacia abajo -----
+            // Sin la portada nítida: un velo parejo para que la letra se lea
+            AnimatedVisibility(visible = verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(if (temaOscuro) Color.Black.copy(alpha = 0.20f) else superficieClara.copy(alpha = 0.55f))
+                )
+            }
+            AnimatedVisibility(
+                visible = !verLetras, enter = entraPortada, exit = salePortada,
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Box(Modifier.fillMaxWidth().aspectRatio(0.80f)) {
+                    PortadaBordeABorde(idPortada, Modifier.fillMaxSize().salvo { videoCubre }, respaldo = marcador)
+                    video?.let { VideoDePortada(it, Modifier.fillMaxSize().desvanecerAbajo()) { cubre -> videoCubre = cubre } }
                 }
             }
 
-            // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
-            // (blanca sobre la portada; con las letras toma el color de texto del tema)
-            val colorBarra by androidx.compose.animation.animateColorAsState(
-                if (verLetras) MaterialTheme.colorScheme.onSurface else Color.White, tween(420), label = "colorBarra"
-            )
+            // ----- Velo superior: hora, batería y "Reproduciendo ahora" siempre legibles -----
+            AnimatedVisibility(visible = !verLetras, enter = fadeIn(tween(420)), exit = fadeOut(tween(420))) {
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .height(110.dp + WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Black.copy(alpha = 0.55f),
+                            1f to Color.Transparent
+                        )
+                    )
+            )
+            }
+        }
+
+        // ----- Doble toque en la portada: favorita / quitar de favoritas -----
+        // Va encima de la portada y debajo de la barra superior y los controles, así
+        // que no les quita sus toques. Solo reconoce el doble toque (un toque simple
+        // no hace nada) y no consume el arrastre de "bajar para cerrar".
+        if (!verLetras) ZonaFavoritoPortada(
+            id = id,
+            colecciones = colecciones,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.80f)
+                .align(Alignment.TopCenter)
+        )
+
+        // ----- Letra: entre la barra superior y el título -----
+        AnimatedVisibility(visible = verLetras, enter = entraLetra, exit = saleLetra) {
+            // Otra canción: la letra anterior se va hacia arriba y la nueva llega desde abajo
+            AnimatedContent(
+                targetState = cancionActual,
+                transitionSpec = {
+                    (fadeIn(tween(450, delayMillis = 160)) + slideInVertically(tween(550, delayMillis = 160)) { it / 8 }) togetherWith
+                        (fadeOut(tween(240)) + slideOutVertically(tween(320)) { -it / 10 })
+                },
+                contentKey = { it?.id },
+                label = "letraDeCancion",
+                modifier = Modifier
+                    .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                    .height(48.dp)
+                    .padding(top = 60.dp, bottom = with(androidx.compose.ui.platform.LocalDensity.current) { altoControles.toDp() })
+            ) { cancion ->
+                VistaLetras(
+                    cancion = cancion,
+                    activa = cancion?.id == cancionActual?.id,
+                    estado = estado,
+                    acciones = acciones,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+
+        // ----- Barra superior: título centrado a la mitad exacta de la pantalla -----
+        // (blanca sobre la portada; con las letras toma el color de texto del tema)
+        val colorBarra by androidx.compose.animation.animateColorAsState(
+            if (verLetras) MaterialTheme.colorScheme.onSurface else Color.White, tween(420), label = "colorBarra"
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .height(48.dp)
+        ) {
+            IconButton(onClick = onCerrar, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = colorBarra, modifier = Modifier.size(30.dp))
+            }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 88.dp) // 96 dp desde el borde contando el padding de 8 dp
             ) {
-                IconButton(onClick = onCerrar, modifier = Modifier.align(Alignment.CenterStart)) {
-                    Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = colorBarra, modifier = Modifier.size(30.dp))
+                Text(
+                    "Reproduciendo",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colorBarra,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "ahora",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorBarra.copy(alpha = 0.70f),
+                    maxLines = 1
+                )
+            }
+            Row(Modifier.align(Alignment.CenterEnd)) {
+                IconButton(onClick = { dialogo = DialogoReproductor.FILA }) {
+                    Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = colorBarra)
                 }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(horizontal = 88.dp) // 96 dp desde el borde contando el padding de 8 dp
-                ) {
-                    Text(
-                        "Reproduciendo",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorBarra,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        "ahora",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorBarra.copy(alpha = 0.70f),
-                        maxLines = 1
-                    )
+                IconButton(onClick = { menuAbierto = true }) {
+                    Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = colorBarra)
                 }
-                Row(Modifier.align(Alignment.CenterEnd)) {
-                    IconButton(onClick = { dialogo = DialogoReproductor.FILA }) {
-                        Icon(painterResource(R.drawable.ic_queue_add), "Fila", tint = colorBarra)
+            }
+        }
+
+        // ----- Contenido de abajo -----
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .onSizeChanged { altoControles = it.height }
+                .navigationBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+        ) {
+            // Título + artista a la izquierda, insignia de calidad a la derecha
+            // Corazón encima del título mientras la canción es favorita
+            val esFavorita = id != null && colecciones.esFavorito(id)
+            AnimatedVisibility(
+                visible = esFavorita,
+                enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + androidx.compose.animation.fadeIn(),
+                exit = androidx.compose.animation.scaleOut(tween(160)) + androidx.compose.animation.fadeOut(tween(160))
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_favorite),
+                    contentDescription = "Favorita",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).size(22.dp)
+                )
+            }
+            // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
+                // Al cambiar de canción el texto nuevo sube mientras el anterior se va
+                AnimatedContent(
+                    targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
+                    transitionSpec = {
+                        (fadeIn(tween(450, delayMillis = 140)) + slideInVertically(tween(520, delayMillis = 140)) { it / 2 }) togetherWith
+                            (fadeOut(tween(220)) + slideOutVertically(tween(300)) { -it / 2 })
+                    },
+                    contentKey = { it.second to it.third },
+                    label = "tituloCancion",
+                    modifier = Modifier.weight(1f)
+                ) { (cancion, titulo, artista) ->
+                    Column {
+                        TituloConExplicito(
+                            cancion = cancion,
+                            titulo = titulo,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 2
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            artista,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    IconButton(onClick = { menuAbierto = true }) {
-                        Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = colorBarra)
+                }
+                Crossfade(targetState = info?.categoria, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
+                    if (categoria != null) {
+                        Row {
+                            Spacer(Modifier.width(12.dp))
+                            InsigniaCalidad(
+                                categoria,
+                                Modifier
+                                    .clip(androidx.compose.foundation.shape.CircleShape)
+                                    .clickable(onClickLabel = "Ver información de audio") {
+                                        dialogo = DialogoReproductor.INFO_AUDIO
+                                    }
+                            )
+                        }
                     }
                 }
             }
 
-            // ----- Contenido de abajo -----
-            Column(
-                Modifier
-                    .align(Alignment.BottomCenter)
+            Spacer(Modifier.height(20.dp))
+
+            // Barra ondulada (el mismo componente del mini reproductor)
+            BarraProgreso(
+                estado = estado,
+                acciones = acciones,
+                altoBarra = 20.dp,
+                altoArrastrando = 26.dp,
+                grosor = 4.dp,
+                amplitud = 3.6.dp,
+                onArrastre = { arrastreProgreso = it },
+                modifier = Modifier
                     .fillMaxWidth()
-                    .onSizeChanged { altoControles = it.height }
-                    .navigationBarsPadding()
-                    .padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+                    .height(40.dp)
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            // Tiempo · píldora central · duración
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp)
             ) {
-                // Título + artista a la izquierda, insignia de calidad a la derecha
-                // Corazón encima del título mientras la canción es favorita
-                val esFavorita = id != null && colecciones.esFavorito(id)
-                AnimatedVisibility(
-                    visible = esFavorita,
-                    enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium)) + androidx.compose.animation.fadeIn(),
-                    exit = androidx.compose.animation.scaleOut(tween(160)) + androidx.compose.animation.fadeOut(tween(160))
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_favorite),
-                        contentDescription = "Favorita",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(start = 6.dp, bottom = 6.dp).size(22.dp)
-                    )
-                }
-                // Al cambiar de canción solo se desvanece lo que cambia (la portada se queda)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 6.dp)) {
-                    // Al cambiar de canción el texto nuevo sube mientras el anterior se va
-                    AnimatedContent(
-                        targetState = Triple(cancionActual, estado.titulo ?: "", estado.artista ?: ""),
-                        transitionSpec = {
-                            (fadeIn(tween(450, delayMillis = 140)) + slideInVertically(tween(520, delayMillis = 140)) { it / 2 }) togetherWith
-                                (fadeOut(tween(220)) + slideOutVertically(tween(300)) { -it / 2 })
-                        },
-                        contentKey = { it.second to it.third },
-                        label = "tituloCancion",
-                        modifier = Modifier.weight(1f)
-                    ) { (cancion, titulo, artista) ->
-                        Column {
-                            TituloConExplicito(
-                                cancion = cancion,
-                                titulo = titulo,
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                artista,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Crossfade(targetState = info?.categoria, animationSpec = tween(220), label = "insigniaCalidad") { categoria ->
-                        if (categoria != null) {
-                            Row {
-                                Spacer(Modifier.width(12.dp))
-                                InsigniaCalidad(
-                                    categoria,
-                                    Modifier
-                                        .clip(androidx.compose.foundation.shape.CircleShape)
-                                        .clickable(onClickLabel = "Ver información de audio") {
-                                            dialogo = DialogoReproductor.INFO_AUDIO
-                                        }
-                                )
-                            }
+                TextoTiempoTranscurrido(estado) { arrastreProgreso }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    info?.let {
+                        PildoraFormato(AjustesAudio.textoPildora(it), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
+                            diagnosticoAbierto = true
                         }
                     }
                 }
-
-                Spacer(Modifier.height(20.dp))
-
-                // Barra ondulada (el mismo componente del mini reproductor)
-                BarraProgreso(
-                    estado = estado,
-                    acciones = acciones,
-                    altoBarra = 20.dp,
-                    altoArrastrando = 26.dp,
-                    grosor = 4.dp,
-                    amplitud = 3.6.dp,
-                    onArrastre = { arrastreProgreso = it },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(40.dp)
+                Text(
+                    if (estado.duracionMs > 0) textoDuracion(estado.duracionMs) else "–:––",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.width(52.dp)
                 )
+            }
 
-                Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(22.dp))
 
-                // Tiempo · píldora central · duración
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp)
-                ) {
-                    TextoTiempoTranscurrido(estado) { arrastreProgreso }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        info?.let {
-                            PildoraFormato(AjustesAudio.textoPildora(it), grabando = Depuracion.grabacion && DiagnosticoReproduccion.grabando) {
-                                diagnosticoAbierto = true
-                            }
-                        }
-                    }
-                    Text(
-                        if (estado.duracionMs > 0) textoDuracion(estado.duracionMs) else "–:––",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.End,
-                        modifier = Modifier.width(52.dp)
-                    )
+            // Controles: anterior · play/pausa · siguiente. Grupo conectado Expressive:
+            // el botón presionado crece con rebote y los vecinos le ceden espacio.
+            val toqueAnterior = remember { MutableInteractionSource() }
+            val toquePlay = remember { MutableInteractionSource() }
+            val toqueSiguiente = remember { MutableInteractionSource() }
+            val anteriorPresionado by toqueAnterior.collectIsPressedAsState()
+            val playPresionado by toquePlay.collectIsPressedAsState()
+            val siguientePresionado by toqueSiguiente.collectIsPressedAsState()
+            val rebote = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
+            val pesoAnterior by animateFloatAsState(
+                when { anteriorPresionado -> 1.30f; playPresionado -> 0.85f; else -> 1f }, rebote, label = "pesoAnterior"
+            )
+            val pesoPlay by animateFloatAsState(
+                when { playPresionado -> 1.85f; anteriorPresionado || siguientePresionado -> 1.25f; else -> 1.55f }, rebote, label = "pesoPlay"
+            )
+            val pesoSiguiente by animateFloatAsState(
+                when { siguientePresionado -> 1.30f; playPresionado -> 0.85f; else -> 1f }, rebote, label = "pesoSiguiente"
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(92.dp)
+            ) {
+                BotonControl(
+                    R.drawable.ic_previous, "Anterior", primario = false, onClick = acciones.anterior,
+                    interaccion = toqueAnterior, modifier = Modifier.weight(pesoAnterior)
+                )
+                BotonControl(
+                    icono = if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play,
+                    descripcion = if (estado.reproduciendo) "Pausa" else "Reproducir",
+                    primario = true,
+                    pildora = estado.reproduciendo,
+                    onClick = acciones.alternar,
+                    interaccion = toquePlay,
+                    modifier = Modifier.weight(pesoPlay)
+                )
+                BotonControl(
+                    R.drawable.ic_next, "Siguiente", primario = false, onClick = acciones.siguiente,
+                    interaccion = toqueSiguiente, modifier = Modifier.weight(pesoSiguiente)
+                )
+            }
+
+            Spacer(Modifier.height(20.dp))
+            AnimatedVisibility(visible = AjustesAudio.volumenVisible) {
+                Column {
+                    ControlVolumen()
+                    Spacer(Modifier.height(18.dp))
                 }
+            }
 
-                Spacer(Modifier.height(22.dp))
-
-                // Controles: anterior · play/pausa · siguiente. Grupo conectado Expressive:
-                // el botón presionado crece con rebote y los vecinos le ceden espacio.
-                val toqueAnterior = remember { MutableInteractionSource() }
-                val toquePlay = remember { MutableInteractionSource() }
-                val toqueSiguiente = remember { MutableInteractionSource() }
-                val anteriorPresionado by toqueAnterior.collectIsPressedAsState()
-                val playPresionado by toquePlay.collectIsPressedAsState()
-                val siguientePresionado by toqueSiguiente.collectIsPressedAsState()
-                val rebote = spring<Float>(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow)
-                val pesoAnterior by animateFloatAsState(
-                    when { anteriorPresionado -> 1.30f; playPresionado -> 0.85f; else -> 1f }, rebote, label = "pesoAnterior"
-                )
-                val pesoPlay by animateFloatAsState(
-                    when { playPresionado -> 1.85f; anteriorPresionado || siguientePresionado -> 1.25f; else -> 1.55f }, rebote, label = "pesoPlay"
-                )
-                val pesoSiguiente by animateFloatAsState(
-                    when { siguientePresionado -> 1.30f; playPresionado -> 0.85f; else -> 1f }, rebote, label = "pesoSiguiente"
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(92.dp)
-                ) {
-                    BotonControl(
-                        R.drawable.ic_previous, "Anterior", primario = false, onClick = acciones.anterior,
-                        interaccion = toqueAnterior, modifier = Modifier.weight(pesoAnterior)
-                    )
-                    BotonControl(
-                        icono = if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play,
-                        descripcion = if (estado.reproduciendo) "Pausa" else "Reproducir",
-                        primario = true,
-                        pildora = estado.reproduciendo,
-                        onClick = acciones.alternar,
-                        interaccion = toquePlay,
-                        modifier = Modifier.weight(pesoPlay)
-                    )
-                    BotonControl(
-                        R.drawable.ic_next, "Siguiente", primario = false, onClick = acciones.siguiente,
-                        interaccion = toqueSiguiente, modifier = Modifier.weight(pesoSiguiente)
-                    )
+            // Fila inferior: letras · [mezclar | repetir] · salida de audio
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                BotonCuadro(R.drawable.ic_lyrics, "Letras", activo = verLetras) {
+                    verLetras = !verLetras
                 }
-
-                Spacer(Modifier.height(20.dp))
-                AnimatedVisibility(visible = AjustesAudio.volumenVisible) {
-                    Column {
-                        ControlVolumen()
-                        Spacer(Modifier.height(18.dp))
-                    }
-                }
-
-                // Fila inferior: letras · [mezclar | repetir] · salida de audio
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    BotonCuadro(R.drawable.ic_lyrics, "Letras", activo = verLetras) {
-                        verLetras = !verLetras
-                    }
-                    Spacer(Modifier.weight(1f))
-                    val colores = MaterialTheme.colorScheme
-                    PildoraDividida(
-                        izquierda = MitadPildora(
-                            R.drawable.ic_shuffle, "Reproducción mixta",
-                            activo = estado.aleatorio, onClick = acciones.alternarAleatorio
-                        ),
-                        derecha = MitadPildora(
-                            estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}",
-                            activo = estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
-                            onMantener = { eligiendoRepeticion = true },
-                            onClick = { pasarRepeticion(context, estado, acciones) }
-                        ),
-                        anchoMitad = 72.dp, alto = 60.dp, tamanoIcono = 26.dp,
-                        // Los mismos colores que los botones de letras y salida
-                        fondo = if (colores.onSurface.luminance() > 0.5f) colores.onSurface.copy(alpha = 0.10f)
-                        else colores.secondaryContainer.copy(alpha = 0.75f),
-                        tinta = colores.onSurface
-                    )
-                    Spacer(Modifier.weight(1f))
-                    BotonCuadro(R.drawable.ic_speaker, "Salida de audio", activo = false) {
-                        salidaAbierta = true
-                    }
+                Spacer(Modifier.weight(1f))
+                val colores = MaterialTheme.colorScheme
+                PildoraDividida(
+                    izquierda = MitadPildora(
+                        R.drawable.ic_shuffle, "Reproducción mixta",
+                        activo = estado.aleatorio, onClick = acciones.alternarAleatorio
+                    ),
+                    derecha = MitadPildora(
+                        estado.repeticion.icono, "Repetición: ${estado.repeticion.titulo}",
+                        activo = estado.repeticion != ModoRepeticion.HASTA_EL_FINAL,
+                        onMantener = { eligiendoRepeticion = true },
+                        onClick = { pasarRepeticion(context, estado, acciones) }
+                    ),
+                    anchoMitad = 72.dp, alto = 60.dp, tamanoIcono = 26.dp,
+                    // Los mismos colores que los botones de letras y salida
+                    fondo = if (colores.onSurface.luminance() > 0.5f) colores.onSurface.copy(alpha = 0.10f)
+                    else colores.secondaryContainer.copy(alpha = 0.75f),
+                    tinta = colores.onSurface
+                )
+                Spacer(Modifier.weight(1f))
+                BotonCuadro(R.drawable.ic_speaker, "Salida de audio", activo = false) {
+                    salidaAbierta = true
                 }
             }
         }
@@ -767,6 +716,64 @@ internal val FormaGalleta7: Shape by lazy {
             innerRounding = CornerRounding(0.5f)
         ).normalized()
     )
+}
+
+// Una pantalla que sube sobre la app y se cierra deslizándola hacia abajo: el reproductor y el de radio. El gesto vive en la
+// caja de afuera (no se mueve) y lo que baja es la de adentro. `fondoInferior` se extiende por DEBAJO del borde: es lo que
+// asoma si el resorte rebota al abrir.
+@Composable
+internal fun HojaDeslizable(fondoInferior: Color, onCerrar: () -> Unit, contenido: @Composable BoxScope.() -> Unit) {
+    val scope = rememberCoroutineScope()
+    val bajada = remember { Animatable(0f) }
+    val onCerrarActual by rememberUpdatedState(onCerrar)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(fondoInferior, topLeft = Offset(0f, size.height * 0.5f), size = Size(size.width, size.height))
+            }
+            .pointerInput(Unit) {
+                var total = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { total = 0f },
+                    onVerticalDrag = { cambio, dy ->
+                        total = (total + dy).coerceAtLeast(0f)
+                        cambio.consume()
+                        scope.launch { bajada.snapTo(total) }
+                    },
+                    onDragEnd = {
+                        scope.launch {
+                            if (total > 160.dp.toPx()) {
+                                onCerrarActual()
+                            } else {
+                                bajada.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { bajada.animateTo(0f) } }
+                )
+            }
+    ) {
+        // Estilo Apple Music: en cuanto empieza a bajar, las esquinas de arriba se
+        // redondean (0 → 32 dp en los primeros ~48 dp de arrastre) y se recorta TODO,
+        // portada incluida, para que no se vea un corte recto.
+        // `bajada` cambia en cada cuadro del gesto: se lee SOLO dentro de graphicsLayer
+        // (desplazamiento y forma), así el reproductor no se recompone mientras se arrastra.
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    // Al regresar tras bajar un poco, el rebote no sube la hoja por
+                    // encima de su lugar: abajo nunca queda un hueco
+                    // Pixeles enteros: a la mitad de uno, la orilla de arriba se mezcla con lo de atrás y se ve una línea
+                    translationY = kotlin.math.round(bajada.value.coerceAtLeast(0f))
+                    val radioEsquinas = radioEsquinasHoja(bajada.value, 48.dp.toPx())
+                    shape = RoundedCornerShape(topStart = radioEsquinas, topEnd = radioEsquinas)
+                    clip = true
+                },
+            content = contenido
+        )
+    }
 }
 
 // Radio de las esquinas de arriba al bajar el reproductor: 0 → 32 dp durante los primeros

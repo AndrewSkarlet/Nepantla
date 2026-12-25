@@ -4206,3 +4206,45 @@ fn una_emision_en_vivo_llega_por_un_tubo() {
     comparar(&reg.lock().unwrap()[0].consumido, &esperado, "la emisión");
     assert_eq!(s.estado(), EstadoPipeline::Completado);
 }
+
+/// Radio: lo que llega por el tubo pasa por el remuestreador y el ecualizador elegidos, igual que una canción
+#[cfg(unix)]
+#[test]
+fn una_emision_en_vivo_pasa_por_el_remuestreador_y_el_ecualizador() {
+    use std::io::Write;
+    let bytes = std::fs::read(crate::pruebas_formatos::ruta("flac10s.flac")).unwrap();
+    let sonar = |remuestreador: Remuestreador, perfil: Option<&str>, tubo: bool| {
+        let s = match perfil {
+            Some(p) => {
+                let f = crate::ecualizador::FuentePerfil::nueva();
+                f.fijar(crate::ecualizador::leer_perfil(p).unwrap());
+                Sesion::nueva_con_ecualizador(Backend::AAudio, remuestreador, f)
+            }
+            None => Sesion::nueva(Backend::AAudio, remuestreador),
+        };
+        let (primera, emisora) = if tubo {
+            let (lee, mut escribe) = std::io::pipe().unwrap();
+            let lee = std::fs::File::from(std::os::fd::OwnedFd::from(lee));
+            let b = bytes.clone();
+            (crate::sesion::fuente_de_archivo(&s, lee, "flac".into(), 1), Some(std::thread::spawn(move || drop(escribe.write_all(&b)))))
+        } else {
+            (fuente(1, bytes.clone(), "flac"), None)
+        };
+        let (reg, h) = arrancar(&s, primera, Some(48_000));
+        esperar_fin(&s, h);
+        if let Some(e) = emisora {
+            e.join().unwrap();
+        }
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        let r = reg.lock().unwrap();
+        r[0].consumido.clone()
+    };
+    let soxr = sonar(SOXR, None, true);
+    comparar(&soxr, &sonar(SOXR, None, false), "la emisión con SoXR");
+    let rubato = sonar(RUBATO_SINC, None, true);
+    comparar(&rubato, &sonar(RUBATO_SINC, None, false), "la emisión con Rubato");
+    assert_ne!(soxr, rubato, "el remuestreador elegido no cambia nada");
+    let con_eq = sonar(SOXR, Some(EQ_CORTE), true);
+    comparar(&con_eq, &sonar(SOXR, Some(EQ_CORTE), false), "la emisión con ecualizador");
+    assert_ne!(soxr, con_eq, "el ecualizador no cambia nada");
+}

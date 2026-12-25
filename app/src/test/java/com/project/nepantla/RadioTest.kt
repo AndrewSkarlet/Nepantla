@@ -52,6 +52,43 @@ class RadioTest {
     }
 
     @Test
+    fun enElMiniSeQuedaLoQueSePuedeSeguir() {
+        val a = e("a")
+        assertTrue(RadioAhora(EstadoRadio.EN_VIVO, estacion = a).enMini)
+        assertTrue(RadioAhora(EstadoRadio.CONECTANDO, estacion = a).enMini)
+        assertTrue(RadioAhora(EstadoRadio.SIN_CONEXION, estacion = a).enMini)
+        assertTrue(RadioAhora(estacion = a, enPausa = true).enMini)
+        // Quitada, o nunca puesta
+        assertFalse(RadioAhora(estacion = a).enMini)
+        assertFalse(RadioAhora().enMini)
+    }
+
+    @Test
+    fun losRenglonesDelMini() {
+        val a = e("a")
+        assertEquals("Una" to a.nombre, RadioAhora(EstadoRadio.EN_VIVO, "Una", estacion = a).textosMini(a))
+        assertEquals(a.nombre to EstadoRadio.EN_VIVO.texto, RadioAhora(EstadoRadio.EN_VIVO, estacion = a).textosMini(a))
+        assertEquals(a.nombre to EstadoRadio.DETENIDA.texto, RadioAhora(titulo = "Una", estacion = a, enPausa = true).textosMini(a))
+        assertEquals(a.nombre to "Revisa tu conexión.", RadioAhora(EstadoRadio.SIN_CONEXION, estacion = a, motivo = "Revisa tu conexión.").textosMini(a))
+        assertEquals(a.nombre to EstadoRadio.SIN_CONEXION.texto, RadioAhora(EstadoRadio.SIN_CONEXION, estacion = a).textosMini(a))
+    }
+
+    @Test
+    fun unAjusteAvisaUnaVezCuandoSeQuedaQuieto() {
+        val c = CambioAsentado(1)
+        assertFalse(c.revisar(1))
+        // Se está arrastrando
+        assertFalse(c.revisar(2))
+        assertFalse(c.revisar(3))
+        assertTrue(c.revisar(3))
+        assertFalse(c.revisar(3))
+        // Se cambió y se regresó: no hay nada que hacer
+        assertFalse(c.revisar(4))
+        assertFalse(c.revisar(3))
+        assertFalse(c.revisar(3))
+    }
+
+    @Test
     fun cadaPantallaVeSoloLoDeSuEstacion() {
         val ahora = RadioAhora(EstadoRadio.EN_VIVO, "Una", estacion = e("a"))
         // La misma aunque se le cambiara el nombre

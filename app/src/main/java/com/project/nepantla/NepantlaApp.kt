@@ -142,6 +142,9 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
     var altoBarra by remember { mutableIntStateOf(0) }
     var altoMini by remember { mutableIntStateOf(0) }
     var reproductorAbierto by rememberSaveable { mutableStateOf(false) }
+    // La radio ocupa el lugar de la música en el mini reproductor hasta que se quita
+    val radio by Radio.fuente.ahora.collectAsState()
+    val hayMini = estado.titulo != null || radio.enMini
     // «Establecer EQ para esta canción», desde cualquier menú
     var eqDeCancion by remember { mutableStateOf<Cancion?>(null) }
     // Desde la notificación: abre el reproductor principal (si hay algo sonando)
@@ -249,7 +252,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
         // reproductor y de la barra de pestañas (y dejan espacio al final para verse completas).
         val densidad = LocalDensity.current
         val espacioInferior = with(densidad) {
-            (altoBarra + if (estado.titulo != null) altoMini else 0).toDp()
+            (altoBarra + if (hayMini) altoMini else 0).toDp()
         } + 12.dp
         Box(
             Modifier
@@ -307,13 +310,15 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 exit = slideOutVertically { it } + fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                MiniReproductor(
+                val lugar = Modifier
+                    .padding(bottom = with(densidad) { altoBarra.toDp() })
+                    .onSizeChanged { altoMini = it.height }
+                if (radio.enMini) MiniReproductorRadio(radio, lugar, estadoDesenfoque) { EstadoUI.estacionAbierta = it }
+                else MiniReproductor(
                     estado = estado,
                     acciones = acciones,
                     estadoDesenfoque = estadoDesenfoque,
-                    modifier = Modifier
-                        .padding(bottom = with(densidad) { altoBarra.toDp() })
-                        .onSizeChanged { altoMini = it.height },
+                    modifier = lugar,
                     onAbrir = { reproductorAbierto = true }
                 )
             }
@@ -321,7 +326,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             // Mientras llega la música de otro teléfono, o se le maneja (ConectarTelefonos.kt)
             if (!ocultarBarras) Column(
                 Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
-                    .padding(bottom = with(densidad) { (altoBarra + if (estado.titulo != null) altoMini else 0).toDp() } + 6.dp),
+                    .padding(bottom = with(densidad) { (altoBarra + if (hayMini) altoMini else 0).toDp() } + 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 AvisoSincronizando(telefonos.sincronizacion)

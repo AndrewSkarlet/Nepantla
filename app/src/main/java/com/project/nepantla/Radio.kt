@@ -38,6 +38,14 @@ data class RadioAhora(
     // «Está sonando»: solo en vivo y con título; si no, no se muestra
     val sonando: String? get() = titulo?.trim()?.takeIf { it.isNotEmpty() && estado == EstadoRadio.EN_VIVO }
 
+    // Lo que se queda en el mini reproductor: la que suena, la detenida que se puede seguir y la que no se pudo. Quitarla es
+    // `detener`
+    val enMini: Boolean get() = estacion != null && (estado.activa || enPausa || estado == EstadoRadio.SIN_CONEXION)
+
+    // Los dos renglones del mini: lo que suena y la estación; sin título, la estación y cómo va
+    fun textosMini(e: Estacion): Pair<String, String> =
+        sonando?.let { it to e.nombre } ?: (e.nombre to (motivo?.takeIf { estado == EstadoRadio.SIN_CONEXION } ?: estado.texto))
+
     // Lo que toca ver en la pantalla de `e`: si suena otra, esa está detenida
     fun de(e: Estacion): RadioAhora = if (estacion?.id == e.id) this else RadioAhora()
 }
@@ -47,6 +55,11 @@ interface FuenteRadio {
     val disponible: Boolean
     val ahora: StateFlow<RadioAhora>
     fun escuchar(estacion: Estacion)
+
+    // Se calla y se queda en el mini reproductor y en la notificación, para seguir
+    fun pausar()
+
+    // Se calla y se quita
     fun detener()
 }
 
@@ -125,6 +138,18 @@ fun enlaceDeRadio(texto: String): String? {
     val completo = if ("://" in t) t else "https://$t"
     val url = runCatching { java.net.URL(completo) }.getOrNull() ?: return null
     return completo.takeIf { url.protocol in setOf("http", "https") && !url.host.isNullOrEmpty() && ('.' in url.host || ':' in url.host) }
+}
+
+// Avisa una sola vez de un ajuste que cambió, cuando se queda quieto: mientras se arrastra un control cambia a cada momento
+internal class CambioAsentado<T>(private var puesto: T) {
+    private var visto = puesto
+
+    fun revisar(ahora: T): Boolean {
+        val asentado = ahora != puesto && ahora == visto
+        visto = ahora
+        if (asentado) puesto = ahora
+        return asentado
+    }
 }
 
 // La de al lado; después de la última, la primera

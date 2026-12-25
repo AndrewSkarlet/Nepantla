@@ -13,10 +13,14 @@ agregaron el candado y ∞, en «A continuación».
 ## Radio, «Compartir letra» y ecualizador por dispositivo
 
 Decisión de Andrew, 25 de diciembre de 2026: lo que decía «Próximamente» no se esconde, se hace. En la radio, estaciones de muestra que se puedan borrar, y cada
-quien agrega sus enlaces. Las tres están conectadas (`CONTRATO_INTERFAZ.md`). **Ninguna se ha oído en un teléfono.**
+quien agrega sus enlaces. Las tres están conectadas (`CONTRATO_INTERFAZ.md`). La radio ya suena en el teléfono de Andrew (25 de
+diciembre); de «Compartir letra» y del ecualizador por dispositivo no ha dicho nada.
+
+- **Pedido de Andrew, 25 de diciembre de 2026:** la pantalla de la radio se queda como está, y se minimiza deslizándola como el reproductor principal. La radio va en
+  el mini reproductor, sin tiempos: un toque vuelve a su pantalla y deslizarla la quita. Usa el ecualizador y el remuestreador que él eligió. Hecho, sin probar en un teléfono.
 
 - **De la radio falta:** HLS (`.m3u8`), y mostrar el título cuando se oye y no cuando llega. Entre canciones de una estación en Ogg se vuelve a conectar, y
-  puede haber un corte. Los tres enlaces de muestra son los que publica SRG SSR, pero no se han podido probar desde la PC.
+  puede haber un corte.
 - **Se quitó el corazón** del reproductor de radio («Guardar en tus estaciones»): todas las que hay ya son suyas.
 - **«Otras TV y bocinas»** (DLNA y FCast) espera un plan.
 
