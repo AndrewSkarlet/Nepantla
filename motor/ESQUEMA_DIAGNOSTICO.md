@@ -176,3 +176,9 @@ entre los otros hilos con el mismo `Output devices`: suele ser el que dice `DEEP
   `cierre.frames_pendientes_al_final`. En el informe no cambian.
 - `tiempo_sesion_ms` se detiene cuando la sesión termina.
 - `decodificacion.factor_tiempo_real_ventana` es el de la última ventana de 1 s decodificada: en pausa o terminada no cambia, y no es de ahora.
+
+## Otras marcas (0.34.4)
+
+- `salida.mmap`: true si el flujo va por MMAP, casi directo al hardware; false si pasa por AudioFlinger; null si este Android no lo dice.
+- `ultimo_sondeo.modo_rendimiento` es ahora `BAJA_LATENCIA`, como lo que suena; `NINGUNO` si Android la rechazó.
+- `FRECUENCIA_VIEJA` (informe de reproducción): la salida que suena va a otra frecuencia que la del plan, y se vuelve a sondear.

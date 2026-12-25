@@ -1277,7 +1277,7 @@ Fase 1: solo se lee y se muestra. No cambia el plan de salida ni cómo suena.
   hardware según Android 14 o posterior, del flujo que suena. Es lo que Android entrega al HAL, no lo que recibe el DAC.
   Antes de Android 14, los tres son null: la interfaz dice «No disponible».
 - **`ultimo_sondeo`** (foto, también sin sesión, e informe): `{"frecuencia", "uso", "contenido", "modo_rendimiento",
-  "dispositivo_id", "hardware"}`. El sondeo va sin baja latencia y puede pasar por otro mezclador que el flujo que suena.
+  "dispositivo_id", "hardware"}`. Desde la 0.34.4 el sondeo pide baja latencia, como lo que suena; aun así puede pasar por otro mezclador.
 - **`formato`**: los códigos de siempre, más `ENTERO_24_O_8_24` (AAudio no los distingue) y `NO_RECONOCIDO_POR_AAUDIO`.
 - En la instantánea del panel son las secciones `hardware` y `hardware_sondeo`, aparte de `salida`.
 - **Cuándo cambia**: Android lo fija al abrir cada flujo. Al conectar o quitar un dispositivo se vuelve a sondear y se

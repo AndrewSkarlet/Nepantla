@@ -126,6 +126,10 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.34.4" to listOf(
+        "Mide la salida por la que de verdad suena, también si el teléfono manda Nepantla a otro dispositivo que el resto.",
+        "Si la salida cambia de frecuencia, se ajusta sola (Android 14 en adelante)."
+    ),
     "Motor 0.34.3" to listOf(
         "Los archivos dañados o cortados se avisan y la música sigue.",
         "Los MP3 pegados de distinto formato suenan todos, y en un Ogg con varias canciones se salta la que no se puede leer.",

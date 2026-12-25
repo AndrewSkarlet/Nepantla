@@ -388,6 +388,7 @@ pub fn abrir(
             formato_solicitado: Some(texto_formato(formato_pedido)),
             formato_aceptado: Some(texto_formato(formato)),
             hardware: af::hardware(flujo).info(),
+            mmap: af::usa_mmap(flujo),
             modo_compartido: Some(texto_compartido(modo)),
             modo_rendimiento: Some(texto_rendimiento(ffi::AAudioStream_getPerformanceMode(flujo))),
             frames_por_rafaga: Some(rafaga),
@@ -412,7 +413,14 @@ pub fn abrir(
 
 /// Abre un flujo sin pedir frecuencia: lo que Android elija es la del mezclador de la
 /// ruta actual. Lleva uso MEDIA / MÚSICA como cualquier otro flujo del motor. No arranca.
+///
+/// Se abre como lo que va a sonar: con baja latencia y, si Android la rechaza, sin ella. Sin baja latencia puede
+/// pasar por otro mezclador (el de `deep_buffer`), que en algunas marcas va a otra frecuencia
 pub fn sondear_mezclador() -> Option<super::Sondeo> {
+    [RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO].into_iter().find_map(sondear_con)
+}
+
+fn sondear_con(rendimiento_pedido: i32) -> Option<super::Sondeo> {
     unsafe {
         let mut constructor: *mut ffi::AAudioStreamBuilder = std::ptr::null_mut();
         if ffi::AAudio_createStreamBuilder(&mut constructor) != 0 || constructor.is_null() {
@@ -422,9 +430,7 @@ pub fn sondear_mezclador() -> Option<super::Sondeo> {
         ffi::AAudioStreamBuilder_setFormat(constructor, FORMATO_FLOTANTE);
         ffi::AAudioStreamBuilder_setChannelCount(constructor, 2);
         ffi::AAudioStreamBuilder_setSharingMode(constructor, COMPARTIDO_COMPARTIDO);
-        // Sin baja latencia: hay teléfonos en los que toda pista FAST queda como USAGE_GAME aunque
-        // se pida MEDIA (dumps del bloque 3: «Usg e»); sin FAST queda MEDIA. Solo se lee, no suena.
-        ffi::AAudioStreamBuilder_setPerformanceMode(constructor, RENDIMIENTO_NINGUNO);
+        ffi::AAudioStreamBuilder_setPerformanceMode(constructor, rendimiento_pedido);
         af::fijar_media_musica(constructor);
         let mut flujo: *mut ffi::AAudioStream = std::ptr::null_mut();
         let r = ffi::AAudioStreamBuilder_openStream(constructor, &mut flujo);

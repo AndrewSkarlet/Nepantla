@@ -60,6 +60,21 @@ class PerfilSalidaTest {
         assertEquals("ENTERO_16", deteccion(hardware("ENTERO_16", id = null)).formatoSondeo)
     }
 
+    // 0.34.4: el mezclador cambió de frecuencia después del sondeo
+    @Test
+    fun una_frecuencia_vieja_pide_otro_sondeo() {
+        val plan = DetectorSalida.planDe(deteccion(null, hz = 48_000))
+        assertEquals(48_000, hardware("ENTERO_16")!!.frecuenciaHz)
+        assertTrue(frecuenciaVieja(plan, 96_000))
+        assertTrue(frecuenciaVieja(plan, 44_100))
+        assertFalse("ya coincide", frecuenciaVieja(plan, 48_000))
+        assertFalse("Android 13 o anterior no lo dice", frecuenciaVieja(plan, null))
+        assertFalse("una llamada", frecuenciaVieja(plan, 16_000))
+        assertFalse("elegida a mano", frecuenciaVieja(plan.copy(frecuenciaFija = 44_100), 96_000))
+        assertFalse("la de cada pista", frecuenciaVieja(plan.copy(frecuenciaPista = true), 96_000))
+        assertFalse(frecuenciaVieja(null, 96_000))
+    }
+
     // ----- El perfil por salida -----
 
     private val sistema = "16 · BP2A.250605"
