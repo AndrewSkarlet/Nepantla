@@ -4,7 +4,9 @@ use std::f64::consts::TAU;
 use std::sync::Arc;
 
 /// El orden es el de los botones de la pantalla (ConsolaDj.kt)
-pub const NOMBRES: [&str; 8] = ["Bocina", "Sirena", "Láser", "Subida", "Caída", "Bombo", "Palmada", "Rasguño"];
+pub const NOMBRES: [&str; 12] = [
+    "Bocina", "Sirena", "Láser", "Subida", "Caída", "Bombo", "Palmada", "Rasguño", "Aplauso", "Caja", "Platillo", "Timbal",
+];
 const PICO: f64 = 0.6;
 
 struct Ruido(u64);
@@ -37,7 +39,7 @@ pub fn todos(fs: u32) -> Vec<Arc<Vec<f32>>> {
 }
 
 fn uno(cual: usize, fs: f64) -> Vec<f32> {
-    let largo = [1.3, 2.4, 0.45, 4.0, 2.5, 0.45, 0.35, 0.42][cual];
+    let largo = [1.3, 2.4, 0.45, 4.0, 2.5, 0.45, 0.35, 0.42, 0.26, 0.24, 0.09, 0.4][cual];
     let mut ruido = Ruido(0x4e45_5041_4e54_4c41);
     let mut f = [0.0f64; 4];
     let (mut m1, mut m2) = (Movil::default(), Movil::default());
@@ -77,6 +79,30 @@ fn uno(cual: usize, fs: f64) -> Vec<f32> {
                     + if t > 0.03 { 0.7 * (-(t - 0.03) * 18.0).exp() } else { 0.0 };
                 let r = ruido.siguiente();
                 m1.pasar(r, 1_300.0, 0.6, fs).1 * g
+            }
+            // Aplauso: seco y brillante, para repetirlo muy junto; la palmada es más ancha y tapa a la que sigue
+            8 => {
+                let g = [0.0, 0.007, 0.014].iter().map(|a| if t >= *a { (-(t - a) * 260.0).exp() } else { 0.0 }).sum::<f64>()
+                    + if t > 0.016 { 0.9 * (-(t - 0.016) * 30.0).exp() } else { 0.0 };
+                let r = ruido.siguiente();
+                (m1.pasar(r, 1_700.0, 0.45, fs).1 + 0.45 * m2.pasar(r, 3_400.0, 0.6, fs).1) * g
+            }
+            // Caja: el cuerpo y los alambres
+            9 => {
+                let r = ruido.siguiente();
+                let cuerpo = (TAU * fase(0, 185.0 + 120.0 * (-t * 60.0).exp())).sin() * (-t * 26.0).exp();
+                cuerpo * 0.8 + m1.pasar(r, 4_200.0, 0.9, fs).1 * (-t * 22.0).exp()
+            }
+            10 => {
+                let r = ruido.siguiente();
+                m1.pasar(r, 9_000.0, 0.5, fs).1 * (-t * 60.0).exp()
+            }
+            // Timbal: agudo y metálico, con el golpe del aro
+            11 => {
+                let hz = 330.0 + 60.0 * (-t * 45.0).exp();
+                let r = ruido.siguiente();
+                ((TAU * fase(0, hz)).sin() + 0.5 * (TAU * fase(1, hz * 1.59)).sin() + 0.25 * (TAU * fase(2, hz * 2.14)).sin()) * (-t * 13.0).exp()
+                    + r * 0.3 * (-t * 250.0).exp()
             }
             // Rasguño: la mano va y vuelve, y el timbre sube y baja con ella
             _ => {

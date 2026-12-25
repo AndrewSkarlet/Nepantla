@@ -118,6 +118,19 @@ pub extern "system" fn Java_com_project_nepantla_MotorConsola_nativeCargar(mut e
     })
 }
 
+/// Busca los golpes de lo que está puesto. `bpm`: el de «Analizar mi música»; NaN si no se sabe
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorConsola_nativeGolpes(mut env: EnvUnowned, _yo: JObject, plato: jint, bpm: jdouble) -> jstring {
+    let interno = error_json("PANICO", "Error interno del motor");
+    nativa_texto(&mut env, "consola.golpes", interno.clone(), |_| protegido("consola.golpes", interno, move || {
+        let Some(c) = actual() else { return cerrada() };
+        match c.golpes(plato.max(0) as usize, Some(bpm)) {
+            Ok(r) => json!({ "rejilla": r }).to_string(),
+            Err(e) => error_json(e.codigo, &e.mensaje),
+        }
+    }))
+}
+
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorConsola_nativeMandar(mut env: EnvUnowned, _yo: JObject, que: JString, plato: jint, valor: jdouble) -> jboolean {
     nativa(&mut env, "consola.mandar", || false as jboolean, |env| {
