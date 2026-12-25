@@ -80,7 +80,6 @@ val CREDITOS_MOTOR = listOf(
     Credito("ebur128", "MIT", "Sonoridad para ReplayGain"),
     Credito("Signalsmith Stretch", "MIT", "Velocidad y tono"),
     Credito("rusty-chromaprint", "MIT", "Huella de audio"),
-    Credito("stratum-dsp", "MIT / Apache 2.0", "BPM y tonalidad"),
     Credito("AAudio", "Apache 2.0", "Salida de audio"),
     Credito("jni, serde y otras piezas", "MIT / Apache 2.0")
 )

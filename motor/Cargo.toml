@@ -31,9 +31,9 @@ ape-decoder = "0.3"
 # Huella de audio compatible con AcoustID (Chromaprint en Rust puro, licencia MIT). Versión fija: la huella
 # guardada de una canción tiene que poder compararse con la de otra
 rusty-chromaprint = "=0.3.0"
-# BPM y tonalidad (Rust puro, licencia MIT OR Apache-2.0). Versión fija, y solo la conoce analisis/stratum.rs:
-# otra versión puede dar otros resultados, y al subirla hay que volver a analizar
-stratum-dsp = { version = "=2.2.0", default-features = false }
+# BPM y tonalidad: nuestra, sin dependencias. Fijada por hash, y solo la conoce analisis/cuiclatl.rs: otra versión puede
+# dar otros resultados, y al subirla hay que volver a analizar
+nepantla-cuiclatl = { git = "https://github.com/AndrewSkarlet/Nepantla-Cuiclatl", rev = "64a42622a474d42a5256959be85ee037a8d494a1" }
 
 [build-dependencies]
 cc = "1"
