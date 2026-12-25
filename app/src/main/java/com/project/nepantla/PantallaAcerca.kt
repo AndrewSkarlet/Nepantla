@@ -101,6 +101,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.34.1" to listOf("Menos trabajo mientras suena, sobre todo con una fila larga."),
     "Motor 0.34.0" to listOf(
         "El Vorbis en 5.1 de calidad baja y algunos MP3 ya no salen mal ni pierden trozos.",
         "Suenan los WAV de más de 4 GB (RF64) y los M4A de 88.2 y 96 kHz, y los FLAC de 32 bits ya no suenan a ruido.",
