@@ -102,6 +102,8 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.33.1" to listOf("Menos trabajo mientras suena, sobre todo con una fila larga."),
+    "Motor 0.33.0" to listOf("Suenan las ISO de SACD comprimidas con DST."),
     "Motor 0.32.0" to listOf(
         "Todo el sonido se procesa en 64 bits, y se convierte una sola vez al entregarlo.",
         "La fase y el filtro empinado de SoXR ahora sí se aplican: el estilo Cálido suena como debía.",
