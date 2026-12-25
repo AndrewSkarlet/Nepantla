@@ -1438,7 +1438,7 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `nepantla-cuiclatl` | 0.2.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
+| `nepantla-cuiclatl` | 0.3.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
