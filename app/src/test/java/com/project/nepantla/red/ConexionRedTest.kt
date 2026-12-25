@@ -1,5 +1,9 @@
 package com.project.nepantla.red
 
+import com.project.nepantla.SinBiblioteca
+import com.project.nepantla.Sincronizacion
+import com.project.nepantla.textoSinBiblioteca
+import com.project.nepantla.textoSincronizacion
 import com.project.nepantla.EstadoTelefonos
 import com.project.nepantla.Telefono
 import com.project.nepantla.codigoCompleto
@@ -38,6 +42,28 @@ class ConexionRedTest {
         assertTrue(estado(foto(DatosRed(compartir = true, controlable = true, emparejados = listOf(Emparejado(sala, "Sala", leDejo = con))), sala to FotoRed.Conectado("Sala", bib + con, emptySet()))).invitados.isEmpty())
         // «Solo compartir»
         assertNull(estado(foto(d.copy(soloCompartir = true), sala to FotoRed.Conectado("Sala", bib, bib))).biblioteca)
+    }
+
+    // El volumen funcionaba con la versión nueva solo en el que controla, pero la biblioteca la pide en los dos, y no se decía nada
+    @Test
+    fun si_al_controlar_no_llega_su_musica_se_dice_por_que() {
+        val d = DatosRed(emparejados = listOf(Emparejado(sala, "Sala", meDeja = con, quiero = con)))
+        fun falta(d: DatosRed, deja: Set<Permiso>, dicho: Boolean = true) = estado(foto(d, sala to FotoRed.Conectado("Sala", emptySet(), deja, dicho))).sinBiblioteca
+        assertEquals("una versión anterior solo deja controlar", SinBiblioteca.OTRA_VERSION, falta(d, con))
+        assertNull("la nueva", falta(d, bib + con))
+        assertEquals(SinBiblioteca.SOLO_COMPARTIR, falta(d.copy(soloCompartir = true), bib + con))
+        assertNull("recién conectado: aún no lo dice", falta(d, con, dicho = false))
+        assertNull("sin controlar a nadie", falta(DatosRed(), con))
+        assertTrue("Sala" in textoSinBiblioteca(SinBiblioteca.OTRA_VERSION, "Sala"))
+    }
+
+    @Test
+    fun la_sincronizacion_se_cuenta() {
+        fun t(p: Sincronizacion.Paso, avance: Float = 0f, n: Int = 0) = textoSincronizacion(Sincronizacion("Sala", p, avance, n))
+        assertEquals("Sincronizando la música de Sala", t(Sincronizacion.Paso.COPIANDO))
+        assertEquals("Sincronizando la música de Sala · 42\u00A0%", t(Sincronizacion.Paso.COPIANDO, 0.42f))
+        assertEquals("Música de Sala al día · 1200 pistas", t(Sincronizacion.Paso.AL_DIA, n = 1200))
+        assertTrue("otra vez" in t(Sincronizacion.Paso.REINTENTANDO))
     }
 
     @Test

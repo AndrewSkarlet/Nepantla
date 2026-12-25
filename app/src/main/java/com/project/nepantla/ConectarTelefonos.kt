@@ -17,6 +17,24 @@ data class Telefono(val id: String, val nombre: String)
 
 const val AYUDA_CONECTAR = "Los dos teléfonos deben estar en el mismo Wi-Fi."
 
+// La copia de la biblioteca de otro teléfono. `avance`: de 0 a 1. `canciones`: las que ya se tienen
+data class Sincronizacion(val telefono: String, val paso: Paso, val avance: Float = 0f, val canciones: Int = 0) {
+    enum class Paso { COPIANDO, AL_DIA, REINTENTANDO }
+}
+
+enum class SinBiblioteca { SOLO_COMPARTIR, OTRA_VERSION }
+
+fun textoSincronizacion(s: Sincronizacion): String = when (s.paso) {
+    Sincronizacion.Paso.COPIANDO -> "Sincronizando la música de ${s.telefono}" + if (s.avance > 0f) " · ${(s.avance * 100).toInt()}\u00A0%" else ""
+    Sincronizacion.Paso.AL_DIA -> "Música de ${s.telefono} al día · ${textoPistas(s.canciones)}"
+    Sincronizacion.Paso.REINTENTANDO -> "Se cortó la copia de la música de ${s.telefono}. Se intenta otra vez"
+}
+
+fun textoSinBiblioteca(m: SinBiblioteca, telefono: String): String = when (m) {
+    SinBiblioteca.SOLO_COMPARTIR -> "No ves la música de $telefono porque «Solo compartir» está encendido, en Biblioteca compartida."
+    SinBiblioteca.OTRA_VERSION -> "La música de $telefono no llega: instala allá la misma versión de Nepantla que aquí."
+}
+
 data class EstadoTelefonos(
     // false: la función aún no existe y todo avisa «Próximamente»
     val disponible: Boolean = false,
@@ -28,7 +46,8 @@ data class EstadoTelefonos(
     val invitados: List<Telefono> = emptyList(),   // quienes escuchan esta biblioteca
     val biblioteca: Telefono? = null,              // de quién se escucha
     val bibliotecaPorControl: Boolean = false,     // se ve solo porque se le controla: se va al dejar el control
-    val copiando: Float? = null,                   // de 0 a 1, mientras llega su biblioteca; null = al día
+    val sincronizacion: Sincronizacion? = null,    // cómo va la copia de su biblioteca; null = de nadie
+    val sinBiblioteca: SinBiblioteca? = null,      // se le controla, pero su música no llega, y por qué
     // Id de canción → teléfono del que viene. Las suyas se mezclan con las locales; si el teléfono se desconecta, la
     // conexión las saca de aquí Y de la biblioteca: nunca se quedan como disponibles
     val origenes: Map<Long, String> = emptyMap(),

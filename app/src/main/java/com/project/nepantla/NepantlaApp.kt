@@ -318,13 +318,14 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
                 )
             }
 
-            // Mientras se maneja otro teléfono (ConectarTelefonos.kt)
-            telefonos.controlando?.takeIf { !ocultarBarras }?.let { t ->
-                AvisoControlando(
-                    t.nombre,
-                    Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
-                        .padding(bottom = with(densidad) { (altoBarra + if (estado.titulo != null) altoMini else 0).toDp() } + 6.dp)
-                ) { Telefonos.conexion.dejarDeControlar() }
+            // Mientras llega la música de otro teléfono, o se le maneja (ConectarTelefonos.kt)
+            if (!ocultarBarras) Column(
+                Modifier.align(Alignment.BottomCenter).padding(horizontal = 12.dp)
+                    .padding(bottom = with(densidad) { (altoBarra + if (estado.titulo != null) altoMini else 0).toDp() } + 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                AvisoSincronizando(telefonos.sincronizacion)
+                telefonos.controlando?.let { t -> AvisoControlando(t.nombre) { Telefonos.conexion.dejarDeControlar() } }
             }
 
             // Barra de pestañas de vidrio: desenfoca en tiempo real lo que pasa por
