@@ -101,6 +101,9 @@ class Nodo(
     // Lo que ese teléfono dijo la última vez que deja hacer a este
     fun meDeja(id: String): Set<Permiso> = synchronized(this) { datos[id]?.meDeja }.orEmpty()
 
+    // ¿Puede mandar archivos a este? Lo decide este teléfono, y además el otro tiene que dejar ver su biblioteca
+    fun recibeDe(id: String): Boolean = synchronized(this) { datos[id]?.let { datos.recibeDe(it) && Permiso.BIBLIOTECA in it.meDeja } == true }
+
     fun hayConectados(): Boolean = synchronized(this) { conectados.isNotEmpty() }
     fun conectadoA(id: String): Boolean = synchronized(this) { id in conectados }
 

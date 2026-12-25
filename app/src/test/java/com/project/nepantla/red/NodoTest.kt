@@ -212,6 +212,39 @@ class NodoTest {
     }
 
     @Test
+    fun recibir_archivos_lo_decide_este_telefono() {
+        // El control recibe del que suena, y al revés no, aunque el otro diga que comparte
+        val (sala, cocina) = pareja(Permiso.CONTROL)
+        esperar("el control sí recibe") { cocina.nodo.recibeDe(sala.id) }
+        assertFalse(sala.nodo.recibeDe(cocina.id))
+        val g = cocina.guardado
+        cocina.close()
+        esperar("se fue") { sala.foto.conectados.isEmpty() }
+        val otra = telefono("Cocina", cocina.identidad, g.copy(compartir = true, emparejados = g.emparejados.map { it.copy(leDejo = setOf(Permiso.BIBLIOTECA)) }))
+        esperar("dice que comparte", 15_000) { Permiso.BIBLIOTECA in sala.nodo.meDeja(otra.id) }
+        assertFalse(sala.nodo.recibeDe(otra.id))
+        esperar("vuelve a controlar") { otra.nodo.recibeDe(sala.id) }
+        otra.nodo.dejar(Permiso.CONTROL)
+        assertFalse("ya no lo controla", otra.nodo.recibeDe(sala.id))
+        // Los que se comparten la música, los dos; cada uno lo puede dejar por su lado
+        val dejarlo = listOf<(TelefonoDePrueba, String) -> Unit>(
+            { t, id -> t.nodo.quitar(id, Permiso.BIBLIOTECA) }, { t, _ -> t.nodo.dejar(Permiso.BIBLIOTECA) }, { t, _ -> t.nodo.soloCompartir(true) }, { t, _ -> t.nodo.compartir(false) }
+        )
+        for (dejar in dejarlo) {
+            val (a, b) = pareja()
+            esperar("los dos reciben") { a.nodo.recibeDe(b.id) && b.nodo.recibeDe(a.id) }
+            dejar(a, b.id)
+            assertFalse(a.nodo.recibeDe(b.id))
+            assertFalse("lo que ya bajaba se cancela", a.guardado.aceptoDe(a.guardado[b.id]!!))
+        }
+        // Apagar la conexión no olvida nada: lo que esperaba sigue al volver
+        val (a, b) = pareja()
+        esperar("se conectan") { a.nodo.recibeDe(b.id) }
+        a.nodo.encender(false)
+        assertTrue(!a.nodo.recibeDe(b.id) && a.guardado.aceptoDe(a.guardado[b.id]!!))
+    }
+
+    @Test
     fun olvidar_lo_quita_de_los_dos() {
         val (a, b) = pareja()
         val codigo = a.codigo(Permiso.BIBLIOTECA)

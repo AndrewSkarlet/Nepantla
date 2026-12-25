@@ -210,7 +210,8 @@ El permiso `biblioteca` se mira en cada pedido y en cada trama: al quitarlo, se 
 Siempre baja quien recibe, por conexiones de datos (sección 8). Todo pide el permiso `biblioteca`.
 
 1. Quien envía: `envio.toma`, `{"envio":texto al azar de 8 a 40,"titulo":…,"canciones":[id…],"album":true|false}`. Respuesta `{}`: quedó en la fila.
-   `SIN_PERMISO` si quien envía no le comparte su biblioteca. Quien solo quiere traerse algo empieza en el paso 2.
+   Que se acepte lo decide **quien recibe**, con lo que eligió su dueño: controla a quien envía, o los dos se comparten la biblioteca. Si no, o con «Solo
+   compartir» encendido, `SIN_PERMISO`. Si deja de cumplirse a la mitad, lo cancela. Quien solo quiere traerse algo empieza en el paso 2.
 2. Quien recibe: `envio.lista`, `{"canciones":[id…],"album":…}`. Respuesta: `{"artista","album","archivos":[{"id","tamano","version","nombre","carpeta"}…]}`.
    `id` es el de una canción que se comparte, o una clave (`x` y 16 letras) para lo que la acompaña, que vale 6 horas y solo para ese aparato.
    `carpeta`: la del disco, si el álbum tiene varias. Con `album`, van además todas las imágenes y los `.cue` de su carpeta.
