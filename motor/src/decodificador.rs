@@ -418,7 +418,8 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     let primero = primero.or(paquete_visto);
     // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
     let duracion_frames = elegida.num_frames.map(|n| n.saturating_sub(empieza_en)).filter(|n| *n > 0);
-    let biblioteca = biblioteca_de(codec.as_deref());
+    let flac32 = codec.as_deref() == Some("flac") && crate::codecs::bits_de_flac(p.extra_data.as_deref()) == Some(32);
+    let biblioteca = if flac32 { crate::codecs::BIBLIOTECA.into() } else { biblioteca_de(codec.as_deref()) };
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { nombre_contenedor(formato.format_info().short_name) } else { extension.to_uppercase() }),
         codec,
@@ -506,7 +507,7 @@ pub fn formatos_soportados() -> serde_json::Value {
         .map(|(e, d)| serde_json::json!({"extension": e, "descripcion": d})).collect())
 }
 
-/// Códecs de Symphonia, más Opus con libopus (bloque 5a), y AC-3 y DTS con Nepantla Codecs
+/// Códecs de Symphonia, más Opus con libopus (bloque 5a), y AC-3, DTS y el FLAC de 32 bits con Nepantla Codecs
 pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
     static REGISTRO: std::sync::OnceLock<symphonia::core::codecs::registry::CodecRegistry> = std::sync::OnceLock::new();
     REGISTRO.get_or_init(|| {
@@ -514,6 +515,7 @@ pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
         symphonia::default::register_enabled_codecs(&mut r);
         r.register_audio_decoder::<symphonia_adapter_libopus::OpusDecoder>();
         r.register_audio_decoder::<crate::codecs::Paquetes>();
+        r.register_audio_decoder::<crate::codecs::Flac32>();
         r
     })
 }

@@ -2162,6 +2162,26 @@ fn m4a_de_96_khz() {
     }
 }
 
+/// Con los canales juntos, la diferencia de dos de 32 bits pide 33: sonaba ruido a todo volumen
+#[test]
+fn flac_de_32_bits_con_los_canales_juntos() {
+    for nombre in ["mid_side_32.flac", "left_side_32.flac", "right_side_32.flac"] {
+        let mut a = decodificador::abrir_para_analizar(lector(bytes_de(nombre)), "flac").unwrap();
+        assert!(a.info.decodificador.starts_with("Nepantla Codecs"), "{}", a.info.decodificador);
+        assert_eq!((a.info.bits, a.info.canales), (Some(32), Some(2)));
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!((c.frames(), c.danados, a.suma_coincide()), (4_410, 0, Some(true)), "{nombre}");
+        // Un bloque dañado: no pasa por bueno
+        let mut malo = bytes_de(nombre);
+        let en = malo.len() / 2;
+        malo[en] ^= 0x10;
+        let mut a = decodificador::abrir_para_analizar(lector(malo), "flac").unwrap();
+        correr(&mut a, SIN_BUSQUEDA);
+        assert_ne!(a.suma_coincide(), Some(true));
+    }
+    assert!(abrir("flac24.flac").info.decodificador.starts_with("Symphonia"));
+}
+
 /// Un WAV como RF64: los tamaños del archivo y del audio van aparte, en 64 bits
 fn rf64(wav: &[u8]) -> Vec<u8> {
     let datos = wav.windows(4).position(|w| w == b"data").unwrap();
