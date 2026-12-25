@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.project.nepantla.Cancion
 import com.project.nepantla.ConexionTelefonos
 import com.project.nepantla.EstadoTelefonos
+import com.project.nepantla.SinBiblioteca
 import com.project.nepantla.Telefono
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,7 +38,7 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     private val entorno = EntornoAndroid(app)
     private var nodo: Nodo? = null
     private val temporales = TemporalesRed(app) { l -> _estado.update { it.copy(temporales = l) } }
-    internal val biblioteca = BibliotecaRemota(app, temporales, ::avisar) { origenes, copiando, disponibles -> _estado.update { it.copy(origenes = origenes, copiando = copiando, disponibles = disponibles) } }
+    internal val biblioteca = BibliotecaRemota(app, temporales, ::avisar) { origenes, sincronizacion, disponibles -> _estado.update { it.copy(origenes = origenes, sincronizacion = sincronizacion, disponibles = disponibles) } }
     private val control = ControlRemoto(app, biblioteca, temporales, ::avisar) { l -> _estado.update { it.copy(prestadas = l) } }
     internal val envios = EnviosRed(app, biblioteca, temporales, ::avisar) { l -> _estado.update { it.copy(envios = l) }; principal.post { ServicioRed.actualizar() } }
     @Volatile private var foto = FotoRed()
@@ -256,6 +257,9 @@ internal fun estadoDe(f: FotoRed, antes: EstadoTelefonos): EstadoTelefonos {
         invitados = con { e, c -> f.datos.compartir && Permiso.BIBLIOTECA in e.leDejo && Permiso.BIBLIOTECA in f.datos.dejoA(e) && Permiso.BIBLIOTECA in c.quiere },
         bibliotecaPorControl = uso(Permiso.BIBLIOTECA)?.let { t -> f.datos[t.id]?.quiero?.contains(Permiso.BIBLIOTECA) == false } == true,
         biblioteca = uso(Permiso.BIBLIOTECA), controlando = uso(Permiso.CONTROL),
+        // Hasta que el otro no dice qué deja, no se sabe
+        sinBiblioteca = uso(Permiso.CONTROL)?.takeIf { uso(Permiso.BIBLIOTECA) == null && f.conectados[it.id]?.dicho == true }
+            ?.let { if (f.datos.soloCompartir) SinBiblioteca.SOLO_COMPARTIR else SinBiblioteca.OTRA_VERSION },
         encendida = f.datos.encendida, emparejados = f.datos.emparejados.map { Telefono(it.id, it.nombre) }, conectados = f.conectados.keys.toSet(),
         puedoEscuchar = f.datos.emparejados.filter { Permiso.BIBLIOTECA in it.meDeja }.mapTo(HashSet()) { it.id },
         puedoControlar = f.datos.emparejados.filter { Permiso.CONTROL in it.meDeja }.mapTo(HashSet()) { it.id },
