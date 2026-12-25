@@ -683,7 +683,7 @@ const RETARDO_AAC_MINIMO: u32 = 1024;
 const RETARDO_AAC_MAX: u32 = 8192;
 
 /// «Pre-skip» de la cabecera de Opus: lo que hay que quitar del principio, a 48 kHz
-fn retardo_de_opus(cabecera: &[u8]) -> Option<u64> {
+pub(crate) fn retardo_de_opus(cabecera: &[u8]) -> Option<u64> {
     let b = cabecera.get(10..12).filter(|_| cabecera.starts_with(b"OpusHead"))?;
     Some(u16::from_le_bytes([b[0], b[1]]) as u64)
 }
@@ -1308,6 +1308,13 @@ impl FormatReader for SinLector {
     }
 }
 
+/// Los parámetros de la canción que sigue en un Ogg con varias (ver `contenedores`). None: no es eso, o es de otra pista (con otra
+/// frecuencia u otros canales): ahí se acaba
+fn parametros_nuevos(formato: &dyn FormatReader, pista: u32) -> Option<symphonia::core::codecs::audio::AudioCodecParameters> {
+    let pista = formato.tracks().iter().find(|t| t.id == pista && formato.format_info().short_name == "ogg")?;
+    pista.codec_params.as_ref()?.audio().cloned()
+}
+
 /// A dónde se vuelve si una búsqueda falla: a lo que se oía, o donde va el decodificador si no se sabe
 fn donde_se_oia(oida: &Option<Arc<AtomicU64>>, en_decodificador: u64) -> u64 {
     oida.as_ref().map_or(en_decodificador, |o| o.load(Relaxed).min(en_decodificador))
@@ -1661,6 +1668,21 @@ pub(crate) fn decodificar_entero(
                 };
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
+            // Sigue otra canción del mismo Ogg: sus cabeceras son otras, así que el decodificador también
+            Err(ErrorSym::ResetRequired) if parametros_nuevos(&**formato, abierto.pista).is_some() => {
+                let Some(p) = &parametros_nuevos(&**formato, abierto.pista) else { continue };
+                match codecs().make_audio_decoder(&sin_retardo_opus(p), &AudioDecoderOptions::default()) {
+                    Ok(d) => *decodificador = d,
+                    Err(e) => return FinDecodificacion::ErrorFatal(e.to_string()),
+                }
+                if p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS {
+                    abierto.ganancia_cabecera = p.extra_data.as_deref().map_or(1.0, ganancia_opus);
+                }
+                // Lo que agregó el codificador al principio de esta va antes de donde acabó la otra: se quita
+                pedido = Some(abierto.posicion as i64);
+                aviso(codigo::DECODIFICADOR_REINICIADO, Nivel::Info, "Sigue otra canción del mismo archivo Ogg".into());
+                continue;
+            }
             Err(ErrorSym::ResetRequired) => {
                 decodificador.reset();
                 metricas.recuperaciones.fetch_add(1, Relaxed);

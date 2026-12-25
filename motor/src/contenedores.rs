@@ -57,7 +57,12 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
             Ok(Box::new(lector))
         }
         [0x1a, 0x45, 0xdf, 0xa3, ..] => Ok(Box::new(Mka::abrir(flujo, extension)?)),
-        [b'O', b'g', b'g', b'S', ..] => con_symphonia(ogg_hasta_su_ultima_pagina(flujo)?, extension),
+        [b'O', b'g', b'g', b'S', ..] => {
+            let mut flujo = ogg_hasta_su_ultima_pagina(flujo)?;
+            let partes = ogg::parts(&mut flujo).map_err(error)?;
+            flujo.seek(SeekFrom::Start(0))?;
+            if partes.len() > 1 { OggEncadenado::abrir(flujo, &partes, extension) } else { con_symphonia(flujo, extension) }
+        }
         [_, _, _, _, b'f', b't', b'y', b'p', ..] | [_, _, _, _, b'm', b'o', b'o', b'v', ..] => {
             // Si no se entiende, lo dirá Symphonia
             let pistas = mp4::tracks(&mut flujo).unwrap_or_default();
@@ -426,7 +431,214 @@ fn ogg_hasta_su_ultima_pagina(mut flujo: Flujo) -> Result<Flujo> {
     })
 }
 
-// ---------- AIFF y CAF cortados ----------
+// ---------- Ogg con varias canciones ----------
+
+/// Un Ogg puede traer varias canciones, una detrás de otra (lo que se graba de una radio, o archivos pegados). Symphonia se
+/// queda en la primera: la pista cambia de número y las marcas vuelven a 0. Aquí salen como una sola pista seguida. Al pasar
+/// de una a otra pide reiniciar el decodificador (`ResetRequired`), y en `tracks` están los parámetros de la que sigue
+struct OggEncadenado {
+    archivo: Compartido,
+    extension: String,
+    partes: Vec<Parte>,
+    actual: usize,
+    formato: Box<dyn FormatReader + 'static>,
+    pista: [Track; 1],
+    /// Se pasó a otra y falta decirlo
+    cambio: bool,
+    info: MediaInfo,
+    etiquetas: MetadataLog,
+    capitulos: Option<ChapterGroup>,
+}
+
+struct Parte {
+    desde: u64,
+    hasta: u64,
+    pista: Track,
+    /// Lo que se suma a sus marcas para que sigan a las de la anterior, y dónde acaba con ellas
+    inicio: i64,
+    fin: i64,
+}
+
+/// Más que esto no es una colección de canciones
+const PARTES_MAX: usize = 1_000;
+
+impl OggEncadenado {
+    fn abrir(flujo: Flujo, desde: &[u64], extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+        let archivo = Compartido::nuevo(flujo)?;
+        let hasta = desde[1..].iter().copied().chain([archivo.largo]);
+        let mut partes: Vec<Parte> = Vec::new();
+        let mut primero = None;
+        for (desde, hasta) in desde.iter().copied().zip(hasta).take(PARTES_MAX) {
+            let abierto = con_symphonia(archivo.trozo(desde, hasta), extension);
+            // Si la primera no abre, no hay nada que hacer. Si es otra, hasta ahí se llega
+            let formato = match abierto {
+                Err(e) if partes.is_empty() => return Err(e),
+                Err(_) => break,
+                Ok(f) => f,
+            };
+            let Some(pista) = formato.default_track(symphonia::core::formats::TrackType::Audio).cloned() else { break };
+            let Some(frames) = pista.num_frames.filter(|_| partes.first().is_none_or(|p| se_pueden_seguir(&p.pista, &pista))) else { break };
+            // La primera conserva sus marcas. En las demás, lo primero que suena va donde acabó la anterior
+            let empieza = pista.start_ts.get();
+            let inicio = partes.last().map_or(0, |p| p.fin - empieza - retardo_opus(&pista));
+            partes.push(Parte { desde, hasta, inicio, fin: inicio + empieza + frames as i64, pista });
+            primero = primero.or(Some(formato));
+        }
+        let (Some(mut formato), true) = (primero, partes.len() > 1) else { return con_symphonia(archivo.trozo(0, archivo.largo), extension) };
+        let etiquetas = etiquetas_leidas(&mut *formato);
+        let capitulos = formato.chapters().cloned();
+        let mut pista = partes[0].pista.clone();
+        pista.num_frames = partes.last().map(|p| (p.fin - pista.start_ts.get()) as u64);
+        pista.duration = pista.num_frames.map(Duration::new);
+        pista.padding = None;
+        Ok(Box::new(Self { archivo, extension: extension.into(), partes, actual: 0, formato, pista: [pista], cambio: false, info: MediaInfo::default(), etiquetas, capitulos }))
+    }
+
+    fn ir_a(&mut self, parte: usize) -> Result<()> {
+        let p = &self.partes[parte];
+        self.formato = con_symphonia(self.archivo.trozo(p.desde, p.hasta), &self.extension)?;
+        self.pista[0].codec_params = p.pista.codec_params.clone();
+        (self.actual, self.cambio) = (parte, true);
+        Ok(())
+    }
+}
+
+/// Mismo códec, frecuencia y canales. Con otros, la sesión tendría que cambiar a media pista
+fn se_pueden_seguir(a: &Track, b: &Track) -> bool {
+    let datos = |t: &Track| t.codec_params.as_ref()?.audio().map(|p| (p.codec, p.sample_rate, p.channels.as_ref().map(|c| c.count())));
+    datos(a).is_some() && datos(a) == datos(b)
+}
+
+/// Lo que hay que quitar del principio de un Opus
+fn retardo_opus(pista: &Track) -> i64 {
+    let datos = pista.codec_params.as_ref().and_then(|p| p.audio()?.extra_data.as_deref());
+    datos.and_then(crate::decodificador::retardo_de_opus).unwrap_or(0) as i64
+}
+
+impl FormatReader for OggEncadenado {
+    fn format_info(&self) -> &FormatInfo {
+        self.formato.format_info()
+    }
+
+    fn media_info(&self) -> &MediaInfo {
+        &self.info
+    }
+
+    fn metadata(&mut self) -> Metadata<'_> {
+        self.etiquetas.metadata()
+    }
+
+    fn chapters(&self) -> Option<&ChapterGroup> {
+        self.capitulos.as_ref()
+    }
+
+    fn tracks(&self) -> &[Track] {
+        &self.pista
+    }
+
+    fn next_packet(&mut self) -> Result<Option<Packet>> {
+        loop {
+            if std::mem::take(&mut self.cambio) {
+                return Err(ErrorSym::ResetRequired);
+            }
+            let parte = &self.partes[self.actual];
+            let quedan = self.actual + 1 < self.partes.len();
+            match self.formato.next_packet() {
+                Ok(Some(mut p)) if p.track_id == parte.pista.id => {
+                    p.track_id = self.pista[0].id;
+                    p.pts = Timestamp::new(p.pts.get().saturating_add(parte.inicio));
+                    return Ok(Some(p));
+                }
+                Ok(Some(_)) => {}
+                Ok(None) if quedan => self.ir_a(self.actual + 1)?,
+                // Una de en medio que no está entera
+                Err(ErrorSym::IoError(e)) if quedan && e.kind() == ErrorKind::UnexpectedEof => self.ir_a(self.actual + 1)?,
+                otro => return otro,
+            }
+        }
+    }
+
+    fn seek(&mut self, modo: SeekMode, a: SeekTo) -> Result<SeekedTo> {
+        let (track_id, required_ts) = marca_pedida(a, &self.pista)?;
+        // El final justo es de la última
+        let pedido = required_ts.get();
+        let parte = self.partes.iter().position(|p| pedido < p.fin).or((pedido == self.partes[self.partes.len() - 1].fin).then_some(self.partes.len() - 1));
+        let parte = parte.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
+        if parte != self.actual {
+            self.ir_a(parte)?;
+        }
+        let p = &self.partes[parte];
+        let destino = SeekTo::Timestamp { ts: Timestamp::new(pedido - p.inicio), track_id: p.pista.id };
+        let real = self.formato.seek(modo, destino)?.actual_ts.get() + p.inicio;
+        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real) })
+    }
+
+    fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
+    where
+        Self: 's,
+    {
+        self.archivo.trozo(0, self.archivo.largo)
+    }
+}
+
+/// Un archivo del que se leen varios trozos, cada uno como si fuera un archivo entero
+#[derive(Clone)]
+struct Compartido {
+    flujo: std::sync::Arc<std::sync::Mutex<Flujo>>,
+    largo: u64,
+}
+
+impl Compartido {
+    fn nuevo(mut flujo: Flujo) -> std::io::Result<Self> {
+        let largo = flujo.seek(SeekFrom::End(0))?;
+        Ok(Self { flujo: std::sync::Arc::new(std::sync::Mutex::new(flujo)), largo })
+    }
+
+    fn trozo(&self, desde: u64, hasta: u64) -> Flujo {
+        MediaSourceStream::new(Box::new(Trozo { archivo: self.clone(), desde, hasta, en: desde }), Default::default())
+    }
+}
+
+struct Trozo {
+    archivo: Compartido,
+    desde: u64,
+    hasta: u64,
+    /// Dónde va, contando desde el principio del archivo
+    en: u64,
+}
+
+impl Read for Trozo {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        let cabe = b.len().min(self.hasta.saturating_sub(self.en) as usize);
+        if cabe == 0 {
+            return Ok(0);
+        }
+        let mut flujo = self.archivo.flujo.lock().unwrap_or_else(|e| e.into_inner());
+        flujo.seek(SeekFrom::Start(self.en))?;
+        let n = flujo.read(&mut b[..cabe])?;
+        self.en += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Trozo {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        let en = match pos {
+            SeekFrom::Start(p) => self.desde.checked_add(p),
+            SeekFrom::Current(d) => self.en.checked_add_signed(d),
+            SeekFrom::End(d) => self.hasta.checked_add_signed(d),
+        };
+        self.en = en.filter(|en| *en >= self.desde).ok_or(ErrorKind::InvalidInput)?;
+        Ok(self.en - self.desde)
+    }
+}
+
+impl MediaSource for Trozo {
+    fn is_seekable(&self) -> bool { true }
+    fn byte_len(&self) -> Option<u64> { Some(self.hasta - self.desde) }
+}
+
+// ---------- AIFF y CAF cortados, y RF64 ----------
 
 /// Symphonia no abre un AIFF o un CAF al que le falta el final: al abrir se salta el audio, para ver qué hay detrás.
 /// Este lee las muestras que hay. También las de un RF64 (el WAV de más de 4 GB), que Symphonia no conoce

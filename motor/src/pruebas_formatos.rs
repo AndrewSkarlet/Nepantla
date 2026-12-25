@@ -2198,6 +2198,49 @@ fn wav_en_rf64() {
     assert_eq!((m.titulo.as_deref(), m.codec.as_deref()), (Some("Título RF64"), Some("pcm_s16le")));
 }
 
+/// Donde empieza cada canción de un Ogg con varias
+fn canciones(bytes: &[u8]) -> Vec<Vec<u8>> {
+    let mut inicios: Vec<usize> = (0..bytes.len() - 6).filter(|i| bytes[*i..].starts_with(b"OggS\0\x02")).collect();
+    inicios.push(bytes.len());
+    inicios.windows(2).map(|w| bytes[w[0]..w[1]].to_vec()).collect()
+}
+
+#[test]
+fn ogg_con_varias_canciones_suena_entero() {
+    for (nombre, frecuencia) in [("tres_canciones.ogg", 44_100), ("tres_canciones.opus", 48_000)] {
+        let ext = nombre.rsplit('.').next().unwrap();
+        let bytes = bytes_de(nombre);
+        let partes = canciones(&bytes);
+        assert_eq!(partes.len(), 3);
+        let sueltas: Vec<f64> = partes.iter().flat_map(|p| correr(&mut abrir_bytes(p.clone(), ext), SIN_BUSQUEDA).salida).collect();
+        assert_eq!(sueltas.len(), frecuencia * 9 / 2);
+        let mut a = abrir(nombre);
+        // La de Opus cuenta lo que agrega el codificador al principio
+        let agregado = if ext == "opus" { 312 } else { 0 };
+        assert_eq!(a.info.duracion_frames, Some(sueltas.len() as u64 + agregado), "{nombre}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert!(c.salida == sueltas && c.fin == decodificador::FinDecodificacion::FinNormal, "{nombre}");
+        // Dentro de cada una, justo donde cambian, y en lo que se decodifica antes de lo pedido
+        for ms in [0, 500, 990, 1_000, 1_010, 1_100, 2_000, 2_990, 3_000, 3_150, 4_400] {
+            let b = correr(&mut abrir(nombre), ms);
+            let desde = ms as usize * frecuencia / 1_000;
+            assert_eq!((b.ms, b.frames()), (Some(ms), sueltas.len() - desde), "{nombre}: {ms}");
+            // Con pérdida, lo primero tras buscar no es idéntico
+            let peor = b.salida.iter().zip(&sueltas[desde..]).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+            assert!(peor < 0.01, "{nombre}: {ms} ({peor})");
+        }
+        // Cortado en la última
+        let c = correr(&mut abrir_bytes(bytes[..bytes.len() - partes[2].len() / 2].to_vec(), ext), SIN_BUSQUEDA);
+        assert!(matches!(c.fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }) && c.frames() >= 3 * frecuencia, "{nombre}: {:?}", c.fin);
+    }
+    // Con otra frecuencia o de otro códec, hasta ahí
+    let (vorbis, opus) = (canciones(&bytes_de("tres_canciones.ogg")), canciones(&bytes_de("tres_canciones.opus")));
+    let c = correr(&mut abrir_bytes([&vorbis[0][..], &vorbis[1], &opus[2]].concat(), "ogg"), SIN_BUSQUEDA);
+    assert_eq!((c.frames(), c.fin), (3 * 44_100, decodificador::FinDecodificacion::FinNormal));
+    let c = correr(&mut abrir_bytes([&vorbis[0][..], &opus[1]].concat(), "ogg"), SIN_BUSQUEDA);
+    assert_eq!((c.frames(), c.fin), (44_100, decodificador::FinDecodificacion::FinNormal));
+}
+
 #[test]
 fn mp3_pegados_suenan_todos() {
     let uno = std::fs::read(ruta("../tono-lame.mp3")).unwrap();
