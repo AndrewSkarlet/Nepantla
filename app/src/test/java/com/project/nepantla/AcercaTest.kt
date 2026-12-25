@@ -1,7 +1,6 @@
 package com.project.nepantla
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -12,8 +11,13 @@ class AcercaTest {
     fun laVersionDeSymphoniaEsLaDelMotor() {
         val cargo = File("../motor/Cargo.toml").readText()
         assertTrue(Regex("""symphonia = \{ version = "${Regex.escape(VERSION_SYMPHONIA)}"""").containsMatchIn(cargo))
-        // Sin parches: es la publicada
-        assertFalse("[patch.crates-io]" in cargo)
+        // El repositorio oficial en ese commit, o la publicada sin nada más. Nunca un fork
+        val fijados = cargo.substringAfter("[patch.crates-io]", "").substringBefore("\n[").lines().filter { it.startsWith("symphonia") }
+        val esperados = COMMIT_SYMPHONIA?.let { commit ->
+            listOf("symphonia", "symphonia-core").map { Regex("$it = \\{ git = \"https://github.com/pdeljanov/Symphonia\", rev = \"$commit[0-9a-f]{33}\" \\}") }
+        }.orEmpty()
+        assertEquals(esperados.size, fijados.size)
+        assertTrue(esperados.zip(fijados).all { (forma, linea) -> forma.matches(linea) })
     }
 
     @Test

@@ -73,7 +73,7 @@ Un FLAC de 16/44.1 a 48 kHz y 16 bits, con Nepantla Red encendida. **Una sola me
 | Entregar a Android | 37 s | 97 s |
 
 - **Hilo principal**: en cada sondeo se le rehacía a Media3 la fila entera, aunque nada cambiara. No es de la 0.32.0: depende de cuántas canciones tenga la fila, que en estas dos
-  medidas no se anotó. Desde la 0.33.1 solo se le avisa si algo cambió (`LoDicho.kt`).
+  medidas no se anotó. Desde la 0.34.1 solo se le avisa si algo cambió (`LoDicho.kt`).
 - **Decodificar y convertir**: sin explicar. En la PC, la 0.32.0 gasta un 20 % menos que la 0.31.0 con el mismo archivo.
 - **Entregar a Android**: ahí se convierten ahora los 64 bits y se hace el dither. **Se queda igual** (Andrew, 25 dic 2026): abaratarlo casi no se notaría en la batería.
 

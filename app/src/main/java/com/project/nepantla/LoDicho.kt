@@ -2,7 +2,7 @@ package com.project.nepantla
 
 import kotlin.math.abs
 
-// ---------- Lo último que se le dijo a Media3 (0.33.1) ----------
+// ---------- Lo último que se le dijo a Media3 (0.34.1) ----------
 //
 // Avisarle rehace la fila entera, y se hacía en cada sondeo (una vez por segundo, o cuatro) aunque nada cambiara: con miles de
 // canciones, el hilo principal trabajaba toda la música para nada. La posición no hace falta repetirla: avanza sola.

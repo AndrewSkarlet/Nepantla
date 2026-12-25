@@ -169,7 +169,7 @@ pub fn leer_extra<R: Read + Seek + ?Sized>(f: &mut R, extension: &str) -> Etique
     } else if leida && (&firma[..4] == b"MAC " || &firma[..4] == b"wvpk" || &firma[..4] == b"MPCK" || &firma[..3] == b"MP+") {
         // Por su firma: con un URI de MediaStore puede no haber extensión (revisión del motor)
         leer_apev2(f).map(|p| de_pares(&p, "APEv2 (Monkey's Audio / WavPack)"))
-    } else if leida && &firma[..4] == b"RIFF" && &firma[8..12] == b"WAVE" {
+    } else if leida && crate::metadatos::es_wav(&firma) {
         leer_wav_id3(f).map(|p| de_pares(&p, "WAV id3 (TXXX)"))
     } else {
         match ext.as_str() {
