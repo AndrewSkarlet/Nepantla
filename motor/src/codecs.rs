@@ -4,14 +4,15 @@
 //! Un archivo entero va como los demás lectores propios (`FuentePropia`). Lo que llega en paquetes de un Matroska o
 //! un MP4 lo sigue leyendo Symphonia, que encuentra aquí su decodificador.
 
-use nepantla_codecs::{ac3, adpcm, amr, dts, musepack, speex, Channels as Canales, Error};
+use nepantla_codecs::{ac3, adpcm, amr, dts, flac, musepack, speex, Channels as Canales, Error};
 use symphonia::core::audio::{AsGenericAudioBufferRef, Audio, AudioBuffer, AudioMut, AudioSpec, Channels, GenericAudioBufferRef, Position};
-use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_DCA, CODEC_ID_EAC3};
+use symphonia::core::codecs::audio::well_known::{CODEC_ID_AC3, CODEC_ID_DCA, CODEC_ID_EAC3, CODEC_ID_FLAC};
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoder, AudioDecoderOptions, FinalizeResult};
 use symphonia::core::codecs::registry::{RegisterableAudioDecoder, SupportedAudioCodec};
+use symphonia::core::checksum::Md5;
 use symphonia::core::codecs::CodecInfo;
 use symphonia::core::errors::{Error as ErrorSym, Result as ResultSym};
-use symphonia::core::io::MediaSource;
+use symphonia::core::io::{MediaSource, Monitor};
 use symphonia::core::packet::PacketRef;
 
 use crate::contratos::{ErrorMotor, BL, BR, SL, SR};
@@ -397,5 +398,83 @@ impl RegisterableAudioDecoder for Paquetes {
         }
         &[const { uno(CODEC_ID_AC3, "ac3", "AC-3 (Dolby Digital)") }, const { uno(CODEC_ID_EAC3, "eac3", "E-AC-3 (Dolby Digital Plus)") },
             const { uno(CODEC_ID_DCA, "dts", "DTS") }]
+    }
+}
+
+// ---------- FLAC de 32 bits ----------
+
+/// FLAC: los de 32 bits, con Nepantla Codecs; los demás, y encontrar los paquetes de todos, Symphonia. Con los canales juntos, la
+/// diferencia de dos de 32 bits pide 33, y Symphonia la lee en 32: sonaba ruido a todo volumen
+pub struct Flac32 {
+    parametros: AudioCodecParameters,
+    lector: flac::Decoder,
+    bufer: AudioBuffer<i32>,
+    /// Si se pidió comprobar el archivo: la suma de lo que va, y dónde se ordenan los bytes
+    suma: Option<Md5>,
+    bytes: Vec<u8>,
+}
+
+/// Los bits que dice el propio FLAC
+pub fn bits_de_flac(datos: Option<&[u8]>) -> Option<u32> {
+    flac::StreamInfo::parse(datos?).ok().map(|i| i.bits)
+}
+
+impl AudioDecoder for Flac32 {
+    fn codec_info(&self) -> &CodecInfo {
+        &Self::supported_codecs()[0].info
+    }
+
+    fn codec_params(&self) -> &AudioCodecParameters {
+        &self.parametros
+    }
+
+    fn reset(&mut self) {}
+
+    fn decode_ref(&mut self, paquete: &PacketRef<'_>) -> ResultSym<GenericAudioBufferRef<'_>> {
+        self.bufer.clear();
+        let canales = self.lector.decode(paquete.data).map_err(|e| ErrorSym::DecodeError(match e {
+            Error::Checksum => "flac: check sum",
+            Error::Truncated => "flac: truncated frame",
+            Error::Invalid(e) | Error::Unsupported(e) => e,
+            _ => "flac: frame",
+        }))?;
+        let frames = canales[0].len();
+        if let Some(suma) = &mut self.suma {
+            self.bytes.clear();
+            self.bytes.extend((0..frames).flat_map(|i| canales.iter().flat_map(move |c| c[i].to_le_bytes())));
+            suma.process_buf_bytes(&self.bytes);
+        }
+        self.bufer.render_uninit(Some(frames));
+        for (i, muestras) in canales.iter().enumerate() {
+            if let Some(plano) = self.bufer.plane_mut(i) {
+                plano.copy_from_slice(muestras);
+            }
+        }
+        self.bufer.trim(paquete.trim_start.get() as usize, paquete.trim_end.get() as usize);
+        Ok(self.bufer.as_generic_audio_buffer_ref())
+    }
+
+    fn finalize(&mut self) -> FinalizeResult {
+        let esperada = self.lector.info().md5;
+        FinalizeResult { verify_ok: self.suma.as_ref().zip(esperada).map(|(suma, esperada)| suma.md5() == esperada) }
+    }
+
+    fn last_decoded(&self) -> GenericAudioBufferRef<'_> {
+        self.bufer.as_generic_audio_buffer_ref()
+    }
+}
+
+impl RegisterableAudioDecoder for Flac32 {
+    fn try_registry_new(p: &AudioCodecParameters, opciones: &AudioDecoderOptions) -> ResultSym<Box<dyn AudioDecoder>> {
+        let lector = p.extra_data.as_deref().and_then(|d| flac::Decoder::new(d).ok()).filter(|l| l.info().bits == 32);
+        let Some(lector) = lector else { return symphonia::default::codecs::FlacDecoder::try_registry_new(p, opciones) };
+        let i = *lector.info();
+        let canales = p.channels.clone().filter(|c| c.count() == i.channels as usize).unwrap_or(Channels::Discrete(i.channels as u16));
+        let bufer = AudioBuffer::new(AudioSpec::new(i.sample_rate, canales), i.longest_frame as usize);
+        Ok(Box::new(Flac32 { parametros: p.clone(), lector, bufer, suma: opciones.verify.then(Md5::default), bytes: Vec::new() }))
+    }
+
+    fn supported_codecs() -> &'static [SupportedAudioCodec] {
+        &[SupportedAudioCodec { id: CODEC_ID_FLAC, info: CodecInfo { short_name: "flac", long_name: "Free Lossless Audio Codec", profiles: &[] } }]
     }
 }

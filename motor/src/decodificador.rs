@@ -414,11 +414,15 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
     } else {
         None
     };
-    let empieza_en = primero.as_ref().map_or(0, |p| p.pts.get().max(0) as u64);
+    // Un Ogg grabado de la radio, igual: empieza a media canción, con la marca que llevaba. Un Opus normal empieza en su retardo
+    let en_ogg = (formato.format_info().short_name == "ogg").then(|| (elegida.start_ts.get().max(0) as u64)
+        .saturating_sub(p.extra_data.as_deref().and_then(retardo_de_opus).unwrap_or(0)));
+    let empieza_en = primero.as_ref().map(|p| p.pts.get().max(0) as u64).or(en_ogg).unwrap_or(0);
     let primero = primero.or(paquete_visto);
     // Un M4A fragmentado (descargas por partes) la lleva en 0: es que no la dice
     let duracion_frames = elegida.num_frames.map(|n| n.saturating_sub(empieza_en)).filter(|n| *n > 0);
-    let biblioteca = biblioteca_de(codec.as_deref());
+    let flac32 = codec.as_deref() == Some("flac") && crate::codecs::bits_de_flac(p.extra_data.as_deref()) == Some(32);
+    let biblioteca = if flac32 { crate::codecs::BIBLIOTECA.into() } else { biblioteca_de(codec.as_deref()) };
     let info = InfoOrigen {
         contenedor: Some(if extension.is_empty() { nombre_contenedor(formato.format_info().short_name) } else { extension.to_uppercase() }),
         codec,
@@ -467,7 +471,7 @@ fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd
         _ => (elegida.delay, elegida.padding),
     };
     let origen = match contenedor {
-        "ogg" => retardo_opus.unwrap_or(empieza_en),
+        "ogg" => empieza_en + retardo_opus.unwrap_or(0),
         _ => recorte_mp4.map_or(empieza_en, |r| r.0 as u64),
     };
     let largo = recorte_mp4.zip(duracion_frames).map(|((d, r), n)| n - d as u64 - r.unwrap_or(0) as u64);
@@ -506,7 +510,7 @@ pub fn formatos_soportados() -> serde_json::Value {
         .map(|(e, d)| serde_json::json!({"extension": e, "descripcion": d})).collect())
 }
 
-/// Códecs de Symphonia, más Opus con libopus (bloque 5a), y AC-3 y DTS con Nepantla Codecs
+/// Códecs de Symphonia, más Opus con libopus (bloque 5a), y AC-3, DTS y el FLAC de 32 bits con Nepantla Codecs
 pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
     static REGISTRO: std::sync::OnceLock<symphonia::core::codecs::registry::CodecRegistry> = std::sync::OnceLock::new();
     REGISTRO.get_or_init(|| {
@@ -514,6 +518,7 @@ pub fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
         symphonia::default::register_enabled_codecs(&mut r);
         r.register_audio_decoder::<symphonia_adapter_libopus::OpusDecoder>();
         r.register_audio_decoder::<crate::codecs::Paquetes>();
+        r.register_audio_decoder::<crate::codecs::Flac32>();
         r
     })
 }
@@ -683,7 +688,7 @@ const RETARDO_AAC_MINIMO: u32 = 1024;
 const RETARDO_AAC_MAX: u32 = 8192;
 
 /// «Pre-skip» de la cabecera de Opus: lo que hay que quitar del principio, a 48 kHz
-fn retardo_de_opus(cabecera: &[u8]) -> Option<u64> {
+pub(crate) fn retardo_de_opus(cabecera: &[u8]) -> Option<u64> {
     let b = cabecera.get(10..12).filter(|_| cabecera.starts_with(b"OpusHead"))?;
     Some(u16::from_le_bytes([b[0], b[1]]) as u64)
 }
@@ -741,8 +746,8 @@ pub fn nombre_codec_sin_decodificador(id: symphonia::core::codecs::audio::AudioC
     }
 }
 
-/// Versión de Symphonia con la que se compiló el motor (una prueba la compara con Cargo.lock)
-pub const VERSION_SYMPHONIA: &str = "0.6.1";
+/// Versión de Symphonia con la que se compiló el motor, y el commit si no es la publicada (una prueba la compara con Cargo.lock)
+pub const VERSION_SYMPHONIA: &str = "0.6.1 (a0fded4)";
 
 /// Los códecs PCM declaran su formato en el nombre (pcm_s16le, pcm_f32be…)
 pub fn formato_por_nombre_pcm(nombre: &str) -> Option<symphonia::core::audio::sample::SampleFormat> {
@@ -1308,6 +1313,12 @@ impl FormatReader for SinLector {
     }
 }
 
+/// Los parámetros de la canción que sigue en un Ogg con varias (ver `contenedores`). None: no es eso, o es de otra pista: ahí se acaba
+fn parametros_nuevos(formato: &dyn FormatReader, pista: u32) -> Option<symphonia::core::codecs::audio::AudioCodecParameters> {
+    let pista = formato.tracks().iter().find(|t| t.id == pista && formato.format_info().short_name == "ogg")?;
+    pista.codec_params.as_ref()?.audio().cloned()
+}
+
 /// A dónde se vuelve si una búsqueda falla: a lo que se oía, o donde va el decodificador si no se sabe
 fn donde_se_oia(oida: &Option<Arc<AtomicU64>>, en_decodificador: u64) -> u64 {
     oida.as_ref().map_or(en_decodificador, |o| o.load(Relaxed).min(en_decodificador))
@@ -1448,8 +1459,8 @@ fn contar_no_finitas(n: u64, no_finitas: &mut u64, metricas: &Metricas, aviso: &
     *no_finitas += n;
 }
 
-/// La decodificación en el hilo que llama (la usa el hilo de adelanto)
-fn decodificar_en_linea(
+/// La decodificación en el hilo que llama: la usan el hilo de adelanto y `convertida`. Si se para, sigue donde iba
+pub(crate) fn decodificar_en_linea(
     abierto: &mut Abierto,
     metricas: &Metricas,
     parar: &AtomicBool,
@@ -1661,6 +1672,21 @@ pub(crate) fn decodificar_entero(
                 };
             }
             Err(ErrorSym::IoError(e)) => return FinDecodificacion::ErrorLectura(e.to_string()),
+            // Sigue otra canción del mismo Ogg: sus cabeceras son otras, así que el decodificador también
+            Err(ErrorSym::ResetRequired) if parametros_nuevos(&**formato, abierto.pista).is_some() => {
+                let Some(p) = &parametros_nuevos(&**formato, abierto.pista) else { continue };
+                match codecs().make_audio_decoder(&sin_retardo_opus(p), &AudioDecoderOptions::default()) {
+                    Ok(d) => *decodificador = d,
+                    Err(e) => return FinDecodificacion::ErrorFatal(e.to_string()),
+                }
+                abierto.ganancia_cabecera = p.extra_data.as_deref().map_or(1.0, ganancia_opus);
+                let convertida = p.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_PCM_F64LE;
+                // Lo que agregó el codificador al principio de esta va antes de donde acabó la otra: se quita
+                pedido = Some(abierto.posicion as i64);
+                aviso(codigo::DECODIFICADOR_REINICIADO, Nivel::Info,
+                    format!("Sigue otra canción del mismo archivo Ogg{}", if convertida { ", convertida al formato de la primera" } else { "" }));
+                continue;
+            }
             Err(ErrorSym::ResetRequired) => {
                 decodificador.reset();
                 metricas.recuperaciones.fetch_add(1, Relaxed);
@@ -2082,7 +2108,10 @@ mod pruebas {
     fn version_symphonia_coincide_con_cargo_lock() {
         let lock = include_str!("../Cargo.lock");
         let i = lock.find("name = \"symphonia\"\n").expect("symphonia en Cargo.lock");
-        let linea = lock[i..].lines().nth(1).unwrap();
-        assert_eq!(linea, format!("version = \"{VERSION_SYMPHONIA}\""));
+        let mut lineas = lock[i..].lines().skip(1);
+        let (version, commit) = VERSION_SYMPHONIA.strip_suffix(')').unwrap().split_once(" (").unwrap();
+        assert_eq!(lineas.next().unwrap(), format!("version = \"{version}\""));
+        let origen = lineas.next().unwrap();
+        assert!(origen.starts_with(&format!("source = \"git+https://github.com/pdeljanov/Symphonia?rev={commit}")), "{origen}");
     }
 }

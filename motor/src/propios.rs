@@ -130,7 +130,7 @@ pub fn detectar(fuente: &mut dyn MediaSource) -> Option<Tipo> {
         return Some(Tipo::Sacd);
     }
     let _ = fuente.seek(SeekFrom::Start(inicio));
-    let es_wav = (c.starts_with(b"RIFF") || c.starts_with(b"RF64")) && c.get(8..12) == Some(b"WAVE");
+    let es_wav = crate::metadatos::es_wav(c);
     if es_wav || !c.is_empty() && c.iter().all(|x| *x == 0) {
         let tipo = if es_wav && crate::codecs::es_adpcm(fuente) { Some(Tipo::Adpcm) } else { crate::codecs::hay_dts(fuente).then_some(Tipo::Dts) };
         let _ = fuente.seek(SeekFrom::Start(inicio));

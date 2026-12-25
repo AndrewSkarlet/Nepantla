@@ -1,6 +1,7 @@
 # Parches de Nepantla sobre Symphonia
 
-**Desde la 0.29.0 ya no se usa ninguno.** El motor se compila con la Symphonia 0.6.1 publicada, y lo que arreglaba cada parche lo hace
+**Desde la 0.29.0 ya no se usa ninguno.** Desde la 0.34.0 el motor se compila con el **repositorio oficial** de Symphonia en un commit de su rama
+principal ([abajo](#symphonia-sin-publicar-0340)): no es el fork y no lleva cambios nuestros. Lo que arreglaba cada parche lo hace
 código propio de [Nepantla Codecs](https://github.com/AndrewSkarlet/Nepantla-Codecs), que el motor usa desde un solo sitio
 (`motor/src/contenedores.rs`):
 
@@ -14,7 +15,34 @@ código propio de [Nepantla Codecs](https://github.com/AndrewSkarlet/Nepantla-Co
 | 9 y 10. AIFF y CAF cortados | `pcm`: solo si están cortados. Enteros, Symphonia |
 | 11. FLAC en Ogg cortado | `ogg::last_page`: el lector termina en la última página entera. El resto sigue en Symphonia |
 
-Todas las pruebas de los parches siguen y pasan con la Symphonia publicada. Lo de abajo queda como historia: qué fallaba y cómo se arregló
+## Symphonia sin publicar (0.34.0)
+
+La 0.6.1 es la última publicada y falla en cosas que ellos ya corrigieron. `motor/Cargo.toml` fija en `[patch.crates-io]` el repositorio
+[`pdeljanov/Symphonia`](https://github.com/pdeljanov/Symphonia) en `a0fded45fa47152393f544ce1a65fa56c9b3a46a` (5 de diciembre de 2026), para `symphonia` y
+`symphonia-core`. **Se quita cuando publiquen la versión siguiente**: se borran esas líneas y se cambian `VERSION_SYMPHONIA` (motor y Acerca de) y `COMMIT_SYMPHONIA`.
+
+| Commit | Qué arregla | Medido aquí |
+|---|---|---|
+| `0eac4c5` (#604) | Vorbis: los canales juntos se separaban en el orden que no es | 5.1 de calidad 1: 5 de 6 canales daban de -2 a 3 dB contra FFmpeg; ahora, los 6, más de 137 dB |
+| `675ceb0` (#557) | MP3: se perdían las tramas con bloques distintos en cada canal | Salen todas, a 128 dB de mpg123. FFmpeg se aparta a 69 dB en el canal cambiado: la secuencia de bloques no es válida |
+| `aac1b10` (#571), `512451e` (#613) | MP3 con bloques mezclados | Sin medir |
+| `c587865` (#577) | AAC: precisión del ruido que se inventa el decodificador | Sin medir |
+| `5f879df` (#597) | FLAC de más de 655 kHz | Sin medir |
+| `a0fded4` (#548) | Ogg: ciclo sin fin al buscar con varios flujos | Sin medir |
+
+Lo que sigue fallando también en ese commit, y lo resuelve el motor (0.34.0):
+
+| Qué | Cómo se resuelve |
+|---|---|
+| FLAC de 32 bits con los canales juntos: ruido a todo volumen. La diferencia de dos canales pide 33 bits | `codecs::Flac32`: esos paquetes, con Nepantla Codecs. Los demás FLAC y todos los contenedores siguen en Symphonia |
+| M4A de 88.2 y 96 kHz: daba 0 Hz y no abría. El campo del MP4 tiene 16 bits | `corregir_frecuencia_aac`: manda la configuración del AAC. Con HE-AAC no se toca |
+| MP3 pegados: solo el primero | `Mp3Contado`: si tras lo que dice la Xing siguen más tramas, se cuentan todas |
+| Ogg con varias canciones: solo la primera | `OggEncadenado`: una sola pista seguida, con un decodificador nuevo en cada una. Las de otro formato, con `Convertida` |
+| WAV en RF64: no abre | `PcmPropio`, con las etiquetas leídas como las de un WAV normal |
+
+Pruebas: `vorbis_5_1_con_canales_juntos` y `mp3_con_bloques_distintos_en_cada_canal`, que fallan con la 0.6.1.
+
+Todas las pruebas de los parches siguen y pasan con esta Symphonia. Lo de abajo queda como historia: qué fallaba y cómo se arregló
 en el fork. Un resumen para Symphonia, sin enviar, está en [Observaciones-Symphonia.md](Observaciones-Symphonia.md).
 
 ---
@@ -337,6 +365,6 @@ Al subir de versión, revisar si todavía hacen falta:
 
 ## Al actualizar Symphonia
 
-1. Correr `cargo update -p symphonia` con la versión nueva, y la suite completa del motor.
+1. Quitar `[patch.crates-io]`, correr `cargo update -p symphonia` con la versión nueva, y la suite completa del motor.
 2. Repasar la tabla de rodeos.
 3. Si la versión nueva ya arregla algo de lo que hace Nepantla Codecs, se puede dejar de hacer ahí: la prueba de cada parche lo dice.
