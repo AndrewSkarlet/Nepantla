@@ -1,23 +1,25 @@
-# Estado de los códecs (motor 0.31.0)
+# Estado de los códecs (motor 0.33.0)
 
-Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md). Quien termine algo, actualiza este documento.
+Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md). Quien termine algo, actualiza este documento.
 
 ## Dónde estamos
 
-- Los formatos nuevos están hechos, menos DST y WMA. Cada uno, en [Hecho](#hecho).
+- Los formatos nuevos están hechos, menos WMA. Cada uno, en [Hecho](#hecho).
 - **Probados en un teléfono** (24 dic, Motorola Edge 60 Fusion, Android 17): [resultados](#en-un-teléfono-24-dic-2026). Andrew los oyó y dice que **todo suena bien**.
 - **Esta rama ya trae `main`** (0.30.0 y Nepantla Red) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
   en un teléfono**: lo que se oyó fue la rama antes de juntarla.
-- DST espera la norma: mientras, el disco SACD de Andrew no suena.
+- **DST, hecho** (0.33.0, rama `motor/0.33.0`): suenan las ISO de SACD comprimidas. En la app, **sin probar todavía en un teléfono**.
 
 ## Ramas y commits
 
 | Repositorio | Rama | Qué es |
 |---|---|---|
 | Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`190e6b5`). Conserva el nombre, aunque la versión es la 0.31.0 |
-| Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` está abierto |
+| Nepantla | `motor/0.33.0` | DST en las ISO de SACD. Sale de `main` (`2d162b9`) |
+| Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST. Sin PR todavía |
+| Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` ya está unido |
 
-**Commit fijado de Nepantla-Codecs:** `b161ba8a081cf2ab1f806dfa36d0ec9339aac663`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
+**Commit fijado de Nepantla-Codecs:** `928d1af4bc49296e51210a8af15ff7498db693b4`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
 `cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
 perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
 
@@ -31,13 +33,14 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 | 23 dic 2026 | Lo que se parchaba en Symphonia se reescribe en Nepantla Codecs, pieza por pieza. Lo demás se queda en Symphonia |
 | 23 dic 2026 | WMA queda pendiente: no hay norma pública, y no es viable sin FFmpeg |
 | 23 dic 2026 | ISO de SACD: primero como una sola canción, con su lista de pistas lista; luego, con pistas virtuales |
-| 23 dic 2026 | **La norma de DST no se compra por ahora.** Se buscan [otras formas](#dst-otras-formas) |
+| 23 dic 2026 | **La norma de DST no se compra por ahora.** Se buscan otras formas ([cómo se hizo](#dst-cómo-se-hizo)) |
 | 23 dic 2026 | Andrew consigue una ISO de SACD para deducir su estructura ([qué archivos](#archivos-que-hacen-falta)) |
 | 24 dic 2026 | El lector de la ISO se hace ya, aunque el disco de Andrew no suene hasta tener DST |
 | 24 dic 2026 | De la norma de DST, solo una copia legítima (propia o de biblioteca). Mientras, DST espera |
 | 24 dic 2026 | **DTS:** su tabla se midió con FFmpeg como programa aparte, y va en Nepantla Codecs con el programa que la mide |
 | 24 dic 2026 | No se porta nada de `dcadec` ni de las tablas de FFmpeg: son LGPL |
 | 24 dic 2026 | PR de esta rama a `main`, y otro de Nepantla-Codecs al suyo. El número 0.31.0 se escogió al juntarla: la 0.30.0 ya estaba usada |
+| 25 dic 2026 | Andrew leyó la norma de DST en una biblioteca y pasó sus apuntes. DST va en Nepantla Codecs, y se conecta aquí en `motor/0.33.0` |
 | Sin decidir | La licencia de este repositorio |
 
 ## Hecho
@@ -52,7 +55,8 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 | HE-AAC v1 y v2 | `m4a`, `mp4`, `aac` | Android (`AMediaCodec`) | `e2be0e8` |
 | WavPack con DSD | `wv` | libwavpack | `a6884e5` |
 | DTS y DTS-HD Master Audio | `dts`, `dtshd`, y dentro de MKA y de un WAV de CD | Nepantla Codecs | `3a5d021` |
-| ISO de SACD, sin DST | `iso` | Nepantla Codecs la lee, y la convierte lo mismo que a un DFF | `2355a1f` |
+| ISO de SACD, sin comprimir | `iso` | Nepantla Codecs la lee, y se convierte lo mismo que un DFF | `2355a1f` |
+| ISO de SACD con DST | `iso` | Nepantla Codecs la lee y la descomprime | 0.33.0 |
 
 - **Symphonia sin fork** (`91ba669`): es la 0.6.1 publicada. Los 13 parches los reemplaza Nepantla Codecs; cuál a cuál, en
   [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md).
@@ -88,7 +92,8 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 4. **AMR dentro de 3GP o MP4:** dice «El archivo no tiene pista de audio».
 5. **HE-AAC en MP4 con los canales descritos aparte** (`program config element`): no abre, por un límite de Symphonia.
 6. **MKA hechos con ffmpeg:** no salen el título, el álbum ni la carátula, y el artista aparece como artista del álbum. Es de antes de esta rama.
-7. **DST** (en SACD y en `.dff`) y **WMA.** El disco de Andrew trae DST: la app muestra su título y su duración, y avisa al abrirlo.
+7. **DST en un `.dff`:** avisa y no suena. En una ISO de SACD ya suena.
+8. **WMA.**
 
 **Para la interfaz:** la etiqueta de calidad trata como sin pérdida a AC-3, DTS, Musepack y los demás formatos nuevos (`CalidadAudio.kt`).
 
@@ -112,7 +117,7 @@ falla ni se corta. Cómo suena lo dijo Andrew, en la app: **bien**, también con
 | Speex | 280 | Sin probar: solo decodificado |
 | DFF DSD128 | 25 | Sin probar: solo decodificado |
 | AMR-WB dentro de un 3GP | No abre: «El archivo no tiene pista de audio» | |
-| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso. En la app sale en la biblioteca; el aviso no se vio en pantalla | No suena: es DST |
+| ISO de SACD con DST (4,3 GB) | Título, artista, año y duración, y el aviso. En la app sale en la biblioteca; el aviso no se vio en pantalla | No sonaba: es DST. **Falta probarlo con la 0.33.0** |
 
 Salieron dos fallos, ya arreglados. El diagnóstico decía «Symphonia» con todos los formatos. Y en un DTS-HD 7.1 con altavoces «anchos» (y en un E-AC-3 con «anchos» o «directos»), esos dos canales se perdían en la mezcla a estéreo.
 
@@ -130,10 +135,10 @@ Se abren con el motor y se comparan con FFmpeg, muestra por muestra. **No dice c
 | AC-3 5.1 en Matroska, cortado | 1 | Suena hasta el corte y avisa. No abría por una ID3 delante: arreglado. Los agudos solo se diferencian en su ruido aleatorio |
 | WavPack 5.1 a 96 kHz | 1 | El archivo llegó dañado (93 % ceros): avisa y no se cuelga. Su parte buena, idéntica |
 | DFF DSD128 | 1 | Abre, dura lo que debe, y 30 saltos bien. No trae DST |
-| ISO de SACD | 2 | La de Andrew (DST): título, artista, año, 12 pistas y 62:39, y el aviso. La de FFmpeg: suena igual, muestra por muestra, que un DFF con sus datos |
+| ISO de SACD | 2 | La de Andrew (DST): título, artista, año, 12 pistas y 62:39. Sus primeros 110 s (8289 tramas), idénticos a FFmpeg en las 77 982 912 muestras, también por el motor entero, con sus saltos (25 dic). La de FFmpeg: suena igual, muestra por muestra, que un DFF con sus datos |
 | DTS y DTS-HD (de la colección de FFmpeg) | 22 | Todas sus tramas suenan. El núcleo, a unos 135 dB bajo el máximo. Los saltos, bien. En MKA, igual que sueltos |
 
-Faltan archivos propios de HE-AAC, AMR, Speex, Musepack 8, E-AC-3 y DST, y DTS de un disco propio.
+Faltan archivos propios de HE-AAC, AMR, Speex, Musepack 8, E-AC-3, y DTS de un disco propio.
 
 ### ISO de SACD: lo que se sabe
 
@@ -151,21 +156,17 @@ tamaños de bloque). Ningún algoritmo, y no hay que abrir más.
 - **Audio:** cada bloque dice cuántos trozos trae, su tamaño y si es DST. Una trama es 1/75 s, y lleva su tiempo.
 - **Sin comprimir** van tres tramas exactas en cada 14 bloques, y en cada bloque hay además un trozo que no es audio.
 - **Sin ver todavía:** un disco comercial sin comprimir, y títulos en japonés, chino o coreano: esos no se muestran.
-- **Cuál suena:** el estéreo. El multicanal, solo si es lo único sin comprimir. La lista de pistas ya se lee, y falta usarla.
+- **Cuál suena:** el estéreo. El multicanal, solo si no hay estéreo. La lista de pistas ya se lee, y falta usarla.
 
-### DST: otras formas
+### DST: cómo se hizo
 
-Nada de esto está empezado ni comprobado, salvo donde se dice.
+Andrew leyó la norma (ISO/IEC 14496-3, subparte 10) en una biblioteca y pasó sus apuntes, y la cabecera sale de una patente vencida de Philips (US 6,348,879). Lo
+demás está medido con archivos de prueba y con FFmpeg como programa aparte. No se abrió código ajeno. Los detalles y la procedencia, en el `CLAUDE.md` de Nepantla-Codecs.
 
-| Camino | Qué se sabe |
-|---|---|
-| Pasar el disco a DSF en la PC, con otro programa | **Sirve hoy**: Nepantla ya lee DSF, y salen las pistas separadas |
-| Consultar la norma (ISO/IEC 14496-3) sin comprarla | Bibliotecas de universidades u organismos de normas. Por averiguar. DST es su parte 10, desde la edición de 2009 |
-| Comprar solo lo de DST | Es la enmienda 6 de 2005 (41 páginas), que se vende suelta: unos 135 USD en iTeh. La de 2009 completa aparece en Nueva Zelanda por unos 142 NZD (sin comprobar) |
-| Las patentes de Philips (US 6,269,338 y US 6,348,879, vencidas) | **No alcanzan solas**: explican el método y cómo se reparten filtros y tablas, pero no los detalles exactos del decodificador aritmético ni de los coeficientes |
-| El programa de referencia de la ISO (14496-5) | Por ver si se descarga gratis. Su aviso solo da permiso para productos que cumplan MPEG-4 Audio, y advierte de patentes |
-| Crate `dst-decoder` | **No como está**: dice Apache 2.0, pero su README cuenta que es una versión en Rust del código de referencia, tomado de `sacd-ripper` |
-| Crate `sacd-rs` (lee la ISO) | **Tampoco**: su README dice que se basa en `sacd-ripper` y en la especificación marcada como confidencial |
+- **El disco de Andrew entero se descomprime sin errores**, en estéreo y en 5.1 (563 964 tramas), en su teléfono y con Termux, no con la app.
+- **Lo que no se sabe leer:** tramas con segmentos y tablas de una sola entrada. Ningún disco visto las trae. Si las trae la primera trama o la de en medio, se avisa
+  al abrir; sueltas, van en silencio y con aviso.
+- `dst-decoder` y `sacd-rs` siguen sin usarse: dicen Apache 2.0, pero vienen de `sacd-ripper`.
 
 ## Cómo compilar y probar
 
@@ -211,6 +212,7 @@ anótalo como tal.
 | Speex | `speex_estereo.spx` | Suena menos de medio segundo | Nepantla Codecs |
 | AMR | `amr.amr`, `amr_wb.awb` | Tonos con pausas, 8 s | Nepantla Codecs |
 | ADPCM | `adpcm_ima.wav`, `adpcm_ms.wav` | 4 s, y buscar cae en su sitio | Nepantla Codecs |
+| ISO de SACD con DST | Ninguno en el repo: hace falta un disco propio | Suena el estéreo entero, sin cortes, y buscar cae en su sitio | Nepantla Codecs (DST) |
 | Matroska | `flac12s.mka`, `opus_mkvmerge.webm` | Buscar cae en su sitio | El de lo que traiga: Symphonia o libopus |
 | MP3 sin duración | `vbr_sin_xing_fuerte.mp3` | Suena hasta el final | Symphonia |
 | DTS | `cinco1.dts`, `cinco1.mka` | Suena 2 s, un tono distinto por canal | Nepantla Codecs |
@@ -224,7 +226,7 @@ Son para probar en privado: **ninguno se sube a un repositorio**. Que sean de di
 
 **ISO de SACD** (con dos discos basta, si entre los dos cubren la lista). Pesan de 1 a 8 GB: se quedan en la PC, y de ahí se saca solo el índice y un
 trozo del audio.
-1. Una con el estéreo **sin comprimir** (DSD). Es la más importante: es la única que se podría oír sin DST.
+1. Una con el estéreo **sin comprimir** (DSD). Es la más importante: todavía no se ha visto ningún disco comercial así.
 2. Una con el estéreo **en DST**.
 3. Una con **multicanal**, además del estéreo.
 4. Si se puede, una con títulos con acentos o en japonés.

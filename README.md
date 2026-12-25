@@ -50,7 +50,7 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 | Sin pérdida | FLAC, ALAC, WAV, AIFF, CAF, WavPack, Monkey's Audio (APE) |
 | Con pérdida | MP3, AAC, HE-AAC, Vorbis, Opus, Musepack, Speex, AMR |
 | Cine y multicanal | AC-3, E-AC-3, DTS, DTS-HD (se mezclan a estéreo) |
-| DSD | DSF, DFF e ISO de SACD sin DST (convertidos a PCM) |
+| DSD | DSF, DFF sin DST e ISO de SACD, también con DST (convertidos a PCM) |
 
 ## 🚧 En camino
 
