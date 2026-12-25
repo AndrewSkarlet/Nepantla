@@ -224,7 +224,7 @@ fun HojaTemporizador(idActual: Long?, pausarMusica: () -> Unit, onCerrar: () -> 
     HojaConTitulo("Temporizador de apagado", Temporizador.descripcion()?.let { "Activo · $it" }, onCerrar = onCerrar) {
         val opciones = listOf(15, 30, 45, 60).map { min ->
             TarjetaOpcion("$min minutos", R.drawable.ic_timer, iconoFinal = null) {
-                Temporizador.programar(min) { pausarMusica(); if (Radio.fuente.ahora.value.estado.activa) Radio.fuente.detener() }
+                Temporizador.programar(min) { pausarMusica(); if (Radio.fuente.ahora.value.estado.activa) Radio.fuente.pausar() }
                 Toast.makeText(context, "${if (idActual == null) "La radio" else "La música"} se pausará en $min minutos", Toast.LENGTH_SHORT).show()
                 onCerrar()
             }

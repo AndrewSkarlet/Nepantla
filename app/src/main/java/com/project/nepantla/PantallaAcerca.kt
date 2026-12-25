@@ -88,6 +88,7 @@ val CREDITOS_MOTOR = listOf(
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
     "Interfaz 1.5.1" to listOf(
+        "La radio se minimiza deslizándola, y desde el minirreproductor se vuelve a ella con un toque.",
         "PlaylistDJ, el experimento de Nepantla Depuración: en horizontal, con la rejilla de golpes y efectos en bucle."
     ),
     "Interfaz 1.5.0" to listOf(

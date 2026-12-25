@@ -448,7 +448,7 @@ object AjustesAudio {
         planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo)
 
     // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo
-    private fun huellaSalida(): Any? = if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null
+    internal fun huellaSalida(): Any? = if (modoAudio == ModoAudio.AVANZADO) Pair(bitsSalida, frecuenciaSalida) else null
 
     private fun avisarSalida(antes: Any?) {
         if (huellaSalida() != antes) alCambiarSalida?.invoke()

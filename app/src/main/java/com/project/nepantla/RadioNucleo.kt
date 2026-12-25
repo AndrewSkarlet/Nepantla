@@ -79,17 +79,20 @@ object RadioNucleo : FuenteRadio {
         poner(RadioAhora(estacion = estado.value.estacion))
     }
 
-    // Desde la notificación, los audífonos o porque otro tomó el audio: se calla, y desde ahí mismo se puede seguir
-    internal fun pausar() {
+    // También desde la notificación, los audífonos o porque otro tomó el audio
+    override fun pausar() {
         if (!estado.value.estado.activa) return
-        detener()
-        poner(estado.value.copy(enPausa = true))
+        volverConElFoco = null
+        soltar()
+        dejarFoco()
+        // De una vez: pasando por «quitada», la notificación desaparecía y volvía
+        poner(RadioAhora(estacion = estado.value.estacion, enPausa = true))
     }
 
     // La música va a sonar: la radio se calla sin tocar la sesión, que la abre ella
     internal fun cederAMusica() {
         volverConElFoco = null
-        if (actual == null && !estado.value.enPausa) return
+        if (actual == null && !estado.value.enMini) return
         soltar(detenerMotor = false)
         dejarFoco()
         poner(RadioAhora(estacion = estado.value.estacion))
@@ -145,6 +148,12 @@ object RadioNucleo : FuenteRadio {
         @Volatile private var plan: ReglaSalida.Plan? = null
         @Volatile private var generacion = -1
         @Volatile private var eq: EqDePista? = null
+        // Con lo que se abrió la sesión. Core lo toma al abrir
+        @Volatile private var ajustes: CambioAsentado<List<Any?>>? = null
+        // Entre una conexión y la siguiente: lo que dice Core todavía es de la anterior
+        @Volatile private var abriendo = true
+        // La cerramos nosotros, por un ajuste: no cuenta como fallo
+        @Volatile private var porAjuste = false
 
         private val hiloEstado = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "nepantla-radio-estado") }
         private val oyenteEq: () -> Unit = { enEstado(::recalcularEq) }
@@ -222,7 +231,8 @@ object RadioNucleo : FuenteRadio {
                 if (cancelada || fin == Fin.Acabo) return null
                 if (fin is Fin.Definitivo) return fin.motivo
                 val sonoBien = suenaDesde > 0 && SystemClock.elapsedRealtime() - suenaDesde >= SONO_BIEN_MS
-                fallos = if (sonoBien) 0 else fallos + 1
+                fallos = if (sonoBien || porAjuste) 0 else fallos + 1
+                porAjuste = false
                 if (fallos >= INTENTOS) return (fin as Fin.Corte).motivo
                 decir(EstadoRadio.CONECTANDO)
                 dormir(if (fallos == 0) 200L else 1_000L shl (fallos - 1))
@@ -248,7 +258,7 @@ object RadioNucleo : FuenteRadio {
                 escribe = tubo[1]
                 abrirSesion(tubo[0], emision.extension)?.let { return Fin.Definitivo(it) }
                 if (cancelada) return Fin.Acabo
-                if (!pasar(emision, escribe)) return if (cancelada) Fin.Acabo else elMotorSeFue()
+                if (!pasar(c, emision, escribe)) return if (cancelada) Fin.Acabo else elMotorSeFue()
                 if (!emision.finita) return Fin.Corte("La estación cortó la conexión.")
                 escribe.close()
                 esperarFinal()
@@ -258,6 +268,7 @@ object RadioNucleo : FuenteRadio {
             } catch (e: IOException) {
                 return Fin.Corte(motivoDeRed(e))
             } finally {
+                abriendo = true
                 runCatching { escribe?.close() }
                 c.cerrar()
             }
@@ -266,6 +277,7 @@ object RadioNucleo : FuenteRadio {
         // El error, si no se pudo. El motor se queda con `lee`
         private fun abrirSesion(lee: ParcelFileDescriptor, extension: String): String? {
             generacion = PropiedadesAudio.generacion.value
+            ajustes = CambioAsentado(ajustesDeCore())
             plan = runCatching { AjustesAudio.planConAjustes(DetectorSalida.plan(context)) }.getOrNull()
             val perfil = runCatching { AlmacenEq.eqSinPrueba(context, ContextoEq(null)) }.getOrNull()
             eq = perfil
@@ -275,12 +287,17 @@ object RadioNucleo : FuenteRadio {
                 sesion = -1
                 val (nueva, error) = MotorNepantla.reproducirTubo(context, lee, extension, AjustesAudio.remuestreoDelMotor, token, plan?.aJson() ?: "", peticion)
                 sesion = nueva
+                abriendo = false
                 error
             }
         }
 
+        // Los mismos que la música vuelve a aplicar en la canción que suena: remuestreador, volumen parejo y salida
+        private fun ajustesDeCore(): List<Any?> =
+            listOf(AjustesAudio.remuestreoDelMotor, Sonoridad.peticion(null, null), AjustesAudio.huellaSalida())
+
         // Lo que llega, al tubo. true = la estación no manda más; false = el motor lo cerró, o se canceló
-        private fun pasar(emision: EmisionRadio, tubo: ParcelFileDescriptor): Boolean {
+        private fun pasar(c: ConexionRadio, emision: EmisionRadio, tubo: ParcelFileDescriptor): Boolean {
             // Hasta 4096 bytes, si cabe algo cabe todo: así escribir nunca espera, y cancelar se nota ya
             val b = ByteArray(4096)
             val espera = StructPollfd().apply { fd = tubo.fileDescriptor; events = OsConstants.POLLOUT.toShort() }
@@ -290,6 +307,8 @@ object RadioNucleo : FuenteRadio {
                 var i = 0
                 while (i < n) {
                     if (cancelada) return false
+                    // Con el tubo lleno y el motor sin leer, solo aquí se nota
+                    if (c.cerrada) throw IOException("cerrada")
                     try {
                         espera.revents = 0
                         if (Os.poll(arrayOf(espera), 200) == 0) continue
@@ -335,6 +354,7 @@ object RadioNucleo : FuenteRadio {
                 alTerminar(null)
                 return
             }
+            if (abriendo) return
             if (e.optString("estado") == "REPRODUCIENDO") {
                 if (suenaDesde == 0L) suenaDesde = SystemClock.elapsedRealtime()
                 decir(EstadoRadio.EN_VIVO)
@@ -343,6 +363,9 @@ object RadioNucleo : FuenteRadio {
             // La salida se fue o cambió: se vuelve a conectar, que es como reabrir donde iba
             if (e.optBoolean("salida_desconectada")) {
                 PropiedadesAudio.refrescar()
+                conexion?.cerrar()
+            } else if (ajustes?.revisar(ajustesDeCore()) == true) {
+                porAjuste = true
                 conexion?.cerrar()
             } else if (generacion != PropiedadesAudio.generacion.value) {
                 generacion = PropiedadesAudio.generacion.value

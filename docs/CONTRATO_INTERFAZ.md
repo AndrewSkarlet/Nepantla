@@ -1503,14 +1503,20 @@ tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlace
 `Radio.fuente` es `RadioNucleo`. `ahora` dice de qué estación es el estado (`estacion`); `ahora.de(e)` es lo que toca ver en la pantalla de `e`.
 
 - **Estados:** `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION`, que trae el `motivo` para mostrarlo. Un corte se reconecta solo: vuelve a `CONECTANDO`, y
-  a los cuatro intentos seguidos sin sonar 10 segundos se rinde. `enPausa`: se calló desde la notificación, los audífonos u otra app, y ahí se puede seguir.
+  a los cuatro intentos seguidos sin sonar 10 segundos se rinde. `enPausa`: se detuvo y se puede seguir, desde la app, la notificación o los audífonos.
+- **Detener o quitar:** `pausar()` la calla y la deja en el mini y en la notificación (los botones, el temporizador y otra app). `detener()` además la quita.
+- **En el mini reproductor** (`MiniReproductorRadio`) mientras `ahora.enMini`, en el lugar de la música: sin barra ni tiempos. Tocarla abre su pantalla;
+  deslizar el cuadro de color la quita (`detener`), y deslizar el texto cambia de estación. Al quitarla vuelve la música, en pausa. Su pantalla se minimiza deslizándola hacia abajo,
+  como la del reproductor (`HojaDeslizable`).
 - **`titulo`** es el que manda la estación: sin él no se ve «Está sonando». Puede cambiar unos segundos antes de oírse. `formato`, solo si se sabe.
 - **Con la música:** solo suena una. `escuchar` pausa la música y suelta su sesión de Core, sin tocar la cola; al dar play a la música, la radio se calla.
 - **No pasa por el `MediaController` de la app:** ese sigue siendo la música. La radio tiene otra sesión de Media3 (`ReproductorDeRadio`) para la
   notificación, la pantalla de bloqueo y los audífonos.
 - **El temporizador** calla lo que suene al cumplirse, música o radio.
 - **Formatos:** MP3, AAC, HE-AAC (con Android), Vorbis, Opus y FLAC, por http o https, y listas `.m3u` y `.pls`. HLS (`.m3u8`), no.
-- **Sonido:** pasa por el ecualizador del dispositivo o el general. La velocidad no se aplica: llega al ritmo que se oye.
+- **Sonido:** pasa por Core con el remuestreador elegido, y por el ecualizador del dispositivo o el general. El ecualizador cambia sin cortes; el remuestreador, el
+  volumen parejo y la salida de Avanzado se toman al abrir, así que al cambiarlos se vuelve a conectar sola (un corte breve). La velocidad no se aplica:
+  llega al ritmo que se oye.
 
 ## Listas Estándar y Personalizadas
 
