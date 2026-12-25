@@ -29,8 +29,10 @@ class LicenciasTest {
         val delApk = System.getProperty("nepantla.modulos").orEmpty().split(',').filter { it.isNotEmpty() }
         assertTrue("Gradle no pasó la lista", delApk.size > 20)
         val cubiertos = componentes.flatMap { it.modulos }
-        val sin = delApk.filterNot { m -> cubiertos.any { m == it || m.startsWith("$it:") || m.startsWith("$it.") } }
-        assertTrue("Sin licencia: $sin", sin.isEmpty())
+        fun cubre(c: String, m: String) = m == c || m.startsWith("$c:") || m.startsWith("$c.")
+        val sin = delApk.filterNot { m -> cubiertos.any { cubre(it, m) } }
+        val sobran = cubiertos.filterNot { c -> delApk.any { cubre(c, it) } }
+        assertTrue("Sin licencia: $sin. Ya no van en la app: $sobran", sin.isEmpty() && sobran.isEmpty())
     }
 
     @Test

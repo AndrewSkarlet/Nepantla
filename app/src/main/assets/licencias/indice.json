@@ -1,7 +1,7 @@
 [
 {"grupo": "interfaz", "nombre": "Kotlin", "licencia": "Apache-2.0", "codigo": "https://github.com/JetBrains/kotlin", "texto": "9acd96687ed4.txt", "modulos": ["org.jetbrains.kotlin", "org.jetbrains:annotations"]},
 {"grupo": "interfaz", "nombre": "kotlinx: corrutinas y serialización", "licencia": "Apache-2.0", "codigo": "https://github.com/Kotlin/kotlinx.coroutines", "texto": "71c89ee6db9c.txt", "modulos": ["org.jetbrains.kotlinx"]},
-{"grupo": "interfaz", "nombre": "AndroidX, Jetpack Compose y Media3", "licencia": "Apache-2.0", "codigo": "https://github.com/androidx/androidx", "texto": "51ff8db8d4b7.txt", "modulos": ["androidx"]},
+{"grupo": "interfaz", "nombre": "AndroidX, Jetpack Compose y Media3", "licencia": "Apache-2.0", "codigo": "https://github.com/androidx/androidx", "texto": "d3d58097d141.txt", "modulos": ["androidx", "org.jetbrains.androidx", "org.jetbrains.compose"]},
 {"grupo": "interfaz", "nombre": "Material Components", "licencia": "Apache-2.0", "codigo": "https://github.com/material-components/material-components-android", "texto": "51ff8db8d4b7.txt", "modulos": ["com.google.android.material"]},
 {"grupo": "interfaz", "nombre": "Iconos de Material Design", "licencia": "Apache-2.0", "codigo": "https://github.com/google/material-design-icons", "texto": "04775cca3b54.txt"},
 {"grupo": "interfaz", "nombre": "Haze", "licencia": "Apache-2.0", "codigo": "https://github.com/chrisbanes/haze", "texto": "0c1af68f817b.txt", "modulos": ["dev.chrisbanes.haze"]},
