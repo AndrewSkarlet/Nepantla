@@ -888,7 +888,13 @@ struct EstadoCola {
     objetivo_s: f64,
     /// Peor tiempo de decodificación de un paquete (s)
     peor_paquete_s: f64,
+    /// Bloques ya entregados, para llenarlos otra vez en lugar de pedir memoria nueva en cada paquete
+    libres: Vec<Vec<f64>>,
 }
+
+/// Cuántos bloques se guardan para usarlos otra vez, y de cuántas muestras como mucho (los enormes, de APE, se sueltan)
+const LIBRES_MAX: usize = 4;
+const LIBRE_MUESTRAS_MAX: usize = 64 * 1024;
 
 /// Decodifica algo más de la pista, en este hilo, siguiendo donde iba (0.23.0: cada canción de un
 /// crossfade avanza por su cuenta). `entregar` recibe cada bloque; para al juntar `frames_min`.
@@ -1028,7 +1034,9 @@ pub fn decodificar_conservando(
                             g.objetivo_s = (s * ADELANTO_FACTOR).clamp(ADELANTO_MINIMO_S, ADELANTO_MAXIMO_S).min(tope_s.max(0.5));
                         }
                         g.frames += (m.len() / c.max(1)) as u64;
-                        g.mensajes.push_back(Mensaje::Audio { muestras: m.to_vec(), canales: c });
+                        let mut muestras = g.libres.pop().unwrap_or_default();
+                        muestras.extend_from_slice(m);
+                        g.mensajes.push_back(Mensaje::Audio { muestras, canales: c });
                         senal.notify_all();
                         // Con suficiente adelanto se espera (sin dejar de atender detener y buscar)
                         // (la sesión avisa al consumir, buscar o detener: el plazo es solo de respaldo)
@@ -1107,6 +1115,8 @@ pub fn decodificar_conservando(
             }
         }
         drop(preludio);
+        // El último bloque entregado: vuelve a `libres` al tomar el siguiente mensaje, con el mismo candado
+        let mut usado: Option<Vec<f64>> = None;
         // true mientras se espera la marca de una búsqueda pedida (lo anterior se tira)
         let mut esperando_busqueda = false;
         loop {
@@ -1127,6 +1137,10 @@ pub fn decodificar_conservando(
             }
             let mensaje = {
                 let mut g = cola.lock().unwrap_or_else(|p| p.into_inner());
+                if let Some(mut v) = usado.take().filter(|v| v.capacity() <= LIBRE_MUESTRAS_MAX && g.libres.len() < LIBRES_MAX) {
+                    v.clear();
+                    g.libres.push(v);
+                }
                 loop {
                     if let Some(m) = g.mensajes.pop_front() {
                         if let Mensaje::Audio { muestras, canales, .. } = &m {
@@ -1192,6 +1206,7 @@ pub fn decodificar_conservando(
                             return detener();
                         }
                     }
+                    usado = Some(muestras);
                 }
             }
         }
@@ -1438,6 +1453,10 @@ fn pasa_del_final(objetivo_ms: u64, frecuencia: u64, total: Option<u64>, sin_dat
 /// NaN e infinito no pueden seguir por la cadena (el RMS, el remuestreo, el limitador y la salida
 /// float los propagan): NaN → 0.0, ±infinito → ±1.0. Devuelve cuántas cambió.
 fn limpiar_no_finitas(muestras: &mut [f64]) -> u64 {
+    // Casi nunca hay: primero se mira el bloque entero sin saltos, que sale mucho más barato
+    if muestras.iter().fold(true, |bien, x| bien & x.is_finite()) {
+        return 0;
+    }
     let mut n = 0;
     for x in muestras.iter_mut().filter(|x| !x.is_finite()) {
         *x = if x.is_nan() { 0.0 } else { x.signum() };
