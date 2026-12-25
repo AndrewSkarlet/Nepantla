@@ -135,6 +135,21 @@ fun letraParaGuardar(id: Long, letra: Letra): LetraGuardada? {
     return if (texto.length > MAXIMO_LETRA) null else LetraGuardada(id, letra.sincronizada, texto)
 }
 
+// Para compartirla: título, artista y los renglones, sin tiempos. Los coros van entre paréntesis bajo su línea.
+// null si no hay nada que leer (solo tiempos, o vacía)
+fun textoParaCompartir(titulo: String, artista: String, letra: Letra): String? {
+    val renglones = letra.lineas.flatMap { l ->
+        listOfNotNull(l.texto.trim(), l.coros.joinToString("") { it.texto }.trim().takeIf { it.isNotEmpty() }?.let { "($it)" })
+    }
+    if (renglones.all { it.isEmpty() }) return null
+    // Las pausas de una letra sincronizada son renglones vacíos: con uno basta
+    val cuerpo = renglones.joinToString("\n").replace(Regex("\n{3,}"), "\n\n").trim('\n')
+    // Un texto enorme no cabe en lo que Android pasa de una app a otra, y la cerraría
+    return (listOf(titulo, artista).filter { it.isNotBlank() }.joinToString(" — ") + "\n\n" + cuerpo).trim().take(MAXIMO_COMPARTIR)
+}
+
+private const val MAXIMO_COMPARTIR = 100_000
+
 // (ms, texto) de cada renglón
 fun lineasGuardadas(lineas: String): List<Pair<Long, String>> = lineas.split('\n').map { r ->
     (r.substringBefore('\t').toLongOrNull() ?: 0L) to r.substringAfter('\t', "")

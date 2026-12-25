@@ -838,6 +838,50 @@ fn si_la_salida_no_vuelve_a_arrancar_se_marca_desconectada() {
     h.join().unwrap();
 }
 
+/// 0.34.2: con cualquier error de AAudio, o si falla el callback, el flujo ya no suena. Antes solo contaba
+/// la desconexión: con los otros, 8 s de silencio y se saltaba la canción
+#[test]
+fn cualquier_error_de_la_salida_pide_abrir_otra() {
+    for error in [1, 2, crate::salida::ERROR_BACKEND_PANICO] {
+        let s = sin_remuestreo();
+        assert_eq!(s.foto()["salida_desconectada"], false);
+        s.compartido.error_backend.store(error, Relaxed);
+        assert_eq!(s.foto()["salida_desconectada"], true, "foto, error {error}");
+        assert_eq!(s.foto_ligera()["salida_desconectada"], true, "foto ligera, error {error}");
+    }
+}
+
+/// 0.34.2: mientras Android reinicia su audio no abre nada; al volver, la canción suena entera y en el
+/// formato que tocaba
+#[test]
+fn si_android_no_abre_nada_por_un_momento_se_espera() {
+    use crate::salida::codigos::FORMATO_FLOTANTE;
+    static PETICIONES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let a = wav(48_000, 20_000, 28, None);
+    let s = con_plan(plan_flotante());
+    // Las dos primeras vueltas fallan enteras: 3 formatos, con y sin FAST
+    let (reg, h) = arrancar_rechazando(&s, fuente(1, a, "wav"), Some(48_000), |_| PETICIONES.fetch_add(1, Relaxed) < 12);
+    esperar_fin(&s, h);
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+    let r = reg.lock().unwrap();
+    assert_eq!((r.len(), r[0].formato, r[0].consumido.len()), (1, FORMATO_FLOTANTE, 40_000));
+    assert!(!codigos(&s).contains(&"FORMATO_SALIDA_DEGRADADO"));
+}
+
+/// Detener mientras se espera a Android no aguarda a que acaben los intentos
+#[test]
+fn detener_mientras_se_espera_a_android() {
+    let s = con_plan(plan_mezclador());
+    let (_, h) = arrancar_rechazando(&s, fuente(1, wav(48_000, 20_000, 29, None), "wav"), Some(48_000), |_| true);
+    let espera = |s: &Sesion| registro().de_sesion(s.id).iter().any(|e| e.datos.as_ref().is_some_and(|d| d["espera_ms"] == 1_000));
+    esperar(|| espera(&s), "la espera más larga");
+    let t = Instant::now();
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    h.join().unwrap();
+    assert!(t.elapsed() < Duration::from_millis(500), "tardó {:?}", t.elapsed());
+}
+
 // ---------- Plan de salida (0.12.0, bloque 3; desde 0.13.0 solo el mezclador) ----------
 
 use crate::salida::codigos::{RENDIMIENTO_BAJA_LATENCIA, RENDIMIENTO_NINGUNO};
@@ -2002,10 +2046,27 @@ fn sin_aviso_de_pantalla_el_bufer_es_de_un_segundo() {
     // 1 s a 48 kHz: 48 000 frames (más que los 9 600 del búfer bajo)
     esperar(|| s.metricas.ocupacion_frames.load(Relaxed) >= 48_000, "búfer lleno hasta 1 s");
     assert_eq!(s.metricas.ocupacion_frames.load(Relaxed), 48_000);
+    assert_eq!(s.foto()["metricas"]["bufer"]["ocupacion_porcentaje"], 100.0, "en pausa sigue lleno");
     assert_eq!(s.foto()["bufer_objetivo_ms"], 1000);
     s.compartido.pausa.store(false, Relaxed);
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "pista");
+}
+
+/// Detenida con el búfer lleno, la foto ya no lo cuenta; el cierre sí dice cuánto se quedó sin sonar
+#[test]
+fn detenida_en_pausa_la_foto_no_deja_el_bufer_lleno() {
+    let s = sin_remuestreo();
+    s.compartido.pausa.store(true, Relaxed);
+    let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 96_000, 2, None), "wav"), Some(48_000));
+    esperar(|| s.metricas.ocupacion_frames.load(Relaxed) >= 48_000, "búfer lleno");
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    let f = s.foto();
+    assert_eq!(f["estado"], "DETENIDO");
+    assert_eq!(f["metricas"]["bufer"]["ocupacion_porcentaje"], 0.0);
+    assert_eq!(f["metricas"]["cierre"]["frames_pendientes_al_final"], 48_000);
 }
 
 // ---------- Limitador del EQ a mitad de pista (0.13.0, #2.6) ----------
@@ -4179,4 +4240,72 @@ fn la_cadena_dice_que_fuentes_tienen_perdida() {
         assert_eq!(&s.cadena()["fuente"], esperada, "{nombre}");
         detener(&s, h);
     }
+}
+
+/// Radio: la app escribe en un tubo lo que manda la estación. Suena entero, a velocidad normal aunque la música vaya más
+/// rápido, y al cerrarlo la sesión termina
+#[cfg(unix)]
+#[test]
+fn una_emision_en_vivo_llega_por_un_tubo() {
+    use std::io::Write;
+    let bytes = std::fs::read(crate::pruebas_formatos::ruta("flac10s.flac")).unwrap();
+    let esperado = decodificado(&bytes, "flac");
+    let (lee, mut escribe) = std::io::pipe().unwrap();
+    let lee = std::fs::File::from(std::os::fd::OwnedFd::from(lee));
+    let emisora = std::thread::spawn(move || {
+        for trozo in bytes.chunks(3_000) {
+            if escribe.write_all(trozo).is_err() {
+                return;
+            }
+        }
+    });
+    let s = sin_remuestreo();
+    s.fijar_tempo(crate::tempo::Ajuste { velocidad: 1.5, ..Default::default() });
+    let (reg, h) = arrancar(&s, crate::sesion::fuente_de_archivo(&s, lee, "flac".into(), 5), Some(44_100));
+    esperar_fin(&s, h);
+    emisora.join().unwrap();
+    comparar(&reg.lock().unwrap()[0].consumido, &esperado, "la emisión");
+    assert_eq!(s.estado(), EstadoPipeline::Completado);
+}
+
+/// Radio: lo que llega por el tubo pasa por el remuestreador y el ecualizador elegidos, igual que una canción
+#[cfg(unix)]
+#[test]
+fn una_emision_en_vivo_pasa_por_el_remuestreador_y_el_ecualizador() {
+    use std::io::Write;
+    let bytes = std::fs::read(crate::pruebas_formatos::ruta("flac10s.flac")).unwrap();
+    let sonar = |remuestreador: Remuestreador, perfil: Option<&str>, tubo: bool| {
+        let s = match perfil {
+            Some(p) => {
+                let f = crate::ecualizador::FuentePerfil::nueva();
+                f.fijar(crate::ecualizador::leer_perfil(p).unwrap());
+                Sesion::nueva_con_ecualizador(Backend::AAudio, remuestreador, f)
+            }
+            None => Sesion::nueva(Backend::AAudio, remuestreador),
+        };
+        let (primera, emisora) = if tubo {
+            let (lee, mut escribe) = std::io::pipe().unwrap();
+            let lee = std::fs::File::from(std::os::fd::OwnedFd::from(lee));
+            let b = bytes.clone();
+            (crate::sesion::fuente_de_archivo(&s, lee, "flac".into(), 1), Some(std::thread::spawn(move || drop(escribe.write_all(&b)))))
+        } else {
+            (fuente(1, bytes.clone(), "flac"), None)
+        };
+        let (reg, h) = arrancar(&s, primera, Some(48_000));
+        esperar_fin(&s, h);
+        if let Some(e) = emisora {
+            e.join().unwrap();
+        }
+        assert_eq!(s.estado(), EstadoPipeline::Completado);
+        let r = reg.lock().unwrap();
+        r[0].consumido.clone()
+    };
+    let soxr = sonar(SOXR, None, true);
+    comparar(&soxr, &sonar(SOXR, None, false), "la emisión con SoXR");
+    let rubato = sonar(RUBATO_SINC, None, true);
+    comparar(&rubato, &sonar(RUBATO_SINC, None, false), "la emisión con Rubato");
+    assert_ne!(soxr, rubato, "el remuestreador elegido no cambia nada");
+    let con_eq = sonar(SOXR, Some(EQ_CORTE), true);
+    comparar(&con_eq, &sonar(SOXR, Some(EQ_CORTE), false), "la emisión con ecualizador");
+    assert_ne!(soxr, con_eq, "el ecualizador no cambia nada");
 }

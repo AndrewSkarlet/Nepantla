@@ -160,3 +160,19 @@ la línea empieza por el pid). Los demás son otros mezcladores.
 
 El sondeo se cierra enseguida, así que no sale en `dumpsys`. Si su hardware no coincide con el del flujo que suena, búscalo
 entre los otros hilos con el mismo `Output devices`: suele ser el que dice `DEEP_BUFFER` en `AudioStreamOut`, o el mezclador principal.
+
+## Salida de audio (0.34.2)
+
+- `salida_desconectada` es true con cualquier error de la salida, no solo si se desconectó: el flujo ya no suena y la app abre otra sesión.
+- `BUFER_SALIDA_AGRANDADO` (`antes_frames`, `ahora_frames`): tras un `SUBDESBORDAMIENTO_SISTEMA`, el búfer de AAudio creció una ráfaga.
+  `salida.latencia_estimada_ms` cambia con él.
+- `SALIDA_REINTENTO` con `espera_ms` e `intento`: Android no abrió ningún formato y se espera antes de volver a probar.
+- `REMUESTREO_PROBABLE_ANDROID` lleva `leido_del_flujo`: true si `mezclador_hz` es la frecuencia del hardware del flujo que suena; false, la del sondeo.
+
+## Foto en pausa y al terminar (25 dic 2026)
+
+- `metricas.bufer.ocupado_frames`, `libre_frames`, `ocupacion_porcentaje` y `audio_ms` de la foto son lo que falta por oír en ese momento, también entre dos
+  escrituras. Antes eran los de la última escritura, y casi siempre decían 100 %. Con la sesión terminada son 0; cuánto se quedó sin sonar lo dice
+  `cierre.frames_pendientes_al_final`. En el informe no cambian.
+- `tiempo_sesion_ms` se detiene cuando la sesión termina.
+- `decodificacion.factor_tiempo_real_ventana` es el de la última ventana de 1 s decodificada: en pausa o terminada no cambia, y no es de ahora.

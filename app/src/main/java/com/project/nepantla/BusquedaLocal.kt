@@ -79,6 +79,9 @@ internal object BusquedaLocal {
     ): BibliotecaBuscable = preparar(canciones, albumes, artistas).await()
 }
 
+internal fun automaticasBuscables(armadas: Map<PlaylistAutomatica, List<Cancion>>): List<ListaBuscable> =
+    armadas.map { (p, canciones) -> ListaBuscable(p.clave, p.titulo, true, canciones.size, canciones.firstOrNull()?.id) }
+
 // Lo que se puede encontrar además de canciones, álbumes y artistas: tus listas y las
 // automáticas, con la portada de su primera canción
 internal fun listasBuscables(
@@ -89,6 +92,7 @@ internal fun listasBuscables(
     return buildList {
         add(ListaBuscable(LISTA_FAVORITAS, tituloDeLista(LISTA_FAVORITAS), true, favoritas.size, favoritas.firstOrNull()?.id))
         add(ListaBuscable(LISTA_MAS_ESCUCHADAS, tituloDeLista(LISTA_MAS_ESCUCHADAS), true, masEscuchadas.size, masEscuchadas.firstOrNull()?.id))
+        addAll(automaticasBuscables(PlaylistsAutomaticas.listas))
         colecciones.listas.forEach { (nombre, ids) ->
             val presentes = ids.mapNotNull { porId[it] }
             // La portada es la de la primera canción SEGÚN el orden de la lista, como en Playlist

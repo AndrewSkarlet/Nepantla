@@ -1,6 +1,6 @@
 [package]
 name = "nepantla_motor"
-version = "0.34.1"
+version = "0.34.2"
 edition = "2021"
 description = "Motor de audio de Nepantla: decodificación (Symphonia), remuestreo (SoXr / rubato), salida (AAudio directo) y diagnóstico"
 
@@ -31,9 +31,9 @@ ape-decoder = "0.3"
 # Huella de audio compatible con AcoustID (Chromaprint en Rust puro, licencia MIT). Versión fija: la huella
 # guardada de una canción tiene que poder compararse con la de otra
 rusty-chromaprint = "=0.3.0"
-# BPM y tonalidad (Rust puro, licencia MIT OR Apache-2.0). Versión fija, y solo la conoce analisis/stratum.rs:
-# otra versión puede dar otros resultados, y al subirla hay que volver a analizar
-stratum-dsp = { version = "=2.2.0", default-features = false }
+# BPM y tonalidad: nuestra, sin dependencias. Fijada por hash, y solo la conoce analisis/cuiclatl.rs: otra versión puede
+# dar otros resultados, y al subirla hay que volver a analizar
+nepantla-cuiclatl = { git = "https://github.com/AndrewSkarlet/Nepantla-Cuiclatl", rev = "d94381d4ec19e2ec10e624c71fbcb35a01b45382" }
 
 [build-dependencies]
 cc = "1"

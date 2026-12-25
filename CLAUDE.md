@@ -6,6 +6,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - Formatos y códecs: [docs/ESTADO-codecs.md](docs/ESTADO-codecs.md)
 - Nepantla Red (biblioteca compartida y control remoto): [docs/ESTADO-red.md](docs/ESTADO-red.md)
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
+- PlaylistDJ, la consola de DJ (experimento): [docs/ESTADO-dj.md](docs/ESTADO-dj.md)
 - DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)
 
 ## Con Andrew
@@ -54,7 +55,9 @@ El repositorio es **público**.
 - **Nada copiado ni adaptado de GPL o LGPL.** FFmpeg, solo como programa aparte para comparar. libsoxr (LGPL) ya estaba y se compila
   aparte, en `motor/terceros/soxr`.
 - Una licencia permisiva no basta: hay que mirar de dónde salió el código. Hay crates con etiqueta Apache que son copias de otro.
-- Una dependencia nueva lleva su crédito en `PantallaAcerca.kt` (`CREDITOS_MOTOR` o `CREDITOS_INTERFAZ`).
+- Una dependencia nueva lleva su crédito en `PantallaAcerca.kt` (`CREDITOS_MOTOR` o `CREDITOS_INTERFAZ`), y al agregar o subir una se corre
+  `python3 tools/licencias/generar.py`, que junta los textos de «Ver licencias». Si se olvida, falla `LicenciasTest`.
+- Si algo nuevo sale del teléfono, se guarda o pide un permiso, se cambia `PRIVACIDAD` (`Licencias.kt`) en el mismo commit.
 - No se usan documentos confidenciales. No se reporta nada a otros proyectos en nombre de Andrew.
 
 ## Código
@@ -64,7 +67,7 @@ El repositorio es **público**.
 - Un error interno del motor se atrapa en la frontera JNI: por eso `panic = "unwind"` en `motor/Cargo.toml`.
 - Lo que no se sabe es `null`, nunca 0 (`motor/ESQUEMA_DIAGNOSTICO.md`).
 - Versiones fijas, no se suben sin más:
-  - `rusty-chromaprint` y `stratum-dsp`: otra versión da otros resultados, y habría que volver a analizar la música.
+  - `rusty-chromaprint` y `nepantla-cuiclatl`: otra versión da otros resultados, y habría que volver a analizar la música.
   - `VERSION_SYMPHONIA` en `PantallaAcerca.kt` es la de `motor/Cargo.toml` (lo comprueba `AcercaTest`).
   - libsoxr lleva cambios nuestros (`docs/Parches-libsoxr.md`). De lo demás de `motor/terceros/`, lo dice su `LEEME.md`.
 - Todo archivo se abre por un solo sitio: `motor/src/propios.rs` si el lector es nuestro, y `motor/src/contenedores.rs` si no. Un formato

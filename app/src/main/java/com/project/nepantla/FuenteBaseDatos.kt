@@ -102,7 +102,18 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
 
     override fun leer(): LecturaBiblioteca = leer(AlcanceLectura.COMPLETO)
 
-    override fun leer(alcance: AlcanceLectura): LecturaBiblioteca = synchronized(candado) {
+    override fun leer(alcance: AlcanceLectura): LecturaBiblioteca {
+        val lectura = leerCambios(alcance)
+        // Antes de mostrar los ids nuevos. Sin el candado: espera al hilo principal
+        runCatching { LoTuyo.mudar(app, tablas) }.onFailure { Log.w(TAG, "No se pudo pasar lo tuyo a los ids nuevos", it) }
+        // Si se mudó una marca de audiolibro, cambia el reparto
+        return synchronized(candado) {
+            val a = ajustes()
+            if (lectura is LecturaBiblioteca.SinPermiso || publicada.let { it == null || it.second == a }) lectura else armar(a)
+        }
+    }
+
+    private fun leerCambios(alcance: AlcanceLectura): LecturaBiblioteca = synchronized(candado) {
         if (!conPermiso()) return LecturaBiblioteca.SinPermiso
         if (alcance == AlcanceLectura.COMPLETO) CachesViejas.importar(app)
         cargadas()
@@ -186,9 +197,9 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
     private val prefijoAndroid = "${MediaStore.Audio.Media.EXTERNAL_CONTENT_URI}/"
     private fun uriDe(id: Long, propia: String?): Uri = Uri.parse(propia ?: "$prefijoAndroid$id")
 
-    private fun aplicar(c: CambiosBiblioteca) {
+    private fun aplicar(c: CambiosBiblioteca, rehecha: Boolean = false) {
         if (c.vacio) return
-        CorreccionesMusicales.mudar(app, tablas.aplicar(c))
+        tablas.aplicar(c, rehecha)
         val m = cargadas()
         c.poner.forEach { m[it.id] = it }
         c.ocultar.forEach { id -> m[id]?.let { m[id] = it.copy(presente = false) } }
@@ -223,8 +234,11 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         val puesta = LectorMediaStore.disponible(app)
         val vacia = sinNada(guardadas, huellas.keys)
         val cambios = compararBiblioteca(guardadas, leidas, huellas.keys) { !vacia && puesta(it) }
-        aplicar(cambios)
-        tablas.ponerEstado(mapOf(MARCA to marca, GENERACION to generacion?.toString()))
+        // Lo que va antes de «|» solo cambia si cambia la base de Android; lo demás son las memorias puestas
+        val version = marca.substringBefore('|')
+        val anterior = tablas.estado(TablasBiblioteca.VERSION_ANDROID) ?: tablas.estado(MARCA)?.substringBefore('|')
+        aplicar(cambios, rehecha = anterior != null && anterior != version)
+        tablas.ponerEstado(mapOf(TablasBiblioteca.VERSION_ANDROID to version, MARCA to marca, GENERACION to generacion?.toString()))
         Log.i(TAG, "MediaStore: ${huellas.size} archivos, ${leidas.size} leídos, ${cambios.poner.size} nuevos o cambiados, " +
             "${cambios.borrar.size} borrados, ${cambios.ocultar.size} fuera · ${(System.nanoTime() - t0) / 1_000_000} ms")
         return true

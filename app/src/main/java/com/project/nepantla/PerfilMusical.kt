@@ -61,7 +61,7 @@ object CorreccionesMusicales {
         val e = prefs(c).edit()
         antes.keys.forEach { e.remove(it.toString()) }
         antes.forEach { (id, x) -> e.putString(ids.getValue(id).toString(), escribir(x)) }
-        e.apply()
+        e.commit()
     }
 
     private fun fijar(c: Context, id: Long, x: CorreccionMusical) {

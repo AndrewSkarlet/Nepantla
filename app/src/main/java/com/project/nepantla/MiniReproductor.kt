@@ -122,35 +122,183 @@ fun MiniReproductor(
     estadoDesenfoque: HazeState? = null,
     onAbrir: () -> Unit = {}
 ) {
-    val onAbrirActual by rememberUpdatedState(onAbrir)
     val titulo = estado.titulo ?: return
+    // Mientras se arrastra la barra: posición elegida (0..1); null = no se arrastra
+    var progresoArrastre by remember { mutableStateOf<Float?>(null) }
 
+    TarjetaMini(
+        clave = titulo,
+        onAbrir = onAbrir,
+        onCerrar = acciones.cerrar,
+        onPaso = { if (it > 0) acciones.siguiente() else acciones.anterior() },
+        modifier = modifier,
+        estadoDesenfoque = estadoDesenfoque,
+        barra = {
+            // ----- Barra para moverse en la canción (componente compartido) -----
+            BarraProgreso(
+                estado = estado,
+                acciones = acciones,
+                onArrastre = { progresoArrastre = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, top = 6.dp)
+                    .height(30.dp)
+            )
+        },
+        caratula = { Caratula(titulo, tamano = 56.dp, esquinas = 16.dp, id = estado.idPortada ?: estado.idActual) },
+        textos = {
+            val arrastre = progresoArrastre
+            TextosMini(
+                titulo,
+                if (arrastre != null && estado.duracionMs > 0) {
+                    "${textoDuracion((estado.duracionMs * arrastre).toLong())} / ${textoDuracion(estado.duracionMs)}"
+                } else {
+                    estado.artista ?: ""
+                },
+                resaltado = arrastre != null
+            )
+        }
+    ) {
+        BotonAlternarMini(
+            activo = estado.reproduciendo,
+            icono = if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play,
+            descripcion = if (estado.reproduciendo) "Pausa" else "Reproducir",
+            onClick = acciones.alternar
+        )
+        Spacer(Modifier.width(8.dp))
+        BotonSiguienteMini("Siguiente", acciones.siguiente)
+    }
+}
+
+// La radio en el mismo lugar y con los mismos gestos. Sin barra ni tiempos: una emisión en vivo no tiene principio ni final.
+// El texto deslizado cambia de estación.
+@Composable
+fun MiniReproductorRadio(ahora: RadioAhora, modifier: Modifier = Modifier, estadoDesenfoque: HazeState? = null, onAbrir: (Estacion) -> Unit) {
+    val puesta = ahora.estacion ?: return
+    // Como está guardada ahora: pudo editarse
+    val estacion = Radio.estaciones.find { it.id == puesta.id } ?: puesta
+    val fuente = Radio.fuente
+    val cambiar = { paso: Int ->
+        val otra = estacionVecina(Radio.estaciones, estacion, paso)
+        if (otra.id != estacion.id) fuente.escuchar(otra)
+    }
+    MaterialTheme(colorScheme = esquemaDeEstacion(estacion)) {
+        TarjetaMini(
+            clave = estacion.id,
+            onAbrir = { onAbrir(estacion) },
+            onCerrar = fuente::detener,
+            onPaso = cambiar,
+            modifier = modifier,
+            estadoDesenfoque = estadoDesenfoque,
+            barra = { Spacer(Modifier.height(12.dp)) },
+            caratula = {
+                Box(Modifier.size(56.dp).background(estacion.color, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                    Text(estacion.letra, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                }
+            },
+            textos = {
+                val (arriba, abajo) = ahora.textosMini(estacion)
+                TextosMini(arriba, abajo, resaltado = ahora.estado == EstadoRadio.EN_VIVO)
+            }
+        ) {
+            val activa = ahora.estado.activa
+            BotonAlternarMini(
+                activo = activa,
+                icono = if (activa) R.drawable.ic_stop else R.drawable.ic_play,
+                descripcion = if (activa) "Detener" else "Escuchar",
+                onClick = { if (activa) fuente.pausar() else fuente.escuchar(estacion) }
+            )
+            if (Radio.estaciones.size > 1) {
+                Spacer(Modifier.width(8.dp))
+                BotonSiguienteMini("Estación siguiente") { cambiar(1) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TextosMini(arriba: String, abajo: String, resaltado: Boolean) {
+    Text(
+        text = arriba,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        fontWeight = FontWeight.SemiBold,
+        style = MaterialTheme.typography.bodyLarge
+    )
+    Text(
+        text = abajo,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (resaltado) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+    )
+}
+
+// Más ancho y menos redondo cuando está detenido
+@Composable
+private fun BotonAlternarMini(activo: Boolean, @DrawableRes icono: Int, descripcion: String, onClick: () -> Unit) {
+    val ancho by animateDpAsState(
+        targetValue = if (activo) 52.dp else 70.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "anchoPlayPausa"
+    )
+    val esquina by animateDpAsState(
+        targetValue = if (activo) 26.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+        label = "esquinaPlayPausa"
+    )
+    FilledIconButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(esquina),
+        modifier = Modifier
+            .width(ancho)
+            .height(52.dp)
+    ) {
+        Icon(painterResource(icono), contentDescription = descripcion, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun BotonSiguienteMini(descripcion: String, onClick: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.size(52.dp)
+    ) {
+        Icon(painterResource(R.drawable.ic_next), contentDescription = descripcion, modifier = Modifier.size(24.dp))
+    }
+}
+
+// La tarjeta con sus gestos, para la música y para la radio. `clave`: al cambiar, la tarjeta vuelve a su lugar. `onPaso`: 1 =
+// siguiente, -1 = anterior
+@Composable
+private fun TarjetaMini(
+    clave: Any,
+    onAbrir: () -> Unit,
+    onCerrar: () -> Unit,
+    onPaso: (Int) -> Unit,
+    modifier: Modifier,
+    estadoDesenfoque: HazeState?,
+    barra: @Composable () -> Unit,
+    caratula: @Composable () -> Unit,
+    textos: @Composable () -> Unit,
+    controles: @Composable RowScope.() -> Unit
+) {
+    val onAbrirActual by rememberUpdatedState(onAbrir)
+    val onCerrarActual by rememberUpdatedState(onCerrar)
+    val onPasoActual by rememberUpdatedState(onPaso)
     val scope = rememberCoroutineScope()
-    val accionesActual by rememberUpdatedState(acciones)
     val desplazamiento = remember { Animatable(0f) } // Tarjeta completa (cerrar)
     val arrastreTexto = remember { Animatable(0f) }  // Solo el texto (cambiar pista)
     var ancho by remember { mutableIntStateOf(1) }
     var coordsRaiz by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var coordsCaratula by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var coordsTexto by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    // Mientras se arrastra la barra: posición elegida (0..1); null = no se arrastra
-    var progresoArrastre by remember { mutableStateOf<Float?>(null) }
 
-    LaunchedEffect(titulo) {
+    LaunchedEffect(clave) {
         desplazamiento.snapTo(0f)
         arrastreTexto.snapTo(0f)
     }
-
-    val anchoPlayPausa by animateDpAsState(
-        targetValue = if (estado.reproduciendo) 52.dp else 70.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "anchoPlayPausa"
-    )
-    val esquinaPlayPausa by animateDpAsState(
-        targetValue = if (estado.reproduciendo) 26.dp else 16.dp,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
-        label = "esquinaPlayPausa"
-    )
 
     Box(
         modifier
@@ -204,15 +352,15 @@ fun MiniReproductor(
                             if (lejos || rapido) {
                                 val lado = if (total >= 0f) 1f else -1f
                                 desplazamiento.animateTo(lado * ancho * 1.3f, tween(200))
-                                accionesActual.cerrar()
+                                onCerrarActual()
                             } else {
                                 desplazamiento.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium))
                             }
                         } else {
                             // Izquierda = siguiente, derecha = anterior
                             when {
-                                total < -umbralTexto || velocidad < -1500f -> accionesActual.siguiente()
-                                total > umbralTexto || velocidad > 1500f -> accionesActual.anterior()
+                                total < -umbralTexto || velocidad < -1500f -> onPasoActual(1)
+                                total > umbralTexto || velocidad > 1500f -> onPasoActual(-1)
                             }
                             arrastreTexto.animateTo(0f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
                         }
@@ -237,24 +385,13 @@ fun MiniReproductor(
                 VidrioEsmerilado(estadoDesenfoque, Modifier.matchParentSize())
 
                 Column {
-                    // ----- Barra para moverse en la canción (componente compartido) -----
-                    BarraProgreso(
-                        estado = estado,
-                        acciones = acciones,
-                        onArrastre = { progresoArrastre = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 10.dp, end = 10.dp, top = 6.dp)
-                            .height(30.dp)
-                    )
+                    barra()
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 2.dp, bottom = 14.dp)
                     ) {
-                        Box(Modifier.onGloballyPositioned { coordsCaratula = it }) {
-                            Caratula(titulo, tamano = 56.dp, esquinas = 16.dp, id = estado.idPortada ?: estado.idActual)
-                        }
+                        Box(Modifier.onGloballyPositioned { coordsCaratula = it }) { caratula() }
 
                         Column(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -266,58 +403,9 @@ fun MiniReproductor(
                                     translationX = arrastreTexto.value
                                     alpha = 1f - (kotlin.math.abs(arrastreTexto.value) / 220.dp.toPx()).coerceIn(0f, 0.7f)
                                 }
-                        ) {
-                            Text(
-                                text = titulo,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyLarge
-                            )
-                            val arrastre = progresoArrastre
-                            Text(
-                                text = if (arrastre != null && estado.duracionMs > 0) {
-                                    "${textoDuracion((estado.duracionMs * arrastre).toLong())} / ${textoDuracion(estado.duracionMs)}"
-                                } else {
-                                    estado.artista ?: ""
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (arrastre != null) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        ) { textos() }
 
-                        FilledIconButton(
-                            onClick = acciones.alternar,
-                            shape = RoundedCornerShape(esquinaPlayPausa),
-                            modifier = Modifier
-                                .width(anchoPlayPausa)
-                                .height(52.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(
-                                    if (estado.reproduciendo) R.drawable.ic_pause else R.drawable.ic_play
-                                ),
-                                contentDescription = if (estado.reproduciendo) "Pausa" else "Reproducir",
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-
-                        Spacer(Modifier.width(8.dp))
-
-                        FilledTonalIconButton(
-                            onClick = acciones.siguiente,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.size(52.dp)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_next),
-                                contentDescription = "Siguiente",
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
+                        controles()
                     }
                 }
             }

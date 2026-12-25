@@ -20,6 +20,20 @@ class DetectorSalidaTest {
         assertTrue(p.motivo, "48 kHz" in p.motivo && "audífonos con cable" in p.motivo)
     }
 
+    // 0.34.2: al conectar un DAC, el primer sondeo todavía pasa por el altavoz
+    @Test
+    fun elSondeoSeRepiteSiPasoPorLaSalidaAnterior() {
+        fun sondear(vararg lecturas: Pair<Int, Int>): Triple<Pair<Int, Int>, Int, Int> {
+            var veces = 0
+            var esperas = 0
+            val r = DetectorSalida.sondearLaSalidaActual({ lecturas[veces++] }, { it.first == 22 }, { esperas++ })
+            return Triple(r, veces, esperas)
+        }
+        assertEquals(Triple(22 to 96_000, 2, 1), sondear(2 to 48_000, 22 to 96_000, 22 to 44_100))
+        assertEquals("a la primera no se espera", Triple(22 to 96_000, 1, 0), sondear(22 to 96_000))
+        assertEquals("si nunca coincide, vale lo último", Triple(2 to 48_000, 3, 2), sondear(2 to 48_000, 2 to 48_000, 2 to 48_000))
+    }
+
     @Test
     fun sinFrecuenciaDelMezcladorLaDecideCore() {
         val p = ReglaSalida.plan(null, null)

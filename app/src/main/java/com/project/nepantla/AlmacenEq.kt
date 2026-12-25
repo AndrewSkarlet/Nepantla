@@ -52,6 +52,8 @@ object EsquemaEq {
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_cancion (media_id INTEGER PRIMARY KEY, perfil_id INTEGER NOT NULL)")
         // 0.16.0 #2c: clave del álbum (claveAlbumEq: identidad por nombre, estable entre reconstrucciones de MediaStore)
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_album (album TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
+        // Una por salida (claveSalida): audífonos, bocina, DAC…
+        base.ejecutar("CREATE TABLE IF NOT EXISTS eq_dispositivo (dispositivo TEXT PRIMARY KEY, perfil_id INTEGER NOT NULL)")
         // 0.16.0 #4D: migraciones de datos ya hechas (para no repetirlas en cada arranque)
         base.ejecutar("CREATE TABLE IF NOT EXISTS eq_migraciones (clave TEXT PRIMARY KEY, hecha INTEGER NOT NULL)")
         // Interfaz 1.2.0 #19: lo movido sin guardar, y el perfil que se creó para cada lista o canción. La versión no sube a
@@ -173,7 +175,7 @@ class PerfilesEq(
     fun borrar(id: Long): Boolean = cambio {
         val existia = obtener(id) != null
         base.ejecutar("DELETE FROM perfiles_eq WHERE id = ?", id)
-        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion", "eq_album", "eq_propio")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
+        for (tabla in listOf("eq_global", "eq_playlist", "eq_cancion", "eq_album", "eq_dispositivo", "eq_propio")) base.ejecutar("DELETE FROM $tabla WHERE perfil_id = ?", id)
         existia
     }
 }
@@ -271,10 +273,22 @@ object AlmacenEq {
     // Lo que suena en una canción (el reproductor lo pide en su hilo del motor)
     fun eqDePista(context: Context, contexto: ContextoEq): EqDePista = enPrueba?.let { deObjetivo(context, it) } ?: eqSinPrueba(context, contexto)
 
-    // Lo que le toca a esa canción, sin contar lo que se está ajustando
-    fun eqSinPrueba(context: Context, contexto: ContextoEq): EqDePista {
+    // Lo que le toca a esa canción, sin contar lo que se está ajustando. `salida`: null = como si no hubiera EQ del dispositivo
+    fun eqSinPrueba(context: Context, contexto: ContextoEq, salida: String? = salidaActual): EqDePista {
         val p = perfiles(context)
-        return eqConBorradores(contexto, asignaciones(context).asignaciones(contexto), ::borrador, p::obtener)
+        val c = contexto.copy(dispositivo = salida)
+        return eqConBorradores(c, asignaciones(context).asignaciones(c), ::borrador, p::obtener)
+    }
+
+    // Por dónde suena ahora (claveSalida); null si Android no lo dice
+    @Volatile var salidaActual: String? = null
+        private set
+
+    // Lo dice DetectorSalida cada vez que se pregunta. Si cambió, la canción que suena y la siguiente se recalculan
+    fun fijarSalida(clave: String?) {
+        if (clave == salidaActual) return
+        salidaActual = clave
+        avisar()
     }
 
     private fun deObjetivo(context: Context, o: ObjetivoEq): EqDePista? = borrador(o)?.let { eqDeBorrador(o, it) }
@@ -323,6 +337,18 @@ object AlmacenEq {
         val b = borradores[viejo] ?: return
         ponerBorrador(context, viejo, null)
         nuevo?.let { ponerBorrador(context, it, b) }
+    }
+
+    // El archivo es el mismo y tiene otro id (viejo → nuevo): su EQ y lo que tenía sin guardar lo siguen
+    suspend fun mudarCanciones(context: Context, ids: Map<Long, Long>) = enHilo {
+        asignaciones(context).mudarCanciones(ids)
+        val movidos = ids.entries.mapNotNull { (viejo, nuevo) -> borradores.remove(ObjetivoEq.cancion(viejo))?.let { ObjetivoEq.cancion(nuevo) to it } }
+        if (movidos.isNotEmpty()) {
+            borradores.putAll(movidos)
+            // Lo último que se movió podía estar aún sin escribir
+            BorradoresEqSql(base(context)).let { sql -> movidos.forEach { (o, b) -> sql.poner(o, b) } }
+            avisar()
+        }
     }
 
     suspend fun restablecerTodo(context: Context) = enHilo {

@@ -603,6 +603,17 @@ pub struct FotoBufer {
     pub recuperaciones: u64,
 }
 
+impl FotoBufer {
+    /// La misma foto con lo que queda por oír en este momento
+    pub fn con_ocupacion(mut self, frames: u64, frecuencia_salida: Option<u32>) -> Self {
+        self.ocupado_frames = frames.min(self.capacidad_frames);
+        self.libre_frames = self.capacidad_frames - self.ocupado_frames;
+        self.ocupacion_porcentaje = porcentaje(self.ocupado_frames, self.capacidad_frames);
+        self.audio_ms = frames_a_ms(self.ocupado_frames, frecuencia_salida.unwrap_or(0));
+        self
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct FotoSalida {
     pub callbacks: u64,

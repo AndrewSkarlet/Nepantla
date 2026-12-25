@@ -66,6 +66,11 @@ pub struct Compartido {
 }
 
 impl Compartido {
+    /// La salida ya no sirve y la app tiene que abrir otra: se desconectó (1), AAudio dio otro error (2;
+    /// Android 11 dice «tiempo agotado» al conectar audífonos) o el callback falló (3). Tras cualquiera
+    /// de los tres AAudio ya no pide audio, o solo recibe silencio
+    pub fn salida_perdida(&self) -> bool { self.error_backend.load(Relaxed) != 0 }
+
     pub fn nuevo(metricas: Arc<Metricas>) -> Self {
         Self {
             reutilizable: AtomicBool::new(true),
@@ -333,10 +338,48 @@ pub(crate) unsafe fn callback_protegido(audio: *mut u8, bytes: usize, cuerpo: im
     }
 }
 
+/// Tamaño del búfer de AAudio antes y después de agrandarlo (frames)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BuferAgrandado {
+    pub antes: i32,
+    pub ahora: i32,
+}
+
+/// Una ráfaga más, sin pasar de la capacidad, como recomienda la guía de AAudio cuando hay cortes.
+/// None si ya está al tope o AAudio no dio los datos
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn bufer_agrandado(actual: i32, rafaga: i32, capacidad: i32) -> Option<i32> {
+    if actual <= 0 || rafaga <= 0 || actual >= capacidad {
+        return None;
+    }
+    Some(actual.saturating_add(rafaga).min(capacidad))
+}
+
+/// Cuánto se guarda la memoria de un flujo cerrado antes de liberarla
+pub const GUARDAR_RETIRADOS: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Lo que un callback atrasado de Android todavía podría leer. Se libera cuando se retira otra cosa y ya
+/// pasó GUARDAR_RETIRADOS
+pub struct Retirados<T>(std::sync::Mutex<Vec<(std::time::Instant, T)>>);
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+impl<T> Retirados<T> {
+    pub const fn nuevo() -> Self { Self(std::sync::Mutex::new(Vec::new())) }
+
+    pub fn retirar(&self, x: T, ahora: std::time::Instant) {
+        let mut lista = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        lista.retain(|(desde, _)| ahora.saturating_duration_since(*desde) < GUARDAR_RETIRADOS);
+        lista.push((ahora, x));
+    }
+}
+
 /// Flujo abierto y sonando. Se cierra al soltarlo (Drop).
 pub trait FlujoActivo {
     /// Subdesbordamientos que reporta el sistema (AAudio). None si no se puede consultar.
     fn subdesbordamientos_backend(&self) -> Option<i32>;
+    /// Hubo cortes del lado de Android: agranda el búfer de AAudio una ráfaga. None si ya no cabe más
+    /// o no se puede. Lo llama solo el hilo de la sesión.
+    fn agrandar_bufer(&self) -> Option<BuferAgrandado> { None }
     /// Pausa larga: detiene la salida de Android (deja de pedir audio) sin cerrarla.
     /// Lo que hay en el búfer se conserva. Lo llama solo el hilo de la sesión.
     fn pausar_salida(&self) -> Result<(), String> { Ok(()) }
@@ -442,6 +485,29 @@ pub fn mezclador_conocido() -> Option<u32> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn el_bufer_crece_una_rafaga_hasta_su_capacidad() {
+        assert_eq!(bufer_agrandado(192, 96, 400), Some(288));
+        assert_eq!(bufer_agrandado(384, 96, 400), Some(400));
+        assert_eq!(bufer_agrandado(400, 96, 400), None);
+        // Un error de AAudio es negativo
+        for (actual, rafaga, capacidad) in [(-1, 96, 400), (192, 0, 400), (192, 96, -1)] {
+            assert_eq!(bufer_agrandado(actual, rafaga, capacidad), None);
+        }
+    }
+
+    /// Un callback que llega después de cerrar el flujo todavía encuentra su memoria
+    #[test]
+    fn la_memoria_de_un_flujo_cerrado_no_se_libera_enseguida() {
+        let (r, t) = (Retirados::nuevo(), std::time::Instant::now());
+        let (a, b) = (Arc::new(()), Arc::new(()));
+        r.retirar(a.clone(), t);
+        r.retirar(b.clone(), t + GUARDAR_RETIRADOS / 2);
+        assert_eq!((Arc::strong_count(&a), Arc::strong_count(&b)), (2, 2));
+        r.retirar(Arc::new(()), t + GUARDAR_RETIRADOS);
+        assert_eq!((Arc::strong_count(&a), Arc::strong_count(&b)), (1, 2), "sale el viejo y queda el reciente");
+    }
 
     /// 0.25.0: Android 14 da los tres; en uno anterior dlsym no los encuentra y no hay dato
     #[test]

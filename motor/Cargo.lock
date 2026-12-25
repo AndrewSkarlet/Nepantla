@@ -344,8 +344,13 @@ version = "0.1.0"
 source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=94707b49125a921188b0cd170b795167933dfecc#94707b49125a921188b0cd170b795167933dfecc"
 
 [[package]]
+name = "nepantla-cuiclatl"
+version = "0.2.0"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Cuiclatl?rev=d94381d4ec19e2ec10e624c71fbcb35a01b45382#d94381d4ec19e2ec10e624c71fbcb35a01b45382"
+
+[[package]]
 name = "nepantla_motor"
-version = "0.34.1"
+version = "0.34.2"
 dependencies = [
  "android_logger",
  "ape-decoder",
@@ -357,12 +362,12 @@ dependencies = [
  "log",
  "ndk-sys",
  "nepantla-codecs",
+ "nepantla-cuiclatl",
  "ringbuf",
  "rubato 5.1.1",
  "rusty-chromaprint",
  "serde",
  "serde_json",
- "stratum-dsp",
  "symphonia",
  "symphonia-adapter-libopus",
 ]
@@ -643,17 +648,6 @@ name = "smallvec"
 version = "1.16.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
-
-[[package]]
-name = "stratum-dsp"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e3897af9ac19a515766f631ee5ee11d20f276408e4c2ee436838accefe5c43cd"
-dependencies = [
- "log",
- "rustfft",
- "serde",
-]
 
 [[package]]
 name = "strength_reduce"

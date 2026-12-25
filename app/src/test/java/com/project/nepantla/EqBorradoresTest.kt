@@ -142,6 +142,41 @@ class EqBorradoresTest {
     }
 
     @Test
+    fun cada_dispositivo_tiene_el_suyo_y_el_global_no_cambia() {
+        val g = crear("Mío", graves)
+        asignaciones.fijarGlobal(g.id)
+        val audifonos = ObjetivoEq.dispositivo("8|audífonos")
+        val suyo = edicion.establecer(audifonos, voz, "Bluetooth · Audífonos", "dispositivo", null).valor!!
+        val conAudifonos = ContextoEq(1, dispositivo = "8|audífonos")
+        assertEquals(voz.aJson(), suena(conAudifonos).texto)
+        assertEquals(FuenteEq.DISPOSITIVO, suena(conAudifonos).fuente)
+        assertEquals("en otra salida suena el global", graves.aJson(), suena(ContextoEq(1, dispositivo = "ALTAVOZ")).texto)
+        assertEquals("1 dispositivo", edicion.resumen().usosDe(suyo.id))
+        assertEquals(listOf("8|audífonos"), asignaciones.usosDe(suyo.id).dispositivos)
+        // Lo movido sin guardar en el global no le gana
+        assertEquals(FuenteEq.DISPOSITIVO, suena(conAudifonos, mapOf(ObjetivoEq.GLOBAL to BorradorEq(filtros))).fuente)
+        edicion.asignar(audifonos, null)
+        assertEquals("«Usar el general»", graves.aJson(), suena(conAudifonos).texto)
+        // Borrar el perfil, o restablecer todo, también lo quita
+        edicion.asignar(audifonos, suyo.id)
+        perfiles.borrar(suyo.id)
+        assertNull(asignaciones.deDispositivo("8|audífonos"))
+        edicion.asignar(audifonos, g.id)
+        edicion.restablecerTodo()
+        assertEquals(FuenteEq.NINGUNO, suena(conAudifonos).fuente)
+    }
+
+    @Test
+    fun guardar_para_un_dispositivo_no_toca_el_global() {
+        val g = crear("Mío", graves)
+        asignaciones.fijarGlobal(g.id)
+        val nuevo = edicion.guardar(ObjetivoEq.dispositivo("CABLE"), voz, "Para los de cable", g.id).valor!!
+        assertEquals(g.id, asignaciones.global())
+        assertEquals(graves, perfiles.obtener(g.id)!!.perfil)
+        assertEquals(nuevo.id, asignaciones.deDispositivo("CABLE"))
+    }
+
+    @Test
     fun el_modo_grafico_no_borra_el_parametrico() {
         val enGrafico = EditorEq.cambiarGrafico(filtros.copy(modo = ModoEq.GRAFICO), 0, 4.0).valor!!
         assertEquals(filtros.bandas, enGrafico.bandas)

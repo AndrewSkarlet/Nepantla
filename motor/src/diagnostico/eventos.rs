@@ -92,6 +92,8 @@ pub mod codigo {
     pub const FORMATO_SALIDA_NO_ACEPTADO: &str = "FORMATO_SALIDA_NO_ACEPTADO";
     pub const SUBDESBORDAMIENTO_BUFER: &str = "SUBDESBORDAMIENTO_BUFER";
     pub const SUBDESBORDAMIENTO_SISTEMA: &str = "SUBDESBORDAMIENTO_SISTEMA";
+    /// 0.34.2: tras esos cortes, el búfer de AAudio creció una ráfaga
+    pub const BUFER_SALIDA_AGRANDADO: &str = "BUFER_SALIDA_AGRANDADO";
     pub const BUFER_LLENO: &str = "BUFER_LLENO";
     pub const PAQUETE_DANADO: &str = "PAQUETE_DANADO";
     /// La pista trae muestras NaN o infinitas (se cambian: NaN → 0, ±infinito → ±1); una vez por pista

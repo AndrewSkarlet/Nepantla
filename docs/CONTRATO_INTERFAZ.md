@@ -1329,6 +1329,10 @@ Fase 2: el formato de entrega sale de lo que usa cada salida. `PlanSalida` no ca
   la app sola cuando Android avisa); `BASE` vuelve a armar con lo guardado.
 - **Borrados**: lo que falta se borra; si su tarjeta no está o la carpeta no se pudo leer, se oculta y vuelve sin leerse otra vez.
 - **Ids**: los de siempre. Playlists, favoritos, historial, EQ, cola y perfiles están en otros archivos.
+- **Si un archivo cambia de id** (se movió, o Android rehízo su base), favoritos, playlists, historial, marcas de audiolibro, EQ por canción y correcciones
+  pasan al nuevo antes de publicar (`Mudanza.kt`). Un favorito que falta se recuerda y vuelve si el archivo aparece otra vez. `Colecciones` se pide con
+  `Colecciones.de(context)`: es una para toda la app. **No cubre** la cola guardada, las pistas de un `.cue` ni pasar a otro teléfono: allí la copia de
+  seguridad trae los ids de este.
 - **Segundo plano**: Core abre una vez cada archivo nuevo o cambiado. `AnalisisArchivos.progreso` = (hechos, total) o null.
   Al terminar se publica si cambió algo que se ve. Para que Core vuelva a leer todo en una versión futura: `VERSION_LECTOR`.
 - **Reconstruir**: `BibliotecaCompartida.reconstruir(context)`. La fila de Ajustes es temporal, sin diseño.
@@ -1402,7 +1406,7 @@ repite la que quedó a medias.
 - **Con batería**: `ServicioAnalisis`, con notificación y «Pausar». Tipo `mediaProcessing` desde Android 15 y `dataSync` antes; se pone sin
   `ServiceCompat`, que borra el primero y Android no lo deja empezar. Desde Android 15, 6 horas al día como máximo.
 - **Reproducción**: Core se espera mientras suena DSD o APE, se abre la siguiente, hay un crossfade o el búfer baja de la mitad.
-- **Memoria**: unos 280 MB mientras busca BPM y tonalidad (medido en la PC). Por eso va de una en una, junto con el de ReplayGain.
+- **Memoria**: buscar el BPM y la tonalidad pide unos 35 MB (medido en la PC, contando los 2 minutos de audio; antes, 280). Va de una en una, junto con el de ReplayGain.
 - **ReplayGain**: lo medido aquí ya no se vuelve a medir (`Sonoridad.registrar`). Lo medido caduca si el archivo cambia.
 - `logcat -s NepantlaAnalisis`: el ritmo, cada 50 canciones.
 
@@ -1414,8 +1418,9 @@ repite la que quedó a medias.
 - **Corregir**: `CorreccionesMusicales.fijarBpm(context, id, bpm)` y `fijarTonalidad(context, id, tonalidad)`; null quita la
   corrección. Van en sus preferencias, dentro de la copia de seguridad: ni reconstruir ni un archivo que cambia las borra.
 - **`Tonalidad`**: `nombre` («Am»), `camelot` («8A»), `deTexto` y `compatibleCon` (0 a 1).
-- **La confianza no es una probabilidad**, y ningún resultado se descarta por tenerla baja. La librería publica 72 % de BPM bien (86 % con el doble o la mitad) y 56 % de tonalidad
-  exacta, y solo con música electrónica. La interfaz debería mostrar como dudoso lo detectado, sobre todo la tonalidad.
+- **La confianza no es una probabilidad**, y ningún resultado se descarta por tenerla baja. El detector es
+  [Nepantla Cuiclatl](https://github.com/AndrewSkarlet/Nepantla-Cuiclatl); cuánto acierta, en su README. En la tonalidad, 0.6 o más suele estar
+  bien. En el BPM dice qué tan marcado está el ritmo (menos de 0.3, casi nada), y no si contó el doble o la mitad.
 
 ## Canciones parecidas
 
@@ -1437,11 +1442,11 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `stratum-dsp` | 2.2.0 | MIT OR Apache-2.0 | BPM y tonalidad |
+| `nepantla-cuiclatl` | 0.2.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
-  confianza). Solo `analisis/stratum.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
+  confianza). Solo `analisis/cuiclatl.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
   `TONALIDAD` en `ClaseAnalisis`: las canciones se vuelven a analizar y las correcciones a mano se quedan.
 
 # Interfaz 1.2.0
@@ -1471,6 +1476,9 @@ Media3 solo conoce tres; `ModoRepeticion` (`ModosRepeticion.kt`) tiene seis. El 
 `Depuracion` (activa, grabación) y `ConsolaDepuracion`: lo que pasa por `DiagnosticoReproduccion.registrar` se ve ahí aunque no se grabe. Core no
 mide cuánto tarda cada callback: se muestra cuántos frames pide.
 
+Core conserva la última sesión al detenerse, así que hay foto aunque no suene nada: `momentoDelMotor(foto)` dice si está activo, en pausa o sin nada. En
+pausa el búfer se queda como está y la velocidad de decodificación es «—»; sin nada en reproducción, también el búfer, la carga y la latencia.
+
 ## Conectar teléfonos
 
 La interfaz solo habla con `ConexionTelefonos` (`ConectarTelefonos.kt`). `Telefonos.conexion` es `ConexionRed` (Nepantla Red): solo por la red local, con
@@ -1490,11 +1498,28 @@ seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada b
 - **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
   suena allá sigue aquí, en la misma posición.
 
-## Radio (aún no reproduce)
+## Radio
 
-`Radio.fuente` (`Radio.kt`) es `RadioSinMotor`: se queda en `DETENIDA` y play avisa «Próximamente». Para conectarla se escribe otra `FuenteRadio` con
-`disponible = true`. El reproductor ya dibuja sus cuatro estados: `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION` («No se pudo conectar», con
-«Reintentar»). `titulo` es el que manda la estación: sin él no se ve «Está sonando». `formato` se muestra solo si se sabe.
+`Radio.estaciones` (`Radio.kt`) son las de la persona, en su orden: `Radio.poner(e)` agrega o cambia, y `Radio.borrar(e)` quita (y la calla si suena). Trae
+tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlaceDeRadio(texto)` da el enlace corregido, o `null` si no lo es.
+
+`Radio.fuente` es `RadioNucleo`. `ahora` dice de qué estación es el estado (`estacion`); `ahora.de(e)` es lo que toca ver en la pantalla de `e`.
+
+- **Estados:** `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION`, que trae el `motivo` para mostrarlo. Un corte se reconecta solo: vuelve a `CONECTANDO`, y
+  a los cuatro intentos seguidos sin sonar 10 segundos se rinde. `enPausa`: se detuvo y se puede seguir, desde la app, la notificación o los audífonos.
+- **Detener o quitar:** `pausar()` la calla y la deja en el mini y en la notificación (los botones, el temporizador y otra app). `detener()` además la quita.
+- **En el mini reproductor** (`MiniReproductorRadio`) mientras `ahora.enMini`, en el lugar de la música: sin barra ni tiempos. Tocarla abre su pantalla;
+  deslizar el cuadro de color la quita (`detener`), y deslizar el texto cambia de estación. Al quitarla vuelve la música, en pausa. Su pantalla se minimiza deslizándola hacia abajo,
+  como la del reproductor (`HojaDeslizable`).
+- **`titulo`** es el que manda la estación: sin él no se ve «Está sonando». Puede cambiar unos segundos antes de oírse. `formato`, solo si se sabe.
+- **Con la música:** solo suena una. `escuchar` pausa la música y suelta su sesión de Core, sin tocar la cola; al dar play a la música, la radio se calla.
+- **No pasa por el `MediaController` de la app:** ese sigue siendo la música. La radio tiene otra sesión de Media3 (`ReproductorDeRadio`) para la
+  notificación, la pantalla de bloqueo y los audífonos.
+- **El temporizador** calla lo que suene al cumplirse, música o radio.
+- **Formatos:** MP3, AAC, HE-AAC (con Android), Vorbis, Opus y FLAC, por http o https, y listas `.m3u` y `.pls`. HLS (`.m3u8`), no.
+- **Sonido:** pasa por Core con el remuestreador elegido, y por el ecualizador del dispositivo o el general. El ecualizador cambia sin cortes; el remuestreador, el
+  volumen parejo y la salida de Avanzado se toman al abrir, así que al cambiarlos se vuelve a conectar sola (un corte breve). La velocidad no se aplica:
+  llega al ritmo que se oye.
 
 ## Listas Estándar y Personalizadas
 
@@ -1532,7 +1557,7 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
   ahora mismo. Lo de antes vale mientras se rehace y las correcciones a mano se quedan.
 - **Estilos de sonido** (`EstiloSonido`): Exacto = Automático; Cálido = Manual con SoXR Muy alta y fase mínima; Flexible = Manual con Rubato Sinc.
   En Manual la fase sigue siendo lineal, salvo cuando lo elegido es exactamente Cálido (`esCalido`). Si no hay que remuestrear, los tres suenan igual.
-- **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. El ecualizador por dispositivo aún no existe.
+- **Mis dispositivos** sale de `PerfilesSalida.todas`: las salidas por las que ya sonó música. Al tocar una, «Ecualizador de este dispositivo».
 - **Ecualizador**: ver abajo.
 - **Acerca de**: al cambiar de versión de Symphonia hay que actualizar `VERSION_SYMPHONIA` (lo comprueba `AcercaTest`), y al añadir una
   dependencia, los créditos. Las novedades están en `NOVEDADES`.
@@ -1540,7 +1565,7 @@ quita la asignación, no el perfil. Velocidad y tono, cambio de canción y volum
 ## Ecualizador
 
 `PantallaEcualizador(destino, …)` es la misma para los dos diseños: sin `destino`, el general (Global, Esta pista, Álbum); con él, el de una lista o una
-canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither y la precedencia (playlist > canción > álbum > global) no cambiaron.
+canción (`DestinoEq`), o el de un dispositivo. Solo arma el perfil v1 de `PerfilEq.kt`. Precedencia: playlist > canción > álbum > dispositivo > global.
 
 - **Borradores** (`EqBorradores.kt`): lo que se mueve es un `BorradorEq` de su `ObjetivoEq`, en memoria y en la tabla `eq_borrador`; el perfil solo cambia al
   guardar. En su nivel va antes que el perfil asignado (`eqConBorradores`). `suena = false`: el de una lista o canción sin establecer; solo se oye al ajustarlo.
@@ -1550,7 +1575,10 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **Establecer** (`EdicionEq.establecer`): crea un perfil con el nombre de la lista o la canción y lo recuerda en `eq_propio`; después actualiza ese, también si
   se había quitado con «Usar el general». Si el nombre es de otro perfil, «Rock (lista)». Un perfil elegido sin cambios se asigna tal cual, sin copiarlo.
 - **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
-- **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
+- **Por dispositivo** (25 dic 2026): ocupa el lugar del global mientras suena por esa salida. La clave es `claveSalida`, en la tabla `eq_dispositivo`.
+  `DetectorSalida.detectar` avisa la salida a `AlmacenEq.fijarSalida`, y la canción que suena y la siguiente se recalculan. Se pone en Perfil › Mis dispositivos o al
+  guardar un perfil del global («Usar en»). Si Android no dice por dónde suena (antes de Android 13), vale el global.
+- **`EsquemaEq.VERSION` sigue en 4** aunque hay tres tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
 
 # Motor dsp-64
@@ -1606,3 +1634,8 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo. Se cambia con su `fijar`, nunca con
   `MediaController.setDeviceVolume`: si se conectó antes de empezar a controlar, no hace nada.
 - **QR**: `HojaLectorQr` lo lee; `NepantlaApp` pregunta antes de aceptarlo, venga de la cámara o de un enlace.
+
+## PlaylistDJ (experimento)
+
+La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `MotorConsola`, y se abre en `ActividadConsola`. Qué hace y qué falta, en
+[ESTADO-dj.md](ESTADO-dj.md).

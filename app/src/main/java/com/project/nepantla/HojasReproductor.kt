@@ -215,23 +215,24 @@ object Temporizador {
     }
 }
 
+// Calla lo que suene al cumplirse, sea la música o la radio. `idActual` null = suena la radio, que no tiene «fin de la canción»
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HojaTemporizador(acciones: AccionesReproductor, estado: EstadoReproductor, onCerrar: () -> Unit) {
+fun HojaTemporizador(idActual: Long?, pausarMusica: () -> Unit, onCerrar: () -> Unit) {
     val context = LocalContext.current
     val activo = Temporizador.finEnMs != null || Temporizador.alTerminarCancion != null
     HojaConTitulo("Temporizador de apagado", Temporizador.descripcion()?.let { "Activo · $it" }, onCerrar = onCerrar) {
         val opciones = listOf(15, 30, 45, 60).map { min ->
             TarjetaOpcion("$min minutos", R.drawable.ic_timer, iconoFinal = null) {
-                Temporizador.programar(min) { if (estado.reproduciendo) acciones.pausar() }
-                Toast.makeText(context, "La música se pausará en $min minutos", Toast.LENGTH_SHORT).show()
+                Temporizador.programar(min) { pausarMusica(); if (Radio.fuente.ahora.value.estado.activa) Radio.fuente.pausar() }
+                Toast.makeText(context, "${if (idActual == null) "La radio" else "La música"} se pausará en $min minutos", Toast.LENGTH_SHORT).show()
                 onCerrar()
             }
-        } + TarjetaOpcion("Fin de la canción", R.drawable.ic_nota, iconoFinal = null) {
-            Temporizador.alFinal(estado.idActual)
+        } + (if (idActual != null) listOf(TarjetaOpcion("Fin de la canción", R.drawable.ic_nota, iconoFinal = null) {
+            Temporizador.alFinal(idActual)
             Toast.makeText(context, "La música se pausará al terminar esta canción", Toast.LENGTH_SHORT).show()
             onCerrar()
-        } + (if (activo) listOf(
+        }) else emptyList()) + (if (activo) listOf(
             TarjetaOpcion("Desactivar temporizador", R.drawable.ic_close, iconoFinal = null) {
                 Temporizador.cancelar()
                 onCerrar()
@@ -842,6 +843,17 @@ fun compartirArchivo(context: Context, cancion: Cancion) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     context.startActivity(Intent.createChooser(intent, "Compartir \"${cancion.titulo}\""))
+}
+
+// La letra como texto, para pegarla o mandarla. La misma que se ve en el reproductor; si no hay, se dice
+suspend fun compartirLetra(context: Context, cancion: Cancion) {
+    val texto = (letraRecordada(cancion.id) ?: buscarLetra(context, cancion))?.let { textoParaCompartir(cancion.titulo, cancion.artista, it) }
+    if (texto == null) {
+        android.widget.Toast.makeText(context, "No se encontró la letra de esta canción", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto).putExtra(Intent.EXTRA_SUBJECT, cancion.titulo)
+    context.startActivity(Intent.createChooser(intent, "Compartir la letra de «${cancion.titulo}»"))
 }
 
 // ---------- Claves de la fila de reproducción ----------

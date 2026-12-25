@@ -398,6 +398,8 @@ pub struct Sesion {
     /// Los segundos de Ajustes en ms (0 = apagado: no se guarda el historial) y la curva
     pub crossfade_ms: AtomicU32,
     pub crossfade_lineal: AtomicBool,
+    /// Suena una emisión en vivo: siempre a velocidad normal, porque llega al ritmo que se oye
+    pub en_vivo: AtomicBool,
     /// Crossfeed para audífonos (crossfeed::Nivel; 0 = apagado)
     pub crossfeed: AtomicU32,
     /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
@@ -548,6 +550,7 @@ impl Sesion {
             eq_pistas_vista: AtomicU64::new(0),
             crossfade_ms: AtomicU32::new(0),
             crossfade_lineal: AtomicBool::new(false),
+            en_vivo: AtomicBool::new(false),
             crossfeed: AtomicU32::new(0),
             salto: Mutex::new(None),
             #[cfg(test)]
@@ -1146,6 +1149,17 @@ impl Sesion {
             .saturating_sub(m.frames_descartados_busqueda.load(Relaxed) + m.frames_rehechos.load(Relaxed))
     }
 
+    /// Frames escritos que faltan por oír, ahora. `ocupacion_frames` se anota justo después de escribir, así que
+    /// siempre decía «lleno»; y al detener se quedaba con lo que ya no va a sonar.
+    fn por_oir(&self) -> u64 {
+        if self.estado().es_final() {
+            return 0;
+        }
+        // Primero la posición: si el callback avanza entre las dos lecturas, sobra un bloque y no falta
+        let pos = self.compartido.posicion_frames.load(Relaxed);
+        self.final_escrito().saturating_sub(pos)
+    }
+
     /// Con el búfer recién vaciado por una búsqueda: lo escrito termina en lo que se oye. Solo
     /// difiere si se buscó justo cuando el callback iba a saltarse una versión vieja
     fn cuadrar_bufer_vacio(&self) {
@@ -1183,7 +1197,12 @@ impl Sesion {
 
     fn nivel_crossfeed(&self) -> NivelCrossfeed { NivelCrossfeed::desde(self.crossfeed.load(Relaxed)) }
 
-    fn ajuste_tempo(&self) -> crate::tempo::Ajuste { self.tempo.lock().map(|a| *a).unwrap_or_default() }
+    fn ajuste_tempo(&self) -> crate::tempo::Ajuste {
+        if self.en_vivo.load(Relaxed) {
+            return Default::default();
+        }
+        self.tempo.lock().map(|a| *a).unwrap_or_default()
+    }
 
     /// La pista pasa por la etapa: su lista de conversiones lo dice y no es bit-perfect
     fn anotar_tempo(&self, token: u64, a: crate::tempo::Ajuste) {
@@ -1397,7 +1416,7 @@ impl Sesion {
             "errores_pistas": errores_pistas,
             // La app espera a que esté lista la pista a la que saltó (0.24.0)
             "siguiente": self.siguiente_json(),
-            "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
+            "salida_desconectada": self.compartido.salida_perdida(),
             "duracion_ms": duracion,
             "ganancia": ganancia,
             "ruta_salida": self.ruta_salida(),
@@ -1471,7 +1490,9 @@ impl Sesion {
         let siguiente = self.siguiente_json();
         let errores_pistas: Vec<ErrorPista> = self.errores_pistas.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
         let transiciones: Vec<serde_json::Value> = self.transiciones.lock().map(|l| l.iter().cloned().collect()).unwrap_or_default();
-        let metricas = self.metricas.foto(f, fs, self.capacidad());
+        let mut metricas = self.metricas.foto(f, fs, self.capacidad());
+        metricas.bufer = metricas.bufer.con_ocupacion(self.por_oir(), fs.or(f));
+        let fin = self.fin_ms.load(Relaxed);
         json!({
             "sesion": self.id,
             "backend": self.backend,
@@ -1486,12 +1507,13 @@ impl Sesion {
             "errores_pistas": errores_pistas,
             "transiciones": transiciones,
             "gapless_pista": gapless,
-            // El backend avisó que el dispositivo de salida se desconectó (el flujo murió)
-            "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
+            // El flujo murió (se desconectó, u otro error): la app abre otra sesión en la misma posición
+            "salida_desconectada": self.compartido.salida_perdida(),
             "duracion_ms": origen.as_ref().and_then(|o| o.duracion_ms),
             "decodificador": nombre_y_version(origen.as_ref().map(|o| o.decodificador.as_str())),
             "version_motor": env!("CARGO_PKG_VERSION"),
-            "tiempo_sesion_ms": self.inicio.elapsed().as_millis() as u64,
+            // Terminada, ya no corre: la app conserva la última sesión, y parecía que seguía trabajando
+            "tiempo_sesion_ms": if fin > 0 { fin } else { self.inicio.elapsed().as_millis() as u64 },
             "origen": origen,
             "pcm": pcm,
             "conversiones": conversiones,
@@ -1651,6 +1673,15 @@ impl Vigia {
                     format!("AAudio reporta {} subdesbordamientos nuevos", x - self.xruns),
                     Some(json!({"total": x, "fuente": "AAudioStream_getXRunCount"})));
                 self.xruns = x;
+                if let Some(b) = flujo.and_then(|f| f.agrandar_bufer()) {
+                    let hz = s.frecuencia_salida.load(Relaxed);
+                    s.con_datos(|d| if let Some(i) = d.salida.as_mut().filter(|_| hz > 0) {
+                        i.latencia_estimada_ms = Some(b.ahora as f64 * 1000.0 / hz as f64);
+                    });
+                    s.evento(Modulo::Salida, Nivel::Info, codigo::BUFER_SALIDA_AGRANDADO,
+                        format!("Búfer de AAudio: {} → {} frames, para que no se repitan los cortes", b.antes, b.ahora),
+                        Some(json!({"antes_frames": b.antes, "ahora_frames": b.ahora})));
+                }
             }
         }
         let err = m.errores_salida.load(Relaxed);
@@ -1750,6 +1781,11 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
 /// Fuente a partir de un archivo (lectura contada en las métricas de la sesión)
 pub fn fuente_de_archivo(s: &Sesion, archivo: std::fs::File, extension: String, token: u64) -> Fuente {
     let tamano = archivo.metadata().ok().map(|m| m.len());
+    if crate::en_vivo::es_tubo(&archivo) {
+        s.en_vivo.store(true, Relaxed);
+        let contado = decodificador::LectorContado::nuevo(archivo, None, s.metricas.clone());
+        return Fuente { token, lector: Box::new(crate::en_vivo::EnVivo::nuevo(contado)), extension, ganancia: None, nombre: None, dsd: Default::default() };
+    }
     let nombre = nombre_de_archivo(&archivo);
     Fuente { token, lector: Box::new(decodificador::LectorContado::nuevo(archivo, tamano, s.metricas.clone())), extension, ganancia: None, nombre, dsd: Default::default() }
 }
@@ -2130,9 +2166,6 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
         return Err(crate::salida::plan::frecuencia_no_soportada(destino, "Salida"));
     }
     let capacidad_frames = destino as usize;
-    // Se usa 1 s; el doble de sitio es para volver a mezclar lo que aún no se oye (0.23.0)
-    let muestras_bufer = capacidad_frames.checked_mul(4)
-        .ok_or_else(|| crate::salida::plan::frecuencia_no_soportada(destino, "Salida"))?;
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
     s.olvidar_corte();
     s.pasar_a(EstadoPipeline::IniciandoSalida);
@@ -2156,6 +2189,46 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
         _ => &[RENDIMIENTO_NINGUNO],
     };
     let formatos: &[i32] = cadena_formatos(formato);
+    // Una frecuencia fija o la de la pista que no abre no se espera: ya hay a dónde bajar (abrir_para_pista)
+    let del_mezclador = plan.as_ref().is_none_or(|p| p.destino(mezclador) == destino);
+    let esperas = if del_mezclador { ESPERAS_REAPERTURA } else { &[] };
+    let mut ronda = 0;
+    loop {
+        let error = match intentar_abrir(s, destino, formato, formatos, intentos, dispositivo, mezclador, abrir) {
+            Ok(salida) => return Ok(salida),
+            Err(e) => e,
+        };
+        let Some(espera) = esperas.get(ronda).filter(|_| es_pasajero(&error)) else { return Err(error) };
+        ronda += 1;
+        s.evento(Modulo::Salida, Nivel::Advertencia, "SALIDA_REINTENTO",
+            format!("Android no abre ninguna salida ({}): se vuelve a intentar en {} ms", error.mensaje, espera.as_millis()),
+            Some(json!({"frecuencia": destino, "error": error.codigo, "intento": ronda, "espera_ms": espera.as_millis() as u64})));
+        let limite = Instant::now() + *espera;
+        while Instant::now() < limite && !s.parar.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if s.parar.load(Relaxed) {
+            return Err(error);
+        }
+    }
+}
+
+/// Esperas entre un intento y otro cuando Android no abre nada: mientras cambia de dispositivo o reinicia
+/// su servicio de audio falla todo por un momento. Sin esperar, los 3 intentos de la app se gastaban
+/// enseguida y la música quedaba en pausa. Suman menos que LIMITE_ATORADA
+const ESPERAS_REAPERTURA: &[Duration] = &[Duration::from_millis(250), Duration::from_millis(500), Duration::from_millis(1_000)];
+
+/// ¿Puede abrir en un momento? Lo que abrió con otra configuración va a volver a hacer lo mismo
+fn es_pasajero(e: &ErrorMotor) -> bool {
+    matches!(e.codigo, "FLUJO_NO_ABIERTO" | "FLUJO_NO_INICIADO" | "AAUDIO_NO_DISPONIBLE")
+}
+
+/// Una vuelta por todos los formatos y modos de rendimiento, hasta que uno abra
+#[allow(clippy::too_many_arguments)]
+fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], intentos: &[i32], dispositivo: Option<i32>, mezclador: Option<u32>,
+    abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
+    // Se usa 1 s; el doble de sitio es para volver a mezclar lo que aún no se oye (0.23.0)
+    let muestras_bufer = destino as usize * 4;
     let mut ultimo_error = None;
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
@@ -2212,11 +2285,12 @@ fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mu
         },
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
-    if let Some(m) = mezclador {
+    // Manda lo que usa el hardware de este flujo: el sondeo va sin baja latencia y puede pasar por otro mezclador
+    if let Some(m) = h.frecuencia.or(mezclador) {
         if m != destino && compartido_android {
             s.evento(Modulo::Salida, Nivel::Advertencia, codigo::REMUESTREO_PROBABLE,
                 format!("La salida va a {destino} Hz y el mezclador de Android trabaja a {m} Hz: Android probablemente remuestrea"),
-                Some(json!({"salida_hz": destino, "mezclador_hz": m})));
+                Some(json!({"salida_hz": destino, "mezclador_hz": m, "leido_del_flujo": h.frecuencia.is_some()})));
         }
     }
     s.con_datos(|d| d.salida = Some(info_salida));
@@ -2294,10 +2368,6 @@ impl Sesion {
             format!("La pista terminó con error ({}): {mensaje}", ep.categoria), serde_json::to_value(&ep).ok());
         self.anotar_error_pista(ep);
     }
-}
-
-fn pico_abs(v: &[f64]) -> f64 {
-    v.iter().fold(0f64, |m, x| m.max(x.abs()))
 }
 
 /// Antes de convertir: a estéreo (downmix ITU o duplicado) y ReplayGain en f64. La usan la
@@ -3765,6 +3835,34 @@ mod pruebas {
         assert_eq!(s.objetivo_bufer_frames(48_000), 48_000);
     }
 
+    /// 0.34.2: si AAudio se queda sin audio, su búfer crece; sin cortes nuevos, no
+    #[test]
+    fn los_cortes_de_aaudio_agrandan_su_bufer() {
+        use std::cell::Cell;
+        struct Flujo { cortes: Cell<i32>, bufer: Cell<i32> }
+        impl crate::salida::FlujoActivo for Flujo {
+            fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.cortes.get()) }
+            fn agrandar_bufer(&self) -> Option<crate::salida::BuferAgrandado> {
+                let antes = self.bufer.get();
+                let ahora = crate::salida::bufer_agrandado(antes, 96, 384)?;
+                self.bufer.set(ahora);
+                Some(crate::salida::BuferAgrandado { antes, ahora })
+            }
+        }
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.frecuencia_salida.store(48_000, Relaxed);
+        s.con_datos(|d| d.salida = Some(InfoSalida::default()));
+        let (f, mut v) = (Flujo { cortes: Cell::new(0), bufer: Cell::new(192) }, Vigia::nuevo());
+        for (cortes, bufer) in [(0, 192), (1, 288), (1, 288), (5, 384), (9, 384)] {
+            f.cortes.set(cortes);
+            v.revisar_ya(&s, Some(&f), 0);
+            assert_eq!(f.bufer.get(), bufer, "con {cortes} cortes");
+        }
+        assert_eq!(s.foto()["salida"]["latencia_estimada_ms"], 8.0);
+        let n = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::BUFER_SALIDA_AGRANDADO).count();
+        assert_eq!(n, 2);
+    }
+
     /// 0.28.0: cuándo se espera el análisis de la biblioteca
     #[test]
     fn el_analisis_le_deja_la_cpu_a_lo_que_suena() {
@@ -3808,6 +3906,31 @@ mod pruebas {
         assert_eq!(s.foto()["decodificador"], json!({"nombre": "DSD → PCM de Nepantla Core", "version": env!("CARGO_PKG_VERSION")}));
         assert_eq!(nombre_y_version(Some("Decodificador de AAC de Android")), json!({"nombre": "Decodificador de AAC de Android", "version": null}));
         assert_eq!(nombre_y_version(Some("Nepantla Codecs 0.1.0 + DSD → PCM de Nepantla Core (A ×8)")), json!({"nombre": "Nepantla Codecs", "version": "0.1.0"}));
+    }
+
+    /// Nepantla Depuración marcaba el búfer al 100 % todo el tiempo, también sin nada en reproducción
+    #[test]
+    fn la_foto_dice_lo_que_queda_en_el_bufer_y_al_terminar_nada() {
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.frecuencia_salida.store(48_000, Relaxed);
+        s.metricas.capacidad_frames.store(48_000, Relaxed);
+        s.metricas.frames_escritos_bufer.store(148_000, Relaxed);
+        s.metricas.actualizar_ocupacion(48_000);
+        s.estado.store(EstadoPipeline::Reproduciendo as u8, Relaxed);
+        s.compartido.posicion_frames.store(100_000, Relaxed);
+        let bufer = |s: &Sesion| { let b = s.foto()["metricas"]["bufer"].clone(); (b["ocupado_frames"].as_u64(), b["libre_frames"].as_u64(), b["ocupacion_porcentaje"].as_f64(), b["audio_ms"].as_u64()) };
+        assert_eq!(bufer(&s), (Some(48_000), Some(0), Some(100.0), Some(1000)), "recién lleno");
+        s.compartido.posicion_frames.store(124_000, Relaxed);
+        assert_eq!(bufer(&s), (Some(24_000), Some(24_000), Some(50.0), Some(500)), "sonó medio segundo desde la última escritura");
+        s.pasar_a(EstadoPipeline::EnPausa);
+        assert_eq!(bufer(&s).2, Some(50.0), "en pausa lo que queda sigue ahí");
+        std::thread::sleep(Duration::from_millis(5));
+        s.pasar_a(EstadoPipeline::Deteniendo);
+        s.pasar_a(EstadoPipeline::Detenido);
+        assert_eq!(bufer(&s), (Some(0), Some(48_000), Some(0.0), Some(0)), "detenida, eso ya no va a sonar");
+        let tiempo = s.foto()["tiempo_sesion_ms"].clone();
+        std::thread::sleep(Duration::from_millis(5));
+        assert_eq!(s.foto()["tiempo_sesion_ms"], tiempo, "terminada, su reloj no corre");
     }
 
     #[test]

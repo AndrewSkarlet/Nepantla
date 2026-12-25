@@ -533,6 +533,7 @@ fn nombre_nivel(nivel: &str) -> &str {
         "PLAYLIST" => "playlist",
         "CANCION" => "canción",
         "ALBUM" => "álbum",
+        "DISPOSITIVO" => "dispositivo",
         "GLOBAL" => "global",
         "NINGUNO" => "ninguno",
         otro => otro,
@@ -1359,7 +1360,7 @@ impl Ecualizador {
         if automatico {
             // Constantes (antes: dos powf por trozo)
             let (techo, tope) = (*TECHO_LINEAL, *TOPE_ADAPTATIVO_LINEAL);
-            let pico = datos.iter().fold(0f64, |m, x| m.max(x.abs()));
+            let pico = crate::contratos::pico_abs(datos);
             let necesario = if pico > 0.0 { (techo / pico).max(tope) } else { 1.0 };
             if necesario < self.adaptativo.hacia - 1e-12 {
                 // La rampa termina ANTES de la primera muestra que pasaría con la ganancia de

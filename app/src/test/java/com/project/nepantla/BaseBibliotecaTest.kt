@@ -139,7 +139,7 @@ class BaseBibliotecaTest {
         guardar(fila(1), propia("content://x/a.ape", "a.ape"))
         tablas.ponerLetra(1, FuenteLetra.INCRUSTADA, LetraGuardada(1, false, "0\thola"), null)
         tablas.ponerEstado(mapOf("completa" to "1"))
-        val mias = setOf("archivos", "etiquetas", "letras", "analisis", "estado")
+        val mias = setOf("archivos", "etiquetas", "letras", "analisis", "estado", "desaparecidos", "mudanzas")
         fun ajenas() = base.consultar("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map { it[0] as String }
             .filter { it !in mias && !it.startsWith("sqlite_") }.associateWith { base.consultar("SELECT * FROM $it") }
         val antes = ajenas()

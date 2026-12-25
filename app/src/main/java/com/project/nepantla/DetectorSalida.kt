@@ -158,21 +158,39 @@ object DetectorSalida {
         .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
         .build()
 
+    // El dispositivo al que va MEDIA ahora. Antes de Android 13 no se puede preguntar: es aquel por el que
+    // pasó el sondeo
+    private fun dispositivoDeMedia(am: AudioManager?, idSondeo: Int?): AudioDeviceInfo? = runCatching {
+        val salidas = am?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: return@runCatching null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            am.getAudioDevicesForAttributes(atributos()).firstOrNull()?.let { d -> salidas.firstOrNull { it.type == d.type && it.address == d.address } }
+        } else salidas.firstOrNull { it.id == idSondeo }
+    }.getOrNull()
+
+    private const val ESPERA_CAMBIO_DE_SALIDA_MS = 150L
+
+    // Android avisa del dispositivo nuevo antes de terminar de pasar el audio ahí: el sondeo puede leer la
+    // frecuencia del anterior, y con ella se quedaba el plan. Pocas veces: hay salidas en las que nunca coinciden
+    internal fun <T> sondearLaSalidaActual(sondear: () -> T, esDeLaActual: (T) -> Boolean, esperar: () -> Unit): T {
+        var leido = sondear()
+        repeat(2) {
+            if (esDeLaActual(leido)) return leido
+            esperar()
+            leido = sondear()
+        }
+        return leido
+    }
+
     // Llamar fuera del hilo principal (binder y un flujo AAudio de sondeo)
     fun detectar(context: Context): Deteccion = PropiedadesAudio.recordar(context, "deteccion") {
         PerfilesSalida.iniciar(context)
         val am = context.getSystemService(AudioManager::class.java)
         val mezclador = PropiedadesAudio.mezclador(context)
-        val sondeo = MotorNepantla.sondearSalida()
-        // El dispositivo al que va MEDIA ahora (Android 13+)
-        val dispositivo: AudioDeviceInfo? = when {
-            am == null -> null
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU ->
-                runCatching { am.getAudioDevicesForAttributes(atributos()).firstOrNull()?.let { d ->
-                    am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type == d.type && it.address == d.address }
-                } }.getOrNull()
-            else -> null
-        }
+        val (sondeo, dispositivo) = sondearLaSalidaActual(
+            sondear = { MotorNepantla.sondearSalida().let { it to dispositivoDeMedia(am, leerHardware(it)?.dispositivoId) } },
+            esDeLaActual = { (s, d) -> leerHardware(s)?.esDe(d?.id) != false },
+            esperar = { Thread.sleep(ESPERA_CAMBIO_DE_SALIDA_MS) }
+        )
         Deteccion(
             sdk = Build.VERSION.SDK_INT,
             dispositivo = dispositivo?.let { d ->
@@ -187,8 +205,8 @@ object DetectorSalida {
             perfil = PerfilesAudio.delDispositivo(context),
             sondeo = leerHardware(sondeo)
         )
-        // El crossfeed depende de la salida: se decide aquí, antes de abrirla
-    }.also(AjustesAudio::aplicarCrossfeed)
+        // El crossfeed y el ecualizador del dispositivo dependen de la salida: se deciden aquí, antes de abrirla
+    }.also(AjustesAudio::aplicarCrossfeed).also { AlmacenEq.fijarSalida(claveSalida(it.tipoDispositivo, nombreMostrado(it))) }
 
     // El plan solo si la detección ya está en caché (no toca Android: seguro en el hilo principal)
     fun planEnCache(): ReglaSalida.Plan? =

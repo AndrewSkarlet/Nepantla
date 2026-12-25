@@ -43,7 +43,7 @@ android {
         // Commit de git con el que se compiló (va en los informes de diagnóstico)
         buildConfigField("String", "COMMIT_GIT", "\"$commitGit\"")
         // Versión de la interfaz (se sube a mano con cada entrega de cambios visuales)
-        buildConfigField("String", "VERSION_INTERFAZ", "\"1.3.1\"")
+        buildConfigField("String", "VERSION_INTERFAZ", "\"1.5.2\"")
     }
 
     signingConfigs {
@@ -135,6 +135,26 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+}
+
+// Todo lo que entra al APK (también lo que traen las librerías), para que LicenciasTest compruebe que tiene su licencia.
+// De release: la de depuración agrega herramientas que no se reparten
+tasks.withType<Test>().configureEach {
+    val modulos = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.rootComponent.map { raiz ->
+        val vistos = sortedSetOf<String>()
+        val porVer = ArrayDeque(listOf(raiz))
+        while (porVer.isNotEmpty()) {
+            porVer.removeFirst().dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { d ->
+                val m = d.selected.moduleVersion
+                if (m != null && vistos.add("${m.group}:${m.name}")) porVer.add(d.selected)
+            }
+        }
+        vistos.joinToString(",")
+    }
+    inputs.property("modulosDelApk", modulos)
+    doFirst { (this as Test).systemProperty("nepantla.modulos", modulos.get()) }
+    // Que GitHub diga qué faltó, y no solo en qué línea
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 // ---------- Motor Nepantla en la PC ----------

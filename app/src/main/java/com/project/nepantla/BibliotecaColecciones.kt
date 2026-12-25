@@ -206,6 +206,7 @@ fun VistaListas(
     val seleccionando = elegidas.isNotEmpty()
     val nombres = colecciones.listas.keys.sortedBy { it.lowercase() }
     val veces = remember { Historial.veces(context) }
+    // Solo estas dos: las que arma la app (PlaylistsAutomaticas) van en Inicio, no entre las tuyas
     val automaticas = remember(porId, colecciones.favoritos) {
         listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
     }
@@ -335,12 +336,32 @@ internal fun tituloDeLista(clave: String) = when (clave) {
     else -> PlaylistAutomatica.deClave(clave)?.titulo ?: clave
 }
 
+@DrawableRes
+internal fun iconoDeAutomatica(playlist: PlaylistAutomatica): Int = when (playlist) {
+    PlaylistAutomatica.TU_MEZCLA -> R.drawable.ic_sparkle
+    PlaylistAutomatica.EN_REPETICION -> R.drawable.ic_repeat
+    PlaylistAutomatica.REDESCUBRE -> R.drawable.ic_restablecer
+    PlaylistAutomatica.SIN_ESCUCHAR -> R.drawable.ic_headphones
+    PlaylistAutomatica.CON_ENERGIA -> R.drawable.ic_waveform
+    PlaylistAutomatica.TRANQUILAS -> R.drawable.ic_moon
+    PlaylistAutomatica.PARA_CORRER -> R.drawable.ic_speed
+}
+
+// Con qué orden se abre una automática. Las armadas ya vienen en el suyo (encadenadas, o de más a menos): ordenarlas
+// por título lo perdería
+internal fun ordenInicialDeAutomatica(clave: String): CriterioOrden = when {
+    clave == LISTA_MAS_ESCUCHADAS -> CriterioOrden.MAS_REPRODUCIDAS
+    PlaylistAutomatica.deClave(clave) != null -> CriterioOrden.PERSONALIZADO
+    else -> CriterioOrden.TITULO
+}
+
 internal fun cancionesDeLista(
     clave: String, porId: Map<Long, Cancion>, colecciones: Colecciones, veces: Map<Long, Int>
 ): List<Cancion> = when (clave) {
     LISTA_FAVORITAS -> colecciones.favoritos.mapNotNull { porId[it] }.sortedBy { it.titulo.lowercase() }
     LISTA_MAS_ESCUCHADAS -> veces.entries.sortedByDescending { it.value }.mapNotNull { porId[it.key] }.take(50)
-    else -> PlaylistsAutomaticas.canciones(clave) ?: (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
+    // Por `porId`: se armó antes, y desde entonces pudo borrarse alguna
+    else -> PlaylistsAutomaticas.canciones(clave)?.mapNotNull { porId[it.id] } ?: (colecciones.listas[clave] ?: emptyList()).mapNotNull { porId[it] }
 }
 
 // La primera canción de la lista según el orden que tiene (la portada sigue a ese orden)
@@ -461,9 +482,13 @@ fun VistaDeLista(
     val propia = if (automatica) null else rememberPortadaLista(clave)
     var eligiendoOrden by remember { mutableStateOf(false) }
     // Las automáticas recuerdan el orden solo mientras la pantalla está abierta
-    var ordenAuto by remember(clave) { mutableStateOf(if (clave == LISTA_MAS_ESCUCHADAS) CriterioOrden.MAS_REPRODUCIDAS else CriterioOrden.TITULO) }
+    var ordenAuto by remember(clave) { mutableStateOf(ordenInicialDeAutomatica(clave)) }
     val orden = if (automatica) ordenAuto else colecciones.orden(clave)
-    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, porId) {
+    // Si Android cerró la app con una de estas abierta, al volver aún no está armada
+    val armada = PlaylistAutomatica.deClave(clave)
+    LaunchedEffect(clave) { if (armada != null && PlaylistsAutomaticas.listas.isEmpty()) PlaylistsAutomaticas.actualizar(context) }
+    val armadas = if (armada != null) PlaylistsAutomaticas.listas else null
+    val basePistas = remember(clave, colecciones.listas, colecciones.favoritos, porId, armadas) {
         cancionesDeLista(clave, porId, colecciones, Historial.veces(context))
     }
     val veces = remember(clave, basePistas) { Historial.veces(context) }
@@ -479,7 +504,7 @@ fun VistaDeLista(
             vacio = when (clave) {
                 LISTA_FAVORITAS -> "Toca dos veces una portada en el reproductor para marcarla como favorita"
                 LISTA_MAS_ESCUCHADAS -> "Aquí aparecerá lo que más escuches"
-                else -> "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista"
+                else -> if (armada != null) "Se arma sola con lo que escuchas y con el análisis de tu música" else "Mantén presionada cualquier canción en Biblioteca para agregarla a esta lista"
             },
             acciones = acciones,
             onAtras = onAtras,
@@ -496,7 +521,7 @@ fun VistaDeLista(
             onAtras = onAtras,
             onAnadirALista = onAnadirALista,
             colecciones = colecciones,
-            subtituloLista = if (automatica) "Lista automática" else "Lista",
+            subtituloLista = armada?.detalle ?: if (automatica) "Lista automática" else "Lista",
             onPedirOrden = { eligiendoOrden = true },
             onQuitarDeLista = if (automatica) null else ({ quitadas -> colecciones.quitarDeLista(clave, quitadas.map { it.id }) }),
             portadaPropia = propia,

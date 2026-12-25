@@ -79,18 +79,21 @@ import org.json.JSONObject
 
 // ---------- El ecualizador (Interfaz 1.2.0 #19) ----------
 //
-// Una sola pantalla para los dos diseños: el general (Global, Esta pista, Álbum) y el de una lista o una canción elegida,
+// Una sola pantalla para los dos diseños: el general (Global, Esta pista, Álbum) y el de una lista, una canción o un dispositivo,
 // con su aviso «Ajustando…» y «Establecer». Lo que se mueve suena al instante y queda como borrador (EqBorradores.kt).
 // Aquí no se procesa audio: solo se arma el perfil v1 que ya lee Core.
 
-// Una lista o una canción a la que se le está poniendo EQ, y su nombre
+// Una lista, una canción o un dispositivo al que se le está poniendo EQ, y su nombre
 data class DestinoEq(val objetivo: ObjetivoEq, val titulo: String, val detalle: String = "", val album: String? = null) {
     val esLista: Boolean get() = objetivo.nivel == FuenteEq.PLAYLIST
-    val cosa: String get() = if (esLista) "lista" else "canción"
+    val cosa: String get() = when (objetivo.nivel) { FuenteEq.PLAYLIST -> "lista"; FuenteEq.DISPOSITIVO -> "dispositivo"; else -> "canción" }
+    val estaCosa: String get() = if (objetivo.nivel == FuenteEq.DISPOSITIVO) "este $cosa" else "esta $cosa"
+    val laCosa: String get() = if (objetivo.nivel == FuenteEq.DISPOSITIVO) "el $cosa" else "la $cosa"
 
     companion object {
         fun lista(nombre: String) = DestinoEq(ObjetivoEq.playlist(nombre), nombre, "lista")
         fun cancion(c: Cancion) = DestinoEq(ObjetivoEq.cancion(c.id), c.titulo, c.artista, c.claveAlbumEq)
+        fun dispositivo(d: DispositivoAudio) = DestinoEq(ObjetivoEq.dispositivo(d.clave), d.nombre, "dispositivo")
     }
 }
 
@@ -131,7 +134,9 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
     // Cada cambio, también el de un control: el borrador está en memoria y se ve en el mismo cuadro
     rememberCambiosEq(AlmacenEq::generacion)
     val guardados = rememberCambiosEq(AlmacenEq::guardados)
-    val datos by produceState<DatosEq?>(null, objetivo, guardados, pista) {
+    // Se lee después del oyente: al cambiar de salida se recompone, y con ella lo que se hereda
+    val salida = AlmacenEq.salidaActual
+    val datos by produceState<DatosEq?>(null, objetivo, guardados, pista, salida) {
         value = AlmacenEq.enHilo {
             val e = AlmacenEq.edicion(context)
             // Sin lo suyo mandan los niveles de abajo
@@ -139,7 +144,12 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
                 FuenteEq.CANCION -> ContextoEq(null, if (destino != null) destino.album else pista?.contexto?.album)
                 else -> ContextoEq(null)
             }
-            DatosEq(objetivo, e.asignado(objetivo), if (objetivo.nivel == FuenteEq.GLOBAL) EqDePista.NINGUNO else AlmacenEq.eqSinPrueba(context, deAbajo), e.resumen())
+            val heredado = when (objetivo.nivel) {
+                FuenteEq.GLOBAL -> EqDePista.NINGUNO
+                FuenteEq.DISPOSITIVO -> AlmacenEq.eqSinPrueba(context, deAbajo, salida = null)
+                else -> AlmacenEq.eqSinPrueba(context, deAbajo)
+            }
+            DatosEq(objetivo, e.asignado(objetivo), heredado, e.resumen())
         }
     }
     val d = datos?.takeIf { it.objetivo == objetivo }
@@ -223,7 +233,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(horizontal = 16.dp)) {
-            val manda by produceState<EqDePista?>(null, pista, guardados) { value = pista?.let { p -> AlmacenEq.enHilo { AlmacenEq.eqSinPrueba(context, p.contexto) } } }
+            val manda by produceState<EqDePista?>(null, pista, guardados, salida) { value = pista?.let { p -> AlmacenEq.enHilo { AlmacenEq.eqSinPrueba(context, p.contexto) } } }
             Nota(notaDeNivel(objetivo.nivel, destino, pista?.titulo, pista?.album, manda))
             error?.let { Nota(it, MaterialTheme.colorScheme.error) }
         }
@@ -254,7 +264,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
                         if (it == null) Toast.makeText(context, "EQ establecido en «${destino.titulo}»", Toast.LENGTH_SHORT).show()
                     }
                 }, Modifier.weight(1f).height(52.dp), enabled = d != null && !listo, contentPadding = ButtonDefaults.TextButtonContentPadding) {
-                    Text(if (listo) "✓ Establecido" else "Establecer a esta ${destino.cosa}", fontWeight = FontWeight.Bold, maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(10.sp, MaterialTheme.typography.labelLarge.fontSize))
+                    Text(if (listo) "✓ Establecido" else "Establecer a ${destino.estaCosa}", fontWeight = FontWeight.Bold, maxLines = 1, autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(10.sp, MaterialTheme.typography.labelLarge.fontSize))
                 }
             }
         }
@@ -264,7 +274,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
     when (hoja) {
         HojaEq.PERFILES -> HojaPerfilesEq(
             d?.resumen ?: ResumenEq(emptyList(), emptyMap()), if (borrador != null) null else d?.asignado?.id, objetivo.nivel,
-            // En una lista o una canción falta «Establecer»: aquí solo se elige
+            // En una lista, una canción o un dispositivo falta «Establecer»: aquí solo se elige
             onElegir = { p -> hoja = null; reemplazar { if (destino != null && p != null) mover(p.perfil, p.nombre, p.id) else asignar(p) } }
         ) { hoja = null }
         HojaEq.IMPORTAR -> HojaImportarEq({ i, nombre -> mover(conImportado(perfil, i.perfil), nombre, null); hoja = null }) { hoja = null }
@@ -274,7 +284,19 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
             HojaGuardarEq(
                 nombreInicial = borrador?.nombre ?: actual?.nombre ?: when (objetivo.nivel) { FuenteEq.CANCION -> pista?.titulo; FuenteEq.ALBUM -> pista?.album; else -> null }.orEmpty(),
                 actual = actual, usos = actual?.let { d?.resumen?.usosDe(it.id) }, conSalidas = objetivo.nivel == FuenteEq.GLOBAL,
-                onGuardar = { nombre, alTerminar -> guardarCon({ guardar(objetivo, perfil, nombre, actual?.id) }) { alTerminar(it); if (it == null) hoja = null } }
+                onGuardar = { nombre, dispositivo, alTerminar ->
+                    // Para un dispositivo: el global se queda con el perfil que tenía
+                    val para = dispositivo?.let { ObjetivoEq.dispositivo(it.clave) } ?: objetivo
+                    guardarCon({ guardar(para, perfil, nombre, actual?.id) }) {
+                        if (it == null && dispositivo != null) {
+                            AlmacenEq.ponerBorrador(context, para, null)
+                            AlmacenEq.escuchar(null)
+                            Toast.makeText(context, "EQ establecido en «${dispositivo.nombre}»", Toast.LENGTH_SHORT).show()
+                        }
+                        alTerminar(it)
+                        if (it == null) hoja = null
+                    }
+                }
             ) { hoja = null }
         }
         HojaEq.TODOS -> HojaTodosLosEq({ o ->
@@ -294,7 +316,7 @@ fun PantallaEcualizador(destino: DestinoEq?, onAtras: () -> Unit, espacioFinal: 
     }
     if (restableciendoTodo) DialogoPregunta(
         "¿Restablecer todos los EQ?",
-        "Se quitan el global, los de tus canciones, álbumes y listas, y lo que tengas sin guardar: todo vuelve a sonar sin ecualizador. Tus perfiles guardados se quedan.",
+        "Se quitan el global, los de tus canciones, álbumes, listas y dispositivos, y lo que tengas sin guardar: todo vuelve a sonar sin ecualizador. Tus perfiles guardados se quedan.",
         "Restablecer todos", "Cancelar", peligro = true, onRechazar = { restableciendoTodo = false }
     ) {
         restableciendoTodo = false
@@ -337,7 +359,8 @@ private fun FuenteEq.mandaSobre(otro: FuenteEq) = ordinal < otro.ordinal
 
 // Una línea bajo los niveles: qué se ajusta y si se oirá al salir. `manda`: el EQ que le toca a lo que suena
 fun notaDeNivel(nivel: FuenteEq, destino: DestinoEq?, titulo: String?, album: String?, manda: EqDePista?): String {
-    if (destino != null) return "Al mover algo lo oyes en lo que suena ahora. Con «Establecer» queda en esta ${destino.cosa}."
+    if (destino != null) return "Al mover algo lo oyes en lo que suena ahora. Con «Establecer» queda en ${destino.estaCosa}." +
+        if (nivel == FuenteEq.DISPOSITIVO) " Ahí se usa en lugar del general; el de una lista, canción o álbum manda más." else ""
     val que = when (nivel) {
         FuenteEq.CANCION -> "Solo para «${titulo.orEmpty()}»."
         FuenteEq.ALBUM -> "Para el álbum «${album.orEmpty()}»."
@@ -366,7 +389,7 @@ private fun AvisoAjustando(destino: DestinoEq, tieneSuyo: Boolean, onGeneral: ()
 }
 
 private fun ajustando(d: DestinoEq): AnnotatedString = buildAnnotatedString {
-    append("Ajustando la ${d.cosa} ")
+    append("Ajustando ${d.laCosa} ")
     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(d.titulo) }
 }
 
@@ -575,6 +598,7 @@ private fun TusEcualizadores(r: ResumenEq, onVer: () -> Unit, onRestablecer: () 
             }
         }
         Nota("Los perfiles que tienes guardados, y cuántas canciones, álbumes y listas tienen su propio EQ.")
+        r.cuantos(FuenteEq.DISPOSITIVO).takeIf { it > 0 }?.let { Nota("También ${contar(it, "dispositivo", "dispositivos")}, desde Perfil › Mis dispositivos.") }
         BotonTonal("Ver todos", onClick = onVer)
         BotonReiniciar("Restablecer todos los EQ", Modifier, onClick = onRestablecer)
     }
