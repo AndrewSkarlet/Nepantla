@@ -203,8 +203,8 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     ),
     "Conectar dispositivos" to listOf(
         "Desactivado de fábrica.",
-        "Nepantla permite conectar diferentes dispositivos que tengan instalada la aplicación y estén en la misma red local. La conexión es directa y cifrada, sin servidores intermedios.",
-        "Una versión futura podrá conectarlos también a través de internet. Esta política se actualizará cuando esa función exista.",
+        "Nepantla permite conectar diferentes dispositivos que tengan instalada la aplicación.",
+        "Hoy la conexión funciona entre dispositivos de la misma red local. Una versión futura podrá conectarlos a través de internet, y esta política se actualizará cuando esa función esté disponible.",
         "Esta función no requiere crear una cuenta, registrar un correo electrónico ni establecer una contraseña de usuario.",
         "La vinculación se realiza mediante el mecanismo de identificación y autorización que proporciona Nepantla, como un código o un QR.",
         "Al conectar dispositivos, pueden intercambiar información necesaria para:",
