@@ -1,12 +1,13 @@
-//! La ISO de un SACD (0.29.0), como una sola canción. El disco lo lee Nepantla Codecs; sus tramas, puestas una tras otra, son
-//! como los datos de un DFF, y las convierte `dsd` como siempre.
+//! La ISO de un SACD (0.29.0), como una sola canción. El disco lo lee Nepantla Codecs, que también descomprime el DST (0.33.0);
+//! sus tramas, puestas una tras otra, son como los datos de un DFF, y las convierte `dsd` como siempre.
 //!
-//! Suena el estéreo; si solo hay multicanal, ese. Con DST (la compresión de muchos discos) todavía no suena nada.
+//! Suena el estéreo; si solo hay multicanal, ese.
 
 use std::io::{Error, ErrorKind, Read, Seek, SeekFrom};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Arc;
 
+use nepantla_codecs::dst;
 use nepantla_codecs::sacd::{self, Area, Coding, Text, FRAMES_PER_SECOND, FRAME_BYTES, SAMPLE_RATE};
 use symphonia::core::io::MediaSource;
 
@@ -30,10 +31,26 @@ pub fn es_otra_iso(fuente: &mut dyn MediaSource) -> bool {
     !es_sacd(fuente) && !matches!(sacd::Reader::open(fuente), Err(nepantla_codecs::Error::Io(_)))
 }
 
-/// Qué área suena
-fn elegida(areas: &[Area]) -> Option<usize> {
-    let suena = |a: &Area| a.coding == Coding::Dsd;
-    areas.iter().position(|a| suena(a) && a.channel_count == 2).or_else(|| areas.iter().position(suena))
+/// Qué área suena. Siempre hay una: sin ninguna, el disco no abre
+fn elegida(areas: &[Area]) -> usize {
+    areas.iter().position(|a| a.channel_count == 2).unwrap_or(0)
+}
+
+/// Hay tramas DST que Nepantla Codecs no sabe leer. Un disco hecho así no debe sonar a silencio, sino decirlo: se miran la
+/// primera y la de en medio
+fn revisar_dst(lector: &mut sacd::Reader<Box<dyn MediaSource>>, canales: usize, hay: u64) -> Result<(), ErrorMotor> {
+    let mut dst = dst::Decoder::new(canales, FRAME_BYTES);
+    for n in [0, hay / 2] {
+        if lector.seek(n).is_err() {
+            continue;
+        }
+        if let Ok(Some(t)) = lector.next_frame() {
+            if let Err(e @ nepantla_codecs::Error::Unsupported(_)) = dst.decode(t.data) {
+                return Err(ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: SACD con un DST que no se sabe leer ({e})")));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn abrir(fuente: Box<dyn MediaSource>, opciones: OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
@@ -41,32 +58,40 @@ pub fn abrir(fuente: Box<dyn MediaSource>, opciones: OpcionesDsd) -> Result<(Box
         nepantla_codecs::Error::Io(e) => ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")),
         _ => ErrorMotor::fatal("FORMATO_NO_RECONOCIDO", format!("{AUN_NO_COMPATIBLE}: una ISO que no es de SACD ({e})")),
     })?;
-    let area = elegida(lector.areas())
-        .ok_or_else(|| ErrorMotor::fatal("CODEC_NO_SOPORTADO", format!("{AUN_NO_COMPATIBLE}: SACD comprimido con DST")))?;
-    lector.select(area);
+    lector.select(elegida(lector.areas()));
     let hay = lector.frames_present().map_err(|e| ErrorMotor::fatal("ERROR_LECTURA", format!("No se pudo leer el archivo: {e}")))?;
-    let Area { channel_count: canales, channels, frames, .. } = *lector.area();
+    let Area { channel_count: canales, channels, frames, coding, .. } = *lector.area();
+    let dst = coding == Coding::Dst;
+    if dst {
+        revisar_dst(&mut lector, canales, hay)?;
+        lector.select(elegida(lector.areas()));
+    }
     let cabecera = CabeceraDsd {
         frecuencia: SAMPLE_RATE, canales, bits_canal: frames * FRAME_BYTES as u64 * 8, datos: 0, metadatos: 0,
         posiciones: crate::codecs::en_wav(channels),
     };
     let danos = Arc::new(AtomicU32::new(0));
-    let flujo = Flujo { lector, tamano: canales * FRAME_BYTES, hay, pos: 0, trama: None, otra: None, danos: danos.clone() };
+    let dst = dst.then(|| dst::Decoder::new(canales, FRAME_BYTES));
+    let con_dst = if dst.is_some() { " (DST)" } else { "" };
+    let flujo = Flujo { lector, dst, tamano: canales * FRAME_BYTES, hay, pos: 0, trama: None, otra: None, danos: danos.clone() };
     let (dsd, mut d) = crate::dsd::abrir_flujo(Box::new(flujo), &cabecera, "SACD", opciones)?;
-    d.decodificador = format!("{} + {}", crate::codecs::BIBLIOTECA, d.decodificador);
+    d.decodificador = format!("{}{con_dst} + {}", crate::codecs::BIBLIOTECA, d.decodificador);
     Ok((Box::new(DsdConDanos { dsd, danos }), d))
 }
 
 /// Las tramas del área, como un solo archivo de datos DSD
 struct Flujo {
     lector: sacd::Reader<Box<dyn MediaSource>>,
-    /// Bytes de una trama
+    /// Si el disco viene comprimido
+    dst: Option<dst::Decoder>,
+    /// Bytes de una trama, ya sin comprimir
     tamano: usize,
     /// Tramas que hay en el archivo: menos que las que dice el disco, si está cortado
     hay: u64,
     pos: u64,
-    /// La que se está leyendo, y la que salió en lugar de una dañada
+    /// La que se está leyendo, y después la que salió en lugar de una dañada
     trama: Option<(u64, Vec<u8>)>,
+    /// Como está en el disco: se descomprime cuando le toca sonar
     otra: Option<(u64, Vec<u8>)>,
     danos: Arc<AtomicU32>,
 }
@@ -93,8 +118,12 @@ impl Flujo {
                 }
             }
         }
-        self.trama = match self.otra.take_if(|o| o.0 == n) {
-            Some(t) => Some(t),
+        let leida = self.otra.take_if(|o| o.0 == n).and_then(|(_, datos)| match &mut self.dst {
+            Some(dst) => dst.decode(&datos).ok().map(<[u8]>::to_vec),
+            None => Some(datos),
+        });
+        self.trama = match leida {
+            Some(datos) => Some((n, datos)),
             None => {
                 self.danos.fetch_add(1, Relaxed);
                 Some((n, vec![SILENCIO_DSD; self.tamano]))
@@ -143,12 +172,13 @@ impl MediaSource for Flujo {
     fn byte_len(&self) -> Option<u64> { Some(self.hay * self.tamano as u64) }
 }
 
-/// Lo que dice el disco de sí mismo, también si trae DST. La canción es el disco entero: lleva su título
+/// Lo que dice el disco de sí mismo. La canción es el disco entero: lleva su título
 pub fn etiquetas(fuente: &mut dyn MediaSource) -> Option<Metadatos> {
     let lector = sacd::Reader::open(fuente).ok()?;
     let disco = lector.disc();
+    let area = &lector.areas()[elegida(lector.areas())];
     let album = texto(&disco.album);
-    let mut m = Metadatos {
+    Some(Metadatos {
         titulo: texto(&disco.title).or_else(|| album.clone()),
         artista: texto(&disco.artist),
         artista_album: texto(&disco.artist),
@@ -156,16 +186,11 @@ pub fn etiquetas(fuente: &mut dyn MediaSource) -> Option<Metadatos> {
         anio: disco.date.map(|(anio, _, _)| anio.to_string()),
         medio: Some("SACD".into()),
         fuente: Some("Índice del SACD".into()),
+        // Para el disco que no se pueda decodificar: en los demás son los mismos
+        duracion_ms: Some(area.frames * 1000 / FRAMES_PER_SECOND as u64),
+        canales: Some(area.channel_count as u16),
         ..Default::default()
-    };
-    // Si suena, estos datos los da el decodificador
-    if elegida(lector.areas()).is_none() {
-        let a = lector.areas().first()?;
-        m.duracion_ms = Some(a.frames * 1000 / FRAMES_PER_SECOND as u64);
-        m.canales = Some(a.channel_count as u16);
-        m.codec = Some("DST".into());
-    }
-    Some(m)
+    })
 }
 
 /// Un texto que no se sabe leer (japonés, chino…) es como si no estuviera: mejor el nombre del archivo que símbolos raros
@@ -192,14 +217,75 @@ mod pruebas {
         [t / 4500, t / 75 % 60, t % 75].map(|x| x as u8)
     }
 
-    /// Una ISO con solo el estéreo, como las que se han visto: tres tramas en cada 14 bloques, y si no, con la marca de DST
+    /// Un codificador de DST con lo justo: un filtro y una tabla para los dos canales, sin comprimir
+    fn a_dst(trama: &[u8]) -> Vec<u8> {
+        const FILTRO: [i32; 13] = [-243, -250, -238, -144, -74, 28, 99, 146, 174, 158, 136, 90, 48];
+        let tabla: Vec<u32> = (0..64).map(|i| (110 * (64 - i) / 64).max(1)).collect();
+        let numero = |bits: &mut Vec<bool>, x: u32, n: u32| bits.extend((0..n).rev().map(|i| x >> i & 1 == 1));
+        let mut bits = Vec::new();
+        // DST, un segmento y un mapa para todo, y ningún canal empieza a 1/2
+        numero(&mut bits, 0b11_1111_00, 8);
+        numero(&mut bits, FILTRO.len() as u32 - 1, 7);
+        numero(&mut bits, 0, 1);
+        FILTRO.iter().for_each(|x| numero(&mut bits, *x as u32 & 0x1ff, 9));
+        numero(&mut bits, tabla.len() as u32 - 1, 6);
+        numero(&mut bits, 0, 1);
+        tabla.iter().for_each(|x| numero(&mut bits, x - 1, 7));
+        numero(&mut bits, 0, 1);
+
+        let (mut bajo, mut ancho) = (0u32, 4095u32);
+        let mut poner = |fallo: bool, p: u32| {
+            let del_fallo = (ancho >> 8 | ancho >> 7 & 1) * p;
+            if fallo {
+                bajo += ancho - del_fallo;
+                ancho = del_fallo;
+            } else {
+                ancho -= del_fallo;
+            }
+            if bajo > 0xfff {
+                bajo -= 0x1000;
+                let cero = bits.iter().rposition(|x| !x).unwrap();
+                bits[cero..].iter_mut().for_each(|x| *x = !*x);
+            }
+            while ancho < 0x800 {
+                bits.push(bajo & 0x800 != 0);
+                (bajo, ancho) = (bajo << 1 & 0xfff, ancho << 1);
+            }
+            bajo
+        };
+        // El bit que no es audio
+        let mut fin = poner(false, ((FILTRO[0] as u32 & 0x7f).reverse_bits() >> 25) + 1);
+        let bit = |n: usize, canal: usize| trama[n / 8 * 2 + canal] >> (7 - n % 8) & 1 == 1;
+        for n in 0..FRAME_BYTES * 8 {
+            for canal in 0..2 {
+                let antes = |k: usize| if n > k { bit(n - 1 - k, canal) } else { (k - n) % 2 == 1 };
+                let suma: i32 = FILTRO.iter().enumerate().map(|(k, x)| if antes(k) { *x } else { -x }).sum();
+                fin = poner((suma >= 0) != bit(n, canal), tabla[(suma.unsigned_abs() as usize / 8).min(63)]);
+            }
+        }
+        numero(&mut bits, fin, 12);
+        let mut v: Vec<u8> = bits.chunks(8).map(|b| b.iter().enumerate().map(|(i, x)| (*x as u8) << (7 - i)).sum()).collect();
+        // Un disco no trae los ceros del final
+        while v.last() == Some(&0) {
+            v.pop();
+        }
+        v
+    }
+
+    /// Una ISO con solo el estéreo, como las que se han visto: tres tramas en cada 14 bloques, y con DST, unas tras otras
     fn iso(datos: &[u8], con_dst: bool) -> Vec<u8> {
-        let tamano = 2 * FRAME_BYTES;
-        let tramas = datos.len() / tamano;
-        let datos = &datos[..tramas * tamano];
-        let audio: Vec<u8> = datos.chunks(2016).enumerate().flat_map(|(i, trozo)| {
+        let tramas: Vec<Vec<u8>> = datos.chunks_exact(2 * FRAME_BYTES).map(|t| if con_dst { a_dst(t) } else { t.to_vec() }).collect();
+        iso_con(&tramas, con_dst)
+    }
+
+    fn iso_con(tramas: &[Vec<u8>], con_dst: bool) -> Vec<u8> {
+        // Dónde empieza cada una. En un bloque no cabe el principio de dos
+        assert!(tramas.iter().all(|t| t.len() >= 2016));
+        let inicios: Vec<usize> = tramas.iter().scan(0, |en, t| { *en += t.len(); Some(*en - t.len()) }).collect();
+        let audio: Vec<u8> = tramas.concat().chunks(2016).enumerate().flat_map(|(i, trozo)| {
             let desde = i * 2016;
-            let empieza = desde.next_multiple_of(tamano).min(desde + trozo.len());
+            let trama = inicios.partition_point(|x| *x < desde);
+            let empieza = inicios.get(trama).map_or(desde + trozo.len(), |x| (*x).min(desde + trozo.len()));
             let hay = empieza < desde + trozo.len();
             let mut paquetes = vec![0u16];
             if empieza > desde {
@@ -213,7 +299,8 @@ mod pruebas {
             let mut b = vec![(paquetes.len() as u8) << 5 | (hay as u8) << 2 | con_dst as u8];
             b.extend(paquetes.iter().flat_map(|p| p.to_be_bytes()));
             if hay {
-                b.extend(tiempo(empieza / tamano));
+                b.extend(tiempo(trama));
+                b.resize(b.len() + con_dst as usize, 0);
             }
             b.resize(32, 0);
             b.extend(trozo);
@@ -236,7 +323,7 @@ mod pruebas {
         poner(b, 0, b"TWOCHTOC");
         b[0x0b] = 8;
         b[0x20] = 2;
-        poner(b, 0x40, &tiempo(tramas));
+        poner(b, 0x40, &tiempo(tramas.len()));
         poner(b, 0x48, &552u32.to_be_bytes());
         poner(b, 0x4c, &((552 + audio.len() / BLOQUE - 1) as u32).to_be_bytes());
         v.extend(audio);
@@ -308,7 +395,7 @@ mod pruebas {
         let mut l = sacd::Reader::open(lector(malo)).unwrap();
         l.select(0);
         let tamano = 2 * FRAME_BYTES;
-        let mut f = Flujo { hay: l.frames_present().unwrap(), lector: l, tamano, pos: 0, trama: None, otra: None, danos: Default::default() };
+        let mut f = Flujo { hay: l.frames_present().unwrap(), lector: l, dst: None, tamano, pos: 0, trama: None, otra: None, danos: Default::default() };
         let mut leer = |n: usize| {
             let mut b = vec![0; tamano];
             f.seek(SeekFrom::Start((n * tamano) as u64)).unwrap();
@@ -322,15 +409,53 @@ mod pruebas {
         assert_eq!(f.danos.load(Relaxed), 2);
     }
 
+    /// Comprimido sin pérdida: suena lo mismo, muestra por muestra, también al saltar y con un trozo dañado
+    #[test]
+    fn con_dst_suena_lo_mismo() {
+        let (dff, datos) = senal_dff(0.8);
+        let con_dst = iso(&datos, true);
+        assert!(con_dst.len() < iso(&datos, false).len());
+        for ext in ["iso", ""] {
+            let mut a = abrir_bytes(con_dst.clone(), ext);
+            assert_eq!((a.info.codec.as_deref(), a.info.canales, a.info.duracion_ms), (Some("DSD"), Some(2), Some(800)));
+            assert!(a.info.decodificador.contains("(DST)"), "{}", a.info.decodificador);
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert_eq!(c.fin, FinDecodificacion::FinNormal);
+            let e = correr(&mut abrir_bytes(dff.clone(), "dff"), SIN_BUSQUEDA);
+            assert!(c.salida == e.salida);
+            assert_eq!(c.avisos.len(), e.avisos.len(), "{:?}", c.avisos);
+            for ms in [1, 300, 777] {
+                let (c, e) = (correr(&mut abrir_bytes(con_dst.clone(), ext), ms), correr(&mut abrir_bytes(dff.clone(), "dff"), ms));
+                assert!(c.salida == e.salida && c.ms == e.ms, "a {ms} ms");
+            }
+            let m = crate::metadatos::leer(lector(con_dst.clone()), ext);
+            assert_eq!((m.album.as_deref(), m.duracion_ms, m.codec.as_deref(), m.canales), (Some("Álbum"), Some(800), Some("DSD"), Some(2)));
+        }
+
+        // Una trama que se lee bien del disco, pero no se descomprime: la 30, en silencio y con aviso
+        let mut tramas: Vec<Vec<u8>> = datos.chunks_exact(2 * FRAME_BYTES).map(a_dst).collect();
+        tramas[30].truncate(2100);
+        let c = correr(&mut abrir_bytes(iso_con(&tramas, true), "iso"), SIN_BUSQUEDA);
+        let e = correr(&mut abrir_bytes(dff, "dff"), SIN_BUSQUEDA);
+        let (entero, trama) = (e.salida, 2 * 352_800 / 75);
+        assert_eq!((c.salida.len(), c.fin), (entero.len(), FinDecodificacion::FinNormal));
+        assert!(c.salida[..29 * trama] == entero[..29 * trama] && c.salida[33 * trama..] == entero[33 * trama..]);
+        assert!(c.salida != entero && c.avisos.len() > e.avisos.len(), "{:?}", c.avisos);
+    }
+
     /// Se dice por qué no suena, y en la biblioteca sale con su nombre y su duración
     #[test]
-    fn con_dst_se_avisa_y_se_leen_sus_etiquetas() {
-        let con_dst = iso(&senal_dff(0.8).1, true);
+    fn lo_que_no_se_puede_leer_se_avisa() {
+        // Con segmentos, que Nepantla Codecs no lee
+        let mut tramas: Vec<Vec<u8>> = senal_dff(0.8).1.chunks_exact(2 * FRAME_BYTES).map(a_dst).collect();
+        tramas.iter_mut().for_each(|t| t[0] = 0b1110_0000);
+        let con_dst = iso_con(&tramas, true);
         for ext in ["iso", ""] {
             let e = decodificador::abrir(lector(con_dst.clone()), ext).err().unwrap();
-            assert_eq!((e.codigo, e.mensaje.as_str()), ("CODEC_NO_SOPORTADO", "Formato aún no compatible: SACD comprimido con DST"));
+            assert_eq!(e.codigo, "CODEC_NO_SOPORTADO");
+            assert!(e.mensaje.starts_with("Formato aún no compatible: SACD con un DST que no se sabe leer"), "{}", e.mensaje);
             let m = crate::metadatos::leer(lector(con_dst.clone()), ext);
-            assert_eq!((m.album.as_deref(), m.duracion_ms, m.codec.as_deref(), m.canales), (Some("Álbum"), Some(800), Some("DST"), Some(2)));
+            assert_eq!((m.album.as_deref(), m.duracion_ms, m.canales), (Some("Álbum"), Some(800), Some(2)));
         }
         // Cualquier otra ISO
         let e = decodificador::abrir(lector(b"CD001".repeat(300_000)), "iso").err().unwrap();

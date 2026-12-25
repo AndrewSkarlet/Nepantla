@@ -13,7 +13,7 @@
 //!   (coeficientes, colas y productos) van en f32 y se pasa a f64 al entregar; la etapa A (las
 //!   tablas por byte) sigue en f64. La diferencia contra f64 queda bajo −130 dBFS (tono de 1 kHz
 //!   a −6 y a −60 dBFS, DSD64 a DSD256) y el silencio sigue siendo 0.0 exacto.
-//! - DST (DSD comprimido) no se soporta; DoP queda para después.
+//! - DST (DSD comprimido) no se soporta en un DFF; en un SACD lo descomprime `sacd`. DoP queda para después.
 
 use std::io::{Seek, SeekFrom};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};

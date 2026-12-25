@@ -141,7 +141,7 @@ pub fn limitaciones_base() -> Vec<String> {
         "Procesamiento de Core: ReplayGain, el margen antes de remuestrear, el ecualizador v1 (biquads en f64), el limitador suave (con remuestreo o con el ecualizador) y el downmix multicanal (ITU-R BS.775)".into(),
         "Ecualizador: el preamp automático se calcula con la respuesta en frecuencia; en masters muy recortados el pico real puede pasar de 0 dBFS y lo atrapa el limitador".into(),
         "Si no se elige remuestreador y el backend no acepta la frecuencia de origen, la sesión falla con un error explícito".into(),
-        "Opus multicanal (más de 2 canales) y DSD comprimido (DST) no se soportan todavía; DoP no está en los planes de Core".into(),
+        "Opus multicanal (más de 2 canales) y DSD comprimido (DST) en un DFF no se soportan todavía; en un SACD, sí, salvo tramas con segmentos; DoP no está en los planes de Core".into(),
         "La lectura medida es lógica (bytes entregados por el archivo), no I/O físico del almacenamiento".into(),
         "No se puede verificar qué frecuencia y profundidad llegan físicamente al DAC; solo lo que reporta la API".into(),
     ]

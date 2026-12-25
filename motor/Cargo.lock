@@ -341,11 +341,11 @@ dependencies = [
 [[package]]
 name = "nepantla-codecs"
 version = "0.1.0"
-source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=b161ba8a081cf2ab1f806dfa36d0ec9339aac663#b161ba8a081cf2ab1f806dfa36d0ec9339aac663"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=928d1af4bc49296e51210a8af15ff7498db693b4#928d1af4bc49296e51210a8af15ff7498db693b4"
 
 [[package]]
 name = "nepantla_motor"
-version = "0.32.0"
+version = "0.33.0"
 dependencies = [
  "android_logger",
  "ape-decoder",
