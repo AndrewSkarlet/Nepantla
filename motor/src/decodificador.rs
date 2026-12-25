@@ -324,7 +324,15 @@ pub fn es_video_sin_audio(formato: &dyn symphonia::core::formats::FormatReader) 
     hay(TrackType::Video) && !hay(TrackType::Audio)
 }
 
-fn abrir_todo(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd, sumar: bool) -> Result<Abierto, ErrorMotor> {
+/// Lo que sale de aquí declara una frecuencia posible, o ninguna: lo usan igual lo que suena, la siguiente, el análisis y las
+/// canciones de un Ogg
+fn abrir_todo(fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd, sumar: bool) -> Result<Abierto, ErrorMotor> {
+    let abierto = abrir_sin_revisar(fuente, extension, dsd, sumar)?;
+    crate::salida::plan::revisar_frecuencia_de_archivo(abierto.info.frecuencia)?;
+    Ok(abierto)
+}
+
+fn abrir_sin_revisar(mut fuente: Box<dyn MediaSource>, extension: &str, dsd: crate::dsd::OpcionesDsd, sumar: bool) -> Result<Abierto, ErrorMotor> {
     // En vivo no hay etiquetas al final, y los formatos propios necesitan saltar en el archivo
     let en_vivo = !fuente.is_seekable();
     let (mut rg_extra, mut sin_final) = Default::default();

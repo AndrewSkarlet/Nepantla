@@ -1767,11 +1767,6 @@ pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
     if a.info.frecuencia.filter(|f| *f > 0).is_none() {
         return Err(ErrorMotor::fatal("FRECUENCIA_DESCONOCIDA", "El archivo no declara su frecuencia de muestreo"));
     }
-    // Más de 768 kHz no sale tal cual ni tiene sentido convertirlo (un WAV que declara 4e9 Hz);
-    // por debajo de 8 kHz sí se puede convertir a la del mezclador (la salida se comprueba al abrirla)
-    if let Some(f) = a.info.frecuencia.filter(|f| *f > crate::salida::plan::FRECUENCIA_MAX) {
-        return Err(crate::salida::plan::frecuencia_no_soportada(f, "El archivo declara su audio"));
-    }
     if let Some(t) = a.peticion_ganancia.as_ref().and_then(|p| p.tramo) {
         crate::virtuales::aplicar(&mut a, t)?;
     }
