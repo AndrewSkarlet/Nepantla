@@ -1402,7 +1402,7 @@ repite la que quedó a medias.
 - **Con batería**: `ServicioAnalisis`, con notificación y «Pausar». Tipo `mediaProcessing` desde Android 15 y `dataSync` antes; se pone sin
   `ServiceCompat`, que borra el primero y Android no lo deja empezar. Desde Android 15, 6 horas al día como máximo.
 - **Reproducción**: Core se espera mientras suena DSD o APE, se abre la siguiente, hay un crossfade o el búfer baja de la mitad.
-- **Memoria**: unos 280 MB mientras busca BPM y tonalidad (medido en la PC). Por eso va de una en una, junto con el de ReplayGain.
+- **Memoria**: buscar el BPM y la tonalidad pide unos 35 MB (medido en la PC, contando los 2 minutos de audio; antes, 280). Va de una en una, junto con el de ReplayGain.
 - **ReplayGain**: lo medido aquí ya no se vuelve a medir (`Sonoridad.registrar`). Lo medido caduca si el archivo cambia.
 - `logcat -s NepantlaAnalisis`: el ritmo, cada 50 canciones.
 
@@ -1414,8 +1414,9 @@ repite la que quedó a medias.
 - **Corregir**: `CorreccionesMusicales.fijarBpm(context, id, bpm)` y `fijarTonalidad(context, id, tonalidad)`; null quita la
   corrección. Van en sus preferencias, dentro de la copia de seguridad: ni reconstruir ni un archivo que cambia las borra.
 - **`Tonalidad`**: `nombre` («Am»), `camelot` («8A»), `deTexto` y `compatibleCon` (0 a 1).
-- **La confianza no es una probabilidad**, y ningún resultado se descarta por tenerla baja. La librería publica 72 % de BPM bien (86 % con el doble o la mitad) y 56 % de tonalidad
-  exacta, y solo con música electrónica. La interfaz debería mostrar como dudoso lo detectado, sobre todo la tonalidad.
+- **La confianza no es una probabilidad**, y ningún resultado se descarta por tenerla baja. El detector es
+  [Nepantla Cuiclatl](https://github.com/AndrewSkarlet/Nepantla-Cuiclatl); cuánto acierta, en su README. En la tonalidad, 0.6 o más suele estar
+  bien. En el BPM dice qué tan marcado está el ritmo (menos de 0.3, casi nada), y no si contó el doble o la mitad.
 
 ## Canciones parecidas
 
@@ -1437,11 +1438,11 @@ Ya cumplió: se quitó con `InformeMusical.kt`, `pedirInforme`, `informe` y `com
 
 | Librería | Versión | Licencia | Para |
 |---|---|---|---|
-| `stratum-dsp` | 2.2.0 | MIT OR Apache-2.0 | BPM y tonalidad |
+| `nepantla-cuiclatl` | 0.2.0 (por hash) | Nuestra; su licencia, por escoger | BPM y tonalidad. Hasta la 0.34, `stratum-dsp` |
 | `rusty-chromaprint` | 0.3.0 | MIT | Huella |
 
 - **Cambiar de detector**: `analisis/musical.rs` define `DetectorMusical` (recibe mono a 44.1 kHz, devuelve BPM y tonalidad con su
-  confianza). Solo `analisis/stratum.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
+  confianza). Solo `analisis/cuiclatl.rs` conoce la librería. Se escribe otro, se cambia `detector()` y se sube la versión de `BPM` y
   `TONALIDAD` en `ClaseAnalisis`: las canciones se vuelven a analizar y las correcciones a mano se quedan.
 
 # Interfaz 1.2.0

@@ -66,7 +66,7 @@ El repositorio es **público**.
 - Un error interno del motor se atrapa en la frontera JNI: por eso `panic = "unwind"` en `motor/Cargo.toml`.
 - Lo que no se sabe es `null`, nunca 0 (`motor/ESQUEMA_DIAGNOSTICO.md`).
 - Versiones fijas, no se suben sin más:
-  - `rusty-chromaprint` y `stratum-dsp`: otra versión da otros resultados, y habría que volver a analizar la música.
+  - `rusty-chromaprint` y `nepantla-cuiclatl`: otra versión da otros resultados, y habría que volver a analizar la música.
   - `VERSION_SYMPHONIA` en `PantallaAcerca.kt` es la de `motor/Cargo.toml` (lo comprueba `AcercaTest`).
   - libsoxr lleva cambios nuestros (`docs/Parches-libsoxr.md`). De lo demás de `motor/terceros/`, lo dice su `LEEME.md`.
 - Todo archivo se abre por un solo sitio: `motor/src/propios.rs` si el lector es nuestro, y `motor/src/contenedores.rs` si no. Un formato
