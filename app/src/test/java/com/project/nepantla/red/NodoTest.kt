@@ -350,6 +350,28 @@ class NodoTest {
     }
 
     @Test
+    fun a_quien_pide_y_no_lee_se_le_corta_sin_juntar_memoria() {
+        val (a, b) = pareja()
+        val imagen = "A".repeat(590 * 1024 * 4 / 3)
+        val hechas = java.util.concurrent.atomic.AtomicInteger()
+        a.nodo.alPedir = { _, _, _, _ -> hechas.incrementAndGet(); JSONObject().put("imagen", imagen) }
+        val falso = conectar(a, b.identidad)
+        b.nodo.encender(false)
+        esperar("solo queda la que no lee") { a.foto.conectados.isEmpty() }
+        Tramas.escribir(falso.outputStream, JSONObject("""{"hacer":"seguir","version":1}"""))
+        assertTrue(Tramas.leerMensaje(falso.inputStream).getBoolean("ok"))
+        esperar("entra") { a.foto.conectados.containsKey(b.id) }
+        // De a pocos: más de 16 a la vez se contestan con OCUPADO, que no pesa
+        for (n in 1..120) {
+            if (a.foto.conectados.isEmpty() || runCatching { Tramas.escribir(falso.outputStream, JSONObject("""{"t":"pedido","n":$n,"q":"biblioteca.portada","d":{}}""")) }.isFailure) break
+            Thread.sleep(20)
+        }
+        esperar("se corta") { a.foto.conectados.isEmpty() }
+        assertTrue("con unas 21 imágenes sin leer ya es demasiado, y salieron ${hechas.get()}", hechas.get() < 60)
+        falso.close()
+    }
+
+    @Test
     fun el_limite_de_intentos_es_solo_para_el_codigo() {
         val (a, b) = telefono("Sala") to telefono("Cocina")
         a.nodo.compartir(true)
