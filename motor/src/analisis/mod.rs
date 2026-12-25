@@ -3,10 +3,10 @@
 //! de fondo, de uno en uno.
 
 mod a44;
+mod cuiclatl;
 mod huella;
 pub mod medidas;
 pub mod musical;
-mod stratum;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::time::{Duration, Instant};

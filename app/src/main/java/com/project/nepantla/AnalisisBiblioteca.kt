@@ -16,8 +16,8 @@ enum class ClaseAnalisis(val version: Int) {
     RANGO(1),       // rango dinámico (dB, medidor DR)
     ENERGIA(1),     // 0 a 1
     HUELLA(1),      // Chromaprint (AcoustID)
-    BPM(1),         // detectado;confianza;el de la etiqueta;detector
-    TONALIDAD(1)    // detectada;confianza;la de la etiqueta;detector
+    BPM(2),         // detectado;confianza;el de la etiqueta;detector
+    TONALIDAD(2)    // detectada;confianza;la de la etiqueta;detector. 2 = Nepantla Cuiclatl en lugar de stratum-dsp
 }
 
 enum class EstadoArchivo {
