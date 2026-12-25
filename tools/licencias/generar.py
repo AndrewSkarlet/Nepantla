@@ -48,7 +48,7 @@ INTERFAZ = [
     ("Iconos de Material Design", "Apache-2.0", "https://github.com/google/material-design-icons", "Apache-2.0.txt", "Copyright Google LLC. Varios iconos de la app son de esta colección.", []),
     ("Haze", "Apache-2.0", "https://github.com/chrisbanes/haze", "Apache-2.0.txt", "Copyright Chris Banes y colaboradores.", ["dev.chrisbanes.haze"]),
     ("Bouncy Castle", "MIT", "https://www.bouncycastle.org", "bouncycastle.txt", None, ["org.bouncycastle"]),
-    ("Guava, Error Prone y J2ObjC", "Apache-2.0", "https://github.com/google/guava", "Apache-2.0.txt", "Copyright The Guava Authors, The Error Prone Authors y Google Inc.", ["com.google.guava", "com.google.errorprone", "com.google.j2objc", "com.google.code.findbugs"]),
+    ("Guava y Error Prone", "Apache-2.0", "https://github.com/google/guava", "Apache-2.0.txt", "Copyright The Guava Authors y The Error Prone Authors.", ["com.google.guava", "com.google.errorprone"]),
     ("JSpecify", "Apache-2.0", "https://github.com/jspecify/jspecify", "Apache-2.0.txt", "Copyright The JSpecify Authors.", ["org.jspecify"]),
     ("ZXing", "Apache-2.0", "https://github.com/zxing/zxing", "Apache-2.0.txt", "Copyright ZXing authors.", ["com.google.zxing"]),
 ]

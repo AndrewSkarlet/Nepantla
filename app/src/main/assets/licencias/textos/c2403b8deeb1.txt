@@ -1,4 +1,4 @@
-Copyright The Guava Authors, The Error Prone Authors y Google Inc.
+Copyright The Guava Authors y The Error Prone Authors.
 
                                  Apache License
                            Version 2.0, January 2004
