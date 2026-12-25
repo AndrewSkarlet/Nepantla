@@ -2162,6 +2162,28 @@ fn m4a_de_96_khz() {
     }
 }
 
+#[test]
+fn mp3_pegados_suenan_todos() {
+    let uno = std::fs::read(ruta("../tono-lame.mp3")).unwrap();
+    let suelto = correr(&mut abrir_bytes(uno.clone(), "mp3"), SIN_BUSQUEDA);
+    let n = suelto.salida.len();
+    let etiqueta = b"ID3\x03\0\0\0\0\0\x0a\0\0\0\0\0\0\0\0\0\0";
+    for bytes in [[&uno[..], &uno, &uno].concat(), [&uno[..], etiqueta, &uno, etiqueta, &uno].concat()] {
+        let mut a = abrir_bytes(bytes.clone(), "mp3");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert_eq!(c.fin, decodificador::FinDecodificacion::FinNormal);
+        // Entre dos queda lo que agregó el codificador: menos de 60 ms
+        let hueco = (c.salida.len() - 3 * n) / 2;
+        assert!(hueco < 60 * 48 * c.canales, "{hueco}");
+        assert!(c.salida[..n] == suelto.salida[..] && a.info.duracion_ms.unwrap() > 2_900 * n as u64 / c.canales as u64 / a.info.frecuencia.unwrap() as u64);
+        // En la segunda, a un frame exacto a cualquier frecuencia
+        let ms = a.info.duracion_ms.unwrap() / 200 * 100;
+        let b = correr(&mut abrir_bytes(bytes, "mp3"), ms);
+        let desde = c.salida.len() - b.salida.len();
+        assert!(b.ms == Some(ms) && b.salida.iter().zip(&c.salida[desde..]).all(|(x, y)| (x - y).abs() < 1e-3));
+    }
+}
+
 /// Un grupo que dice medir 0: la búsqueda se quedaba en un ciclo sin fin, y no sonaba nada
 #[test]
 fn matroska_con_un_grupo_de_tamano_cero() {

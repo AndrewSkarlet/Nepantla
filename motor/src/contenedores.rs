@@ -189,9 +189,12 @@ fn marca_pedida(a: SeekTo, pistas: &[Track]) -> Result<(u32, Timestamp)> {
 // ---------- MP3 que no dice cuánto dura ----------
 
 /// Symphonia estima la duración de un MP3 sin Xing ni VBRI con sus primeras tramas, y corta el audio ahí: en uno de
-/// velocidad variable puede faltar el final. Este cuenta las tramas de verdad. Las etiquetas son las que ya leyó Symphonia
+/// velocidad variable puede faltar el final. Y en varios MP3 pegados, donde acaba el primero, que solo cuenta lo suyo. Este
+/// cuenta las tramas de verdad. Las etiquetas son las que ya leyó Symphonia
 struct Mp3Contado {
     lector: mpeg::Reader<Flujo>,
+    /// Lo que agregó el codificador al principio, si el primero lo dice
+    retardo: u64,
     formato: &'static FormatInfo,
     info: MediaInfo,
     pista: [Track; 1],
@@ -214,13 +217,15 @@ fn con_tramas_contadas(mut formato: Box<dyn FormatReader + 'static>, declara: Op
         flujo.seek(SeekFrom::Start(0))?;
         return con_symphonia(flujo, extension);
     }
-    (pista.num_frames, pista.duration) = (None, Some(Duration::new(lector.frames())));
+    // El retardo del primero se quita, como hace Symphonia. Lo que hay entre uno y otro no: son unos 50 ms de silencio
+    let retardo = pista.delay.map_or(0, |d| d as u64).min(lector.frames());
+    (pista.num_frames, pista.duration, pista.padding) = (None, Some(Duration::new(lector.frames() - retardo)), None);
     let formato = match nombre {
         "mp1" => &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MP1, short_name: "mp1", long_name: "MPEG Audio Layer 1" },
         "mp2" => &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MP2, short_name: "mp2", long_name: "MPEG Audio Layer 2" },
         _ => &FormatInfo { format: symphonia::core::formats::well_known::FORMAT_ID_MP3, short_name: "mp3", long_name: "MPEG Audio Layer 3" },
     };
-    Ok(Box::new(Mp3Contado { lector, formato, info: MediaInfo::default(), pista: [pista], etiquetas, capitulos }))
+    Ok(Box::new(Mp3Contado { lector, retardo, formato, info: MediaInfo::default(), pista: [pista], etiquetas, capitulos }))
 }
 
 impl FormatReader for Mp3Contado {
@@ -245,17 +250,22 @@ impl FormatReader for Mp3Contado {
     }
 
     fn next_packet(&mut self) -> Result<Option<Packet>> {
-        let (id, dura) = (self.pista[0].id, Duration::new(self.lector.header().frames as u64));
+        let (id, dura, retardo) = (self.pista[0].id, self.lector.header().frames as u64, self.retardo);
         let paquete = self.lector.next_packet().map_err(error)?;
-        Ok(paquete.map(|(datos, primero)| Packet::new(id, Timestamp::new(primero as i64), dura, datos)))
+        Ok(paquete.map(|(datos, primero)| {
+            let sobra = retardo.saturating_sub(primero).min(dura);
+            let mut p = Packet::new(id, Timestamp::new(primero as i64 - retardo as i64), Duration::new(dura - sobra), datos);
+            p.trim_start = Duration::new(sobra);
+            p
+        }))
     }
 
     fn seek(&mut self, _: SeekMode, a: SeekTo) -> Result<SeekedTo> {
         let (track_id, required_ts) = marca_pedida(a, &self.pista)?;
-        let pedido = u64::try_from(required_ts.get()).ok().filter(|p| *p <= self.lector.frames());
+        let pedido = required_ts.get().checked_add(self.retardo as i64).and_then(|p| u64::try_from(p).ok()).filter(|p| *p <= self.lector.frames());
         let pedido = pedido.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
         let real = self.lector.seek_to_decode(pedido).map_err(error)?;
-        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real as i64) })
+        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real as i64 - self.retardo as i64) })
     }
 
     fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
