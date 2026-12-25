@@ -1,10 +1,11 @@
 //! USB exclusivo (rama motor/usb-exclusivo): Nepantla habla con el DAC sin pasar por el mezclador de Android.
 //!
 //! Código nuestro, con la especificación pública de USB Audio Class 1 y 2 y la interfaz usbfs de Linux. Sin libusb (LGPL).
-//! Bloque 1: leer qué es el DAC y qué acepta. Todavía no suena.
+//! Bloque 1: leer qué es el DAC y qué acepta. Bloque 2: sonar, a 24 bits y 48 kHz (exclusivo.rs).
 
 pub mod consulta;
 pub mod descriptores;
+pub mod exclusivo;
 #[cfg(target_os = "android")]
 pub mod usbfs;
 #[cfg(test)]

@@ -31,5 +31,16 @@ class UsbDacTest {
         assertEquals("No contestó: Volumen 2 canal 1: EPIPE", despues.last())
     }
 
+    @Test fun `primero la de control, y todas`() = assertEquals(listOf(2, 0, 1, 3), ordenDeToma(listOf(0, 1, 1, 3, 2, 2), 2))
+
+    @Test fun `el volumen empieza bajo, y nunca pasa de 0 dB`() {
+        assertEquals("el mismo en Core", -4_000, centesimasDe(VOLUMEN_INICIAL))
+        assertTrue("VOLUMEN_INICIAL: i32 = -4_000" in java.io.File("../motor/src/usb/exclusivo.rs").readText())
+        assertEquals(listOf(Int.MIN_VALUE, -5_800, 0, 0), listOf(0, 1, PASOS_VOLUMEN, 99).map(::centesimasDe))
+        assertEquals(listOf("Mudo", "−40 dB", "0 dB, el máximo"), listOf(0, 10, 30).map(::textoVolumen))
+        assertEquals("apagado, no hay plan ni volumen que mover", null, UsbDac.plan())
+        UsbDac.fijarVolumen(30); assertEquals(VOLUMEN_INICIAL, UsbDac.volumen)
+    }
+
     @Test fun `si no se pudo leer, no se inventa nada`() = assertTrue(textoDac("X", JSONObject("""{"error":{"codigo":"USB_DESCRIPTORES","mensaje":"No tiene audio"}}""")).isEmpty())
 }

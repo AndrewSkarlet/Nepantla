@@ -14,7 +14,7 @@ fn interfaz(n: u8, alterno: u8, extremos: u8, subclase: u8, protocolo: u8) -> Ve
 fn hz(f: u32) -> [u8; 3] { let b = f.to_le_bytes(); [b[0], b[1], b[2]] }
 
 /// UAC1: 16 y 24 bits, con micrófono, como unos audífonos USB
-fn uac1() -> Vec<u8> {
+pub(super) fn uac1() -> Vec<u8> {
     let formato = |bytes: u8, bits: u8, l: &[u32]| { let mut v = vec![0x24, 2, 1, 2, bytes, bits, l.len() as u8]; l.iter().for_each(|f| v.extend(hz(*f))); con_largo(&v) };
     let mut mic = vec![0x24, 2, 1, 1, 2, 16, 1]; mic.extend(hz(48_000));
     aparato(0x0110, &[

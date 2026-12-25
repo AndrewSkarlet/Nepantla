@@ -95,15 +95,20 @@ fn rangos(con: &mut dyn Control, valor: u16, indice: u16, ancho: usize) -> Resul
     Ok(todo.split_off(2))
 }
 
-fn reloj(d: &Dac, con: &mut dyn Control, id: u8, indice: &dyn Fn(u8) -> u16) -> Result<Reloj, String> {
-    // Con un selector en medio, el reloj es el que tenga puesto
+/// Con un selector en medio, el reloj es el que tenga puesto
+pub fn reloj_puesto(d: &Dac, con: &mut dyn Control, id: u8) -> Result<u8, String> {
     let mut id = id;
     for _ in 0..4 {
         let Some(entradas) = d.selectores.get(&id) else { break };
         let mut b = [1u8; 1];
-        if entradas.len() > 1 { exacto(con, CUR, 1 << 8, indice(id), &mut b)?; }
+        if entradas.len() > 1 { exacto(con, CUR, 1 << 8, (id as u16) << 8 | d.interfaz_control as u16, &mut b)?; }
         id = *entradas.get((b[0] as usize).wrapping_sub(1)).ok_or("el selector de reloj no apunta a ninguno")?;
     }
+    Ok(id)
+}
+
+fn reloj(d: &Dac, con: &mut dyn Control, id: u8, indice: &dyn Fn(u8) -> u16) -> Result<Reloj, String> {
+    let id = reloj_puesto(d, con, id)?;
     let mut b = [0u8; 4];
     let actual = exacto(con, CUR, 1 << 8, indice(id), &mut b).ok().map(|_| u32::from_le_bytes(b)).filter(|f| *f > 0);
     let todo = rangos(con, 1 << 8, indice(id), 4)?;

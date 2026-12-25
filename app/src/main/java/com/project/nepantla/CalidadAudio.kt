@@ -444,7 +444,7 @@ object AjustesAudio {
     }
 
     // El plan del detector con lo elegido en Avanzado (lo usa el reproductor)
-    fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan =
+    fun planConAjustes(plan: ReglaSalida.Plan): ReglaSalida.Plan = UsbDac.plan() ?:
         planConTempo(planDelModo(plan, modoAudio, bitsSalida, frecuenciaSalida, remuestreo), tempo)
 
     // Lo que cambia el plan: si cambió, la canción que suena se reabre con el plan nuevo

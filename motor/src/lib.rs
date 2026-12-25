@@ -790,6 +790,49 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbLeer(mut
     })
 }
 
+/// Entra al modo USB exclusivo (usb/exclusivo.rs) con un DAC que la app ya tomó. `fd` es suyo: no lo cierra hasta después de
+/// nativeUsbSalir. Devuelve el estado, o el error
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEntrar(mut env: EnvUnowned, _yo: JObject, descriptores: JByteArray, fd: jint) -> jstring {
+    let interno = error_json("PANICO_ATRAPADO", "Error interno del motor");
+    nativa_texto(&mut env, "nativeUsbEntrar", interno.clone(), |env| {
+        let bytes = match env.convert_byte_array(&descriptores) {
+            Ok(b) => b,
+            Err(e) => {
+                if env.exception_check() { env.exception_clear(); }
+                return error_json("ARGUMENTO_INVALIDO", &format!("descriptores: {e}"));
+            }
+        };
+        protegido("nativeUsbEntrar", interno, move || {
+            #[cfg(target_os = "android")]
+            return match usb::exclusivo::Exclusivo::preparar(&bytes, Arc::new(usb::usbfs::Usbfs(fd))) {
+                Ok(e) => { let j = e.estado().to_string(); usb::exclusivo::entrar(e); j }
+                Err(e) => error_json("USB_NO_ENTRO", &e),
+            };
+            #[cfg(not(target_os = "android"))]
+            { let _ = (bytes, fd); error_json("SOLO_ANDROID", "Solo en Android") }
+        })
+    })
+}
+
+/// Calla el DAC y suelta el modo. Al volver, la app ya puede cerrar la conexión
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbSalir(mut env: EnvUnowned, _yo: JObject) {
+    nativa(&mut env, "nativeUsbSalir", || (), |_| protegido("nativeUsbSalir", (), usb::exclusivo::salir))
+}
+
+/// En centésimas de dB, 0 o menos; el mínimo de un entero = mudo. Sube poco a poco y baja enseguida
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbVolumen(mut env: EnvUnowned, _yo: JObject, centesimas: jint) {
+    nativa(&mut env, "nativeUsbVolumen", || (), |_| protegido("nativeUsbVolumen", (), || { if let Some(e) = usb::exclusivo::activo() { e.fijar_volumen(centesimas); } }))
+}
+
+/// Cómo va el modo exclusivo; "" = apagado
+#[no_mangle]
+pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbEstado(mut env: EnvUnowned, _yo: JObject) -> jstring {
+    nativa_texto(&mut env, "nativeUsbEstado", String::new(), |_| protegido("nativeUsbEstado", String::new(), || usb::exclusivo::activo().map(|e| e.estado().to_string()).unwrap_or_default()))
+}
+
 /// Bytes de la portada incrustada (JPEG/PNG tal cual), o null si no hay
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePortada(mut env: EnvUnowned, _yo: JObject, fd: jint, extension: JString) -> jbyteArray {

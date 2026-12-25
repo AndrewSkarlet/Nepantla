@@ -5,8 +5,8 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 | # | Bloque | Estado |
 |---|---|---|
 | 1 | Leer el DAC: formatos, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods y el KT (25 dic 2026) |
-| 2 | Sonar: prototipo a 24 bits y 48 kHz, apagado de fábrica | Falta |
-| 3 | Desconexión y salida | Falta |
+| 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Programado. Probado con un DAC simulado; **falta en un teléfono** |
+| 3 | Desconexión y salida | A medias: si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo. Falta no dejar tocar nada hasta entonces |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Falta |
 
 Después: AudioTrack, DoP y UPnP/DLNA, cada uno con su plan.
@@ -59,6 +59,24 @@ Leídos con el bloque 1:
 - **Reiniciar el puerto (`USBDEVFS_RESET`) no lo arregla**. Probado por adb el 24 dic, con los EarPods recién conectados, sonando bien y en reposo: Linux lo reinicia, Android lo ve, y
   `usb_offload` da el mismo error 14. Lo más probable es que ese módulo solo se prepare cuando Android ve conectar el DAC, y una app no puede mandar ese aviso.
 - En el G8 (Qualcomm, LineageOS) el efecto es el mismo, según Andrew. No se ha mirado su registro por adb: la causa puede ser parecida, pero no está comprobada.
+
+## Cómo suena (bloque 2)
+
+- `motor/src/usb/exclusivo.rs`: entrar, mandar el audio y el volumen. `usbfs.rs`: hablar con Linux. `UsbDac.kt`: el permiso, tomar el DAC y soltarlo.
+- La cadena no cambia: el USB entra donde se abre la salida (`salida::abrir`). Con el modo encendido, es el DAC o nada.
+- **Volumen**: antes de abrir la salida se pone el del DAC en −40 dB y se lee otra vez. Si no obedeció, lo baja Nepantla. Sube 25 dB por segundo como mucho y baja enseguida. Va de
+  mudo a 0 dB en pasos de 2 dB, y lo mueven las teclas, la barra del reproductor y Nepantla Depuración. Si lo baja el DAC, la música sale exacta.
+- **Envíos** de 5 ms, con 50 ms en camino. Solo 48 kHz y 24 bits en 3 bytes; lo demás se convierte antes, como siempre.
+- En pausa se sigue mandando silencio, y eso gasta. Queda para el bloque 4.
+
+## Cómo probar el bloque 2
+
+**Sin los audífonos puestos la primera vez.** Ajustes › Nepantla Depuración › DAC USB:
+
+1. Encender «Modo exclusivo» y dar play. Acercarse poco a poco: debe oírse bajo.
+2. Subir y bajar con las teclas y con la barra. Pausar, saltar, cambiar de canción, y apagar la pantalla unos minutos: sin cortes ni ruidos.
+3. Desconectar el DAC con la música sonando: pausa, y nada sale por la bocina.
+4. Apagar el modo, reconectar el DAC, y ver que Android vuelve a sonar.
 
 ## Cómo probar el bloque 1
 

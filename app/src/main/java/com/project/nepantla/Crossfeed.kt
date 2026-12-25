@@ -91,6 +91,8 @@ object Audifonos {
 
     // La salida de ahora, del caché del detector: (clave, nombre)
     fun salidaActual(d: DetectorSalida.Deteccion? = PropiedadesAudio.enCache("deteccion")): Pair<String, String>? {
+        // En USB exclusivo, Android cree que suena por otra parte
+        UsbDac.exclusivo?.let { return "USB|$it" to it }
         val nombre = DetectorSalida.nombreMostrado(d)
         val clave = claveSalida(d?.tipoDispositivo, nombre) ?: return null
         return clave to nombreDeSalida(d?.tipoDispositivo, nombre)

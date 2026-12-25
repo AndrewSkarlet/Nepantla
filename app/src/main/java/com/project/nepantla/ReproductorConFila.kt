@@ -11,7 +11,7 @@ interface ReproductorConFila {
     fun fijarModo(nuevo: ModoRepeticion)
     fun fijarInfinita(si: Boolean)
     fun alternarCandado()
-    // Solo el que refleja a otro teléfono: el volumen de este es de Android
+    // El que refleja a otro teléfono, y el de aquí en USB exclusivo. Lo demás es de Android
     fun fijarVolumen(nivel: Int) {}
 }
 
@@ -22,5 +22,5 @@ object ReproductorEnUso {
 
     // Directo, y no por el MediaController: si se conectó antes de empezar a controlar, Media3 no le cuenta que el reproductor nuevo acepta
     // órdenes de volumen, y las descarta sin avisar
-    fun fijarVolumenRemoto(nivel: Int) { remoto?.fijarVolumen(nivel) }
+    fun fijarVolumenRemoto(nivel: Int) { actual?.fijarVolumen(nivel) }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -230,6 +231,20 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             )
         }
         if (UsbDac.informe.isNotEmpty()) fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
+        fila("exclusivo") {
+            FilaInterruptor(
+                "Modo exclusivo (prototipo)",
+                UsbDac.exclusivo?.let { "$it, directo a 24 bits y 48 kHz. Al apagarlo hay que reconectar el DAC" } ?: "Empieza bajo: quítate los audífonos la primera vez. Android se queda sin ese DAC",
+                UsbDac.exclusivo != null, icono = R.drawable.ic_waveform
+            ) { si -> if (si) alcance.launch { UsbDac.entrar(context) } else UsbDac.salir() }
+        }
+        if (UsbDac.exclusivo != null) fila("volumen-dac") {
+            FilaAjuste("Volumen: ${textoVolumen(UsbDac.volumen)}", "También con las teclas y la barra del reproductor", icono = R.drawable.ic_volume_up) {
+                OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen - 1) }) { Text("−") }
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(onClick = { ReproductorEnUso.fijarVolumenRemoto(UsbDac.volumen + 1) }) { Text("+") }
+            }
+        }
     }
 
     SeccionDeFilas("Consumo") {
