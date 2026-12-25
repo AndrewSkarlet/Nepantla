@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.project.nepantla.red.CuadrosQr
 import com.project.nepantla.red.EstadoEnvio
+import com.project.nepantla.red.Permiso
 
 // ---------- Conectar teléfonos: la pantalla (Interfaz 1.2.0 #12) ----------
 //
@@ -146,7 +147,7 @@ private fun BibliotecaCompartidaConTelefonos(conexion: ConexionTelefonos, estado
     Tarjeta {
         Titulo("Escuchar de otro teléfono")
         val de = estado.biblioteca
-        if (de == null) ParaConectar(estado, estado.puedoEscuchar, "Escuchar de otro teléfono", conexion::volverAEscuchar, conexion::escucharDe, conexion::escucharEn)
+        if (de == null) ParaConectar(estado, estado.puedoEscuchar, "Escuchar de otro teléfono", Permiso.BIBLIOTECA, conexion::volverAEscuchar, conexion::escucharDe, conexion::escucharEn)
         else if (estado.bibliotecaPorControl) Text(
             "La música de ${de.nombre} aparece en Biblioteca mientras lo controlas.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -196,7 +197,7 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
     Tarjeta {
         Titulo("Usar este como control")
         val otro = estado.controlando
-        if (otro == null) ParaConectar(estado, estado.puedoControlar, "Controlar otro teléfono", conexion::volverAControlar, conexion::controlar, conexion::controlarEn)
+        if (otro == null) ParaConectar(estado, estado.puedoControlar, "Controlar otro teléfono", Permiso.CONTROL, conexion::volverAControlar, conexion::controlar, conexion::controlarEn)
         else {
             Text("Volumen de ${otro.nombre}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             LocalEstadoReproductor.current?.volumenRemoto?.let { v -> VolumenDelOtro(v) }
@@ -383,7 +384,7 @@ private enum class Entrada { CODIGO, DIRECCION, QR }
 // Los que ya se conocen (sin código), los que se ven y, siempre, las otras formas: el código, un QR o la dirección
 @Composable
 private fun ParaConectar(
-    estado: EstadoTelefonos, sinCodigo: Set<String>, tituloHoja: String,
+    estado: EstadoTelefonos, sinCodigo: Set<String>, tituloHoja: String, permiso: Permiso,
     onVolver: (Telefono) -> Unit, onConectar: (Telefono?, String) -> Unit, onConectarEn: (String, String) -> Boolean
 ) {
     val context = LocalContext.current
@@ -406,7 +407,7 @@ private fun ParaConectar(
     when (entrada) {
         null -> {}
         Entrada.QR -> HojaLectorQr { entrada = null }
-        else -> HojaCodigo(tituloHoja, telefono?.nombre, conDireccion = entrada == Entrada.DIRECCION, onCerrar = { entrada = null }) { codigo, direccion ->
+        else -> HojaCodigo(tituloHoja, telefono?.nombre, textoAlConectar(permiso, estado.soloCompartir), conDireccion = entrada == Entrada.DIRECCION, onCerrar = { entrada = null }) { codigo, direccion ->
             val bien = if (direccion != null) onConectarEn(direccion, codigo) else { onConectar(telefono, codigo); true }
             if (bien) entrada = null
             if (!estado.disponible) avisarProximamente(context)
@@ -435,7 +436,7 @@ private fun FilaTelefono(nombre: String, detalle: String, accion: String, onAcci
 
 // Los seis dígitos que muestra el otro teléfono y, si se pide, su dirección. `onListo` da false si la dirección está mal escrita
 @Composable
-private fun HojaCodigo(titulo: String, telefono: String?, conDireccion: Boolean, onCerrar: () -> Unit, onListo: (String, String?) -> Boolean) {
+private fun HojaCodigo(titulo: String, telefono: String?, aviso: String, conDireccion: Boolean, onCerrar: () -> Unit, onListo: (String, String?) -> Boolean) {
     var direccion by rememberSaveable { mutableStateOf("") }
     var malEscrita by remember { mutableStateOf(false) }
     var codigo by rememberSaveable { mutableStateOf("") }
@@ -445,7 +446,7 @@ private fun HojaCodigo(titulo: String, telefono: String?, conDireccion: Boolean,
         Column(Modifier.padding(horizontal = 16.dp).navigationBarsPadding().padding(bottom = 20.dp)) {
             TituloHoja(titulo, telefono)
             Text(
-                "Escribe el código de $DIGITOS_CODIGO dígitos que muestra el otro teléfono.",
+                "Escribe el código de $DIGITOS_CODIGO dígitos que muestra el otro teléfono. $aviso",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
             )
             if (conDireccion) OutlinedTextField(
