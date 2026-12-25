@@ -22,6 +22,7 @@ import com.project.nepantla.Cancion
 import com.project.nepantla.ClaseAnalisis
 import com.project.nepantla.DiagnosticoReproduccion
 import com.project.nepantla.Disponible
+import com.project.nepantla.Sincronizacion
 import com.project.nepantla.NivelDiag
 import com.project.nepantla.OrigenDiag
 import com.project.nepantla.LecturaBiblioteca
@@ -94,7 +95,7 @@ object PortadasRemotas {
 // ---------- Biblioteca compartida, en Android: los dos papeles ----------
 class BibliotecaRemota(
     private val app: Context, private val temporales: TemporalesRed, private val avisar: (String) -> Unit = {},
-    private val alCambiar: (origenes: Map<Long, String>, copiando: Float?, disponibles: Map<Long, Disponible>) -> Unit
+    private val alCambiar: (origenes: Map<Long, String>, sincronizacion: Sincronizacion?, disponibles: Map<Long, Disponible>) -> Unit
 ) {
     @Volatile private var nodo: Nodo? = null
     fun conectar(n: Nodo) { nodo = n }
@@ -254,22 +255,31 @@ class BibliotecaRemota(
 
     private fun copiar(m: Mostrada) {
         if (!m.sinCopiar || m.perdidoMs != 0L) return
+        // Desde antes de la primera respuesta: el otro teléfono puede tardar en leer la suya
+        decir(m, Sincronizacion.Paso.COPIANDO)
+        var bien = true
         val cambio = try {
-            cliente.ponerAlDia(m.id) { a -> copiando = a.takeIf { it < 1f }; contar() }.also { m.sinCopiar = false }
+            cliente.ponerAlDia(m.id) { a -> decir(m, Sincronizacion.Paso.COPIANDO, a) }.also { m.sinCopiar = false }
         } catch (e: Exception) {
             // Se cortó a medias: lo que llegó está guardado, y sigue desde ahí. Si solo falló, otra vez en un rato
             Log.w(TAG, "No se terminó de copiar la biblioteca: ${e.message}")
             hilo.schedule({ runCatching { if (mostradas[m.id] === m) copiar(m) } }, REINTENTO_MS, TimeUnit.MILLISECONDS)
+            bien = false
             true
         }
-        copiando = null
-        if (cambio) { cargar(m); publicar() } else contar()
+        // Al día es cuando ya se ven en la lista, no cuando terminaron de llegar
+        try { if (cambio) { cargar(m); publicar() } } finally { decir(m, if (bien) Sincronizacion.Paso.AL_DIA else Sincronizacion.Paso.REINTENTANDO) }
+    }
+
+    private fun decir(m: Mostrada, paso: Sincronizacion.Paso, avance: Float = 0f) {
+        sincronizacion = Sincronizacion(m.nombre, paso, avance, m.fichas.size)
+        contar()
     }
 
     @Volatile private var origenes: Map<Long, String> = emptyMap()
-    private var copiando: Float? = null
+    private var sincronizacion: Sincronizacion? = null
     private var disponibles: Map<Long, Disponible> = emptyMap()
-    private fun contar() = alCambiar(origenes, copiando, disponibles)
+    private fun contar() = alCambiar(origenes, sincronizacion.takeIf { mostradas.isNotEmpty() }, disponibles)
 
     // Para saber qué copia tocar sin esperar a nada: se arma en cada publicación
     private class Eleccion(val junta: Junta, val conectados: Set<String>)
