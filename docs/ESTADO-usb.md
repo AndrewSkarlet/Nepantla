@@ -5,7 +5,7 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 | # | Bloque | Estado |
 |---|---|---|
 | 1 | Leer el DAC: formatos, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods y el KT (25 dic 2026) |
-| 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Programado. Probado con un DAC simulado; **falta en un teléfono** |
+| 2 | Sonar: prototipo a 24 bits y 48 kHz, siempre apagado al abrir la app | Suena en el Motorola con los EarPods, visto por adb (24 dic): a su velocidad y sin cortes, también saltando, en pausa y 20 s con la pantalla apagada. **Falta que Andrew lo escuche**, y el KT y el G8 |
 | 3 | Desconexión y salida | A medias: si se va el DAC, pausa y no pasa a la bocina; al salir pide reconectarlo. Falta no dejar tocar nada hasta entonces |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Falta |
 
