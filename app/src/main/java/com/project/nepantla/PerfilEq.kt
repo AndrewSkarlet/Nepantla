@@ -257,8 +257,9 @@ const val Q_GRAFICO_EQ = 1.71
 val CENTROS_10_BANDAS_EQ: List<Double> = List(10) { 1000.0 * Math.pow(2.0, (it - 5).toDouble()) }
 val Q_10_BANDAS_EQ: Double = Math.sqrt(2.0)
 
-// Un gráfico de 10 bandas, con lo que le toca a cada una de las 12 entre sus dos vecinas (en medios dB). No suena idéntico: la
-// curva se aparta unos 2 dB como mucho en los ajustes normales. Se convierte al leer y lo guardado no se toca: solo cambia
+// Un gráfico de 10 bandas, con lo que le toca a cada una de las 12 entre sus dos vecinas (en medios dB). No suena idéntico:
+// medido a 48 kHz, la curva se aparta hasta 2.4 dB en los ajustes rápidos, y 3.6 arriba de 16 kHz. Con una sola banda al máximo,
+// unos 5 dB, y 7.6 si es la de 16 kHz. Se convierte al leer y lo guardado no se toca: solo cambia
 // cuando el perfil se vuelve a guardar, así que una APK anterior lo sigue abriendo. Otra cantidad se queda igual (y es un error)
 fun aDoceBandas(db: List<Double>): List<Double> {
     if (db.size != CENTROS_10_BANDAS_EQ.size) return db

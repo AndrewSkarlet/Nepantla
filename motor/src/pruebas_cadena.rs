@@ -4104,6 +4104,42 @@ fn wav_de_4_000_000_000_hz_da_frecuencia_no_soportada() {
     }
 }
 
+/// De 1 a 999 Hz tampoco es audio: el mismo error al sonar, como siguiente y al analizar, y también en un Matroska. Desde
+/// 1000 se convierte
+#[test]
+fn una_frecuencia_de_archivo_imposible_no_se_abre() {
+    let mka = |hz: f64| {
+        let mut b = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/formatos/flac_sin_cues.mka")).unwrap();
+        // SamplingFrequency, en coma flotante de 8 bytes
+        let en = b.windows(3).position(|w| w == [0xb5, 0x88, 0x40]).unwrap();
+        b[en + 2..en + 10].copy_from_slice(&hz.to_be_bytes());
+        b
+    };
+    let analizar = |b: Vec<u8>, ext: &str| crate::analisis::analizar(Box::new(std::io::Cursor::new(b)), ext, &AtomicBool::new(false), &|| false);
+    for (bytes, ext) in [(wav_que_declara(1), "wav"), (wav_que_declara(10), "wav"), (wav_que_declara(999), "wav"), (wav_que_declara(768_001), "wav"),
+        (mka(1.0), "mka"), (mka(4e9), "mka")] {
+        let s = con_plan(plan_mezclador());
+        let (reg, h) = arrancar(&s, fuente(1, bytes.clone(), ext), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!((s.estado(), error_final(&s)), (EstadoPipeline::ErrorFatal, Some("FRECUENCIA_NO_SOPORTADA")));
+        assert!(reg.lock().unwrap().is_empty());
+        // Como siguiente: la que suena termina bien
+        let s = con_plan(plan_mezclador());
+        let (_, h) = arrancar(&s, fuente(1, wav(44_100, 44_100, 5, None), "wav"), Some(48_000));
+        s.preparar_siguiente(fuente(2, bytes.clone(), ext));
+        esperar_fin(&s, h);
+        assert_eq!((s.estado(), error_final(&s)), (EstadoPipeline::Completado, Some("FRECUENCIA_NO_SOPORTADA")));
+        let i = analizar(bytes, ext).unwrap();
+        assert!(i.estado == crate::analisis::EstadoArchivo::Danado && i.lufs.is_none());
+    }
+    for hz in [1_000, 7_999, 8_000] {
+        let s = con_plan(plan_mezclador());
+        let (_, h) = arrancar(&s, fuente(1, wav_que_declara(hz), "wav"), Some(48_000));
+        esperar_fin(&s, h);
+        assert_eq!(s.estado(), EstadoPipeline::Completado, "{hz}");
+    }
+}
+
 /// Un archivo de 5 kHz sin plan saldría tal cual a 5 kHz: error al abrir la salida, antes de
 /// reservar el búfer. Con el plan (mezclador a 48 kHz) se convierte y suena.
 #[test]

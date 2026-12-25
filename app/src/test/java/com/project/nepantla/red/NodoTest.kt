@@ -212,6 +212,39 @@ class NodoTest {
     }
 
     @Test
+    fun recibir_archivos_lo_decide_este_telefono() {
+        // El control recibe del que suena, y al revés no, aunque el otro diga que comparte
+        val (sala, cocina) = pareja(Permiso.CONTROL)
+        esperar("el control sí recibe") { cocina.nodo.recibeDe(sala.id) }
+        assertFalse(sala.nodo.recibeDe(cocina.id))
+        val g = cocina.guardado
+        cocina.close()
+        esperar("se fue") { sala.foto.conectados.isEmpty() }
+        val otra = telefono("Cocina", cocina.identidad, g.copy(compartir = true, emparejados = g.emparejados.map { it.copy(leDejo = setOf(Permiso.BIBLIOTECA)) }))
+        esperar("dice que comparte", 15_000) { Permiso.BIBLIOTECA in sala.nodo.meDeja(otra.id) }
+        assertFalse(sala.nodo.recibeDe(otra.id))
+        esperar("vuelve a controlar") { otra.nodo.recibeDe(sala.id) }
+        otra.nodo.dejar(Permiso.CONTROL)
+        assertFalse("ya no lo controla", otra.nodo.recibeDe(sala.id))
+        // Los que se comparten la música, los dos; cada uno lo puede dejar por su lado
+        val dejarlo = listOf<(TelefonoDePrueba, String) -> Unit>(
+            { t, id -> t.nodo.quitar(id, Permiso.BIBLIOTECA) }, { t, _ -> t.nodo.dejar(Permiso.BIBLIOTECA) }, { t, _ -> t.nodo.soloCompartir(true) }, { t, _ -> t.nodo.compartir(false) }
+        )
+        for (dejar in dejarlo) {
+            val (a, b) = pareja()
+            esperar("los dos reciben") { a.nodo.recibeDe(b.id) && b.nodo.recibeDe(a.id) }
+            dejar(a, b.id)
+            assertFalse(a.nodo.recibeDe(b.id))
+            assertFalse("lo que ya bajaba se cancela", a.guardado.aceptoDe(a.guardado[b.id]!!))
+        }
+        // Apagar la conexión no olvida nada: lo que esperaba sigue al volver
+        val (a, b) = pareja()
+        esperar("se conectan") { a.nodo.recibeDe(b.id) }
+        a.nodo.encender(false)
+        assertTrue(!a.nodo.recibeDe(b.id) && a.guardado.aceptoDe(a.guardado[b.id]!!))
+    }
+
+    @Test
     fun olvidar_lo_quita_de_los_dos() {
         val (a, b) = pareja()
         val codigo = a.codigo(Permiso.BIBLIOTECA)
@@ -314,6 +347,61 @@ class NodoTest {
             assertTrue(runCatching { s.inputStream.read() }.getOrDefault(-1) == -1)
         }
         assertEquals("lo demás sigue igual", 1, a.foto.conectados.size)
+    }
+
+    @Test
+    fun a_quien_pide_y_no_lee_se_le_corta_sin_juntar_memoria() {
+        val (a, b) = pareja()
+        val imagen = "A".repeat(590 * 1024 * 4 / 3)
+        val hechas = java.util.concurrent.atomic.AtomicInteger()
+        a.nodo.alPedir = { _, _, _, _ -> hechas.incrementAndGet(); JSONObject().put("imagen", imagen) }
+        val falso = conectar(a, b.identidad)
+        b.nodo.encender(false)
+        esperar("solo queda la que no lee") { a.foto.conectados.isEmpty() }
+        Tramas.escribir(falso.outputStream, JSONObject("""{"hacer":"seguir","version":1}"""))
+        assertTrue(Tramas.leerMensaje(falso.inputStream).getBoolean("ok"))
+        esperar("entra") { a.foto.conectados.containsKey(b.id) }
+        // De a pocos: más de 16 a la vez se contestan con OCUPADO, que no pesa
+        for (n in 1..120) {
+            if (a.foto.conectados.isEmpty() || runCatching { Tramas.escribir(falso.outputStream, JSONObject("""{"t":"pedido","n":$n,"q":"biblioteca.portada","d":{}}""")) }.isFailure) break
+            Thread.sleep(20)
+        }
+        esperar("se corta") { a.foto.conectados.isEmpty() }
+        assertTrue("con unas 21 imágenes sin leer ya es demasiado, y salieron ${hechas.get()}", hechas.get() < 60)
+        falso.close()
+    }
+
+    @Test
+    fun el_limite_de_intentos_es_solo_para_el_codigo() {
+        val (a, b) = telefono("Sala") to telefono("Cocina")
+        a.nodo.compartir(true)
+        val antes = a.codigo(Permiso.BIBLIOTECA)
+        fun enlace() = a.foto.enlaces.getValue(Permiso.BIBLIOTECA)
+        repeat(6) { assertEquals(Resultado.CodigoMal, b.nodo.emparejar(Destino.Qr(enlace()), Permiso.BIBLIOTECA, "A".repeat(22))) }
+        assertEquals("un QR equivocado no cambia el código", antes, a.codigo(Permiso.BIBLIOTECA))
+        assertEquals("ni hace esperar", 0L, a.foto.esperaMs)
+        repeat(5) {
+            val c = a.codigo(Permiso.BIBLIOTECA)
+            assertEquals(Resultado.CodigoMal, b.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, ((c.toInt() + 1) % 1_000_000).toString().padStart(6, '0')))
+            esperar("sale otro") { a.codigo(Permiso.BIBLIOTECA) != c }
+        }
+        assertTrue(b.nodo.emparejar(a.sitio(), Permiso.BIBLIOTECA, a.codigo(Permiso.BIBLIOTECA)) is Resultado.Espera)
+        assertEquals(Resultado.Listo("Sala"), b.nodo.emparejar(Destino.Qr(enlace()), Permiso.BIBLIOTECA, enlace().secreto))
+        assertTrue("conectar con el QR no perdona los códigos malos", a.foto.esperaMs > 0)
+    }
+
+    @Test
+    fun un_aparato_no_ocupa_todos_los_lugares() {
+        val (a, b) = pareja(Permiso.CONTROL) // Así solo llama uno
+        b.nodo.encender(false)
+        esperar("se va") { a.foto.conectados.isEmpty() }
+        val puerto = a.foto.direcciones.single().puerto
+        val mudas = List(30) { Socket().apply { bind(InetSocketAddress("127.0.0.9", 0)); connect(InetSocketAddress(LOCAL, puerto), 2_000) } }
+        try {
+            Thread.sleep(300)
+            b.nodo.encender(true)
+            esperar("el emparejado entra") { a.conectadoA(b) }
+        } finally { mudas.forEach { it.close() } }
     }
 
     @Test

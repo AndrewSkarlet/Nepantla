@@ -2,7 +2,8 @@
 //! interfaz, así que el resto del motor no los distingue.
 
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
 
 use nepantla_codecs::{matroska, mp4, mpeg, ogg, pcm, Error};
 use symphonia::core::audio::{Channels, Position};
@@ -23,8 +24,16 @@ use crate::convertida::{Convertida, Destino, FRAMES_MAX};
 
 type Flujo = MediaSourceStream<'static>;
 
+/// Cuántas canciones de un mismo archivo no se pudieron leer y se saltaron, sin contar las que ya se dijeron
+pub type Saltadas = Arc<AtomicU64>;
+
 /// Abre el contenedor desde el principio del archivo
-pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+pub fn abrir(flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+    abrir_contando(flujo, extension, &Saltadas::default())
+}
+
+/// `abrir`, y en `saltadas` se suman las canciones que haya que saltarse, al abrir o al llegar a ellas
+pub fn abrir_contando(mut flujo: Flujo, extension: &str, saltadas: &Saltadas) -> Result<Box<dyn FormatReader + 'static>> {
     // En vivo no hay final que mirar ni tramas que contar
     if !flujo.is_seekable() {
         return con_symphonia(flujo, extension).map(sin_duracion_inventada);
@@ -34,13 +43,13 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
     flujo.seek(SeekFrom::Start(0))?;
     if let Some(inicio) = inicio_tras_id3(&mut flujo)? {
         let sin_etiqueta = Desde::nuevo(flujo, inicio)?;
-        return abrir(MediaSourceStream::new(Box::new(sin_etiqueta), Default::default()), extension);
+        return abrir_contando(MediaSourceStream::new(Box::new(sin_etiqueta), Default::default()), extension, saltadas);
     }
     let formato: Result<Box<dyn FormatReader + 'static>> = match &firma[..leidos] {
         [b'I', b'D', b'3', ..] | [0xff, 0xe0..=0xff, ..] => {
             let declara = mpeg::declares_its_length(&mut flujo);
             flujo.seek(SeekFrom::Start(0))?;
-            con_tramas_contadas(con_symphonia(flujo, extension)?, declara.map_err(error)?, extension)
+            con_tramas_contadas(con_symphonia(flujo, extension)?, declara.map_err(error)?, extension, Some(saltadas))
         }
         [b'F', b'O', b'R', b'M', ..] | [b'c', b'a', b'f', b'f', ..] => {
             let pcm = pcm::find(&mut flujo);
@@ -66,9 +75,11 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
         [0x1a, 0x45, 0xdf, 0xa3, ..] => Ok(Box::new(Mka::abrir(flujo, extension)?)),
         [b'O', b'g', b'g', b'S', ..] => {
             let mut flujo = ogg_hasta_su_ultima_pagina(flujo)?;
-            let partes = ogg::parts(&mut flujo).map_err(error)?;
+            let inicios = ogg::parts(&mut flujo).map_err(error)?;
+            let largo = flujo.seek(SeekFrom::End(0))?;
+            let partes: Vec<_> = inicios.iter().copied().zip(inicios.iter().skip(1).copied().chain([largo])).collect();
             flujo.seek(SeekFrom::Start(0))?;
-            if partes.len() > 1 { OggEncadenado::abrir(flujo, &partes, extension) } else { con_symphonia(flujo, extension) }
+            if partes.len() > 1 { Encadenado::abrir(flujo, Pegados::Ogg, &partes, extension, saltadas, None) } else { con_symphonia(flujo, extension) }
         }
         [_, _, _, _, b'f', b't', b'y', b'p', ..] | [_, _, _, _, b'm', b'o', b'o', b'v', ..] => {
             // Si no se entiende, lo dirá Symphonia
@@ -76,7 +87,7 @@ pub fn abrir(mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader +
             flujo.seek(SeekFrom::Start(0))?;
             Ok(con_recortes(con_symphonia(flujo, extension)?, &pistas))
         }
-        _ => con_tramas_contadas(con_symphonia(flujo, extension)?, None, extension),
+        _ => con_tramas_contadas(con_symphonia(flujo, extension)?, None, extension, Some(saltadas)),
     };
     formato.map(sin_duracion_inventada)
 }
@@ -227,8 +238,9 @@ struct Mp3Contado {
     capitulos: Option<ChapterGroup>,
 }
 
-/// `declara`: si el archivo dice cuánto dura. None = no empieza como un MP3 (o tiene algo antes), así que no se sabe
-fn con_tramas_contadas(mut formato: Box<dyn FormatReader + 'static>, declara: Option<bool>, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+/// `declara`: si el archivo dice cuánto dura. None = no empieza como un MP3 (o tiene algo antes), así que no se sabe.
+/// `pegados`: si son varios de distinta frecuencia o canales, se encadenan (y ahí van los que se salten). None = no se mira
+fn con_tramas_contadas(mut formato: Box<dyn FormatReader + 'static>, declara: Option<bool>, extension: &str, pegados: Option<&Saltadas>) -> Result<Box<dyn FormatReader + 'static>> {
     if !matches!(formato.format_info().short_name, "mp1" | "mp2" | "mp3") || declara == Some(true) {
         return Ok(formato);
     }
@@ -242,6 +254,19 @@ fn con_tramas_contadas(mut formato: Box<dyn FormatReader + 'static>, declara: Op
         flujo.seek(SeekFrom::Start(0))?;
         return con_symphonia(flujo, extension);
     }
+    let lector = match pegados.filter(|_| !lector.is_uniform()) {
+        Some(saltadas) => {
+            let mut flujo = lector.into_inner();
+            let partes: Vec<_> = mpeg::parts(&mut flujo).map_err(error)?.iter().map(|p| (p.start, p.end)).collect();
+            flujo.seek(SeekFrom::Start(0))?;
+            if partes.len() > 1 {
+                // Con las etiquetas que ya se leyeron: están antes del audio, y las partes son solo audio
+                return Encadenado::abrir(flujo, Pegados::Mp3, &partes, extension, saltadas, Some((etiquetas, capitulos)));
+            }
+            mpeg::Reader::open(flujo).map_err(error)?
+        }
+        None => lector,
+    };
     // El retardo del primero se quita, como hace Symphonia. Lo que hay entre uno y otro no: son unos 50 ms de silencio
     let retardo = pista.delay.map_or(0, |d| d as u64).min(lector.frames());
     (pista.num_frames, pista.duration, pista.padding) = (None, Some(Duration::new(lector.frames() - retardo)), None);
@@ -438,15 +463,16 @@ fn ogg_hasta_su_ultima_pagina(mut flujo: Flujo) -> Result<Flujo> {
     })
 }
 
-/// La marca de la última página entera: dónde acaba lo que hay. No la llevan las páginas en que no termina ningún paquete
-fn ultima_marca(flujo: &mut Flujo) -> Option<u64> {
+/// La marca de la última página entera de esa pista: dónde acaba lo que hay. No la llevan las páginas en que no termina ningún
+/// paquete, y las de otra pista (la imagen de un video) cuentan en otra unidad
+fn ultima_marca(flujo: &mut Flujo, pista: u32) -> Option<u64> {
     let largo = flujo.seek(SeekFrom::End(0)).ok()?;
     // Una página ocupa 65 KB como mucho
     let mirar = largo.min(256 << 10);
     flujo.seek(SeekFrom::Start(largo - mirar)).ok()?;
     let mut cola = Vec::new();
     flujo.take(mirar).read_to_end(&mut cola).ok()?;
-    (0..cola.len().saturating_sub(26)).rev().filter(|i| cola[*i..].starts_with(b"OggS\0")).find_map(|i| {
+    (0..cola.len().saturating_sub(26)).rev().filter(|i| cola[*i..].starts_with(b"OggS\0") && cola[i + 14..i + 18] == pista.to_le_bytes()).find_map(|i| {
         let tabla = cola.get(i + 27..i + 27 + cola[i + 26] as usize)?;
         let entera = i + 27 + tabla.len() + tabla.iter().map(|x| *x as usize).sum::<usize>() <= cola.len();
         let marca = i64::from_le_bytes(cola[i + 6..i + 14].try_into().ok()?);
@@ -454,16 +480,48 @@ fn ultima_marca(flujo: &mut Flujo) -> Option<u64> {
     })
 }
 
-// ---------- Ogg con varias canciones ----------
+// ---------- Varias canciones en un archivo ----------
+
+/// De qué son las canciones
+#[derive(Clone, Copy, PartialEq)]
+enum Pegados {
+    Ogg,
+    Mp3,
+}
+
+impl Pegados {
+    /// Una sola, en su trozo del archivo
+    fn abrir_una(self, mut flujo: Flujo, extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+        if self == Self::Ogg {
+            return con_symphonia(flujo, extension);
+        }
+        let declara = mpeg::declares_its_length(&mut flujo);
+        flujo.seek(SeekFrom::Start(0))?;
+        con_tramas_contadas(con_symphonia(flujo, extension)?, declara.map_err(error)?, extension, None)
+    }
+
+    /// La marca donde acaba. En Ogg, todo por sus marcas: una grabación de la radio empieza a media canción (con la marca que
+    /// llevaba) y acaba en medio de otra (sin la página final, que es de donde Symphonia saca cuánto dura)
+    fn acaba(self, trozo: &mut Flujo, pista: &Track) -> Option<i64> {
+        let dice = pista.num_frames.or(pista.duration.map(|d| d.get()));
+        let fin = if self == Self::Ogg { ultima_marca(trozo, pista.id).or(pista.num_frames) } else { dice };
+        fin.and_then(|n| i64::try_from(n).ok())
+    }
+}
 
 /// Un Ogg puede traer varias canciones, una detrás de otra (lo que se graba de una radio, o archivos pegados). Symphonia se
 /// queda en la primera: la pista cambia de número y las marcas vuelven a 0. Aquí salen como una sola pista seguida. Al pasar
 /// de una a otra pide reiniciar el decodificador (`ResetRequired`), y en `tracks` están los parámetros de la que sigue.
 ///
+/// También varios MP3 pegados, si cambian de frecuencia o de canales: Symphonia se quedaba en el primero.
+///
 /// Las que no son como la primera (otro códec, otra frecuencia u otros canales) salen ya decodificadas y pasadas a su formato: la
-/// sesión no puede cambiar a media pista
-struct OggEncadenado {
+/// sesión no puede cambiar a media pista.
+///
+/// La que no se puede leer se salta, y la primera es la primera que se pueda leer. Cuántas fueron va en `saltadas`
+struct Encadenado {
     archivo: Compartido,
+    de: Pegados,
     extension: String,
     partes: Vec<Parte>,
     actual: usize,
@@ -476,6 +534,7 @@ struct OggEncadenado {
     info: MediaInfo,
     etiquetas: MetadataLog,
     capitulos: Option<ChapterGroup>,
+    saltadas: Saltadas,
 }
 
 /// Quién lee la canción que suena
@@ -494,62 +553,86 @@ struct Parte {
     /// Lo que se suma a sus marcas para que sigan a las de la anterior, y dónde acaba con ellas
     inicio: i64,
     fin: i64,
+    /// Abrió la primera vez y ya no
+    mala: bool,
+}
+
+/// ¿Es por esa canción? Si lo que no se pudo leer es el almacenamiento, las demás tampoco van a poder
+fn es_de_la_cancion(e: &ErrorSym) -> bool {
+    !matches!(e, ErrorSym::IoError(e) if e.kind() != ErrorKind::UnexpectedEof)
 }
 
 /// Más que esto no es una colección de canciones
 const PARTES_MAX: usize = 1_000;
 
-impl OggEncadenado {
-    fn abrir(flujo: Flujo, desde: &[u64], extension: &str) -> Result<Box<dyn FormatReader + 'static>> {
+impl Encadenado {
+    /// `trozos`: dónde empieza y acaba cada una. `de_todas`: las etiquetas y los capítulos, si no son los de la primera
+    fn abrir(flujo: Flujo, de: Pegados, trozos: &[(u64, u64)], extension: &str, saltadas: &Saltadas, de_todas: Option<(MetadataLog, Option<ChapterGroup>)>)
+        -> Result<Box<dyn FormatReader + 'static>> {
         let archivo = Compartido::nuevo(flujo)?;
-        let hasta = desde[1..].iter().copied().chain([archivo.largo]);
         let mut partes: Vec<Parte> = Vec::new();
-        let mut primero = None;
-        for (desde, hasta) in desde.iter().copied().zip(hasta).take(PARTES_MAX) {
-            let abierto = con_symphonia(archivo.trozo(desde, hasta), extension);
-            // Si la primera no abre, no hay nada que hacer. Si es otra, hasta ahí se llega
-            let formato = match abierto {
-                Err(e) if partes.is_empty() => return Err(e),
-                Err(_) => break,
+        let (mut primero, mut fallo) = (None, None);
+        let mut omitidas = 0;
+        for (desde, hasta) in trozos.iter().copied().take(PARTES_MAX) {
+            let formato = match de.abrir_una(archivo.trozo(desde, hasta), extension) {
                 Ok(f) => f,
+                Err(e) if !es_de_la_cancion(&e) => return Err(e),
+                Err(e) => {
+                    fallo = fallo.or(Some(e));
+                    omitidas += 1;
+                    continue;
+                }
             };
-            let Some(pista) = formato.default_track(symphonia::core::formats::TrackType::Audio).cloned() else { break };
-            // Todo por sus marcas: una grabación de la radio empieza a media canción (con la marca que llevaba) y acaba en medio de
-            // otra (sin la página final, que es de donde Symphonia saca cuánto dura)
-            let Some(acaba) = ultima_marca(&mut archivo.trozo(desde, hasta)).or(pista.num_frames).map(|n| n as i64) else { break };
+            // Sin audio no es una canción
+            let Some(pista) = formato.default_track(symphonia::core::formats::TrackType::Audio).cloned() else { continue };
+            let Some(acaba) = de.acaba(&mut archivo.trozo(desde, hasta), &pista) else { continue };
             let empieza = pista.start_ts.get().max(0);
             // Lo que agrega Opus al principio, si es que está
             let empieza = empieza.max(retardo_opus(&pista));
             if acaba < empieza {
-                break;
+                continue;
             }
             let antes = partes.last().map(|p| p.fin);
             if let Some(primera) = partes.first().filter(|p| !se_pueden_seguir(&p.pista, &pista)) {
-                let Some((destino, pcm)) = destino_de(&primera.pista) else { break };
                 let suenan = (acaba - empieza) as u64;
-                let Some(c) = Convertida::abrir(Box::new(archivo.trozo(desde, hasta)), extension, destino, suenan) else { break };
+                let convertida = destino_de(&primera.pista).and_then(|(destino, pcm)| {
+                    Some((Convertida::abrir(Box::new(archivo.trozo(desde, hasta)), extension, destino, suenan)?, pcm))
+                });
+                let Some((c, pcm)) = convertida else {
+                    omitidas += 1;
+                    continue;
+                };
                 let (inicio, mut pista) = (antes.unwrap_or(0), pista);
                 pista.codec_params = Some(CodecParameters::Audio(pcm));
-                partes.push(Parte { desde, hasta, inicio, fin: inicio + c.frames() as i64, pista, convertida: Some(suenan) });
+                partes.push(Parte { desde, hasta, inicio, fin: inicio.saturating_add(c.frames().min(i64::MAX as u64) as i64), pista, convertida: Some(suenan), mala: false });
                 continue;
             }
             // La primera conserva sus marcas. En las demás, lo primero que suena va donde acabó la anterior
             let inicio = antes.map_or(0, |fin| fin - empieza);
-            partes.push(Parte { desde, hasta, inicio, fin: inicio + acaba, pista, convertida: None });
+            partes.push(Parte { desde, hasta, inicio, fin: inicio.saturating_add(acaba), pista, convertida: None, mala: false });
             primero = primero.or(Some(formato));
         }
         let destino = partes.first().and_then(|p| destino_de(&p.pista)).map(|(d, _)| d);
-        let (Some(mut formato), Some(destino), true) = (primero, destino, partes.len() > 1) else { return con_symphonia(archivo.trozo(0, archivo.largo), extension) };
-        let etiquetas = etiquetas_leidas(&mut *formato);
-        let capitulos = formato.chapters().cloned();
+        saltadas.fetch_add(omitidas, Relaxed);
+        let (Some(mut formato), Some(destino), true) = (primero, destino, partes.len() > 1) else {
+            // Con una sola que suena, o que no dice su frecuencia, no hay nada que encadenar
+            return match (partes.first(), fallo) {
+                (Some(p), _) => de.abrir_una(archivo.trozo(p.desde, p.hasta), extension),
+                (None, Some(e)) => Err(e),
+                (None, None) => con_symphonia(archivo.trozo(0, archivo.largo), extension),
+            };
+        };
+        let (etiquetas, capitulos) = de_todas.unwrap_or_else(|| (etiquetas_leidas(&mut *formato), formato.chapters().cloned()));
         let info_formato = *formato.format_info();
         let mut pista = partes[0].pista.clone();
-        // Como lo da Symphonia: la marca donde acaba
+        // Como lo da Symphonia: la marca donde acaba. En MP3 sale de contar tramas, y si alguna no se decodifica serían menos:
+        // no sirve para decidir si falta audio
         pista.num_frames = partes.last().map(|p| p.fin as u64);
         pista.duration = pista.num_frames.map(Duration::new);
+        pista.num_frames = pista.num_frames.filter(|_| de == Pegados::Ogg);
         pista.padding = None;
         let (lector, formato) = (LectorDeParte::Directo(formato), info_formato);
-        Ok(Box::new(Self { archivo, extension: extension.into(), partes, actual: 0, lector, destino, formato, pista: [pista], cambio: false, info: MediaInfo::default(), etiquetas, capitulos }))
+        Ok(Box::new(Self { archivo, de, extension: extension.into(), partes, actual: 0, lector, destino, formato, pista: [pista], cambio: false, info: MediaInfo::default(), etiquetas, capitulos, saltadas: saltadas.clone() }))
     }
 
     fn ir_a(&mut self, parte: usize) -> Result<()> {
@@ -557,13 +640,31 @@ impl OggEncadenado {
         let trozo = self.archivo.trozo(p.desde, p.hasta);
         self.lector = if let Some(frames) = p.convertida {
             let c = Convertida::abrir(Box::new(trozo), &self.extension, self.destino.clone(), frames);
-            LectorDeParte::Convertido(Box::new(Mutex::new(c.ok_or(ErrorSym::Unsupported("ogg: one of its songs"))?)))
+            LectorDeParte::Convertido(Box::new(Mutex::new(c.ok_or(ErrorSym::Unsupported("one of the songs of the file"))?)))
         } else {
-            LectorDeParte::Directo(con_symphonia(trozo, &self.extension)?)
+            LectorDeParte::Directo(self.de.abrir_una(trozo, &self.extension)?)
         };
         self.pista[0].codec_params = p.pista.codec_params.clone();
         (self.actual, self.cambio) = (parte, true);
         Ok(())
+    }
+
+    /// A la primera que abra desde `parte`. `false`: ya no queda ninguna
+    fn ir_a_la_que_se_pueda(&mut self, parte: usize) -> Result<bool> {
+        for i in parte..self.partes.len() {
+            if self.partes[i].mala {
+                continue;
+            }
+            match self.ir_a(i) {
+                Ok(()) => return Ok(true),
+                Err(e) if !es_de_la_cancion(&e) => return Err(e),
+                Err(_) => {
+                    self.partes[i].mala = true;
+                    self.saltadas.fetch_add(1, Relaxed);
+                }
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -592,7 +693,7 @@ fn retardo_opus(pista: &Track) -> i64 {
     datos.and_then(crate::decodificador::retardo_de_opus).unwrap_or(0) as i64
 }
 
-impl FormatReader for OggEncadenado {
+impl FormatReader for Encadenado {
     fn format_info(&self) -> &FormatInfo {
         &self.formato
     }
@@ -627,17 +728,20 @@ impl FormatReader for OggEncadenado {
                     Packet::new(parte.pista.id, Timestamp::new(en as i64), Duration::new((muestras.len() / self.destino.canales) as u64), datos)
                 })),
             };
-            match siguiente {
+            let sigue = match siguiente {
                 Ok(Some(mut p)) if p.track_id == parte.pista.id => {
                     p.track_id = self.pista[0].id;
                     p.pts = Timestamp::new(p.pts.get().saturating_add(parte.inicio));
                     return Ok(Some(p));
                 }
-                Ok(Some(_)) => {}
-                Ok(None) if quedan => self.ir_a(self.actual + 1)?,
-                // Una de en medio que no está entera
-                Err(ErrorSym::IoError(e)) if quedan && e.kind() == ErrorKind::UnexpectedEof => self.ir_a(self.actual + 1)?,
+                Ok(Some(_)) => true,
+                Ok(None) if quedan => self.ir_a_la_que_se_pueda(self.actual + 1)?,
+                // Una de en medio que no está entera, o que de ahí en adelante no se entiende
+                Err(e) if quedan && es_de_la_cancion(&e) => self.ir_a_la_que_se_pueda(self.actual + 1)?,
                 otro => return otro,
+            };
+            if !sigue {
+                return Ok(None);
             }
         }
     }
@@ -648,10 +752,12 @@ impl FormatReader for OggEncadenado {
         let pedido = required_ts.get();
         let parte = self.partes.iter().position(|p| pedido < p.fin).or((pedido == self.partes[self.partes.len() - 1].fin).then_some(self.partes.len() - 1));
         let parte = parte.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
-        if parte != self.actual {
-            self.ir_a(parte)?;
+        if parte != self.actual && !self.ir_a_la_que_se_pueda(parte)? {
+            return Err(ErrorSym::SeekError(SeekErrorKind::OutOfRange));
         }
-        let p = &self.partes[parte];
+        // Si no se pudo abrir la pedida, desde el principio de la que sigue
+        let pedido = if self.actual > parte { pedido.max(self.partes[self.actual - 1].fin) } else { pedido };
+        let p = &self.partes[self.actual];
         let real = p.inicio + match &mut self.lector {
             LectorDeParte::Directo(f) => f.seek(modo, SeekTo::Timestamp { ts: Timestamp::new(pedido - p.inicio), track_id: p.pista.id })?.actual_ts.get(),
             LectorDeParte::Convertido(c) => c.get_mut().unwrap_or_else(|e| e.into_inner()).buscar((pedido - p.inicio).max(0) as u64)? as i64,
@@ -902,7 +1008,7 @@ impl Mka {
     }
 
     fn paquete(&self, p: matroska::Packet) -> Packet {
-        let marca = Timestamp::new(p.time - self.retardo(p.track));
+        let marca = Timestamp::new(p.time.saturating_sub(self.retardo(p.track)));
         let frecuencia = self.pistas.iter().find(|t| t.id as u64 == p.track)
             .and_then(|t| t.codec_params.as_ref()?.audio()?.sample_rate).unwrap_or(0);
         let mut paquete = Packet::new(p.track as u32, marca, Duration::new(p.duration), p.data);
@@ -962,12 +1068,23 @@ fn audio_mka(p: &matroska::Track, audio: &matroska::Audio) -> Option<AudioCodecP
         ("A_PCM/FLOAT/IEEE", Some(64)) => CODEC_ID_PCM_F64LE,
         _ => return None,
     };
+    // Sin canales, o con más de los que caben, la cabecera está mal: no se inventa cuántos son
+    let canales = u16::try_from(audio.channels).ok().filter(|c| *c > 0)?;
     let mut a = AudioCodecParameters::new();
-    a.for_codec(codec).with_sample_rate(audio.sample_rate.round() as u32).with_channels(Channels::Discrete(audio.channels as u16));
+    a.for_codec(codec).with_sample_rate(audio.sample_rate.round() as u32).with_channels(Channels::Discrete(canales));
     if let Some(bits) = audio.bits {
         use symphonia::core::audio::sample::SampleFormat as F;
         a.with_bits_per_sample(bits);
-        a.sample_format = match bits { 8 => Some(F::S8), 16 => Some(F::S16), 24 => Some(F::S24), 32 => Some(F::S32), _ => None };
+        a.sample_format = match (codec, bits) {
+            (CODEC_ID_PCM_F32LE, _) => Some(F::F32),
+            (CODEC_ID_PCM_F64LE, _) => Some(F::F64),
+            (CODEC_ID_PCM_U8, _) => Some(F::U8),
+            (_, 8) => Some(F::S8),
+            (_, 16) => Some(F::S16),
+            (_, 24) => Some(F::S24),
+            (_, 32) => Some(F::S32),
+            _ => None,
+        };
     }
     let extra = match codec {
         CODEC_ID_VORBIS => cabeceras_vorbis(&p.private)?,
@@ -1051,7 +1168,7 @@ impl FormatReader for Mka {
         let retardo = self.retardo(track_id as u64);
         let real = self.lector.seek(track_id as u64, required_ts.get().saturating_add(retardo)).map_err(error)?;
         let real = real.ok_or(ErrorSym::SeekError(SeekErrorKind::OutOfRange))?;
-        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real - retardo) })
+        Ok(SeekedTo { track_id, required_ts, actual_ts: Timestamp::new(real.saturating_sub(retardo)) })
     }
 
     fn into_inner<'s>(self: Box<Self>) -> MediaSourceStream<'s>
@@ -1065,6 +1182,17 @@ impl FormatReader for Mka {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    /// Una marca imposible, con el retardo de Opus que se le resta
+    #[test]
+    fn matroska_con_una_marca_imposible() {
+        let bytes = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/pruebas/formatos/opus.mka")).unwrap();
+        let mut m = Mka::abrir(MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default()), "mka").unwrap();
+        assert!(m.retardos[0] > 0);
+        let mut p = m.lector.next_packet().unwrap().unwrap();
+        p.time = i64::MIN;
+        assert_eq!(m.paquete(p).pts.get(), i64::MIN);
+    }
 
     #[test]
     fn la_frecuencia_de_un_aac_es_la_de_su_configuracion() {

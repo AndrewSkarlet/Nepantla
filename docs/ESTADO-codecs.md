@@ -21,7 +21,7 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 | Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST y lo de la 0.34.0. [PR 2](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/2), unido a `main` |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` ya está unido |
 
-**Commit fijado de Nepantla-Codecs:** `94707b49125a921188b0cd170b795167933dfecc`, en `motor/Cargo.toml` (la 0.33.0 usa `928d1af`). Para cambiarlo: se cambia `rev`, se corre
+**Commit fijado de Nepantla-Codecs:** `e2d35bf8f749e9c71e9097609b220bbbe8cfd85c`, en `motor/Cargo.toml` (la 0.33.0 usa `928d1af`, y la 0.34.0, `94707b4`). Para cambiarlo: se cambia `rev`, se corre
 `cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
 perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
 
@@ -109,6 +109,29 @@ En el servidor, con archivos generados, el 25 de diciembre. **Sin probar en un t
 - Si dos canciones llevan el mismo número de serie (el mismo archivo pegado consigo mismo), solo suena hasta la primera, como antes.
 - **FLAC de uno o dos bloques, de Symphonia:** en uno de 0,1 s de ruido a 32 bits, buscar sale vacío. Por lo que se lee en su código, la búsqueda cae dentro del último
   bloque y se topa con el final. Con 2 s de audio no pasa, ni en los últimos 10 ms. No se tocó.
+
+### Correcciones del 25 dic 2026
+
+En el servidor, con archivos generados y una prueba para cada una. **Sin probar en un teléfono.**
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| Buscar en un WavPack cortado, o sin almacenamiento | Podía cerrar la app | Se abre otra vez y sigue donde se oía; si no se puede leer, lo dice |
+| Un archivo que declara menos de 1000 Hz | Intentaba convertirlo sin fin | `FRECUENCIA_NO_SOPORTADA` al sonar, como siguiente y al analizar |
+| Ogg con una canción que no se puede leer | La música acababa ahí, o no abría | Se salta, sale `PAQUETE_DANADO` con cuántas fueron, y el análisis no lo da por bueno |
+| Ogg con un video en medio | Duraba lo que no era | Cuentan solo las marcas del audio |
+| HE-AAC en que el SBR o el PS llegan tarde | Sonaba a la mitad de la velocidad, o sin un canal | Se pasa a lo que se anunció al abrir. Comprobado con el decodificador simulado |
+| HE-AAC con un paquete que Android no acepta | La canción acababa | Su sitio va en silencio, y se dice |
+| Matroska con PCM en flotante o de 8 bits | Se anunciaba como entero de 32 bits, o con signo | Lo que es |
+| Matroska con 65 536 canales o marcas de tiempo extremas | Abría sin canales, o se desbordaba la cuenta | No abre, o la cuenta se queda en el límite |
+| BPM de un archivo que dice durar más de lo que tiene | Sin BPM, o con unos segundos | Los últimos dos minutos que hubo. Los demás se miden igual |
+| CAF y RF64 con tamaños imposibles | Un ciclo sin fin, o una duración de miles de años | Cuenta lo que hay |
+| MP3 pegados de distinta frecuencia o canales | Sonaba solo el primero | Suenan todos, convertidos al formato del primero, como en un Ogg |
+
+- En los MP3 pegados, una parte de menos de 32 tramas (unos 0,8 s) se toma como un daño y no suena.
+- **Falta probar en un teléfono:** buscar en un WavPack, una grabación de radio en Ogg, un HE-AAC de verdad y unos MP3 pegados.
+- **Propuesta, sin aprobar:** que medir el volumen de la canción que suena no espere a que el análisis de la biblioteca acabe con la suya. Hoy esa medida se usa desde
+  la siguiente vez que suena, así que no cambia lo que se oye, y habría que repetir la canción que se deja a medias.
 
 ## Falta
 

@@ -2326,6 +2326,51 @@ fn ogg_con_canciones_de_distinto_formato() {
     }
 }
 
+/// Una canción que no se puede leer se salta, sea la que sea, y se dice. Antes la música acababa ahí, o no abría
+#[test]
+fn ogg_con_una_cancion_que_no_se_puede_leer() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let partes = canciones(&bytes_de("tres_canciones.ogg"));
+    // Su cabecera ya no dice de qué códec es
+    let mala = |p: &[u8]| {
+        let mut p = p.to_vec();
+        p[29] ^= 0x5a;
+        let largo = 27 + p[26] as usize + p[27..27 + p[26] as usize].iter().map(|x| *x as usize).sum::<usize>();
+        p[22..26].fill(0);
+        let suma = p[..largo].iter().fold(0u32, |c, b| (0..8).fold(c ^ (*b as u32) << 24, |c, _| c << 1 ^ (c >> 31) * 0x04c1_1db7));
+        p[22..26].copy_from_slice(&suma.to_le_bytes());
+        p
+    };
+    let suelta = |p: &[u8]| correr(&mut abrir_bytes(p.to_vec(), "ogg"), SIN_BUSQUEDA).salida;
+    let analizar = |b: &[u8]| {
+        let fuente = Box::new(std::io::Cursor::new(b.to_vec()));
+        crate::analisis::analizar(fuente, "ogg", &std::sync::atomic::AtomicBool::new(false), &|| false).unwrap()
+    };
+    for malas in [&[0][..], &[1], &[2], &[0, 1], &[1, 2], &[0, 2]] {
+        let bytes: Vec<u8> = (0..3).flat_map(|i| if malas.contains(&i) { mala(&partes[i]) } else { partes[i].clone() }).collect();
+        let buenas: Vec<f64> = (0..3).filter(|i| !malas.contains(i)).flat_map(|i| suelta(&partes[i])).collect();
+        let mut a = abrir_bytes(bytes.clone(), "ogg");
+        assert_eq!(a.info.duracion_frames, Some(buenas.len() as u64), "{malas:?}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        assert!(c.salida == buenas, "{malas:?}: {} por {}", c.salida.len(), buenas.len());
+        assert_eq!((&c.fin, c.danados), (&FinNormal, malas.len() as u64), "{malas:?}");
+        let b = correr(&mut abrir_bytes(bytes.clone(), "ogg"), 300);
+        assert_eq!(b.salida.len(), buenas.len() - 13_230, "{malas:?}");
+        let i = analizar(&bytes);
+        assert!(i.estado == crate::analisis::EstadoArchivo::Danado && i.motivo.is_some() && i.lufs.is_some(), "{malas:?}");
+    }
+    // Ninguna: el error de la primera
+    let e = decodificador::abrir(lector(partes.iter().flat_map(|p| mala(p)).collect()), "ogg").err().unwrap();
+    assert!(!e.mensaje.is_empty());
+
+    // Un video en medio: suena lo suyo, y las marcas de su imagen no cuentan
+    let video = suelta(&bytes_de("con_video.ogv"));
+    let c = correr(&mut abrir_bytes([&partes[0][..], &bytes_de("con_video.ogv"), &partes[2]].concat(), "ogg"), SIN_BUSQUEDA);
+    let (primera, ultima) = (suelta(&partes[0]), suelta(&partes[2]));
+    assert_eq!((c.salida.len(), &c.fin, c.danados), (primera.len() + video.len() + ultima.len(), &FinNormal, 0));
+    assert!(c.salida[primera.len() + video.len()..] == ultima[..]);
+}
+
 /// Lo que se graba de una radio empieza a media canción, con la marca que llevaba, y acaba en medio de otra, sin su página final
 #[test]
 fn ogg_grabado_de_la_radio() {
@@ -2386,6 +2431,75 @@ fn mp3_pegados_suenan_todos() {
         let b = correr(&mut abrir_bytes(bytes, "mp3"), ms);
         let desde = c.salida.len() - b.salida.len();
         assert!(b.ms == Some(ms) && b.salida.iter().zip(&c.salida[desde..]).all(|(x, y)| (x - y).abs() < 1e-3));
+    }
+}
+
+/// Lo que se dice de las muestras sale del códec, no solo de cuántos bits tienen: 32 pueden ser en flotante, y las de 8 van sin signo
+#[test]
+fn matroska_con_pcm_en_flotante_y_de_8_bits() {
+    for (nombre, formato, bits) in [("f32_corto.mka", "FLOTANTE_32", 32), ("u8_corto.mka", "SIN_SIGNO_8", 8)] {
+        let mut a = abrir(nombre);
+        assert_eq!((a.info.formato_muestra.as_deref(), a.info.bits), (Some(formato), Some(bits)), "{nombre}");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        let (hz, _) = tono(&c.salida, 1, 0, 8_000);
+        assert!(c.frames() == 1_600 && (hz - 440.0).abs() < 3.0, "{nombre}: {} {hz}", c.frames());
+    }
+}
+
+/// 65 536, que en 16 bits son ninguno: el error de un archivo sin audio que se pueda leer
+#[test]
+fn matroska_con_canales_imposibles() {
+    // Uno de tres bytes, en el sitio de la profundidad de bits que va detrás
+    let mut flac = bytes_de("flac10s_mkvmerge.mka");
+    let en = flac.windows(5).position(|w| w[..2] == [0x9f, 0x81] && w[3..] == [0x62, 0x64]).unwrap();
+    flac[en..en + 7].copy_from_slice(&[0x9f, 0x83, 1, 0, 0, 0xec, 0x80]);
+    let e = decodificador::abrir(lector(flac), "mka").err().expect("no abre");
+    assert!(["CODEC_NO_SOPORTADO", "SIN_PISTA_DE_AUDIO"].contains(&e.codigo), "{} {}", e.codigo, e.mensaje);
+}
+
+/// Si cambian de frecuencia o de canales, se pasan a los de la primera, como en un Ogg: antes solo sonaba la primera, y como si
+/// estuviera completa
+#[test]
+fn mp3_pegados_de_distinto_formato() {
+    use decodificador::FinDecodificacion::FinNormal;
+    let (estereo, mono, a_48) = (bytes_de("pegado_estereo.mp3"), bytes_de("pegado_mono.mp3"), bytes_de("pegado_48.mp3"));
+    let suelta = |b: &[u8]| {
+        let mut a = abrir_bytes(b.to_vec(), "mp3");
+        let c = correr(&mut a, SIN_BUSQUEDA);
+        (c.salida, c.canales, a.info.frecuencia.unwrap() as usize)
+    };
+    let etiqueta = b"ID3\x03\0\0\0\0\0\x16TIT2\0\0\0\x0c\0\0\0T\xedtulo RF64";
+    for (partes, hz) in [([&estereo, &mono, &estereo], [440.0, 880.0, 440.0]), ([&mono, &estereo, &mono], [880.0, 440.0, 880.0]),
+        ([&estereo, &a_48, &mono], [440.0, 660.0, 880.0]), ([&a_48, &estereo, &a_48], [660.0, 440.0, 660.0])] {
+        for con_etiqueta in [false, true] {
+            let bytes: Vec<u8> = partes.iter().flat_map(|p| [if con_etiqueta { &etiqueta[..] } else { &[] }, p].concat()).collect();
+            let mut a = abrir_bytes(bytes.clone(), "mp3");
+            let (primera, canales, f) = suelta(partes[0]);
+            assert_eq!((a.info.codec.as_deref(), a.info.canales, a.info.frecuencia), (Some("mp3"), Some(canales as u16), Some(f as u32)));
+            let c = correr(&mut a, SIN_BUSQUEDA);
+            assert_eq!((&c.fin, c.danados, c.canales), (&FinNormal, 0, canales));
+            assert!(c.salida[..primera.len()] == primera[..]);
+            // Cada una dura lo suyo, y suena a lo suyo: ni más grave ni más agudo
+            let mut en = 0;
+            for (p, hz) in partes.iter().zip(hz) {
+                let (muestras, sus_canales, su_f) = suelta(p);
+                let dura = (muestras.len() / sus_canales * f + su_f / 2) / su_f;
+                let (oido, fuerza) = tono(&c.salida[en * canales..(en + dura) * canales], canales, 0, f as u32);
+                assert!((oido - hz).abs() < 5.0 && fuerza > 0.02, "{oido} por {hz} ({fuerza})");
+                en += dura;
+            }
+            assert!(c.frames().abs_diff(en) <= 2, "{} por {en}", c.frames());
+            assert!(a.info.duracion_ms.unwrap().abs_diff((en * 1000 / f) as u64) <= 1);
+            for ms in [0, 700, 1_490, 1_510, 1_700, 2_400, 3_100, 4_000] {
+                let b = correr(&mut abrir_bytes(bytes.clone(), "mp3"), ms);
+                let desde = ms as usize * f / 1000;
+                assert_eq!((b.ms, b.frames(), &b.fin), (Some(ms), c.frames() - desde, &FinNormal), "{ms}");
+                let peor = b.salida.iter().zip(&c.salida[desde * canales..]).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+                assert!(peor < 0.01, "{ms} ({peor})");
+            }
+            let titulo = crate::metadatos::leer(lector(bytes), "mp3").titulo;
+            assert_eq!(titulo.is_some(), con_etiqueta);
+        }
     }
 }
 
@@ -2473,5 +2587,90 @@ fn en_vivo_lo_que_no_es_audio_da_error() {
     for bytes in [b"<html><body>404</body></html>".repeat(50), basura, Vec::new()] {
         let r = decodificador::abrir(Box::new(crate::en_vivo::EnVivo::nuevo(std::io::Cursor::new(bytes))), "mp3");
         assert!(r.is_err());
+    }
+}
+
+/// Un almacenamiento que deja de leer cuando se le dice
+struct SeDesconecta(std::io::Cursor<Vec<u8>>, std::sync::Arc<AtomicBool>);
+impl std::io::Read for SeDesconecta {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.load(std::sync::atomic::Ordering::Relaxed) { Err(std::io::Error::other("sin almacenamiento")) } else { self.0.read(b) }
+    }
+}
+impl std::io::Seek for SeDesconecta {
+    fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+}
+impl symphonia::core::io::MediaSource for SeDesconecta {
+    fn is_seekable(&self) -> bool { true }
+    fn byte_len(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+}
+
+/// WavPack de `segundos`, de 16 o 24 bits o con DSD
+fn wavpack_largo(que: &str, segundos: usize) -> Vec<u8> {
+    let ruido = |i: usize| (i as u32).wrapping_mul(2_654_435_761).rotate_left(9);
+    match que {
+        "dsd" => crate::propios::pruebas::wavpack_dsd(2_822_400, 2, &(0..2 * 352_800 * segundos).map(|i| ruido(i) as u8).collect::<Vec<_>>(), false),
+        _ => {
+            let bits = if que == "16" { 16 } else { 24 };
+            crate::propios::pruebas::wavpack_pcm(44_100, 2, bits, (0..2 * 44_100 * segundos).map(|i| ruido(i) as i32 >> (33 - bits)).collect())
+        }
+    }
+}
+
+/// Se corta por la mitad y, sonando cerca del principio, se busca casi al final: lo que sigue es lo mismo que había donde se oía
+#[test]
+fn wavpack_cortado_buscar_donde_falta_sigue_donde_se_oia() {
+    use std::sync::atomic::Ordering::Relaxed;
+    for que in ["16", "24", "dsd"] {
+        let entero = wavpack_largo(que, 6);
+        let sano = correr(&mut abrir_bytes(entero.clone(), "wv"), SIN_BUSQUEDA).salida;
+        let mut a = abrir_bytes(entero[..entero.len() / 2].to_vec(), "wv");
+        let destino = a.info.duracion_ms.unwrap() * 95 / 100;
+        let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+        let (mut marca, mut despues, mut avisos) = (None, Vec::new(), Vec::new());
+        let mut pedida = false;
+        let fin = decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+            match e {
+                Entrega::Audio(x, _) if marca.is_some() => despues.extend_from_slice(x),
+                Entrega::Audio(..) if !pedida => { pedida = true; buscar.store(destino, Relaxed) }
+                Entrega::Busqueda { frame, .. } => marca = Some(frame),
+                _ => {}
+            }
+            true
+        }, |c, _, _| avisos.push(c));
+        let desde = marca.expect("se avisa dónde sigue") as usize * 2;
+        assert!(avisos.contains(&crate::diagnostico::eventos::codigo::BUSQUEDA_FALLIDA), "{que}: {avisos:?}");
+        assert!(despues.len() > sano.len() / 3, "{que}: siguen {} de {} muestras", despues.len(), sano.len());
+        // En DSD, los filtros gastan el final del corte con silencio
+        let n = despues.len() - if que == "dsd" { 4_000 } else { 0 };
+        let distinta = despues[..n].iter().zip(&sano[desde..]).position(|(x, y)| x != y);
+        assert_eq!(distinta, None, "{que}: de {n} muestras, desde la {desde}");
+        assert!(matches!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }), "{que}: {fin:?}");
+    }
+}
+
+/// El almacenamiento se va a media canción: buscar lo dice, nada se cierra y, si vuelve, se puede seguir
+#[test]
+fn wavpack_sin_almacenamiento_buscar_da_error_de_lectura() {
+    use std::sync::atomic::Ordering::Relaxed;
+    for que in ["16", "dsd"] {
+        let bytes = wavpack_largo(que, 4);
+        let se_fue = std::sync::Arc::new(AtomicBool::new(false));
+        let fuente = Box::new(SeDesconecta(std::io::Cursor::new(bytes), se_fue.clone()));
+        let (mut f, d) = crate::propios::abrir(crate::propios::Tipo::WavPack, fuente).map_err(|e| e.mensaje).unwrap();
+        let mut v = Vec::new();
+        assert_eq!(f.siguiente(&mut v), Ok(true));
+        let principio = v.clone();
+        se_fue.store(true, Relaxed);
+        let lejos = d.duracion_frames.unwrap() * 3 / 4;
+        for _ in 0..3 {
+            assert!(f.buscar(lejos).unwrap_err().contains("sin almacenamiento"), "{que}");
+            assert!(f.siguiente(&mut v).unwrap_err().contains("sin almacenamiento") && f.error_de_lectura(), "{que}");
+            assert_eq!(f.danos_nuevos(), 0);
+        }
+        se_fue.store(false, Relaxed);
+        assert_eq!(f.buscar(0), Ok(0));
+        assert_eq!(f.siguiente(&mut v), Ok(true));
+        assert!(v == principio, "{que}: al volver, suena desde ahí");
     }
 }

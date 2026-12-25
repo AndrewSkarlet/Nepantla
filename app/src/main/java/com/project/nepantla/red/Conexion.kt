@@ -39,6 +39,7 @@ class Conexion(
     private val numeros = AtomicInteger()
     private val esperando = ConcurrentHashMap<Int, CompletableFuture<JSONObject>>()
     private val porMandar = LinkedBlockingQueue<ByteArray>(MAXIMO_POR_MANDAR)
+    private val bytesPorMandar = AtomicLong()
     private val atendiendo = AtomicInteger()
     private val cerrada = AtomicBoolean()
     private val ultimoRecibido = AtomicLong(desdeMs)
@@ -99,7 +100,8 @@ class Conexion(
         val bytes = m.toString().toByteArray()
         require(bytes.size <= Tramas.MAXIMO_JSON) { "Mensaje demasiado grande" }
         // Llena: el otro no lee. Se corta en lugar de juntar memoria
-        if (viva && !porMandar.offer(bytes)) cerrar()
+        if (!viva) return
+        if (bytesPorMandar.addAndGet(bytes.size.toLong()) > MAXIMO_BYTES_POR_MANDAR || !porMandar.offer(bytes)) cerrar()
     }
 
     private fun mandar() {
@@ -108,6 +110,7 @@ class Conexion(
             while (viva) {
                 val b = porMandar.take()
                 if (b === FIN) break
+                bytesPorMandar.addAndGet(-b.size.toLong())
                 Tramas.escribir(salida, Tramas.JSON, b)
                 ultimoMandado.set(reloj())
             }
@@ -165,6 +168,8 @@ class Conexion(
         const val LATIDO_MS = 4_000L
         const val SILENCIO_MS = 12_000L
         private const val MAXIMO_POR_MANDAR = 256
+        // Un mensaje puede pesar casi 1 MB: contarlos no basta. La fila de 20 000 canciones ocupa unos 6
+        private const val MAXIMO_BYTES_POR_MANDAR = 16L * 1024 * 1024
         private const val MAXIMO_A_LA_VEZ = 16
         private val FIN = ByteArray(0)
     }

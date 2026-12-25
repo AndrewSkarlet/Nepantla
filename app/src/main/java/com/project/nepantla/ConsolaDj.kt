@@ -292,8 +292,7 @@ class ConsolaDj(context: Context) {
         alcance.launch {
             val r = withContext(Dispatchers.IO) {
                 json {
-                    app.contentResolver.openFileDescriptor(cancion.uri, "r")
-                        ?.let { MotorConsola.nativeCargar(p.numero, it.detachFd(), MotorNepantla.extensionDeArchivo(app, cancion.uri)) }
+                    MotorNepantla.conArchivo(app, cancion.uri) { fd, extension -> MotorConsola.nativeCargar(p.numero, fd, extension) }
                 }
             }
             // Mientras cargaba se eligió otra: lo suyo ya no importa

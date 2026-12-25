@@ -216,6 +216,7 @@ class ClienteControl(
     private var version: Int? = null
     private var fila: List<Ficha> = emptyList()
     private val llegando = ArrayList<Ficha>()
+    internal val porCompletar: Int get() = synchronized(this) { llegando.size }
     private var lotes = 0
     @Volatile var foto: FotoControl? = null
         private set
@@ -231,11 +232,14 @@ class ClienteControl(
             when (que) {
                 "control.fila" -> {
                     val desde = d.optInt("desde", -1)
+                    val total = d.optInt("total")
+                    if (total !in 0..MAXIMO_FILA) { llegando.clear(); return }
                     if (desde == 0) llegando.clear()
                     // Una parte que no sigue a la anterior: falta algo, y se espera a la próxima fila entera
                     if (desde != llegando.size) return
                     llegando += Ficha.de(d.optJSONArray("canciones"))
-                    if (llegando.size >= d.optInt("total")) { fila = llegando.toList(); version = d.optInt("v"); llegando.clear() }
+                    if (llegando.size > MAXIMO_FILA) { llegando.clear(); return }
+                    if (llegando.size >= total) { fila = llegando.toList(); version = d.optInt("v"); llegando.clear() }
                     null
                 }
                 "control.estado" -> {

@@ -41,7 +41,7 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
 
     // ---------- La lista ----------
 
-    private class Anotado(val telefono: String, var envio: Envio, val loEnvioElOtro: Boolean = false, var dicho: Long = 0)
+    private class Anotado(val telefono: String, var envio: Envio, val loEnvioElOtro: Boolean = false, val prestada: Boolean = false, var dicho: Long = 0)
     private val lista = LinkedHashMap<String, Anotado>()
     @Volatile private var nombres: Map<String, String> = emptyMap()
     @Volatile private var conectados: Set<String> = emptySet()
@@ -79,6 +79,9 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
         // Lo que se le enviaba a uno que se fue: lo sigue bajando él cuando vuelva, y lo cuenta
         if (antes != conectados) synchronized(lista) { lista.filter { (_, a) -> !a.envio.recibo && !a.envio.estado.terminado && a.telefono !in conectados }.keys }
             .forEach { id -> anotar(id) { it.envio.copy(estado = EstadoEnvio.ESPERANDO) } }
+        // Con «Quitar», «Desconectar» o «Solo compartir», lo que ese teléfono estaba mandando no sigue
+        synchronized(lista) { lista.filter { (_, a) -> a.loEnvioElOtro && !a.prestada && !a.envio.estado.terminado && f.datos[a.telefono]?.let(f.datos::aceptoDe) != true }.keys }
+            .forEach(recibe::cancelar)
     }
 
     // ---------- Órdenes ----------
@@ -130,19 +133,22 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
             if (!todo && (ids.isEmpty() || ids.any { temporales.prestadas.una(telefono, it) == null })) throw ErrorRemoto("SIN_PERMISO")
             plan(telefono, ids, todo && d.optBoolean("album")).aJson()
         }
-        // Envía algo. Solo de quien comparte su biblioteca con este teléfono: es quien se eligió para recibir su música
+        // Envía algo. Que se reciba lo decide este teléfono (DatosRed.recibeDe), no lo que diga el otro
         "envio.toma" -> {
             val id = (d.opt("envio") as? String)?.takeIf(Envio::esId) ?: throw ErrorRemoto("MAL_ESCRITO")
             val canciones = d.optJSONArray("canciones").textos().filter { it.length <= 20 }.take(1_000)
             // O de quien controla este, solo las que ya suenan prestadas aquí
-            if (nodo?.meDeja(telefono)?.contains(Permiso.BIBLIOTECA) != true && (canciones.isEmpty() || canciones.any { temporales.recibidas.una(telefono, it) == null })) throw ErrorRemoto("SIN_PERMISO")
+            val prestada = nodo?.recibeDe(telefono) != true
+            if (prestada && (canciones.isEmpty() || canciones.any { temporales.recibidas.una(telefono, it) == null })) throw ErrorRemoto("SIN_PERMISO")
             val titulo = limpiarTexto(d.opt("titulo") as? String)
             synchronized(lista) {
                 if (id in lista) throw ErrorRemoto("MAL_ESCRITO")
                 if (lista.values.count { !it.envio.estado.terminado } >= 100) throw ErrorRemoto("OCUPADO")
-                lista[id] = Anotado(telefono, Envio(id, nombres[telefono].orEmpty(), recibo = true, titulo = titulo), loEnvioElOtro = true)
+                lista[id] = Anotado(telefono, Envio(id, nombres[telefono].orEmpty(), recibo = true, titulo = titulo), loEnvioElOtro = true, prestada = prestada)
             }
             recibe.poner(id, telefono, titulo, canciones, d.optBoolean("album"))
+            // Pudo cambiar mientras se anotaba, y entonces alCambiar no lo vio en la lista
+            if (!prestada && nodo?.recibeDe(telefono) != true) recibe.cancelar(id)
             JSONObject()
         }
         else -> throw ErrorRemoto("DESCONOCIDO")

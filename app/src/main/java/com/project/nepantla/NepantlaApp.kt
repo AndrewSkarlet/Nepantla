@@ -436,7 +436,7 @@ fun NepantlaApp(estado: EstadoReproductor, acciones: AccionesReproductor) {
             telefonos.enlacePendiente?.let { e ->
                 DialogoPregunta(
                     "¿Conectar con ${e.nombre}?",
-                    if (e.permiso == com.project.nepantla.red.Permiso.CONTROL) "Podrás controlar lo que suena en ese teléfono." else "Verás su música en Biblioteca. Si compartes la tuya, allá también se verá.",
+                    textoAlConectar(e.permiso, telefonos.soloCompartir),
                     "Conectar", "Cancelar", onRechazar = { Telefonos.conexion.responderEnlace(false) }
                 ) { Telefonos.conexion.responderEnlace(true) }
             }

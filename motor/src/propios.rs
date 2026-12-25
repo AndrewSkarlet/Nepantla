@@ -400,6 +400,8 @@ struct EstadoLector {
     devuelto: Option<u8>,
     /// Lo que dijo el almacenamiento si una lectura falló (libwavpack solo ve que faltan datos)
     fallo: Option<String>,
+    /// Dónde empieza el archivo, para volver a abrirlo
+    inicio: u64,
 }
 
 unsafe fn estado<'a>(id: *mut c_void) -> &'a mut EstadoLector {
@@ -482,7 +484,11 @@ unsafe extern "C" fn wv_nada(_id: *mut c_void) -> c_int {
 }
 
 struct WavPack {
+    /// Nulo: no se pudo volver a abrir tras una búsqueda que falló
     ctx: *mut ContextoWv,
+    /// Por qué no se puede leer hasta que se busque otra vez. Tras una búsqueda que falla, libwavpack solo admite que se cierre el contexto (lo
+    /// dice unpack_seek.c): se abre otro, que está al principio y no donde se oía
+    sin_sitio: Option<String>,
     // libwavpack guarda punteros a estos dos: viven tanto como el contexto
     _lector: Box<LectorWv>,
     _estado: Box<EstadoLector>,
@@ -501,7 +507,7 @@ unsafe impl Sync for WavPack {}
 
 impl Drop for WavPack {
     fn drop(&mut self) {
-        unsafe { WavpackCloseFile(self.ctx) };
+        self.cerrar();
     }
 }
 
@@ -509,25 +515,28 @@ pub fn version_libwavpack() -> String {
     unsafe { CStr::from_ptr(WavpackGetLibraryVersionString()).to_string_lossy().into_owned() }
 }
 
+/// Con las mismas opciones siempre. En el error, lo que dice libwavpack
+fn abrir_contexto(lector: &mut LectorWv, estado: &mut EstadoLector) -> Result<*mut ContextoWv, String> {
+    let mut error = [0 as c_char; 80];
+    let ctx = unsafe {
+        WavpackOpenFileInputEx64(lector, estado as *mut EstadoLector as *mut c_void,
+            std::ptr::null_mut(), error.as_mut_ptr(), OPEN_TAGS | OPEN_NORMALIZE | OPEN_DSD_NATIVE, 0)
+    };
+    if ctx.is_null() { Err(unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned()) } else { Ok(ctx) }
+}
+
 impl WavPack {
-    fn abrir(fuente: Box<dyn MediaSource>, dsd: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
+    fn abrir(mut fuente: Box<dyn MediaSource>, dsd: crate::dsd::OpcionesDsd) -> Result<(Box<dyn FuentePropia>, Descripcion), ErrorMotor> {
         let mut lector = Box::new(LectorWv {
             read_bytes: wv_leer, write_bytes: wv_escribir, get_pos: wv_posicion, set_pos_abs: wv_ir,
             set_pos_rel: wv_ir_relativo, push_back_byte: wv_devolver, get_length: wv_largo,
             can_seek: wv_se_puede_buscar, truncate_here: wv_nada, close: wv_nada,
         });
-        let mut estado = Box::new(EstadoLector { fuente, devuelto: None, fallo: None });
-        let mut error = [0 as c_char; 80];
-        let ctx = unsafe {
-            WavpackOpenFileInputEx64(&mut *lector, &mut *estado as *mut EstadoLector as *mut c_void,
-                std::ptr::null_mut(), error.as_mut_ptr(), OPEN_TAGS | OPEN_NORMALIZE | OPEN_DSD_NATIVE, 0)
-        };
-        if ctx.is_null() {
-            let texto = unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned();
-            return Err(ErrorMotor::fatal(
-                if texto.contains("not compatible") { "CODEC_NO_SOPORTADO" } else { "ARCHIVO_CORRUPTO" },
-                format!("libwavpack no abrió el archivo: {texto}")));
-        }
+        let inicio = fuente.stream_position().unwrap_or(0);
+        let mut estado = Box::new(EstadoLector { fuente, devuelto: None, fallo: None, inicio });
+        let ctx = abrir_contexto(&mut lector, &mut estado).map_err(|texto| ErrorMotor::fatal(
+            if texto.contains("not compatible") { "CODEC_NO_SOPORTADO" } else { "ARCHIVO_CORRUPTO" },
+            format!("libwavpack no abrió el archivo: {texto}")))?;
         let (frecuencia, bits, bytes, canales, modo, total) = unsafe {
             (WavpackGetSampleRate(ctx), WavpackGetBitsPerSample(ctx), WavpackGetBytesPerSample(ctx),
              WavpackGetNumChannels(ctx), WavpackGetMode(ctx), WavpackGetNumSamples64(ctx))
@@ -542,7 +551,7 @@ impl WavPack {
         let escala = 1.0 / (1u64 << (bytes.clamp(1, 4) as u32 * 8 - 1)) as f64;
         // Desde aquí el contexto es de `wv`, que lo cierra al soltarse
         let wv = WavPack {
-            ctx, _lector: lector, _estado: estado, canales: canales.max(1) as usize, flotante, escala,
+            ctx, sin_sitio: None, _lector: lector, _estado: estado, canales: canales.max(1) as usize, flotante, escala,
             bufer: vec![0; 4096 * canales.max(1) as usize], errores: 0,
         };
         if unsafe { WavpackGetQualifyMode(ctx) } & QMODE_DSD_AUDIO != 0 {
@@ -565,9 +574,34 @@ impl WavPack {
         Ok((Box::new(wv), desc))
     }
 
+    fn cerrar(&mut self) {
+        if !self.ctx.is_null() {
+            unsafe { WavpackCloseFile(self.ctx) };
+            self.ctx = std::ptr::null_mut();
+        }
+    }
+
+    /// El archivo desde el principio, con un contexto nuevo
+    fn reabrir(&mut self) -> Result<(), String> {
+        self.cerrar();
+        let e = &mut *self._estado;
+        e.devuelto = None;
+        e.fallo = None;
+        self.errores = 0;
+        if let Err(x) = e.fuente.seek(SeekFrom::Start(e.inicio)) {
+            e.fallo = Some(x.to_string());
+            return Err(x.to_string());
+        }
+        self.ctx = abrir_contexto(&mut self._lector, e).map_err(|t| e.fallo.clone().unwrap_or(t))?;
+        Ok(())
+    }
+
     /// Lo que dice libwavpack de su último fallo; el del almacenamiento, si fue suyo. None = no hubo
     fn error(&self) -> Option<String> {
         self._estado.fallo.clone().or_else(|| {
+            if self.ctx.is_null() {
+                return self.sin_sitio.clone();
+            }
             let e = unsafe { CStr::from_ptr(WavpackGetErrorMessage(self.ctx)) }.to_string_lossy().into_owned();
             (!e.is_empty()).then_some(e)
         })
@@ -577,6 +611,9 @@ impl WavPack {
 impl FuentePropia for WavPack {
     fn siguiente(&mut self, salida: &mut Vec<f64>) -> Result<bool, String> {
         salida.clear();
+        if let Some(e) = &self.sin_sitio {
+            return Err(e.clone());
+        }
         let pedidos = (self.bufer.len() / self.canales) as u32;
         let n = unsafe { WavpackUnpackSamples(self.ctx, self.bufer.as_mut_ptr(), pedidos) } as usize;
         if n == 0 {
@@ -592,11 +629,22 @@ impl FuentePropia for WavPack {
     }
 
     fn buscar(&mut self, frame: u64) -> Result<u64, String> {
-        if unsafe { WavpackSeekSample64(self.ctx, frame as i64) } != 0 {
-            Ok(frame)
-        } else {
-            Err(self.error().unwrap_or_default())
+        if self.ctx.is_null() {
+            self.reabrir().inspect_err(|e| self.sin_sitio = Some(e.clone()))?;
         }
+        self._estado.fallo = None;
+        if unsafe { WavpackSeekSample64(self.ctx, frame as i64) } != 0 {
+            self.sin_sitio = None;
+            return Ok(frame);
+        }
+        let fallo = self._estado.fallo.take();
+        let e = fallo.clone().or_else(|| self.error()).unwrap_or_else(|| "el archivo no llega hasta ahí".into());
+        self.sin_sitio = Some(e.clone());
+        // El motivo que cuenta es el de esta búsqueda, salvo que volver a abrir tampoco se pueda
+        if self.reabrir().is_ok() {
+            self._estado.fallo = fallo;
+        }
+        Err(e)
     }
 
     fn error_de_lectura(&self) -> bool {
@@ -604,6 +652,9 @@ impl FuentePropia for WavPack {
     }
 
     fn danos_nuevos(&mut self) -> u32 {
+        if self.ctx.is_null() {
+            return 0;
+        }
         let total = unsafe { WavpackGetNumErrors(self.ctx) };
         let nuevos = total - self.errores;
         self.errores = total;
@@ -619,10 +670,21 @@ struct FlujoDsd {
     wv: WavPack,
     /// Bytes por canal, según la cabecera
     total: u64,
-    /// Dónde se va a leer, y dónde está libwavpack (en bytes por canal)
+    /// Dónde se va a leer, y dónde está libwavpack (en bytes por canal). None = no se sabe: hay que buscar
     pos: u64,
-    en: u64,
+    en: Option<u64>,
     danos: std::sync::Arc<std::sync::atomic::AtomicU32>,
+}
+
+impl FlujoDsd {
+    fn ir(&mut self) -> std::io::Result<()> {
+        if self.en != Some(self.pos) {
+            self.en = None;
+            self.wv.buscar(self.pos).map_err(std::io::Error::other)?;
+            self.en = Some(self.pos);
+        }
+        Ok(())
+    }
 }
 
 impl Read for FlujoDsd {
@@ -632,19 +694,18 @@ impl Read for FlujoDsd {
         if cuantos == 0 {
             return Ok(0);
         }
-        if self.en != self.pos {
-            self.wv.buscar(self.pos).map_err(std::io::Error::other)?;
-            self.en = self.pos;
-        }
+        self.ir()?;
         self.wv._estado.fallo = None;
         let n = unsafe { WavpackUnpackSamples(self.wv.ctx, self.wv.bufer.as_mut_ptr(), cuantos) } as usize;
         self.danos.fetch_add(self.wv.danos_nuevos(), std::sync::atomic::Ordering::Relaxed);
         if n == 0 {
             // Datos que faltan: el archivo está cortado, y el conversor lo nota solo
-            return self.wv._estado.fallo.take().map_or(Ok(0), |e| Err(std::io::Error::other(e)));
+            let Some(e) = self.wv._estado.fallo.take() else { return Ok(0) };
+            self.en = None;
+            return Err(std::io::Error::other(e));
         }
         self.pos += n as u64;
-        self.en = self.pos;
+        self.en = Some(self.pos);
         for (b, m) in buf.iter_mut().zip(&self.wv.bufer[..n * canales]) {
             *b = *m as u8;
         }
@@ -663,6 +724,10 @@ impl Seek for FlujoDsd {
         // El conversor solo pide el principio de un byte de todos los canales
         let byte = byte.filter(|b| b.is_multiple_of(canales)).ok_or(std::io::ErrorKind::InvalidInput)?;
         self.pos = byte / canales;
+        // Se busca ya, y no al leer: así, si falla, el decodificador vuelve a donde se oía
+        if self.pos < self.total {
+            self.ir()?;
+        }
         Ok(byte)
     }
 }
@@ -684,7 +749,7 @@ fn abrir_wavpack_dsd(wv: WavPack, frecuencia: u32, total: i64, posiciones: Vec<u
     let bits_canal = total.checked_mul(8).ok_or_else(|| ErrorMotor::fatal("ARCHIVO_CORRUPTO", "WavPack DSD con una duración imposible"))?;
     let cab = crate::dsd::CabeceraDsd { frecuencia, canales: wv.canales, bits_canal, datos: 0, metadatos: 0, posiciones };
     let danos = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let flujo = FlujoDsd { wv, total, pos: 0, en: 0, danos: danos.clone() };
+    let flujo = FlujoDsd { wv, total, pos: 0, en: Some(0), danos: danos.clone() };
     let (dsd, mut d) = crate::dsd::abrir_flujo(Box::new(flujo), &cab, "WV", opciones)?;
     d.decodificador = format!("libwavpack {} + {}", version_libwavpack(), d.decodificador);
     Ok((Box::new(DsdConDanos { dsd, danos }), d))
@@ -735,13 +800,22 @@ pub mod pruebas {
     /// WavPack DSD con los bytes de un DFF (entrelazados, el primer bit en el más alto). `alto`: el modo «high»,
     /// que comprime de otra forma
     pub fn wavpack_dsd(frecuencia_dsd: u32, canales: usize, bytes: &[u8], alto: bool) -> Vec<u8> {
-        let mut salida: Vec<u8> = Vec::new();
-        let mut muestras: Vec<i32> = bytes.iter().map(|b| *b as i32).collect();
-        let n = bytes.len() / canales;
-        let mut c = ConfigWv {
+        comprimir(ConfigWv {
             bits_per_sample: 8, bytes_per_sample: 1, qmode: 0x20, flags: if alto { 0x800 } else { 0 }, num_channels: canales as c_int,
-            sample_rate: (frecuencia_dsd / 8) as i32, channel_mask: if canales == 1 { 4 } else { (1 << canales) - 1 }, ..Default::default()
-        };
+            sample_rate: (frecuencia_dsd / 8) as i32, ..Default::default()
+        }, bytes.iter().map(|b| *b as i32).collect())
+    }
+
+    pub fn wavpack_pcm(frecuencia: u32, canales: usize, bits: u32, muestras: Vec<i32>) -> Vec<u8> {
+        comprimir(ConfigWv {
+            bits_per_sample: bits as c_int, bytes_per_sample: bits.div_ceil(8) as c_int, num_channels: canales as c_int, sample_rate: frecuencia as i32, ..Default::default()
+        }, muestras)
+    }
+
+    fn comprimir(mut c: ConfigWv, mut muestras: Vec<i32>) -> Vec<u8> {
+        let mut salida: Vec<u8> = Vec::new();
+        let n = muestras.len() / c.num_channels as usize;
+        c.channel_mask = if c.num_channels == 1 { 4 } else { (1 << c.num_channels) - 1 };
         unsafe {
             let w = WavpackOpenFileOutput(guardar, &mut salida as *mut Vec<u8> as *mut c_void, std::ptr::null_mut());
             assert!(WavpackSetConfiguration64(w, &mut c, n as i64, std::ptr::null()) != 0 && WavpackPackInit(w) != 0

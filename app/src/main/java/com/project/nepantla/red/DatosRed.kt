@@ -33,6 +33,12 @@ data class DatosRed(
     fun dejoA(e: Emparejado): Set<Permiso> = conBiblioteca(e.leDejo.filterTo(HashSet()) { encendida && if (it == Permiso.BIBLIOTECA) compartir else controlable })
     private fun conBiblioteca(p: Set<Permiso>) = if (Permiso.CONTROL in p) p + Permiso.BIBLIOTECA else p
 
+    // ¿Se reciben los archivos que manda? Lo decide lo que se eligió aquí: se le controla (ver su música va con eso), o los dos se comparten la
+    // biblioteca. Quien solo controla este no manda archivos, salvo las canciones prestadas (EnviosRed)
+    fun aceptoDe(e: Emparejado): Boolean =
+        !soloCompartir && (Permiso.CONTROL in e.quiero || compartir && Permiso.BIBLIOTECA in e.quiero && Permiso.BIBLIOTECA in e.leDejo)
+    fun recibeDe(e: Emparejado): Boolean = activo && aceptoDe(e)
+
     operator fun get(id: String): Emparejado? = emparejados.firstOrNull { it.id == id }
     fun con(e: Emparejado) = copy(emparejados = if (get(e.id) == null) emparejados + e else emparejados.map { if (it.id == e.id) e else it })
     fun sin(id: String) = copy(emparejados = emparejados.filter { it.id != id })
