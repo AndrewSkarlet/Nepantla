@@ -1397,7 +1397,7 @@ impl Sesion {
             "errores_pistas": errores_pistas,
             // La app espera a que esté lista la pista a la que saltó (0.24.0)
             "siguiente": self.siguiente_json(),
-            "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
+            "salida_desconectada": self.compartido.salida_perdida(),
             "duracion_ms": duracion,
             "ganancia": ganancia,
             "ruta_salida": self.ruta_salida(),
@@ -1486,8 +1486,8 @@ impl Sesion {
             "errores_pistas": errores_pistas,
             "transiciones": transiciones,
             "gapless_pista": gapless,
-            // El backend avisó que el dispositivo de salida se desconectó (el flujo murió)
-            "salida_desconectada": self.compartido.error_backend.load(Relaxed) == 1,
+            // El flujo murió (se desconectó, u otro error): la app abre otra sesión en la misma posición
+            "salida_desconectada": self.compartido.salida_perdida(),
             "duracion_ms": origen.as_ref().and_then(|o| o.duracion_ms),
             "decodificador": nombre_y_version(origen.as_ref().map(|o| o.decodificador.as_str())),
             "version_motor": env!("CARGO_PKG_VERSION"),
@@ -1651,6 +1651,15 @@ impl Vigia {
                     format!("AAudio reporta {} subdesbordamientos nuevos", x - self.xruns),
                     Some(json!({"total": x, "fuente": "AAudioStream_getXRunCount"})));
                 self.xruns = x;
+                if let Some(b) = flujo.and_then(|f| f.agrandar_bufer()) {
+                    let hz = s.frecuencia_salida.load(Relaxed);
+                    s.con_datos(|d| if let Some(i) = d.salida.as_mut().filter(|_| hz > 0) {
+                        i.latencia_estimada_ms = Some(b.ahora as f64 * 1000.0 / hz as f64);
+                    });
+                    s.evento(Modulo::Salida, Nivel::Info, codigo::BUFER_SALIDA_AGRANDADO,
+                        format!("Búfer de AAudio: {} → {} frames, para que no se repitan los cortes", b.antes, b.ahora),
+                        Some(json!({"antes_frames": b.antes, "ahora_frames": b.ahora})));
+                }
             }
         }
         let err = m.errores_salida.load(Relaxed);
@@ -2130,9 +2139,6 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
         return Err(crate::salida::plan::frecuencia_no_soportada(destino, "Salida"));
     }
     let capacidad_frames = destino as usize;
-    // Se usa 1 s; el doble de sitio es para volver a mezclar lo que aún no se oye (0.23.0)
-    let muestras_bufer = capacidad_frames.checked_mul(4)
-        .ok_or_else(|| crate::salida::plan::frecuencia_no_soportada(destino, "Salida"))?;
     s.metricas.capacidad_frames.store(capacidad_frames as u64, Relaxed);
     s.olvidar_corte();
     s.pasar_a(EstadoPipeline::IniciandoSalida);
@@ -2156,6 +2162,46 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
         _ => &[RENDIMIENTO_NINGUNO],
     };
     let formatos: &[i32] = cadena_formatos(formato);
+    // Una frecuencia fija o la de la pista que no abre no se espera: ya hay a dónde bajar (abrir_para_pista)
+    let del_mezclador = plan.as_ref().is_none_or(|p| p.destino(mezclador) == destino);
+    let esperas = if del_mezclador { ESPERAS_REAPERTURA } else { &[] };
+    let mut ronda = 0;
+    loop {
+        let error = match intentar_abrir(s, destino, formato, formatos, intentos, dispositivo, mezclador, abrir) {
+            Ok(salida) => return Ok(salida),
+            Err(e) => e,
+        };
+        let Some(espera) = esperas.get(ronda).filter(|_| es_pasajero(&error)) else { return Err(error) };
+        ronda += 1;
+        s.evento(Modulo::Salida, Nivel::Advertencia, "SALIDA_REINTENTO",
+            format!("Android no abre ninguna salida ({}): se vuelve a intentar en {} ms", error.mensaje, espera.as_millis()),
+            Some(json!({"frecuencia": destino, "error": error.codigo, "intento": ronda, "espera_ms": espera.as_millis() as u64})));
+        let limite = Instant::now() + *espera;
+        while Instant::now() < limite && !s.parar.load(Relaxed) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if s.parar.load(Relaxed) {
+            return Err(error);
+        }
+    }
+}
+
+/// Esperas entre un intento y otro cuando Android no abre nada: mientras cambia de dispositivo o reinicia
+/// su servicio de audio falla todo por un momento. Sin esperar, los 3 intentos de la app se gastaban
+/// enseguida y la música quedaba en pausa. Suman menos que LIMITE_ATORADA
+const ESPERAS_REAPERTURA: &[Duration] = &[Duration::from_millis(250), Duration::from_millis(500), Duration::from_millis(1_000)];
+
+/// ¿Puede abrir en un momento? Lo que abrió con otra configuración va a volver a hacer lo mismo
+fn es_pasajero(e: &ErrorMotor) -> bool {
+    matches!(e.codigo, "FLUJO_NO_ABIERTO" | "FLUJO_NO_INICIADO" | "AAUDIO_NO_DISPONIBLE")
+}
+
+/// Una vuelta por todos los formatos y modos de rendimiento, hasta que uno abra
+#[allow(clippy::too_many_arguments)]
+fn intentar_abrir(s: &Sesion, destino: u32, formato: i32, formatos: &[i32], intentos: &[i32], dispositivo: Option<i32>, mezclador: Option<u32>,
+    abrir: &mut AbrirSalida<'_>) -> Result<SalidaAbierta, ErrorMotor> {
+    // Se usa 1 s; el doble de sitio es para volver a mezclar lo que aún no se oye (0.23.0)
+    let muestras_bufer = destino as usize * 4;
     let mut ultimo_error = None;
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
@@ -2212,11 +2258,12 @@ fn registrar_salida_abierta(s: &Sesion, destino: u32, mezclador: Option<u32>, mu
         },
         serde_json::to_value(&info_salida).ok());
     let compartido_android = info_salida.modo_compartido.as_deref() != Some("EXCLUSIVO");
-    if let Some(m) = mezclador {
+    // Manda lo que usa el hardware de este flujo: el sondeo va sin baja latencia y puede pasar por otro mezclador
+    if let Some(m) = h.frecuencia.or(mezclador) {
         if m != destino && compartido_android {
             s.evento(Modulo::Salida, Nivel::Advertencia, codigo::REMUESTREO_PROBABLE,
                 format!("La salida va a {destino} Hz y el mezclador de Android trabaja a {m} Hz: Android probablemente remuestrea"),
-                Some(json!({"salida_hz": destino, "mezclador_hz": m})));
+                Some(json!({"salida_hz": destino, "mezclador_hz": m, "leido_del_flujo": h.frecuencia.is_some()})));
         }
     }
     s.con_datos(|d| d.salida = Some(info_salida));
@@ -3763,6 +3810,34 @@ mod pruebas {
         assert_eq!(s.objetivo_bufer_frames(48_000), 19_200);
         s.ecualizador.pantalla(false);
         assert_eq!(s.objetivo_bufer_frames(48_000), 48_000);
+    }
+
+    /// 0.34.2: si AAudio se queda sin audio, su búfer crece; sin cortes nuevos, no
+    #[test]
+    fn los_cortes_de_aaudio_agrandan_su_bufer() {
+        use std::cell::Cell;
+        struct Flujo { cortes: Cell<i32>, bufer: Cell<i32> }
+        impl crate::salida::FlujoActivo for Flujo {
+            fn subdesbordamientos_backend(&self) -> Option<i32> { Some(self.cortes.get()) }
+            fn agrandar_bufer(&self) -> Option<crate::salida::BuferAgrandado> {
+                let antes = self.bufer.get();
+                let ahora = crate::salida::bufer_agrandado(antes, 96, 384)?;
+                self.bufer.set(ahora);
+                Some(crate::salida::BuferAgrandado { antes, ahora })
+            }
+        }
+        let s = Sesion::nueva(Backend::AAudio, Remuestreador::Ninguno);
+        s.frecuencia_salida.store(48_000, Relaxed);
+        s.con_datos(|d| d.salida = Some(InfoSalida::default()));
+        let (f, mut v) = (Flujo { cortes: Cell::new(0), bufer: Cell::new(192) }, Vigia::nuevo());
+        for (cortes, bufer) in [(0, 192), (1, 288), (1, 288), (5, 384), (9, 384)] {
+            f.cortes.set(cortes);
+            v.revisar_ya(&s, Some(&f), 0);
+            assert_eq!(f.bufer.get(), bufer, "con {cortes} cortes");
+        }
+        assert_eq!(s.foto()["salida"]["latencia_estimada_ms"], 8.0);
+        let n = registro().de_sesion(s.id).iter().filter(|e| e.codigo == codigo::BUFER_SALIDA_AGRANDADO).count();
+        assert_eq!(n, 2);
     }
 
     /// 0.28.0: cuándo se espera el análisis de la biblioteca
