@@ -196,6 +196,12 @@ Anotados por Andrew el 24 dic 2026.
 
 ### Por probar
 
+- [ ] **Lo corregido el 25 dic 2026**, comprobado en la PC y no en un teléfono:
+  - Enviar y recibir entre los dos: recibir archivos lo decide este teléfono, y lo que se deja de compartir se cancela.
+  - «Conservar» una canción prestada, y controlar con y sin biblioteca.
+  - La pantalla para conectar dice qué se comparte antes de aceptar.
+  - Volver a conectar un teléfono ya emparejado cuando alguien escribió mal un código: el límite de intentos es solo para el código de seis números.
+  - Una fila de reproducción larga, que tiene el mismo tope al mandarla y al recibirla.
 - [ ] **Consumo de batería**: con otro teléfono conectado, en reposo y sonando por la red, con la pantalla apagada.
 - [ ] **Red mesh (Deco)**: los dos teléfonos en nodos distintos, y pasar de un nodo a otro mientras suena.
 - [ ] **Copia ligera por Bluetooth**: entre dos copias remotas, la más ligera. Pide tres teléfonos y unos audífonos.
