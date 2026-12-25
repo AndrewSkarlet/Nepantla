@@ -116,9 +116,24 @@ private fun decimal(n: Double?, unidad: String = "", cifras: Int = 1): String = 
 private fun conUnidad(n: Long?, unidad: String) = n?.let { miles(it) + unidad } ?: SIN_MEDIDA
 private fun khz(n: Long?) = n?.takeIf { it > 0 }?.let { textoKhz(it.toInt()) }
 
+// Core conserva la última sesión al detenerse, para poder exportar su informe: que haya foto no quiere decir que suene
+enum class MomentoMotor(val aviso: String?) {
+    NADA("Nada en reproducción. Las cuentas de abajo son de lo último que sonó."),
+    EN_PAUSA("En pausa: el búfer guarda lo que sigue y el decodificador descansa."),
+    ACTIVO(null)
+}
+
+fun momentoDelMotor(foto: JSONObject?): MomentoMotor = when {
+    foto == null || !foto.has("sesion") -> MomentoMotor.NADA
+    foto.textoONulo("estado") in setOf(null, "INACTIVO", "COMPLETADO", "DETENIENDO", "DETENIDO", "ERROR_FATAL") -> MomentoMotor.NADA
+    foto.optString("estado") == "EN_PAUSA" -> MomentoMotor.EN_PAUSA
+    else -> MomentoMotor.ACTIVO
+}
+
 // Qué parte del tiempo trabajó el decodificador (leer, decodificar y remuestrear) entre dos fotos de la misma
 // sesión, en % de un núcleo. Trabaja a ratos (llena 1 s de búfer): entre las dos conviene que pasen varios segundos
 fun cargaDelMotor(antes: JSONObject?, ahora: JSONObject?): Double? {
+    if (momentoDelMotor(ahora) == MomentoMotor.NADA) return null
     if (antes == null || ahora == null || antes.optLong("sesion", -1) != ahora.optLong("sesion", -2)) return null
     fun trabajo(f: JSONObject) = f.en("metricas")?.let { m -> listOf("lectura", "decodificacion", "remuestreo").sumOf { m.en(it)?.optLong("ms") ?: 0L } }
     val tiempo = ahora.optLong("tiempo_sesion_ms") - antes.optLong("tiempo_sesion_ms")
@@ -126,10 +141,18 @@ fun cargaDelMotor(antes: JSONObject?, ahora: JSONObject?): Double? {
     return if (tiempo <= 0 || hecho < 0) null else hecho * 100.0 / tiempo
 }
 
+// Core da la de la última ventana que decodificó, y ahí se queda: en pausa, detenido o con la canción ya decodificada
+// (VACIANDO) no es de ahora
 fun velocidadDecodificacion(foto: JSONObject?): Double? = foto.en("metricas", "decodificacion")
+    ?.takeIf { momentoDelMotor(foto) == MomentoMotor.ACTIVO && foto?.optString("estado") != "VACIANDO" }
     ?.let { it.decimalONulo("factor_tiempo_real_ventana") ?: it.decimalONulo("factor_tiempo_real_promedio") }
 
-fun ocupacionBufer(foto: JSONObject?): Double? = foto.en("metricas", "bufer")?.decimalONulo("ocupacion_porcentaje")
+// En pausa sí hay: lo que sigue está guardado. Detenido ya no hay búfer
+fun ocupacionBufer(foto: JSONObject?): Double? = foto.en("metricas", "bufer")
+    ?.takeIf { momentoDelMotor(foto) != MomentoMotor.NADA }?.decimalONulo("ocupacion_porcentaje")
+
+fun latenciaDelMotor(foto: JSONObject?): Double? = foto.en("salida")
+    ?.takeIf { momentoDelMotor(foto) != MomentoMotor.NADA }?.decimalONulo("latencia_estimada_ms")
 
 fun subdesbordamientos(foto: JSONObject?): Long? = foto.en("metricas")?.let {
     (it.en("salida")?.largoONulo("subdesbordamientos_motor") ?: 0) + (it.en("backend", "subdesbordamientos")?.largoONulo("valor") ?: 0)
@@ -234,14 +257,13 @@ fun contadores(foto: JSONObject?): List<GrupoContadores> {
 
 private fun juntar(vararg partes: String?): String = partes.filterNotNull().joinToString(" · ").ifEmpty { SIN_MEDIDA }
 
-// Los últimos valores de una gráfica
+// Los últimos valores de una gráfica. null: en ese momento no se midió, y se ve como un hueco
 class SerieMotor(private val maximo: Int = 24) {
-    private val valores = ArrayDeque<Double>()
+    private val valores = ArrayDeque<Double?>()
     fun agregar(v: Double?) {
-        if (v == null) return
         if (valores.size >= maximo) valores.removeFirst()
         valores.addLast(v)
     }
     fun vaciar() = valores.clear()
-    fun lista(): List<Double> = valores.toList()
+    fun lista(): List<Double?> = valores.toList()
 }

@@ -68,7 +68,7 @@ private const val CADA_MS = 1_000L
 private const val VENTANA_CARGA = 10
 
 // Lo que se ve en un momento
-private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double>, val bufer: List<Double>, val lineas: List<LineaConsola>, val temperatura: String?)
+private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double?>, val bufer: List<Double?>, val lineas: List<LineaConsola>, val temperatura: String?)
 
 @Composable
 fun AjustesDepuracion(onOculta: () -> Unit) {
@@ -98,6 +98,10 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                 }
                 // Otra sesión empieza de cero sus cuentas
                 if (fotos.lastOrNull()?.optLong("sesion") != foto?.optLong("sesion")) { fotos.clear(); velocidad.vaciar(); bufer.vaciar() }
+                val momento = momentoDelMotor(foto)
+                // La carga se mide entre fotos: con las de antes de pausar o reanudar tardaría 10 s en ser la de ahora
+                if (momentoDelMotor(fotos.lastOrNull()) != momento) fotos.clear()
+                if (momento == MomentoMotor.NADA) { velocidad.vaciar(); bufer.vaciar() }
                 if (foto != null) { if (fotos.size > VENTANA_CARGA) fotos.removeFirst(); fotos.addLast(foto) }
                 velocidad.agregar(velocidadDecodificacion(foto)); bufer.agregar(ocupacionBufer(foto))
                 VistaMotor(
@@ -114,8 +118,9 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
     val colores = MaterialTheme.colorScheme
 
     Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (foto?.has("sesion") != true) Text(
-            "Pon una canción para ver trabajar al motor.", style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant,
+        val aviso = if (foto?.has("sesion") != true) "Pon una canción para ver trabajar al motor." else momentoDelMotor(foto).aviso
+        if (aviso != null) Text(
+            aviso, style = MaterialTheme.typography.bodyMedium, color = colores.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 8.dp)
         )
         TarjetaMotor("Etapas del audio") {
@@ -138,7 +143,7 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Dato("Carga del motor", v?.carga?.let { "${"%.1f".format(Locale.US, it)} %" }, Modifier.weight(1f))
-                Dato("Latencia (estimada)", foto?.optJSONObject("salida")?.decimalONulo("latencia_estimada_ms")?.let { "${Math.round(it)} ms" }, Modifier.weight(1f))
+                Dato("Latencia (estimada)", latenciaDelMotor(foto)?.let { "${Math.round(it)} ms" }, Modifier.weight(1f))
             }
         }
         GraficaMotor("Velocidad de decodificación", v?.velocidad.orEmpty(), colores.primary) { "${Math.round(it)}x" }
@@ -285,18 +290,19 @@ private fun Dato(nombre: String, valor: String?, modifier: Modifier, color: Colo
 }
 
 @Composable
-private fun GraficaMotor(titulo: String, valores: List<Double>, color: Color, techo: Double? = null, texto: (Double) -> String) {
+private fun GraficaMotor(titulo: String, valores: List<Double?>, color: Color, techo: Double? = null, texto: (Double) -> String) {
     TarjetaMotor(titulo) {
-        val promedio = if (valores.isEmpty()) null else valores.average()
+        val medidos = valores.filterNotNull()
+        val promedio = if (medidos.isEmpty()) null else medidos.average()
         Row(verticalAlignment = Alignment.Bottom) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.Bottom,
                 modifier = Modifier.weight(1f).height(56.dp).clearAndSetSemantics { contentDescription = "$titulo: promedio ${promedio?.let(texto) ?: SIN_MEDIDA}" }
             ) {
-                val maximo = techo ?: valores.maxOrNull()?.takeIf { it > 0 } ?: 1.0
+                val maximo = techo ?: medidos.maxOrNull()?.takeIf { it > 0 } ?: 1.0
                 repeat(24 - valores.size) { Spacer(Modifier.weight(1f)) }
                 valores.forEachIndexed { i, x ->
-                    Box(
+                    if (x == null) Spacer(Modifier.weight(1f)) else Box(
                         Modifier.weight(1f).fillMaxHeight((x / maximo).toFloat().coerceIn(0.06f, 1f))
                             .background(color.copy(alpha = if (i == valores.lastIndex) 1f else 0.55f), RoundedCornerShape(4.dp))
                     )
@@ -308,7 +314,7 @@ private fun GraficaMotor(titulo: String, valores: List<Double>, color: Color, te
             )
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            for ((nombre, x) in listOf("Mín" to valores.minOrNull(), "Máx" to valores.maxOrNull(), "Prom" to promedio)) Text(
+            for ((nombre, x) in listOf("Mín" to medidos.minOrNull(), "Máx" to medidos.maxOrNull(), "Prom" to promedio)) Text(
                 "$nombre ${x?.let(texto) ?: SIN_MEDIDA}", style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -345,6 +351,7 @@ private suspend fun exportar(context: Context, v: VistaMotor?) {
             val texto = buildString {
                 appendLine("Nepantla ${BuildConfig.VERSION_NAME} · motor ${MotorNepantla.version() ?: SIN_MEDIDA} · interfaz ${BuildConfig.VERSION_INTERFAZ} · ${BuildConfig.COMMIT_GIT}")
                 appendLine("${Build.MANUFACTURER} ${Build.MODEL} · Android ${Build.VERSION.RELEASE}" + (v?.temperatura?.let { " · $it" } ?: ""))
+                momentoDelMotor(v?.foto).aviso?.let { appendLine(it) }
                 appendLine("\nETAPAS"); tuberia(v?.foto).forEach { (a, b) -> appendLine("$a: $b") }
                 appendLine("Carga: ${v?.carga?.let { "%.1f".format(Locale.US, it) + " %" } ?: SIN_MEDIDA}")
                 appendLine("\nPEDIDO Y OBTENIDO"); pedidoYObtenido(v?.foto).forEach { appendLine("${it.nombre}: ${it.pedido} → ${it.obtenido}") }

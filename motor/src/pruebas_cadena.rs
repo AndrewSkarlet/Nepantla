@@ -2046,10 +2046,27 @@ fn sin_aviso_de_pantalla_el_bufer_es_de_un_segundo() {
     // 1 s a 48 kHz: 48 000 frames (más que los 9 600 del búfer bajo)
     esperar(|| s.metricas.ocupacion_frames.load(Relaxed) >= 48_000, "búfer lleno hasta 1 s");
     assert_eq!(s.metricas.ocupacion_frames.load(Relaxed), 48_000);
+    assert_eq!(s.foto()["metricas"]["bufer"]["ocupacion_porcentaje"], 100.0, "en pausa sigue lleno");
     assert_eq!(s.foto()["bufer_objetivo_ms"], 1000);
     s.compartido.pausa.store(false, Relaxed);
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &decodificado(&a, "wav"), "pista");
+}
+
+/// Detenida con el búfer lleno, la foto ya no lo cuenta; el cierre sí dice cuánto se quedó sin sonar
+#[test]
+fn detenida_en_pausa_la_foto_no_deja_el_bufer_lleno() {
+    let s = sin_remuestreo();
+    s.compartido.pausa.store(true, Relaxed);
+    let (_reg, h) = arrancar(&s, fuente(1, wav(48_000, 96_000, 2, None), "wav"), Some(48_000));
+    esperar(|| s.metricas.ocupacion_frames.load(Relaxed) >= 48_000, "búfer lleno");
+    s.parar.store(true, Relaxed);
+    s.despertar();
+    esperar_fin(&s, h);
+    let f = s.foto();
+    assert_eq!(f["estado"], "DETENIDO");
+    assert_eq!(f["metricas"]["bufer"]["ocupacion_porcentaje"], 0.0);
+    assert_eq!(f["metricas"]["cierre"]["frames_pendientes_al_final"], 48_000);
 }
 
 // ---------- Limitador del EQ a mitad de pista (0.13.0, #2.6) ----------
