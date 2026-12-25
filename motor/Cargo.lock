@@ -341,7 +341,7 @@ dependencies = [
 [[package]]
 name = "nepantla-codecs"
 version = "0.1.0"
-source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=928d1af4bc49296e51210a8af15ff7498db693b4#928d1af4bc49296e51210a8af15ff7498db693b4"
+source = "git+https://github.com/AndrewSkarlet/Nepantla-Codecs?rev=94707b49125a921188b0cd170b795167933dfecc#94707b49125a921188b0cd170b795167933dfecc"
 
 [[package]]
 name = "nepantla_motor"

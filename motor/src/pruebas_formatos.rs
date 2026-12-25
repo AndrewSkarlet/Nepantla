@@ -2140,3 +2140,18 @@ fn una_id3_delante_no_estorba_a_matroska_ni_a_mp4() {
         assert_eq!((ahora.artista_album, ahora.genero, ahora.duracion_ms, ahora.codec), (antes.artista_album, antes.genero, antes.duracion_ms, antes.codec), "{nombre}");
     }
 }
+
+// ---------- 0.34.0 ----------
+
+/// Un grupo que dice medir 0: la búsqueda se quedaba en un ciclo sin fin, y no sonaba nada
+#[test]
+fn matroska_con_un_grupo_de_tamano_cero() {
+    let sano = correr(&mut abrir("flac_sin_cues.mka"), SIN_BUSQUEDA);
+    let mut bytes = bytes_de("flac_sin_cues.mka");
+    bytes[505..508].copy_from_slice(&[0x20, 0, 0]);
+    assert!(correr(&mut abrir_bytes(bytes.clone(), "mka"), SIN_BUSQUEDA).salida == sano.salida);
+    for ms in [0, 500, 900, 1_000] {
+        let (b, s) = (correr(&mut abrir_bytes(bytes.clone(), "mka"), ms), correr(&mut abrir("flac_sin_cues.mka"), ms));
+        assert!(b.salida == s.salida && b.ms == s.ms, "{ms}");
+    }
+}
