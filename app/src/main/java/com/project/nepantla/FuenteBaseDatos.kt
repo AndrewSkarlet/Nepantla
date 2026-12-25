@@ -93,7 +93,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             val (l, musica) = vista.partition { it.libro }.let { (l, m) -> l.map { libros += it.id; cancionDe(it) } to m.map(::cancionDe) }
             MarcasAudiolibro.ids = libros
             publicada = revision to a
-            LecturaBiblioteca.Correcta(musica, l, discosDeCue(cargarHojas(), musica))
+            LecturaBiblioteca.Correcta(musica, l, discosDeCue(cargarHojas(), cargarIndices(), musica))
         }
         Log.i(TAG, "Al abrir: base y ajustes ${(t1 - t0) / 1_000_000} ms · " +
             (if (vista == null) "todo y decidir qué se ve " else "${vista.size} canciones de la vista ") + "${(System.nanoTime() - t1) / 1_000_000} ms")
@@ -144,7 +144,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             // Si algo cambió mientras tanto, lo guardará la lectura que lo cambió
             synchronized(candado) { if (revision == mia) tablas.ponerVista(a.firma(), idsMusica, idsLibros) }
         }
-        return LecturaBiblioteca.Correcta(musica, libros, discosDeCue(cargarHojas(), musica))
+        return LecturaBiblioteca.Correcta(musica, libros, discosDeCue(cargarHojas(), cargarIndices(), musica))
     }
 
     // Los .cue, en memoria (con `candado`)
@@ -164,11 +164,31 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         Log.i(TAG, "Hojas .cue: ${ahora.size}")
     }
 
-    // Las pistas de los .cue, directo de la base (como `propia`: las pide la cola al restaurarse)
+    // Las pistas de las ISO de SACD, en memoria (con `candado`)
+    private var indices: List<IndiceDeDisco>? = null
+    private fun cargarIndices(): List<IndiceDeDisco> = indices ?: tablas.indices().also { indices = it }
+
+    // Solo se abren las nuevas y las que cambiaron. También las que ya estaban en la biblioteca antes de saber leerlo
+    private fun leerIndices() {
+        val antes = cargarIndices().associateBy { it.id }
+        val nuevos = cargadas().values.filter { llevaIndice(it) && antes[it.id]?.firma != firmaDeIndice(it) }.mapNotNull { f ->
+            // null: no se pudo abrir. Se intenta la próxima vez
+            MotorNepantla.metadatos(app, uriDe(f.id, f.uri))?.let { m -> IndiceDeDisco(f.id, firmaDeIndice(f), m.optJSONArray("pistas")?.toString().orEmpty()) }
+        }
+        if (nuevos.isEmpty()) return
+        tablas.ponerIndices(nuevos)
+        indices = null
+        revision++
+        Log.i(TAG, "Índices de SACD leídos: ${nuevos.size}")
+    }
+
+    // Las pistas de los .cue y de los SACD, directo de la base (como `propia`: las pide la cola al restaurarse)
     fun pistasDeCue(): Map<Long, Cancion> {
-        val h = tablas.hojas().ifEmpty { return emptyMap() }
+        val h = tablas.hojas()
+        val i = tablas.indices()
+        if (h.isEmpty() && i.isEmpty()) return emptyMap()
         val musica = tablas.archivos().filter { it.presente && it.musica }.map(::cancionDe)
-        return discosDeCue(h, musica).flatMap { it.pistas }.associateBy { it.id }
+        return discosDeCue(h, i, musica).flatMap { it.pistas }.associateBy { it.id }
     }
 
     private fun cancionDe(f: FilaVista): Cancion {
@@ -205,6 +225,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
         c.ocultar.forEach { id -> m[id]?.let { m[id] = it.copy(presente = false) } }
         c.borrar.forEach { m.remove(it); etiquetas.remove(it) }
         letrasTocadas += c.borrar
+        if (c.borrar.isNotEmpty()) indices = null
         revision++
     }
 
@@ -271,6 +292,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
                 f.arbol !in r.incompletos && (f.arbol != ARBOL_PREDETERMINADO || !a.soloEstas || esRecibido(f.ruta))
             }
             aplicar(cambios)
+            leerIndices()
             EscaneoPropio.ultimoResumen = "${r.archivos.size} archivos en las carpetas · ${actuales.size} fuera de MediaStore · " +
                 "$leidos nuevos o cambiados · ${(System.nanoTime() - t0) / 1_000_000} ms"
             Log.i(TAG, "Carpetas: ${EscaneoPropio.ultimoResumen}")
@@ -430,6 +452,7 @@ class FuenteBaseDatos(context: Context) : FuenteBiblioteca {
             filas = null
             etiquetas.clear()
             hojas = null
+            indices = null
             fallidos.clear()
             letrasPorLeer = emptyList()
             letrasTocadas.clear()

@@ -87,7 +87,7 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
     // ---------- Órdenes ----------
 
     // Una por álbum: cada uno va a su carpeta
-    private fun porAlbum(c: List<Cancion>) = c.groupBy { it.identidadAlbum }.values.map { l -> (if (l.size == 1) l[0].titulo else l[0].album) to l }
+    private fun porAlbum(c: List<Cancion>) = c.groupBy { it.identidadAlbum }.values.map { l -> (if (l.size == 1 && l[0].tramo == null) l[0].titulo else l[0].album) to l }
 
     fun enviar(t: Telefono, canciones: List<Cancion>, album: Boolean) = hacer {
         val deAqui = canciones.filterNot { esUriRemota(it.uri) }
@@ -96,8 +96,11 @@ class EnviosRed(private val app: Context, private val biblioteca: BibliotecaRemo
             val id = java.util.UUID.randomUUID().toString()
             synchronized(lista) { lista[id] = Anotado(t.id, Envio(id, t.nombre, recibo = false, titulo = titulo)) }
             contar()
+            // Una pista de un disco en un solo archivo: va el archivo, y con su .cue, para que allá también salga separado
+            val ids = l.map { UrisCanciones.archivoDe(it.id).toString() }.distinct()
+            val entero = album || l.any { it.tramo != null }
             try {
-                (nodo ?: throw ErrorRemoto("SE_FUE")).pedir(t.id, "envio.toma", JSONObject().put("envio", id).put("titulo", titulo).put("album", album).put("canciones", JSONArray(l.map { it.id.toString() })))
+                (nodo ?: throw ErrorRemoto("SE_FUE")).pedir(t.id, "envio.toma", JSONObject().put("envio", id).put("titulo", titulo).put("album", entero).put("canciones", JSONArray(ids)))
             } catch (e: Exception) {
                 anotar(id) { it.envio.copy(estado = EstadoEnvio.FALLO, motivo = (e as? ErrorRemoto)?.clave ?: "SE_FUE") }
             }

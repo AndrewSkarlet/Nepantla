@@ -8,7 +8,7 @@ el candado y ∞, en «A continuación», y las playlists automáticas, en Inici
 | 1 | Bloquear las siguientes | Lista | Conectada |
 | 2 | ∞: seguir con parecidas | Lista | Conectada |
 | 3 | Playlists automáticas | Lista | Conectada |
-| 4 | Hojas `.cue` | Lista | **Falta conectar** |
+| 4 | Hojas `.cue` e ISO de SACD | Lista | Conectada |
 
 ## Radio, «Compartir letra» y ecualizador por dispositivo
 
@@ -49,17 +49,18 @@ Conectadas en la interfaz 1.4.0 (25 dic 2026): Andrew las quiere en la RC, y com
 
 Las del análisis cambian cada día y van encadenadas por ritmo y tonalidad. Sin «Analizar mi música», no salen.
 
-### 4 · Hojas `.cue`
+### 4 · Hojas `.cue` e ISO de SACD
 
-- [ ] **Mostrar las pistas en la biblioteca.** Ya se leen y están en `DatosBiblioteca.cue`, pero las listas siguen
-      enseñando el archivo entero. En `DatosBiblioteca.desde` (`RepositorioBiblioteca.kt`), usar
-      `conPistasDeCue(canciones, cue)` en lugar de `canciones`: cada disco cambia por sus pistas, también en Álbumes,
-      Artistas y la búsqueda. `cue` y `porId` no cambian.
-- [ ] Avisar que hay que elegir la carpeta en Ajustes › Biblioteca: Android no deja ver los `.cue` de otra forma (igual que
-      los `.lrc`).
-- [ ] «Eliminar» en una pista no borra nada, y dice que los archivos de las carpetas elegidas no se borran. Conviene un
-      aviso propio, u ocultarlo cuando `cancion.tramo != null`.
-- [ ] «Compartir» y «Detalles» usan el archivo entero: ocultarlos o decirlo.
+Conectadas en la interfaz 1.5.4 y el motor 0.34.4 (pedido de Andrew, 25 dic 2026). **Sin probar en un teléfono.**
+
+- [x] Cada disco en un solo archivo sale separado en sus pistas, en Canciones, Álbumes, Artistas y la búsqueda (`conPistasDeCue`, en
+      `DatosBiblioteca.desde`). El disco entero ya no sale en las listas, pero sigue en `porId`: una playlist o una fila de antes que lo tenga no lo pierde.
+- [x] Lo mismo con las ISO de SACD: Core lee su índice (`pistas` en `nativeMetadatos`) y se guarda en la tabla `indices`. Las que ya estaban en la
+      biblioteca se leen solas al volver a recorrer las carpetas. Si la ISO tiene además su `.cue`, manda la hoja.
+- [x] Varios discos del mismo álbum que no dicen su número se numeran por el nombre del archivo («CD1», «CD2»). Un disco de varios artistas es un solo álbum.
+- [x] «Agregar carpeta», en Ajustes › Biblioteca, dice que hace falta para las ISO y los `.cue`.
+- [x] «Eliminar» explica que no se borra por pistas; «Compartir» avisa que va el disco completo, y «Detalles» dice en qué archivo está.
+- [x] «Enviar» a otro teléfono manda el archivo, con su `.cue`.
 
 Una pista ya es una `Cancion` normal (con `tramo`): reproducirla, encolarla, favoritas, listas y el EQ por canción
 funcionan sin cambios.
@@ -92,6 +93,9 @@ funcionan sin cambios.
 - **ReplayGain de un `.cue`**: todas las pistas usan el del archivo entero, como un álbum. No se leen los `REM REPLAYGAIN`.
 - **Análisis de un `.cue`**: el BPM, la tonalidad y la energía son del archivo entero, así que sus pistas no salen en las
   playlists automáticas ni como parecidas.
+- **Otro teléfono**: ve el disco entero como una sola canción, y una pista suelta no se le puede prestar al controlarlo.
+- **Títulos de un SACD** en japonés, chino o coreano: no se leen, y salen como «Pista 3».
+- **El mismo álbum en dos formatos** (la ISO y un FLAC con `.cue`) sale junto, como disco 1 y disco 2.
 - **Letra**: una pista muestra la del archivo entero, si trae.
 - **Exportar a `.m3u8`** una lista con pistas de `.cue` escribe la ruta del archivo entero.
 - **MKA con `.cue`**: entre dos pistas se puede perder o repetir hasta 1 ms (Matroska redondea sus tiempos). En los demás

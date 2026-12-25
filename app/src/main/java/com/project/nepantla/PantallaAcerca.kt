@@ -87,6 +87,9 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.5.4" to listOf(
+        "Los discos en un solo archivo con hoja .cue, y las ISO de SACD, salen separados en sus canciones, en su álbum y en orden."
+    ),
     "Interfaz 1.5.3" to listOf(
         "Al conectar un teléfono se dice qué se va a compartir, y tú decides de quién recibes archivos."
     ),
@@ -126,6 +129,7 @@ val NOVEDADES = listOf(
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
     ),
+    "Motor 0.34.4" to listOf("Lee el índice de pistas de las ISO de SACD."),
     "Motor 0.34.3" to listOf(
         "Los archivos dañados o cortados se avisan y la música sigue.",
         "Los MP3 pegados de distinto formato suenan todos, y en un Ogg con varias canciones se salta la que no se puede leer.",

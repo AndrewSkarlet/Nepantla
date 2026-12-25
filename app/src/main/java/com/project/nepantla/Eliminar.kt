@@ -67,8 +67,13 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
 
     return { pedidas ->
         // Las de otro teléfono se borran allá: el panel ya no lo ofrece, salvo que vayan mezcladas con las de aquí
-        val todas = pedidas.filterNot { com.project.nepantla.red.esUriRemota(it.uri) }
-        if (todas.size < pedidas.size) Toast.makeText(context, "Las canciones de otro teléfono no se borran desde aquí", Toast.LENGTH_LONG).show()
+        val deAqui = pedidas.filterNot { com.project.nepantla.red.esUriRemota(it.uri) }
+        if (deAqui.size < pedidas.size) Toast.makeText(context, "Las canciones de otro teléfono no se borran desde aquí", Toast.LENGTH_LONG).show()
+        // Una pista de un disco en un solo archivo no se puede borrar sola, y borrar el archivo se llevaría las demás
+        val todas = deAqui.filter { it.tramo == null }
+        if (todas.size < deAqui.size) {
+            Toast.makeText(context, "Esa música es parte de un disco guardado en un solo archivo: no se borra por pistas", Toast.LENGTH_LONG).show()
+        }
         // Las de carpetas elegidas (fuera de MediaStore) se leen con permiso de solo lectura
         val canciones = todas.filterNot { UrisCanciones.esPropia(it.id) }
         if (canciones.size < todas.size) {

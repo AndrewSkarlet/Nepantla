@@ -1393,6 +1393,9 @@ la tabla `analisis`. Entra lo que se ve como música; los audiolibros, no. Nunca
   se comprueban: FLAC (cada bloque y el MD5 del audio), WavPack, APE y Ogg (cada bloque).
 - **Un video sin audio** (`cover.mp4`, la portada animada de un disco), o una ISO que no es de SACD (0.31.0), no es una canción ni está dañado: Core lo dice en
   `nativeMetadatos` (`sin_audio`) y no entra en la biblioteca. Los que ya estaban salen solos al volver a leer las carpetas.
+- **La ISO de un SACD** (0.34.4) trae además `pistas`: `[{"numero","titulo","artista","inicio","fin"}]`, en cuadros (75 por segundo). `titulo` y `artista` pueden
+  ser `null`. Sin índice que se entienda, el campo no está. La interfaz no lo lee: las pistas llegan como `Cancion` con `tramo`, igual que las de un `.cue`, en todas las
+  listas de `DatosBiblioteca`. El archivo entero está en `DatosBiblioteca.cue` y en `porId`.
 - **No es un daño**: un error de lectura (tarjeta retirada). Se vuelve a intentar al abrir la app otra vez.
 
 ### Correrlo

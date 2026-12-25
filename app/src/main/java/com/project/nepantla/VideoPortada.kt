@@ -103,11 +103,12 @@ object VideosPortada {
         conPermiso = ahora
     }
 
-    fun enMemoria(id: Long): Uri? = conocidos[id]?.takeIf { it != Uri.EMPTY }
+    fun enMemoria(id: Long): Uri? = conocidos[UrisCanciones.archivoDe(id)]?.takeIf { it != Uri.EMPTY }
 
     // Bloqueante (IO)
-    fun de(context: Context, id: Long): Uri? =
-        conocidos.getOrPut(id) { PortadaCarpeta.video(context, id, UrisCanciones.de(id)) ?: Uri.EMPTY }.takeIf { it != Uri.EMPTY }
+    fun de(context: Context, id: Long): Uri? = UrisCanciones.archivoDe(id).let { de ->
+        conocidos.getOrPut(de) { PortadaCarpeta.video(context, de, UrisCanciones.de(de)) ?: Uri.EMPTY }.takeIf { it != Uri.EMPTY }
+    }
 
     fun olvidar() { conocidos.clear(); version++ }
 }
