@@ -71,7 +71,7 @@ private const val VENTANA_CARGA = 10
 private class VistaMotor(val foto: JSONObject?, val carga: Double?, val velocidad: List<Double>, val bufer: List<Double>, val lineas: List<LineaConsola>, val temperatura: String?)
 
 @Composable
-fun AjustesDepuracion(onOculta: () -> Unit) {
+fun AjustesDepuracion(onConsola: () -> Unit, onOculta: () -> Unit) {
     val context = LocalContext.current
     val alcance = rememberCoroutineScope()
     val portapapeles = LocalClipboard.current
@@ -204,6 +204,12 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
                     enabled = vistas.isNotEmpty(), modifier = Modifier.weight(1f)
                 ) { Text("Copiar") }
             }
+        }
+    }
+
+    SeccionDeFilas("Experimentos") {
+        fila("consola") {
+            FilaAjuste("PlaylistDJ", "Consola con dos platos, scratch y efectos. Pausa lo que esté sonando", onClick = onConsola, icono = R.drawable.ic_vinyl)
         }
     }
 
