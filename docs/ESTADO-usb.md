@@ -4,7 +4,7 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 | # | Bloque | Estado |
 |---|---|---|
-| 1 | Leer el DAC: formatos, frecuencias, volumen y si sirve, en Nepantla Depuración | Hecho. Probado por Andrew con los EarPods en el Motorola (25 dic 2026). Falta el KT, y el G8 |
+| 1 | Leer el DAC: formatos, frecuencias, volumen y si sirve, en Nepantla Depuración | Hecho. Lee bien los EarPods y el KT (Andrew, 25 dic 2026). **Al devolverlos, la música ya no se oye por ellos**: falta probar el arreglo |
 | 2 | Sonar: prototipo a 24 bits y 48 kHz, apagado de fábrica | Falta |
 | 3 | Desconexión y salida | Falta |
 | 4 | Más formatos, y el registro de formato, búfer y cortes | Falta |
@@ -38,18 +38,20 @@ Leído en su código fuente el 25 dic 2026; **falta verlo en los teléfonos**:
 
 Leídos con el bloque 1:
 
-| | EarPods USB-C (en el Motorola) | KT |
+| | EarPods USB-C (en el Motorola) | KT USB Audio (en el Motorola) |
 |---|---|---|
-| Clase | USB Audio 2 | Sin leer |
-| Formatos | 24 y 16 bits, estéreo, 44.1 y 48 kHz | |
-| Quién lleva el ritmo | El reloj del USB (síncrono, sin retorno) | |
-| Volumen propio | Uno por canal, de −60 a 0 dB | |
-| Sirve para el prototipo | Sí | |
+| Clase | USB Audio 2 | USB Audio 1 |
+| Formatos | 24 y 16 bits, estéreo, 44.1 y 48 kHz | 24 y 16 bits, estéreo, 44.1, 48 y 96 kHz |
+| Quién lleva el ritmo | El reloj del USB (síncrono, sin retorno) | El teléfono (adaptativo) |
+| Volumen propio | Uno por canal, de −60 a 0 dB | Uno por canal, de −50 a 0 dB |
+| Sirve para el prototipo | Sí | Sí |
 
-- **Los EarPods estaban en 0 dB, su máximo**, al leerlos: Android baja el volumen antes, en el teléfono. En modo exclusivo eso ya no pasa, así que mandar la música tal cual
+- **Los dos estaban en 0 dB, su máximo**, al leerlos: Android baja el volumen antes, en el teléfono. En modo exclusivo eso ya no pasa, así que mandar la música tal cual
   sonaría a todo volumen. El bloque 2 tiene que bajar el volumen **antes** de mandar la primera muestra.
-- Sin retorno, a 48 kHz bastan paquetes del mismo tamaño; a 44.1 kHz no son todos iguales.
-- Android los devolvió sin error. Falta confirmar que la música vuelve a sonar por ellos.
+- Ninguno de los dos pide retorno: a 48 kHz bastan paquetes del mismo tamaño; a 44.1 kHz no son todos iguales.
+- **«Preguntarle más» deja a Android sin sonido por el DAC, con los dos.** «Leer el DAC», que no se lo quita, no. `releaseInterface` contesta que sí con solo soltarlo: no dice si el
+  controlador de Android volvió, y no se comprobaba. Ahora se mira quién lo tiene (`motor/src/usb/devolucion.rs`), se insiste hasta 3 s y el informe lo dice. **La causa aún no se
+  sabe**: puede ser Linux (sin controlador), Android (no lo ve) o el reproductor (sigue con la salida vieja). Sin esto resuelto no se empieza el bloque 2.
 
 ## Cómo probar el bloque 1
 
@@ -58,4 +60,5 @@ En Ajustes › Nepantla Depuración › DAC USB, con el KT y con los EarPods, en
 1. «Leer el DAC», y dar el permiso. Sale qué es y sus formatos. La música no se corta.
 2. En pausa, «Preguntarle más». Salen sus frecuencias y su volumen.
 3. Dar play: debe sonar por el DAC como siempre. Si no, desconectarlo y conectarlo, y anotarlo.
-4. «Exportar reporte» lleva todo.
+4. La última línea, «Al devolverlo», dice cómo quedó. Si no suena, probar también con otra app antes de desconectarlo.
+5. «Exportar reporte» lleva todo.

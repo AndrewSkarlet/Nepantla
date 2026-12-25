@@ -33,5 +33,17 @@ class UsbDacTest {
         assertEquals("No contestó: Volumen 2 canal 1: EPIPE", despues.last())
     }
 
+    // Antes bastaba con soltarlo, y la música ya no se oía por él
+    @Test fun `devuelto es que Android lo tomo otra vez`() {
+        fun j(t: String) = JSONObject(t)
+        val bien = j("""{"controlador":"snd-usb-audio","sueltas":[],"intentos":2,"error":null}""")
+        assertTrue(devueltoBien(bien))
+        assertEquals(listOf("Al devolverlo: snd-usb-audio · 2 intentos · Android lo ve"), textoVuelta(bien, true))
+        val mal = j("""{"controlador":null,"sueltas":[0,1],"intentos":15,"error":"EIO"}""")
+        assertEquals(listOf("Al devolverlo: sin controlador · libres: 0, 1 · 15 intentos · EIO · Android no lo ve"), textoVuelta(mal, false))
+        val medias = j("""{"controlador":"snd-usb-audio","sueltas":[1],"intentos":0,"error":null}""")
+        assertTrue(listOf(mal, medias, null).none(::devueltoBien))
+    }
+
     @Test fun `si no se pudo leer, no se inventa nada`() = assertTrue(textoDac("X", JSONObject("""{"error":{"codigo":"USB_DESCRIPTORES","mensaje":"No tiene audio"}}""")).isEmpty())
 }

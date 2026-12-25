@@ -339,6 +339,11 @@ object MotorNepantla {
         return runCatching { JSONObject(nativeUsbLeer(descriptores, fd)) }.getOrNull()
     }
 
+    // Ya soltado: ¿lo tomó Android otra vez? Insiste hasta 3 s. Con la conexión todavía abierta, fuera del hilo principal
+    fun usbDevolver(fd: Int, control: Int, todas: List<Int>): JSONObject? =
+        runCatching { JSONObject(nativeUsbDevolver(fd, control, ByteArray(todas.size) { todas[it].toByte() })) }.getOrNull()
+
+    @Keep private external fun nativeUsbDevolver(fd: Int, control: Int, todas: ByteArray): String
     @Keep private external fun nativeUsbLeer(descriptores: ByteArray, fd: Int): String
     @Keep private external fun nativeMetadatos(fd: Int, extension: String): String
     @Keep private external fun nativePortada(fd: Int, extension: String): ByteArray?

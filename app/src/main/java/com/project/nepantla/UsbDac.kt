@@ -72,24 +72,33 @@ object UsbDac {
             val nombre = d.productName?.trim()?.ifEmpty { null } ?: "DAC USB"
             val leido = MotorNepantla.usbLeer(bytes) ?: return emptyList<String>() to "El motor no está disponible"
             if (!preguntar || leido.has("error")) return textoDac(nombre, leido) to leido.optJSONObject("error")?.optString("mensaje")
-            val orden = ordenDeToma(interfaces(d).map { it.id }, leido.getJSONObject("dac").getInt("interfaz_control"))
+            val control = leido.getJSONObject("dac").getInt("interfaz_control")
+            val orden = ordenDeToma(interfaces(d).map { it.id }, control)
             val porId = interfaces(d).associateBy { it.id }
             val tomadas = ArrayList<UsbInterface>()
-            var devuelto = true
             val respuesta = try {
                 if (orden.all { id -> con.claimInterface(porId.getValue(id), true).also { if (it) tomadas += porId.getValue(id) } }) MotorNepantla.usbLeer(bytes, con.fileDescriptor) else null
             } finally {
                 // Al revés, con la de control al final: Android arma otra vez su tarjeta al recuperar esa
-                tomadas.asReversed().forEach { if (!con.releaseInterface(it)) devuelto = false }
+                tomadas.asReversed().forEach { con.releaseInterface(it) }
             }
+            val vuelta = MotorNepantla.usbDevolver(con.fileDescriptor, control, orden)
+            // Android tarda un poco en notar que se fue, y otro en volver a verlo como salida
+            Thread.sleep(1_000)
+            var loVe = veSalidaUsb(app)
+            for (i in 0 until 10) { if (loVe) break; Thread.sleep(200); loVe = veSalidaUsb(app) }
             val queja = when {
-                !devuelto -> "Android no recuperó el DAC: desconéctalo y vuelve a conectarlo"
+                !devueltoBien(vuelta) || !loVe -> "Android no recuperó el DAC: desconéctalo y vuelve a conectarlo"
                 respuesta == null -> "Android no soltó el DAC"
                 else -> null
             }
-            return textoDac(nombre, respuesta ?: leido) to queja
+            return textoDac(nombre, respuesta ?: leido) + textoVuelta(vuelta, loVe) to queja
         } finally { con.close() }
     }
+
+    private fun veSalidaUsb(app: Context): Boolean =
+        app.getSystemService(android.media.AudioManager::class.java)?.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+            .any { it.type == ReglaSalida.USB_DISPOSITIVO || it.type == ReglaSalida.USB_DIADEMA }
 
     private suspend fun permitido(app: Context, d: UsbDevice): Boolean {
         val m = manager(app) ?: return false
@@ -116,6 +125,23 @@ object UsbDac {
 // Todas las del audio, y la de control primero. Si se tomara solo una, el controlador de Android se quedaría a medias y no
 // podría volver a usar el DAC
 fun ordenDeToma(interfaces: List<Int>, control: Int): List<Int> = interfaces.distinct().sortedBy { if (it == control) -1 else it }
+
+// El controlador de audio de Linux, el que usa Android
+private const val CONTROLADOR = "snd-usb-audio"
+
+fun devueltoBien(j: JSONObject?): Boolean = j?.optString("controlador") == CONTROLADOR && (j.optJSONArray("sueltas")?.length() ?: 0) == 0
+
+// Cómo quedó después de devolverlo: separa si falló Linux o Android
+fun textoVuelta(j: JSONObject?, loVe: Boolean): List<String> {
+    val quien = if (j == null || j.has("error") && !j.has("controlador")) "no se pudo comprobar" else if (j.isNull("controlador")) "sin controlador" else j.optString("controlador")
+    val sueltas = j?.optJSONArray("sueltas")?.let { l -> (0 until l.length()).map { l.optInt(it) } }.orEmpty()
+    return listOf(
+        listOfNotNull(
+            "Al devolverlo: $quien", "libres: ${sueltas.joinToString(", ")}".takeIf { sueltas.isNotEmpty() }, j?.optInt("intentos")?.takeIf { it > 0 }?.let { "$it intentos" },
+            j?.takeIf { !it.isNull("error") && it.has("controlador") }?.optString("error"), if (loVe) "Android lo ve" else "Android no lo ve"
+        ).joinToString(" · ")
+    )
+}
 
 private fun JSONArray?.lista(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }
 private fun dB(v: Double) = String.format(Locale.US, "%.1f dB", v).replace('-', '−')
