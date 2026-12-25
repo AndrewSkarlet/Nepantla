@@ -2475,3 +2475,88 @@ fn en_vivo_lo_que_no_es_audio_da_error() {
         assert!(r.is_err());
     }
 }
+
+/// Un almacenamiento que deja de leer cuando se le dice
+struct SeDesconecta(std::io::Cursor<Vec<u8>>, std::sync::Arc<AtomicBool>);
+impl std::io::Read for SeDesconecta {
+    fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+        if self.1.load(std::sync::atomic::Ordering::Relaxed) { Err(std::io::Error::other("sin almacenamiento")) } else { self.0.read(b) }
+    }
+}
+impl std::io::Seek for SeDesconecta {
+    fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> { self.0.seek(p) }
+}
+impl symphonia::core::io::MediaSource for SeDesconecta {
+    fn is_seekable(&self) -> bool { true }
+    fn byte_len(&self) -> Option<u64> { Some(self.0.get_ref().len() as u64) }
+}
+
+/// WavPack de `segundos`, de 16 o 24 bits o con DSD
+fn wavpack_largo(que: &str, segundos: usize) -> Vec<u8> {
+    let ruido = |i: usize| (i as u32).wrapping_mul(2_654_435_761).rotate_left(9);
+    match que {
+        "dsd" => crate::propios::pruebas::wavpack_dsd(2_822_400, 2, &(0..2 * 352_800 * segundos).map(|i| ruido(i) as u8).collect::<Vec<_>>(), false),
+        _ => {
+            let bits = if que == "16" { 16 } else { 24 };
+            crate::propios::pruebas::wavpack_pcm(44_100, 2, bits, (0..2 * 44_100 * segundos).map(|i| ruido(i) as i32 >> (33 - bits)).collect())
+        }
+    }
+}
+
+/// Se corta por la mitad y, sonando cerca del principio, se busca casi al final: lo que sigue es lo mismo que había donde se oía
+#[test]
+fn wavpack_cortado_buscar_donde_falta_sigue_donde_se_oia() {
+    use std::sync::atomic::Ordering::Relaxed;
+    for que in ["16", "24", "dsd"] {
+        let entero = wavpack_largo(que, 6);
+        let sano = correr(&mut abrir_bytes(entero.clone(), "wv"), SIN_BUSQUEDA).salida;
+        let mut a = abrir_bytes(entero[..entero.len() / 2].to_vec(), "wv");
+        let destino = a.info.duracion_ms.unwrap() * 95 / 100;
+        let (m, parar, buscar) = (Metricas::nuevas(), AtomicBool::new(false), AtomicU64::new(SIN_BUSQUEDA));
+        let (mut marca, mut despues, mut avisos) = (None, Vec::new(), Vec::new());
+        let mut pedida = false;
+        let fin = decodificador::decodificar(&mut a, &m, &parar, &buscar, |e| {
+            match e {
+                Entrega::Audio(x, _) if marca.is_some() => despues.extend_from_slice(x),
+                Entrega::Audio(..) if !pedida => { pedida = true; buscar.store(destino, Relaxed) }
+                Entrega::Busqueda { frame, .. } => marca = Some(frame),
+                _ => {}
+            }
+            true
+        }, |c, _, _| avisos.push(c));
+        let desde = marca.expect("se avisa dónde sigue") as usize * 2;
+        assert!(avisos.contains(&crate::diagnostico::eventos::codigo::BUSQUEDA_FALLIDA), "{que}: {avisos:?}");
+        assert!(despues.len() > sano.len() / 3, "{que}: siguen {} de {} muestras", despues.len(), sano.len());
+        // En DSD, los filtros gastan el final del corte con silencio
+        let n = despues.len() - if que == "dsd" { 4_000 } else { 0 };
+        let distinta = despues[..n].iter().zip(&sano[desde..]).position(|(x, y)| x != y);
+        assert_eq!(distinta, None, "{que}: de {n} muestras, desde la {desde}");
+        assert!(matches!(fin, decodificador::FinDecodificacion::ArchivoIncompleto { .. }), "{que}: {fin:?}");
+    }
+}
+
+/// El almacenamiento se va a media canción: buscar lo dice, nada se cierra y, si vuelve, se puede seguir
+#[test]
+fn wavpack_sin_almacenamiento_buscar_da_error_de_lectura() {
+    use std::sync::atomic::Ordering::Relaxed;
+    for que in ["16", "dsd"] {
+        let bytes = wavpack_largo(que, 4);
+        let se_fue = std::sync::Arc::new(AtomicBool::new(false));
+        let fuente = Box::new(SeDesconecta(std::io::Cursor::new(bytes), se_fue.clone()));
+        let (mut f, d) = crate::propios::abrir(crate::propios::Tipo::WavPack, fuente).map_err(|e| e.mensaje).unwrap();
+        let mut v = Vec::new();
+        assert_eq!(f.siguiente(&mut v), Ok(true));
+        let principio = v.clone();
+        se_fue.store(true, Relaxed);
+        let lejos = d.duracion_frames.unwrap() * 3 / 4;
+        for _ in 0..3 {
+            assert!(f.buscar(lejos).unwrap_err().contains("sin almacenamiento"), "{que}");
+            assert!(f.siguiente(&mut v).unwrap_err().contains("sin almacenamiento") && f.error_de_lectura(), "{que}");
+            assert_eq!(f.danos_nuevos(), 0);
+        }
+        se_fue.store(false, Relaxed);
+        assert_eq!(f.buscar(0), Ok(0));
+        assert_eq!(f.siguiente(&mut v), Ok(true));
+        assert!(v == principio, "{que}: al volver, suena desde ahí");
+    }
+}
