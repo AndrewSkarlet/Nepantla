@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -150,63 +151,156 @@ internal fun AjustesCodigoFuente() {
 
 // ---------- Política de privacidad ----------
 //
-// Dice lo que la app hace hoy. Si algo nuevo sale del teléfono, se guarda o pide un permiso, se cambia aquí en el mismo commit
+// El texto lo escribió Andrew (25 dic 2026): no se cambia lo que dice sin preguntarle. Si algo nuevo sale del teléfono, se guarda o
+// pide un permiso, se cambia aquí en el mismo commit. Lo que empieza con «- » se dibuja como viñeta
 const val FECHA_PRIVACIDAD = "25 de diciembre de 2026"
+const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
-val PRIVACIDAD = listOf(
+// El público de Nepantla: lo dio Andrew para esto
+const val CORREO_PRIVACIDAD = "Nepantla.app@pm.me"
+
+val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     "En pocas palabras" to listOf(
-        "Nepantla no tiene cuentas, anuncios ni rastreadores. Su desarrollador no recibe ningún dato tuyo.",
-        "Tu música y lo que escuchas se quedan en tu teléfono. Solo sale algo si tú enciendes o usas una de las funciones de abajo, o lo compartes."
+        "Nepantla no requiere cuentas, no contiene publicidad y no incorpora sistemas de seguimiento publicitario.",
+        "Tu biblioteca musical, tu historial y tus preferencias se almacenan localmente en tu dispositivo.",
+        "Nepantla no necesita conocer tu identidad para funcionar.",
+        "Algunas funciones pueden conectarse a internet para consultar información musical o reproducir estaciones de radio, y otras conectan tus dispositivos entre sí dentro de tu red local. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
+        "Tú decides cuándo y cómo utilizar estas funciones.",
+        "En pocas palabras, eres responsable de su uso y no recopilo tus datos: todo se procesa de forma interna."
     ),
     "Lo que se guarda en tu teléfono" to listOf(
-        "Los datos de tu biblioteca: títulos, artistas, letras y lo que se analiza de cada canción.",
-        "Tu historial de escucha, favoritas, listas, la fila, tus ecualizadores y tus ajustes.",
-        "Tus estaciones de radio y sus enlaces.",
-        "El nombre y la foto de tu perfil, si los pones, y las imágenes que elijas.",
-        "Los nombres de los audífonos y bocinas que usas, para recordar sus ajustes.",
-        "El último error de la app, con el modelo de tu teléfono y su versión de Android. Los informes de reproducción solo se graban si los enciendes."
+        "Nepantla almacena localmente información necesaria para ofrecerte una experiencia musical personalizada:",
+        "- Los datos de tu biblioteca: títulos, artistas, álbumes y letras disponibles.",
+        "- El historial de reproducción, favoritos y listas de reproducción.",
+        "- Tus ecualizadores, ajustes de audio y preferencias.",
+        "- Las estaciones de radio y sus enlaces.",
+        "- El nombre y la fotografía de tu perfil, si los configuras.",
+        "- Las imágenes de artistas, álbumes y otros elementos que eliges.",
+        "- Los nombres de los dispositivos vinculados y sus preferencias de conexión.",
+        "- Información técnica necesaria para el funcionamiento de la aplicación.",
+        "Los informes de diagnóstico y reproducción se generan únicamente cuando habilitas las funciones correspondientes.",
+        "Nepantla guarda el último error en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",
+        "Tu biblioteca musical y tus archivos de audio no se cargan automáticamente a servidores de Nepantla."
     ),
-    "MusicBrainz (apagado de fábrica)" to listOf(
-        "Si lo enciendes y lo inicias, se envía a musicbrainz.org el nombre de tus artistas. Si varios se llaman igual, también hasta 3 títulos de sus álbumes.",
-        "Como cualquier sitio web, recibe tu dirección IP, y también la versión de Nepantla. Lo que hace con eso lo dice su propia política.",
-        "No se envían canciones, archivos, listas ni tu historial."
+    "MusicBrainz" to listOf(
+        "Desactivado de fábrica.",
+        "Si habilitas esta función, Nepantla puede consultar MusicBrainz para obtener información sobre tus artistas.",
+        "La consulta incluye el nombre del artista y, si varios se llaman igual, hasta tres títulos de sus álbumes.",
+        "MusicBrainz puede recibir tu dirección IP y datos técnicos de conexión.",
+        "Si aun así hay duda entre varios resultados, Nepantla no elige ninguno.",
+        "MusicBrainz es un servicio externo y se rige por su propia política de privacidad.",
+        "No se envían automáticamente tus canciones, archivos musicales, listas de reproducción ni historial completo."
     ),
     "Radio por internet" to listOf(
-        "Al poner una estación, Nepantla se conecta al enlace de esa estación. Como cualquier sitio web, recibe tu dirección IP, y también que usas Nepantla. No se envían tus canciones ni tu historial.",
-        "Algunas estaciones emiten sin cifrar (http): quien esté en tu misma red podría ver cuál escuchas."
+        "Cuando reproduces una estación, Nepantla establece una conexión con el servidor de transmisión correspondiente.",
+        "El servicio de radio puede recibir:",
+        "- Tu dirección IP.",
+        "- Información técnica de la conexión.",
+        "- El nombre de la aplicación (Nepantla) y otros datos de la solicitud.",
+        "Algunas estaciones utilizan conexiones sin cifrar (HTTP). En esas circunstancias, otros dispositivos o intermediarios con acceso a la red podrían observar información sobre las solicitudes de reproducción.",
+        "Nepantla no controla las políticas de privacidad ni las prácticas de almacenamiento de las estaciones de radio.",
+        "No se envía tu historial musical a las estaciones como parte de una función de seguimiento de Nepantla."
     ),
-    "Conectar teléfonos (apagado de fábrica)" to listOf(
-        "Funciona solo en tu red local, sin pasar por ningún servidor. La conexión va cifrada y se empareja con un código o un QR.",
-        "Mientras está encendido, los aparatos de esa red pueden ver el nombre de tu teléfono y un identificador de Nepantla.",
-        "Un teléfono con el que compartes tu música ve tu biblioteca y puede pedir tus canciones, portadas y letras. Uno al que dejas controlarte ve además lo que suena, y si tú controlas otro, las canciones tuyas que le pongas se le envían.",
-        "Puedes desconectarlo u olvidarlo cuando quieras."
+    "Conectar dispositivos" to listOf(
+        "Desactivado de fábrica.",
+        "Nepantla permite conectar diferentes dispositivos que tengan instalada la aplicación.",
+        "Hoy la conexión funciona entre dispositivos de la misma red local. Una versión futura podrá conectarlos a través de internet, y esta política se actualizará cuando esa función esté disponible.",
+        "Esta función no requiere crear una cuenta, registrar un correo electrónico ni establecer una contraseña de usuario.",
+        "La vinculación se realiza mediante el mecanismo de identificación y autorización que proporciona Nepantla, como un código o un QR.",
+        "Al conectar dispositivos, pueden intercambiar información necesaria para:",
+        "- Identificar los dispositivos vinculados.",
+        "- Consultar su disponibilidad y estado de conexión.",
+        "- Compartir el control de reproducción.",
+        "- Solicitar canciones, portadas y letras.",
+        "- Sincronizar las acciones que autorices.",
+        "- Permitir que un dispositivo controle la reproducción de otro.",
+        "La información intercambiada depende de las funciones que utilices y de los permisos concedidos entre dispositivos.",
+        "La conexión entre dispositivos no implica que tu biblioteca musical completa se copie automáticamente a internet ni que Nepantla cree una cuenta centralizada con tu información.",
+        "Para establecer y mantener la comunicación pueden utilizarse datos técnicos como direcciones IP, identificadores de dispositivo y datos temporales de conexión.",
+        "Los dispositivos vinculados pueden conservar información de identificación y autorización para facilitar futuras conexiones.",
+        "Puedes desconectar un dispositivo, revocar su autorización u olvidarlo desde los ajustes correspondientes."
     ),
-    "Lo que tú compartes" to listOf(
-        "Al compartir una canción o un informe, lo recibe la app que elijas. Los informes pueden llevar el modelo de tu teléfono y la canción que sonaba; los nombres de tus audífonos Bluetooth se quitan, salvo que pidas incluirlos."
+    "Lo que compartes" to listOf(
+        "Cuando compartes una canción, una lista o un informe, la información se entrega mediante la aplicación o el servicio que hayas elegido.",
+        "El contenido compartido puede incluir:",
+        "- Nombre de la canción y artista.",
+        "- Portada o imágenes asociadas.",
+        "- Información del álbum.",
+        "- Datos del informe de reproducción.",
+        "- Información técnica del dispositivo, cuando corresponda.",
+        "La información que recibe la aplicación de destino depende de sus propias funciones y políticas de privacidad.",
+        "Nepantla no controla el uso posterior que terceros hagan del contenido que decides compartir."
     ),
-    "Copia de seguridad de Android" to listOf(
-        "Si la tienes encendida en tu teléfono, Android puede guardar en tu cuenta de Google los ajustes y datos de Nepantla, incluido el historial, y pasarlos a un teléfono nuevo. Tus canciones y tus teléfonos emparejados no se incluyen.",
-        "Se apaga en los ajustes de Android."
+    "Copias de seguridad de Android" to listOf(
+        "Android puede realizar copias de seguridad de los datos de Nepantla mediante los servicios de respaldo configurados en tu dispositivo.",
+        "Estas copias pueden incluir tus ajustes, historial, favoritos, listas y otros datos de la aplicación. Los dispositivos vinculados no se incluyen.",
+        "La información respaldada y su tratamiento dependen de la configuración y las políticas de Android y de tu cuenta de Google.",
+        "Tus archivos de música no se incluyen automáticamente en estas copias de seguridad.",
+        "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
     ),
     "Permisos" to listOf(
-        "Música y audio: para encontrar y reproducir tus canciones.",
-        "Videos: solo si quieres portadas animadas.",
-        "Cámara: solo para leer el QR del otro teléfono. No se guarda ninguna imagen.",
-        "Dispositivos cercanos o red local: para conectar teléfonos.",
-        "Notificaciones: para ver el avance del análisis.",
-        "Internet: para la radio, para MusicBrainz, y para hablar con el otro teléfono en tu red."
+        "Nepantla solicita permisos únicamente cuando una función los necesita.",
+        "- Música y audio: para encontrar y reproducir tu biblioteca musical.",
+        "- Vídeos: para utilizar portadas o elementos visuales animados, cuando corresponda.",
+        "- Cámara: para escanear códigos QR al conectar dispositivos.",
+        "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
+        "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",
+        "- Internet: para MusicBrainz, radio por internet y conexión entre dispositivos en tu red local.",
+        "Los permisos pueden variar según la versión de Android y las funciones disponibles.",
+        "Nepantla no utiliza la cámara para tomar fotografías ni almacena imágenes capturadas durante el escaneo de códigos QR."
     ),
-    "Borrar tus datos" to listOf(
-        "En los ajustes de Android, en Nepantla, «Borrar almacenamiento» quita todo lo que guardó la app. Al desinstalarla también se borra. Tus archivos de música no se tocan."
+    "Informes y diagnósticos" to listOf(
+        "Nepantla puede generar informes técnicos para facilitar la identificación de errores de reproducción y problemas de compatibilidad.",
+        "Estos informes pueden contener información como:",
+        "- Modelo del dispositivo.",
+        "- Versión de Android.",
+        "- Versión de Nepantla y su motor de reproducción.",
+        "- Formato, frecuencia de muestreo y características técnicas del audio.",
+        "- Información del dispositivo de salida.",
+        "- Detalles del error detectado.",
+        "- Información de la canción que se encontraba reproduciéndose, cuando sea necesaria para el diagnóstico.",
+        "Los informes se generan o guardan cuando habilitas las funciones correspondientes. Aparte, el último error se guarda siempre en tu teléfono, sin enviarse a nadie.",
+        "Su almacenamiento y transmisión dependen del mecanismo de diagnóstico que utilices. Antes de compartirlos, puedes quitar los títulos de las canciones y los nombres de tus dispositivos Bluetooth. Esos datos son opcionales, pero ayudan a encontrar el problema."
     ),
-    "Responsable y contacto" to listOf(
-        "Andrew Skarlet, desarrollador de Nepantla: github.com/AndrewSkarlet",
-        "Si esto cambia, la app lo dirá aquí con su nueva fecha."
+    "Almacenamiento y eliminación de datos" to listOf(
+        "La información local de Nepantla puede eliminarse desde los ajustes de Android mediante la opción «Borrar almacenamiento» o su equivalente.",
+        "Esta acción elimina los datos almacenados por la aplicación en el dispositivo, incluidos los ajustes y la información local de la biblioteca.",
+        "No elimina tus archivos musicales originales ni los archivos que hayas guardado fuera del almacenamiento privado de Nepantla.",
+        "La eliminación de la aplicación también puede retirar sus datos locales, dependiendo de la configuración de Android.",
+        "La información que hayas compartido con terceros o que se encuentre en copias de seguridad externas deberá administrarse mediante los mecanismos del servicio correspondiente."
+    ),
+    "Servicios externos" to listOf(
+        "Nepantla puede comunicarse con servicios de terceros cuando utilizas funciones que requieren información o conectividad externa.",
+        "Entre ellos pueden encontrarse:",
+        "- MusicBrainz, para consultar información musical.",
+        "- Estaciones de radio, para recibir transmisiones de audio.",
+        "- Servicios de respaldo proporcionados por Android.",
+        "Cada servicio externo tiene sus propias condiciones y políticas de privacidad.",
+        "Nepantla no controla las prácticas de tratamiento de datos de estos proveedores."
+    ),
+    "Tus derechos y contacto" to listOf(
+        "Si tienes dudas sobre el tratamiento de tus datos personales o deseas ejercer tus derechos de acceso, rectificación, cancelación u oposición (ARCO), puedes comunicarte con el responsable de Nepantla.",
+        "También puedes solicitar información sobre los datos personales que pudieran estar sujetos a tratamiento fuera de tu dispositivo.",
+        "Responsable: Andrew Skarlet, desarrollador de Nepantla.",
+        "Contacto: $CORREO_PRIVACIDAD",
+        "Proyecto: https://github.com/AndrewSkarlet"
+    ),
+    "Cambios en esta política" to listOf(
+        "Esta política puede actualizarse cuando se incorporen nuevas funciones, cambien los servicios externos o se modifiquen las prácticas de tratamiento de información.",
+        "El desarrollador o representante de Nepantla puede modificar esta política sin previo aviso. Los cambios se darán a conocer en esta pantalla, con su nueva fecha de vigencia."
     )
 )
 
 @Composable
 internal fun AjustesPrivacidad() {
-    PRIVACIDAD.forEach { (titulo, puntos) -> TarjetaFuncion(titulo) { puntos.forEach { Parrafo(it) } } }
-    TarjetaFuncion("Vigente desde") { Parrafo(FECHA_PRIVACIDAD) }
+    TarjetaFuncion("Nepantla") { Parrafo(LEMA_PRIVACIDAD) }
+    PRIVACIDAD.forEach { (titulo, parrafos) ->
+        TarjetaFuncion(titulo) {
+            parrafos.forEach { p ->
+                if (p.startsWith("- ")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Text("•"); Parrafo(p.removePrefix("- ")) }
+                else Parrafo(p)
+            }
+        }
+    }
+    TarjetaFuncion("Vigencia") { Parrafo("$FECHA_PRIVACIDAD.") }
 }
