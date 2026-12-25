@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering::Re
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use ringbuf::traits::{Observer, Producer, Split};
-use ringbuf::{HeapCons, HeapRb};
+use crate::crossfeed::{Crossfeed, Nivel as NivelCrossfeed};
+use crate::salida::bufer::{self, Escritor, Lector};
 use symphonia::core::io::MediaSource;
 use serde::Serialize;
 use serde_json::json;
@@ -72,6 +72,8 @@ pub struct InfoRemuestreo {
     pub formato_pedido: Option<String>,
     pub formato_salida: Option<String>,
     pub frecuencia_pedida: Option<u32>,
+    /// Nivel del crossfeed que lleva la pista (null = ninguno)
+    pub crossfeed: Option<&'static str>,
 }
 
 impl InfoRemuestreo {
@@ -89,6 +91,9 @@ impl InfoRemuestreo {
         if self.downmix {
             v.push("Downmix ITU-R BS.775 a estéreo".into());
         }
+        if let Some(n) = self.crossfeed {
+            v.push(format!("Crossfeed {n}"));
+        }
         if self.limitador == Some(true) {
             v.push("Limitador suave con anticipación".into());
         }
@@ -96,17 +101,11 @@ impl InfoRemuestreo {
     }
 }
 
-/// 0.15.0 #5: precisión interna del remuestreador. libsoxr solo usa doble precisión en Muy alta
-/// (motor «cr64»); en Alta y menos calcula en float de 32 bits («cr32»). Rubato es f64.
+/// Precisión interna del remuestreador. Todos calculan en f64; si libsoxr dijera otra cosa, manda él
 pub fn bits_de_remuestreo(r: &Remuestreador, motor: Option<&str>) -> u32 {
     match r {
-        Remuestreador::Soxr { calidad, .. } => match motor {
-            Some(m) if m.contains("cr64") => 64,
-            Some(m) if m.contains("cr32") => 32,
-            _ if *calidad == CalidadSoxr::MuyAlta => 64,
-            _ => 32,
-        },
-        Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => 64,
+        Remuestreador::Soxr { .. } if motor.is_some_and(|m| m.contains("cr32") || m.contains("vr32")) => 32,
+        Remuestreador::Soxr { .. } | Remuestreador::RubatoFft | Remuestreador::RubatoSinc { .. } => 64,
         Remuestreador::Ninguno => 0,
     }
 }
@@ -399,6 +398,8 @@ pub struct Sesion {
     /// Los segundos de Ajustes en ms (0 = apagado: no se guarda el historial) y la curva
     pub crossfade_ms: AtomicU32,
     pub crossfade_lineal: AtomicBool,
+    /// Crossfeed para audífonos (crossfeed::Nivel; 0 = apagado)
+    pub crossfeed: AtomicU32,
     /// Pista a la que se salta, en cuántos ms y desde qué ms suyo (None = desde el principio)
     salto: Mutex<Option<(u64, u32, Option<u64>)>>,
     /// Pruebas: el hilo de la voz de esta pista truena tras tantas vueltas
@@ -482,7 +483,8 @@ pub fn cadena_formatos(pedido: i32) -> &'static [i32] {
 }
 
 /// Textos de la conversión final a 24 bits y a float (lista de conversiones de la pista)
-pub const CONVERSION_24: &str = "Float64 → Entero 24 (sin dither: error de redondeo ~−149 dBFS)";
+pub const CONVERSION_24_EXACTO: &str = "Float64 → Entero 24 exacto, sin dither (el audio ya es de 24 bits o menos y no se procesa)";
+pub const CONVERSION_24_DITHER: &str = "Float64 → Entero 24 con dither TPDF";
 pub const CONVERSION_FLOTANTE: &str = "Float64 → Float 32 (sin dither: 24 bits de mantisa, el formato del mezclador)";
 
 /// Espera máxima del plan de salida: la detección (binder + un flujo de sondeo) tarda decenas de ms
@@ -546,6 +548,7 @@ impl Sesion {
             eq_pistas_vista: AtomicU64::new(0),
             crossfade_ms: AtomicU32::new(0),
             crossfade_lineal: AtomicBool::new(false),
+            crossfeed: AtomicU32::new(0),
             salto: Mutex::new(None),
             #[cfg(test)]
             voz_que_truena: Mutex::new(None),
@@ -1178,6 +1181,8 @@ impl Sesion {
             format!("Cambia a {}", a.describir()), Some(json!({"velocidad": a.velocidad, "tono": a.tono, "mantener_tono": a.mantener_tono})));
     }
 
+    fn nivel_crossfeed(&self) -> NivelCrossfeed { NivelCrossfeed::desde(self.crossfeed.load(Relaxed)) }
+
     fn ajuste_tempo(&self) -> crate::tempo::Ajuste { self.tempo.lock().map(|a| *a).unwrap_or_default() }
 
     /// La pista pasa por la etapa: su lista de conversiones lo dice y no es bit-perfect
@@ -1192,7 +1197,7 @@ impl Sesion {
             c.retain(|x| !x.starts_with(crate::tempo::CONVERSION));
             let paso_final = c.iter().position(|x| x.starts_with("Float64 → ")).unwrap_or(c.len());
             c.insert(paso_final, format!("{} en f64: {} (y limitador)", crate::tempo::CONVERSION, a.describir()));
-            for x in c.iter_mut().filter(|x| **x == CONVERSION_16_EXACTO) { *x = CONVERSION_16_DITHER.into(); }
+            ya_no_es_exacta(c);
         });
     }
 
@@ -1718,7 +1723,7 @@ impl Vigia {
 
 /// Abre la salida: (petición, consumidor del búfer, estado compartido) → flujo + lo que aceptó.
 /// En Android es AAudio; en las pruebas, una salida simulada.
-pub type AbrirSalida<'a> = dyn FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
+pub type AbrirSalida<'a> = dyn FnMut(Peticion, Lector, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> + 'a;
 
 /// Abre una pista (contenedor + decodificador) sin tocar el búfer ni la salida
 pub fn abrir_fuente(fuente: Fuente) -> Result<Abierto, ErrorMotor> {
@@ -1807,13 +1812,15 @@ pub fn datos_gapless(a: &Abierto) -> serde_json::Value {
 /// La salida abierta y su búfer: sobreviven entre pistas mientras la frecuencia no cambie
 struct SalidaAbierta {
     flujo: Box<dyn FlujoActivo>,
-    /// El búfer lleva la salida final: entero de 32 o de 16 bits, o los bits del float 32
-    productor: ringbuf::HeapProd<i32>,
+    /// En f64: convierte el callback (salida/bufer.rs)
+    productor: Escritor,
     frecuencia: u32,
     /// Formato con que quedó abierta (AAUDIO_FORMAT_*): el del plan o uno de respaldo
     formato: i32,
     /// Ecualizador v1: vive con la salida (misma frecuencia para todas las pistas de la cadena)
     eq: crate::ecualizador::Ecualizador,
+    /// Va después del ecualizador, y también vive con la salida
+    crossfeed: Crossfeed,
     /// Lo último que pasó por el ecualizador, por si hay que volver a mezclarlo (0.23.0)
     historial: cruce::Historial,
     /// Velocidad y tono: None a 1× y tono 0 (la etapa no existe)
@@ -1841,10 +1848,10 @@ struct PistaConfigurada {
     tramo_previo: Option<TramoPrevio>,
     /// Limitador, nivel y paso a 32 bits; puede venir de la pista anterior (gapless)
     nivelador: Option<Nivelador>,
-    /// Salida de 16 bits (plan con bits_16) con dither TPDF
-    dither_16: bool,
-    /// La salida es de 16 bits (con o sin dither): si el ecualizador altera el audio, hace falta
-    salida_16: bool,
+    /// Salida de 16 o de 24 bits con dither
+    dither: bool,
+    /// La salida es de 16 o de 24 bits (con o sin dither): si el ecualizador altera el audio, hace falta
+    salida_corta: bool,
     /// 0.15.0 #4: la salida es float de 32 bits (sin dither)
     salida_flotante: bool,
     /// Formato de salida fijado (AAUDIO_FORMAT_*; 0 = aún no)
@@ -2004,7 +2011,7 @@ fn configurar_pista(s: &Sesion, token: u64, abierto: Abierto, mezclador: Option<
             crate::limitador::TECHO_DBFS).replace('-', "−"));
     }
     remuestreo.formato_pedido = Some(crate::salida::codigos::texto_formato(formato_pedido(s, info.formato_muestra.as_deref())));
-    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither_16: false, salida_16: false, salida_flotante: false, formato: 0, eq_diferido: 0, posicion_salida: 0 };
+    let mut p = PistaConfigurada { token, abierto, info, pcm, conversiones, frecuencia, destino, convertidor, remuestreo, gapless, ganancia, downmix, tramo_previo: None, nivelador: None, vaciado_pendiente: false, dither: false, salida_corta: false, salida_flotante: false, formato: 0, eq_diferido: 0, posicion_salida: 0 };
     fijar_formato(s, &mut p, formato_salida);
     p
 }
@@ -2016,30 +2023,30 @@ fn fijar_formato(_s: &Sesion, p: &mut PistaConfigurada, formato: i32) {
     if p.formato == formato {
         return;
     }
-    let salida_16 = formato == crate::salida::codigos::FORMATO_I16;
-    let salida_flotante = formato == crate::salida::codigos::FORMATO_FLOTANTE;
-    // A 16 bits hace falta dither salvo que el audio ya sea de 16 bits y nada lo cambie
-    // (entonces el paso es exacto y el dither solo agregaría ruido)
+    use crate::salida::codigos::{FORMATO_FLOTANTE, FORMATO_I16, FORMATO_I24};
+    let salida_corta = formato == FORMATO_I16 || formato == FORMATO_I24;
+    // A 16 y a 24 bits hace falta dither, salvo que el audio ya quepa exacto y nada lo cambie (entonces solo agregaría ruido)
     // El ecualizador NO cuenta aquí (0.16.0 #4D): el Nivelador agrega el dither en cuanto el EQ
     // altera el audio (el global o el de la pista) y lo quita si se apaga
-    let exacto_16 = p.info.bits.is_some_and(|b| b <= 16) && p.convertidor.is_none() && p.downmix.is_none() && !p.ganancia.activa();
-    let dither_16 = salida_16 && !exacto_16;
+    let cabe = exacta_en_formato(p.info.formato_muestra.as_deref(), p.info.bits, formato);
+    let dither = salida_corta && !(cabe && p.convertidor.is_none() && p.downmix.is_none() && !p.ganancia.activa());
     // El último paso de la lista es el de la salida: se reemplaza si ya estaba
     if p.formato != 0 {
         p.conversiones.pop();
     }
-    p.conversiones.push(match (salida_16, dither_16, salida_flotante) {
-        (false, _, true) => CONVERSION_FLOTANTE.into(),
-        _ if formato == crate::salida::codigos::FORMATO_I24 => CONVERSION_24.into(),
-        (false, _, false) => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)".into(),
-        (true, true, _) => CONVERSION_16_DITHER.into(),
-        (true, false, _) => CONVERSION_16_EXACTO.into(),
-    });
-    p.remuestreo.salida_exacta = Some(exacta_en_formato(p.info.formato_muestra.as_deref(), p.info.bits, formato));
+    p.conversiones.push(match (formato, dither) {
+        (FORMATO_FLOTANTE, _) => CONVERSION_FLOTANTE,
+        (FORMATO_I24, false) => CONVERSION_24_EXACTO,
+        (FORMATO_I24, true) => CONVERSION_24_DITHER,
+        (FORMATO_I16, false) => CONVERSION_16_EXACTO,
+        (FORMATO_I16, true) => CONVERSION_16_DITHER,
+        _ => "Float64 → Entero 32 (sin dither: error de redondeo ~−186 dBFS)",
+    }.into());
+    p.remuestreo.salida_exacta = Some(cabe);
     p.remuestreo.formato_salida = Some(crate::salida::codigos::texto_formato(formato));
-    p.salida_16 = salida_16;
-    p.salida_flotante = salida_flotante;
-    p.dither_16 = dither_16;
+    p.salida_corta = salida_corta;
+    p.salida_flotante = formato == FORMATO_FLOTANTE;
+    p.dither = dither;
     p.formato = formato;
 }
 
@@ -2153,7 +2160,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
     let mut rechazos: Vec<serde_json::Value> = Vec::new();
     for (i, &fmt) in formatos.iter().enumerate() {
         for (n, &rend) in intentos.iter().enumerate() {
-            let (productor, consumidor) = HeapRb::<i32>::new(muestras_bufer).split();
+            let (productor, consumidor) = bufer::crear(muestras_bufer, destino);
             let peticion = Peticion { frecuencia: destino, canales: 2, rendimiento: rend, formato: fmt, dispositivo };
             match abrir(peticion, consumidor, s.compartido.clone()) {
                 Ok((flujo, info_salida)) => {
@@ -2170,7 +2177,7 @@ fn abrir_salida_para(s: &Sesion, destino: u32, formato: i32, mezclador: Option<u
                     s.compartido.fundido_frames.store(destino / 1000 * FUNDIDO_BUSQUEDA_MS, Relaxed);
                     registrar_salida_abierta(s, destino, mezclador, info_salida);
                     let eq = crate::ecualizador::Ecualizador::nuevo(destino, 2, s.ecualizador.clone());
-                    return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
+                    return Ok(SalidaAbierta { flujo, productor, frecuencia: destino, formato: fmt, eq, crossfeed: Crossfeed::nuevo(destino), historial: cruce::Historial::nuevo(s.final_escrito(), destino), tempo: None, sonaba: false });
                 }
                 Err(e) => {
                     if n + 1 < intentos.len() {
@@ -2310,14 +2317,18 @@ fn a_estereo_con_ganancia(muestras: &[f64], canales: usize, downmix: Option<&cra
     }
 }
 
-/// Después de convertir: limitador suave (con remuestreo), nivel (pico, RMS, saturadas) y
-/// paso a entero de 32 bits, que es lo que lleva el búfer
+/// Audio listo para el búfer, en f64. `dither`: lo lleva si la salida es de 16 o 24 bits (el callback convierte)
+struct Trozo<'a> {
+    datos: &'a [f64],
+    dither: bool,
+}
+
+/// Después de convertir: limitador suave (con remuestreo), nivel (pico, RMS, saturadas) y si hace falta dither
 struct Nivelador {
     limitador: Option<crate::limitador::Limitador>,
     destino: u32,
     token: u64,
     limitado: Vec<f64>,
-    enteros: Vec<i32>,
     saturadas: u64,
     /// Pico de la pista en f64 antes de convertir a 32 bits (solo lectura: no cambia nada)
     pico_pista: f64,
@@ -2327,10 +2338,10 @@ struct Nivelador {
     pico_previo: f64,
     /// Suma de cuadrados, muestras y muestras a la última publicación (RMS de la pista)
     energia: (f64, u64, u64),
-    /// Salida de 16 bits con dither TPDF (plan con bits_16, si el audio se procesa)
-    dither: Option<crate::contratos::DitherTpdf>,
-    /// Salida de 16 bits: si el ecualizador altera el audio se agrega el dither
-    salida_16: bool,
+    /// Lo que se escribe lleva dither (salida de 16 o 24 bits, si el audio se procesa)
+    dither: bool,
+    /// Salida de 16 o 24 bits: si el ecualizador altera el audio se agrega el dither
+    salida_corta: bool,
     /// 0.16.0 #4D: el dither está solo por el ecualizador (la pista sin él sería 16 bits exacto):
     /// sale cuando el EQ se apaga, como su limitador
     dither_por_eq: bool,
@@ -2342,6 +2353,9 @@ struct Nivelador {
     eq_en_conversiones: bool,
     /// Lo que entra es la mezcla de dos pistas (0.23.0): van el limitador y el dither
     mezclando: bool,
+    /// El crossfeed cambia lo que entra (igual: limitador y dither), y el nivel que ya dice la lista de la pista
+    cruzado: Option<NivelCrossfeed>,
+    crossfeed_dicho: Option<NivelCrossfeed>,
     /// La pista pide el limitador o el dither por sí misma: no salen al acabar el EQ o la mezcla
     limitador_fijo: bool,
     dither_fijo: bool,
@@ -2362,22 +2376,23 @@ impl Nivelador {
             destino: p.destino,
             token: p.token,
             limitado: Vec::with_capacity(if con_limitador { 16384 } else { 0 }),
-            enteros: Vec::with_capacity(16384),
             saturadas: 0,
             pico_pista: 0.0,
             limitadas_previas: 0,
             limitadas_reportadas: 0,
             pico_previo: 0.0,
             energia: (0.0, 0, 0),
-            dither: (p.dither_16 || (con_eq && p.salida_16)).then(crate::contratos::DitherTpdf::default),
-            salida_16: p.salida_16,
-            dither_por_eq: !p.dither_16 && con_eq && p.salida_16,
+            dither: p.dither || (con_eq && p.salida_corta),
+            salida_corta: p.salida_corta,
+            dither_por_eq: !p.dither && con_eq && p.salida_corta,
             flotante: p.salida_flotante,
             limitador_por_eq: con_eq && !por_remuestreo,
             eq_en_conversiones: false,
             mezclando: false,
+            cruzado: None,
+            crossfeed_dicho: None,
             limitador_fijo: por_remuestreo,
-            dither_fijo: p.dither_16,
+            dither_fijo: p.dither,
             saltar_salida: 0,
         }
     }
@@ -2385,7 +2400,7 @@ impl Nivelador {
     /// Las etapas que pide `p` por sí misma
     fn fijar_etapas(&mut self, p: &PistaConfigurada) {
         self.limitador_fijo = p.remuestreo.limitador == Some(true) && (p.convertidor.is_some() || sube_sin_pico(&p.ganancia));
-        self.dither_fijo = p.dither_16;
+        self.dither_fijo = p.dither;
     }
 
     /// Sigue en la pista siguiente (gapless con el mismo remuestreador): el limitador conserva
@@ -2400,6 +2415,7 @@ impl Nivelador {
         self.limitadas_reportadas = 0;
         self.pico_previo = 0.0;
         self.energia = (0.0, 0, 0);
+        self.crossfeed_dicho = None;
     }
 
     /// Búsqueda: el limitador trae la anticipación de la posición anterior
@@ -2411,13 +2427,13 @@ impl Nivelador {
     }
 
     /// `datos`: f64 estéreo ya convertido (o sin convertir si no hay remuestreo).
-    /// `ultimo`: fin de la pista (el limitador entrega su anticipación). Devuelve los enteros.
+    /// `ultimo`: fin de la pista (el limitador entrega su anticipación).
     /// `ecualizado`: el ecualizador alteró este trozo (a 16 bits hace falta dither desde ahí)
-    fn procesar(&mut self, s: &Sesion, datos: &[f64], ultimo: bool, ecualizado: bool) -> &[i32] {
+    fn procesar<'a>(&'a mut self, s: &Sesion, datos: &'a [f64], ultimo: bool, ecualizado: bool) -> Trozo<'a> {
         // Una mezcla de dos pistas se trata igual: necesita dither y limitador mientras dure
-        let alterado = ecualizado || self.mezclando;
-        if alterado && self.salida_16 && self.dither.is_none() {
-            self.dither = Some(crate::contratos::DitherTpdf::default());
+        let alterado = ecualizado || self.mezclando || self.cruzado.is_some();
+        if alterado && self.salida_corta && !self.dither {
+            self.dither = true;
             self.dither_por_eq = !self.dither_fijo;
         }
         // La primera vez que el EQ toca esta pista, su lista de conversiones lo dice (y deja de
@@ -2426,6 +2442,12 @@ impl Nivelador {
             self.eq_en_conversiones = true;
             let limitador_eq = self.limitador.is_none() || self.limitador_por_eq;
             s.con_conversiones_de(self.token, |c| marcar_ecualizada(c, limitador_eq));
+        }
+        if self.cruzado != self.crossfeed_dicho {
+            self.crossfeed_dicho = self.cruzado;
+            let nombre = self.cruzado.and_then(NivelCrossfeed::nombre);
+            s.con_remuestreo_de(self.token, |r| r.crossfeed = nombre);
+            if let Some(n) = nombre { s.con_conversiones_de(self.token, |c| marcar_crossfeed(c, n)); }
         }
         // El EQ se encendió a mitad de la pista: el limitador entra ya. En reposo deja pasar las
         // mismas muestras, solo 1.5 ms después: este trozo escribe 1.5 ms menos, pero no se pierde
@@ -2479,16 +2501,13 @@ impl Nivelador {
             None => datos,
         } };
         s.metricas.conversion_salida.fetch_add((datos.len() / 2) as u64, Relaxed);
-        let (sat, pico, cuadrados) = match self.dither.as_mut() {
-            Some(d) => crate::contratos::cuantizar_i16_tpdf_con_nivel(datos, &mut self.enteros, d),
-            None if self.flotante => crate::contratos::cuantizar_f32_con_nivel(datos, &mut self.enteros),
-            None => crate::contratos::cuantizar_i32_con_nivel(datos, &mut self.enteros),
-        };
+        let (sat, pico, cuadrados) = crate::contratos::medir_nivel(datos);
+        let dither = self.dither;
         // 0.16.0 #4D: el EQ se apagó y el dither era solo suyo: sale DESPUÉS de este trozo (que
         // aún lleva lo último que pasó por el EQ dentro de la anticipación del limitador). Desde el
         // siguiente, la pista de 16 bits vuelve a salir exacta, sin ruido agregado.
         if self.dither_por_eq && !alterado && !self.limitador_por_eq && self.limitador.is_none() {
-            self.dither = None;
+            self.dither = false;
             self.dither_por_eq = false;
         }
         s.metricas.registrar_nivel(sat, pico);
@@ -2512,7 +2531,7 @@ impl Nivelador {
                 r.pico_dbfs = crate::diagnostico::metricas::a_dbfs(p);
             });
         }
-        &self.enteros
+        Trozo { datos, dither }
     }
 
     fn cerrar(&self, s: &Sesion) {
@@ -2541,10 +2560,24 @@ fn umbral_vaciado_frames(capacidad_frames: usize, objetivo_frames: usize) -> usi
 }
 
 pub(crate) const CONVERSION_16_EXACTO: &str = "Float64 → Entero 16 exacto, sin dither (el audio ya es de 16 bits y no se procesa)";
-pub(crate) const CONVERSION_16_DITHER: &str = "Float64 → Entero 16 con dither TPDF (salida de 16 bits; piso de ruido ~−98 dBFS)";
+pub(crate) const CONVERSION_16_DITHER: &str = "Float64 → Entero 16 con dither TPDF y noise shaping (el ruido se lleva a donde menos se oye)";
 
 /// La pista pasó por el ecualizador: su lista de conversiones lo agrega antes del paso a entero
 /// y, si decía «16 bits exacto», pasa a decir dither (el nivelador ya lo aplica)
+/// Algo cambió las muestras: el último paso lleva dither (el nivelador ya lo pide)
+fn ya_no_es_exacta(conversiones: &mut [String]) {
+    for c in conversiones.iter_mut() {
+        if c == CONVERSION_16_EXACTO { *c = CONVERSION_16_DITHER.into(); } else if c == CONVERSION_24_EXACTO { *c = CONVERSION_24_DITHER.into(); }
+    }
+}
+
+fn marcar_crossfeed(conversiones: &mut Vec<String>, nivel: &str) {
+    conversiones.retain(|c| !c.starts_with("Crossfeed "));
+    let final_ = conversiones.iter().position(|c| c.starts_with("Float64 → ")).unwrap_or(conversiones.len());
+    conversiones.insert(final_, format!("Crossfeed {nivel} en f64 (lo que es igual en los dos canales no cambia)"));
+    ya_no_es_exacta(conversiones);
+}
+
 fn marcar_ecualizada(conversiones: &mut Vec<String>, con_limitador: bool) {
     if conversiones.iter().any(|c| c.starts_with("Ecualizador v1")) {
         return;
@@ -2557,11 +2590,7 @@ fn marcar_ecualizada(conversiones: &mut Vec<String>, con_limitador: bool) {
     for (k, n) in nuevas.into_iter().enumerate() {
         conversiones.insert(paso_a_entero + k, n);
     }
-    for c in conversiones.iter_mut() {
-        if c == CONVERSION_16_EXACTO {
-            *c = CONVERSION_16_DITHER.into();
-        }
-    }
+    ya_no_es_exacta(conversiones);
 }
 
 /// Búfer bajo según el formato: APE y DSD tienen bloques que tardan en decodificarse
@@ -2574,6 +2603,14 @@ fn bufer_bajo_ms_de(codec: Option<&str>) -> u64 {
 
 /// Ecualizador v1 antes del nivelador: devuelve lo que sigue y si se alteró. Cuando aplica un
 /// perfil nuevo, su resumen queda en la foto.
+/// El crossfeed, en el lugar. Lo que devuelve va a `Nivelador::cruzado`
+fn cruzar_oidos(s: &Sesion, c: &mut Crossfeed, datos: &mut [f64]) -> Option<NivelCrossfeed> {
+    let nivel = s.nivel_crossfeed();
+    let altera = c.procesar(nivel, datos);
+    if altera { s.eq_altero_pista.store(true, Relaxed); }
+    altera.then_some(nivel)
+}
+
 fn ecualizar(s: &Sesion, eq: &mut crate::ecualizador::Ecualizador, datos: &mut [f64]) -> bool {
     // 0.16.0 #4C: la app cambió el EQ de una pista: si es la que se decodifica, se aplica aquí
     let g = s.eq_pistas_gen.load(Relaxed);
@@ -2692,7 +2729,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     // ...y el limitador suave después, en lugar de recortar en seco al pasar a 32 bits
     let mut nivelador = match p.nivelador.take() {
         Some(n) => n,
-        None => Nivelador::nuevo(p, salida.eq.altera()),
+        None => Nivelador::nuevo(p, salida.eq.altera() || salida.crossfeed.altera(s.nivel_crossfeed())),
     };
     // El limitador también puede estar por el ecualizador (sin remuestreo): que la pista lo diga
     if nivelador.limitador.is_some() {
@@ -2716,6 +2753,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
     let productor = &mut salida.productor;
     let flujo = salida.flujo.as_ref();
     let eq = &mut salida.eq;
+    let crossfeed = &mut salida.crossfeed;
     let historial = &mut salida.historial;
     let tempo = &mut salida.tempo;
     let sonaba = &mut salida.sonaba;
@@ -2744,6 +2782,7 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
                     nivelador.rehacer_limitador();
                     // Los filtros del ecualizador también traen la posición anterior
                     eq.reiniciar();
+                    crossfeed.reiniciar(sesion.nivel_crossfeed());
                     // Pedir al callback que tire lo que hay en el búfer y esperar a que lo haga.
                     // En reposo el callback no corre: se arranca la salida (sigue en pausa,
                     // entrega silencio) y la pausa larga vuelve a contar desde ahora.
@@ -2806,8 +2845,9 @@ fn decodificar_pista(s: &Arc<Sesion>, p: &mut PistaConfigurada, salida: &mut Sal
             posicion += dados;
             let ecualizado = ecualizar(&sesion, eq, datos);
             historial.agregar(datos, sesion.crossfade_ms.load(Relaxed) > 0);
-            let enteros = nivelador.procesar(&sesion, datos, false, ecualizado);
-            if !empujar(enteros, productor, &sesion, vigia, flujo, umbral) {
+            nivelador.cruzado = cruzar_oidos(&sesion, crossfeed, datos);
+            let trozo = nivelador.procesar(&sesion, datos, false, ecualizado);
+            if !empujar(trozo, productor, &sesion, vigia, flujo, umbral) {
                 return false;
             }
             if pedido.is_none() && sesion.salto_listo().is_some() {
@@ -2893,7 +2933,7 @@ fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbi
         return None;
     }
     let token = p.token;
-    let mut nivelador = p.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(p, salida.eq.altera()));
+    let mut nivelador = p.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(p, salida.eq.altera() || salida.crossfeed.altera(s.nivel_crossfeed())));
     let mut error = None;
     let mut cola = Vec::new();
     let mut vaciado = false;
@@ -2922,14 +2962,15 @@ fn vaciar_pendiente(s: &Sesion, p: &mut PistaConfigurada, salida: &mut SalidaAbi
         // El limitador guarda su anticipación (1.5 ms): se entrega también
         let ecualizado = !cola.is_empty() && ecualizar(s, &mut salida.eq, &mut cola);
         salida.historial.agregar(&cola, s.crossfade_ms.load(Relaxed) > 0);
-        let enteros = nivelador.procesar(s, &cola, true, ecualizado);
-        let frames = (enteros.len() / 2) as u64;
+        nivelador.cruzado = cruzar_oidos(s, &mut salida.crossfeed, &mut cola);
+        let trozo = nivelador.procesar(s, &cola, true, ecualizado);
+        let frames = (trozo.datos.len() / 2) as u64;
         if vaciado {
             s.con_remuestreo_de(token, |r| { r.vaciado = Some("COMPLETO"); r.frames_vaciado = Some(frames); });
             s.evento(Modulo::Pcm, Nivel::Depuracion, "REMUESTREO_VACIADO", format!("Vaciado final del remuestreador: {frames} frames"), None);
         }
-        if !enteros.is_empty() {
-            empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
+        if !trozo.datos.is_empty() {
+            empujar(trozo, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral);
         }
     }
     nivelador.cerrar(s);
@@ -3330,7 +3371,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
             };
             // Bit-perfect: ni remuestreo ni ecualizador (si el EQ se enciende entre que la pista
             // entra al búfer y se oye, ~1 s, no se refleja aquí)
-            let bit_perfecta = nueva.convertidor.is_none() && salida.tempo.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false)
+            let bit_perfecta = nueva.convertidor.is_none() && salida.tempo.is_none() && !salida.eq.altera() && !salida.crossfeed.altera(s.nivel_crossfeed()) && nueva.remuestreo.salida_exacta != Some(false)
                 && !nueva.remuestreo.rg_altera() && nueva.downmix.is_none();
             s.evento_pista(nueva.token, Modulo::Motor, Nivel::Info, codigo::TRANSICION_INICIADA,
                 "La pista siguiente entra al búfer sin cerrar la salida (gapless)",
@@ -3381,7 +3422,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
                 *c = Some(CortePendiente {
                     desde: t_cierre, frames_al_abrir: s.compartido.posicion_frames.load(Relaxed),
                     token: nueva.token, token_anterior: anterior.0, frecuencia_anterior,
-                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && nueva.remuestreo.salida_exacta != Some(false)
+                    frecuencia_nueva: nueva.destino, sub_inicio, bit_perfecta: nueva.convertidor.is_none() && !salida.eq.altera() && !salida.crossfeed.altera(s.nivel_crossfeed()) && nueva.remuestreo.salida_exacta != Some(false)
                         && !nueva.remuestreo.rg_altera() && nueva.downmix.is_none(),
                 });
             }
@@ -3441,7 +3482,7 @@ pub fn correr_cadena(s: Arc<Sesion>, primera: Fuente, mezclador: &dyn Fn() -> Op
 pub fn correr(s: Arc<Sesion>, archivo: std::fs::File, extension: String, token: u64, ganancia: Option<crate::replaygain::PeticionGanancia>,
     dsd: crate::dsd::OpcionesDsd) {
     let fuente = fuente_de_archivo(&s, archivo, extension, token).con_ganancia(ganancia).con_dsd(dsd);
-    let mut abrir = |p: Peticion, c: HeapCons<i32>, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
+    let mut abrir = |p: Peticion, c: Lector, comp: Arc<Compartido>| crate::salida::abrir(p, c, comp);
     correr_cadena(s, fuente, &crate::salida::mezclador_conocido, &mut abrir);
 }
 
@@ -3467,6 +3508,7 @@ fn preparar_remuestreo(
         margen_db: None,
         margen_pedido_db: None,
         limitador: None,
+        crossfeed: None,
         muestras_limitadas: 0,
         pico_previo_dbfs: None,
         ganancia: None,
@@ -3603,14 +3645,14 @@ fn remuestreo_del_plan(
 
 /// Escribe en el búfer circular esperando si está lleno. false si la sesión se detuvo.
 fn empujar(
-    datos: &[i32],
-    productor: &mut ringbuf::HeapProd<i32>,
+    trozo: Trozo<'_>,
+    productor: &mut Escritor,
     sesion: &Sesion,
     vigia: &mut Vigia,
     flujo: &dyn crate::salida::FlujoActivo,
     umbral_inicio: usize,
 ) -> bool {
-    let mut resto: &[i32] = datos;
+    let mut resto = trozo.datos;
     loop {
         let marca = sesion.marca_aviso();
         // Una búsqueda tiene prioridad sobre la espera de espacio: lo que falta por
@@ -3629,7 +3671,7 @@ fn empujar(
         // Lo que el callback se va a saltar no cuenta: ya hay una versión nueva detrás
         let viejos = sesion.compartido.corte_frames.load(Relaxed) as usize * 2;
         let libre = objetivo.saturating_sub(productor.occupied_len().saturating_sub(viejos)).min(productor.vacant_len()) & !1;
-        let n = productor.push_slice(&resto[..resto.len().min(libre)]);
+        let n = productor.escribir(&resto[..resto.len().min(libre)], trozo.dither);
         resto = &resto[n..];
         sesion.metricas.frames_escritos_bufer.fetch_add((n / 2) as u64, Relaxed);
         let ocupado = productor.occupied_len().saturating_sub(viejos);

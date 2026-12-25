@@ -652,6 +652,7 @@ fun PantallaBiblioteca(
         onAlto = { altoPanel = it },
         singular = if (sonAlbumes) "álbum" else "pista",
         plural = if (sonAlbumes) "álbumes" else "pistas",
+        albumCompleto = sonAlbumes,
         onSeleccionarTodo = {
             seleccion.elegirTodos(
                 when {

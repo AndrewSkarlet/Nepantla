@@ -12,9 +12,6 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ringbuf::traits::Observer;
-use ringbuf::HeapCons;
-
 use crate::contratos::{EstadoPipeline, ErrorMotor, InfoSalida};
 use crate::decodificador::{self, Entrega, LectorContado};
 use crate::diagnostico::eventos::registro;
@@ -23,6 +20,7 @@ use crate::remuestreo::{CalidadSoxr, FaseSoxr, Remuestreador};
 use crate::salida::{llenar, Backend, Compartido, FlujoActivo, Peticion};
 use crate::sesion::{correr_cadena, Fuente, Sesion};
 
+mod crossfeed;
 mod cruce;
 mod tempo;
 mod virtuales;
@@ -78,11 +76,12 @@ fn decodificado_f64(bytes: &[u8], extension: &str) -> Vec<f64> {
     salida
 }
 
+/// La conversión del callback a entero de 32 bits, para comparar
+fn a_enteros(v: &[f64]) -> Vec<i32> { v.iter().map(|x| crate::contratos::a_i32(*x)).collect() }
+
 /// La referencia: lo decodificado convertido a entero de 32 bits como lo hace el motor
 fn decodificado(bytes: &[u8], extension: &str) -> Vec<i32> {
-    let mut v = Vec::new();
-    crate::contratos::cuantizar_i32(&decodificado_f64(bytes, extension), &mut v);
-    v
+    a_enteros(&decodificado_f64(bytes, extension))
 }
 
 /// Lo que produce el remuestreador para una pista completa (con su vaciado), en 32 bits.
@@ -105,9 +104,7 @@ fn remuestreado_con(pcm: &[f64], r: Remuestreador, de: u32, a: u32, margen_db: f
     l.procesar(&out, &mut limitado);
     l.vaciar(&mut cola);
     limitado.extend_from_slice(&cola);
-    let mut v = Vec::new();
-    crate::contratos::cuantizar_i32(&limitado, &mut v);
-    v
+    a_enteros(&limitado)
 }
 
 // ---------- Salida simulada ----------
@@ -164,8 +161,8 @@ impl Drop for FlujoSimulado {
 
 /// Callbacks de 480 frames cada 2 ms (≈ 5 veces el tiempo real a 48 kHz)
 /// `rechazar`: simula que Android rechaza esa petición (p. ej. la ruta directa)
-fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(&Peticion) -> bool) -> impl FnMut(Peticion, HeapCons<i32>, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
-    move |p: Peticion, mut cons: HeapCons<i32>, comp: Arc<Compartido>| {
+fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(&Peticion) -> bool) -> impl FnMut(Peticion, crate::salida::bufer::Lector, Arc<Compartido>) -> Result<(Box<dyn FlujoActivo>, InfoSalida), ErrorMotor> {
+    move |p: Peticion, mut cons: crate::salida::bufer::Lector, comp: Arc<Compartido>| {
         if rechazar(&p) {
             return Err(ErrorMotor::fatal("FLUJO_NO_ABIERTO", format!("simulado: Android rechazó {} Hz", p.frecuencia)));
         }
@@ -177,13 +174,13 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
         let parar = Arc::new(AtomicBool::new(false));
         let pausada = Arc::new(AtomicBool::new(false));
         let (parar_h, reg_h, pausada_h) = (parar.clone(), reg.clone(), pausada.clone());
-        // Como el callback de AAudio: con float (0.15.0 #4) el búfer lleva bits de f32 y se
-        // llena como F32Crudo (el fundido escala floats); lo consumido se guarda en esos bits
+        // Como el callback de AAudio, en el formato pedido. Lo consumido en float se guarda en sus bits
         let flotante = p.formato == crate::salida::codigos::FORMATO_FLOTANTE;
         let hilo = std::thread::spawn(move || {
             let mut d = vec![0i32; 480 * 2];
             let mut f = vec![crate::salida::F32Crudo(0.0); 480 * 2];
-            // A 24 bits (0.24.0), los bytes que recibe AAudio; se guardan en los 24 altos de cada i32
+            // Lo de 16 y 24 bits se guarda en la parte alta de cada i32
+            let mut en_16 = vec![0i16; 480 * 2];
             let en_24 = p.formato == crate::salida::codigos::FORMATO_I24;
             let mut crudo = vec![0u8; 480 * 2 * 3];
             while !parar_h.load(Relaxed) {
@@ -199,6 +196,9 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
                     // SAFETY: caben 960 muestras de 3 bytes
                     unsafe { crate::salida::llenar_crudo(crudo.as_mut_ptr(), d.len(), p.formato, Some((&mut cons, &comp))) };
                     for (x, b) in d.iter_mut().zip(crudo.chunks_exact(3)) { *x = i32::from_le_bytes([0, b[0], b[1], b[2]]); }
+                } else if p.formato == crate::salida::codigos::FORMATO_I16 {
+                    llenar(&mut en_16, &mut cons, &comp);
+                    for (x, y) in d.iter_mut().zip(&en_16) { *x = (*y as i32) << 16; }
                 } else {
                     llenar(&mut d, &mut cons, &comp);
                 }
@@ -206,7 +206,6 @@ fn abrir_simulada(reg: Registro, fallar_reanudar: Arc<AtomicBool>, rechazar: fn(
                 if leidos > 0 {
                     reg_h.lock().unwrap()[indice].consumido.extend_from_slice(&d[..leidos * 2]);
                 }
-                let _ = cons.occupied_len();
                 std::thread::sleep(Duration::from_millis(2));
             }
         });
@@ -1138,9 +1137,7 @@ fn pedir_rg(modo: ModoRg, analisis: Option<Analisis>) -> Option<PeticionGanancia
 /// Lo decodificado con una ganancia en f64 y convertido a 32 bits (sin remuestreo)
 fn con_ganancia(pcm: &[f64], db: f64) -> Vec<i32> {
     let f = 10f64.powf(db / 20.0);
-    let mut v = Vec::new();
-    crate::contratos::cuantizar_i32(&pcm.iter().map(|x| x * f).collect::<Vec<_>>(), &mut v);
-    v
+    a_enteros(&pcm.iter().map(|x| x * f).collect::<Vec<_>>())
 }
 
 fn sonar(bytes: Vec<u8>, ext: &str, ganancia: Option<PeticionGanancia>) -> (Arc<Sesion>, Vec<i32>) {
@@ -1170,8 +1167,9 @@ fn rg_positivo_sin_pico_no_satura_en_16_32_ni_float() {
         } else {
             consumido.iter().fold(0f64, |m, v| m.max((*v as f64).abs() / 2_147_483_648.0))
         };
-        // Bajo la escala completa (en 16 bits el dither suma algún LSB)
-        assert!(pico < techo + 1e-4, "{salida}: pico {pico:.6} ({:.2} dBFS)", 20.0 * pico.log10());
+        // Bajo la escala completa. A 16 bits, el dither con noise shaping mueve cada muestra 8 LSB como mucho: 1.5 · (1 + Σ|c|)
+        let margen = if salida == "entero 16" { 8.0 / 32_768.0 } else { 1e-4 };
+        assert!(pico < techo + margen, "{salida}: pico {pico:.6} ({:.2} dBFS)", 20.0 * pico.log10());
         let foto = s.foto();
         let g = &foto["ganancia"];
         assert!(g["ganancia_db"].as_f64().unwrap() > 10.0, "{salida}: {g}");
@@ -1886,7 +1884,7 @@ fn con_ecualizador(perfil: &str) -> (Arc<Sesion>, Arc<crate::ecualizador::Fuente
     (Sesion::nueva_con_ecualizador(Backend::AAudio, Remuestreador::Ninguno, fuente_eq.clone()), fuente_eq)
 }
 
-const EQ_PLANO: &str = r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0]}}"#;
+const EQ_PLANO: &str = r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[0,0,0,0,0,0,0,0,0,0,0,0]}}"#;
 const EQ_CORTE: &str = r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1000,"q":1,"ganancia_db":-6}]}}"#;
 
 #[test]
@@ -1916,8 +1914,7 @@ fn ecualizador_activo_sigue_sin_cortes_entre_pistas_y_no_es_bit_perfecto() {
     for t in continuo.chunks(4096) {
         ecualizado.extend_from_slice(eq.procesar(t));
     }
-    let mut esperado = Vec::new();
-    crate::contratos::cuantizar_i32(&ecualizado, &mut esperado);
+    let esperado = a_enteros(&ecualizado);
 
     let (s, _) = con_ecualizador(EQ_CORTE);
     s.preparar_siguiente(fuente(2, b, "wav"));
@@ -2138,7 +2135,7 @@ fn cambios_de_perfil_seguidos_con_senal_fuerte_no_saturan() {
     let perfiles = [
         r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"SHELF_BAJO","frecuencia_hz":120,"q":0.7071,"ganancia_db":6}]}}"#,
         r#"{"version":1,"modo":"PARAMETRICO","parametrico":{"bandas":[{"tipo":"PICO","frecuencia_hz":1500,"q":1,"ganancia_db":-9}]}}"#,
-        r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,3,0,0,0,0,0,3,6]}}"#,
+        r#"{"version":1,"modo":"GRAFICO","grafico":{"ganancias_db":[6,6,3,0,0,0,0,0,0,0,3,6]}}"#,
     ];
     fuente_eq.fijar(crate::ecualizador::leer_perfil(perfiles[0]).unwrap());
     let (_reg, h) = arrancar(&s, fuente(1, a, "wav"), Some(48_000));
@@ -2294,10 +2291,12 @@ fn con_el_eq_activo_un_archivo_de_16_bits_lleva_dither() {
     assert!(conv.contains("Ecualizador v1"), "{conv}");
 }
 
-/// Error de una salida de 16 bits frente a la misma cadena en 32 (sin dither), en LSB de 16: (máximo, varianza)
+/// Error de cada redondeo de una salida de 16 bits a 48 kHz frente a la misma cadena en 32 (sin dither), en LSB de 16: (máximo,
+/// varianza). Se deshace el noise shaping; el principio no cuenta, por si el trozo empieza a media pista
 fn error_en_lsb(de_16: &[i32], de_32: &[i32]) -> (f64, f64) {
     assert_eq!(de_16.len(), de_32.len());
-    let e: Vec<f64> = de_16.iter().zip(de_32).map(|(a, b)| (*a as f64 - *b as f64) / 65_536.0).collect();
+    let error: Vec<f64> = de_16.iter().zip(de_32).map(|(a, b)| (*a as f64 - *b as f64) / 65_536.0).collect();
+    let e: Vec<f64> = (0..2).flat_map(|c| crate::salida::ruido::blanquear(error.iter().skip(c).step_by(2).copied(), 48_000).split_off(2_000)).collect();
     let media = e.iter().sum::<f64>() / e.len() as f64;
     (e.iter().fold(0f64, |m, v| m.max(v.abs())), e.iter().map(|v| (v - media).powi(2)).sum::<f64>() / e.len() as f64)
 }
@@ -2332,8 +2331,6 @@ fn con_el_eq_activo_el_dither_se_aplica_una_sola_vez() {
         let (de_32, _) = correr(plan_mezclador());
         una_vez(&de_16, &de_32, que);
         assert_eq!(veces, 1, "{que}: la lista de conversiones lo dice una vez");
-        // El último paso (el callback, a entero de 16) no agrega nada: solo quita los 16 bits bajos, que son 0
-        assert!(de_16.iter().all(|v| (<i16 as crate::salida::MuestraSalida>::desde_i32(*v) as i32) << 16 == *v), "{que}");
     }
     // El EQ se enciende a mitad de una pista de 24 bits, que ya llevaba dither: sigue siendo uno
     let archivo = wav_24(48_000, &(0..480_000).map(|i| 0.4 * (i as f64 * 0.0517).sin()).collect::<Vec<f64>>());
@@ -2948,11 +2945,6 @@ fn plan_24() -> PlanSalida {
     PlanSalida { bits_24: true, ..plan_mezclador() }
 }
 
-/// Un i32 llevado a 24 bits como lo entrega la salida
-fn a_24(v: &[i32]) -> Vec<i32> {
-    v.iter().map(|&x| ((((x as i64 + 0x80) >> 8).min(0x7f_ffff)) << 8) as i32).collect()
-}
-
 /// Los archivos de 24 y de 16 bits llegan a la salida exactos, con la pista siguiente pegada; un float
 /// se redondea y no se dice exacto
 #[test]
@@ -2972,7 +2964,7 @@ fn a_24_bits_los_archivos_de_24_y_16_salen_exactos() {
     assert_eq!(i["bit_perfecta"], true);
     let foto = s.foto();
     assert_eq!((foto["cadena"]["formato_pedido"].as_str(), foto["cadena"]["formato_entregado"].as_str()), (Some("ENTERO_24_EMPACADO"), Some("ENTERO_24_EMPACADO")));
-    assert!(foto["conversiones"].to_string().contains("Entero 24"), "{}", foto["conversiones"]);
+    assert!(foto["conversiones"].to_string().contains("Entero 24 exacto"), "{}", foto["conversiones"]);
     assert_eq!(subdesbordamientos(&s), 0);
 
     use crate::sesion::exacta_en_formato;
@@ -2981,7 +2973,7 @@ fn a_24_bits_los_archivos_de_24_y_16_salen_exactos() {
     assert!(!en_24(Some("ENTERO_32"), Some(32)) && !en_24(Some("FLOTANTE_32"), Some(32)) && !en_24(None, None) && !en_24(None, Some(32)));
 }
 
-/// Remuestreada (y con la siguiente, otra familia), sale lo mismo que a 32 bits redondeado a 24. La mezcla
+/// Remuestreada (y con la siguiente, otra familia), sale lo mismo que a 32 bits con un solo dither TPDF. La mezcla
 /// de un crossfade también
 #[test]
 fn a_24_bits_lo_procesado_sale_redondeado() {
@@ -2999,7 +2991,11 @@ fn a_24_bits_lo_procesado_sale_redondeado() {
     };
     for crossfade in [0, 500] {
         let (en_24, en_32) = (sonar(plan_24(), crossfade), sonar(plan_mezclador(), crossfade));
-        comparar(&en_24, &a_24(&en_32), "24 bits = 32 redondeado");
+        assert_eq!(en_24.len(), en_32.len());
+        // Paso y medio de 24 bits son 384 pasos de 32, y medio más del redondeo de la referencia
+        assert!(en_24.iter().zip(&en_32).all(|(a, b)| a & 0xFF == 0 && a.abs_diff(*b) <= 385), "24 bits = 32 con dither");
+        let varianza = en_24.iter().zip(&en_32).map(|(a, b)| ((*a as f64 - *b as f64) / 256.0).powi(2)).sum::<f64>() / en_24.len() as f64;
+        assert!((0.23..0.26).contains(&varianza), "un solo TPDF: {varianza}");
         assert!(en_32.iter().any(|x| x & 0xFF != 0), "la de 32 llevaba más");
     }
 }
@@ -3139,19 +3135,13 @@ fn si_la_siguiente_no_llega_a_tiempo_hay_un_hueco_y_nada_se_pierde() {
     // no es audio del búfer)
     let esperado = [
         remuestreado(&decodificado_f64(&a, "wav"), SOXR, 44_100, 48_000),
-        decodificado_f64_a_i32(&pcm_lenta(48_000, 96_000)),
+        a_enteros(&pcm_lenta(48_000, 96_000)),
     ].concat();
     let r = reg.lock().unwrap();
     assert_eq!(r.len(), 1, "la misma salida");
     comparar(&r[0].consumido, &esperado, "A + B");
     let t = s.transiciones.lock().unwrap();
     assert_eq!(t[0]["tipo"], "GAPLESS");
-}
-
-fn decodificado_f64_a_i32(v: &[f64]) -> Vec<i32> {
-    let mut o = Vec::new();
-    crate::contratos::cuantizar_i32(v, &mut o);
-    o
 }
 
 /// Tabla para CI (release, PC de GitHub): cuánto tarda en prepararse la pista siguiente (abrir,
@@ -3190,12 +3180,11 @@ fn tabla_preparacion() {
 
 // ---------- La cadena real para la pestaña Audio (0.15.0 #5) ----------
 
-/// La foto ligera dice la precisión real: 64 bits con SoXR Muy alta y Rubato; con SoXR Alta el
-/// remuestreo es de 32 bits (libsoxr cr32). Y el formato pedido y el entregado
+/// La foto ligera dice la precisión real: 64 bits en todos los remuestreadores. Y el formato pedido y el entregado
 #[test]
 fn la_cadena_dice_la_precision_y_el_formato_reales() {
     let a = wav(44_100, 8_820, 5, None);
-    for (r, bits) in [(SOXR, 64), (SOXR_ALTA, 32), (RUBATO_FFT, 64), (RUBATO_SINC, 64)] {
+    for (r, bits) in [(SOXR, 64), (SOXR_ALTA, 64), (RUBATO_FFT, 64), (RUBATO_SINC, 64)] {
         let s = Sesion::nueva(Backend::AAudio, r);
         s.fijar_plan(Some(plan_flotante()));
         let (_reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
@@ -3233,10 +3222,9 @@ fn la_cadena_dice_la_precision_y_el_formato_reales() {
 fn bits_de_cada_remuestreador() {
     use crate::sesion::bits_de_remuestreo as b;
     assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr64)")), 64);
-    assert_eq!(b(&SOXR_ALTA, Some("libsoxr 0.1.3 (cr32)")), 32);
-    // Lo que diga libsoxr manda sobre la calidad pedida
+    // Lo que diga libsoxr manda
     assert_eq!(b(&SOXR, Some("libsoxr 0.1.3 (cr32)")), 32);
-    assert_eq!(b(&SOXR_ALTA, None), 32);
+    assert_eq!(b(&SOXR_ALTA, None), 64);
     assert_eq!(b(&RUBATO_FFT, None), 64);
     assert_eq!(b(&RUBATO_SINC, None), 64);
 }
@@ -3330,7 +3318,7 @@ fn soxr_de_calidad_baja_se_respeta() {
     let (reg, h) = arrancar(&s, fuente(1, a.clone(), "wav"), Some(48_000));
     esperar_fin(&s, h);
     comparar(&reg.lock().unwrap()[0].consumido, &remuestreado(&decodificado_f64(&a, "wav"), media, 44_100, 48_000), "media");
-    assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 32);
+    assert_eq!(s.foto_ligera()["cadena"]["remuestreo"]["bits"], 64);
 }
 
 // ---------- Ecualizador por pista: API (0.16.0 #4B) ----------

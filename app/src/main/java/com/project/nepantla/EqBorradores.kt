@@ -163,13 +163,13 @@ class EdicionEq(private val base: BaseSql, private val perfiles: PerfilesEq, pri
 
 // ---------- Cambios rápidos ----------
 
-// Solo cambian las 10 bandas del gráfico: los filtros del paramétrico siguen ahí
+// Solo cambian las 12 bandas del gráfico: los filtros del paramétrico siguen ahí
 val AJUSTES_RAPIDOS_EQ: List<Pair<String, List<Double>>> = listOf(
     "Plano" to List(BANDAS_GRAFICO_EQ) { 0.0 },
-    "Graves" to listOf(5.5, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-    "Agudos" to listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.5, 3.0, 4.5, 6.0),
-    "Voz" to listOf(-1.5, -1.0, -0.5, 0.0, 1.5, 3.0, 4.0, 2.0, 0.0, -0.5),
-    "Rock" to listOf(4.5, 4.0, 3.0, 0.5, -1.5, -1.0, 1.5, 3.0, 3.5, 4.0)
+    "Graves" to listOf(5.5, 5.0, 4.5, 2.5, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    "Agudos" to listOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.5, 2.0, 3.5, 4.5, 5.5),
+    "Voz" to listOf(-1.5, -1.0, -1.0, -0.5, 0.0, 1.5, 2.5, 3.5, 3.5, 1.5, 0.0, -0.5),
+    "Rock" to listOf(4.5, 4.0, 3.5, 2.5, 0.5, -1.0, -1.0, 0.0, 2.0, 3.0, 3.5, 4.0)
 )
 
 // «Restablecer»: deja plano lo que se está viendo (gráfico o paramétrico) sin tocar lo otro ni quitar filtros. Los que no

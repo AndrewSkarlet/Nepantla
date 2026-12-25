@@ -187,11 +187,11 @@ mod pruebas {
         assert!(v["ecualizador"].is_null());
         assert!(v["bit_perfecta"].is_null());
         assert!(!v["limitaciones"][0].as_str().unwrap().contains("sin ecualizador"));
-        let activo = serde_json::json!({"activo": true, "plano": false, "modo": "GRAFICO", "bandas": 10});
+        let activo = serde_json::json!({"activo": true, "plano": false, "modo": "GRAFICO", "bandas": 12});
         let d = SeccionDsp::de_ecualizador(Some(&activo));
         assert!(d.activo);
         assert_eq!(d.estado, "ACTIVO");
-        assert_eq!(d.modulos, vec!["Ecualizador v1 (gráfico, 10 bandas)".to_string()]);
+        assert_eq!(d.modulos, vec!["Ecualizador v1 (gráfico, 12 bandas)".to_string()]);
         let plano = serde_json::json!({"activo": true, "plano": true});
         assert_eq!(SeccionDsp::de_ecualizador(Some(&plano)).estado, "INACTIVO");
         assert!(v["metricas"]["decodificacion"]["frames_por_segundo"].is_null());

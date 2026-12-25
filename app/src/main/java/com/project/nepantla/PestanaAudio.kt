@@ -1,6 +1,7 @@
 package com.project.nepantla
 
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.role
@@ -96,6 +97,7 @@ fun AjustesAudioPestana() {
         SalidaDelMotor()
     }
     if (!avanzado) { CambioDeCancion(conDetalles = !simple); VolumenParejo(simple) }
+    Crossfeed(salida.nombre)
     if (!simple) CadenaReal(salida)
     AjustesSalidas()
     if (!simple) BotonReiniciar(if (avanzado) "Restaurar todo a automático" else "Restablecer a automático") { AjustesAudio.reiniciarSalida() }
@@ -203,11 +205,11 @@ private fun Remuestreador(avanzado: Boolean) {
         TarjetaFuncion(
             "Calidad",
             when (r.calidad) {
-                MotorNepantla.CalidadSoxr.MUY_ALTA -> "Muy alta: 28 bits, doble precisión (64 bits)"
-                MotorNepantla.CalidadSoxr.ALTA -> "Alta: 20 bits; el remuestreo trabaja a 32 bits"
-                MotorNepantla.CalidadSoxr.MEDIA -> "Media: 16 bits; el remuestreo trabaja a 32 bits"
-                MotorNepantla.CalidadSoxr.BAJA -> "Baja: 16 bits, filtro más corto; 32 bits"
-                MotorNepantla.CalidadSoxr.RAPIDA -> "Rápida: la de menos CPU y menos calidad; 32 bits"
+                MotorNepantla.CalidadSoxr.MUY_ALTA -> "Muy alta: 28 bits. La más exacta"
+                MotorNepantla.CalidadSoxr.ALTA -> "Alta: 20 bits, con menos batería"
+                MotorNepantla.CalidadSoxr.MEDIA -> "Media: 16 bits"
+                MotorNepantla.CalidadSoxr.BAJA -> "Baja: 16 bits, con un filtro más corto"
+                MotorNepantla.CalidadSoxr.RAPIDA -> "Rápida: la que menos trabaja y la de menos calidad"
             }
         ) { GrupoOpciones(todas.map { Opcion(it.nombre) }, todas.indexOf(r.calidad)) { AjustesAudio.elegirRemuestreo(r.copy(calidad = todas[it])) } }
     } else if (esSoxr || esSinc) {
@@ -216,8 +218,8 @@ private fun Remuestreador(avanzado: Boolean) {
             "Calidad",
             when {
                 esSinc -> "Alto: interpolación cuadrática. Muy alto: cúbica (${r.longitudSinc} puntos)"
-                r.calidad == MotorNepantla.CalidadSoxr.ALTA -> "Alto: el remuestreo de SoXR trabaja a 32 bits"
-                else -> "Muy alto: SoXR en doble precisión (64 bits). Usa más batería"
+                r.calidad == MotorNepantla.CalidadSoxr.ALTA -> "Alto: SoXR a 20 bits, con menos batería"
+                else -> "Muy alto: SoXR a 28 bits, lo más exacto. Usa más batería"
             }
         ) {
             GrupoConectado(listOf("Alto", "Muy alto"), calidades.indexOf(r.calidad), { AjustesAudio.elegirRemuestreo(r.copy(calidad = calidades[it])) }, fondoSinElegir = colorSobreTarjeta())
@@ -346,6 +348,38 @@ private fun VolumenParejo(simple: Boolean) {
         }, fondoSinElegir = colorSobreTarjeta())
     } else TarjetaFuncion("Volumen parejo", "ReplayGain. No modifica tus archivos.") {
         GrupoConectado(listOf("Por álbum", "Por canción", "Apagado"), modo.ordinal, { AjustesAudio.cambiarModoRg(ModoRg.entries[it]) }, fondoSinElegir = colorSobreTarjeta())
+    }
+}
+
+// Para audífonos: se elige aquí, y solo se aplica si la salida lo es
+@Composable
+private fun Crossfeed(salida: String?) {
+    val nivel = AjustesAudio.crossfeed
+    // `salida` cambia al conectar otra; `version`, al marcarla
+    val (clave, nombre) = remember(salida, Audifonos.version) { Audifonos.salidaActual() } ?: (null to null)
+    val marca = Audifonos.marca(clave)
+    TarjetaFuncion(
+        "Crossfeed para audífonos",
+        listOfNotNull(nivel.ayuda, textoCrossfeed(nivel, nombre, clave, marca, AjustesAudio.bitPerfectPrueba)).joinToString("\n")
+    ) {
+        GrupoConectado(
+            NivelCrossfeed.entries.map { it.titulo }, nivel.ordinal, { AjustesAudio.cambiarCrossfeed(NivelCrossfeed.entries[it]) }, fondoSinElegir = colorSobreTarjeta()
+        )
+        if (clave != null) SonAudifonos(clave, nombre ?: "Esta salida")
+    }
+}
+
+// También en Perfil › Mis dispositivos
+@Composable
+internal fun SonAudifonos(clave: String, titulo: String) {
+    val si = remember(clave, Audifonos.version) { esAudifonos(clave, Audifonos.marca(clave)) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(titulo, style = MaterialTheme.typography.bodyLarge)
+            Text(if (si) "Son audífonos: el crossfeed se puede aplicar" else "No son audífonos: sin crossfeed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Interruptor(si, { Audifonos.fijar(clave, it) }, Modifier.semantics { contentDescription = "$titulo: son audífonos" })
     }
 }
 

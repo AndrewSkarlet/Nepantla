@@ -5,6 +5,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -179,5 +180,20 @@ class ControlTest {
         assertEquals(p, Ficha.de(JSONObject(p.copy(aqui = "77").aJson().toString())))
         for (malo in listOf("""{"id":"../x","ta":5}""", """{"id":"7"}""", """{"ta":5}""")) assertNull(malo, Ficha.de(f[0].aJson().put("pr", JSONObject(malo))).presta)
         assertNull("una extensión rara se queda fuera", Ficha.de(f[0].aJson().put("pr", JSONObject("""{"id":"7","ta":5,"ex":"a/b"}"""))).presta!!.extension)
+    }
+
+    // Android puede ignorar el cambio sin avisar: entonces se dice, y no se espera para siempre
+    @Test
+    fun el_volumen_se_comprueba() {
+        var v = 5; var dormido = 0L
+        val dormir = { ms: Long -> dormido += ms }
+        assertTrue(volumenObedecido(8, { v }, { v = 8 }, dormir))
+        assertEquals("si cambia enseguida no se espera", 0L, dormido)
+        assertFalse("no hizo caso", volumenObedecido(12, { v }, {}, dormir))
+        assertEquals(300L, dormido)
+        assertTrue("ya estaba ahí", volumenObedecido(8, { v }, { error("no hace falta") }, dormir))
+        assertTrue("se quedó en el límite para audífonos", volumenObedecido(15, { v }, { v = 10 }, dormir))
+        var lecturas = 0
+        assertTrue("tarda un poco en verse", volumenObedecido(3, { if (++lecturas > 3) 3 else 10 }, {}, dormir))
     }
 }

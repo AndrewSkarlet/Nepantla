@@ -134,6 +134,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var wakeLockDesde = 0L
 
     private fun actualizarWakeLock() {
+        // No mira la sesión: entre una canción y otra puede no haber, y la medición no se corta por eso
+        Consumo.suena(playWhenReady && !terminado && !liberado)
         val wl = wakeLock ?: return
         runCatching {
             if (debeRetenerWakeLock(playWhenReady, sesionPropia, arrancando, liberado)) {
@@ -156,7 +158,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     private var saltoDesde = 0L // desde cuándo cuenta la espera
 
     // ----- Configuración del motor (Ajustes) -----
-    private fun configRemuestreo() = AjustesAudio.remuestreo
+    private fun configRemuestreo() = AjustesAudio.remuestreoDelMotor
 
     // Recuperaciones por salida perdida en los últimos segundos (para no entrar en bucle)
     private val recuperaciones = ArrayDeque<Long>()

@@ -1,17 +1,15 @@
 {
  "modo": "GRAFICO",
  "grafico": {
-  "ganancias_db": [
+  "ganancias_db": [0,
+   0,
+   0,
+   0,
+   0, 0, 0,
    0,
    0,
    0,
    0,
-   0,
-   0,
-   0,
-   0,
-   0,
-   0
-  ]
+   0]
  }
 }

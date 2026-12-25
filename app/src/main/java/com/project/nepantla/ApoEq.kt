@@ -148,12 +148,13 @@ object ApoEq {
             activo = activo, modo = ModoEq.PARAMETRICO,
             preampAutomatico = preamp == null, preampDb = preamp ?: 0.0, bandas = bandas
         )
-        // Exportado desde el modo gráfico de Nepantla: vuelve a serlo si son sus 10 bandas
+        // Exportado desde el modo gráfico de Nepantla: vuelve a serlo si son sus 12 bandas, o las 10 de antes
         if (modoGrafico) {
-            val esGrafico = bandas.size == BANDAS_GRAFICO_EQ && bandas.withIndex().all { (i, b) ->
-                b.tipo == TipoFiltroEq.PICO && b.activa && b.frecuenciaHz == CENTROS_GRAFICO_EQ[i] && b.q == Q_GRAFICO_EQ
+            fun son(centros: List<Double>, q: Double) = bandas.size == centros.size && bandas.withIndex().all { (i, b) ->
+                b.tipo == TipoFiltroEq.PICO && b.activa && b.frecuenciaHz == centros[i] && b.q == q
             }
-            if (esGrafico) perfil = perfil.copy(modo = ModoEq.GRAFICO, graficoDb = bandas.map { it.gananciaDb }, bandas = emptyList())
+            if (son(CENTROS_GRAFICO_EQ, Q_GRAFICO_EQ) || son(CENTROS_10_BANDAS_EQ, Q_10_BANDAS_EQ))
+                perfil = perfil.copy(modo = ModoEq.GRAFICO, graficoDb = aDoceBandas(bandas.map { it.gananciaDb }), bandas = emptyList())
         }
         // Lo que se leyó ya pasó los rangos; la validación completa por si acaso (gráfico ±12 dB)
         val finales = validarPerfilEq(perfil)
@@ -247,6 +248,3 @@ object ApoEq {
         }
     }
 }
-
-// Q de las bandas del modo gráfico (una octava), como Core
-val Q_GRAFICO_EQ: Double = Math.sqrt(2.0)

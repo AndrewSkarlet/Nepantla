@@ -6,6 +6,7 @@ Aquí van solo las reglas que no cambian. **Lo que está en marcha se dice en lo
 - Formatos y códecs: [docs/ESTADO-codecs.md](docs/ESTADO-codecs.md)
 - Nepantla Red (biblioteca compartida y control remoto): [docs/ESTADO-red.md](docs/ESTADO-red.md)
 - Candado, ∞, playlists automáticas y hojas `.cue`: [docs/ESTADO-funciones.md](docs/ESTADO-funciones.md)
+- DSP en 64 bits, EQ de 12 bandas, crossfeed y dither: [docs/ESTADO-dsp.md](docs/ESTADO-dsp.md)
 
 ## Con Andrew
 

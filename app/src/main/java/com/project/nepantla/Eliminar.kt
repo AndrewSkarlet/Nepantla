@@ -65,7 +65,10 @@ fun rememberEliminador(onListo: () -> Unit = {}): (List<Cancion>) -> Unit {
         }
     }
 
-    return { todas ->
+    return { pedidas ->
+        // Las de otro teléfono se borran allá: el panel ya no lo ofrece, salvo que vayan mezcladas con las de aquí
+        val todas = pedidas.filterNot { com.project.nepantla.red.esUriRemota(it.uri) }
+        if (todas.size < pedidas.size) Toast.makeText(context, "Las canciones de otro teléfono no se borran desde aquí", Toast.LENGTH_LONG).show()
         // Las de carpetas elegidas (fuera de MediaStore) se leen con permiso de solo lectura
         val canciones = todas.filterNot { UrisCanciones.esPropia(it.id) }
         if (canciones.size < todas.size) {

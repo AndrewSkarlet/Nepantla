@@ -66,6 +66,11 @@ fun remuestreoParaElPlan(c: MotorNepantla.ConfigRemuestreo, avanzado: Boolean = 
     }
 }
 
+// «Ahorro para teléfonos modestos»: SoXR Alta en vez de Muy alta. Lo elegido no cambia, solo lo que se manda al motor
+fun conAhorro(c: MotorNepantla.ConfigRemuestreo, ahorro: Boolean): MotorNepantla.ConfigRemuestreo =
+    if (ahorro && c.tipo == MotorNepantla.TipoRemuestreo.SOXR && c.calidad == MotorNepantla.CalidadSoxr.MUY_ALTA)
+        c.copy(calidad = MotorNepantla.CalidadSoxr.ALTA) else c
+
 // Longitud del filtro de Rubato Sinc (puntos): 256 por defecto; 512 solo en Avanzado
 const val LONGITUD_SINC_PREDETERMINADA = 256
 

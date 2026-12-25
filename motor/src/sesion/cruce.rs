@@ -615,7 +615,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
     let Partida { s, salida, vigia, umbral, mezclador } = m;
     let fs = salida.frecuencia;
     let en_frames = |ms: u64| fs as u64 * ms / 1000;
-    let mut nivelador = vieja.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(&vieja, salida.eq.altera()));
+    let mut nivelador = vieja.nivelador.take().unwrap_or_else(|| Nivelador::nuevo(&vieja, salida.eq.altera() || salida.crossfeed.altera(s.nivel_crossfeed())));
     // Pase lo que pase, al salir las búsquedas vuelven a ser del decodificador de la pista
     struct AlSalir<'a>(&'a Sesion);
     impl Drop for AlSalir<'_> {
@@ -649,7 +649,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             let largo = match automatico {
                 Some(l) => l,
                 None => {
-                    n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), margen(s, fs));
+                    n = rehacer_desde(s, &voces, n, &mut nivelador, &mut salida.crossfeed, vigia, salida.flujo.as_ref(), margen(s, fs));
                     let pedido = en_frames(preparada.salto_ms.min(CRUCE_MAXIMO_MS) as u64);
                     let velocidad = s.ajuste_tempo().velocidad;
                     largo_de_salida(&preparada.abierto, fs).map_or(pedido, |t| pedido.min((t as f64 / velocidad) as u64 / 2)).max(en_frames(100))
@@ -694,7 +694,7 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
             let lista = |b: &mut (Instant, u64, Linea)| b.2.lista(en_frames(LISTO_AL_BUSCAR_MS))
                 || voces.last().and_then(|v| v.quedan(oido)).is_none_or(|q| q < hace_falta + en_frames(BLOQUE_MS));
             if let Some((pedida, ms, linea)) = buscando.take_if(lista) {
-                n = rehacer_desde(s, &voces, n, &mut nivelador, vigia, salida.flujo.as_ref(), margen(s, fs));
+                n = rehacer_desde(s, &voces, n, &mut nivelador, &mut salida.crossfeed, vigia, salida.flujo.as_ref(), margen(s, fs));
                 relevar(s, &mut voces, token, ms, n, fs, linea);
                 buscado = (n, en_frames(ms));
                 s.anclar_busqueda(token, n, buscado.1 as f64);
@@ -774,9 +774,10 @@ pub(super) fn cruzar(m: Partida<'_>, mut vieja: PistaConfigurada, nueva: PistaLi
         }
         mezclar(&voces, n, frames, s.crossfade_lineal.load(Relaxed), &mut mezcla, &mut trozo);
         nivelador.mezclando = n < fin || con_tempo;
+        nivelador.cruzado = cruzar_oidos(s, &mut salida.crossfeed, &mut mezcla);
         n = hasta;
-        let enteros = nivelador.procesar(s, &mezcla, false, ecualizado || voces[ultima].eq.altera());
-        if !empujar(enteros, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral) {
+        let trozo = nivelador.procesar(s, &mezcla, false, ecualizado || voces[ultima].eq.altera());
+        if !empujar(trozo, &mut salida.productor, s, vigia, salida.flujo.as_ref(), umbral) {
             return None;
         }
         if let Some((pedida, ms, desde)) = por_oirse.take() {
@@ -811,7 +812,7 @@ fn margen(s: &Sesion, fs: u32) -> u64 {
 }
 
 /// Se vuelve a mezclar lo que aún no se oye. Devuelve desde qué frame.
-fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, vigia: &mut Vigia, flujo: &dyn FlujoActivo, margen: u64) -> u64 {
+fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, crossfeed: &mut Crossfeed, vigia: &mut Vigia, flujo: &dyn FlujoActivo, margen: u64) -> u64 {
     if s.compartido.corte_frames.load(Relaxed) > 0 {
         // En pausa el callback no llega al corte anterior: se tira el búfer, que no se está oyendo
         tirar_bufer(s, vigia, flujo);
@@ -825,7 +826,8 @@ fn rehacer_desde(s: &Sesion, voces: &[Voz], n: u64, nivelador: &mut Nivelador, v
         s.compartido.corte_frames.store(viejos, std::sync::atomic::Ordering::Release);
     }
     if desde < n {
-        nivelador.volver_a(voces, desde, s.frecuencia_salida.load(Relaxed) * CALENTAR_LIMITADOR_MS / 1000, s.crossfade_lineal.load(Relaxed));
+        crossfeed.reiniciar(s.nivel_crossfeed());
+        nivelador.volver_a(s, crossfeed, voces, desde, s.frecuencia_salida.load(Relaxed) * CALENTAR_LIMITADOR_MS / 1000, s.crossfade_lineal.load(Relaxed));
     }
     desde
 }
@@ -942,22 +944,24 @@ impl Nivelador {
         self.cerrar(s);
         self.continuar_en(p);
         self.eq_en_conversiones = false;
+        self.crossfeed_dicho = None;
         self.mezclando = true;
         self.fijar_etapas(p);
         self.limitador_por_eq = self.limitador.is_some() && !self.limitador_fijo;
-        self.dither_por_eq = self.dither.is_some() && !self.dither_fijo;
+        self.dither_por_eq = self.dither && !self.dither_fijo;
     }
 
     /// Se vuelve a mezclar desde el frame `desde`: el limitador se rehace y oye un poco de lo
-    /// anterior, para que en ese frame lleve la ganancia que ya llevaba (sin costura)
-    fn volver_a(&mut self, voces: &[Voz], desde: u64, calentar: u64, lineal: bool) {
+    /// anterior, para que en ese frame lleve la ganancia que ya llevaba (sin costura). El crossfeed, igual
+    fn volver_a(&mut self, s: &Sesion, crossfeed: &mut Crossfeed, voces: &[Voz], desde: u64, calentar: u64, lineal: bool) {
         self.rehacer_limitador();
         self.saltar_salida = 0;
-        let Some(l) = self.limitador.as_mut() else { return };
         let recordado = voces.iter().map(|v| v.historial.desde()).max().unwrap_or(desde);
         let inicio = desde.saturating_sub(calentar).max(recordado).min(desde);
         let (mut mezcla, mut trozo, mut fuera) = (Vec::new(), Vec::new(), Vec::new());
         mezclar(voces, inicio, (desde - inicio) as usize, lineal, &mut mezcla, &mut trozo);
+        crossfeed.procesar(s.nivel_crossfeed(), &mut mezcla);
+        let Some(l) = self.limitador.as_mut() else { return };
         l.procesar(&mezcla, &mut fuera);
         // Lo que aún tiene dentro es de antes de `desde`: ya sonó
         self.saltar_salida = (mezcla.len() - fuera.len()) / 2;

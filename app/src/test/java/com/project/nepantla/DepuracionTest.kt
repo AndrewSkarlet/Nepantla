@@ -12,7 +12,7 @@ class DepuracionTest {
     private fun foto(sesion: Long = 1, tiempo: Long = 1_000, lectura: Long = 0, dec: Long = 0, rem: Long = 0) = JSONObject(
         """{"sesion":$sesion,"tiempo_sesion_ms":$tiempo,"decodificador":{"nombre":"Symphonia","version":"0.6"},
         "origen":{"codec":"flac","bits":16,"frecuencia":44100,"duracion_frames":9000000},
-        "dsp":{"activo":true,"modulos":["Ecualizador v1 (gráfico, 10 bandas)","ReplayGain −3.20 dB"]},"remuestreo":{"estado":"ACTIVO","motor":"libsoxr","salida_hz":48000},
+        "dsp":{"activo":true,"modulos":["Ecualizador v1 (gráfico, 12 bandas)","ReplayGain −3.20 dB"]},"remuestreo":{"estado":"ACTIVO","motor":"libsoxr","salida_hz":48000},
         "salida":{"backend":"AAUDIO","formato_solicitado":"FLOTANTE_32","formato_aceptado":"ENTERO_16","frecuencia_solicitada":48000,"frecuencia_aceptada":48000},
         "metricas":{"lectura":{"ms":$lectura,"errores":2},"decodificacion":{"ms":$dec,"factor_tiempo_real_ventana":19.4,"frames_decodificados":1234567},
         "bufer":{"ocupado_frames":36000,"ocupacion_porcentaje":75.0,"capacidad_frames":48000,"audio_ms":750},
@@ -36,7 +36,7 @@ class DepuracionTest {
     @Test fun `las etapas y lo pedido`() {
         val t = tuberia(foto()).toMap()
         assertEquals("FLAC · 16 bits · 44.1 kHz", t["Archivo"])
-        assertEquals("Ecualizador v1 (gráfico, 10 bandas) · ReplayGain −3.20 dB", t["Procesado"])
+        assertEquals("Ecualizador v1 (gráfico, 12 bandas) · ReplayGain −3.20 dB", t["Procesado"])
         assertEquals("libsoxr · 48 kHz", t["Remuestreador"])
         assertEquals("AAUDIO · 16 bits · 48 kHz", t["Salida"])
         val p = pedidoYObtenido(foto()).associateBy { it.nombre }

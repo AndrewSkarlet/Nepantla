@@ -66,7 +66,11 @@ class ConexionRed(private val app: Context) : ConexionTelefonos {
     // En el hilo principal
     internal fun alAbrir(pedir: (Array<String>) -> Unit) {
         this.pedir = pedir
-        orden.execute { if (nodo == null && tienePermiso() && almacen.leer().activo) conNodo { } else principal.post { ponerServicio(foto) } }
+        orden.execute { if (nodo == null && tienePermiso() && almacen.leer().activo) conNodo { } else principal.post {
+            ponerServicio(foto)
+            // También si ya estaba: empezado desde el fondo no puede cambiar el volumen (Android 17). Con la app a la vista recupera ese permiso
+            if (this.pedir != null && debeSeguir(foto)) ServicioRed.empezar(app)
+        } }
     }
 
     internal fun alCerrar() { pedir = null }
@@ -248,7 +252,9 @@ internal fun estadoDe(f: FotoRed, antes: EstadoTelefonos): EstadoTelefonos {
     return antes.copy(
         cercanos = f.cercanos.map { Telefono(it.clave, it.nombre) },
         codigoParaCompartir = f.codigos[Permiso.BIBLIOTECA], codigoParaControlar = f.codigos[Permiso.CONTROL],
-        invitados = con { e, c -> Permiso.BIBLIOTECA in f.datos.dejoA(e) && Permiso.BIBLIOTECA in c.quiere },
+        // Quien solo la ve porque controla no sale aquí: se quita dejando de permitir el control
+        invitados = con { e, c -> f.datos.compartir && Permiso.BIBLIOTECA in e.leDejo && Permiso.BIBLIOTECA in f.datos.dejoA(e) && Permiso.BIBLIOTECA in c.quiere },
+        bibliotecaPorControl = uso(Permiso.BIBLIOTECA)?.let { t -> f.datos[t.id]?.quiero?.contains(Permiso.BIBLIOTECA) == false } == true,
         biblioteca = uso(Permiso.BIBLIOTECA), controlando = uso(Permiso.CONTROL),
         encendida = f.datos.encendida, emparejados = f.datos.emparejados.map { Telefono(it.id, it.nombre) }, conectados = f.conectados.keys.toSet(),
         puedoEscuchar = f.datos.emparejados.filter { Permiso.BIBLIOTECA in it.meDeja }.mapTo(HashSet()) { it.id },

@@ -104,6 +104,17 @@ class ModosAudioTest {
     }
 
     @Test
+    fun el_ahorro_solo_baja_soxr_muy_alta() {
+        val calido = REMUESTREO_PREDETERMINADO.copy(fase = MotorNepantla.FaseSoxr.MINIMA)
+        assertEquals("la fase se queda", calido.copy(calidad = MotorNepantla.CalidadSoxr.ALTA), conAhorro(calido, true))
+        assertEquals(calido, conAhorro(calido, false))
+        for (otro in listOf(
+            calido.copy(calidad = MotorNepantla.CalidadSoxr.MEDIA),
+            calido.copy(tipo = MotorNepantla.TipoRemuestreo.RUBATO_SINC), calido.copy(tipo = MotorNepantla.TipoRemuestreo.NINGUNO)
+        )) assertEquals(otro, conAhorro(otro, true))
+    }
+
+    @Test
     fun remuestreo_segun_el_modo() {
         val elegido = REMUESTREO_PREDETERMINADO.copy(
             tipo = MotorNepantla.TipoRemuestreo.RUBATO_SINC, calidad = MotorNepantla.CalidadSoxr.ALTA, longitudSinc = 512

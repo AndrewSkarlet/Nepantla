@@ -77,7 +77,9 @@ class NodoTest {
     @Test
     fun el_control_es_en_un_solo_sentido() {
         val (a, b) = pareja(Permiso.CONTROL)
-        esperar("Cocina manda") { a.permisos(b) == setOf(Permiso.CONTROL) to emptySet<Permiso>() && b.permisos(a) == emptySet<Permiso>() to setOf(Permiso.CONTROL) }
+        // Quien manda ve también la música del que suena; el que suena no ve la suya
+        val mandar = setOf(Permiso.CONTROL, Permiso.BIBLIOTECA)
+        esperar("Cocina manda") { a.permisos(b) == mandar to emptySet<Permiso>() && b.permisos(a) == emptySet<Permiso>() to mandar }
         assertFalse("nadie le pidió compartir", b.foto.datos.compartir)
         // Los pedidos llegan con lo que ese teléfono puede hacer
         a.nodo.alPedir = { id, permisos, que, d -> if (Permiso.CONTROL in permisos) JSONObject().put("de", id).put("que", que).put("x", d.getInt("x") + 1) else throw ErrorRemoto("SIN_PERMISO") }
@@ -171,7 +173,7 @@ class NodoTest {
         esperar("apagado") { a.foto.conectados.isEmpty() && !a.foto.escuchando && !a.descubridor.anunciando && b.foto.conectados.isEmpty() }
         assertTrue(a.foto.codigos.isEmpty())
         a.nodo.encender(true)
-        esperar("Cocina vuelve a mandar", 15_000) { b.permisos(a)?.second == setOf(Permiso.CONTROL) }
+        esperar("Cocina vuelve a mandar", 15_000) { Permiso.CONTROL in b.permisos(a)?.second.orEmpty() }
     }
 
     @Test
@@ -180,9 +182,33 @@ class NodoTest {
         b.nodo.dejar(Permiso.CONTROL)
         esperar("se suelta") { a.foto.conectados.isEmpty() && b.foto.conectados.isEmpty() }
         assertFalse("sin nada que usar, no queda nada encendido", b.foto.escuchando || b.descubridor.buscando)
-        assertFalse(b.nodo.retomar(a.id, Permiso.BIBLIOTECA))
         assertTrue(b.nodo.retomar(a.id, Permiso.CONTROL))
         esperar("otra vez") { b.conectadoA(a) }
+    }
+
+    @Test
+    fun la_musica_que_se_ve_por_el_control_se_va_con_el() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        esperar("la ve sin otro código") { Permiso.BIBLIOTECA in b.permisos(a)?.second.orEmpty() }
+        assertFalse("sin encender «Compartir mi música»", a.foto.datos.compartir)
+        a.nodo.dejarControlar(false)
+        assertTrue("al apagarlo, al instante", a.nodo.leDejo(b.id).isEmpty())
+        a.nodo.dejarControlar(true)
+        assertEquals(setOf(Permiso.CONTROL, Permiso.BIBLIOTECA), a.nodo.leDejo(b.id))
+        // «Solo compartir» sigue mandando
+        assertEquals(setOf(Permiso.CONTROL), b.foto.datos.copy(soloCompartir = true).let { it.quieroDe(it[a.id]!!) })
+    }
+
+    // Antes, ya conectados por el control, el otro no salía en ninguna lista
+    @Test
+    fun primero_el_control_y_despues_la_biblioteca() {
+        val (a, b) = pareja(Permiso.CONTROL)
+        b.nodo.compartir(true)
+        a.nodo.mirar(true)
+        assertTrue(a.foto.cercanos.isEmpty())
+        assertEquals(Resultado.Listo("Cocina"), a.nodo.emparejar(Destino.Cercano(b.id), Permiso.BIBLIOTECA, b.codigo(Permiso.BIBLIOTECA)))
+        val ambos = setOf(Permiso.CONTROL, Permiso.BIBLIOTECA)
+        esperar("los dos ven la del otro, y Cocina sigue mandando") { a.permisos(b) == ambos to setOf(Permiso.BIBLIOTECA) && b.permisos(a) == setOf(Permiso.BIBLIOTECA) to ambos }
     }
 
     @Test

@@ -90,7 +90,7 @@ object ReglaSalida {
         val bits16: Boolean = false,
         // Si no: float de 32 bits sin dither
         val flotante: Boolean = !bits16,
-        // 0.24.0 (modo Avanzado): entero de 24 bits, sin dither
+        // 0.24.0 (modo Avanzado): entero de 24 bits, con dither si el audio se procesa
         val bits24: Boolean = false,
         // 0.15.0 #6 (modo Avanzado): frecuencia fija, seguir la de la pista y bits de la pista
         val frecuenciaFija: Int? = null,
@@ -187,7 +187,8 @@ object DetectorSalida {
             perfil = PerfilesAudio.delDispositivo(context),
             sondeo = leerHardware(sondeo)
         )
-    }
+        // El crossfeed depende de la salida: se decide aquí, antes de abrirla
+    }.also(AjustesAudio::aplicarCrossfeed)
 
     // El plan solo si la detección ya está en caché (no toca Android: seguro en el hilo principal)
     fun planEnCache(): ReglaSalida.Plan? =

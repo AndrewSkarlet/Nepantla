@@ -3,7 +3,7 @@
 //! Para que la conversión de frecuencia la haga el motor con un algoritmo
 //! conocido y medible, en lugar de dejarla al mezclador de Android:
 //! - **SoXr** (libsoxr, C): calidades de 16 a 28 bits, fase lineal/intermedia/mínima,
-//!   filtro empinado. "Muy alta" usa doble precisión (motor cr64).
+//!   filtro empinado. Todas en doble precisión (motor cr64).
 //! - **Rubato FFT** (Rust): síncrono; razón fija, muy rápido, máxima calidad.
 //! - **Rubato Sinc** (Rust): asíncrono; la razón se puede ajustar en vivo
 //!   (base para corregir deriva de relojes o cambiar velocidad en el futuro).
@@ -67,7 +67,7 @@ pub enum Remuestreador {
     RubatoFft,
     /// `calidad` (0.15.0 #4): los mismos niveles que SoXR. Alta = interpolación cuadrática,
     /// Muy alta = cúbica (la de siempre, predeterminada); las demás, lineal. Medido con 256
-    /// puntos, peor caso (15 kHz, 44.1 → 48 kHz): Alta 139.5 dB (SoXR Alta 133 dB), Muy alta
+    /// puntos, peor caso (15 kHz, 44.1 → 48 kHz): Alta 139.5 dB (SoXR Alta 147 dB), Muy alta
     /// 183.6 dB (SoXR Muy alta 189 dB).
     #[serde(rename = "RUBATO_SINC")]
     RubatoSinc { longitud: usize, calidad: CalidadSoxr },
@@ -88,7 +88,7 @@ impl Remuestreador {
                     CalidadSoxr::Baja => "baja (16 bits)",
                     CalidadSoxr::Media => "media (16 bits)",
                     CalidadSoxr::Alta => "alta (20 bits)",
-                    CalidadSoxr::MuyAlta => "muy alta (28 bits, doble precisión)",
+                    CalidadSoxr::MuyAlta => "muy alta (28 bits)",
                 },
                 match fase { FaseSoxr::Lineal => "lineal", FaseSoxr::Intermedia => "intermedia", FaseSoxr::Minima => "mínima" },
                 if *empinado { " · filtro empinado" } else { "" }
@@ -189,6 +189,8 @@ mod soxr {
     const SOXR_INTERMEDIATE_PHASE: c_ulong = 0x10;
     const SOXR_MINIMUM_PHASE: c_ulong = 0x30;
     const SOXR_STEEP_FILTER: c_ulong = 0x40;
+    /// Bandera aparte de la receta: sin ella, de Alta para abajo libsoxr calcula en 32 bits
+    const SOXR_DOUBLE_PRECISION: c_ulong = 16;
 
     fn texto(e: ErrorT) -> Option<String> {
         if e.is_null() { None } else { Some(unsafe { CStr::from_ptr(e) }.to_string_lossy().into_owned()) }
@@ -215,15 +217,17 @@ mod soxr {
                 CalidadSoxr::Alta => 4,
                 CalidadSoxr::MuyAlta => 6,
             };
-            let mut banderas = match fase {
+            // La fase y el filtro van en la receta. Hasta la 0.31.0 iban en las banderas, donde esos números
+            // son otra cosa: la fase mínima encendía el motor de velocidad variable (vr32) y seguía lineal
+            let mut receta = receta | match fase {
                 FaseSoxr::Lineal => SOXR_LINEAR_PHASE,
                 FaseSoxr::Intermedia => SOXR_INTERMEDIATE_PHASE,
                 FaseSoxr::Minima => SOXR_MINIMUM_PHASE,
             };
-            if empinado { banderas |= SOXR_STEEP_FILTER; }
+            if empinado { receta |= SOXR_STEEP_FILTER; }
             let mut error: ErrorT = null();
             let s = unsafe {
-                let q = soxr_quality_spec(receta, banderas);
+                let q = soxr_quality_spec(receta, SOXR_DOUBLE_PRECISION);
                 let io = soxr_io_spec(FLOAT64_I, FLOAT64_I);
                 let rt = soxr_runtime_spec(1);
                 soxr_create(entrada as f64, salida as f64, CANALES as c_uint, &mut error, &io, &q, &rt)
@@ -538,27 +542,61 @@ mod pruebas {
         10.0 * (sig / err).log10()
     }
 
-    /// 0.15.0 #4: Rubato Sinc usa los mismos niveles que SoXR y no queda por debajo de él:
-    /// Alta (cuadrático) ≥ SoXR Alta y Muy alta (cúbico) muy por encima de Alta, con 256 puntos
+    /// 0.15.0 #4: Rubato Sinc usa los mismos niveles que SoXR: Alta (cuadrático) pasa de los 20 bits (122 dB)
+    /// de SoXR Alta, y Muy alta (cúbico) queda muy por encima de Alta, con 256 puntos
     #[test]
     fn niveles_de_sinc_a_la_altura_de_soxr() {
         let soxr_alta = Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false };
         let sinc = |calidad| Remuestreador::RubatoSinc { longitud: LONGITUD_SINC_PREDETERMINADA, calidad };
         let (s_alta, r_alta, r_muy) = (snr_seno(soxr_alta, 15_000.0, 44_100, 48_000),
             snr_seno(sinc(CalidadSoxr::Alta), 15_000.0, 44_100, 48_000), snr_seno(sinc(CalidadSoxr::MuyAlta), 15_000.0, 44_100, 48_000));
-        assert!(r_alta >= s_alta, "Sinc Alta {r_alta:.1} dB < SoXR Alta {s_alta:.1} dB");
+        assert!(r_alta > 135.0, "Sinc Alta {r_alta:.1} dB");
+        // En 32 bits daba 133
+        assert!(s_alta > 145.0, "SoXR Alta {s_alta:.1} dB");
         assert!(r_muy > r_alta + 30.0, "Sinc Muy alta {r_muy:.1} dB, Alta {r_alta:.1} dB");
         assert_eq!(interpolacion_sinc(CalidadSoxr::Alta), SincInterpolacion::Cuadratica);
         assert_eq!(interpolacion_sinc(CalidadSoxr::MuyAlta), SincInterpolacion::Cubica);
         assert!(sinc(CalidadSoxr::Alta).descripcion().contains("cuadrático"));
     }
 
+    /// Todas las calidades, fases y filtros calculan en 64 bits
     #[test]
-    fn muy_alta_usa_doble_precision() {
-        let c = crear(Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase: FaseSoxr::Lineal, empinado: false }, 44_100, 48_000).unwrap().unwrap();
-        assert!(c.motor().contains("cr64"), "motor: {}", c.motor());
-        let c = crear(Remuestreador::Soxr { calidad: CalidadSoxr::Alta, fase: FaseSoxr::Lineal, empinado: false }, 44_100, 48_000).unwrap().unwrap();
-        assert!(c.motor().contains("cr32"), "motor: {}", c.motor());
+    fn soxr_siempre_en_doble_precision() {
+        for calidad in [CalidadSoxr::Rapida, CalidadSoxr::Baja, CalidadSoxr::Media, CalidadSoxr::Alta, CalidadSoxr::MuyAlta] {
+            for fase in [FaseSoxr::Lineal, FaseSoxr::Intermedia, FaseSoxr::Minima] {
+                for empinado in [false, true] {
+                    let c = crear(Remuestreador::Soxr { calidad, fase, empinado }, 44_100, 48_000).unwrap().unwrap();
+                    assert!(c.motor().contains("cr64"), "{calidad:?} {fase:?} {empinado}: {}", c.motor());
+                }
+            }
+        }
+    }
+
+    /// Energía de la respuesta a un impulso antes y después de su pico
+    fn antes_y_despues(fase: FaseSoxr, empinado: bool) -> (f64, f64) {
+        let mut c = crear(Remuestreador::Soxr { calidad: CalidadSoxr::MuyAlta, fase, empinado }, 44_100, 48_000).unwrap().unwrap();
+        let mut x = vec![0.0; 8_820 * 2];
+        (x[8_820], x[8_821]) = (1.0, 1.0);
+        let mut y = Vec::new();
+        c.procesar(&x, &mut y).unwrap();
+        c.vaciar(&mut y).unwrap();
+        let y: Vec<f64> = y.chunks(2).map(|f| f[0]).collect();
+        let pico = (0..y.len()).max_by(|a, b| y[*a].abs().total_cmp(&y[*b].abs())).unwrap();
+        let e = |v: &[f64]| v.iter().map(|x| x * x).sum::<f64>();
+        (e(&y[..pico]), e(&y[pico + 1..]))
+    }
+
+    /// La fase y el filtro que se eligen son los que suenan
+    #[test]
+    fn la_fase_y_el_filtro_de_soxr_se_aplican() {
+        let (a, d) = antes_y_despues(FaseSoxr::Lineal, false);
+        assert!((a / d - 1.0).abs() < 0.01, "lineal: igual a los dos lados ({a}, {d})");
+        let (ai, di) = antes_y_despues(FaseSoxr::Intermedia, false);
+        assert!(di > ai * 1.5, "intermedia: más después ({ai}, {di})");
+        let (am, dm) = antes_y_despues(FaseSoxr::Minima, false);
+        assert!(dm > am * 8.0, "mínima: casi todo después ({am}, {dm})");
+        let (ae, _) = antes_y_despues(FaseSoxr::Lineal, true);
+        assert!((ae / a - 1.0).abs() > 0.05, "el empinado es otro filtro ({ae}, {a})");
     }
 
     #[test]

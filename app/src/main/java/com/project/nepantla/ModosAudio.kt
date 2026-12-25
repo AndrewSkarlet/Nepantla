@@ -40,7 +40,7 @@ fun esCalido(c: MotorNepantla.ConfigRemuestreo): Boolean =
 data class CadenaCore(
     val procesoBits: Int,
     val remuestreoEstado: String?,
-    // 64 o 32 (SoXR por debajo de Muy alta); null si no remuestrea
+    // 64 en todos desde la 0.32.0 (32 si libsoxr dijera otra cosa); null si no remuestrea
     val remuestreoBits: Int?,
     val remuestreadorTipo: String?,
     val remuestreadorCalidad: String?,
@@ -119,7 +119,7 @@ fun textoRemuestreador(c: CadenaCore, modo: ModoAudio): String? {
 
 // «Procesado interno a 64 bits · Ajustado al dispositivo · Entregando: 32 float, 48 kHz ·
 // Remuestrado por SoXR automático Muy alto». Cada parte sale de la cadena real; si el motor no
-// dice algo, esa parte no aparece. Con SoXR Alta el remuestreo es de 32 bits y se dice.
+// dice algo, esa parte no aparece. Si el remuestreo fuera de 32 bits, se dice.
 fun textoResumenCadena(modo: ModoAudio, c: CadenaCore?): String? {
     if (c == null) return null
     val partes = mutableListOf<String>()
@@ -189,8 +189,8 @@ fun panelSalida(c: CadenaCore?, mezcladorHz: Int?, mezclador16: Boolean, disposi
 enum class BitsSalida(val titulo: String, val disponible: Boolean = true, val detalle: String) {
     AUTOMATICO("Automático", detalle = "El de la salida: 16 bits con dither si trabaja a 16; si no, float"),
     PISTA("Seguir pista", detalle = "16 bits para archivos de 16; 32 bits para 24 y 32; float para float, DSD y MP3/AAC/Opus. Si cambia entre canciones, la salida se reabre (sin gapless)"),
-    B16("16 bits", detalle = "Entero de 16 bits con dither TPDF (exacto, sin dither, para archivos de 16 bits sin procesar)"),
-    B24("24 bits", detalle = "Entero de 24 bits, sin dither (exacto para archivos de 16 y 24 bits sin procesar). Desde Android 12; antes, Core entrega 32 float"),
+    B16("16 bits", detalle = "Entero de 16 bits con dither y noise shaping (exacto, sin nada de eso, para archivos de 16 bits sin procesar)"),
+    B24("24 bits", detalle = "Entero de 24 bits con dither (exacto, sin dither, para archivos de 16 y 24 bits sin procesar). Desde Android 12; antes, Core entrega 32 float"),
     B32("32 bits", detalle = "Entero de 32 bits"),
     F32("32 float", detalle = "Float de 32 bits, sin dither");
 

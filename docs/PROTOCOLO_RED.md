@@ -111,6 +111,9 @@ Avisos:
 - `latido`: tras 4 s sin mandar nada. Con 12 s de silencio, el otro ya no está.
 - `olvidar`: quien lo recibe también olvida a quien lo manda.
 
+**`control` incluye `biblioteca`**, en un solo sentido (0.32.0): el control ve y usa la música del anfitrión aunque este no la comparta, y el anfitrión no ve la
+del control. No se guarda: cada lado lo calcula, y termina con el control. Un teléfono con una versión anterior no lo ofrece.
+
 Un permiso se comprueba en cada pedido, con lo que hay en ese momento: apagar un interruptor vale al instante.
 
 **Volver a conectar.** Llama quien usa algo del otro, a donde lo ve mDNS y a las últimas direcciones conocidas. Si no contesta,
@@ -140,6 +143,7 @@ duración. Entre varias, la del mismo álbum y, después, la de duración más p
 
 - `hasta` no se incluye. `v` es la versión de la fila que vio el control: si ya es otra, `CAMBIO`, y no se hace nada.
 - `modo`: `hasta_el_final`, `una_y_parar`, `repetir_lista`, `continua`, `repetir_cancion`, `bucle`.
+- `VOLUMEN`: el anfitrión pidió el cambio a Android y el volumen siguió igual.
 - `NO_ESTA`: la canción que se pidió tocar no está en el anfitrión. Lo que sonaba sigue igual.
 
 **Avisos del anfitrión**

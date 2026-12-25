@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.media3.common.DeviceInfo
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
         MemoriaAdaptativo.iniciar(this) // preamp adaptativo del EQ recordado por canción
         PrivacidadDispositivos.iniciar(this) // nombres Bluetooth que se quitan al exportar
         Depuracion.iniciar(this)
+        Consumo.iniciar(this) // medidor de consumo de Nepantla Depuración
         Telefonos.iniciar(this)
         // La barra de notificaciones (y la de navegación) quedan transparentes:
         // el fondo de la app se ve detrás de ellas.
@@ -251,6 +253,10 @@ class MainActivity : ComponentActivity() {
         estado.duracionMs = if (duracion > 0L) duracion else 0L
         estado.progreso = progresoDe(player)
         estado.posicionMs = player.currentPosition
+        // Mientras se controla otro teléfono, la sesión es de reproducción remota y su volumen es el de allá
+        val remoto = player.deviceInfo.takeIf { it.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE }
+            ?.let { VolumenRemoto(player.deviceVolume, it.maxVolume, ReproductorEnUso::fijarVolumenRemoto) }
+        if (remoto != estado.volumenRemoto) estado.volumenRemoto = remoto
     }
 
     // El mismo MediaItem que arma el servicio al restaurar la cola (Musica.kt)

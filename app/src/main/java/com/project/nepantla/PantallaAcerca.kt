@@ -84,6 +84,12 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.3.0" to listOf(
+        "Conectar teléfonos: con un QR, con su dirección o sin código si ya se conocen.",
+        "Enviar canciones y álbumes al otro teléfono, guardarlos aquí y ver cómo van.",
+        "Al controlar otro teléfono ves también su música, para ponerla ahí.",
+        "El volumen del reproductor mueve el del teléfono que controlas."
+    ),
     "Interfaz 1.2.0" to listOf(
         "Ajustes nuevos, en Simple o Avanzado, con el ajolote.",
         "Tema de día, de noche y negro AMOLED, y de dónde sale el color.",
@@ -91,6 +97,14 @@ val NOVEDADES = listOf(
         "Seis modos de repetición, discos y lados de vinilo, y etiquetas de Single y EP.",
         "Listas en .m3u8.",
         "Ecualizador nuevo, gráfico y paramétrico: para todo, una canción, un álbum o una lista."
+    ),
+    "Motor 0.32.0" to listOf(
+        "Todo el sonido se procesa en 64 bits, y se convierte una sola vez al entregarlo.",
+        "La fase y el filtro empinado de SoXR ahora sí se aplican: el estilo Cálido suena como debía.",
+        "A 16 bits, el ruido del dither se lleva a donde menos se oye (noise shaping). A 24 bits también hay dither.",
+        "Crossfeed para audífonos, en Audio y salida. Apagado de fábrica.",
+        "Ecualizador gráfico de 12 bandas. Los perfiles de 10 se convierten solos.",
+        "Ahorro para teléfonos modestos, en Motor y mezcla."
     ),
     "Motor 0.31.0" to listOf(
         "Formatos nuevos: AC-3, E-AC-3, DTS y DTS-HD, HE-AAC, Musepack, Speex, AMR, WavPack con DSD e ISO de SACD sin comprimir.",

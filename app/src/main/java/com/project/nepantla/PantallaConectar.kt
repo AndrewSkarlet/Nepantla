@@ -3,6 +3,7 @@ package com.project.nepantla
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -36,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -44,6 +48,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
@@ -56,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import com.project.nepantla.red.CuadrosQr
+import com.project.nepantla.red.EstadoEnvio
 
 // ---------- Conectar teléfonos: la pantalla (Interfaz 1.2.0 #12) ----------
 //
@@ -99,25 +107,66 @@ internal fun AjustesConectar() {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center
             )
         }
+        if (estado.disponible) Tarjeta {
+            FilaConInterruptor(
+                "Conexión con otros teléfonos",
+                if (estado.encendida) "Encendida. Al apagarla, cada teléfono recuerda lo que hacía" else "Apagada: no se comparte ni se controla nada",
+                estado.encendida, conexion::encender
+            )
+            Aviso(if (estado.emparejando) "Conectando con el otro teléfono…" else textoEspera(estado.esperaSegundos))
+        }
         if (pestana == 0) BibliotecaCompartidaConTelefonos(conexion, estado) else ControlRemoto(conexion, estado)
+        if (estado.disponible) {
+            Envios(conexion, estado)
+            MisTelefonos(conexion, estado)
+        }
     }
+}
+
+// Tras varios códigos malos, este teléfono no acepta otro durante un rato; null = ya se puede
+fun textoEspera(segundos: Int): String? = when {
+    segundos <= 0 -> null
+    segundos < 60 -> "Hubo varios códigos malos. Se podrá probar otro en $segundos s."
+    else -> "Hubo varios códigos malos. Se podrá probar otro en ${(segundos + 59) / 60} min."
 }
 
 @Composable
 private fun BibliotecaCompartidaConTelefonos(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
     Tarjeta {
         InterruptorConCodigo(
-            "Compartir mi música", "Otro teléfono podrá escuchar tu biblioteca.", estado.disponible, estado.codigoParaCompartir, conexion::compartir
+            "Compartir mi música", "Otro teléfono podrá escuchar tu biblioteca.", estado, estado.codigoParaCompartir, estado.qrParaCompartir, conexion::compartir
         )
         estado.invitados.forEach { invitado ->
             FilaTelefono(invitado.nombre, "Escuchando tu música ahora", "Quitar") { conexion.quitarInvitado(invitado) }
         }
+        if (estado.disponible) FilaConInterruptor(
+            "Solo compartir", "El otro ve tu música y tú no ves la suya.", estado.soloCompartir, conexion::fijarSoloCompartir
+        )
     }
     Tarjeta {
         Titulo("Escuchar de otro teléfono")
         val de = estado.biblioteca
-        if (de == null) ParaConectar(estado, "Escuchar de otro teléfono", conexion::escucharDe)
+        if (de == null) ParaConectar(estado, estado.puedoEscuchar, "Escuchar de otro teléfono", conexion::volverAEscuchar, conexion::escucharDe, conexion::escucharEn)
+        else if (estado.bibliotecaPorControl) Text(
+            "La música de ${de.nombre} aparece en Biblioteca mientras lo controlas.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         else FilaTelefono(de.nombre, "Conectado. Su música aparece en Biblioteca.", "Desconectar") { conexion.dejarDeEscuchar() }
+        estado.copiando?.let { avance ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (PreferenciasVisuales.ajolote) Dibujo(AJOLOTE_TRABAJA, Modifier.width(72.dp))
+                ConAvance("Copiando su biblioteca", "${(avance * 100).toInt()}\u00A0%. Solo tarda la primera vez", avance, Modifier.weight(1f))
+            }
+        }
+    }
+    if (estado.disponible) {
+        Tarjeta {
+            FilaConInterruptor(
+                "Preferir siempre la mejor disponible", "Si una canción está en los dos, suena la de más calidad. Apagado, suena la de este teléfono.",
+                estado.preferirMejor, conexion::fijarPreferirMejor
+            )
+        }
+        EspacioDeCanciones(conexion, estado)
     }
     if (!estado.disponible) Tarjeta {
         Titulo("Así se verá en Biblioteca")
@@ -125,8 +174,20 @@ private fun BibliotecaCompartidaConTelefonos(conexion: ConexionTelefonos, estado
             "Su música se mezclará con la tuya, con esta etiqueta. En los filtros podrás ver solo la de este teléfono o solo la compartida.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        TextoOrigen("tu otro teléfono")
+        TextoOrigen(textoOrigen("tu otro teléfono"))
     }
+}
+
+// Las canciones que ya se escucharon por la red se guardan un tiempo, para no pedirlas otra vez
+@Composable
+private fun EspacioDeCanciones(conexion: ConexionTelefonos, estado: EstadoTelefonos) = Tarjeta {
+    Titulo("Canciones guardadas para escuchar")
+    Text(
+        "Ocupan ${textoEspacio(estado.cacheUsada)}. Hasta cuánto guardar:",
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    GrupoOpciones(TOPES_CACHE.map { Opcion(textoTope(it)) }, TOPES_CACHE.indexOf(estado.cacheMaxima)) { conexion.fijarCache(TOPES_CACHE[it]) }
+    BotonTonal("Vaciar", habilitado = estado.cacheUsada > 0) { conexion.vaciarCache() }
 }
 
 @Composable
@@ -134,37 +195,101 @@ private fun ControlRemoto(conexion: ConexionTelefonos, estado: EstadoTelefonos) 
     val context = LocalContext.current
     Tarjeta {
         InterruptorConCodigo(
-            "Dejar que me controlen", "Este teléfono toca y otro lo maneja.", estado.disponible, estado.codigoParaControlar, conexion::permitirControl
+            "Dejar que me controlen", "Este teléfono toca, y el otro lo maneja y ve tu música.", estado, estado.codigoParaControlar, estado.qrParaControlar, conexion::permitirControl
         )
     }
     Tarjeta {
         Titulo("Usar este como control")
-        if (estado.controlando == null) ParaConectar(estado, "Controlar otro teléfono", conexion::controlar)
-        else BotonAncho("Enviar a este teléfono") { conexion.enviarAqui() }
+        val otro = estado.controlando
+        if (otro == null) ParaConectar(estado, estado.puedoControlar, "Controlar otro teléfono", conexion::volverAControlar, conexion::controlar, conexion::controlarEn)
+        else {
+            Text("Volumen de ${otro.nombre}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            LocalEstadoReproductor.current?.volumenRemoto?.let { v -> VolumenDelOtro(v) }
+            BotonAncho("Enviar a este teléfono") { conexion.enviarAqui() }
+            Text(
+                "Lo que suena en el otro teléfono seguirá en este.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            BotonAncho("Dejar de controlar") { conexion.dejarDeControlar() }
+        }
     }
     if (!estado.disponible) Tarjeta {
         Titulo("Así se verá")
         AvisoControlando("otro teléfono") { avisarProximamente(context) }
-        // Los controles del otro teléfono: sin canción, porque no hay ninguna
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Anterior", "Tocar", "Siguiente").forEach { texto ->
-                val forma = Modifier.weight(1f).height(48.dp)
-                val relleno = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)
-                if (texto == "Tocar") Button({ avisarProximamente(context) }, forma, contentPadding = relleno) { Text(texto, maxLines = 1) }
-                else FilledTonalButton({ avisarProximamente(context) }, forma, contentPadding = relleno) { Text(texto, maxLines = 1) }
+    }
+}
+
+// Lo que se envía y lo que llega, lo último primero
+@Composable
+private fun Envios(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
+    if (estado.envios.isEmpty()) return
+    Tarjeta {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Titulo("Envíos") }
+            if (estado.envios.any { it.estado.terminado }) TextButton(conexion::limpiarEnvios) { Text("Limpiar", fontWeight = FontWeight.Bold) }
+        }
+        if (PreferenciasVisuales.ajolote && estado.envios.any { it.estado == EstadoEnvio.PASANDO }) Dibujo(AJOLOTE_TRABAJA, Modifier.width(96.dp).align(Alignment.CenterHorizontally))
+        estado.envios.forEach { e ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                IconoEnContenedor(if (e.recibo) R.drawable.ic_file_download else R.drawable.ic_file_upload)
+                Spacer(Modifier.width(12.dp))
+                ConAvance(e.titulo, textoEnvio(e), e.avance.takeUnless { e.estado.terminado }, Modifier.weight(1f))
+                if (!e.estado.terminado) TextButton({ conexion.cancelarEnvio(e) }) { Text("Cancelar", fontWeight = FontWeight.Bold) }
             }
         }
-        Text("Volumen", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(value = 0f, onValueChange = {}, onValueChangeFinished = { avisarProximamente(context) })
-        BotonAncho("Enviar a este teléfono") { avisarProximamente(context) }
-        Text(
-            "Lo que suena en el otro teléfono seguirá en este.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+    }
+}
+
+// Los emparejados: quién está ahora, y olvidarlos
+@Composable
+private fun MisTelefonos(conexion: ConexionTelefonos, estado: EstadoTelefonos) {
+    if (estado.emparejados.isEmpty()) return
+    var olvidando by remember { mutableStateOf<Telefono?>(null) }
+    Tarjeta {
+        Titulo("Mis teléfonos")
+        estado.emparejados.forEach { t ->
+            FilaTelefono(t.nombre, if (t.id in estado.conectados) "Conectado" else "No está ahora", "Olvidar") { olvidando = t }
+        }
+    }
+    olvidando?.let { t ->
+        DialogoPregunta(
+            "¿Olvidar ${t.nombre}?", "Dejan de compartir y de controlarse. Para volver a conectarlos hará falta el código.",
+            "Olvidar", "Cancelar", peligro = true, onRechazar = { olvidando = null }
+        ) { olvidando = null; conexion.olvidar(t) }
     }
 }
 
 // ----- Piezas -----
+
+// El volumen del teléfono que se controla, con el deslizador de Ajustes. Al soltarlo se queda donde se dejó hasta que el otro lo
+// confirma; si en 3 s no lo hace, vuelve a lo que diga
+@Composable
+internal fun VolumenDelOtro(v: VolumenRemoto) {
+    val actual by rememberUpdatedState(v)
+    var elegido by remember { mutableStateOf<Float?>(null) }
+    var suelto by remember { mutableStateOf(true) }
+    val nivel = elegido?.let { Math.round(it) }
+    LaunchedEffect(nivel, suelto, v.actual) {
+        if (nivel == null || !suelto) return@LaunchedEffect
+        if (v.actual != nivel) kotlinx.coroutines.delay(3_000)
+        elegido = null
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+        Slider(
+            value = elegido ?: v.actual.toFloat(), valueRange = 0f..v.maximo.coerceAtLeast(1).toFloat(),
+            onValueChange = {
+                val antes = Math.round(elegido ?: actual.actual.toFloat())
+                suelto = false
+                elegido = it
+                // Una orden por paso, no por cada movimiento del dedo
+                if (Math.round(it) != antes) actual.fijar(Math.round(it))
+            },
+            onValueChangeFinished = { suelto = true },
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Volumen del otro teléfono" }
+        )
+        ValorEnPastilla("${nivel ?: v.actual} de ${v.maximo}")
+    }
+}
 
 @Composable
 private fun Tarjeta(contenido: @Composable ColumnScope.() -> Unit) = Column(
@@ -179,57 +304,113 @@ private fun Titulo(texto: String) = Text(texto, style = MaterialTheme.typography
 private fun BotonAncho(texto: String, onClick: () -> Unit) =
     FilledTonalButton(onClick, Modifier.fillMaxWidth().height(48.dp)) { Text(texto, fontWeight = FontWeight.Bold) }
 
-// Interruptor y, encendido, el código que se escribe en el otro teléfono. Sin la función, los seis lugares vacíos
 @Composable
-private fun InterruptorConCodigo(titulo: String, detalle: String, disponible: Boolean, codigo: String?, onCambio: (Boolean) -> Unit) {
-    val context = LocalContext.current
-    var prueba by remember { mutableStateOf(false) }
-    val activo = if (disponible) codigo != null else prueba
+private fun Aviso(texto: String?) = texto?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) } ?: Unit
+
+// Un título, lo que pasa y, si sigue, su avance (de 0 a 1)
+@Composable
+private fun ConAvance(titulo: String, detalle: String, avance: Float?, modifier: Modifier) = Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(detalle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    avance?.let { a -> LinearProgressIndicator(progress = { a }, modifier = Modifier.fillMaxWidth()) }
+}
+
+@Composable
+private fun FilaConInterruptor(titulo: String, detalle: String, activo: Boolean, onCambio: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
         Column(Modifier.weight(1f)) {
             Titulo(titulo)
             Text(detalle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(12.dp))
-        androidx.compose.material3.Switch(checked = activo, onCheckedChange = {
-            prueba = it
-            onCambio(it)
-            if (it && !disponible) avisarProximamente(context)
-        }, modifier = Modifier.semantics { contentDescription = titulo })
+        Interruptor(activo, onCambio, Modifier.semantics { contentDescription = titulo })
+    }
+}
+
+// El QR, siempre oscuro sobre blanco: al revés, muchas cámaras no lo leen
+@Composable
+private fun DibujoQr(texto: String) {
+    val cuadros = remember(texto) { runCatching { CuadrosQr.de(texto) }.getOrNull() } ?: return
+    Canvas(Modifier.size(208.dp).clip(RoundedCornerShape(16.dp)).background(Color.White).semantics { contentDescription = "Código QR para el otro teléfono" }) {
+        val lado = size.width / cuadros.lado
+        // Un poco más grandes, para que no queden rayas entre ellos
+        for (y in 0 until cuadros.lado) for (x in 0 until cuadros.lado) if (cuadros[x, y]) drawRect(Color.Black, Offset(x * lado, y * lado), Size(lado + 0.5f, lado + 0.5f))
+    }
+}
+
+// Interruptor y, encendido, el QR y el código que se escribe en el otro teléfono. Sin la función, los seis lugares vacíos
+@Composable
+private fun InterruptorConCodigo(titulo: String, detalle: String, estado: EstadoTelefonos, codigo: String?, qr: String?, onCambio: (Boolean) -> Unit) {
+    val context = LocalContext.current
+    val disponible = estado.disponible
+    var prueba by remember { mutableStateOf(false) }
+    val activo = if (disponible) codigo != null else prueba
+    FilaConInterruptor(titulo, detalle, activo) {
+        prueba = it
+        onCambio(it)
+        if (it && !disponible) avisarProximamente(context)
     }
     AnimatedVisibility(visible = activo) {
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colorSobreTarjeta()).padding(12.dp)
         ) {
+            qr?.let { DibujoQr(it) }
             Text(
-                if (disponible) "Escribe este código en el otro teléfono" else "Aquí saldrá un código de $DIGITOS_CODIGO dígitos para el otro teléfono",
+                if (qr != null) "Lee el QR con el otro teléfono, o escribe en él este código" else if (disponible) "Escribe este código en el otro teléfono" else "Aquí saldrá un código de $DIGITOS_CODIGO dígitos para el otro teléfono",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
             )
             Text(
                 textoCodigo(codigo), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary, letterSpacing = androidx.compose.ui.unit.TextUnit(5f, androidx.compose.ui.unit.TextUnitType.Sp), maxLines = 1
             )
+            estado.direccion?.let {
+                Text("Si no aparece, su dirección es $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            }
         }
     }
 }
 
-// Los teléfonos que se ven y, siempre, la opción de escribir el código
+private enum class Entrada { CODIGO, DIRECCION, QR }
+
+// Los que ya se conocen (sin código), los que se ven y, siempre, las otras formas: el código, un QR o la dirección
 @Composable
-private fun ParaConectar(estado: EstadoTelefonos, tituloHoja: String, onConectar: (Telefono?, String) -> Unit) {
+private fun ParaConectar(
+    estado: EstadoTelefonos, sinCodigo: Set<String>, tituloHoja: String,
+    onVolver: (Telefono) -> Unit, onConectar: (Telefono?, String) -> Unit, onConectarEn: (String, String) -> Boolean
+) {
     val context = LocalContext.current
-    var eligiendo by remember { mutableStateOf(false) }
+    var entrada by remember { mutableStateOf<Entrada?>(null) }
     var telefono by remember { mutableStateOf<Telefono?>(null) }
-    estado.cercanos.forEach { t -> FilaTelefono(t.nombre, "Disponible", "Conectar") { telefono = t; eligiendo = true } }
+    val conocidos = estado.emparejados.filter { it.id in sinCodigo }
+    conocidos.forEach { t -> FilaTelefono(t.nombre, if (t.id in estado.conectados) "Conectado. No hace falta el código" else "Sin código, cuando aparezca", "Volver") { onVolver(t) } }
+    // Conectado para otra cosa: ya no sale entre los cercanos, y parecía que no se podía vincular
+    estado.emparejados.filter { it.id in estado.conectados && it.id !in sinCodigo }.forEach { t ->
+        FilaTelefono(t.nombre, "Conectado. Falta el código para esto", "Conectar") { telefono = t; entrada = Entrada.CODIGO }
+    }
+    cercanosNuevos(estado.cercanos, conocidos).forEach { t -> FilaTelefono(t.nombre, "Disponible", "Conectar") { telefono = t; entrada = Entrada.CODIGO } }
     FilaTelefono(
-        "Con un código", if (estado.disponible) "El que muestra el otro teléfono" else "Aquí aparecerán también los teléfonos cercanos", "Conectar"
-    ) { telefono = null; eligiendo = true }
-    if (eligiendo) HojaCodigo(tituloHoja, telefono?.nombre, onCerrar = { eligiendo = false }) { codigo ->
-        eligiendo = false
-        onConectar(telefono, codigo)
-        if (!estado.disponible) avisarProximamente(context)
+        "Con un código", if (estado.disponible) "El que muestra el otro teléfono" else "Aquí aparecerán también los teléfonos cercanos", "Escribir"
+    ) { telefono = null; entrada = Entrada.CODIGO }
+    if (estado.disponible) {
+        FilaTelefono("Con su QR", "Se lee con la cámara", "Leer") { entrada = Entrada.QR }
+        FilaTelefono("Con su dirección", "Si no aparece en la lista", "Escribir") { telefono = null; entrada = Entrada.DIRECCION }
+    }
+    when (entrada) {
+        null -> {}
+        Entrada.QR -> HojaLectorQr { entrada = null }
+        else -> HojaCodigo(tituloHoja, telefono?.nombre, conDireccion = entrada == Entrada.DIRECCION, onCerrar = { entrada = null }) { codigo, direccion ->
+            val bien = if (direccion != null) onConectarEn(direccion, codigo) else { onConectar(telefono, codigo); true }
+            if (bien) entrada = null
+            if (!estado.disponible) avisarProximamente(context)
+            bien
+        }
     }
 }
+
+// Un emparejado que está cerca sale en las dos listas con ids distintos: se queda en la suya, que no pide código
+fun cercanosNuevos(cercanos: List<Telefono>, conocidos: List<Telefono>): List<Telefono> =
+    conocidos.mapTo(HashSet()) { it.nombre }.let { nombres -> cercanos.filter { it.nombre !in nombres } }
 
 @Composable
 private fun FilaTelefono(nombre: String, detalle: String, accion: String, onAccion: () -> Unit) {
@@ -245,9 +426,11 @@ private fun FilaTelefono(nombre: String, detalle: String, accion: String, onAcci
     }
 }
 
-// Los seis dígitos que muestra el otro teléfono
+// Los seis dígitos que muestra el otro teléfono y, si se pide, su dirección. `onListo` da false si la dirección está mal escrita
 @Composable
-private fun HojaCodigo(titulo: String, telefono: String?, onCerrar: () -> Unit, onListo: (String) -> Unit) {
+private fun HojaCodigo(titulo: String, telefono: String?, conDireccion: Boolean, onCerrar: () -> Unit, onListo: (String, String?) -> Boolean) {
+    var direccion by rememberSaveable { mutableStateOf("") }
+    var malEscrita by remember { mutableStateOf(false) }
     var codigo by rememberSaveable { mutableStateOf("") }
     val foco = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { foco.requestFocus() } }
@@ -257,6 +440,12 @@ private fun HojaCodigo(titulo: String, telefono: String?, onCerrar: () -> Unit, 
             Text(
                 "Escribe el código de $DIGITOS_CODIGO dígitos que muestra el otro teléfono.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 4.dp, bottom = 14.dp)
+            )
+            if (conDireccion) OutlinedTextField(
+                value = direccion, onValueChange = { direccion = it.trim(); malEscrita = false }, singleLine = true, isError = malEscrita,
+                label = { Text("Dirección, como 192.168.1.20") }, shape = RoundedCornerShape(16.dp),
+                supportingText = if (malEscrita) ({ Text("Esa dirección no está bien escrita") }) else null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth().padding(bottom = 14.dp)
             )
             BasicTextField(
                 value = codigo, onValueChange = { codigo = limpiarCodigo(it) }, singleLine = true,
@@ -277,7 +466,7 @@ private fun HojaCodigo(titulo: String, telefono: String?, onCerrar: () -> Unit, 
                 }
             )
             Button(
-                onClick = { onListo(codigo) }, enabled = codigoCompleto(codigo), modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp)
+                onClick = { malEscrita = !onListo(codigo, direccion.takeIf { conDireccion }) }, enabled = codigoCompleto(codigo) && (!conDireccion || direccion.isNotEmpty()), modifier = Modifier.fillMaxWidth().padding(top = 16.dp).height(52.dp)
             ) { Text("Conectar", fontWeight = FontWeight.Bold) }
         }
     }
@@ -288,16 +477,22 @@ private fun HojaCodigo(titulo: String, telefono: String?, onCerrar: () -> Unit, 
 // Id de canción → teléfono del que viene (vacío: todo es de aquí). Lo pone NepantlaApp
 val LocalOrigenes = staticCompositionLocalOf<Map<Long, String>> { emptyMap() }
 
-// «⇄ De <teléfono>» bajo una canción o un álbum compartidos; nada si es de este teléfono
+// «⇄ De <teléfono>» bajo una canción o un álbum compartidos, y si es temporal o está mejor en el otro; si no, nada
 @Composable
-fun EtiquetaOrigen(canciones: List<Cancion>) {
+fun EtiquetaOrigen(canciones: List<Cancion>) = EtiquetaDeRed(canciones.map { it.id })
+
+// Por id: en la fila puede haber canciones prestadas, que no están en la biblioteca
+@Composable
+fun EtiquetaDeRed(ids: List<Long>) {
     val origenes = LocalOrigenes.current
-    if (origenes.isNotEmpty()) origenComun(canciones.map { it.id }, origenes)?.let { TextoOrigen(it) }
+    val marcas = LocalMarcasRed.current
+    if (origenes.isEmpty() && marcas.temporales.isEmpty() && marcas.disponibles.isEmpty()) return
+    textoDeRed(ids, origenes, marcas)?.let { TextoOrigen(it) }
 }
 
 @Composable
-private fun TextoOrigen(telefono: String) = Text(
-    "⇄ " + textoOrigen(telefono), maxLines = 1, overflow = TextOverflow.Ellipsis,
+private fun TextoOrigen(texto: String) = Text(
+    "⇄ $texto", maxLines = 1, overflow = TextOverflow.Ellipsis,
     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
     color = if (MaterialTheme.colorScheme.onSurface.luminance() > 0.5f) Color(0xFFA9D4FF) else Color(0xFF0B5A94)
 )

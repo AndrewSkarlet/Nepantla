@@ -239,15 +239,12 @@ Revisado en el código antes de que la interfaz lo afirme:
 | DSD → PCM (FIR de diezmado) | f64 |
 | Ecualizador (biquads, rampas, fundidos, preamp adaptativo) | f64 |
 | Rubato FFT y Rubato Sinc | f64 (`Resampler<f64>`) |
-| **SoXR Muy alta** | f64 (motor `cr64`, doble precisión) |
-| ⚠ **SoXR Alta** (y Media, Baja, Rápida) | **f32 por dentro** (motor `cr32` de libsoxr), aunque recibe y entrega f64. Medido: 132 dB de SNR (Muy alta: 187 dB) |
+| SoXR, todas las calidades | f64 (motor `cr64`). Hasta la 0.31.0, de Alta para abajo era f32 (`cr32`) |
 | Limitador suave | f64 |
-| Dither TPDF y cuantización final | f64 → formato de salida |
-| Búfer hacia la salida | El formato de salida (entero 32, entero 16, o los bits de float 32) |
+| Búfer hacia la salida | f64 (desde la 0.32.0) |
+| Fundidos del callback, dither y conversión al formato de salida | f64, y una sola conversión, al entregar |
 
-Conclusión: «Procesado interno a 64 bits» es cierto **salvo con SoXR Alta** (o inferiores). Con
-Automático (SoXR Muy alta) es cierto. Si la interfaz lo muestra, que dependa del remuestreador y
-nivel: SoXR Alta → «32 bits en el remuestreo».
+Conclusión: desde la 0.32.0, «Procesado interno a 64 bits» es cierto siempre, salvo en DSD con «Ahorro» encendido.
 
 ### ReplayGain, margen y limitador al instante
 
@@ -259,7 +256,7 @@ diagnóstico: `AJUSTE_GANANCIA`.
 
 | Nivel | Interpolación | Puntos | Peor caso medido (15 kHz, 44.1 → 48) | Comparable a |
 |---|---|---|---|---|
-| Alta | cuadrática | 256 | 139.5 dB | SoXR Alta: 133 dB |
+| Alta | cuadrática | 256 | 139.5 dB | SoXR Alta: 147 dB |
 | Muy alta (predeterminado) | cúbica | 256 | 183.6 dB | SoXR Muy alta: 189 dB |
 
 - 256 puntos siempre (Automático y Manual). **512 solo en Avanzado** (#6).
@@ -398,7 +395,7 @@ completa), y la app lo deja en `RutaSalidaActual.cadena` (`CadenaCore`, estado d
 |---|---|
 | `proceso_bits` | 64 (todo el procesado de Core es f64) |
 | `remuestreo.estado`, `solicitado`, `motor`, `entrada_hz`, `salida_hz` | El remuestreo de la pista que suena |
-| `remuestreo.bits` | **64, o 32 con SoXR por debajo de Muy alta** (lo que diga libsoxr: `cr64`/`cr32`); null si no remuestrea |
+| `remuestreo.bits` | **64** (32 solo si libsoxr dijera otra cosa que `cr64`); null si no remuestrea |
 | `fuente.formato_muestra`, `fuente.codec_float32` | Formato del archivo; `codec_float32` = códec con pérdida (llega en float 32) |
 | `formato_pedido`, `formato_entregado`, `frecuencia_entregada` | Lo que pidió el plan y lo que **aceptó AAudio** (difieren con el respaldo de #4.1) |
 
@@ -407,7 +404,6 @@ dice algo, esa parte no aparece.
 
 - Automático con SoXR Muy alta, float a 48 kHz: «Procesado interno a 64 bits · Ajustado al
   dispositivo · Entregando: 32 float, 48 kHz · Remuestrado por SoXR automático Muy alto».
-- Con SoXR Alta: «Procesado interno a 64 bits, remuestreo a 32 bits · … · Remuestrado por SoXR Alto».
 - Con MP3/AAC/Opus se agrega «Fuente en float 32 (códec con pérdida)».
 - Sin remuestreo: «Sin remuestrear (ya está a 48 kHz)».
 
@@ -442,8 +438,8 @@ funcional y temporal, sin diseño. Todo cambio se oye ya (`reaplicarConfiguracio
 |---|---|---|
 | Automático | El de la salida: 16 con dither si trabaja a 16, float en las demás (0.26.0) | ✓ |
 | Seguir pista | Enteros ≤ 16 bits → entero 16 (exacto sin procesar); 24 y 32 → entero 32; float, DSD, MP3/AAC/Opus → float. Si cambia entre canciones, la salida se reabre (sin gapless) | ✓ |
-| 16 bits | Entero 16 con dither TPDF | ✓ |
-| 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), sin dither. Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
+| 16 bits | Entero 16 con dither TPDF y noise shaping (0.32.0) | ✓ |
+| 24 bits | `bits_24` | Entero de 24 en 3 bytes (`PCM_I24_PACKED`), con dither si se procesa (0.32.0). Android 12 en adelante; si no abre: 32, float, 16 (0.24.0) |
 | 32 bits | Entero 32 | ✓ |
 | 32 float | Float 32, sin dither | ✓ |
 
@@ -1061,6 +1057,8 @@ una grabación activa.
 
 # Motor 0.20.0 — Ajustes de la conversión DSD (temporales)
 
+> **Desde la 0.32.0 las dos filas ya no existen**: van juntas en «Ahorro para teléfonos modestos» (ver «Motor dsp-64»).
+
 Dos ajustes para medir en el teléfono cuánto cuesta convertir DSD. Los dos van **apagados por
 defecto**: así la salida es la de siempre, bit a bit. Son **temporales**: las filas de Ajustes
 están marcadas `TEMPORAL` y se rediseñan después.
@@ -1554,3 +1552,57 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 - **El global de Core** se pone con `sincronizarGlobalEq` después de guardar, asignar o borrar.
 - **`EsquemaEq.VERSION` sigue en 4** aunque hay dos tablas nuevas: se crean al abrir, y así una APK anterior todavía abre la base.
 - **`LocalEcualizarCancion`** abre el EQ de una canción desde cualquier menú. Las de carpetas elegidas (id negativo) ya pueden tener el suyo.
+
+# Motor dsp-64
+
+## Medidor de consumo
+
+`Consumo` (`MedidorConsumo.kt`), en Nepantla Depuración › Consumo. Es para comparar dos APK.
+
+- **Se observa**: `estado` (`APAGADO`, `ESPERANDO`, `ASENTANDO`, `MIDIENDO`), `aviso` (por qué se perdió o no se guardó la última; `null` = nada) y
+  `mediciones` (las 20 últimas, la más nueva primero). **Órdenes**: `preparar()`, `detener()` y `borrar()`. Textos: `textoMedicion` y `detalleMedicion`.
+- Empieza sola un minuto después de que suene, sin cargador y con la pantalla apagada. Termina a la hora, o antes si algo de eso cambia.
+- La CPU es la de la app, con sus hilos. La batería es la de todo el teléfono; `null` si el teléfono no tiene contador de carga.
+
+## Ahorro para teléfonos modestos (0.32.0)
+
+`AjustesAudio.ahorro` y `cambiarAhorro(valor)`; clave `ahorro_modesto`, apagado de fábrica. Está en Motor y mezcla.
+
+- Encendido, el motor recibe SoXR Alta donde esté elegida Muy alta (`conAhorro`), y DSD ligero con sus filtros en 32 bits.
+- `AjustesAudio.remuestreo` sigue siendo lo elegido. Lo que se manda al motor es `remuestreoDelMotor`, y la cadena real dice «SoXR Alto».
+- El remuestreo cambia en la canción que suena. Lo de DSD, en la siguiente que se abra.
+
+## Una sola conversión (0.32.0)
+
+- El búfer lleva f64 (`motor/src/salida/bufer.rs`) y el callback convierte al entregar, con los fundidos y el dither ya hechos.
+- El formato que se entrega y los campos del informe no cambian. A 24 bits ya no se redondea dos veces.
+- **Dither** si algo cambia las muestras, o si no caben exactas: a 16 bits, TPDF con noise shaping; a 24, TPDF. La lista de conversiones lo dice («Entero 16 con dither TPDF
+  y noise shaping», «Entero 24 con dither TPDF», «Entero 24 exacto»).
+- El medio paso se redondea alejándose del cero en los dos sentidos (antes, siempre hacia arriba).
+- **La fase y el filtro empinado de SoXR no se aplicaban** hasta la 0.31.0: la fase mínima (el estilo Cálido) usaba otro motor de libsoxr, de 32 bits.
+
+## Ecualizador gráfico de 12 bandas (0.32.0)
+
+- `BANDAS_GRAFICO_EQ` es 12 y `CENTROS_GRAFICO_EQ` va de 25 Hz a 14 kHz, con `Q_GRAFICO_EQ` = 1.71. Son los de Core; lo comprueba `PerfilEqTest`.
+- Un perfil de 10 bandas se convierte **al leerlo** (`aDoceBandas`), también al importarlo. Lo guardado no se reescribe hasta que se vuelva a guardar, así
+  que una APK anterior lo abre. Uno ya guardado con 12 no: la APK anterior lo omite.
+- Core rechaza cualquier otra cantidad (`BANDAS_NO_ADMITIDAS`).
+
+## Crossfeed para audífonos (0.32.0)
+
+- `AjustesAudio.crossfeed` y `cambiarCrossfeed(nivel)` (`NivelCrossfeed`: `APAGADO`, `SUAVE`, `MEDIO`, `FUERTE`); clave `crossfeed`, apagado de fábrica.
+- Solo se manda a Core si la salida son audífonos (`crossfeedVigente`) y sin la regla de BitPerfect. Se revisa cada vez que se detecta la salida.
+- `Audifonos.fijar(clave, si)` marca una salida; `esAudifonos(clave, marca)` dice qué cuenta. Las marcas no entran en la copia de seguridad.
+- Un cambio se oye cuando termina lo que ya estaba en el búfer: 1 s o menos.
+
+# Interfaz 1.3.0
+
+## Nepantla Red en la interfaz
+
+- **Pantalla**: `PantallaConectar.kt`. Todo sale de `EstadoTelefonos`, y cada botón es una orden de `ConexionTelefonos`.
+- **Menús**: `opcionesDeRed(canciones, estado)` dice qué se puede hacer (enviar, guardar, conservar) y `tarjetasDeRed` lo dibuja. El álbum y la selección abren
+  `HojaOtroTelefono`. Con álbumes enteros van también sus imágenes y sus `.cue`.
+- **Etiquetas**: `EtiquetaDeRed(ids)` dice «De <teléfono>», «Temporal» y «Disponible en…», también en la fila. Lee `LocalOrigenes` y `LocalMarcasRed`.
+- **Volumen**: `EstadoReproductor.volumenRemoto` es el del teléfono que se controla (`null` = suena este). `ControlVolumen` lo usa solo. Se cambia con su `fijar`, nunca con
+  `MediaController.setDeviceVolume`: si se conectó antes de empezar a controlar, no hace nada.
+- **QR**: `HojaLectorQr` lo lee; `NepantlaApp` pregunta antes de aceptarlo, venga de la cámara o de un enlace.
