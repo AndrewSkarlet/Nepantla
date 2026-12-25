@@ -790,31 +790,6 @@ pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbLeer(mut
     })
 }
 
-/// Después de soltar un DAC USB: comprueba que Android lo tomó otra vez, e insiste si no (usb/devolucion.rs). `control`: su interfaz de
-/// control; `todas`: las de audio. Tarda hasta 3 s
-#[no_mangle]
-pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativeUsbDevolver(mut env: EnvUnowned, _yo: JObject, fd: jint, control: jint, todas: JByteArray) -> jstring {
-    let interno = error_json("PANICO_ATRAPADO", "Error interno del motor");
-    nativa_texto(&mut env, "nativeUsbDevolver", interno.clone(), |env| {
-        let todas = match env.convert_byte_array(&todas) {
-            Ok(b) => b,
-            Err(e) => {
-                if env.exception_check() { env.exception_clear(); }
-                return error_json("ARGUMENTO_INVALIDO", &format!("interfaces: {e}"));
-            }
-        };
-        protegido("nativeUsbDevolver", interno, move || {
-            #[cfg(target_os = "android")]
-            {
-                let d = usb::devolucion::devolver(&usb::usbfs::Usbfs(fd), control as u8, &todas, &mut || std::thread::sleep(std::time::Duration::from_millis(200)));
-                serde_json::to_string(&d).unwrap_or_default()
-            }
-            #[cfg(not(target_os = "android"))]
-            { let _ = (fd, control, todas); error_json("SOLO_ANDROID", "Solo en Android") }
-        })
-    })
-}
-
 /// Bytes de la portada incrustada (JPEG/PNG tal cual), o null si no hay
 #[no_mangle]
 pub extern "system" fn Java_com_project_nepantla_MotorNepantla_nativePortada(mut env: EnvUnowned, _yo: JObject, fd: jint, extension: JString) -> jbyteArray {

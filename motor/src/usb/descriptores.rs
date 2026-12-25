@@ -279,5 +279,5 @@ pub fn compatible(d: &Dac, c: Option<&Consulta>) -> Compatible {
             Some(false) => {}
         }
     }
-    if falta { Compatible { si: None, motivo: "Falta preguntarle sus frecuencias".into(), con: None } } else { no("No acepta 48 kHz a 24 bits") }
+    if falta { Compatible { si: None, motivo: "Sus frecuencias se sabrán al entrar al modo exclusivo".into(), con: None } } else { no("No acepta 48 kHz a 24 bits") }
 }

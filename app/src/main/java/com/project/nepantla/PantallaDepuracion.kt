@@ -226,18 +226,10 @@ fun AjustesDepuracion(onOculta: () -> Unit) {
         fila("leer-dac") {
             FilaAjuste(
                 "Leer el DAC", UsbDac.aviso ?: "Qué formatos acepta y si servirá para el modo exclusivo. Todavía no suena por ahí", habilitada = !UsbDac.ocupado,
-                onClick = { alcance.launch { UsbDac.leer(context, preguntar = false) } }, icono = R.drawable.ic_usb
+                onClick = { alcance.launch { UsbDac.leer(context) } }, icono = R.drawable.ic_usb
             )
         }
-        if (UsbDac.informe.isNotEmpty()) {
-            fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
-            fila("preguntar-dac") {
-                FilaAjuste(
-                    "Preguntarle más", "Sus frecuencias y su volumen, sin cambiar nada. Con la música en pausa: se le quita un momento a Android", habilitada = !UsbDac.ocupado,
-                    onClick = { alcance.launch { UsbDac.leer(context, preguntar = true) } }, icono = R.drawable.ic_info
-                )
-            }
-        }
+        if (UsbDac.informe.isNotEmpty()) fila("dac") { FilaAjuste(UsbDac.informe.first(), UsbDac.informe.drop(1).joinToString("\n")) }
     }
 
     SeccionDeFilas("Consumo") {
