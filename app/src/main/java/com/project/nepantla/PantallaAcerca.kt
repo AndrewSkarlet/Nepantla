@@ -87,6 +87,11 @@ val CREDITOS_MOTOR = listOf(
 
 // Lo que cambió, de lo más nuevo a lo más viejo
 val NOVEDADES = listOf(
+    "Interfaz 1.5.0" to listOf(
+        "Radio por internet: pon tus propias estaciones. Las tres de muestra se pueden borrar.",
+        "«Compartir letra» ya funciona.",
+        "Un ecualizador para cada dispositivo: audífonos, bocina o DAC."
+    ),
     "Interfaz 1.4.1" to listOf(
         "Las playlists automáticas, en Inicio: «Hechas para ti».",
         "Tus favoritos, listas e historial siguen a cada canción si la mueves o si Android le cambia el número interno.",

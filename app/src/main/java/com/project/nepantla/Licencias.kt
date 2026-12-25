@@ -156,11 +156,12 @@ const val FECHA_PRIVACIDAD = "25 de diciembre de 2026"
 val PRIVACIDAD = listOf(
     "En pocas palabras" to listOf(
         "Nepantla no tiene cuentas, anuncios ni rastreadores. Su desarrollador no recibe ningún dato tuyo.",
-        "Tu música y lo que escuchas se quedan en tu teléfono. Solo sale algo si tú enciendes una de las funciones de abajo o lo compartes."
+        "Tu música y lo que escuchas se quedan en tu teléfono. Solo sale algo si tú enciendes o usas una de las funciones de abajo, o lo compartes."
     ),
     "Lo que se guarda en tu teléfono" to listOf(
         "Los datos de tu biblioteca: títulos, artistas, letras y lo que se analiza de cada canción.",
         "Tu historial de escucha, favoritas, listas, la fila, tus ecualizadores y tus ajustes.",
+        "Tus estaciones de radio y sus enlaces.",
         "El nombre y la foto de tu perfil, si los pones, y las imágenes que elijas.",
         "Los nombres de los audífonos y bocinas que usas, para recordar sus ajustes.",
         "El último error de la app, con el modelo de tu teléfono y su versión de Android. Los informes de reproducción solo se graban si los enciendes."
@@ -169,6 +170,10 @@ val PRIVACIDAD = listOf(
         "Si lo enciendes y lo inicias, se envía a musicbrainz.org el nombre de tus artistas. Si varios se llaman igual, también hasta 3 títulos de sus álbumes.",
         "Como cualquier sitio web, recibe tu dirección IP, y también la versión de Nepantla. Lo que hace con eso lo dice su propia política.",
         "No se envían canciones, archivos, listas ni tu historial."
+    ),
+    "Radio por internet" to listOf(
+        "Al poner una estación, Nepantla se conecta al enlace de esa estación. Como cualquier sitio web, recibe tu dirección IP, y también que usas Nepantla. No se envían tus canciones ni tu historial.",
+        "Algunas estaciones emiten sin cifrar (http): quien esté en tu misma red podría ver cuál escuchas."
     ),
     "Conectar teléfonos (apagado de fábrica)" to listOf(
         "Funciona solo en tu red local, sin pasar por ningún servidor. La conexión va cifrada y se empareja con un código o un QR.",
@@ -189,7 +194,7 @@ val PRIVACIDAD = listOf(
         "Cámara: solo para leer el QR del otro teléfono. No se guarda ninguna imagen.",
         "Dispositivos cercanos o red local: para conectar teléfonos.",
         "Notificaciones: para ver el avance del análisis.",
-        "Internet: para MusicBrainz, y para hablar con el otro teléfono en tu red."
+        "Internet: para la radio, para MusicBrainz, y para hablar con el otro teléfono en tu red."
     ),
     "Borrar tus datos" to listOf(
         "En los ajustes de Android, en Nepantla, «Borrar almacenamiento» quita todo lo que guardó la app. Al desinstalarla también se borra. Tus archivos de música no se tocan."
