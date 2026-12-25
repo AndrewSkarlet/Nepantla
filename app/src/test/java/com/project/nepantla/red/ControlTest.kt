@@ -196,4 +196,20 @@ class ControlTest {
         var lecturas = 0
         assertTrue("tarda un poco en verse", volumenObedecido(3, { if (++lecturas > 3) 3 else 10 }, {}, dormir))
     }
+
+    @Test
+    fun la_fila_que_llega_tiene_tope() {
+        val c = ClienteControl({ _, _, _ -> JSONObject() }, { 0L }) {}
+        fun parte(desde: Int, total: Int, n: Int = 200) = JSONObject().put("v", 1).put("desde", desde).put("total", total)
+            .put("canciones", org.json.JSONArray(List(n) { ficha(desde + it).aJson() }))
+        repeat(200) { c.recibir("control.fila", parte(it * 200, Int.MAX_VALUE)) }
+        assertEquals(0, c.porCompletar)
+        c.recibir("control.fila", parte(0, -1))
+        assertEquals(0, c.porCompletar)
+        // Una entera llega, de cualquier tamaño permitido
+        repeat(MAXIMO_FILA / 200) { c.recibir("control.fila", parte(it * 200, MAXIMO_FILA)) }
+        c.recibir("control.estado", EstadoControl(version = 1).aJson())
+        assertEquals(MAXIMO_FILA, c.foto?.fila?.size)
+        assertEquals(0, c.porCompletar)
+    }
 }
