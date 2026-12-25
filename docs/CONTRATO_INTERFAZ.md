@@ -1490,11 +1490,22 @@ seis dígitos o un QR. Lo que ya existe y falta conectar, y qué hace hoy cada b
 - **`controlando`**: mientras no es `null`, se ve «Controlando \<nombre\>» sobre el mini reproductor. `enviarAqui()` es «Enviar a este teléfono»: lo que
   suena allá sigue aquí, en la misma posición.
 
-## Radio (aún no reproduce)
+## Radio
 
-`Radio.fuente` (`Radio.kt`) es `RadioSinMotor`: se queda en `DETENIDA` y play avisa «Próximamente». Para conectarla se escribe otra `FuenteRadio` con
-`disponible = true`. El reproductor ya dibuja sus cuatro estados: `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION` («No se pudo conectar», con
-«Reintentar»). `titulo` es el que manda la estación: sin él no se ve «Está sonando». `formato` se muestra solo si se sabe.
+`Radio.estaciones` (`Radio.kt`) son las de la persona, en su orden: `Radio.poner(e)` agrega o cambia, y `Radio.borrar(e)` quita (y la calla si suena). Trae
+tres de muestra (`ejemplo`), que se borran como las demás y no vuelven. `enlaceDeRadio(texto)` da el enlace corregido, o `null` si no lo es.
+
+`Radio.fuente` es `RadioNucleo`. `ahora` dice de qué estación es el estado (`estacion`); `ahora.de(e)` es lo que toca ver en la pantalla de `e`.
+
+- **Estados:** `DETENIDA`, `CONECTANDO`, `EN_VIVO` y `SIN_CONEXION`, que trae el `motivo` para mostrarlo. Un corte se reconecta solo: vuelve a `CONECTANDO`, y
+  a los cuatro intentos seguidos sin sonar 10 segundos se rinde. `enPausa`: se calló desde la notificación, los audífonos u otra app, y ahí se puede seguir.
+- **`titulo`** es el que manda la estación: sin él no se ve «Está sonando». Puede cambiar unos segundos antes de oírse. `formato`, solo si se sabe.
+- **Con la música:** solo suena una. `escuchar` pausa la música y suelta su sesión de Core, sin tocar la cola; al dar play a la música, la radio se calla.
+- **No pasa por el `MediaController` de la app:** ese sigue siendo la música. La radio tiene otra sesión de Media3 (`ReproductorDeRadio`) para la
+  notificación, la pantalla de bloqueo y los audífonos.
+- **El temporizador** calla lo que suene al cumplirse, música o radio.
+- **Formatos:** MP3, AAC, HE-AAC (con Android), Vorbis, Opus y FLAC, por http o https, y listas `.m3u` y `.pls`. HLS (`.m3u8`), no.
+- **Sonido:** pasa por el ecualizador del dispositivo o el general. La velocidad no se aplica: llega al ritmo que se oye.
 
 ## Listas Estándar y Personalizadas
 

@@ -1301,9 +1301,11 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             // Con saltos rápidos solo arranca la última pedida (las de en medio ni se abren)
             if (ordenMotor.get() != orden) return@enHiloMotor
             val vieja = sesionEnMotor
-            val error = MotorNepantla.reproducirUri(context, uri,
-                remuestreo = remuestreo, token = token, plan = plan, ganancia = conEqDePista(gan, item, token),
-                fundidoEntrada = fundidoEntrada && !pausada)
+            val peticion = conEqDePista(gan, item, token)
+            val error = RadioNucleo.conMotor {
+                MotorNepantla.reproducirUri(context, uri, remuestreo = remuestreo, token = token, plan = plan, ganancia = peticion,
+                    fundidoEntrada = fundidoEntrada && !pausada)
+            }
             val sesion = sesionTrasArrancar(error, MotorNepantla.ultimaSesion) { MotorNepantla.detenerSi(vieja) }
             sesionEnMotor = sesion
             if (error == null) {
@@ -1413,7 +1415,21 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     // true = el foco se concedió (o no hay AudioManager). Negado (p. ej. llamada en curso): no se reproduce.
-    private fun pedirFoco(): Boolean = focoConcedido(audioManager?.requestAudioFocus(solicitudFoco))
+    private fun pedirFoco(): Boolean {
+        RadioNucleo.cederAMusica()
+        return focoConcedido(audioManager?.requestAudioFocus(solicitudFoco))
+    }
+
+    // La radio va a usar el motor: la música se pausa y suelta su sesión. Play la vuelve a abrir donde iba. Lo que devuelve
+    // termina cuando la sesión ya está cerrada
+    internal fun cederMotor(): java.util.concurrent.Future<*>? {
+        if (liberado) return null
+        if (playWhenReady) pause()
+        pausaPorFoco.cancelar()
+        if (sesionPropia >= 0 || arrancando) detenerEnFondo()
+        invalidateState()
+        return runCatching { hiloMotor.submit { } }.getOrNull()
+    }
 
     private fun abandonarFoco() { audioManager?.abandonAudioFocusRequest(solicitudFoco) }
 
@@ -1635,7 +1651,8 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 if (preparado && sesionViva()) { MotorNepantla.pausar(false); activarSondeo() }
                 else if (preparado && lista.isNotEmpty()) arrancar(posicionMs)
             } else {
-                MotorNepantla.pausar(true)
+                // Con la radio puesta, la sesión es suya
+                if (!RadioNucleo.usaElMotor) MotorNepantla.pausar(true)
                 abandonarFoco() // pausa del usuario: ya no se necesita el foco
             }
             actualizarWakeLock()

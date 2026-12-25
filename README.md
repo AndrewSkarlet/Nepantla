@@ -33,6 +33,7 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 - Análisis de BPM, tonalidad e integridad de archivos.
 - ∞ para seguir con canciones parecidas y candado para fijar las que siguen.
 - Audiolibros y listas `.m3u8`.
+- Radio por internet: agrega tus estaciones con su enlace (no las que usan HLS).
 
 **📱 Entre teléfonos (misma red Wi-Fi)**
 - Comparte tu biblioteca entre dos teléfonos.
@@ -55,7 +56,6 @@ Reproductor de música para Android con motor de audio propio. Hecho en México 
 ## 🚧 En camino
 
 - Playlists automáticas y hojas `.cue` (la lógica ya está, falta la pantalla)
-- Radio por internet
 - DLNA y FCast
 - USB exclusivo
 - Extensiones

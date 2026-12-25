@@ -27,9 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -68,18 +66,27 @@ import androidx.compose.ui.unit.sp
 // del de la estación. Se cierra con la flecha o con «atrás».
 
 @Composable
-fun PantallaReproductorRadio(estacion: Estacion, onEstacion: (Estacion) -> Unit, onCerrar: () -> Unit) {
-    val context = LocalContext.current
+fun PantallaReproductorRadio(abierta: Estacion, pausarMusica: () -> Unit, onEstacion: (Estacion) -> Unit, onCerrar: () -> Unit) {
     val fuente = Radio.fuente
-    val ahora by fuente.ahora.collectAsState()
+    // Como está guardada ahora: pudo editarse desde aquí
+    val estacion = Radio.estaciones.find { it.id == abierta.id } ?: abierta
+    val laQueSuena by fuente.ahora.collectAsState()
+    val ahora = laQueSuena.de(estacion)
     var salidaAbierta by remember { mutableStateOf(false) }
+    var temporizadorAbierto by remember { mutableStateOf(false) }
+    var opcionesAbiertas by remember { mutableStateOf(false) }
     BackHandler(onBack = onCerrar)
+    // Se cambió de estación desde la notificación o los audífonos. Solo al cambiar la que suena: al pasar de una a otra
+    // aquí, la nueva tarda un momento en ser la que suena
+    val idSonando = laQueSuena.estacion?.id
+    LaunchedEffect(idSonando) { laQueSuena.estacion?.let { if (it.id != abierta.id && laQueSuena.estado.activa) onEstacion(it) } }
 
-    fun escuchar(e: Estacion) = if (fuente.disponible) fuente.escuchar(e) else { avisarProximamente(context) }
+    fun escuchar(e: Estacion) { if (fuente.disponible) fuente.escuchar(e) else EstadoUI.avisoMotorNoDisponible = true }
     fun cambiar(paso: Int) {
         val otra = estacionVecina(Radio.estaciones, estacion, paso)
-        onEstacion(otra)
+        // Primero la que suena: así no hay un momento con otra en pantalla
         if (ahora.estado.activa) fuente.escuchar(otra)
+        onEstacion(otra)
     }
 
     val oscuro = MaterialTheme.colorScheme.onSurface.luminance() > 0.5f
@@ -109,7 +116,7 @@ fun PantallaReproductorRadio(estacion: Estacion, onEstacion: (Estacion) -> Unit,
                         Icon(painterResource(R.drawable.ic_expand_more), "Cerrar", tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     Text("Radio", Modifier.align(Alignment.Center), color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                    IconButton({ avisarProximamente(context) }, Modifier.align(Alignment.CenterEnd)) {
+                    IconButton({ opcionesAbiertas = true }, Modifier.align(Alignment.CenterEnd)) {
                         Icon(painterResource(R.drawable.ic_more_vert), "Más opciones", tint = Color.White)
                     }
                 }
@@ -123,14 +130,9 @@ fun PantallaReproductorRadio(estacion: Estacion, onEstacion: (Estacion) -> Unit,
                 }
 
                 InsigniaEstado(ahora.estado)
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(estacion.nombre, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(estacion.detalle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    FilledTonalIconButton({ avisarProximamente(context) }, Modifier.size(48.dp), shape = CircleShape) {
-                        Icon(painterResource(R.drawable.ic_favorite), "Guardar en tus estaciones")
-                    }
+                Column(Modifier.padding(top = 10.dp)) {
+                    Text(estacion.nombre, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(estacion.detalle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 AnimatedVisibility(visible = ahora.sonando != null) {
                     Surface(
@@ -145,7 +147,7 @@ fun PantallaReproductorRadio(estacion: Estacion, onEstacion: (Estacion) -> Unit,
                 }
                 AnimatedVisibility(visible = ahora.estado == EstadoRadio.SIN_CONEXION) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Text("Revisa tu conexión.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        Text(ahora.motivo ?: "Revisa tu conexión.", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         TextButton({ escuchar(estacion) }) { Text("Reintentar", fontWeight = FontWeight.Bold) }
                     }
                 }
@@ -165,14 +167,15 @@ fun PantallaReproductorRadio(estacion: Estacion, onEstacion: (Estacion) -> Unit,
                 }
                 Box(Modifier.padding(vertical = 18.dp)) { ControlVolumen() }
                 Row(Modifier.fillMaxWidth()) {
-                    // El de la música pausa la música: el de la radio llega con ella
-                    BotonCuadro(R.drawable.ic_timer, "Temporizador de apagado", activo = false) { avisarProximamente(context) }
+                    BotonCuadro(R.drawable.ic_timer, "Temporizador de apagado", activo = Temporizador.finEnMs != null) { temporizadorAbierto = true }
                     Spacer(Modifier.weight(1f))
                     BotonCuadro(R.drawable.ic_speaker, "Salida de audio", activo = false) { salidaAbierta = true }
                 }
             }
         }
         if (salidaAbierta) HojaSalidaAudio(onCerrar = { salidaAbierta = false })
+        if (temporizadorAbierto) HojaTemporizador(null, pausarMusica) { temporizadorAbierto = false }
+        if (opcionesAbiertas) OpcionesDeEstacion(estacion, onBorrada = onCerrar) { opcionesAbiertas = false }
     }
 }
 
