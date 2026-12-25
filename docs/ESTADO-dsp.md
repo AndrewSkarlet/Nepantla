@@ -4,7 +4,7 @@ Al **24 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 
 | # | Bloque | Estado |
 |---|---|---|
-| 0 | Medidor de consumo, en Nepantla Depuración | Hecho. Falta la medición de «después», para comparar |
+| 0 | Medidor de consumo, en Nepantla Depuración | Hecho. Medido el «después» (abajo) |
 | 1 | 64 bits de punta a punta, una sola conversión al entregar y «Ahorro» (0.32.0) | Hecho. Andrew usó la APK el 24 dic y no vio problemas |
 | 2 | EQ gráfico de 12 bandas, y los perfiles de 10 convertidos | Hecho. Andrew usó la APK el 24 dic y no vio problemas |
 | 3 | Crossfeed para audífonos: suave, medio y fuerte | Hecho. Probado por Andrew el 24 dic: se oye el cambio y la música suena bien |
@@ -59,6 +59,23 @@ se hacía en el hilo de decodificación. El búfer ocupa el doble de memoria: 1.
 - [ ] **Estéreo más abierto para bocinas Bluetooth**: un efecto aparte, sin tocar los graves y apagado de fábrica. El crossfeed no les sirve: en
       una bocina los dos canales ya se mezclan en el aire.
 - [ ] **Equipos de muchos canales**: el motor saca dos. Pide su propio plan.
+
+## Qué se midió en el G8 (24 y 25 dic 2026)
+
+Un FLAC de 16/44.1 a 48 kHz y 16 bits, con Nepantla Red encendida. **Una sola medida de cada una**, y la primera de 34 min: no es un resultado firme.
+
+| | 0.31.0 | 0.32.0 |
+|---|---|---|
+| Batería | 80.5 mA | 80.1 mA |
+| CPU por hora | 322 s | 646 s |
+| De eso, el hilo principal | 33 s | 218 s |
+| Decodificar y convertir | 96 s | 187 s |
+| Entregar a Android | 37 s | 97 s |
+
+- **Hilo principal**: en cada sondeo se le rehacía a Media3 la fila entera, aunque nada cambiara. No es de la 0.32.0: depende de cuántas canciones tenga la fila, que en estas dos
+  medidas no se anotó. Desde la 0.33.1 solo se le avisa si algo cambió (`LoDicho.kt`).
+- **Decodificar y convertir**: sin explicar. En la PC, la 0.32.0 gasta un 20 % menos que la 0.31.0 con el mismo archivo.
+- **Entregar a Android**: ahí se convierten ahora los 64 bits y se hace el dither. **Se queda igual** (Andrew, 25 dic 2026): abaratarlo casi no se notaría en la batería.
 
 ## Cómo medir la batería
 

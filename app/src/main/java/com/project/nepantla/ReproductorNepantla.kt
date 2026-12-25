@@ -606,7 +606,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
         }
         // Tras avanzar, fallar o recuperar la salida: ¿sigue sonando? (también renueva el límite)
         actualizarWakeLock()
-        invalidateState()
+        if (hayAlgoNuevo()) invalidateState()
     }
 
     // Se pidió «siguiente» o «anterior» con crossfade y aún no se oye. true = ya suena (el estado que
@@ -1430,6 +1430,24 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
     }
 
     // ----- Estado para Media3 -----
+    private val dicho = LoDicho<Elemento>({ it.item }, { it.duracionMs })
+
+    private fun estadoDeAhora() = estadoReproduccion(
+        hayCola = lista.isNotEmpty(), terminado = terminado, preparado = preparado,
+        arrancando = arrancando, estadoMotor = if (sesionPropia >= 0) estadoMotor else null,
+        busquedaPendiente = sesionPropia >= 0 && sincronizador.pendiente
+    )
+
+    // Todo lo que va en getState, menos la fila y la posición
+    private fun restoDeAhora(estado: Int): List<Any?> =
+        listOf(AjustesAudio.bitPerfectPrueba, indice, playWhenReady, motivoPlayWhenReady, estado, modo, aleatorio, AjustesAudio.tempo)
+
+    // 0 = no avanza. Recién saltada con crossfade, tampoco hasta que se oye
+    private fun avanceDeAhora(estado: Int) =
+        if (playWhenReady && estado == Player.STATE_READY && saltoPendiente == 0L) AjustesAudio.tempo.velocidad else 0f
+
+    private fun hayAlgoNuevo(): Boolean = estadoDeAhora().let { dicho.cambio(lista, restoDeAhora(it), posicionMs, avanceDeAhora(it), android.os.SystemClock.elapsedRealtime()) }
+
     override fun getState(): State {
         candado.revisar(lista, indice)
         val comandos = Player.Commands.Builder().addAll(*comandosDelReproductor(AjustesAudio.bitPerfectPrueba)).build()
@@ -1440,12 +1458,9 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
                 .setIsSeekable(true)
                 .build()
         }
-        val estado = estadoReproduccion(
-            hayCola = lista.isNotEmpty(), terminado = terminado, preparado = preparado,
-            arrancando = arrancando, estadoMotor = if (sesionPropia >= 0) estadoMotor else null,
-            busquedaPendiente = sesionPropia >= 0 && sincronizador.pendiente
-        )
-        val sonando = playWhenReady && estado == Player.STATE_READY
+        val estado = estadoDeAhora()
+        val avance = avanceDeAhora(estado)
+        dicho.anotar(lista, restoDeAhora(estado), posicionMs, avance, android.os.SystemClock.elapsedRealtime())
         val tempo = AjustesAudio.tempo
         return State.Builder()
             .setAvailableCommands(comandos)
@@ -1457,10 +1472,7 @@ class ReproductorNepantla(private val context: Context) : SimpleBasePlayer(Loope
             .setShuffleModeEnabled(aleatorio)
             .setPlaybackParameters(PlaybackParameters(tempo.velocidad, tempo.factorTono))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build())
-            .setContentPositionMs(
-                // Recién saltada con crossfade, no avanza hasta que se oye
-                if (sonando && saltoPendiente == 0L) PositionSupplier.getExtrapolating(posicionMs, tempo.velocidad) else PositionSupplier.getConstant(posicionMs)
-            )
+            .setContentPositionMs(if (avance > 0f) PositionSupplier.getExtrapolating(posicionMs, avance) else PositionSupplier.getConstant(posicionMs))
             .build()
     }
 
