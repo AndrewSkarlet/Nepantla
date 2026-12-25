@@ -97,7 +97,7 @@ class LicenciasTest {
         val pedidos = Regex("""<uses-permission android:name="android\.permission\.(\w+)"""").findAll(manifiesto).map { it.groupValues[1] }
             .filterNot { it.startsWith("FOREGROUND_SERVICE") }.toSet()
         val explicados = mapOf(
-            "READ_MEDIA_AUDIO" to "Música y audio", "READ_EXTERNAL_STORAGE" to "Música y audio", "READ_MEDIA_VIDEO" to "Videos", "CAMERA" to "Cámara",
+            "READ_MEDIA_AUDIO" to "Música y audio", "READ_EXTERNAL_STORAGE" to "Música y audio", "READ_MEDIA_VIDEO" to "Vídeos", "CAMERA" to "Cámara",
             "POST_NOTIFICATIONS" to "Notificaciones", "ACCESS_LOCAL_NETWORK" to "red local", "INTERNET" to "Internet"
         )
         // Sin nada que contar: no dan acceso a ningún dato
@@ -105,5 +105,15 @@ class LicenciasTest {
         assertEquals("Un permiso nuevo se explica en PRIVACIDAD", explicados.keys + internos, pedidos)
         val permisos = PRIVACIDAD.toMap().getValue("Permisos").joinToString("\n")
         explicados.values.forEach { assertTrue(it, it in permisos) }
+    }
+
+    // Ni un hueco por llenar, ni una viñeta o un título sin texto
+    @Test
+    fun laPoliticaEstaCompleta() {
+        assertEquals(PRIVACIDAD.size, PRIVACIDAD.map { it.first }.toSet().size)
+        PRIVACIDAD.forEach { (titulo, parrafos) ->
+            assertTrue(titulo, parrafos.isNotEmpty() && parrafos.none { it.removePrefix("- ").isBlank() || '[' in it || "null" in it })
+        }
+        assertEquals(CORREO_PRIVACIDAD != null, PRIVACIDAD.toMap().getValue("Tus derechos y contacto").any { it.startsWith("Contacto: ") })
     }
 }
