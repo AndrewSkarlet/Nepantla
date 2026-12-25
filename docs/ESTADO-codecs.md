@@ -1,4 +1,4 @@
-# Estado de los códecs (motor 0.33.0)
+# Estado de los códecs (motor 0.34.0)
 
 Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE.md). Quien termine algo, actualiza este documento.
 
@@ -9,17 +9,19 @@ Al **25 de diciembre de 2026**. Las reglas fijas están en [CLAUDE.md](../CLAUDE
 - **Esta rama ya trae `main`** (0.30.0 y Nepantla Red) y lleva el número **0.31.0**. Andrew pidió el PR a `main` el 24 de diciembre. La unión pasa las pruebas, pero **no se ha probado
   en un teléfono**: lo que se oyó fue la rama antes de juntarla.
 - **DST, hecho** (0.33.0, rama `motor/0.33.0`): suenan las ISO de SACD comprimidas. **Probado en el teléfono de Andrew** con su disco (24 dic, `c0889fc`): suena bien.
+- **0.34.0** (rama `motor/0.34.0`, sobre la 0.33.0): Symphonia sin publicar y [siete arreglos](#los-siete-arreglos-de-la-0340). **Sin probar en un teléfono.**
 
 ## Ramas y commits
 
 | Repositorio | Rama | Qué es |
 |---|---|---|
 | Nepantla | `motor/0.29.0` | Este trabajo, ya con `main` (`190e6b5`). Conserva el nombre, aunque la versión es la 0.31.0 |
-| Nepantla | `motor/0.33.0` | DST en las ISO de SACD. Sale de `main` (`2d162b9`) |
-| Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST. Sin PR todavía |
+| Nepantla | `motor/0.33.0` | DST en las ISO de SACD. Sale de `main` (`2d162b9`). [PR 30](https://github.com/AndrewSkarlet/Nepantla/pull/30), sin unir |
+| Nepantla | `motor/0.34.0` | Los siete arreglos. Sale de `motor/0.33.0`. Sin PR |
+| Nepantla-Codecs | `adrcldev/bold-maxwell-h5fwkq` | DST y lo de la 0.34.0. [PR 2](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/2), sin unir |
 | Nepantla-Codecs | `adrcldev/happy-hawking-7igos8` | La librería. Su [PR 1](https://github.com/AndrewSkarlet/Nepantla-Codecs/pull/1) a `main` ya está unido |
 
-**Commit fijado de Nepantla-Codecs:** `928d1af4bc49296e51210a8af15ff7498db693b4`, en `motor/Cargo.toml`. Para cambiarlo: se cambia `rev`, se corre
+**Commit fijado de Nepantla-Codecs:** `94707b49125a921188b0cd170b795167933dfecc`, en `motor/Cargo.toml` (la 0.33.0 usa `928d1af`). Para cambiarlo: se cambia `rev`, se corre
 `cargo update -p nepantla-codecs` y toda la suite. Ese commit no se puede
 perder, o el motor no compila: su PR se une con «Create a merge commit», no con «squash».
 
@@ -41,6 +43,8 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 | 24 dic 2026 | No se porta nada de `dcadec` ni de las tablas de FFmpeg: son LGPL |
 | 24 dic 2026 | PR de esta rama a `main`, y otro de Nepantla-Codecs al suyo. El número 0.31.0 se escogió al juntarla: la 0.30.0 ya estaba usada |
 | 25 dic 2026 | Andrew leyó la norma de DST en una biblioteca y pasó sus apuntes. DST va en Nepantla Codecs, y se conecta aquí en `motor/0.33.0` |
+| 25 dic 2026 | Andrew pide fijar Symphonia en un commit de su rama principal hasta que publiquen la siguiente. No es volver al fork |
+| Sin decidir | **Ogg con varias canciones de distinta frecuencia o canales:** hoy suena hasta el cambio y termina. Propuesta: pasar las siguientes a la frecuencia y los canales de la primera |
 | Sin decidir | La licencia de este repositorio |
 
 ## Hecho
@@ -57,6 +61,7 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
 | DTS y DTS-HD Master Audio | `dts`, `dtshd`, y dentro de MKA y de un WAV de CD | Nepantla Codecs | `3a5d021` |
 | ISO de SACD, sin comprimir | `iso` | Nepantla Codecs la lee, y se convierte lo mismo que un DFF | `2355a1f` |
 | ISO de SACD con DST | `iso` | Nepantla Codecs la lee y la descomprime | 0.33.0 |
+| WAV de más de 4 GB (RF64 y BW64) | `wav` | Nepantla Codecs lo lee | 0.34.0 |
 
 - **Symphonia sin fork** (`91ba669`): es la 0.6.1 publicada. Los 13 parches los reemplaza Nepantla Codecs; cuál a cuál, en
   [PARCHES_SYMPHONIA.md](PARCHES_SYMPHONIA.md).
@@ -79,6 +84,25 @@ perder, o el motor no compila: su PR se une con «Create a merge commit», no co
   toda la música, en segundo plano.
 
 **Pruebas:** motor, 545 pasan, 0 fallan y 8 ignoradas; app, 921 pasan y 0 fallan. La librería del motor pesa 6,5 MB (0,5 más que antes).
+
+### Los siete arreglos de la 0.34.0
+
+En el servidor, con archivos generados, el 25 de diciembre. **Sin probar en un teléfono.** Cada uno tiene su prueba.
+
+| Qué | Antes | Ahora |
+|---|---|---|
+| Vorbis 5.1 de calidad baja | 5 de 6 canales, de -2 a 3 dB contra FFmpeg | Los 6, más de 137 dB |
+| MP3 con bloques distintos en cada canal | Se perdían 14 paquetes de uno de 3 s | Sale entero |
+| FLAC de 32 bits con los canales juntos | Ruido a todo volumen | Idéntico a FFmpeg en `mid_side`, `left_side` y `right_side`, y la MD5 coincide |
+| M4A de 88.2 y 96 kHz | No abría | 134 dB contra FFmpeg, también con 48000 escrito en el campo |
+| Matroska con un grupo que dice medir 0 | La búsqueda se quedaba en un ciclo sin fin | Suena igual que el sano. 540 000 búsquedas en 100 000 archivos dañados: 4 ms la peor |
+| MP3 pegados | Sonaba el primero | Suenan todos, idénticos a cada uno por separado. Entre dos queda el silencio que agrega el codificador, unos 40 ms |
+| Ogg con varias canciones (Vorbis, Opus y FLAC) | Sonaba la primera | Suenan todas, idénticas a cada una por separado y sin hueco |
+| WAV en RF64 | No abría | Idéntico, en estéreo de 16 bits y en 5.1 float. Uno cortado suena hasta el corte y avisa |
+
+- El título y el artista son los de la primera canción, en los MP3 pegados y en los Ogg con varias.
+- **FLAC de uno o dos bloques, de Symphonia:** en uno de 0,1 s de ruido a 32 bits, buscar sale vacío. Por lo que se lee en su código, la búsqueda cae dentro del último
+  bloque y se topa con el final. Con 2 s de audio no pasa, ni en los últimos 10 ms. No se tocó.
 
 ## Falta
 
