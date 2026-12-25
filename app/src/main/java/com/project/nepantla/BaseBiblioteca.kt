@@ -16,6 +16,8 @@ import org.json.JSONObject
 //   analisis   si está dañado, sonoridad, huella, BPM, tonalidad…: una fila por dato (0.28.0, ver ClaseAnalisis)
 //   hojas      los .cue de las carpetas, con su texto (0.30.0, ver Cue.kt)
 //   estado     por dónde va la lectura de MediaStore
+//   desaparecidos  los archivos que faltan, para reconocerlos si vuelven con otro id (ver Mudanza.kt)
+//   mudanzas   los que cambiaron de id, hasta que favoritos, listas e historial apunten al nuevo
 
 // ---------- Leer muchas filas ----------
 //
@@ -147,6 +149,11 @@ class TablasBiblioteca(private val base: BaseSql) {
             base.ejecutar("CREATE TABLE IF NOT EXISTS vista (orden INTEGER PRIMARY KEY, id INTEGER NOT NULL, libro INTEGER NOT NULL)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS estado (clave TEXT PRIMARY KEY, valor TEXT)")
             base.ejecutar("CREATE TABLE IF NOT EXISTS hojas (uri TEXT PRIMARY KEY, ruta TEXT NOT NULL, arbol TEXT NOT NULL, firma TEXT NOT NULL, texto TEXT NOT NULL)")
+            base.ejecutar(
+                "CREATE TABLE IF NOT EXISTS desaparecidos (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, tamano INTEGER NOT NULL, segundos INTEGER NOT NULL, " +
+                    "duracion_ms INTEGER NOT NULL, titulo TEXT NOT NULL, artista TEXT NOT NULL, ruta TEXT)"
+            )
+            base.ejecutar("CREATE TABLE IF NOT EXISTS mudanzas (lote INTEGER NOT NULL, viejo INTEGER NOT NULL, nuevo INTEGER NOT NULL, PRIMARY KEY (lote, viejo))")
         }
 
         private const val COLUMNAS = "id, origen, uri, ruta, volumen, ruta_relativa, arbol, nombre, tamano, modificado, agregado, musica, " +
@@ -161,6 +168,10 @@ class TablasBiblioteca(private val base: BaseSql) {
         private val AL_DIA = "(SELECT COUNT(*) FROM analisis n WHERE n.id = archivos.id AND (" +
             ClaseAnalisis.entries.joinToString(" OR ") { "n.clase = '${it.name}' AND n.version = ${it.version}" } + "))"
         private const val LETRAS = "letras"
+        const val VERSION_ANDROID = "version_android"
+        private const val SENAS = "id, nombre, tamano, segundos, duracion_ms, titulo, artista, ruta"
+        private val SENAS_DE_ARCHIVOS = "id, nombre, tamano, CASE origen WHEN ${OrigenArchivo.CARPETA.ordinal} THEN modificado / 1000 ELSE modificado END, " +
+            "duracion_ms, titulo, artista, ruta"
         private const val MOTOR_DEL_ANALISIS = "motor_del_analisis"
         private fun Boolean.n() = if (this) 1 else 0
     }
@@ -195,12 +206,19 @@ class TablasBiblioteca(private val base: BaseSql) {
 
     fun archivo(id: Long): FilaArchivo? = archivos("WHERE id = ?", id).firstOrNull()
 
-    // Devuelve los archivos que cambiaron de id sin cambiar ellos (viejo → nuevo): lo analizado pasa al nuevo
-    fun aplicar(c: CambiosBiblioteca): Map<Long, Long> {
+    // Devuelve los archivos que cambiaron de id (viejo → nuevo), y lo deja apuntado en `mudanzas`. Lo analizado pasa al
+    // nuevo si el archivo no cambió. `rehecha`: ver planMudanza
+    fun aplicar(c: CambiosBiblioteca, rehecha: Boolean = false): Map<Long, Long> {
         if (c.vacio) return emptyMap()
         return base.transaccion {
-            val mudados = mudados(c)
-            val analizado = mudados.keys.chunked(500).flatMap { ids ->
+            val antes = (c.borrar + c.poner.map { it.id }).chunked(500).flatMap { ids -> archivos("WHERE id IN (${ids.joinToString(",")})") }
+            val plan = planMudanza(antes, c, desaparecidos(), rehecha) {
+                val tocados = c.borrar + c.poner.map { it.id } + c.ocultar
+                senas("SELECT $SENAS_DE_ARCHIVOS FROM archivos WHERE presente = 1 AND (musica = 1 OR audiolibro = 1)").filter { it.id !in tocados }
+            }
+            val (viejos, nuevos) = antes.associateBy { it.id } to c.poner.associateBy { it.id }
+            val mismos = plan.ids.filter { (v, n) -> viejos[v]?.let { a -> nuevos[n]?.mismoContenido(a) } == true }
+            val analizado = mismos.keys.chunked(500).flatMap { ids ->
                 base.consultar("SELECT id, clase, valor, version, tamano, modificado, fecha FROM analisis WHERE id IN (${ids.joinToString(",")})")
             }
             // Lo que se ve pudo cambiar: hasta que se vuelva a decidir, la vista guardada no vale
@@ -222,22 +240,35 @@ class TablasBiblioteca(private val base: BaseSql) {
             c.borrar.forEach { id ->
                 for (t in listOf("archivos", "etiquetas", "letras", "analisis")) base.ejecutar("DELETE FROM $t WHERE id = ?", id)
             }
-            for (a in analizado) ponerAnalisis(listOf(mudados.getValue(a[0].largo())) + a.drop(1))
-            mudados
+            for (a in analizado) ponerAnalisis(listOf(mismos.getValue(a[0].largo())) + a.drop(1))
+            apuntar(plan)
+            plan.ids
         }
     }
 
-    // Mover un archivo, o que Android rehaga su base, le da otro id: es el mismo si coinciden nombre, tamaño y fecha
-    private fun mudados(c: CambiosBiblioteca): Map<Long, Long> {
-        fun clave(nombre: Any?, tamano: Any?, modificado: Any?) = Triple(nombre, tamano, modificado)
-        val antes = (c.borrar + c.poner.map { it.id }).chunked(500).flatMap { ids ->
-            base.consultar("SELECT id, nombre, tamano, modificado FROM archivos WHERE id IN (${ids.joinToString(",")})")
-        }.associate { clave(it[1], it[2], it[3]) to it[0].largo() }
-        if (antes.isEmpty()) return emptyMap()
-        return buildMap {
-            for (f in c.poner) antes[clave(f.nombre, f.tamano, f.modificado)]?.let { if (it != f.id) put(it, f.id) }
-        }
+    // ---------- Los que cambian de id (ver Mudanza.kt) ----------
+
+    private fun senas(sql: String): List<SenasArchivo> = buildList {
+        base.recorrer(sql) { r -> add(SenasArchivo(r.largo(0), r.texto(1)!!, r.largo(2), r.largo(3), r.largo(4), r.texto(5)!!, r.texto(6)!!, r.texto(7))) }
     }
+
+    fun desaparecidos(): List<SenasArchivo> = senas("SELECT $SENAS FROM desaparecidos ORDER BY id")
+
+    private fun apuntar(p: PlanMudanza) {
+        for (l in p.olvidar.chunked(500)) base.ejecutar("DELETE FROM desaparecidos WHERE id IN (${l.joinToString(",")})")
+        for (s in p.recordar) base.ejecutar(
+            "INSERT OR REPLACE INTO desaparecidos ($SENAS) VALUES (${huecos(SENAS)})", s.id, s.nombre, s.tamano, s.segundos, s.duracionMs, s.titulo, s.artista, s.ruta
+        )
+        if (p.ids.isEmpty()) return
+        val lote = base.consultar("SELECT IFNULL(MAX(lote), 0) + 1 FROM mudanzas").single()[0].largo()
+        for ((viejo, nuevo) in p.ids) base.ejecutar("INSERT INTO mudanzas (lote, viejo, nuevo) VALUES (?, ?, ?)", lote, viejo, nuevo)
+    }
+
+    // Por lotes y en orden: el id nuevo de uno puede ser el viejo del siguiente
+    fun mudanzasPendientes(): List<Pair<Long, Map<Long, Long>>> = base.consultar("SELECT lote, viejo, nuevo FROM mudanzas ORDER BY lote")
+        .groupBy({ it[0].largo() }) { it[1].largo() to it[2].largo() }.map { (lote, l) -> lote to l.toMap() }
+
+    fun mudanzaHecha(lote: Long) = base.ejecutar("DELETE FROM mudanzas WHERE lote = ?", lote)
 
     // ---------- Lo analizado (0.28.0) ----------
 
@@ -459,8 +490,13 @@ class TablasBiblioteca(private val base: BaseSql) {
     private fun olvidarEstado(clave: String) = base.ejecutar("DELETE FROM estado WHERE clave = ?", clave)
 
     // Olvida lo leído para volver a leerlo todo. Los análisis se quedan: cuestan mucho, y al volver cada
-    // archivo se tiran los que ya no le corresponden (aplicar y olvidarAnalisisSueltos)
-    fun vaciar() = base.transaccion { for (t in listOf("archivos", "etiquetas", "vista", "letras", "hojas", "estado")) base.ejecutar("DELETE FROM $t") }
+    // archivo se tiran los que ya no le corresponden (aplicar y olvidarAnalisisSueltos). Hasta que vuelva, cada uno
+    // cuenta como desaparecido: si lo hace con otro id, se reconoce
+    fun vaciar() = base.transaccion {
+        base.ejecutar("INSERT OR REPLACE INTO desaparecidos ($SENAS) SELECT $SENAS_DE_ARCHIVOS FROM archivos WHERE musica = 1 OR audiolibro = 1")
+        for (t in listOf("archivos", "etiquetas", "vista", "letras", "hojas")) base.ejecutar("DELETE FROM $t")
+        base.ejecutar("DELETE FROM estado WHERE clave <> '$VERSION_ANDROID'")
+    }
 
     // Tras una lectura completa: los análisis de archivos que ya no existen
     fun olvidarAnalisisSueltos() = base.ejecutar("DELETE FROM analisis WHERE id NOT IN (SELECT id FROM archivos)")

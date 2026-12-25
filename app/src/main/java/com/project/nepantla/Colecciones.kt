@@ -15,6 +15,14 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
 
     constructor(context: Context) : this(context.getSharedPreferences("nepantla_colecciones", Context.MODE_PRIVATE))
 
+    companion object {
+        @Volatile private var unica: Colecciones? = null
+
+        // Una para toda la app: si un archivo cambia de id (LoTuyo), la pantalla abierta lo sabe y no guarda encima lo viejo
+        fun de(context: Context): Colecciones =
+            unica ?: synchronized(this) { unica ?: Colecciones(context.applicationContext).also { unica = it } }
+    }
+
     // Ids de las canciones favoritas
     var favoritos by mutableStateOf(cargarFavoritos())
         private set
@@ -134,6 +142,16 @@ class Colecciones internal constructor(private val prefs: SharedPreferences) {
         val actual = listas[nombre] ?: return
         listas = listas + (nombre to actual - id)
         guardarListas()
+    }
+
+    // El archivo es el mismo y tiene otro id (viejo → nuevo)
+    fun mudar(ids: Map<Long, Long>) {
+        val nuevos = favoritos.mudados(ids).toSet()
+        if (nuevos != favoritos) { favoritos = nuevos; guardarFavoritos() }
+        val otras = listas.mapValues { (_, l) -> l.mudados(ids).distinct() }
+        if (otras != listas) { listas = otras; guardarListas() }
+        // Que esté en el disco antes de dar la mudanza por hecha
+        prefs.edit().commit()
     }
 
     // ---------- Guardado ----------
