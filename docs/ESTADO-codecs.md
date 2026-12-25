@@ -114,8 +114,8 @@ En el servidor, con archivos generados, el 25 de diciembre. **Sin probar en un t
 
 **Para cerrar la 0.31.0**
 1. Probar la APK del PR en un teléfono: es la primera con los formatos nuevos, la 0.30.0 y Nepantla Red juntos.
-2. Los textos de las licencias: «Ver licencias» en Acerca de dice «Próximamente». BSD y Apache piden que acompañen a la app: hay que ponerlos
-   antes de repartirla. Están en `LICENSES/` de Nepantla-Codecs.
+2. ~~Los textos de las licencias~~: hecho el 25 dic 2026. «Ver licencias», «Código fuente» y «Política de privacidad» ya abren. Los textos los junta
+   `tools/licencias/generar.py`: se corre al cambiar una dependencia, y `LicenciasTest` avisa si se olvidó.
 3. Unir el PR de Nepantla-Codecs a su `main`, para que el commit fijado no dependa de una rama de trabajo.
 
 **Formatos**

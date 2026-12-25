@@ -137,6 +137,24 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
 
+// Todo lo que entra al APK (también lo que traen las librerías), para que LicenciasTest compruebe que tiene su licencia.
+// De release: la de depuración agrega herramientas que no se reparten
+tasks.withType<Test>().configureEach {
+    val modulos = configurations.getByName("releaseRuntimeClasspath").incoming.resolutionResult.rootComponent.map { raiz ->
+        val vistos = sortedSetOf<String>()
+        val porVer = ArrayDeque(listOf(raiz))
+        while (porVer.isNotEmpty()) {
+            porVer.removeFirst().dependencies.filterIsInstance<org.gradle.api.artifacts.result.ResolvedDependencyResult>().forEach { d ->
+                val m = d.selected.moduleVersion
+                if (m != null && vistos.add("${m.group}:${m.name}")) porVer.add(d.selected)
+            }
+        }
+        vistos.joinToString(",")
+    }
+    inputs.property("modulosDelApk", modulos)
+    doFirst { (this as Test).systemProperty("nepantla.modulos", modulos.get()) }
+}
+
 // ---------- Motor Nepantla en la PC ----------
 // Si la PC tiene Rust y cargo-ndk instalados, Android Studio compila el motor
 // (carpeta motor/) antes de cada compilación de la app y lo mete al APK.

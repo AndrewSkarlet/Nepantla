@@ -52,7 +52,7 @@ const val VERSION_SYMPHONIA = "0.6.1"
 // Lo que ya corrigió su rama principal y falta publicar: el commit que fija [patch.crates-io]. null = la publicada, tal cual
 val COMMIT_SYMPHONIA: String? = "a0fded4"
 
-// Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí
+// Lo que la app y el motor usan, con su licencia. Al añadir una dependencia, va aquí, y se corre tools/licencias/generar.py para su texto
 data class Credito(val nombre: String, val licencia: String, val nota: String? = null)
 
 val CREDITOS_INTERFAZ = listOf(
@@ -60,6 +60,7 @@ val CREDITOS_INTERFAZ = listOf(
     Credito("AndroidX", "Apache 2.0", "Core, Lifecycle, Activity, Palette, Graphics Shapes, Profile Installer"),
     Credito("Media3 Session", "Apache 2.0", "Sesión multimedia y notificación"),
     Credito("Material Components", "Apache 2.0", "Esquemas de color HCT"),
+    Credito("Iconos de Material Design", "Apache 2.0", "De Google"),
     Credito("Haze, de Chris Banes", "Apache 2.0", "Efecto de vidrio"),
     Credito("Bouncy Castle", "MIT", "Emparejar teléfonos con un código"),
     Credito("ZXing", "Apache 2.0", "Código QR para emparejar")
@@ -74,8 +75,8 @@ val CREDITOS_MOTOR = listOf(
     Credito("opencore-amr", "Apache 2.0", "AMR, pasado a Rust en Nepantla Codecs"),
     Credito("libopus", "BSD"),
     Credito("WavPack", "BSD"),
-    Credito("ape-decoder", "MIT / Apache 2.0", "Monkey's Audio"),
-    Credito("libsoxr", "LGPL 2.1", "Remuestreo"),
+    Credito("ape-decoder", "MIT / Apache 2.0", "Monkey's Audio, basado en su SDK (BSD)"),
+    Credito("libsoxr", "LGPL 2.1", "Remuestreo. Su código y nuestros cambios, en Código fuente"),
     Credito("Rubato y audioadapter", "MIT / Apache 2.0", "Remuestreo"),
     Credito("ebur128", "MIT", "Sonoridad para ReplayGain"),
     Credito("Signalsmith Stretch", "MIT", "Velocidad y tono"),
@@ -173,11 +174,11 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
                 onClick = if (error != null) ({ viendoError = true }) else null
             )
         }
-        fila("privacidad") { FilaAjuste("Política de privacidad", PROXIMAMENTE, icono = R.drawable.ic_shield, onClick = { avisarProximamente(context) }) }
+        fila("privacidad") { FilaAjuste("Política de privacidad", "Qué se guarda y qué sale de tu teléfono", icono = R.drawable.ic_shield, onClick = { onAbrir(SeccionAjustes.PRIVACIDAD) }) }
     }
     SeccionDeFilas("Código y licencias") {
-        fila("codigo") { FilaAjuste("Código fuente", "Dónde descargar el código de las librerías · $PROXIMAMENTE", icono = R.drawable.ic_code, onClick = { avisarProximamente(context) }) }
-        fila("licencias") { FilaAjuste("Ver licencias", "Textos completos y autores · $PROXIMAMENTE", icono = R.drawable.ic_check, onClick = { avisarProximamente(context) }) }
+        fila("codigo") { FilaAjuste("Código fuente", "Dónde descargar el código de las librerías", icono = R.drawable.ic_code, onClick = { onAbrir(SeccionAjustes.CODIGO) }) }
+        fila("licencias") { FilaAjuste("Ver licencias", "Textos completos y autores", icono = R.drawable.ic_check, onClick = { onAbrir(SeccionAjustes.LICENCIAS) }) }
     }
     SeccionDeFilas("Créditos · Interfaz") { CREDITOS_INTERFAZ.forEach { c -> fila(c.nombre) { FilaDato(c.nombre, c.licencia, c.nota) } } }
     SeccionDeFilas("Créditos · Motor") { CREDITOS_MOTOR.forEach { c -> fila(c.nombre) { FilaDato(c.nombre, c.licencia, c.nota) } } }
@@ -197,7 +198,7 @@ internal fun AjustesAcercaDe(onAbrir: (SeccionAjustes) -> Unit) {
 
 // Nombre a la izquierda y el dato a la derecha
 @Composable
-private fun FilaDato(nombre: String, dato: String, nota: String? = null, onClick: (() -> Unit)? = null) {
+internal fun FilaDato(nombre: String, dato: String, nota: String? = null, onClick: (() -> Unit)? = null) {
     Row(
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp)
@@ -254,7 +255,7 @@ private fun rememberCopiar(): (etiqueta: String, texto: String, aviso: String) -
 // ----- Páginas de texto -----
 
 @Composable
-private fun Parrafo(texto: String) = Text(texto, style = MaterialTheme.typography.bodyLarge)
+internal fun Parrafo(texto: String) = Text(texto, style = MaterialTheme.typography.bodyLarge)
 
 @Composable
 internal fun AjustesNovedades() = NOVEDADES.forEach { (version, cambios) ->
