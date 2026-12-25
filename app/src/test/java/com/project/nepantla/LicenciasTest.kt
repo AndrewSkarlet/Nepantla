@@ -114,6 +114,6 @@ class LicenciasTest {
         PRIVACIDAD.forEach { (titulo, parrafos) ->
             assertTrue(titulo, parrafos.isNotEmpty() && parrafos.none { it.removePrefix("- ").isBlank() || '[' in it || "null" in it })
         }
-        assertEquals(CORREO_PRIVACIDAD != null, PRIVACIDAD.toMap().getValue("Tus derechos y contacto").any { it.startsWith("Contacto: ") })
+        assertTrue("Contacto: $CORREO_PRIVACIDAD" in PRIVACIDAD.toMap().getValue("Tus derechos y contacto"))
     }
 }

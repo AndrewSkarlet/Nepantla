@@ -156,15 +156,15 @@ internal fun AjustesCodigoFuente() {
 const val FECHA_PRIVACIDAD = "25 de diciembre de 2026"
 const val LEMA_PRIVACIDAD = "Tu música, tu dispositivo, tu privacidad."
 
-// Lo escoge Andrew. Mientras no lo diga, la línea de contacto no sale
-val CORREO_PRIVACIDAD: String? = null
+// El público de Nepantla: lo dio Andrew para esto
+const val CORREO_PRIVACIDAD = "Nepantla.app@pm.me"
 
 val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     "En pocas palabras" to listOf(
         "Nepantla no requiere cuentas, no contiene publicidad y no incorpora sistemas de seguimiento publicitario.",
         "Tu biblioteca musical, tu historial y tus preferencias se almacenan localmente en tu dispositivo.",
         "Nepantla no necesita conocer tu identidad para funcionar.",
-        "Algunas funciones pueden conectarse a internet para consultar información musical, reproducir estaciones de radio o conectar tus dispositivos entre sí. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
+        "Algunas funciones pueden conectarse a internet para consultar información musical o reproducir estaciones de radio, y otras conectan tus dispositivos entre sí dentro de tu red local. Cuando utilizas estas funciones, se transmite únicamente la información necesaria para realizar la operación correspondiente.",
         "Tú decides cuándo y cómo utilizar estas funciones.",
         "En pocas palabras, eres responsable de su uso y no recopilo tus datos: todo se procesa de forma interna."
     ),
@@ -179,14 +179,15 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Los nombres de los dispositivos vinculados y sus preferencias de conexión.",
         "- Información técnica necesaria para el funcionamiento de la aplicación.",
         "Los informes de diagnóstico y reproducción se generan únicamente cuando habilitas las funciones correspondientes.",
+        "Nepantla guarda el último error en tu teléfono, con su modelo, su versión de Android y, si corresponde, la canción que falló. No se envía a nadie.",
         "Tu biblioteca musical y tus archivos de audio no se cargan automáticamente a servidores de Nepantla."
     ),
     "MusicBrainz" to listOf(
         "Desactivado de fábrica.",
-        "Si habilitas esta función, Nepantla puede consultar MusicBrainz para obtener información sobre artistas, álbumes y canciones.",
-        "La consulta puede incluir el nombre de la canción, el artista y otros datos necesarios para identificar la grabación.",
+        "Si habilitas esta función, Nepantla puede consultar MusicBrainz para obtener información sobre tus artistas.",
+        "La consulta incluye el nombre del artista y, si varios se llaman igual, hasta tres títulos de sus álbumes.",
         "MusicBrainz puede recibir tu dirección IP y datos técnicos de conexión.",
-        "Si existen varios resultados similares, Nepantla puede mostrarte distintas opciones para que selecciones la correcta.",
+        "Si aun así hay duda entre varios resultados, Nepantla no elige ninguno.",
         "MusicBrainz es un servicio externo y se rige por su propia política de privacidad.",
         "No se envían automáticamente tus canciones, archivos musicales, listas de reproducción ni historial completo."
     ),
@@ -195,14 +196,15 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "El servicio de radio puede recibir:",
         "- Tu dirección IP.",
         "- Información técnica de la conexión.",
-        "- La versión de Nepantla y otros datos que puedan incluirse en la solicitud.",
+        "- El nombre de la aplicación (Nepantla) y otros datos de la solicitud.",
         "Algunas estaciones utilizan conexiones sin cifrar (HTTP). En esas circunstancias, otros dispositivos o intermediarios con acceso a la red podrían observar información sobre las solicitudes de reproducción.",
         "Nepantla no controla las políticas de privacidad ni las prácticas de almacenamiento de las estaciones de radio.",
         "No se envía tu historial musical a las estaciones como parte de una función de seguimiento de Nepantla."
     ),
     "Conectar dispositivos" to listOf(
         "Desactivado de fábrica.",
-        "Nepantla permite conectar diferentes dispositivos que tengan instalada la aplicación, incluso cuando se encuentran en redes distintas y necesitan comunicarse a través de internet.",
+        "Nepantla permite conectar diferentes dispositivos que tengan instalada la aplicación y estén en la misma red local. La conexión es directa y cifrada, sin servidores intermedios.",
+        "Una versión futura podrá conectarlos también a través de internet. Esta política se actualizará cuando esa función exista.",
         "Esta función no requiere crear una cuenta, registrar un correo electrónico ni establecer una contraseña de usuario.",
         "La vinculación se realiza mediante el mecanismo de identificación y autorización que proporciona Nepantla, como un código o un QR.",
         "Al conectar dispositivos, pueden intercambiar información necesaria para:",
@@ -215,7 +217,6 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "La información intercambiada depende de las funciones que utilices y de los permisos concedidos entre dispositivos.",
         "La conexión entre dispositivos no implica que tu biblioteca musical completa se copie automáticamente a internet ni que Nepantla cree una cuenta centralizada con tu información.",
         "Para establecer y mantener la comunicación pueden utilizarse datos técnicos como direcciones IP, identificadores de dispositivo y datos temporales de conexión.",
-        "Cuando la comunicación requiera servicios externos de conexión o retransmisión, estos podrán procesar los datos técnicos necesarios para establecer el enlace.",
         "Los dispositivos vinculados pueden conservar información de identificación y autorización para facilitar futuras conexiones.",
         "Puedes desconectar un dispositivo, revocar su autorización u olvidarlo desde los ajustes correspondientes."
     ),
@@ -232,7 +233,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
     ),
     "Copias de seguridad de Android" to listOf(
         "Android puede realizar copias de seguridad de los datos de Nepantla mediante los servicios de respaldo configurados en tu dispositivo.",
-        "Estas copias pueden incluir ajustes y otros datos de la aplicación.",
+        "Estas copias pueden incluir tus ajustes, historial, favoritos, listas y otros datos de la aplicación. Los dispositivos vinculados no se incluyen.",
         "La información respaldada y su tratamiento dependen de la configuración y las políticas de Android y de tu cuenta de Google.",
         "Tus archivos de música no se incluyen automáticamente en estas copias de seguridad.",
         "Puedes administrar o desactivar los respaldos desde los ajustes de Android."
@@ -244,7 +245,7 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Cámara: para escanear códigos QR al conectar dispositivos.",
         "- Dispositivos cercanos o red local: para detectar y conectar dispositivos compatibles.",
         "- Notificaciones: para informar sobre el estado de reproducción, conexión y análisis.",
-        "- Internet: para MusicBrainz, radio por internet, conexión entre dispositivos y servicios externos necesarios.",
+        "- Internet: para MusicBrainz, radio por internet y conexión entre dispositivos en tu red local.",
         "Los permisos pueden variar según la versión de Android y las funciones disponibles.",
         "Nepantla no utiliza la cámara para tomar fotografías ni almacena imágenes capturadas durante el escaneo de códigos QR."
     ),
@@ -258,8 +259,8 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "- Información del dispositivo de salida.",
         "- Detalles del error detectado.",
         "- Información de la canción que se encontraba reproduciéndose, cuando sea necesaria para el diagnóstico.",
-        "Los informes se generan o guardan cuando habilitas las funciones correspondientes.",
-        "Su almacenamiento y transmisión dependen del mecanismo de diagnóstico que utilices. Antes de compartirlos, puedes revisar la información que contienen."
+        "Los informes se generan o guardan cuando habilitas las funciones correspondientes. Aparte, el último error se guarda siempre en tu teléfono, sin enviarse a nadie.",
+        "Su almacenamiento y transmisión dependen del mecanismo de diagnóstico que utilices. Antes de compartirlos, puedes quitar los títulos de las canciones y los nombres de tus dispositivos Bluetooth. Esos datos son opcionales, pero ayudan a encontrar el problema."
     ),
     "Almacenamiento y eliminación de datos" to listOf(
         "La información local de Nepantla puede eliminarse desde los ajustes de Android mediante la opción «Borrar almacenamiento» o su equivalente.",
@@ -273,21 +274,20 @@ val PRIVACIDAD: List<Pair<String, List<String>>> = listOf(
         "Entre ellos pueden encontrarse:",
         "- MusicBrainz, para consultar información musical.",
         "- Estaciones de radio, para recibir transmisiones de audio.",
-        "- Servicios de infraestructura de red, cuando sean necesarios para conectar dispositivos.",
         "- Servicios de respaldo proporcionados por Android.",
         "Cada servicio externo tiene sus propias condiciones y políticas de privacidad.",
         "Nepantla no controla las prácticas de tratamiento de datos de estos proveedores."
     ),
-    "Tus derechos y contacto" to listOfNotNull(
+    "Tus derechos y contacto" to listOf(
         "Si tienes dudas sobre el tratamiento de tus datos personales o deseas ejercer tus derechos de acceso, rectificación, cancelación u oposición (ARCO), puedes comunicarte con el responsable de Nepantla.",
         "También puedes solicitar información sobre los datos personales que pudieran estar sujetos a tratamiento fuera de tu dispositivo.",
         "Responsable: Andrew Skarlet, desarrollador de Nepantla.",
-        CORREO_PRIVACIDAD?.let { "Contacto: $it" },
+        "Contacto: $CORREO_PRIVACIDAD",
         "Proyecto: https://github.com/AndrewSkarlet"
     ),
     "Cambios en esta política" to listOf(
         "Esta política puede actualizarse cuando se incorporen nuevas funciones, cambien los servicios externos o se modifiquen las prácticas de tratamiento de información.",
-        "Cuando se realicen cambios importantes, Nepantla informará al usuario mediante la aplicación, indicando la nueva fecha de vigencia."
+        "El desarrollador o representante de Nepantla puede modificar esta política sin previo aviso. Los cambios se darán a conocer en esta pantalla, con su nueva fecha de vigencia."
     )
 )
 
