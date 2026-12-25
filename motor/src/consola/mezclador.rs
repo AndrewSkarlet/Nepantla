@@ -10,6 +10,7 @@ use ringbuf::{HeapCons, HeapProd};
 use super::cancion::Cancion;
 use super::filtros::{Frame, Suave};
 use super::plato::{Plato, Tabla};
+use super::ritmo::{self, Rejilla, Reloj, Ritmo};
 use super::sonidos;
 use crate::limitador::Limitador;
 
@@ -33,6 +34,12 @@ pub enum Orden {
     CruceCorte(bool),
     General(f64),
     Sonido(usize),
+    /// Repite un sonido con un ritmo; None = ya no
+    Bucle(usize, Option<usize>),
+    NivelSonidos(f64),
+    Rejilla(usize, Option<Rejilla>),
+    /// Mueve el plato para que sus golpes caigan con los del otro
+    Alinear(usize),
     PararTodo,
 }
 
@@ -51,6 +58,8 @@ pub struct Medidas {
     pub platos: [Medida; 2],
     pub pico: AtomicU64,
     pub limitadas: AtomicU64,
+    /// Qué ritmo repite cada sonido: 4 bits por sonido, 0 = ninguno
+    pub bucles: AtomicU64,
     /// Lo que tarda el callback, como parte del tiempo que tiene (1.0 = todo): el peor caso desde la última lectura
     pub carga: AtomicU64,
 }
@@ -62,7 +71,16 @@ pub fn tomar(a: &AtomicU64) -> f64 { f64::from_bits(a.swap(0, Relaxed)) }
 fn subir(a: &AtomicU64, v: f64) { if v > leer(a) { guardar(a, v) } }
 
 #[derive(Clone, Copy, Default)]
-struct Voz { cual: usize, i: usize, viva: bool }
+struct Voz { cual: usize, i: usize, viva: bool, nivel: f32, /// Baja a 0 cuando su bucle vuelve a sonar: cortar en seco se oiría
+    fundido: f32, apagando: bool, de_bucle: bool }
+
+#[derive(Clone, Copy, Default)]
+struct Bucle { ritmo: Option<usize>, /// Frames desde que sonó
+    hace: u32 }
+
+/// Un mismo bucle no suena dos veces en menos que esto, aunque el reloj salte un poco hacia atrás
+const REPETIDO_MS: u32 = 12;
+const APAGAR_MS: f32 = 4.0;
 
 /// Frames que se calculan de una vez
 const TROZO: usize = 256;
@@ -79,7 +97,13 @@ pub struct Mezclador {
     lados: [Suave; 2],
     general: Suave,
     sonidos: Vec<Arc<Vec<f32>>>,
-    voces: [Voz; 8],
+    voces: [Voz; 16],
+    nivel_sonidos: Suave,
+    ritmos: Vec<Ritmo>,
+    bucles: [Bucle; sonidos::NOMBRES.len()],
+    reloj: Reloj,
+    /// El plato que lleva el ritmo de los bucles
+    maestro: usize,
     limitador: Limitador,
     mezcla: Vec<f64>,
     limitada: Vec<f64>,
@@ -91,12 +115,24 @@ fn tirar(basura: &mut HeapProd<Arc<Cancion>>, c: Arc<Cancion>) {
     if let Err(c) = basura.try_push(c) { std::mem::forget(c); }
 }
 
+/// Sin voz libre se quita la que más lleva
+fn soltar(voces: &mut [Voz], cual: usize, nivel: f32, de_bucle: bool) {
+    let v = voces.iter_mut().max_by_key(|v| if v.viva { v.i } else { usize::MAX });
+    if let Some(v) = v { *v = Voz { cual, i: 0, viva: true, nivel, fundido: 1.0, apagando: false, de_bucle } }
+}
+
+/// Lo que venía sonando del bucle de este sonido. Lo tocado a mano se queda
+fn apagar(voces: &mut [Voz], cual: usize) {
+    for v in voces.iter_mut().filter(|v| v.viva && v.de_bucle && v.cual == cual) { v.apagando = true; }
+}
+
 impl Mezclador {
     pub fn nuevo(fs: u32, ordenes: HeapCons<Orden>, basura: HeapProd<Arc<Cancion>>, medidas: Arc<Medidas>) -> Self {
         let f = fs as f64;
         let mut m = Self {
             ordenes, basura, medidas, platos: [Plato::nuevo(f), Plato::nuevo(f)], tabla: Tabla::nueva(), cruce: 0.0, corte: false,
-            lados: [Suave::nuevo(1.0, 2.0, f); 2], general: Suave::nuevo(0.8, 5.0, f), sonidos: sonidos::todos(fs), voces: [Voz::default(); 8],
+            lados: [Suave::nuevo(1.0, 2.0, f); 2], general: Suave::nuevo(0.8, 5.0, f), sonidos: sonidos::todos(fs), voces: [Voz::default(); 16],
+            nivel_sonidos: Suave::nuevo(1.0, 5.0, f), ritmos: ritmo::ritmos(), bucles: Default::default(), reloj: Reloj::nuevo(f), maestro: 0,
             limitador: Limitador::nuevo(fs), mezcla: Vec::with_capacity(TROZO * 2), limitada: Vec::with_capacity(TROZO * 2 + 8), fs,
         };
         m.cruzar();
@@ -132,12 +168,21 @@ impl Mezclador {
             Orden::Cruce(x) => { self.cruce = x; self.cruzar() }
             Orden::CruceCorte(si) => { self.corte = si; self.cruzar() }
             Orden::General(v) => self.general.meta = v,
-            Orden::Sonido(cual) => {
-                // Sin voz libre se quita la que más lleva
-                let v = self.voces.iter_mut().max_by_key(|v| if v.viva { v.i } else { usize::MAX });
-                if let Some(v) = v { *v = Voz { cual, i: 0, viva: true } }
+            Orden::Sonido(cual) => soltar(&mut self.voces, cual, 1.0, false),
+            Orden::Bucle(cual, ritmo) => {
+                self.bucles[cual] = Bucle { ritmo, hace: u32::MAX };
+                if ritmo.is_none() { apagar(&mut self.voces, cual) }
             }
-            Orden::PararTodo => for p in &mut self.platos { p.sonando = false; p.tocar(false) },
+            Orden::NivelSonidos(v) => self.nivel_sonidos.meta = v,
+            Orden::Rejilla(p, r) => self.platos[p].rejilla = r,
+            Orden::Alinear(p) => {
+                let de = |p: &Plato| p.rejilla.map(|r| (r, p.pos / self.fs as f64, p.velocidad));
+                if let (Some(a), Some(b)) = (de(&self.platos[p]), de(&self.platos[1 - p])) { self.platos[p].empujar(ritmo::desfase(a, b)) }
+            }
+            Orden::PararTodo => {
+                for p in &mut self.platos { p.sonando = false; p.tocar(false) }
+                for cual in 0..self.bucles.len() { self.cumplir(Orden::Bucle(cual, None)) }
+            }
         }
     }
 
@@ -151,11 +196,18 @@ impl Mezclador {
             guardar(&m.giro, p.giro);
             m.sonando.store(p.sonando, Relaxed);
         }
+        let bucles = self.bucles.iter().enumerate().map(|(k, b)| b.ritmo.map_or(0, |r| r as u64 + 1) << (4 * k)).sum();
+        m.bucles.store(bucles, Relaxed);
         m.limitadas.store(self.limitador.muestras_limitadas, Relaxed);
     }
 
     fn un_trozo(&mut self, salida: &mut [f32]) {
-        let Self { platos, basura, tabla, lados, general, voces, sonidos, mezcla, limitada, limitador, medidas, .. } = self;
+        // El que lleva el ritmo lo sigue llevando mientras suene y se oiga
+        let lleva = |p: &Plato, lado: &Suave| p.sonando && p.rejilla.is_some() && lado.meta > 0.1;
+        let (m, o) = (self.maestro, 1 - self.maestro);
+        if !lleva(&self.platos[m], &self.lados[m]) && lleva(&self.platos[o], &self.lados[o]) { self.maestro = o; }
+        if let Some(r) = self.platos[self.maestro].rejilla { self.reloj.ritmo(60.0 / r.cada * self.platos[self.maestro].velocidad); }
+        let Self { platos, maestro, reloj, ritmos, bucles, nivel_sonidos, fs, basura, tabla, lados, general, voces, sonidos, mezcla, limitada, limitador, medidas, .. } = self;
         let mut picos = [0f64; 2];
         mezcla.clear();
         for _ in 0..salida.len() / 2 {
@@ -168,10 +220,28 @@ impl Mezclador {
                 let eco = plato.eco.pasar(x);
                 for c in 0..2 { suma[c] += x[c] + eco[c]; }
             }
+            let tic = reloj.avanzar(platos[*maestro].golpe());
+            for (cual, b) in bucles.iter_mut().enumerate() {
+                let Some(r) = b.ritmo else { continue };
+                b.hace = b.hace.saturating_add(1);
+                let nivel = tic.map_or(0.0, |t| ritmos[r][t]);
+                if nivel > 0.0 && b.hace > REPETIDO_MS * *fs / 1000 {
+                    b.hace = 0;
+                    apagar(voces, cual);
+                    soltar(voces, cual, nivel, true);
+                }
+            }
+            let nivel = nivel_sonidos.siguiente();
             for v in voces.iter_mut().filter(|v| v.viva) {
                 match sonidos[v.cual].get(v.i) {
-                    Some(x) => { suma[0] += *x as f64; suma[1] += *x as f64; v.i += 1 }
-                    None => v.viva = false,
+                    Some(x) if v.fundido > 0.0 => {
+                        let x = (*x * v.nivel * v.fundido) as f64 * nivel;
+                        suma[0] += x;
+                        suma[1] += x;
+                        v.i += 1;
+                        if v.apagando { v.fundido -= 1000.0 / (APAGAR_MS * *fs as f32) }
+                    }
+                    _ => v.viva = false,
                 }
             }
             let g = general.siguiente();

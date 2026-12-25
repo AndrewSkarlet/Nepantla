@@ -8,7 +8,8 @@ use std::sync::Arc;
 use super::cancion::{self, Cancion};
 use super::mezclador::{Mezclador, Orden};
 use super::plato::{Plato, Tabla};
-use super::{igualar, sonidos, Consola};
+use super::ritmo::{desfase, ritmos, Rejilla, RITMOS};
+use super::{candado, igualar, sonidos, Consola, Puesta};
 
 const FS: u32 = 48_000;
 
@@ -249,7 +250,7 @@ fn al_terminar_se_para_y_no_se_sale_de_la_cancion() {
 #[test]
 fn las_ordenes_raras_no_hacen_nada() {
     let (c, mut m) = Consola::nueva(FS);
-    assert!(!c.mandar("sonar", 2, 1.0) && !c.mandar("girar", 0, f64::NAN) && !c.mandar("sonido", 0, 8.0) && !c.mandar("sonido", 0, -1.0) && !c.mandar("otra", 0, 0.0));
+    assert!(!c.mandar("sonar", 2, 1.0) && !c.mandar("girar", 0, f64::NAN) && !c.mandar("sonido", 0, 12.0) && !c.mandar("sonido", 0, -1.0) && !c.mandar("otra", 0, 0.0));
     for q in ["sonar", "tocar", "girar", "saltar"] { assert!(c.mandar(q, 0, 1.0), "{q} sin canción"); }
     assert!(correr(&mut m, 0.1).iter().all(|x| *x == 0.0));
 }
@@ -306,8 +307,8 @@ fn lee_un_archivo_y_lo_convierte() {
 #[test]
 fn aguanta_cualquier_cosa() {
     let (c, mut m) = Consola::nueva(FS);
-    for p in 0..2 { c.ordenar(Orden::Cargar(p, cancion(440.0, 1.5))); }
-    let ordenes = ["sonar", "saltar", "tocar", "girar", "velocidad", "volumen", "graves", "medios", "agudos", "filtro", "eco", "eco_tiempo", "cruce", "cruce_corte", "general", "sonido", "parar_todo"];
+    for p in 0..2 { poner(&c, p, &tono(440.0, 1.5, 0.5), Rejilla::nueva(0.1, 0.4 + 0.1 * p as f64, 1.0)); }
+    let ordenes = ["sonar", "saltar", "tocar", "girar", "velocidad", "volumen", "graves", "medios", "agudos", "filtro", "eco", "eco_tiempo", "cruce", "cruce_corte", "general", "sonido", "sonidos_nivel", "bucle", "alinear", "rejilla_mover", "rejilla_golpes", "rejilla_aqui", "rejilla_cada", "parar_todo"];
     let mut x = 88_172_645_463_325_252u64;
     let mut azar = |n: usize| { x ^= x << 13; x ^= x >> 7; x ^= x << 17; (x % n as u64) as usize };
     for _ in 0..4_000 {
@@ -326,7 +327,7 @@ fn mientras_suena_no_se_pide_memoria() {
     c.ordenar(Orden::Cargar(1, cancion(300.0, 1.0)));
     let nueva = cancion(200.0, 1.0);
     let mut s = vec![0f32; 480 * 2];
-    let ordenes = [("sonar", 1.0), ("eco", 1.0), ("filtro", 0.5), ("sonido", 0.0), ("sonido", 5.0), ("graves", 2.0), ("tocar", 1.0), ("girar", -0.2), ("tocar", 0.0), ("saltar", 0.5), ("velocidad", 1.2)];
+    let ordenes = [("sonar", 1.0), ("eco", 1.0), ("filtro", 0.5), ("sonido", 0.0), ("sonido", 5.0), ("bucle", 9.0), ("graves", 2.0), ("tocar", 1.0), ("girar", -0.2), ("tocar", 0.0), ("saltar", 0.5), ("velocidad", 1.2)];
     for (q, v) in ordenes {
         for p in 0..2 { c.mandar(q, p, v); }
         let (_, mayor) = crate::memoria_pruebas::mayor_reserva(|| for _ in 0..20 { m.llenar(&mut s) });
@@ -381,6 +382,19 @@ fn demostracion() {
     pon(&[("filtro", 1, 0.0), ("sonido", 0, 4.0)], compas * 2.0);
     pon(&[("eco", 1, 1.0)], compas / 2.0);
     pon(&[("sonar", 1, 0.0)], 4.0);
+    // Dembow: la canción sola, aplausos, y la ráfaga antes de volver a empezar
+    let aplauso = sonido("Aplauso");
+    poner(&c, 0, &ritmo(118.0, 49.0), Rejilla::nueva(0.0, 60.0 / 118.0, 1.0));
+    let compas = 60.0 / 118.0 * 4.0;
+    for p in [("graves", 1.0), ("filtro", 0.0), ("eco", 0.0), ("velocidad", 1.0)] { c.mandar(p.0, 0, p.1); }
+    let mut pon = |ordenes: &[(&str, usize, f64)], s: f64| {
+        for (q, p, x) in ordenes { assert!(c.mandar(q, *p, *x)); }
+        v.extend(correr(&mut m, s));
+    };
+    pon(&[("cruce", 0, -1.0), ("sonar", 0, 1.0)], compas * 2.0);
+    for r in ["Dembow", "Dembow doble", "Ráfaga"] { pon(&[("bucle", aplauso, ritmo_de(r))], compas * if r == "Ráfaga" { 2.0 } else { 4.0 }); }
+    pon(&[("bucle", aplauso, ritmo_de("Dembow")), ("bucle", sonido("Timbal"), ritmo_de("Contratiempo")), ("velocidad", 0, 1.08)], compas * 4.0);
+    pon(&[("bucle", aplauso, -1.0), ("bucle", sonido("Timbal"), -1.0), ("sonar", 0, 0.0)], 1.0);
     // Lo más caro: los dos platos muy rápido, con todo encendido
     let t = std::time::Instant::now();
     for p in 0..2 { c.mandar("tocar", p, 1.0); c.mandar("eco", p, 1.0); c.mandar("filtro", p, 0.3); }
@@ -418,4 +432,153 @@ fn un_plato_vacio_es_silencio() {
     p.sonando = true;
     let t = Tabla::nueva();
     assert!((0..1_000).all(|_| p.siguiente(&t, &mut |_| {}) == [0.0; 2]));
+}
+
+// ---------- Golpes y bucles ----------
+
+/// Como `cargar` y `golpes`, con la rejilla ya sabida
+fn poner(c: &Consola, plato: usize, datos: &[f64], rejilla: Option<Rejilla>) {
+    let cancion = Arc::new(Cancion::de_muestras(datos, FS));
+    candado(&c.puestas)[plato] = Some(Puesta { cancion: cancion.clone(), rejilla, quitada: Arc::default() });
+    c.ordenar(Orden::Cargar(plato, cancion));
+    c.ordenar(Orden::Rejilla(plato, rejilla));
+}
+fn sonido(nombre: &str) -> usize { sonidos::NOMBRES.iter().position(|n| *n == nombre).unwrap() }
+fn ritmo_de(nombre: &str) -> f64 { RITMOS.iter().position(|n| *n == nombre).unwrap() as f64 }
+/// Los segundos en que empieza algo, tras al menos 15 ms de silencio
+fn empieza(v: &[f32]) -> Vec<f64> {
+    let mut callado = FS;
+    izquierda(v).iter().enumerate().filter_map(|(i, x)| {
+        let suena = x.abs() > 1e-3;
+        let nuevo = suena && callado > FS * 15 / 1000;
+        callado = if suena { 0 } else { callado + 1 };
+        nuevo.then_some(i as f64 / FS as f64)
+    // Lo que ya venía sonando no empieza aquí
+    }).filter(|t| *t > 0.005).collect()
+}
+fn cerca(a: &[f64], b: &[f64]) -> bool { a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 0.003) }
+
+/// 120 BPM y primer golpe a los 0.2 s. El dembow cae en 0.75, 1.5, 2.75 y 3.5 golpes, también a otra velocidad
+#[test]
+fn el_bucle_cae_en_los_golpes_de_la_cancion() {
+    for v in [1.0, 1.2] {
+        let (c, mut m) = Consola::nueva(FS);
+        poner(&c, 0, &vec![0.0; FS as usize * 20], Rejilla::nueva(0.2, 0.5, 1.0));
+        c.mandar("velocidad", 0, v);
+        c.mandar("sonar", 0, 1.0);
+        correr(&mut m, 0.5);
+        c.mandar("bucle", sonido("Platillo"), ritmo_de("Dembow"));
+        // Al principio de un compás: 2.2 s de canción
+        c.mandar("saltar", 0, 2.2);
+        correr(&mut m, 0.01);
+        let va = c.estado()["platos"][0]["posicion"].as_f64().unwrap();
+        let a = empieza(&correr(&mut m, 3.6 / v));
+        let b: Vec<f64> = [0.75, 1.5, 2.75, 3.5, 4.75, 5.5, 6.75].iter().map(|g| (2.2 + g * 0.5 - va) / v).collect();
+        assert!(cerca(&a, &b), "{v}: {a:?} {b:?}");
+    }
+}
+
+/// Con la mano en el disco los aplausos siguen a su paso; al parar todo, se callan
+#[test]
+fn el_scratch_no_se_lleva_el_bucle() {
+    let (c, mut m) = Consola::nueva(FS);
+    poner(&c, 0, &vec![0.0; FS as usize * 20], Rejilla::nueva(0.0, 0.5, 1.0));
+    c.mandar("bucle", sonido("Platillo"), ritmo_de("Cada golpe"));
+    c.mandar("sonar", 0, 1.0);
+    correr(&mut m, 1.1);
+    c.mandar("tocar", 0, 1.0);
+    c.mandar("girar", 0, -0.7);
+    let t = empieza(&correr(&mut m, 2.0));
+    assert!(t.len() == 4 && t.windows(2).all(|w| (w[1] - w[0] - 0.5).abs() < 1e-3), "{t:?}");
+    assert_eq!(c.estado()["bucles"][sonido("Platillo")], ritmo_de("Cada golpe") as i64);
+    c.mandar("parar_todo", 0, 0.0);
+    correr(&mut m, 0.2);
+    assert!(correr(&mut m, 2.0).iter().all(|x| *x == 0.0));
+    assert!(c.estado()["bucles"].as_array().unwrap().iter().all(|b| *b == -1));
+}
+
+#[test]
+fn los_ritmos_son_distintos_y_la_rafaga_se_aprieta() {
+    let r = ritmos();
+    for (i, a) in r.iter().enumerate() {
+        assert!(a.iter().any(|x| *x > 0.0) && r[..i].iter().all(|b| a != b), "{}", RITMOS[i]);
+    }
+    let golpes = |cual: &str| -> Vec<usize> { r[ritmo_de(cual) as usize].iter().enumerate().filter(|(_, x)| **x > 0.0).map(|(i, _)| i).collect() };
+    assert_eq!(golpes("Dembow"), [36, 72, 132, 168]);
+    let d: Vec<_> = golpes("Ráfaga").windows(2).map(|w| w[1] - w[0]).collect();
+    assert!(d.windows(2).all(|w| w[1] <= w[0]) && d[0] == 12 && *d.last().unwrap() == 3, "{d:?}");
+}
+
+/// Muy juntos, cada uno apaga al de antes: ni chasquidos ni montones de voces
+#[test]
+fn la_rafaga_mas_rapida_no_se_amontona() {
+    let (c, mut m) = Consola::nueva(FS);
+    c.mandar("general", 0, 1.0);
+    c.mandar("bucle", sonido("Bombo"), ritmo_de("1/16"));
+    let v = correr(&mut m, 2.0);
+    assert!(v.iter().all(|x| x.abs() < 0.9));
+    assert_eq!(c.estado()["limitadas"], 0);
+}
+
+#[test]
+fn alinear_junta_los_golpes() {
+    let r = |p, c| Rejilla::nueva(p, c, 1.0).unwrap();
+    // El plato va 0.1 s atrasado; y con el otro al doble, basta con caer en cualquiera de los suyos
+    assert!((desfase((r(0.0, 0.5), 1.0, 1.0), (r(0.0, 0.5), 1.1, 1.0)) - 0.1).abs() < 1e-9);
+    assert!((desfase((r(0.0, 1.0), 1.0, 1.0), (r(0.0, 0.5), 0.6, 1.0)) - 0.1).abs() < 1e-9);
+    let (c, mut m) = Consola::nueva(FS);
+    poner(&c, 0, &tono(200.0, 20.0, 0.1), Rejilla::nueva(0.13, 60.0 / 124.0, 1.0));
+    poner(&c, 1, &tono(300.0, 20.0, 0.1), Rejilla::nueva(0.31, 60.0 / 118.0, 1.0));
+    c.mandar("sonar", 0, 1.0);
+    correr(&mut m, 1.234);
+    c.mandar("sonar", 1, 1.0);
+    c.mandar("velocidad", 1, igualar(118.0, 124.0, 1.0).unwrap());
+    correr(&mut m, 0.5);
+    c.mandar("alinear", 1, 0.0);
+    correr(&mut m, 5.0);
+    let e = c.estado();
+    let fase = |p: usize, r: Rejilla| r.golpe(e["platos"][p]["posicion"].as_f64().unwrap()).rem_euclid(1.0);
+    let d = fase(0, r(0.13, 60.0 / 124.0)) - fase(1, r(0.31, 60.0 / 118.0));
+    assert!((d - d.round()).abs() < 0.004, "{d} golpes");
+}
+
+#[test]
+fn encuentra_los_golpes_y_se_corrigen_a_mano() {
+    let (c, mut m) = Consola::nueva(FS);
+    assert!(c.golpes(0, None).is_err() && !c.mandar("rejilla_mover", 0, 0.1));
+    poner(&c, 0, &ritmo(124.0, 55.0), None);
+    for bpm in [Some(124.3), None, Some(f64::NAN)] {
+        let r = c.golpes(0, bpm).unwrap();
+        let cada = r["cada"].as_f64().unwrap();
+        // Al doble, a la mitad o medio golpe corrida también vale: para eso están los botones
+        let veces = 60.0 / 124.0 / cada;
+        assert!([0.5, 1.0, 2.0].iter().any(|v| (veces / v - 1.0).abs() < 0.001), "{r}");
+        let fase = r["primero"].as_f64().unwrap() / (30.0 / 124.0);
+        assert!((fase - fase.round()).abs() < 0.1, "{r}");
+    }
+    let ve = |c: &Consola, que: &str| c.estado()["platos"][0]["rejilla"][que].as_f64().unwrap();
+    let (primero, cada) = (ve(&c, "primero"), ve(&c, "cada"));
+    assert!(c.mandar("rejilla_golpes", 0, 1.0));
+    assert_eq!(ve(&c, "confianza"), 1.0);
+    assert!((ve(&c, "primero") - (primero + cada).rem_euclid(cada * 4.0)).abs() < 1e-9);
+    assert!(c.mandar("rejilla_cada", 0, 0.5) && (ve(&c, "cada") - cada / 2.0).abs() < 1e-9);
+    c.mandar("saltar", 0, 0.7);
+    correr(&mut m, 0.05);
+    assert!(c.mandar("rejilla_aqui", 0, 0.0) && (ve(&c, "primero") - 0.7).abs() < 1e-3);
+    // Más rápido ya no es un ritmo: se queda como estaba
+    assert!(!c.mandar("rejilla_cada", 0, 0.01) && !c.mandar("rejilla_cada", 0, 0.0));
+}
+
+#[test]
+fn la_onda_de_cerca_dice_donde_esta_cada_cosa() {
+    let mut d = vec![0.0; FS as usize * 2];
+    d.extend(tono(60.0, 1.0, 0.5));
+    d.extend(tono(5_000.0, 1.0, 0.5));
+    let c = Cancion::de_muestras(&d, FS);
+    let (todo, graves) = c.detalle();
+    let n = c.puntos_por_segundo();
+    assert!(n == 150.0 && todo.len() == 450 && graves.len() == 450);
+    let en = |s: &str, t: f64| (s.as_bytes()[(t * n) as usize] - b'(') as f64 / 50.0;
+    assert_eq!((en(&todo, 0.5), en(&graves, 0.5)), (0.0, 0.0));
+    assert!((en(&todo, 2.5) - 0.5).abs() < 0.03 && en(&graves, 1.5) > 0.3 && en(&graves, 2.5) < 0.03);
 }

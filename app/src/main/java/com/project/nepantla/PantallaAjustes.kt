@@ -123,7 +123,6 @@ internal enum class SeccionAjustes(
     DEPURACION("Nepantla Depuración", "El motor en vivo, consola y grabación", R.drawable.ic_stats, "Información"),
 
     // Páginas dentro de otra
-    CONSOLA("PlaylistDJ", "Una consola para mezclar (experimento)", R.drawable.ic_vinyl, null, padre = DEPURACION),
     ANALIZADOR("Analizar mi música", "Archivos dañados, ritmo y tono", R.drawable.ic_analyze, null, padre = BIBLIOTECA),
     NOVEDADES("Novedades", "Lo nuevo y lo corregido", R.drawable.ic_sparkle, null, padre = ACERCA),
     DESARROLLO("Acerca de", "Sobre el desarrollo de Nepantla", R.drawable.ic_info, null, padre = ACERCA),
@@ -204,8 +203,7 @@ fun PantallaAjustes(
                     SeccionAjustes.EXTENSIONES -> SeccionDeFilas(PROXIMAMENTE) {
                         fila("pronto") { FilaAjuste("Temas y complementos", "Aquí aparecerán tus extensiones.", icono = R.drawable.ic_add) }
                     }
-                    SeccionAjustes.DEPURACION -> AjustesDepuracion(onConsola = { abierta = SeccionAjustes.CONSOLA }) { abierta = null }
-                    SeccionAjustes.CONSOLA -> AjustesConsolaDj(canciones)
+                    SeccionAjustes.DEPURACION -> AjustesDepuracion { abierta = null }
                     SeccionAjustes.PERFIL, SeccionAjustes.ECUALIZADOR -> {}
                 }
             }

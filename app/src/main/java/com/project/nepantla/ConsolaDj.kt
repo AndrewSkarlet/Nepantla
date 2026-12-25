@@ -36,6 +36,7 @@ object MotorConsola {
     @Keep external fun nativeAbrir(): String?
     @Keep external fun nativeCerrar()
     @Keep external fun nativeCargar(plato: Int, fd: Int, extension: String): String?
+    @Keep external fun nativeGolpes(plato: Int, bpm: Double): String?
     @Keep external fun nativeMandar(que: String, plato: Int, valor: Double): Boolean
     @Keep external fun nativeEstado(): String?
     @Keep external fun nativeIgualar(de: Double, a: Double, velocidad: Double): Double
@@ -46,7 +47,37 @@ const val SEGUNDOS_POR_VUELTA = 1.8
 
 // Los mismos límites y el mismo orden que en motor/src/consola (lo comprueba ConsolaDjTest)
 val VELOCIDAD_CONSOLA = 0.8f..1.2f
-val SONIDOS_CONSOLA = listOf("Bocina", "Sirena", "Láser", "Subida", "Caída", "Bombo", "Palmada", "Rasguño")
+val SONIDOS_CONSOLA = listOf("Bocina", "Sirena", "Láser", "Subida", "Caída", "Bombo", "Palmada", "Rasguño", "Aplauso", "Caja", "Platillo", "Timbal")
+// Con qué ritmo se repite un efecto. Las fracciones son partes de un golpe
+val RITMOS_CONSOLA = listOf("Dembow", "Dembow doble", "Ráfaga", "Cada golpe", "2 y 4", "Contratiempo", "1/2", "1/4", "1/8", "1/16", "Cada compás")
+const val GOLPES_POR_COMPAS = 4
+
+// Con menos, los golpes no se juntan solos: Cuiclatl no está seguro de dónde caen
+const val CONFIANZA_REJILLA = 0.6
+
+// Dónde caen los golpes de una canción, en segundos. `primero` empieza un compás
+data class RejillaPlato(val primero: Double, val cada: Double, val confianza: Double) {
+    val bpm: Double get() = 60.0 / cada
+    fun golpe(segundo: Double): Double = (segundo - primero) / cada
+    fun segundo(golpe: Int): Double = primero + golpe * cada
+
+    // «Compás.golpe», como se cuenta: del 1 al 4. Antes del primero no hay compás
+    fun cuenta(segundo: Double): String? {
+        val n = kotlin.math.floor(golpe(segundo) + 1e-6).toInt()
+        return if (n < 0) null else "${n / GOLPES_POR_COMPAS + 1}.${n % GOLPES_POR_COMPAS + 1}"
+    }
+}
+
+fun rejillaDe(j: JSONObject?): RejillaPlato? {
+    val r = j?.optJSONObject("rejilla") ?: return null
+    return RejillaPlato(r.optDouble("primero"), r.optDouble("cada"), r.optDouble("confianza", 0.0)).takeIf { it.primero.isFinite() && it.cada > 0 }
+}
+
+// Minutos, segundos y décimas
+fun textoReloj(segundos: Double): String {
+    val d = (segundos.coerceAtLeast(0.0) * 10 + 1e-6).toLong()
+    return String.format(java.util.Locale.US, "%d:%02d.%d", d / 600, d / 10 % 60, d % 10)
+}
 
 // Cuánta canción pasa al mover el dedo de un punto a otro del disco (medidos desde su centro). Muy cerca del centro el
 // ángulo no significa nada: un temblor daría media vuelta
@@ -76,13 +107,19 @@ class EstadoPlato(val numero: Int) {
     var bpm by mutableStateOf<Double?>(null)
     var segundos by mutableDoubleStateOf(0.0)
     var onda by mutableStateOf<List<Int>>(emptyList())
+    // La onda de cerca: una letra por punto, de «(» (0) a «Z» (50). La de todo y la de los graves
+    var detalle by mutableStateOf("")
+    var graves by mutableStateOf("")
+    var puntosPorSegundo by mutableDoubleStateOf(150.0)
+    var rejilla by mutableStateOf<RejillaPlato?>(null)
+    var buscandoGolpes by mutableStateOf(false)
     var posicion by mutableDoubleStateOf(0.0)
     var sonando by mutableStateOf(false)
     var avance by mutableStateOf<Int?>(null) // Cargando: 0 a 100
     var perillas by mutableStateOf(PerillaPlato.entries.associateWith { it.inicio })
 
     // El ritmo al que suena de verdad
-    val bpmAhora: Double? get() = bpm?.let { it * perillas.getValue(PerillaPlato.VELOCIDAD) }
+    val bpmAhora: Double? get() = (rejilla?.bpm ?: bpm)?.let { it * perillas.getValue(PerillaPlato.VELOCIDAD) }
 }
 
 class ConsolaDj(context: Context) {
@@ -95,6 +132,11 @@ class ConsolaDj(context: Context) {
     var corte by mutableStateOf(false)
         private set
     var general by mutableStateOf(0.8f)
+        private set
+    // El ritmo de cada efecto que se está repitiendo; −1 = ninguno
+    var bucles by mutableStateOf(SONIDOS_CONSOLA.map { -1 })
+        private set
+    var nivelSonidos by mutableStateOf(1f)
         private set
     var aviso by mutableStateOf<String?>(null)
     var abierta by mutableStateOf(false)
@@ -191,19 +233,46 @@ class ConsolaDj(context: Context) {
     fun cambiarGeneral(valor: Float) { general = valor; mandar("general", valor = valor.toDouble()) }
     fun sonido(cual: Int) { if (pedirFoco()) mandar("sonido", valor = cual.toDouble()) }
 
+    // Con `ritmo` null, un toque: suena una vez, o para lo que se estaba repitiendo. Con ritmo, lo repite, y el mismo lo para
+    fun tocarEfecto(cual: Int, ritmo: Int?) {
+        val va = bucles[cual]
+        when {
+            va >= 0 && (ritmo == null || ritmo == va) -> mandar("bucle", cual, -1.0)
+            ritmo == null -> sonido(cual)
+            pedirFoco() -> mandar("bucle", cual, ritmo.toDouble())
+        }
+    }
+
+    fun pararBucles() = bucles.forEachIndexed { i, r -> if (r >= 0) mandar("bucle", i, -1.0) }
+    fun cambiarNivelSonidos(valor: Float) { nivelSonidos = valor; mandar("sonidos_nivel", valor = valor.toDouble()) }
+
+    // ---------- La rejilla, a mano ----------
+
+    fun moverRejilla(p: EstadoPlato, segundos: Double) { mandar("rejilla_mover", p.numero, segundos) }
+    fun correrGolpes(p: EstadoPlato, golpes: Double) { mandar("rejilla_golpes", p.numero, golpes) }
+    fun empezarCompasAqui(p: EstadoPlato) { mandar("rejilla_aqui", p.numero) }
+    fun multiplicarBpm(p: EstadoPlato, veces: Double) {
+        if (!mandar("rejilla_cada", p.numero, 1 / veces)) aviso = "Ese ritmo ya no se puede tocar"
+    }
+
     private fun ajustarEco(p: EstadoPlato) { mandar("eco_tiempo", p.numero, segundosDelEco(p.bpmAhora)) }
 
-    // Pone el plato a la velocidad del otro. Solo iguala el ritmo: hacer que los golpes caigan juntos es con la mano
+    // Pone el plato a la velocidad del otro y, si se sabe dónde caen los golpes, los junta
     fun igualar(p: EstadoPlato) {
         val otro = platos[1 - p.numero]
-        val (de, a) = (p.bpm to otro.bpm)
+        val (de, a) = (p.rejilla?.bpm ?: p.bpm) to (otro.rejilla?.bpm ?: otro.bpm)
         if (de == null || a == null) {
-            aviso = "Falta el BPM de ${if (de == null) "esta canción" else "la otra canción"}: sale en Ajustes › Biblioteca › Analizar mi música"
+            aviso = "Falta el BPM de ${if (de == null) "esta canción" else "la otra canción"}${if (p.buscandoGolpes || otro.buscandoGolpes) ": todavía se está buscando" else ""}"
             return
         }
         val v = runCatching { MotorConsola.nativeIgualar(de, a, otro.perillas.getValue(PerillaPlato.VELOCIDAD).toDouble()) }.getOrDefault(Double.NaN)
         if (v.isNaN()) aviso = "Están muy lejos: ${textoBpm(de)} y ${textoBpm(otro.bpmAhora ?: a)} BPM"
-        else mover(p, PerillaPlato.VELOCIDAD, v.toFloat())
+        else {
+            mover(p, PerillaPlato.VELOCIDAD, v.toFloat())
+            val dudosa = platos.firstOrNull { (it.rejilla?.confianza ?: 0.0) < CONFIANZA_REJILLA }
+            if (dudosa == null) mandar("alinear", p.numero)
+            else aviso = "Misma velocidad, pero no es seguro dónde caen los golpes del plato ${dudosa.numero + 1}: revísalos en Rejilla"
+        }
     }
 
     // ---------- Cargar ----------
@@ -215,6 +284,10 @@ class ConsolaDj(context: Context) {
         p.cancion = cancion
         p.bpm = bpm
         p.onda = emptyList()
+        p.detalle = ""
+        p.graves = ""
+        p.rejilla = null
+        p.buscandoGolpes = false
         p.segundos = 0.0
         alcance.launch {
             val r = withContext(Dispatchers.IO) {
@@ -234,7 +307,18 @@ class ConsolaDj(context: Context) {
             }
             p.segundos = r!!.optDouble("segundos", 0.0)
             p.onda = r.optJSONArray("onda")?.let { o -> List(o.length()) { o.optInt(it) } }.orEmpty()
+            p.graves = r.optString("graves")
+            p.puntosPorSegundo = r.optDouble("por_segundo", 150.0)
+            p.detalle = r.optString("detalle")
             ajustarEco(p)
+            // Ya se puede tocar: los golpes tardan unos segundos más
+            p.buscandoGolpes = true
+            val g = withContext(Dispatchers.IO) { json { MotorConsola.nativeGolpes(p.numero, bpm ?: Double.NaN) } }
+            if (p.cancion !== cancion) return@launch
+            p.buscandoGolpes = false
+            p.rejilla = rejillaDe(g)
+            ajustarEco(p)
+            if (abierta && p.rejilla == null) aviso = "${cancion.titulo}: ${errorDe(g) ?: "no tiene un ritmo claro"}"
         }
     }
 
@@ -249,8 +333,11 @@ class ConsolaDj(context: Context) {
             val j = lista.optJSONObject(p.numero) ?: continue
             p.posicion = j.optDouble("posicion", 0.0)
             p.sonando = j.optBoolean("sonando")
+            // Mientras carga, la del motor es todavía la de la canción anterior
+            if (p.avance == null && p.cancion != null) p.rejilla = rejillaDe(j)
             if (p.avance != null && !j.isNull("cargando")) p.avance = j.optInt("cargando")
         }
+        e.optJSONArray("bucles")?.let { b -> bucles = SONIDOS_CONSOLA.indices.map { b.optInt(it, -1) } }
         cargaMaxima = maxOf(e.optDouble("carga", 0.0), cargaMaxima * 0.98)
         salida = textoDeSalida(e.optJSONObject("salida"), e.optInt("frecuencia"), cargaMaxima)
     }

@@ -1610,5 +1610,5 @@ canción (`DestinoEq`). Solo arma el perfil v1 de `PerfilEq.kt`: Core, el dither
 
 ## PlaylistDJ (experimento)
 
-La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `MotorConsola`. Qué hace y qué falta, en
+La consola no es el reproductor y no pasa por Media3: `ConsolaDj` habla con `MotorConsola`, y se abre en `ActividadConsola`. Qué hace y qué falta, en
 [ESTADO-dj.md](ESTADO-dj.md).

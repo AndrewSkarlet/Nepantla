@@ -8,6 +8,7 @@ pub mod cancion;
 pub mod filtros;
 pub mod mezclador;
 pub mod plato;
+pub mod ritmo;
 pub mod sonidos;
 #[cfg(target_os = "android")]
 mod android;
@@ -25,11 +26,15 @@ use symphonia::core::io::MediaSource;
 
 use crate::contratos::ErrorMotor;
 use cancion::Cancion;
+use ritmo::Rejilla;
 use mezclador::{leer, tomar, Medidas, Mezclador, Orden};
 
 /// Hasta dónde se puede cambiar la velocidad: el tono cambia con ella, y más ya no parece la misma canción
 pub const VELOCIDAD_MIN: f64 = 0.8;
 pub const VELOCIDAD_MAX: f64 = 1.2;
+
+struct Puesta { cancion: Arc<Cancion>, rejilla: Option<Rejilla>, /// Se eligió otra: ya no hay que buscar sus golpes
+    quitada: Arc<AtomicBool> }
 
 struct Carga { parar: Arc<AtomicBool>, avance: Arc<AtomicU8> }
 
@@ -38,6 +43,8 @@ pub struct Consola {
     basura: Mutex<HeapCons<Arc<Cancion>>>,
     medidas: Arc<Medidas>,
     cargas: Mutex<[Option<Carga>; 2]>,
+    /// Lo que está puesto en cada plato, para buscarle los golpes y corregirlos
+    puestas: Mutex<[Option<Puesta>; 2]>,
     pub frecuencia: u32,
 }
 
@@ -50,7 +57,7 @@ impl Consola {
         let (tira, basura) = HeapRb::new(16).split();
         let medidas = Arc::new(Medidas::default());
         let mezclador = Mezclador::nuevo(frecuencia, recibe, tira, medidas.clone());
-        let c = Self { ordenes: Mutex::new(ordenes), basura: Mutex::new(basura), medidas, cargas: Mutex::default(), frecuencia };
+        let c = Self { ordenes: Mutex::new(ordenes), basura: Mutex::new(basura), medidas, cargas: Mutex::default(), puestas: Mutex::default(), frecuencia };
         (Arc::new(c), mezclador)
     }
 
@@ -59,7 +66,13 @@ impl Consola {
 
     /// Una orden de la pantalla, con números: es el único sitio que los revisa
     pub fn mandar(&self, que: &str, plato: usize, valor: f64) -> bool {
-        if plato > 1 || !valor.is_finite() { return false; }
+        if !valor.is_finite() { return false; }
+        // Aquí `plato` es el sonido, y el valor, su ritmo; negativo = que pare
+        if que == "bucle" {
+            let ritmo = (valor >= 0.0).then_some(valor as usize);
+            return plato < sonidos::NOMBRES.len() && ritmo.is_none_or(|r| r < ritmo::RITMOS.len()) && self.ordenar(Orden::Bucle(plato, ritmo));
+        }
+        if plato > 1 { return false; }
         let (p, v) = (plato, valor);
         self.ordenar(match que {
             "sonar" => Orden::Sonar(p, v != 0.0),
@@ -78,6 +91,9 @@ impl Consola {
             "cruce_corte" => Orden::CruceCorte(v != 0.0),
             "general" => Orden::General(v.clamp(0.0, 1.0)),
             "sonido" if v >= 0.0 && (v as usize) < sonidos::NOMBRES.len() => Orden::Sonido(v as usize),
+            "sonidos_nivel" => Orden::NivelSonidos(v.clamp(0.0, 1.5)),
+            "alinear" => Orden::Alinear(p),
+            "rejilla_mover" | "rejilla_golpes" | "rejilla_aqui" | "rejilla_cada" => return self.corregir(que, p, v),
             "parar_todo" => Orden::PararTodo,
             _ => return false,
         })
@@ -91,31 +107,72 @@ impl Consola {
         let nueva = Carga { parar: parar.clone(), avance: avance.clone() };
         if let Some(c) = candado(&self.cargas)[plato].replace(nueva) { c.parar.store(true, Relaxed); }
         let leida = cancion::leer(fuente, extension, self.frecuencia, &parar, &avance);
-        let onda = leida.as_ref().ok().map(|c| c.onda());
+        let onda = leida.as_ref().ok().map(|c| (c.onda(), c.detalle(), c.puntos_por_segundo()));
         // Con el candado puesto: si otra carga empieza ahora, espera, y la suya entra después
         let mut cargas = candado(&self.cargas);
         if cargas[plato].as_ref().is_some_and(|c| Arc::ptr_eq(&c.parar, &parar)) { cargas[plato] = None; }
         let c = Arc::new(leida?);
         if parar.load(Relaxed) { return Err(ErrorMotor::fatal("CARGA_CANCELADA", "Se eligió otra canción")); }
         let segundos = c.frames() as f64 / self.frecuencia as f64;
+        let puesta = Puesta { cancion: c.clone(), rejilla: None, quitada: Arc::default() };
+        if let Some(v) = candado(&self.puestas)[plato].replace(puesta) { v.quitada.store(true, Relaxed); }
         if !self.ordenar(Orden::Cargar(plato, c)) { return Err(ErrorMotor::fatal("CONSOLA_PARADA", "La salida de audio no está sonando")); }
-        Ok(json!({ "segundos": segundos, "onda": onda }))
+        let (onda, (detalle, graves), por_segundo) = onda.unwrap_or_default();
+        Ok(json!({ "segundos": segundos, "onda": onda, "detalle": detalle, "graves": graves, "por_segundo": por_segundo }))
+    }
+
+    /// Busca los golpes de lo que está puesto (tarda: en un hilo de fondo). Ok(null) = no tiene un ritmo claro
+    pub fn golpes(&self, plato: usize, bpm: Option<f64>) -> Result<serde_json::Value, ErrorMotor> {
+        let puesta = candado(&self.puestas).get(plato).and_then(|p| p.as_ref()).map(|p| (p.cancion.clone(), p.quitada.clone()));
+        let Some((cancion, quitada)) = puesta else { return Err(ErrorMotor::fatal("PLATO_VACIO", "No hay una canción en este plato")) };
+        let rejilla = cancion.golpes(bpm.filter(|b| (20.0..=400.0).contains(b)), &quitada)?;
+        let mut puestas = candado(&self.puestas);
+        let Some(p) = puestas[plato].as_mut().filter(|p| Arc::ptr_eq(&p.cancion, &cancion)) else {
+            return Err(ErrorMotor::fatal("CARGA_CANCELADA", "Se eligió otra canción"));
+        };
+        p.rejilla = rejilla;
+        self.ordenar(Orden::Rejilla(plato, rejilla));
+        Ok(rejilla.map_or(serde_json::Value::Null, |r| r.json()))
+    }
+
+    /// Lo que se corrige a mano: moverla en segundos o en golpes, decir que aquí empieza un compás, o el doble y la mitad
+    fn corregir(&self, que: &str, plato: usize, v: f64) -> bool {
+        let mut puestas = candado(&self.puestas);
+        let Some(p) = &mut puestas[plato] else { return false };
+        let Some(r) = p.rejilla else { return false };
+        let nueva = match que {
+            "rejilla_mover" => r.mover(v),
+            "rejilla_golpes" => r.mover(v * r.cada),
+            "rejilla_aqui" => Rejilla::nueva(leer(&self.medidas.platos[plato].posicion), r.cada, r.confianza),
+            // El golpe que ya estaba bien se queda en su sitio
+            _ if v > 0.0 => Rejilla::nueva(r.primero, r.cada * v, r.confianza),
+            _ => None,
+        };
+        let Some(nueva) = nueva else { return false };
+        // Lo dijo una persona: ya no es dudosa
+        p.rejilla = Some(Rejilla { confianza: 1.0, ..nueva });
+        self.ordenar(Orden::Rejilla(plato, p.rejilla))
     }
 
     pub fn cancelar_cargas(&self) {
         for c in candado(&self.cargas).iter().flatten() { c.parar.store(true, Relaxed); }
+        for p in candado(&self.puestas).iter().flatten() { p.quitada.store(true, Relaxed); }
     }
 
     /// Lo que se ve en la pantalla. Aquí se suelta también la memoria de las canciones quitadas
     pub fn estado(&self) -> serde_json::Value {
         while let Some(c) = { let c = candado(&self.basura).try_pop(); c } { drop(c); }
         let cargas = candado(&self.cargas);
+        let rejillas = candado(&self.puestas).each_ref().map(|p| p.as_ref().and_then(|p| p.rejilla).map(|r| r.json()));
         let m = &self.medidas;
-        let platos: Vec<_> = m.platos.iter().zip(cargas.iter()).map(|(p, c)| json!({
+        let bucles = m.bucles.load(Relaxed);
+        let bucles: Vec<i64> = (0..sonidos::NOMBRES.len()).map(|k| (bucles >> (4 * k) & 15) as i64 - 1).collect();
+        let platos: Vec<_> = m.platos.iter().zip(cargas.iter()).zip(rejillas).map(|((p, c), r)| json!({
             "posicion": leer(&p.posicion), "giro": leer(&p.giro), "sonando": p.sonando.load(Relaxed), "pico": tomar(&p.pico),
             "cargando": c.as_ref().map(|c| c.avance.load(Relaxed)),
+            "rejilla": r,
         })).collect();
-        json!({ "platos": platos, "pico": tomar(&m.pico), "carga": tomar(&m.carga), "limitadas": m.limitadas.load(Relaxed), "frecuencia": self.frecuencia })
+        json!({ "platos": platos, "bucles": bucles, "pico": tomar(&m.pico), "carga": tomar(&m.carga), "limitadas": m.limitadas.load(Relaxed), "frecuencia": self.frecuencia })
     }
 }
 

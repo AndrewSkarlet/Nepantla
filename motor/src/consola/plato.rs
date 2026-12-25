@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use super::cancion::Cancion;
 use super::filtros::{Bandas, Eco, Filtro, Frame, Suave};
+use super::ritmo::Rejilla;
 
 /// Lo más rápido que gira, a mano
 const VELOCIDAD_MAX: f64 = 16.0;
@@ -78,6 +79,9 @@ pub struct Plato {
     /// Lo que entra cuando se apague lo que suena
     cambio: Option<Arc<Cancion>>,
     salto: Option<f64>,
+    /// Un salto desde donde vaya, para que los golpes caigan juntos
+    empujon: Option<f64>,
+    pub rejilla: Option<Rejilla>,
     pub pos: f64,
     /// Frames de la canción por frame de salida
     pub giro: f64,
@@ -95,7 +99,7 @@ pub struct Plato {
 impl Plato {
     pub fn nuevo(fs: f64) -> Self {
         Self {
-            cancion: None, cambio: None, salto: None, pos: 0.0, giro: 0.0, sonando: false, velocidad: 1.0, mano: None,
+            cancion: None, cambio: None, salto: None, empujon: None, rejilla: None, pos: 0.0, giro: 0.0, sonando: false, velocidad: 1.0, mano: None,
             volumen: Suave::nuevo(1.0, 5.0, fs), bandas: Bandas::nuevas(fs), filtro: Filtro::nuevo(fs), eco: Eco::nuevo(fs), fundido: 1.0, fs,
         }
     }
@@ -104,10 +108,21 @@ impl Plato {
     pub fn cargar(&mut self, c: Arc<Cancion>) -> Option<Arc<Cancion>> {
         self.sonando = false;
         self.salto = None;
+        self.empujon = None;
+        self.rejilla = None;
         self.cambio.replace(c)
     }
 
     pub fn saltar(&mut self, segundos: f64) { self.salto = Some(segundos * self.fs); }
+
+    pub fn empujar(&mut self, segundos: f64) { self.empujon = Some(segundos * self.fs); }
+
+    /// Por qué golpe va, si gira sola: con la mano encima no lleva el ritmo
+    #[inline]
+    pub fn golpe(&self) -> Option<f64> {
+        if !self.sonando || self.mano.is_some() || self.giro < 0.5 { return None; }
+        self.rejilla.map(|r| r.golpe(self.pos / self.fs))
+    }
 
     pub fn tocar(&mut self, tocado: bool) { self.mano = tocado.then_some(self.pos); }
 
@@ -131,7 +146,7 @@ impl Plato {
 
     fn cambiar(&mut self, basura: &mut impl FnMut(Arc<Cancion>)) {
         let paso = 1000.0 / (FUNDIDO_MS * self.fs);
-        if self.cambio.is_none() && self.salto.is_none() {
+        if self.cambio.is_none() && self.salto.is_none() && self.empujon.is_none() {
             self.fundido = (self.fundido + paso).min(1.0);
             return;
         }
@@ -142,6 +157,7 @@ impl Plato {
             if let Some(vieja) = self.cancion.replace(nueva) { basura(vieja); }
             (self.pos, self.giro) = (0.0, 0.0);
         }
+        if let Some(d) = self.empujon.take() { self.pos = (self.pos + d).clamp(0.0, self.largo()); }
         if let Some(p) = self.salto.take() { self.pos = p.clamp(0.0, self.largo()); }
         if self.mano.is_some() { self.mano = Some(self.pos); }
     }
