@@ -239,8 +239,8 @@ private fun PlaylistsPorRitmo(momento: MomentoAnalisis) {
 }
 
 fun avisoDePlaylists(momento: MomentoAnalisis): String =
-    if (momento == MomentoAnalisis.TERMINADO) "Tu música está lista: en Playlist verás las que juntan al menos $MINIMO_AUTOMATICA canciones, y cambian cada día"
-    else "Al terminar el análisis, en Playlist habrá listas con canciones de ritmos y tonos parecidos"
+    if (momento == MomentoAnalisis.TERMINADO) "Tu música está lista: en Inicio verás las que juntan al menos $MINIMO_AUTOMATICA canciones, y cambian cada día"
+    else "Al terminar el análisis, en Inicio habrá listas con canciones de ritmos y tonos parecidos"
 
 @Composable
 private fun DatoMusical(nombre: String, valor: String?, origen: OrigenDato?) {

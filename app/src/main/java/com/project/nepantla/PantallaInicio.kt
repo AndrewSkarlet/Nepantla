@@ -109,11 +109,21 @@ import kotlin.math.sin
 @Composable
 fun PantallaInicio(
     canciones: List<Cancion>,
+    porId: Map<Long, Cancion>,
     audiolibros: List<Cancion>,
     acciones: AccionesReproductor,
     colecciones: Colecciones
 ) {
-    // Inicio ⇄ Perfil (con transición suave)
+    // Las que arma la app: al entrar, y otra vez si cambia la biblioteca o termina el análisis
+    val context = LocalContext.current
+    val analizando = AnalizadorBiblioteca.avance?.corriendo == true
+    LaunchedEffect(porId, analizando) { PlaylistsAutomaticas.actualizar(context) }
+    // La clave de la playlist abierta
+    var playlist by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuCancion by remember { mutableStateOf<Cancion?>(null) }
+    var anadiendo by remember { mutableStateOf<List<Cancion>?>(null) }
+    AtrasEnPestana(enabled = playlist != null) { playlist = null }
+    // Inicio ⇄ Perfil o una playlist (con transición suave)
     var enPerfil by rememberSaveable { mutableStateOf(false) }
     // Guardados aquí: al volver de Perfil o de una lista, Inicio sigue donde estaba
     val estadoInicio = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -121,30 +131,40 @@ fun PantallaInicio(
     AlReseleccionar {
         when {
             enPerfil -> enPerfil = false
+            playlist != null -> playlist = null
             verTodo != null -> verTodo = null
             else -> estadoInicio.animateScrollToItem(0)
         }
     }
     AnimatedContent(
-        targetState = enPerfil,
+        targetState = enPerfil to playlist,
         transitionSpec = {
             (fadeIn(tween(220)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow), initialScale = 0.96f)) togetherWith
                 fadeOut(tween(120))
         },
         label = "inicioPerfil"
-    ) { perfil ->
+    ) { (perfil, abierta) ->
         if (perfil) {
             Box(Modifier.fillMaxSize().statusBarsPadding()) {
                 PantallaPerfil(canciones, colecciones, onAtras = { enPerfil = false })
             }
+        } else if (abierta != null) {
+            VistaDeLista(
+                clave = abierta, porId = porId, colecciones = colecciones, acciones = acciones,
+                onAtras = { playlist = null }, onAnadirALista = { anadiendo = it }, onMantener = { menuCancion = it }
+            )
         } else {
             // Arrastrar hacia abajo desde el saludo: actualiza la biblioteca
             ActualizarAlArrastrar(Modifier.fillMaxSize()) {
                 // El historial llega del disco mientras se lee la biblioteca (NepantlaApp): se espera, en vez de
                 // pintar Inicio sin él y cambiarlo enseguida
-                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPerfil = { enPerfil = true })
+                if (Historial.enMemoria) ContenidoInicio(canciones, audiolibros, acciones, colecciones, estadoInicio, verTodo, { verTodo = it }, onPlaylist = { playlist = it }, onPerfil = { enPerfil = true })
             }
         }
+    }
+    anadiendo?.let { grupo -> AnadirALista(grupo, colecciones) { anadiendo = null } }
+    menuCancion?.let { c ->
+        MenuCancion(cancion = c, colecciones = colecciones, listaActual = null, acciones = acciones.desdePlaylist(playlist), onCerrar = { menuCancion = null })
     }
 }
 
@@ -184,6 +204,7 @@ private fun ContenidoInicio(
     estado: androidx.compose.foundation.lazy.LazyListState,
     verTodo: ListaInicio?,
     onVerTodo: (ListaInicio?) -> Unit,
+    onPlaylist: (String) -> Unit,
     onPerfil: () -> Unit
 ) {
     if (canciones.isEmpty() && audiolibros.isEmpty()) {
@@ -296,6 +317,14 @@ private fun ContenidoInicio(
                 }
             }
         }
+        if (PlaylistsAutomaticas.listas.isNotEmpty()) {
+            item(key = "playlists") {
+                Box(Modifier.animateItem(fadeInSpec = tween(450))) {
+                    // Con una selección abierta no se sale de Inicio
+                    FilaDePlaylists(PlaylistsAutomaticas.listas) { if (!seleccion.activa) onPlaylist(it) }
+                }
+            }
+        }
         if (audiolibros.isNotEmpty()) {
             item(key = "audiolibros") {
                 Box(Modifier.animateItem(fadeInSpec = tween(450))) {
@@ -396,6 +425,44 @@ private fun TarjetaMezcla(
                     modifier = Modifier.size(44.dp)
                 ) {
                     Icon(painterResource(R.drawable.ic_shuffle), "Mezclar toda la biblioteca", Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+// Las que arma la app con el análisis y el historial. Muchas portadas se repiten entre ellas: el icono las distingue
+@Composable
+private fun FilaDePlaylists(armadas: Map<PlaylistAutomatica, List<Cancion>>, onAbrir: (String) -> Unit) {
+    Column {
+        Text(
+            "Hechas para ti", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(armadas.entries.toList(), key = { it.key.clave }) { (playlist, canciones) ->
+                Column(Modifier.animateItem().width(132.dp)) {
+                    Box(
+                        Modifier.presionable(
+                            onClick = { onAbrir(playlist.clave) }, interaccion = remember { MutableInteractionSource() }, forma = RoundedCornerShape(20.dp)
+                        )
+                    ) {
+                        Caratula(texto = playlist.titulo, tamano = 132.dp, esquinas = 20.dp, id = canciones.firstOrNull()?.id, resolucionMax = 256)
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).padding(8.dp).size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(painterResource(iconoDeAutomatica(playlist)), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(playlist.titulo, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(
+                        "${canciones.size} canciones", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp)
+                    )
                 }
             }
         }

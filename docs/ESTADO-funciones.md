@@ -1,7 +1,7 @@
 # Estado de las funciones de motor/0.30.0
 
 La lógica de las cuatro está hecha y probada en la PC. **Nada se ha probado en un teléfono.** En la interfaz están
-el candado y ∞, en «A continuación», y las playlists automáticas, en Listas.
+el candado y ∞, en «A continuación», y las playlists automáticas, en Inicio.
 
 | # | Función | Lógica | Interfaz |
 |---|---|---|---|
@@ -14,11 +14,12 @@ el candado y ∞, en «A continuación», y las playlists automáticas, en Lista
 
 ### 3 · Playlists automáticas
 
-Conectadas en la interfaz 1.4.0 (25 dic 2026): Andrew las quiere en la RC. **Sin probar en un teléfono.**
+Conectadas en la interfaz 1.4.0 (25 dic 2026): Andrew las quiere en la RC, y comprobó en su teléfono que se arman. Ese día decidió que van en
+**Inicio** y no donde uno guarda sus playlists: se movieron en la 1.4.1. **Falta ver la fila de Inicio en un teléfono.**
 
-- [x] `PlaylistsAutomaticas.actualizar(context)` al abrir Listas, al cambiar la biblioteca y al terminar el análisis. También al empezar a buscar o al
+- [x] `PlaylistsAutomaticas.actualizar(context)` al abrir Inicio, al cambiar la biblioteca y al terminar el análisis. También al empezar a buscar o al
       volver a una de ellas, si aún no están armadas.
-- [x] Se ven en `VistaListas` (Playlist y Biblioteca › Listas), después de Favoritas y Más escuchadas, y solo las que tienen al menos 8 canciones.
+- [x] Se ven en Inicio, en «Hechas para ti» (`FilaDePlaylists`), y solo las que tienen al menos 8 canciones. En Listas quedan Favoritas, Más escuchadas y las tuyas.
 - [x] Al abrirlas conservan su orden (`ordenInicialDeAutomatica`), y su `detalle` va bajo el título.
 - [x] «Playlists por ritmo» (`PantallaAnalizador.kt`) ya no dice «Próximamente».
 - [x] Salen al buscar (`automaticasBuscables`).

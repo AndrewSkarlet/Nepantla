@@ -98,11 +98,7 @@ class PlaylistsAutomaticasTest {
     }
 
     @Test
-    fun solo_se_ven_y_se_buscan_las_que_tienen_canciones() {
-        assertEquals(listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS), clavesAutomaticas(emptySet()))
-        assertEquals(
-            listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS, TU_MEZCLA.clave, PARA_CORRER.clave), clavesAutomaticas(setOf(PARA_CORRER, TU_MEZCLA))
-        )
+    fun solo_se_buscan_las_que_tienen_canciones() {
         val buscable = automaticasBuscables(armarPlaylists((1L..9L).map { de(it) }, emptyMap(), 1)).single()
         assertEquals(ListaBuscable(SIN_ESCUCHAR.clave, "Sin escuchar", automatica = true, cantidad = 9, idPortada = 9), buscable)
     }

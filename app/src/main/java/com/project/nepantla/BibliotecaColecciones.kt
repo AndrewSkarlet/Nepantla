@@ -206,17 +206,13 @@ fun VistaListas(
     val seleccionando = elegidas.isNotEmpty()
     val nombres = colecciones.listas.keys.sortedBy { it.lowercase() }
     val veces = remember { Historial.veces(context) }
-    // Las del análisis y el historial: al entrar, y otra vez si cambia la biblioteca o termina el análisis
-    val analizando = AnalizadorBiblioteca.avance?.corriendo == true
-    LaunchedEffect(porId, analizando) { PlaylistsAutomaticas.actualizar(context) }
-    val armadas = PlaylistsAutomaticas.listas
-    val clavesAuto = remember(armadas) { clavesAutomaticas(armadas.keys) }
-    val automaticas = remember(porId, colecciones.favoritos, armadas) {
-        clavesAuto.map { it to cancionesDeLista(it, porId, colecciones, veces) }
+    // Solo estas dos: las que arma la app (PlaylistsAutomaticas) van en Inicio, no entre las tuyas
+    val automaticas = remember(porId, colecciones.favoritos) {
+        listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS).map { it to cancionesDeLista(it, porId, colecciones, veces) }
     }
     val eqDeListas = rememberEqDeListas()
     fun personalizada(clave: String) = esPersonalizada(clave in colecciones.avanzadas, eqDeListas?.de(clave) != null)
-    val todas = remember(nombres, clavesAuto) { clavesAuto + nombres }
+    val todas = remember(nombres) { listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + nombres }
     fun cancionesElegidas() = elegidas.flatMap { cancionesDeLista(it, porId, colecciones, veces) }.distinctBy { it.id }
     fun alternar(clave: String) { elegidas = if (clave in elegidas) elegidas - clave else elegidas + clave }
 
@@ -224,8 +220,8 @@ fun VistaListas(
     LaunchedEffect(seleccionando) { EstadoUI.seleccionActiva = seleccionando }
     DisposableEffect(Unit) { onDispose { EstadoUI.seleccionActiva = false } }
     AtrasEnPestana(enabled = seleccionando) { elegidas = emptySet() }
-    // Si una lista elegida se borra, cambia de nombre o deja de armarse, sale de la selección
-    LaunchedEffect(todas) { elegidas = elegidas.filter { it in todas }.toSet() }
+    // Si una lista elegida se borra o cambia de nombre, sale de la selección
+    LaunchedEffect(nombres) { elegidas = elegidas.filter { it.startsWith(PREFIJO_AUTO) || it in nombres }.toSet() }
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
@@ -247,7 +243,7 @@ fun VistaListas(
                         detalle = "Automática · ${pistas.size}",
                         personalizada = personalizada(clave),
                         idPortada = pistas.firstOrNull()?.id,
-                        icono = iconoDeAutomatica(clave),
+                        icono = if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats,
                         seleccionando = seleccionando,
                         seleccionada = clave in elegidas,
                         onClick = { if (seleccionando) alternar(clave) else onAbrir(clave) },
@@ -340,12 +336,8 @@ internal fun tituloDeLista(clave: String) = when (clave) {
     else -> PlaylistAutomatica.deClave(clave)?.titulo ?: clave
 }
 
-// En el orden en que se ven. `armadas`: las que tienen canciones suficientes
-internal fun clavesAutomaticas(armadas: Set<PlaylistAutomatica>): List<String> =
-    listOf(LISTA_FAVORITAS, LISTA_MAS_ESCUCHADAS) + PlaylistAutomatica.entries.filter { it in armadas }.map { it.clave }
-
 @DrawableRes
-private fun iconoDeAutomatica(clave: String): Int = when (PlaylistAutomatica.deClave(clave)) {
+internal fun iconoDeAutomatica(playlist: PlaylistAutomatica): Int = when (playlist) {
     PlaylistAutomatica.TU_MEZCLA -> R.drawable.ic_sparkle
     PlaylistAutomatica.EN_REPETICION -> R.drawable.ic_repeat
     PlaylistAutomatica.REDESCUBRE -> R.drawable.ic_restablecer
@@ -353,7 +345,6 @@ private fun iconoDeAutomatica(clave: String): Int = when (PlaylistAutomatica.deC
     PlaylistAutomatica.CON_ENERGIA -> R.drawable.ic_waveform
     PlaylistAutomatica.TRANQUILAS -> R.drawable.ic_moon
     PlaylistAutomatica.PARA_CORRER -> R.drawable.ic_speed
-    null -> if (clave == LISTA_FAVORITAS) R.drawable.ic_favorite else R.drawable.ic_stats
 }
 
 // Con qué orden se abre una automática. Las armadas ya vienen en el suyo (encadenadas, o de más a menos): ordenarlas
